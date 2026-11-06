@@ -1,0 +1,26 @@
+{
+  "nr": "5",
+  "aufgabe": "Zwei Platten 40×40×4 (10 mm auseinander) mit Scharnier (3 Knöchel), Bilder aus drei Ansichten und geöffnet",
+  "aufrufe": [
+    {
+      "werkzeug": "formwerk_stapel",
+      "argumente": {
+        "name": "Scharnier",
+        "schritte": [
+          { "befehl": "koerper.quader", "antworten": ["@-45,-20,0", "40 40", "4"], "als": "$a" },
+          { "befehl": "koerper.quader", "antworten": ["@5,-20,0", "40 40", "4"], "als": "$b" },
+          { "befehl": "druck.scharnier", "auswahl": { "teile": [{ "objekt": "$a", "art": "kante", "filter": { "typ": "linie", "z": 4, "extrem": "rechts" } }, { "objekt": "$b", "art": "kante", "filter": { "typ": "linie", "z": 4, "extrem": "links" } }] }, "antworten": ["8 3 0 0.35", "bauart=kegel", "passung=normal", "lage=mittig", "fertig"] }
+        ]
+      }
+    },
+    { "werkzeug": "formwerk_bild", "argumente": { "kacheln": [{ "ansicht": "iso" }, { "ansicht": "vorne" }, { "ansicht": "oben" }, { "ansicht": "iso", "gelenk": { "satz": "$a", "winkel": 90 } }] } }
+  ],
+  "pruefungen": [
+    { "art": "anzahl", "teil": "flaeche", "filter": { "typ": "zylinder", "radius": 4, "loch": false }, "anzahl": 3 },
+    { "art": "huelle", "objekt": "$a", "min": [-45, -20, 0], "max": [4, 20, 8] },
+    { "art": "huelle", "objekt": "$b", "min": [-4, -20, 0], "max": [45, 20, 8] },
+    { "art": "messen", "auftrag": { "a": { "objekt": "$a" }, "b": { "objekt": "$b" } }, "wert": "kollision", "soll": false }
+  ],
+  "offen": "Spalt 0,35 und Bewegung min/max prüfen kommt mit C4 (Kontext.daten des Scharniers)",
+  "budget": { "aufrufe": 2, "zeichen": 4096 }
+}

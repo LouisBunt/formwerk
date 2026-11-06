@@ -1,0 +1,124 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+# KI-Review für jeden PR (CodeRabbit). Die Regeln stehen in AGENTS.md und CONTRIBUTING.md; hier nur, worauf das
+# Review besonders achten soll. Die CodeRabbit-App installiert der Maintainer (entwurf/oeffentlich-schritte.md).
+language: de-DE
+tone_instructions: "Freundlich und knapp, auf Deutsch. Viele Beitragende arbeiten mit KI-Agenten: konkrete Fundstellen statt Allgemeinplätze."
+reviews:
+  profile: chill
+  request_changes_workflow: false
+  high_level_summary: true
+  poem: false
+  review_status: true
+  collapse_walkthrough: true
+  auto_review:
+    enabled: true
+    drafts: false
+    ignore_usernames:
+      - "dependabot[bot]"
+  path_filters:
+    - "!**/node_modules/**"
+    - "!**/dist/**"
+    - "!**/dist-*/**"
+    - "!**/release/**"
+    - "!**/.ui-test/**"
+    - "!**/.e2e-ergebnisse/**"
+    - "!**/package-lock.json"
+    - "!drittanbieter/Cargo.lock"
+    - "!native/package-lock.json"
+    - "!formwerk/src/loeser/wasm/**"
+    - "!native/bench-*.json"
+    - "!**/*.wasm"
+  path_instructions:
+    - path: "**"
+      instructions: |
+        Formwerk ist ein deutschsprachiges Projekt: Bezeichner, Texte, Kommentare und Commit-Nachrichten sind deutsch
+        (Englisch nur in `suchbegriffe` von Befehlen). Weise auf englische Bezeichner in neuem Code hin.
+        Bestehende Vorgaben (Standardwerte, Tasten, was ein Befehl normalerweise tut, was ein gespeichertes Projekt
+        ergibt) dürfen sich nur ändern, wenn der PR das in der Zeile „Ändert eine Vorgabe:“ sagt; beginne einen solchen
+        Hinweis mit „Ändert eine Vorgabe:“ und nenne vorher/nachher. Rein zusätzliche Optionen sind in Ordnung.
+    - path: "formwerk/src/loeser/**"
+      instructions: |
+        GESCHÜTZTER BEREICH (Skizzen-Löser, aus drittanbieter/skizzenloeser gebautes WASM). Änderungen nur nach
+        Absprache mit einem Maintainer. Prüfe, ob der PR auf eine solche Absprache verweist; wenn nicht, sag das zuerst.
+        Das gebaute WASM darf nur zusammen mit der Rust-Quelle und `npm run build:loeser` geändert werden.
+    - path: "drittanbieter/skizzenloeser/**"
+      instructions: |
+        GESCHÜTZTER BEREICH (Quelle des Skizzen-Lösers). Nur nach Absprache; das gebaute WASM in
+        formwerk/src/loeser/wasm/ muss im selben PR neu gebaut sein. Achte auf Panics in Rust (Eingaben sind feindlich).
+    - path: "native/**"
+      instructions: |
+        GESCHÜTZTER BEREICH (nativer Kern fwkern, C++17 gegen OpenCascade 7.9.3, N-API). Nur nach Absprache.
+        Der native Kern muss genau wie der WASM-Kern rechnen (Kern-Protokoll v2, scripts/vertrag-test.ts in beiden
+        Kernen). Achte auf: Booleans mit SetNonDestructive, kein BRepTools::Clean an geteilten Formen, Ausnahmen
+        von OCCT nie bis in N-API durchlassen, Abbruch über das Steuerwort, keine Lecks von Handles.
+    - path: "formwerk/src/kern2/protokoll.ts"
+      instructions: |
+        Kern-Protokoll v2 ist EINGEFROREN und wächst nur additiv (neue Operationen/optionale Felder), nie
+        umbenennen oder Pflichtfelder dazu. Jede Änderung braucht beide Kerne (WASM und native/). Geschützter Bereich.
+    - path: "formwerk/src/fern/protokoll.ts"
+      instructions: |
+        Fern-Protokoll v2 nur additiv: Methoden, FEHLER-Nummern und Pflichtfelder nie umbenennen oder umnummerieren.
+        Neue optionale Parameter an bestehenden Methoden brauchen einen FAEHIGKEITEN-Eintrag hier UND in
+        formwerk/electron/fern/methoden.cjs (gleiche Reihenfolge) sowie FAEHIGKEIT_PARAMS in src/fern/abgleich.ts.
+    - path: "formwerk/electron/fern/methoden.cjs"
+      instructions: |
+        Spiegel von formwerk/src/fern/protokoll.ts (METHODEN, FEHLER, FAEHIGKEITEN, Zeitlimits) – beide müssen gleich
+        bleiben (scripts/fern-protokoll-test.ts). Fernsteuerung nur über den Unix-Socket mit Rechten 0600, nie über Netzwerk.
+    - path: "formwerk/src/stil/**"
+      instructions: |
+        Nur Stil-Tokens: Farben über var(--…), Abstände --space-*, Radien --r-*, Schriftgrößen --text-*; keine festen
+        #hex/rgba()-Farben oder px-Werte in app2.css, anordnungen.css, live.css, update.css. tokens.css ist aus dem
+        Design-System übernommen und bleibt unverändert. Kontrast mindestens 4,5:1 in jeder Farbwelt.
+    - path: "formwerk/src/app/**"
+      instructions: |
+        Preact + Signals. Farben und Maße nur über Stil-Tokens. Produkttext deutsch, kurz, du-Form, Dezimalkomma, und
+        druckerfrei: keine Drucker-, Slicer-Profil- oder Kalibrierbegriffe (scripts/druckerfrei-test.ts). Neue
+        Bedienelemente brauchen ein data-testid, Werkzeuge Name und Kurzbeschreibung für den Tooltip.
+    - path: "formwerk/src/befehle/**"
+      instructions: |
+        Jeder Befehl: Eintrag im Katalog mit typ/kategorie, deutsche und englische suchbegriffe, Skript-Hilfe mit
+        geprüften Beispielen (erwartet min/max), genau ein Rückgängig-Schritt über k.uebernehmen. Neue Kontext-Werkzeuge
+        und Vorlagen müssen in die genauen Listen von scripts/befehle-test.ts.
+    - path: "formwerk/src/erzeuger/**"
+      instructions: |
+        ErzeugerDef: plan() bleibt rein (ohne Kern), bauen() belegt jeden neuen Handle mit o.belegen; Parameteränderungen
+        erhöhen version und liefern migrieren. Tests mit analytischen Sollwerten in WASM und nativ.
+    - path: "formwerk/scripts/**/*-test.*"
+      instructions: |
+        Sollwerte analytisch ausrechnen, nie aus dem Ergebnis abschreiben. Neue Fälle in die vorhandene Testdatei des
+        Bereichs. Zeitgrenzen nur über scripts/zeitbudget.ts (zeitBudget/zeitGrenze), nie feste Millisekunden.
+        Tests mit --kern=nativ müssen ohne gebauten nativen Kern sauber übersprungen werden können (test:ci).
+    - path: "formwerk/e2e/**"
+      instructions: |
+        Playwright gegen die echte Electron-App, bedienen wie ein Mensch (Tasten, getByTestId), prüfen über window.__fw.
+        Specs, die den nativen Kern voraussetzen, überspringen bei FORMWERK_OHNE_NATIV=1. Keine festen Wartezeiten,
+        stattdessen expect.poll.
+    - path: "formwerk/electron/updater.cjs"
+      instructions: |
+        Sicherheitsrelevant (Installation mit pkexec). Prüfung gegen SHA256SUMS darf nie übersprungen werden; keine
+        Pfade aus Eingaben ungeprüft an Shell oder pkexec; Testhaken nur im Testmodus.
+    - path: "formwerk/scripts/setup/**"
+      instructions: |
+        Sicherheitsrelevanter Installer (sh, läuft teils mit Root über pkexec): POSIX-sh, Anführungszeichen um jede
+        Variable, keine Testhaken im Release-Setup, Deinstallieren entfernt nur, was installation.txt listet.
+    - path: ".github/workflows/**"
+      instructions: |
+        Actions nur mit festem Commit-SHA und Versionskommentar; minimale permissions; pull_request_target darf nie den
+        Code des PRs auschecken oder ausführen (nur scripts/ des Basis-Branches per sparse-checkout).
+  pre_merge_checks:
+    custom_checks:
+      - name: "Bestehende Vorgaben unverändert"
+        mode: "warning"
+        instructions: |
+          Bestanden, wenn der PR keine Vorgabe ändert, auf die sich Nutzer verlassen (Standardwerte, Tasten, normales
+          Verhalten eines Befehls, Standard-Anordnung der Oberfläche, Ergebnis gespeicherter Projekte), oder nur
+          Zusätzliches bringt. Sonst nicht bestanden, mit jeder geänderten Vorgabe und vorher/nachher; ebenso, wenn
+          die Beschreibung „Ändert eine Vorgabe: nein“ sagt, der Code aber eine ändert.
+      - name: "Geschützte Bereiche abgesprochen"
+        mode: "warning"
+        instructions: |
+          Ändert der PR formwerk/src/loeser/, drittanbieter/skizzenloeser/, native/ oder formwerk/src/kern2/protokoll.ts,
+          muss die Beschreibung auf eine Absprache mit einem Maintainer verweisen (Kommentar im Issue oder im PR).
+          Sonst nicht bestanden. Ohne Änderung dort: bestanden.
+chat:
+  auto_reply: true

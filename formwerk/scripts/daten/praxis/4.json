@@ -1,0 +1,210 @@
+{
+ "nr": "4",
+ "aufgabe": "Halter aus Nr. 1 auf Innenbreite 85",
+ "aufrufe": [
+  {
+   "werkzeug": "formwerk_rezept",
+   "argumente": {
+    "aktion": "anlegen",
+    "name": "Handyhalter",
+    "parameter": {
+     "innenbreite": {
+      "wert": 78,
+      "min": 20,
+      "max": 150
+     },
+     "handy": {
+      "wert": 10
+     },
+     "wand": {
+      "wert": 3
+     },
+     "platte": {
+      "wert": 4
+     }
+    },
+    "schritte": [
+     {
+      "befehl": "koerper.quader",
+      "parameter": {
+       "mitte": [
+        0,
+        0,
+        0
+       ],
+       "groesse": [
+        "${innenbreite+2*wand}",
+        80,
+        "${platte}"
+       ]
+      },
+      "als": "$platte"
+     },
+     {
+      "befehl": "koerper.quader",
+      "parameter": {
+       "mitte": [
+        0,
+        -31,
+        0
+       ],
+       "groesse": [
+        "${innenbreite+2*wand}",
+        18,
+        "${platte+handy+wand}"
+       ]
+      },
+      "als": "$block"
+     },
+     {
+      "befehl": "koerper.quader",
+      "parameter": {
+       "mitte": [
+        0,
+        -28.5,
+        "${platte}"
+       ],
+       "groesse": [
+        "${innenbreite}",
+        17,
+        "${handy}"
+       ]
+      },
+      "als": "$hohlraum"
+     },
+     {
+      "befehl": "koerper.vereinen",
+      "auswahl": {
+       "objekte": [
+        "$platte",
+        "$block"
+       ]
+      },
+      "als": "$halter"
+     },
+     {
+      "befehl": "koerper.abziehen",
+      "auswahl": {
+       "objekte": [
+        "$halter",
+        "$hohlraum"
+       ]
+      }
+     },
+     {
+      "befehl": "koerper.bohrung",
+      "parameter": {
+       "orte": [
+        {
+         "objekt": "$halter",
+         "rolle": "oben",
+         "punkt": [
+          -20,
+          15,
+          4
+         ]
+        },
+        {
+         "objekt": "$halter",
+         "rolle": "oben",
+         "punkt": [
+          20,
+          15,
+          4
+         ]
+        }
+       ],
+       "groesse": "M4",
+       "typ": "senkkopf"
+      }
+     },
+     {
+      "befehl": "bearbeiten.fase",
+      "parameter": {
+       "kanten": {
+        "objekt": "$halter",
+        "art": "kante",
+        "filter": {
+         "kante": "konvex",
+         "nicht": {
+          "typ": "kreis"
+         }
+        }
+       },
+       "breite": 1
+      }
+     },
+     {
+      "pruefe": {
+       "objekt": "$halter",
+       "max": [
+        "${innenbreite/2+wand}",
+        40,
+        "${platte+handy+wand}"
+       ]
+      }
+     }
+    ],
+    "ergebnis": [
+     "$halter"
+    ]
+   }
+  },
+  {
+   "werkzeug": "formwerk_rezept",
+   "argumente": {
+    "aktion": "setzen",
+    "id": "Handyhalter",
+    "parameter": {
+     "innenbreite": 85
+    }
+   }
+  }
+ ],
+ "pruefungen": [
+  {
+   "art": "huelle",
+   "objekt": "Handyhalter",
+   "min": [
+    -45.5,
+    -40,
+    0
+   ],
+   "max": [
+    45.5,
+    40,
+    17
+   ]
+  },
+  {
+   "art": "messen",
+   "auftrag": {
+    "a": {
+     "objekt": "Handyhalter",
+     "rolle": "hohlraum.links"
+    },
+    "b": {
+     "objekt": "Handyhalter",
+     "rolle": "hohlraum.rechts"
+    },
+    "art": "abstand"
+   },
+   "wert": "abstand.min",
+   "soll": 85
+  },
+  {
+   "art": "anzahl",
+   "objekt": "Handyhalter",
+   "teil": "flaeche",
+   "filter": {
+    "loch": true,
+    "typ": "zylinder"
+   },
+   "anzahl": 2
+  }
+ ],
+ "budget": {
+  "aufrufe": 2,
+  "zeichen": 2048
+ }
+}

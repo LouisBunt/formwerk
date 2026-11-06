@@ -1,0 +1,85 @@
+/* Frei anordnbare Panels (1.0, Panels.tsx): Docks links/rechts/unten, Kopf mit Reitern und Knöpfen, Trenner, schwebende
+   Panels, Andock-Vorschau und Panel-Menü. Nur Tokens (tokens.css) – keine Schatten, Tiefe über Flächen und 1-px-Linien. */
+
+/* Docks: die Rahmen-Orte links/rechts/verlauf; gescrollt wird im Panel, nicht im Dock */
+.dock { position: relative; overflow: hidden; min-width: 0; min-height: 0; }
+.ort-verlauf.dock { grid-area: verlauf; display: flex; flex-direction: row; background: var(--bar); border-top: var(--hairline); }
+
+.pnl { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; flex: 0 1 auto; }
+.pnl[data-fuellt] { flex: 1 1 0; min-height: 120px; }
+.pnl.eingeklappt { flex: none; min-height: 0; }
+/* Rezepte in einer Spalte: so hoch wie ihr Inhalt, höchstens gut ein Drittel – lange Werkzeuglisten (Klassisch) quetschen sie nicht weg */
+.dock-links > .pnl[data-panel="rezepte"]:not([style*="flex"]):not(.eingeklappt), .dock-rechts > .pnl[data-panel="rezepte"]:not([style*="flex"]):not(.eingeklappt) { flex: 0 0 auto; max-height: 38%; }
+.pnl-inhalt { flex: 1 1 auto; min-height: 0; overflow: auto; display: flex; flex-direction: column; }
+/* Ein einzelnes Panel ohne Inhalt (Rezepte ohne Rezept, Befehl ohne Seitenfelder) zeigt auch keinen Kopf */
+.pnl[data-einzeln]:has(> .pnl-inhalt:empty) { display: none; }
+
+/* Kopf: Griff · Titel bzw. Reiter · ⋯ ▾ × */
+.pnl-kopf { flex: none; display: flex; align-items: center; gap: 2px; height: 28px; padding: 0 4px; cursor: grab; touch-action: none; }
+.pnl-griff { flex: none; width: 12px; text-align: center; font-size: var(--text-8); color: var(--faint); }
+.pnl-reiterleiste { display: flex; align-items: center; gap: 2px; flex: 1; min-width: 0; overflow: hidden; }
+.pnl-reiter { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 6px; border: 0; border-radius: var(--r-5); background: none; font-family: inherit; font-size: var(--text-7); letter-spacing: var(--track-label); text-transform: uppercase; color: var(--dim); white-space: nowrap; cursor: grab; touch-action: none; }
+.pnl-reiter .zahl { color: var(--meta); letter-spacing: 0; text-transform: none; }
+/* Mehrere Reiter in einer schmalen Spalte: Namen kürzen statt abschneiden, die Zahl zeigt nur der gewählte */
+.pnl:not([data-einzeln]) .pnl-reiter { flex: 0 1 auto; min-width: 28px; overflow: hidden; }
+.pnl-reiter-name { overflow: hidden; text-overflow: ellipsis; }
+.pnl:not([data-einzeln]) .pnl-reiter:not(.an) .zahl { display: none; }
+.pnl:not([data-einzeln]) .pnl-reiter.an { color: var(--text-soft); background: var(--raised); }
+.pnl:not([data-einzeln]) .pnl-reiter:not(.an):hover { color: var(--text-quiet); }
+.pnl-knoepfe { flex: none; display: flex; gap: 1px; opacity: .5; }
+.pnl-kopf:hover .pnl-knoepfe, .pnl-kopf:focus-within .pnl-knoepfe { opacity: 1; }
+.pnl-knopf { width: 22px; height: 22px; padding: 0; border: 0; border-radius: var(--r-5); background: none; color: var(--meta); font-family: var(--font-icon); font-size: var(--text-9); line-height: 1; cursor: pointer; }
+.pnl-knopf:hover { background: var(--raised); color: var(--text); }
+.pnl-reiter:focus-visible, .pnl-knopf:focus-visible, .pnl-menue-zeile:focus-visible { outline: 1px solid var(--accent-hi); outline-offset: -1px; }
+
+/* Doppelte Titel: der Kopf trägt Name und Zahl */
+.pnl .sb-titel, .pnl .v-titel, .pnl .rz-kopf.statisch > .rz-titel, .pnl .eigenschaften > .w-titel, .pnl .outliner > .w-titel { display: none; }
+.pnl .rz-kopf.statisch:not(:has(.rz-aufnahme)) { display: none; }
+.pnl[data-panel="teil"] .gf-teil > .gf-label:first-child { display: none; }
+.pnl[data-panel="teil"] .gf-teil { padding-top: 6px; }
+.pnl .rz { border-top: 0; padding-top: 2px; }
+.pnl .outliner.szenenbaum { padding-top: 2px; }
+.pnl .outliner { border-top: 0; margin-top: 0; }
+
+/* Unten: Kopf links neben dem Inhalt (der Verlauf behält seine Zeile) */
+.dock-unten > .pnl { flex-direction: row; flex: 1 1 0; min-height: 0; }
+.dock-unten > .pnl.eingeklappt { flex: none; }
+.dock-unten .pnl-kopf { height: auto; align-self: stretch; padding: 0 2px 0 10px; }
+.dock-unten .pnl-inhalt { flex: 1 1 0; min-width: 0; }
+.dock-unten .pnl-inhalt > .verlauf { flex: 1 1 auto; border-top: 0; background: none; padding-left: 8px; }
+
+/* Trenner zwischen Gruppen eines Docks und Ränder der Docks: ziehen oder fokussieren und Pfeiltasten */
+.pnl-trenner { flex: none; position: relative; z-index: 2; height: 5px; margin: -2px 0; cursor: row-resize; }
+.pnl-trenner::after { content: ""; position: absolute; left: 0; right: 0; top: 2px; height: 1px; background: var(--border-2); }
+.pnl-trenner.quer { height: auto; width: 5px; margin: 0 -2px; cursor: col-resize; }
+.pnl-trenner.quer::after { top: 0; bottom: 0; left: 2px; right: auto; width: 1px; height: auto; }
+.dock-griff { position: absolute; z-index: 3; }
+.dock-griff-links { top: 0; bottom: 0; right: 0; width: 5px; cursor: col-resize; }
+.dock-griff-rechts { top: 0; bottom: 0; left: 0; width: 5px; cursor: col-resize; }
+.dock-griff-unten { top: 0; left: 0; right: 0; height: 5px; cursor: row-resize; }
+.dock-griff:hover, .dock-griff:focus-visible, .pnl-trenner:hover::after, .pnl-trenner:focus-visible::after { background: var(--accent-border); outline: none; }
+.dock-griff:focus-visible, .pnl-trenner:focus-visible { outline: none; }
+.pnl-trenner:hover::after, .pnl-trenner:focus-visible::after { background: var(--accent-hi); }
+
+/* Schwebend: eigene Fläche über der Ansicht, Größe an der Ecke */
+.pnl.schwebend { position: fixed; z-index: 35; background: var(--panel); border: var(--stroke); border-radius: var(--r-8); overflow: hidden; }
+.pnl.schwebend > .pnl-kopf { background: var(--bar); border-bottom: var(--hairline); }
+.pnl.schwebend .pnl-inhalt > .verlauf { flex: 1 1 auto; border-top: 0; }
+.pnl-ecke { position: absolute; right: 0; bottom: 0; width: 14px; height: 14px; cursor: nwse-resize; touch-action: none; border-right: 2px solid var(--border); border-bottom: 2px solid var(--border); border-bottom-right-radius: var(--r-8); }
+.pnl-ecke:hover { border-color: var(--accent-hi); }
+
+/* Ziehen: Zonen am Rand der 3D-Fläche, Vorschau der Landefläche, Name am Zeiger */
+html.pnl-zieht, html.pnl-zieht * { cursor: grabbing !important; }
+.pnl-zug { position: fixed; inset: 0; z-index: 45; pointer-events: none; }
+.pnl-zone { position: fixed; background: var(--accent-bg); opacity: .35; }
+.pnl-zone.an { opacity: 0; }
+.pnl-vorschau { position: fixed; background: var(--accent-sel); border: var(--stroke-accent-hi); border-radius: var(--r-8); opacity: .8; }
+.pnl-vorschau.frei { background: none; border-style: dashed; }
+.pnl-geist { position: fixed; padding: 3px 9px; background: var(--card); border: var(--stroke-accent); border-radius: var(--r-7); font-size: var(--text-8); color: var(--text); white-space: nowrap; }
+
+/* Panel-Menü (⋯ im Kopf) */
+.pnl-menue { position: fixed; z-index: 62; min-width: 230px; padding: 4px; background: var(--card); border: var(--stroke); border-radius: var(--r-7); display: flex; flex-direction: column; }
+.pnl-menue-zeile { height: 28px; padding: 0 10px; border: 0; border-radius: var(--r-5); background: none; text-align: left; font: inherit; font-size: var(--text-9); color: var(--text-soft); cursor: pointer; white-space: nowrap; }
+.pnl-menue-zeile:hover:not(:disabled), .pnl-menue-zeile:focus-visible { background: var(--accent-sel); color: var(--text); }
+.pnl-menue-zeile:disabled { color: var(--faint); cursor: default; }
+.pnl-menue-trenner { height: 1px; margin: 4px 6px; background: var(--border-2); }

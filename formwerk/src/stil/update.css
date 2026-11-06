@@ -1,0 +1,20 @@
+/* Auto-Updater (0.96): Hinweis unten rechts im Stil der Meldungen, Bestätigungsdialog im Rahmen-Stil, Textfeld der Einstellungen */
+.update-hinweis { position: fixed; right: 16px; bottom: 40px; z-index: 60; display: flex; align-items: center; gap: var(--space-5); max-width: min(560px, calc(100vw - 32px)); padding: var(--space-4) var(--space-5) var(--space-4) var(--space-6); border-radius: var(--r-8); background: var(--surface-overlay-strong, var(--panel)); border: 1px solid var(--accent-border); color: var(--text); box-shadow: 0 10px 30px rgba(0, 0, 0, .4); font-size: var(--text-8); }
+.update-hinweis .u-punkt { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--accent-hi); }
+.update-hinweis .u-text { flex: 1; line-height: 1.35; }
+.update-hinweis .u-knoepfe { flex: none; display: flex; gap: var(--space-3); }
+.update-hinweis button { font: inherit; background: var(--raised); border: 1px solid var(--border); border-radius: var(--r-6); padding: 3px 9px; color: var(--muted); cursor: pointer; }
+.update-hinweis button:hover { color: var(--text); border-color: var(--border-focus, var(--accent-hi)); }
+.update-hinweis button.u-primaer { background: var(--accent-bg); border-color: var(--accent-border); color: var(--text); font-weight: 600; }
+.update-hinweis button.u-primaer:hover { border-color: var(--accent-hi); }
+.update-hinweis button.u-zu { padding: 3px 7px; }
+.rahmen-dialog.update-dialog { width: 480px; padding: 18px 20px; }
+.update-dialog .u-neu { color: var(--text-soft); line-height: 1.4; max-height: 9em; overflow: auto; }
+.update-dialog .u-neu b { color: var(--text); font-weight: 600; }
+.update-dialog .u-schritte { margin: var(--space-5) 0 0; padding-left: var(--space-9); color: var(--muted); line-height: 1.45; }
+.update-dialog .u-warnung { color: #f87171; }
+.e-text { display: inline-flex; align-items: center; background: var(--card); border: 1px solid var(--border); border-radius: var(--r-6); padding: var(--space-1) var(--space-4); }
+.e-text:focus-within { border-color: var(--accent-hi); }
+.e-text.falsch { border-color: var(--danger); }
+.e-text input { width: 260px; background: none; border: 0; outline: none; color: var(--text); font-family: var(--font-mono); font-size: var(--text-8); }
+.e-text.e-pfad { max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: var(--text-8); color: var(--text); padding: 3px 8px; }

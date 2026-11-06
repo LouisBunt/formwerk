@@ -1,0 +1,109 @@
+// Oberflächenseite des Netz-Kerns (G11a): typisierte Anfragen als Promises. Im Browser/Electron an einen eigenen
+// Worker (worker.ts), in Node (Tests, Skripte) direkt im selben Prozess.
+// - Eingänge werden kopiert, nie übertragen: Szenen-Netze sind geteilt und dürfen nicht „detached“ werden.
+// - Stürzt der Worker ab oder ist sein Speicher voll („speicher“), startet die nächste Anfrage einen frischen
+//   (der WASM-Heap schrumpft nie – ein neuer Worker ist der einzige Weg zurück).
+// - Abbrechen (AbortSignal, z. B. Esc im Befehl) beendet den Worker: WASM-Rechnungen lassen sich nicht anhalten.
+//   Die übrigen offenen Anfragen (z. B. Anzeige eines anderen Netzes) gehen an den frischen Worker, statt mit
+//   abgebrochen zu werden.
+
+import type { NetzAnfragen, NetzArt, NetzErgebnisse } from "./logik.ts";
+import { fehlerAusDaten, NetzFehler, type NetzFehlerDaten } from "./typen.ts";
+
+export interface NetzDienst {
+  anfrage<A extends NetzArt>(art: A, daten: NetzAnfragen[A], o?: { signal?: AbortSignal }): Promise<NetzErgebnisse[A]>;
+}
+
+type Antwort = { id: number; ok: true; ergebnis: unknown } | { id: number; ok: false; fehler: NetzFehlerDaten };
+type Wartend = { erfuellen: (e: unknown) => void; ablehnen: (e: Error) => void; nachricht: { id: number; art: NetzArt; daten: unknown } };
+
+export const netzZaehler = { anfragen: 0, offen: 0, neustarts: 0 }; // für Tests und Diagnose
+
+class WorkerDienst implements NetzDienst {
+  private worker: Worker | null = null;
+  private naechste = 1;
+  private wartend = new Map<number, Wartend>();
+
+  private holen(): Worker {
+    if (this.worker) return this.worker;
+    const w = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
+    w.onmessage = (ev: MessageEvent<Antwort>) => {
+      const x = this.wartend.get(ev.data.id);
+      this.wartend.delete(ev.data.id);
+      netzZaehler.offen = this.wartend.size;
+      if (!x) return;
+      if (ev.data.ok) x.erfuellen(ev.data.ergebnis);
+      else {
+        const f = fehlerAusDaten(ev.data.fehler);
+        if (f.art === "speicher") this.neustart(null); // frischer Heap für die nächste Anfrage
+        x.ablehnen(f);
+      }
+    };
+    w.onerror = (ev) => this.neustart(new NetzFehler("unbekannt", `Netz-Kern abgestürzt: ${ev.message || "Worker-Fehler"}`, { reparierbar: false }));
+    w.onmessageerror = () => this.neustart(new NetzFehler("unbekannt", "Netz-Kern: Nachricht nicht lesbar", { reparierbar: false }));
+    this.worker = w;
+    return w;
+  }
+
+  // Worker beenden; offene Anfragen mit `grund` ablehnen (null: nur beenden, wenn nichts mehr offen ist)
+  private neustart(grund: Error | null) {
+    if (!grund && this.wartend.size) return;
+    this.worker?.terminate();
+    this.worker = null;
+    netzZaehler.neustarts++;
+    for (const w of this.wartend.values()) w.ablehnen(grund!);
+    this.wartend.clear();
+    netzZaehler.offen = 0;
+  }
+
+  // Eine Anfrage abbrechen: Worker beenden, sie ablehnen, die übrigen an einen frischen Worker schicken
+  private abbrechen(id: number) {
+    const x = this.wartend.get(id);
+    if (!x) return;
+    this.wartend.delete(id);
+    this.worker?.terminate();
+    this.worker = null;
+    netzZaehler.neustarts++;
+    x.ablehnen(new NetzFehler("abgebrochen", "Abgebrochen", { reparierbar: false }));
+    netzZaehler.offen = this.wartend.size;
+    if (this.wartend.size) {
+      const w = this.holen();
+      for (const r of this.wartend.values()) w.postMessage(r.nachricht);
+    }
+  }
+
+  anfrage<A extends NetzArt>(art: A, daten: NetzAnfragen[A], o: { signal?: AbortSignal } = {}): Promise<NetzErgebnisse[A]> {
+    if (o.signal?.aborted) return Promise.reject(new NetzFehler("abgebrochen", "Abgebrochen", { reparierbar: false }));
+    const id = this.naechste++;
+    netzZaehler.anfragen++;
+    return new Promise<NetzErgebnisse[A]>((erfuellen, ablehnen) => {
+      const abbruch = () => this.abbrechen(id);
+      o.signal?.addEventListener("abort", abbruch, { once: true });
+      const ende = () => o.signal?.removeEventListener("abort", abbruch);
+      const nachricht = { id, art, daten };
+      this.wartend.set(id, { erfuellen: (e) => (ende(), erfuellen(e as NetzErgebnisse[A])), ablehnen: (e) => (ende(), ablehnen(e)), nachricht });
+      netzZaehler.offen = this.wartend.size;
+      this.holen().postMessage(nachricht);
+    });
+  }
+}
+
+// Direkt (Node): gleiche Logik, gleiche Fehler; Ergebnisse ohne Übertragung
+function direktDienst(): NetzDienst {
+  return {
+    async anfrage(art, daten, o = {}) {
+      if (o.signal?.aborted) throw new NetzFehler("abgebrochen", "Abgebrochen", { reparierbar: false });
+      netzZaehler.anfragen++;
+      const [{ ausfuehren }, { manifoldLaden }] = await Promise.all([import("./logik.ts"), import("./manifold.ts")]);
+      return (await ausfuehren(art, daten, () => manifoldLaden())).ergebnis;
+    },
+  };
+}
+
+let dienst: NetzDienst | null = null;
+export function netzDienst(): NetzDienst {
+  dienst ??= typeof window !== "undefined" && typeof Worker !== "undefined" ? new WorkerDienst() : direktDienst();
+  return dienst;
+}
+// Tests: eigenen Dienst einsetzen (null: wieder automatisch)
+export const netzDienstSetzen = (d: NetzDienst | null) => void (dienst = d);

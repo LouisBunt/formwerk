@@ -1,0 +1,36 @@
+{
+  "nr": "1",
+  "aufgabe": "Handyhalter innen 78, 2× Senkkopf M4, Außenkanten 1 mm gefast, STL",
+  "aufrufe": [
+    {
+      "werkzeug": "formwerk_stapel",
+      "argumente": {
+        "name": "Handyhalter",
+        "schritte": [
+          { "befehl": "koerper.quader", "antworten": ["@-42,-40,0", "84 80", "5"], "als": "$halter" },
+          { "befehl": "koerper.quader", "antworten": ["@-42,-40,0", "3 80", "17"], "als": "$wandL" },
+          { "befehl": "koerper.quader", "antworten": ["@39,-40,0", "3 80", "17"], "als": "$wandR" },
+          { "befehl": "koerper.vereinen", "auswahl": { "objekte": ["$halter", "$wandL", "$wandR"] } },
+          { "pruefe": { "objekt": "$halter", "min": [-42, -40, 0], "max": [42, 40, 17], "volumen": { "soll": "halterRoh" } } },
+          { "befehl": "koerper.bohrung", "antworten": ["groesse=M4", "typ=senkkopf", "passung=normal", "seite=hier", "mutter=ohne", "tropfen=aus", "@0,-20,5", "@0,20,5", "fertig"] },
+          { "pruefe": { "objekt": "$halter", "volumen": { "soll": "halterGebohrt" } } },
+          { "befehl": "bearbeiten.fase", "auswahl": { "teile": [{ "objekt": "$halter", "art": "kante", "filter": { "kante": "konvex", "nicht": { "typ": "kreis" } } }] }, "antworten": ["1"] }
+        ]
+      }
+    },
+    { "werkzeug": "formwerk_bild", "argumente": { "ansicht": "raster" } },
+    { "werkzeug": "formwerk_export", "argumente": { "pfad": "halter.stl" } },
+    { "werkzeug": "formwerk_projekt", "argumente": { "aktion": "speichern", "pfad": "halter.3mf" } }
+  ],
+  "pruefungen": [
+    { "art": "huelle", "objekt": "$halter", "min": [-42, -40, 0], "max": [42, 40, 17] },
+    { "art": "volumen", "objekt": "$halter", "soll": "halterFertig", "relativ": 0.001 },
+    { "art": "anzahl", "objekt": "$halter", "teil": "flaeche", "filter": { "loch": true, "typ": "zylinder" }, "anzahl": 2 },
+    { "art": "messen", "auftrag": { "a": { "objekt": "$halter", "art": "kante", "filter": { "typ": "kreis", "z": 5, "in": { "min": [-6, -26, 4], "max": [6, -14, 6] } } } }, "wert": "a.durchmesser", "soll": "m4Senkung" },
+    { "art": "messen", "auftrag": { "a": { "objekt": "$halter", "art": "kante", "filter": { "typ": "kreis", "z": 5, "in": { "min": [-6, 14, 4], "max": [6, 26, 6] } } } }, "wert": "a.durchmesser", "soll": "m4Senkung" },
+    { "art": "kanten", "objekt": "$halter", "filter": { "kante": "konvex", "nicht": { "typ": "kreis" } }, "knickMax": 46 },
+    { "art": "datei", "pfad": "halter.stl", "format": "stl", "dicht": true, "volumen": "halterFertig", "relativ": 0.002 },
+    { "art": "datei", "pfad": "halter.3mf", "format": "3mf" }
+  ],
+  "budget": { "aufrufe": 4, "zeichen": 8192 }
+}

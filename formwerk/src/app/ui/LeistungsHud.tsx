@@ -1,0 +1,34 @@
+// Leistungs-HUD (F3): Bildrate, Bildzeit, Zeichenaufrufe, Dreiecke, Kern-Zeiten. Liest 4× je Sekunde.
+
+import { useEffect, useState } from "preact/hooks";
+import { leistung, type Leistungsdaten } from "../../diagnose/leistung.ts";
+import { einstellungen } from "../../zustand/einstellungen.ts";
+
+const z = (v: number, s = 1) => v.toLocaleString("de-DE", { minimumFractionDigits: s, maximumFractionDigits: s });
+
+export function LeistungsHud() {
+  const an = einstellungen.value.leistungsHud;
+  const [d, setD] = useState<Leistungsdaten | null>(null);
+  useEffect(() => {
+    if (!an) return;
+    setD(leistung());
+    const id = setInterval(() => setD(leistung()), 250);
+    return () => clearInterval(id);
+  }, [an]);
+  if (!an || !d) return null;
+  const knapp = d.bildMs.p95 > 16;
+  return (
+    <div class="hud leistungs-hud" data-testid="leistungs-hud">
+      <div class={knapp ? "warn" : ""}>
+        <b>{z(d.fps, 0)}</b> fps · Bild {z(d.bildMs.median)} / p95 {z(d.bildMs.p95)} ms
+      </div>
+      <div>
+        {d.zeichenaufrufe} Aufrufe · {d.dreiecke.toLocaleString("de-DE")} Dreiecke
+      </div>
+      <div>
+        Kern {d.kern.letzte ? `${d.kern.letzte.art} ${z(d.kern.letzte.ms, 0)} ms` : "–"} · p95 {z(d.kern.p95, 0)} ms
+      </div>
+      {d.speicherMb !== null && <div>JS-Speicher {z(d.speicherMb, 0)} MB</div>}
+    </div>
+  );
+}

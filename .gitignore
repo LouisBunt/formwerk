@@ -1,0 +1,25 @@
+node_modules/
+dist/
+/release/
+.ui-test/
+.e2e-ergebnisse/
+referenzen/
+native/build/
+native/build-*/
+native/.cache/
+*.log
+__pycache__/
+.directory
+
+# Rust-Bau des Skizzen-Lösers
+drittanbieter/target/
+
+# private Arbeitsdateien (nie committen)
+GPT-*.md
+formwerk/.pruef/
+.pruef/
+design/design-2*.html
+entwurf/prompt-pfad-editor.md
+entwurf/prompt-*.md
+# node_modules auch als Symlink (ohne Schrägstrich)
+node_modules

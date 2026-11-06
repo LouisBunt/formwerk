@@ -1,0 +1,43 @@
+Formwerk – CAD für den 3D-Druck (https://github.com/LouisBunt/formwerk)
+
+Übernommenes und angepasstes Material Dritter
+=============================================
+
+SolidCraft (https://github.com/tangency-labs/solidcraft)
+Copyright (c) 2026 SolidCraft contributors.
+Lizenz: MIT OR Apache-2.0 (LICENSE-MIT, LICENSE-APACHE im SolidCraft-Repo).
+Die NOTICE von SolidCraft liegt wörtlich in drittanbieter/solidcraft/NOTICE.upstream (im Paket unter
+lizenzen/solidcraft/).
+
+  - src/fern/aliase.ts – `naechster` (der nächste erlaubte Schlüssel bei Tippfehlern, Schwelle ⌊Länge/3⌋, mindestens
+    eine Änderung) nach crates/engine/src/schema/check.rs `nearest`.
+  - Ideen ohne übernommenen Code (F12 MCP 2.0): Stapel mit Rollback und Prüf-Schritten (crates/mcp tools.rs),
+    Messen mit Items (docs/mcp.md), Agenten-Zeiger (ui-egui/src/agent_cursor.rs), Wirkungsklassen der Werkzeuge,
+    Hilfe-Themen im Bündel (skill_reference).
+  - electron/updater.cjs (Auto-Updater, 0.96) – `pruefsummeAusListe` (SHA256SUMS-Zeilen „<hex>  <name>“ bzw.
+    „<hex> *<name>“) nach crates/ui-egui/src/update/install.rs `expected_sha256`; Ideen ohne übernommenen Code: die
+    Prüfung gegen SHA256SUMS wird nie übersprungen, stille Suche beim Start, „Diese Version überspringen“
+    (crates/ui-egui/src/update.rs).
+  - src/umwandeln/ (0.96 STL → echter Körper) – Ideen ohne übernommenen Code aus crates/kernel/src/mesh_convert.rs
+    `convert_prismatic_mesh` und crates/engine/src/cmd/mesh.rs: geschlossenes, gleichsinniges Netz als Vorbedingung,
+    Dreiecks-Grenze mit klarer Meldung, Toleranz-Bereich, Zylinder nur, wo sie in der Toleranz „zertifiziert“ sind,
+    nichts Stilles bei Unpassendem.
+  - scripts/claim/ (Claim-Bot) und scripts/triage/ (Triage-Bot, `braucht-info`) im Wurzelordner des Repos – portiert
+    und an Formwerk angepasst (deutsche Antworten, Labels, Pfade) nach scripts/claim/claim.js,
+    scripts/triage/triage.js und scripts/triage/needs-info.js samt Tests; scripts/geschuetzt/ nach dem Vorbild von
+    scripts/kernel-paused/kernel-paused.js. Aufbau der Workflows (.github/workflows/claim.yml, triage.yml,
+    geschuetzt.yml) nach SolidCraft .github/workflows/claim.yml, triage.yml, kernel-paused.yml; Gliederung von
+    AGENTS.md, skills/, CONTRIBUTING.md, SECURITY.md und .coderabbit.yaml nach SolidCraft (eigener Text).
+
+Formwerk selbst
+===============
+
+Copyright (c) 2026 Louis (LouisBunt) und Formwerk-Mitwirkende.
+Lizenz: MIT OR Apache-2.0 (LICENSE-MIT, LICENSE-APACHE im Wurzelordner des Repos). Lizenzen der mitgelieferten
+Bibliotheken Dritter (u. a. OpenCascade, LGPL-2.1 mit Ausnahme) bleiben unberührt; siehe dist-lizenzen/DRITTANBIETER.txt
+im Paket und drittanbieter/.
+
+Schriftzug (src/stil/bild/wortmarke.svg): Glyphen-Umrisse aus Sedgwick Ave Display (Copyright 2017 The Sedgwick Ave
+Project Authors, https://github.com/googlefonts/sedgwickave, SIL Open Font License 1.1, npm-Paket
+@fontsource/sedgwick-ave-display), mit scripts/wortmarke-svg.py zu Pfaden gewandelt; Lizenztext in
+src/stil/bild/wortmarke-schrift-LIZENZ.txt. Die Schriftdatei selbst liegt dem Schriftzug nicht bei.

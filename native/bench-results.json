@@ -1,0 +1,45 @@
+{
+  "timestamp": "2026-10-18T03:20:42.344Z",
+  "node": "v26.10.0",
+  "occt": "7.9.3",
+  "replicad": "1.1.0",
+  "replicadOpencascadejs": "1.1.0",
+  "platform": "linux x64",
+  "cpu": "AMD Ryzen 7 5700X 8-Core Processor",
+  "rounds": 20,
+  "warmups": 3,
+  "options": {
+    "tolerance": 0.01,
+    "angularTolerance": 0.2
+  },
+  "exactVolumeMm3": 125464.1413816431,
+  "analyticVolumeMm3": 125464.14138164313,
+  "nativeModeledMeshVolumeMm3": 125454.00057002026,
+  "relativeNativeWasmVolumeDifference": 1.1102230246251565e-16,
+  "rows": [
+    {
+      "method": "Nativ synchron (frisch)",
+      "medianMs": 22.132927000000052,
+      "triangles": 7340,
+      "volumeMm3": 125454.00057002026
+    },
+    {
+      "method": "Nativ async (frisch)",
+      "medianMs": 21.91711149999992,
+      "triangles": 7340,
+      "volumeMm3": 125454.00057002026
+    },
+    {
+      "method": "WASM shape.mesh (frisch)",
+      "medianMs": 26.66325500000005,
+      "triangles": 7340,
+      "volumeMm3": 125454.00057002027
+    },
+    {
+      "method": "WASM shape.mesh (wiederholt)",
+      "medianMs": 26.864620999999943,
+      "triangles": 7340,
+      "volumeMm3": 125454.00057002027
+    }
+  ]
+}

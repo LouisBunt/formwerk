@@ -1,0 +1,20 @@
+Open CASCADE Technology (OCCT) 7.9.3
+Rechteinhaber: OPEN CASCADE SAS – https://dev.opencascade.org
+Lizenz: GNU LGPL 2.1 mit der Open-CASCADE-Ausnahme 1.0 (LICENSE_LGPL_21.txt, OCCT_LGPL_EXCEPTION.txt).
+
+Formwerk liefert die OCCT-Bibliotheken (libTK*.so.7.9) unverändert als eigene, dynamisch geladene Dateien mit
+(native/occt-buendeln.mjs kopiert sie aus dem OpenCascade-Paket des Build-Rechners nach resources/native/occt/).
+Sie lassen sich gegen eine andere OCCT-7.9-Version austauschen. Quellcode: https://github.com/Open-Cascade-SAS/OCCT
+(Tag V7_9_3). Der WASM-Kern (replicad-opencascadejs, LGPL-2.1) bringt seinen Lizenztext im npm-Paket mit
+(siehe DRITTANBIETER.txt).
+Die Lizenztexte stammen aus /usr/share/licenses/opencascade/ des OpenCascade-Pakets 7.9.3.
+
+Quellcode (LGPL-2.1 §6):
+- OCCT 7.9.3, unverändert: https://github.com/Open-Cascade-SAS/OCCT/tree/V7_9_3
+- WASM-Kern replicad-opencascadejs (OCCT als WebAssembly, LGPL-2.1, unverändert aus npm):
+  https://github.com/sgenoud/replicad (Paket packages/replicad-opencascadejs); er liegt im Programm unter
+  resources/app.asar → dist/assets/replicad_single-*.wasm (asar ist ein offenes Archivformat, die Datei lässt sich
+  austauschen).
+Auf Anfrage geben die Formwerk-Maintainer für jede ausgelieferte Version den genauen Quellcode der verwendeten
+OCCT-Bibliotheken heraus (mindestens drei Jahre ab der Veröffentlichung dieser Version); Kontakt über die Issues
+des Formwerk-Repos. Eigene Änderungen an OCCT gibt es nicht.

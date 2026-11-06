@@ -1,0 +1,136 @@
+# CI für Formwerk (CONTRIBUTING.md, „Tests“). Läuft bei jedem PR und jedem Push auf main.
+#
+# Annahmen (Stand 1.0):
+# - Der OCCT-WASM-Kern kommt fertig aus npm (replicad-opencascadejs), der Skizzen-Löser liegt gebaut im Repo
+#   (formwerk/src/loeser/wasm/, neu bauen nur mit Rust: npm run build:loeser). Emscripten oder Rust braucht die CI
+#   also nicht; `npm ci` in formwerk/ genügt.
+# - Der native Kern (fwkern, native/, C++ gegen System-OCCT 7.9.3) wird hier NICHT gebaut. FORMWERK_OHNE_NATIV=1
+#   lässt alle `--kern=nativ`-Läufe weg (scripts/test-ci.mjs) und die E2E-Specs, die ihn voraussetzen, überspringen
+#   sich. Den nativen Kern prüft Louis lokal mit `npm run test:alle` vor jedem Release.
+# - Geteilte Runner sind langsamer als ein Desktop: FORMWERK_ZEITFAKTOR=3 macht die Zeitgrenzen der Unit-Tests
+#   großzügiger (scripts/zeitbudget.ts); bekannte Zeit-Wackler bekommen in test:ci und in Playwright einen
+#   zweiten Versuch.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  FORMWERK_OHNE_NATIV: '1'
+  FORMWERK_ZEITFAKTOR: '3'
+  NODE_VERSION: '26'
+
+jobs:
+  bots:
+    name: Bot-Tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Claim-, Triage- und Schutz-Bot (node --test, ohne Netz)
+        run: node --test scripts/claim/*.test.js scripts/triage/*.test.js scripts/geschuetzt/*.test.js
+
+  pruefen:
+    name: Typprüfung und Unit-Tests (WASM)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: formwerk
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: formwerk/package-lock.json
+      - name: Abhängigkeiten (npm ci)
+        run: npm ci
+      - name: Typprüfung (tsc --noEmit)
+        run: npm run typecheck
+      - name: Unit-Tests ohne nativen Kern (npm run test:ci)
+        run: npm run test:ci -- --ohne-typecheck
+
+  bauen:
+    name: Build (vite)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: formwerk
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: formwerk/package-lock.json
+      - name: Abhängigkeiten (npm ci)
+        run: npm ci
+      - name: App bauen (vite build)
+        run: npm run build
+      - name: Fern-CLI bündeln (vite build -c vite.fern.config.ts)
+        run: npm run build:fern
+
+  e2e:
+    name: E2E (Electron headless, WASM-Kern)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    defaults:
+      run:
+        working-directory: formwerk
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: formwerk/package-lock.json
+      - name: Abhängigkeiten (npm ci)
+        run: npm ci
+      - name: Electron-Binärdatei holen
+        # Electron 44 lädt die Binärdatei erst beim ersten Start; hier vorab, damit Fehler beim Laden früh auffallen.
+        run: node node_modules/electron/install.js
+      - name: Pakete für Electron und xvfb
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb libnss3 libgbm1 libasound2t64 libgtk-3-0 fonts-dejavu-core
+      - name: Chromium-Sandbox erlauben (Ubuntu 24.04 sperrt unprivilegierte User-Namespaces)
+        working-directory: .
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: E2E (npm run e2e unter xvfb)
+        run: xvfb-run -a npm run e2e
+      - name: Ergebnisse bei Fehlern hochladen (Traces)
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-ergebnisse
+          path: formwerk/.e2e-ergebnisse/
+          retention-days: 7
+          include-hidden-files: true # .e2e-ergebnisse beginnt mit einem Punkt
+          if-no-files-found: ignore

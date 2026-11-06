@@ -1,0 +1,58 @@
+// Live-Modus einhängen (F12 E): Bühne und Haken (fern/live.ts), Einstellungen `live`, Louis' Vorrang (Auto-Pause bei Klick
+// oder Taste, Esc bricht das Vorspiel ab) und die Übergabe. Nur in Louis' Fenster – die unsichtbare Instanz und der reine
+// Browser bleiben ohne (niemand sähe den Zeiger).
+import { effect } from "@preact/signals";
+import { liveEsc, liveKonfig, liveLouisAusEinstellung, liveNutzerEingriff, liveStarten } from "../../fern/live.ts";
+import { methodenLiveAnmelden } from "../../fern/methoden-live.ts";
+import { einstellen, einstellungen } from "../../zustand/einstellungen.ts";
+import { domBuehne } from "./buehne.ts";
+import { uebergabeEinhaengen } from "./uebergabe.ts";
+
+const IM_SLOT = "[data-slot='agent']";
+const NUR_MODIFIKATOR = new Set(["Shift", "Control", "Alt", "Meta", "AltGraph", "CapsLock"]);
+
+export function liveAppStarten(): () => void {
+  if (typeof window === "undefined" || !window.formwerk || window.formwerkUnsichtbar) return () => {};
+  methodenLiveAnmelden();
+  uebergabeEinhaengen();
+  let letzte = JSON.stringify(einstellungen.peek().live);
+  liveKonfig.value = { ...einstellungen.peek().live };
+  const aus = liveStarten(domBuehne(), {
+    // nur Louis' eigene Wahl über die gespeicherten Werte legen (Claudes flüchtige bleiben ungespeichert)
+    speichern: (louis) => {
+      const neu = { ...einstellungen.peek().live, ...louis };
+      letzte = JSON.stringify(neu);
+      einstellen("live", neu);
+    },
+  });
+  liveLouisAusEinstellung(einstellungen.peek().live);
+  // Änderungen in den Einstellungen (nicht die der Fernsteuerung) gelten sofort
+  const e = effect(() => {
+    const l = einstellungen.value.live;
+    const json = JSON.stringify(l);
+    if (json === letzte) return;
+    letzte = json;
+    liveKonfig.value = { ...l };
+    liveLouisAusEinstellung(l);
+  });
+  // Louis' Vorrang (E4): ein Klick oder eine Taste außerhalb der Leiste friert Claude ein; Kamera drehen und zoomen zählt nicht
+  const maus = (ev: PointerEvent) => {
+    if (!ev.isTrusted || (ev.target as Element | null)?.closest?.(IM_SLOT)) return;
+    const aufLeinwand = (ev.target as Element | null)?.closest?.(".ansicht2-canvas, canvas");
+    if (ev.button !== 0 && aufLeinwand) return; // mittlere/rechte Taste auf der Leinwand: Kamera
+    liveNutzerEingriff();
+  };
+  const taste = (ev: KeyboardEvent) => {
+    if (!ev.isTrusted || (ev.target as Element | null)?.closest?.(IM_SLOT) || NUR_MODIFIKATOR.has(ev.key)) return;
+    if (ev.key === "Escape") return void liveEsc();
+    liveNutzerEingriff();
+  };
+  window.addEventListener("pointerdown", maus, true);
+  window.addEventListener("keydown", taste, true);
+  return () => {
+    window.removeEventListener("pointerdown", maus, true);
+    window.removeEventListener("keydown", taste, true);
+    e();
+    aus();
+  };
+}

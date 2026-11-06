@@ -1,0 +1,244 @@
+/* Design-Tokens „Midnight“ (Formwerks Grund-Design-System, Farbwelt „Violett“; die übrigen Farbwelten überschreiben sie in
+   farbwelten.ts). Schriften kommen lokal über @fontsource. */
+/* ── colors.css ── */
+/* Exact values of the original design: no rounding, no re-derivation. */
+:root{
+  /* surfaces, darkest to lightest */
+  --void:#080a0d;          /* behind the viewport */
+  --title-top:#0a0c10;     /* title bar gradient, top */
+  --title-bot:#050709;     /* title bar gradient, bottom */
+  --app:#0b0d10;           /* window background */
+  --panel:#0e1114;         /* side columns */
+  --bar:#0f1216;           /* tool bar, status bar, pills */
+  --card-alt:#12161b;      /* inactive chips, menu tiles */
+  --card:#14181e;          /* raised surfaces, inputs, menus */
+  --raised:#1c2229;        /* buttons */
+  --raised-2:#232a33;      /* button hover */
+  --row-hover:#181d23;     /* tree row hover */
+  --scrub-track:#0a0d10;   /* scrubber groove */
+
+  /* lines */
+  --border:#23282f;
+  --border-2:#1c2128;      /* subtler: title-bar underline, panel edges */
+  --border-focus:#3a434f;  /* input focus */
+  --scroll-thumb:#262c35;
+
+  /* type */
+  --text:#e8eaee;
+  --text-soft:#b6bdc8;
+  --text-quiet:#cdd3dc;    /* labels on overlays */
+  --muted:#8a93a0;
+  --dim:#5f6874;
+  --faint:#4c545e;         /* disabled */
+  --meta:#7d8693;          /* stats, inactive tab labels */
+  --tool-label:#9aa3b0;    /* tool-bar words */
+  --menu-label:#99a2af;    /* menu bar words */
+  --brand-ink:#c9b6e8;     /* the wordmark */
+
+  /* accent — violet, replacing the gold this started with */
+  --accent:#a855f7;
+  --accent-hi:#c084fc;     /* hover, and the border of an accent button */
+  --accent-bg:#1e1030;     /* accent on a surface: an active chip */
+  --accent-border:#4c2a75;
+  --accent-sel:#1a1226;    /* list-row selection tint */
+  --on-accent:#ffffff;
+
+  /* signals */
+  --danger:#ef4444;        /* close button on hover */
+  --ok:#5bbd7a;            /* status dot */
+  --achse-x:#ef4444; --achse-y:#22c55e; --achse-z:#3b82f6;   /* X/Y/Z-Chips der Objektkarte (F14) */
+
+  /* Claude (F12 E, Live-Modus): Zeiger, Hervorhebung, Schrittleiste – --agent gleich AGENT_FARBE (app/ansicht/pruefbild.ts),
+     sonst nirgends benutzt. -grund trägt weiße Schrift (≥ 4,5:1), -text steht auf dunklem Grund, -bg ist die Fläche. */
+  --agent:#8b5cf6;
+  --agent-grund:#6d28d9;
+  --agent-auf:#ffffff;
+  --agent-text:#c4b5fd;
+  --agent-bg:rgba(139,92,246,.16);
+  --agent-rand:rgba(139,92,246,.6);
+
+  /* quality scale (grey → orange), deliberately outside the theme */
+  --q-poor:#9d9d9d;
+  --q-common:#e8eaee;
+  --q-uncommon:#1eff00;
+  --q-rare:#0070dd;
+  --q-epic:#a335ee;
+  --q-legendary:#ff8000;
+  --q-artifact:#e6cc80;
+  --q-heirloom:#00ccff;
+  --q-unknown:#7d8693;
+
+  /* semantic aliases */
+  --surface-window:var(--app);
+  --surface-column:var(--panel);
+  --surface-bar:var(--bar);
+  --surface-card:var(--card);
+  --surface-control:var(--card);
+  --surface-button:var(--raised);
+  --surface-overlay:rgba(14,17,20,.86);   /* HUD frames over the GL canvas */
+  --surface-overlay-strong:rgba(14,17,20,.88);
+  --surface-overlay-accent:rgba(30,16,48,.92);
+  --text-body:var(--text-soft);
+  --text-heading:var(--text);
+  --text-label:var(--dim);
+  --text-value:var(--muted);
+  --text-disabled:var(--faint);
+  --stroke-hairline:var(--border-2);
+  --stroke-control:var(--border);
+}
+
+/* ── typography.css ── */
+/* Type sizes come from point sizes: the px values are those points at 96 dpi (pt x 1.333), kept as fractions
+   rather than snapped to whole pixels. */
+:root{
+  --font-ui:"IBM Plex Sans","Segoe UI",sans-serif;
+  --font-mono:"IBM Plex Mono",Consolas,monospace;
+  --font-display:Cinzel,Georgia,serif;
+  --font-icon:"Segoe UI Symbol","Segoe UI",sans-serif;
+
+  --text-7:9.33px;   /* 7pt  — status bar, micro labels, version */
+  --text-8:10.67px;  /* 8pt  — the workhorse: chips, tree rows, meta */
+  --text-9:12px;     /* 9pt  — buttons, inputs, tabs, menu bar */
+  --text-10:13.33px; /* 10pt — the empty-viewport hint */
+  --text-13:17.33px; /* 13pt — the avatar initial */
+  --text-14:18.67px; /* 14pt — splash wordmark */
+
+  --weight-normal:400;
+  --weight-demi:600;  /* demi bold: active tabs, primary buttons, the wordmark */
+
+  --track-wordmark:1.3px;  /* absolute, not em — Cinzel's caps at 9pt */
+  --track-display:0.6px;   /* what Morpheus gets when it takes over */
+  --track-label:1.3px;     /* ERGEBNISSE, ANPASSUNG */
+
+  --leading-tight:1.15;
+  --leading-body:1.5;
+}
+
+/* ── spacing.css ── */
+/* Fixed dimensions of the shell, and the paddings actually in the source. */
+:root{
+  --space-1:2px;
+  --space-2:4px;
+  --space-3:6px;
+  --space-4:8px;
+  --space-5:10px;
+  --space-6:12px;
+  --space-7:14px;
+  --space-8:16px;
+  --space-9:18px;
+  --space-10:24px;
+
+  --h-titlebar:38px;
+  --h-toolbar:30px;
+  --h-statusbar:24px;
+  --h-timeline:104px;
+  --h-tab:38px;
+  --h-search:32px;
+  --h-field:28px;
+  --h-scrubber:26px;
+  --h-list:150px;
+  --h-window-button:22px;
+  --w-window-button:30px;
+  --w-browser:288px;
+  --w-inspector:324px;
+  --w-slot-label:88px;
+  --w-light-label:74px;
+  --w-scrollbar:10px;
+  --window-min:1480px;
+  --window-h:900px;
+
+  --pad-viewport:14px;
+  --pad-inspector:16px 16px 24px;
+  --pad-chip:3px 10px;
+  --pad-chip-sm:3px 8px;
+  --pad-preset:6px 11px;
+  --pad-button:8px 14px;
+  --pad-button-lg:9px 14px;
+  --pad-button-flat:8px 12px;
+  --pad-field:4px 8px;
+  --pad-menu-tile:5px 13px;
+  --pad-menu-item:5px 30px 5px 24px;
+  --pad-overlay:6px 12px;
+  --pad-row:3px 2px;
+}
+
+/* ── radius.css ── */
+/* Nine radii, each earned by a specific control. They do not sit on a scale and
+   are not rounded to one — a chip is 9px because the chip is 9px. */
+:root{
+  --r-1:1px;   /* scrubber handle */
+  --r-2:2px;   /* slider groove */
+  --r-3:3px;   /* checkbox indicator, status dot */
+  --r-4:4px;   /* tree row, small scrollbar thumb */
+  --r-5:5px;   /* menu item, window button, tempo chip, dialog control */
+  --r-6:6px;   /* icon button, field, camera preset, list */
+  --r-7:7px;   /* search input, menu tile, primary button */
+  --r-8:8px;   /* card, HUD overlay, export button */
+  --r-9:9px;   /* chip, viewport rail */
+  --r-10:10px; /* status pill */
+  --r-full:999px;
+}
+
+/* ── elevation.css ── */
+/* There are no drop shadows anywhere in this interface. Depth is carried by the
+   surface ladder and 1px lines, and over the GL canvas by translucency. */
+:root{
+  --shadow-none:none;
+  --hairline:1px solid var(--border-2);
+  --stroke:1px solid var(--border);
+  --stroke-accent:1px solid var(--accent-border);
+  --stroke-accent-hi:1px solid var(--accent-hi);
+  --tab-active:2px solid var(--accent);
+  --overlay-blur:none;   /* @kind other */ /* the HUD is translucent, never blurred */
+  --grain-tile:64px;     /* title-bar value noise, fixed seed 0x9e3779b9 */
+}
+
+/* ── motion.css ── */
+/* Motion is almost absent: state changes are instant repaints, there is nothing to tween. */
+:root{
+  --dur-instant:0ms;      /* @kind other */
+  --dur-hover:0ms;        /* @kind other */
+  --ease-standard:linear; /* @kind other */
+}
+
+
+/* ── Ansicht: Fang und Konstruktionsebenen (F11 A1/A2) ── */
+/* farben.ts liest sie (farbenAusCss); fehlt eine, gilt dort der Standard. --ansicht-fang ist das Fangsymbol am
+   Zeiger (SVG, 14 px) und die u/v-Hilfslinie, --ansicht-ebene die Konstruktionsebene (Füllung 10 %, Rahmen 70 %). */
+:root{
+  --ansicht-fang:#c084fc;
+  --ansicht-ebene:#2dd4bf;
+}
+
+/* ── Ansicht: Skizzen (F11 B1) ── */
+/* Im Skizzenmodus: Elemente unterbestimmt (frei), voll bestimmt (fest), Konflikt bzw. das Teilstück beim Trimmen. */
+:root{
+  --ansicht-skizze-frei:#7dd3fc;
+  --ansicht-skizze-fest:#e6e8eb;
+  --ansicht-fehler:#f87171;
+}
+
+/* ── Ansicht: Lineal (F13 A1) ── */
+/* Lineal oben (18 px) und links (22 px): Zahlen in cm (IBM Plex Mono 10 px), Teilstriche, Zeigermarke. */
+:root{
+  --ansicht-lineal:#8b95a3;
+  --ansicht-lineal-grund:rgba(8,10,13,.86);
+  --ansicht-lineal-zeiger:#c084fc;
+}
+
+/* ── Ansicht: Maße am Objekt (F13 A5; F11 B3 nutzt sie mit) ── */
+:root{
+  --ansicht-mass:#c084fc;
+}
+
+/* ── Farbwelten (F14): Vorgaben, die stil/farbwelten.ts je Welt überschreibt ── */
+/* Runde 1 (Midnight) setzt nichts davon: tokens.css selbst ist Runde 1. */
+:root{
+  --ansicht-hintergrund:var(--void);           /* Leerfarbe der 3D-Ansicht (je Welt/Nutzer überschrieben) */
+  /* Primärknopf („Anwenden“, „Exportieren“): flach in der Akzentfarbe; Runde 2 macht ihn erhaben */
+  --knopf-primaer-grund:var(--accent);
+  --knopf-primaer-rand:var(--accent-hi);
+  --knopf-primaer-text:var(--on-accent);
+  --knopf-primaer-schatten:none;
+}
+

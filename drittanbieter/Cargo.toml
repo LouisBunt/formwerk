@@ -1,0 +1,30 @@
+[workspace]
+resolver = "3"
+members = ["solidcraft/crates/geom", "solidcraft/crates/sketch", "skizzenloeser"]
+
+[workspace.package]
+version = "0.23.1"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+solidcraft-geom = { path = "solidcraft/crates/geom" }
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+thiserror = "2"
+ttf-parser = { version = "0.25", default-features = false, features = ["std"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+[workspace.lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+too_many_arguments = "allow"
+type_complexity = "allow"
+neg_cmp_op_on_partial_ord = "allow"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true

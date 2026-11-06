@@ -1,0 +1,81 @@
+/* Hilfe, Tooltips, Einführung (1.0) – nur Tokens aus tokens.css bzw. den Farbwelten; keine eigenen Farben */
+
+/* ── Tooltip ── */
+.tipp { position: fixed; z-index: 120; max-width: 300px; display: flex; flex-direction: column; gap: 3px; padding: 7px 10px 8px; border-radius: var(--r-8); background: var(--surface-overlay-strong, var(--card)); border: var(--stroke); color: var(--text-soft); font-family: var(--font-ui); font-size: var(--text-8); line-height: 1.4; pointer-events: none; box-shadow: 0 10px 28px rgba(0, 0, 0, .45); }
+.tipp-kopf { display: flex; align-items: baseline; gap: 10px; }
+.tipp-name { color: var(--text); font-weight: var(--weight-demi); font-size: var(--text-9); }
+.tipp-taste { margin-left: auto; font-family: var(--font-mono); font-size: var(--text-7); color: var(--accent-hi); background: var(--accent-bg); border: 1px solid var(--accent-border); border-radius: var(--r-4); padding: 0 5px; margin: 0 1px; white-space: nowrap; }
+.tipp-text { color: var(--text-soft); white-space: pre-line; }
+.tipp-extra { color: var(--muted); white-space: pre-line; border-top: var(--hairline); padding-top: 3px; margin-top: 1px; }
+.tipp-bald { color: var(--dim); font-size: var(--text-7); text-transform: uppercase; letter-spacing: var(--track-label); }
+
+/* ── „?“-Knopf in den Köpfen ── */
+.hilfe-knopf { -webkit-app-region: no-drag; flex: none; width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-6); background: var(--card); border: var(--stroke); color: var(--muted); font-family: var(--font-ui); font-size: var(--text-9); font-weight: var(--weight-demi); cursor: pointer; }
+.hilfe-knopf:hover { color: var(--text); border-color: var(--border-focus); }
+.hilfe-knopf.an { background: var(--accent-bg); border-color: var(--accent-border); color: var(--text); }
+.kopf2 .hilfe-knopf { margin: 0 14px 0 -8px; }
+.titel2:not(.kopf2) .hilfe-knopf { margin-left: auto; margin-right: 4px; }
+.titel2:not(.kopf2) .hilfe-knopf + .fensterknoepfe { margin-left: 0; }
+.wb-undo .hilfe-knopf { width: 26px; height: 26px; background: none; border: 0; color: var(--text-quiet); }
+.wb-undo .hilfe-knopf:hover { background: var(--raised); color: var(--text); }
+.wb-undo .hilfe-knopf.an { background: var(--accent-bg); color: var(--text); }
+
+/* ── Hilfe-Fenster (rechts, nicht modal) ── */
+.rahmen-fenster.hilfe-fenster { position: fixed; z-index: 72; right: 16px; top: 64px; bottom: 36px; width: min(420px, calc(100vw - 32px)); display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 24px 60px rgba(0, 0, 0, .55); outline: none; color: var(--text-soft); font-size: var(--text-9); }
+.h-fenster-kopf { display: flex; align-items: center; padding: 0 6px 0 16px; height: 36px; border-bottom: 1px solid var(--border-2); background: linear-gradient(var(--title-top), var(--title-bot)); border-radius: 10px 10px 0 0; }
+.h-fenster-titel { flex: 1; color: var(--text); font-weight: var(--weight-demi); }
+.h-suche { display: flex; align-items: center; gap: 8px; margin: 10px 12px 6px; padding: 0 10px; height: var(--h-search); background: var(--card); border: var(--stroke); border-radius: var(--r-7); }
+.h-suche:focus-within { border-color: var(--accent-hi); }
+.h-lupe { color: var(--dim); }
+.h-suche input { flex: 1; min-width: 0; background: none; border: 0; outline: none; color: var(--text); font: inherit; }
+.h-abschnitte { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px 12px 8px; border-bottom: 1px solid var(--border-2); }
+.h-abschnitte button { background: var(--card-alt); border: 1px solid var(--border); border-radius: var(--r-9); padding: var(--pad-chip); color: var(--muted); font: inherit; font-size: var(--text-8); cursor: pointer; }
+.h-abschnitte button:hover { color: var(--text); border-color: var(--border-focus); }
+.h-abschnitte button.an { background: var(--accent-bg); border-color: var(--accent-border); color: var(--text); }
+.h-liste { flex: 1; min-height: 0; overflow: auto; padding: 6px 12px 12px; display: flex; flex-direction: column; gap: 6px; }
+.h-gruppe { margin: 10px 2px 0; font-size: var(--text-7); letter-spacing: var(--track-label); text-transform: uppercase; color: var(--dim); font-weight: var(--weight-demi); }
+.h-treffer, .h-hinweis { color: var(--dim); font-size: var(--text-8); margin: 4px 2px 0; }
+.h-link { background: none; border: 0; padding: 0; color: var(--accent-hi); font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.h-eintrag { background: var(--card); border: 1px solid var(--border-2); border-radius: var(--r-8); padding: 8px 10px; display: flex; flex-direction: column; gap: 3px; }
+.h-eintrag.kurz { padding: 5px 10px; }
+.h-eintrag.an { border-color: var(--accent-border); background: var(--accent-sel); box-shadow: inset 2px 0 0 var(--accent); }
+.h-kopf { display: flex; align-items: center; gap: 8px; }
+.h-symbol { width: 18px; text-align: center; color: var(--accent-hi); font-family: var(--font-icon); }
+.h-titel { color: var(--text); font-weight: var(--weight-demi); }
+.h-tasten { margin-left: auto; display: inline-flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+.h-eintrag kbd, .tour-text kbd, .h-fuss kbd, .leer-start2 kbd { font-family: var(--font-mono); font-size: var(--text-7); color: var(--text-quiet); background: var(--raised); border: 1px solid var(--border); border-radius: var(--r-4); padding: 0 5px; margin: 0 1px; white-space: nowrap; }
+.h-unter { color: var(--dim); font-size: var(--text-7); }
+.h-text { margin: 2px 0 0; color: var(--text-soft); font-size: var(--text-8); line-height: var(--leading-body); }
+.h-ohne-taste { color: var(--text-quiet); }
+.h-aktionen { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+.h-klein { background: var(--raised); border: 1px solid var(--border); border-radius: var(--r-5); padding: 2px 9px; color: var(--text-soft); font: inherit; font-size: var(--text-8); cursor: pointer; }
+.h-klein:hover { color: var(--text); border-color: var(--border-focus); }
+.h-bald, .h-laeuft { color: var(--dim); font-size: var(--text-7); text-transform: uppercase; letter-spacing: var(--track-label); }
+.h-laeuft { color: var(--accent-hi); }
+.h-fuss { padding: 7px 14px; border-top: 1px solid var(--border-2); background: var(--bar); color: var(--meta); font-size: var(--text-7); border-radius: 0 0 10px 10px; }
+
+/* ── Einführung ── */
+.tour { position: fixed; inset: 0; z-index: 110; pointer-events: none; }
+.tour-fang { position: absolute; inset: 0; pointer-events: auto; }
+.tour-dunkel { position: absolute; inset: 0; background: rgba(4, 5, 7, .62); }
+.tour-rahmen { position: absolute; border-radius: var(--r-8); border: 2px solid var(--accent-hi); box-shadow: 0 0 0 9999px rgba(4, 5, 7, .62), 0 0 18px var(--accent-border); }
+.tour-karte { position: absolute; width: min(340px, calc(100vw - 24px)); pointer-events: auto; background: var(--panel); border: 1px solid var(--accent-border); border-radius: 10px; padding: 14px 16px 12px; color: var(--text-soft); box-shadow: 0 24px 60px rgba(0, 0, 0, .55); font-size: var(--text-9); }
+.tour-zaehler { display: flex; align-items: center; justify-content: space-between; color: var(--dim); font-size: var(--text-7); letter-spacing: var(--track-label); text-transform: uppercase; }
+.tour-punkte { display: inline-flex; gap: 4px; }
+.tour-punkte span { width: 6px; height: 6px; border-radius: 3px; background: var(--raised-2); }
+.tour-punkte span.war { background: var(--accent-border); }
+.tour-punkte span.an { background: var(--accent-hi); }
+.tour-titel { margin: 8px 0 4px; color: var(--text); font-size: var(--text-10); font-weight: var(--weight-demi); }
+.tour-text { margin: 0; line-height: var(--leading-body); color: var(--text-soft); }
+.tour-knoepfe { display: flex; align-items: center; gap: 8px; margin-top: 14px; }
+.tour-platz { flex: 1; }
+.tour-knoepfe button { font: inherit; background: var(--raised); border: 1px solid var(--border); border-radius: var(--r-7); padding: 5px 12px; color: var(--text); cursor: pointer; }
+.tour-knoepfe button:hover { background: var(--raised-2); }
+.tour-knoepfe button.primaer { background: var(--accent-bg); border-color: var(--accent-border); font-weight: var(--weight-demi); }
+.tour-knoepfe button.primaer:hover { border-color: var(--accent-hi); }
+.tour-knoepfe .tour-ueberspringen { background: none; border-color: transparent; color: var(--muted); padding-left: 0; }
+.tour-knoepfe .tour-ueberspringen:hover { background: none; color: var(--text); }
+.tour-knoepfe button:focus-visible { outline: 1px solid var(--accent-hi); outline-offset: 1px; }
+
+/* Leerzustand: dezente Tasten */
+.leer-start2 kbd { color: var(--muted); }

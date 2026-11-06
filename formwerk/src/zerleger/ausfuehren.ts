@@ -1,0 +1,392 @@
+// STL-Zerleger – die Rechnung mit manifold-3d (läuft im Netz-Worker über netz/logik.ts „zerlegen“ und direkt in Node):
+// 1. Netz in Weltlage an den Schnittebenen des Plans zerteilen (splitByPlane je Achse; beide Seiten einer Ebene aus
+//    derselben Rechnung, die Schnittflächen sind deckungsgleich).
+// 2. Jede Zelle in ihre Zusammenhangsteile zerlegen (decompose) – jedes wird ein eigenes Teil (genau ein Körper).
+// 3. Drucklage je Teil: die achsgleiche Drehung, die die größte ebene Auflage aufs Bett legt und ins nutzbare Bett
+//    passt (Gleichstand: niedriger, dann wie in der Szene). Schnittflächen sind eben – bei organischen Netzen liegen
+//    sie unten (Recherche c3 „Schnittfläche aufs Bett“), bei Quadern die größte Seite.
+// 4. Dübelkanäle über den Armierungs-Planer: Profil und Zugabe aus der Lochachse in Drucklage (kanalMass, „wie Szene“:
+//    waagrecht → Tropfen mit Spitze nach oben, liegend; sonst rund, stehend), Stücke als KanalStueck → stueckWerkzeug
+//    → Polyhole-Netz (werkzeugnetz.ts). Runde Löcher: 45°-Einführfase; nach oben endend: Kegelspitze statt Decke.
+//    Alle Kanäle eines Teils in EINEM difference; danach: ein Körper, ΔV ≈ Σ V(Kanal) (Durchbruch fiele auf).
+// 5. Bilanz (Abnahme): Σ V(Teile) + Σ V(Kanäle, analytisch) = V(Original) ± 1e-3·V.
+// Jedes manifold-Objekt wird freigegeben (delete), auch bei Fehlern und Abbruch.
+
+import { NEIGUNG_TROPFEN, lochSystem, UEBERSTAND } from "../werkzeuge/bohrgeometrie.ts";
+import { anordnen, type Einheit, flachMatrix } from "../daten/ablage.ts";
+import { STARTWERTE } from "../daten/startwerte.ts";
+import type { Matrix4, Vec3 } from "../kern2/protokoll.ts";
+import { alsManifold, ausManifold, fehlerUebersetzen, type ManifoldModul } from "../netz/manifold.ts";
+import { aufbereiten } from "../netz/netz.ts";
+import { NetzFehler, type NetzDaten } from "../netz/typen.ts";
+import { kanalMass, type KanalStueck, type ProfilArt, stueckWerkzeug, zahl } from "../werkzeuge/armierung-plan.ts";
+import { anwenden, EINS, matMal, verschiebung } from "../werkzeuge/mathe.ts";
+import { werkzeugNetz } from "../werkzeuge/werkzeugnetz.ts";
+import { type Achse, type Duebel, ZERLEGER_START, type ZerlegerPlan } from "./plan.ts";
+
+type Manifold = InstanceType<ManifoldModul["Manifold"]>;
+
+export interface Drucklage {
+  unten: Vec3; // Weltrichtung, die aufs Bett zeigt
+  drehung: Matrix4; // starre Drehung (det +1, achsgleich): Welt → Drucklage (ohne Verschiebung)
+  groesse: Vec3; // Maße in Drucklage
+  flaeche: number; // ebene Auflage (mm²)
+  passt: boolean;
+}
+export interface TeilLoch {
+  duebel: number; // Duebel.nr
+  seite: 0 | 1;
+  profil: ProfilArt;
+  D: number;
+  tiefe: number;
+  volumen: number; // analytisch, im Material
+}
+export interface ZerlegerTeil {
+  nr: number; // 1 … n
+  zelle: number;
+  netz: NetzDaten; // Welt (zusammengebaut), mit Kanälen
+  volumen: number;
+  volumenRoh: number; // vor den Kanälen
+  kanalAnalytisch: number;
+  kanalGemessen: number;
+  min: Vec3;
+  max: Vec3;
+  lage: Drucklage;
+  loecher: TeilLoch[];
+}
+export interface ZerlegerBilanz {
+  original: number;
+  teile: number;
+  kanaeleAnalytisch: number;
+  kanaeleGemessen: number;
+  abweichung: number; // original − teile − kanäle (analytisch)
+  grenze: number; // 1e-3 · original
+  ok: boolean;
+}
+export interface ZerlegerErgebnis {
+  teile: ZerlegerTeil[];
+  fehler: string[];
+  warnungen: string[];
+  bilanz: ZerlegerBilanz;
+}
+
+const einheitsVektor = (a: Achse, s = 1): Vec3 => [a === 0 ? s : 0, a === 1 ? s : 0, a === 2 ? s : 0];
+// Rz(90°): x → y, y → −x (wie daten/ablage.ts)
+const RZ90: Matrix4 = [0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+const drehe = (m: Matrix4, d: Vec3): Vec3 => [m[0] * d[0] + m[4] * d[1] + m[8] * d[2], m[1] * d[0] + m[5] * d[1] + m[9] * d[2], m[2] * d[0] + m[6] * d[1] + m[10] * d[2]];
+const transponiert = (m: Matrix4): Matrix4 => [m[0], m[4], m[8], 0, m[1], m[5], m[9], 0, m[2], m[6], m[10], 0, 0, 0, 0, 1];
+
+function huelleVon(p: Float32Array): { min: Vec3; max: Vec3 } {
+  const min: Vec3 = [Infinity, Infinity, Infinity], max: Vec3 = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < p.length; i += 3)
+    for (let a = 0; a < 3; a++) {
+      if (p[i + a] < min[a]) min[a] = p[i + a];
+      if (p[i + a] > max[a]) max[a] = p[i + a];
+    }
+  return { min, max };
+}
+
+// ── Drucklage ────────────────────────────────────────────────────────────────────────────────────────────────
+const RICHTUNGEN: readonly Vec3[] = [[0, 0, -1], [0, 0, 1], [0, -1, 0], [0, 1, 0], [-1, 0, 0], [1, 0, 0]]; // −Z zuerst = wie in der Szene
+const EBEN = Math.cos((0.5 * Math.PI) / 180); // Dreieck ⊥ Richtung bis 0,5°
+const AUFLAGE = 0.01; // mm: so nah an der äußersten Ebene zählt ein Dreieck zur Auflage
+
+/** Ebene Auflagefläche je Richtung (−Z, +Z, −Y, +Y, −X, +X): Dreiecke, deren Normale ≤ 0,5° von der Richtung abweicht
+ *  und die ganz in der äußersten Ebene in dieser Richtung liegen. */
+export function auflageFlaechen(n: NetzDaten): number[] {
+  const P = n.positionen, I = n.indizes;
+  const { min, max } = huelleVon(P);
+  const A = [0, 0, 0, 0, 0, 0];
+  for (let t = 0; t < I.length; t += 3) {
+    const a = 3 * I[t], b = 3 * I[t + 1], c = 3 * I[t + 2];
+    const ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2];
+    const vx = P[c] - P[a], vy = P[c + 1] - P[a + 1], vz = P[c + 2] - P[a + 2];
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const l = Math.hypot(nx, ny, nz);
+    if (!(l > 0)) continue;
+    const nn = [nx / l, ny / l, nz / l];
+    for (let r = 0; r < 6; r++) {
+      const ax = r >> 1 === 0 ? 2 : r >> 1 === 1 ? 1 : 0, s = r & 1 ? 1 : -1;
+      if (nn[ax] * s < EBEN) continue;
+      const ziel = s > 0 ? max[ax] : min[ax];
+      if (Math.abs(P[a + ax] - ziel) <= AUFLAGE && Math.abs(P[b + ax] - ziel) <= AUFLAGE && Math.abs(P[c + ax] - ziel) <= AUFLAGE) A[r] += l / 2;
+    }
+  }
+  return A;
+}
+
+/** Drucklage (siehe Kopf, Schritt 3). `nutz`: nutzbares Bett X, Y, Z. */
+export function drucklage(n: NetzDaten, nutz: Vec3): Drucklage {
+  const { min, max } = huelleVon(n.positionen);
+  const groesse: Vec3 = [max[0] - min[0], max[1] - min[1], max[2] - min[2]];
+  const A = auflageFlaechen(n);
+  const kandidaten: Drucklage[] = [];
+  RICHTUNGEN.forEach((d, r) => {
+    for (const z90 of [false, true]) {
+      const R = z90 ? matMal(RZ90, flachMatrix(d, -1)) : flachMatrix(d, -1);
+      const g = drehe(R, groesse).map(Math.abs) as Vec3;
+      kandidaten.push({ unten: d, drehung: R, groesse: g, flaeche: A[r], passt: g[0] <= nutz[0] + 1e-6 && g[1] <= nutz[1] + 1e-6 && g[2] <= nutz[2] + 1e-6 });
+    }
+  });
+  const passend = kandidaten.filter((k) => k.passt);
+  const wahl = passend.length ? passend : kandidaten;
+  const amax = Math.max(...wahl.map((k) => k.flaeche));
+  const breit = wahl.filter((k) => k.flaeche >= 0.99 * amax - 1e-9);
+  const hmin = Math.min(...breit.map((k) => k.groesse[2]));
+  return breit.find((k) => k.groesse[2] <= hmin + 1e-6)!; // Reihenfolge der Kandidaten entscheidet den Rest
+}
+
+// ── Kanäle ───────────────────────────────────────────────────────────────────────────────────────────────────
+/** Kanalstücke einer Dübelseite (Achskoordinaten, t = 0 auf der Schnittfläche) und ihr Volumen im Material
+ *  (analytisch, Kreis bzw. Tropfen): Schaft, Einführfase (rund), Kegelspitze (rund, nach oben endend). */
+export function lochStuecke(plan: ZerlegerPlan, tiefe: number, achseDruck: Vec3): { stuecke: KanalStueck[]; profil: ProfilArt; D: number; volumen: number } {
+  const m = plan.mass;
+  const km = kanalMass(m.d, m.s, "szene", { achse: achseDruck, zugabeStehend: m.stehend.z, zugabeLiegend: m.liegend.z });
+  const r = km.r, f = m.fase;
+  const st: KanalStueck[] = [{ form: "kanal", profil: km.profil, r, von: -UEBERSTAND, bis: tiefe }];
+  let V: number;
+  if (km.profil === "tropfen") V = ((3 * Math.PI) / 4 + 1) * r * r * tiefe;
+  else {
+    V = Math.PI * r * r * tiefe;
+    if (f > 0) {
+      st.push({ form: "kegel", r1: r + f + UEBERSTAND, r2: r, von: -UEBERSTAND, bis: f, rolle: "fase" });
+      V += Math.PI * (((r + f) ** 3 - r ** 3) / 3 - r * r * f); // ∫₀^f π((r + f − t)² − r²) dt
+    }
+    if (m.kegelende && achseDruck[2] >= NEIGUNG_TROPFEN) {
+      st.push({ form: "kegel", r1: r, r2: 0, von: tiefe, bis: tiefe + r, rolle: "kegelende" });
+      V += (Math.PI * r * r * r) / 3;
+    }
+  }
+  return { stuecke: st, profil: km.profil, D: km.D, volumen: V };
+}
+
+// Liegt p im geschlossenen Netz? (Strahl in schräger Richtung, Paritätsregel)
+function punktInnen(n: NetzDaten, p: Vec3): boolean {
+  const d: Vec3 = [0.5773502691896258, 0.5773502691896257, 0.5773502691896259 + 1e-7];
+  const P = n.positionen, I = n.indizes;
+  let innen = false;
+  for (let t = 0; t < I.length; t += 3) {
+    const a = 3 * I[t], b = 3 * I[t + 1], c = 3 * I[t + 2];
+    const e1 = [P[b] - P[a], P[b + 1] - P[a + 1], P[b + 2] - P[a + 2]], e2 = [P[c] - P[a], P[c + 1] - P[a + 1], P[c + 2] - P[a + 2]];
+    const h = [d[1] * e2[2] - d[2] * e2[1], d[2] * e2[0] - d[0] * e2[2], d[0] * e2[1] - d[1] * e2[0]];
+    const det = e1[0] * h[0] + e1[1] * h[1] + e1[2] * h[2];
+    if (Math.abs(det) < 1e-14) continue;
+    const s = [p[0] - P[a], p[1] - P[a + 1], p[2] - P[a + 2]];
+    const u = (s[0] * h[0] + s[1] * h[1] + s[2] * h[2]) / det;
+    if (u < 0 || u > 1) continue;
+    const q = [s[1] * e1[2] - s[2] * e1[1], s[2] * e1[0] - s[0] * e1[2], s[0] * e1[1] - s[1] * e1[0]];
+    const v = (d[0] * q[0] + d[1] * q[1] + d[2] * q[2]) / det;
+    if (v < 0 || u + v > 1) continue;
+    if ((e2[0] * q[0] + e2[1] * q[1] + e2[2] * q[2]) / det > 0) innen = !innen;
+  }
+  return innen;
+}
+
+// Hüllen-Manifold mit umgedrehter Windung (Hohlraumhülle → Körper gleicher Form)
+function gewendet(M: ManifoldModul, m: Manifold): Manifold {
+  const g = m.getMesh();
+  const tv = new Uint32Array(g.triVerts);
+  for (let t = 0; t < tv.length; t += 3) [tv[t + 1], tv[t + 2]] = [tv[t + 2], tv[t + 1]];
+  const n = g.numProp;
+  const p = new Float32Array((g.vertProperties.length / n) * 3);
+  for (let i = 0, j = 0; i < g.vertProperties.length; i += n, j += 3) (p[j] = g.vertProperties[i]), (p[j + 1] = g.vertProperties[i + 1]), (p[j + 2] = g.vertProperties[i + 2]);
+  return new M.Manifold(new M.Mesh({ numProp: 3, vertProperties: p, triVerts: tv }));
+}
+
+// Zahl der Körper (Zusammenhangsteile mit V > 0; Hohlraumhüllen zählen nicht)
+function koerperZahl(m: Manifold): number {
+  const t = m.decompose();
+  const n = t.filter((x) => x.volume() > 1e-6).length;
+  for (const x of t) x.delete();
+  return n;
+}
+
+// ── Rechnung ─────────────────────────────────────────────────────────────────────────────────────────────────
+/** Zerlegen nach Plan (siehe Kopf). `netz` in Weltlage wie bei der Planung; `koerper`: tessellierter Körper (darf nah
+ *  verschweißt werden). Wirft NetzFehler (nicht manifold, Speicher, abgebrochen); Befunde des Falls in `fehler`. */
+export function zerlegenRechnen(M: ManifoldModul, netz: NetzDaten, plan: ZerlegerPlan, o: { koerper?: boolean; signal?: AbortSignal } = {}): ZerlegerErgebnis {
+  const fehler: string[] = [], warnungen: string[] = [];
+  const lebend = new Set<Manifold>();
+  const neu = <T extends Manifold>(m: T): T => (lebend.add(m), m);
+  const weg = (m: Manifold) => {
+    if (lebend.delete(m)) m.delete();
+  };
+  const abbruch = () => {
+    if (o.signal?.aborted) throw new NetzFehler("abgebrochen", "Abgebrochen", { reparierbar: false });
+  };
+  try {
+    const original = neu(alsManifold(M, aufbereiten(netz.positionen, netz.indizes).netz, { operand: 0, nahVerschweissen: !!o.koerper }));
+    const vOriginal = original.volume();
+    // 1. Zellen: erst X, dann je Scheibe Y, dann Z (Index i + nx·j + nx·ny·k wie im Plan)
+    const zerteilen = (m: Manifold, a: Achse): Manifold[] => {
+      const aus: Manifold[] = [];
+      let rest = m;
+      for (const c of plan.schnitte[a]) {
+        abbruch();
+        const [oben, unten] = rest.splitByPlane(einheitsVektor(a), c);
+        neu(oben);
+        neu(unten);
+        if (rest !== m) weg(rest);
+        aus.push(unten);
+        rest = oben;
+      }
+      aus.push(rest);
+      return aus;
+    };
+    const [nx, ny] = plan.raster;
+    const zellen: (Manifold | null)[] = new Array(plan.zellen.length).fill(null);
+    zerteilen(original, 0).forEach((sx, i) =>
+      zerteilen(sx, 1).forEach((sy, j) =>
+        zerteilen(sy, 2).forEach((sz, k) => {
+          zellen[i + nx * (j + ny * k)] = sz;
+        }),
+      ),
+    );
+    // Zwischenstücke (Scheiben) freigeben – nur Zellen und das Original bleiben
+    const behalten = new Set<Manifold>([original, ...zellen.filter((z): z is Manifold => !!z)]);
+    for (const m of [...lebend]) if (!behalten.has(m)) weg(m);
+    // 2. Zusammenhangsteile
+    interface Roh {
+      zelle: number;
+      m: Manifold;
+      netz: NetzDaten;
+      volumen: number;
+      min: Vec3;
+      max: Vec3;
+      lage: Drucklage;
+      loecher: { d: Duebel; seite: 0 | 1 }[];
+    }
+    const roh: Roh[] = [];
+    zellen.forEach((z, zi) => {
+      if (!z) return;
+      abbruch();
+      if (z.isEmpty()) return weg(z);
+      const stuecke = z.decompose().map(neu);
+      if (z !== original) weg(z);
+      // Zusammenhangsteile: Körper (V > 0) und Hohlraumhüllen (V < 0, eingeschlossene Hohlräume). Jeder Hohlraum
+      // gehört zum kleinsten Körper, der ihn umschließt – sonst würde er beim Verwerfen gefüllt.
+      const koerper: { m: Manifold; v: number; netz: NetzDaten; min: Vec3; max: Vec3; hohl: Manifold[] }[] = [];
+      const hohl: { m: Manifold; p: Vec3 }[] = [];
+      for (const s of stuecke) {
+        const v = s.volume();
+        if (v > 1e-6) {
+          const n = ausManifold(s);
+          koerper.push({ m: s, v, netz: n, ...huelleVon(n.positionen), hohl: [] });
+        } else if (v < -1e-6) {
+          const vp = s.getMesh().vertProperties;
+          hohl.push({ m: s, p: [vp[0], vp[1], vp[2]] });
+        } else weg(s);
+      }
+      for (const h of hohl) {
+        const um = koerper
+          .filter((k) => h.p.every((x, a) => x >= k.min[a] && x <= k.max[a]) && punktInnen(k.netz, h.p))
+          .sort((x, y) => x.v - y.v)[0];
+        if (um) um.hohl.push(h.m);
+        else {
+          weg(h.m);
+          warnungen.push(`Zelle ${zi + 1}: ein Hohlraum ohne umschließenden Körper entfällt`);
+        }
+      }
+      for (const k of koerper) {
+        let m = k.m, n = k.netz, v = k.v, h: { min: Vec3; max: Vec3 } = { min: k.min, max: k.max };
+        if (k.hohl.length) {
+          // compose verwirft gewendete Hüllen – darum Hohlraum als Körper (gewendet) und abziehen
+          const voll = k.hohl.map((x) => neu(gewendet(M, x)));
+          m = neu(M.Manifold.difference([k.m, ...voll]));
+          weg(k.m);
+          for (const x of [...k.hohl, ...voll]) weg(x);
+          n = ausManifold(m);
+          v = m.volume();
+          h = huelleVon(n.positionen);
+        }
+        roh.push({ zelle: zi, m, netz: n, volumen: v, ...h, lage: drucklage(n, plan.nutz), loecher: [] });
+      }
+    });
+    weg(original);
+    // 3. Dübelseiten den Teilen zuordnen
+    if (plan.kanaele === "duebel")
+      for (const d of plan.duebel)
+        for (const seite of [0, 1] as const) {
+          const zelle = d.zellen[seite];
+          const kand = roh.filter((r) => r.zelle === zelle && d.punkt.every((x, a) => x >= r.min[a] - 1e-3 && x <= r.max[a] + 1e-3));
+          const innen = einheitsVektor(d.achse, seite === 0 ? -0.05 : 0.05);
+          const p: Vec3 = [d.punkt[0] + innen[0], d.punkt[1] + innen[1], d.punkt[2] + innen[2]];
+          const t = kand.length === 1 ? kand[0] : kand.find((r) => punktInnen(r.netz, p));
+          if (t) t.loecher.push({ d, seite });
+          else warnungen.push(`Dübel ${d.nr}: an der Stelle liegt kein Teil – Loch entfällt`);
+        }
+    // 4. Kanäle abziehen, prüfen
+    const teile: ZerlegerTeil[] = [];
+    roh.forEach((r, i) => {
+      abbruch();
+      const nr = i + 1;
+      const oben = drehe(transponiert(r.lage.drehung), [0, 0, 1]); // Weltrichtung, die in Drucklage nach oben zeigt
+      const loecher: TeilLoch[] = [];
+      const werkzeuge: Manifold[] = [];
+      for (const { d, seite } of r.loecher) {
+        const dir = einheitsVektor(d.achse, seite === 0 ? -1 : 1); // ins Material
+        const achseDruck = drehe(r.lage.drehung, dir);
+        const l = lochStuecke(plan, d.tiefe[seite], achseDruck);
+        const sys = lochSystem(d.punkt, einheitsVektor(d.achse, seite === 0 ? 1 : -1), { oben });
+        for (const st of l.stuecke) werkzeuge.push(neu(alsManifold(M, werkzeugNetz(stueckWerkzeug(st, sys)) as NetzDaten)));
+        loecher.push({ duebel: d.nr, seite, profil: l.profil, D: l.D, tiefe: d.tiefe[seite], volumen: l.volumen });
+      }
+      let m = r.m, netzAus = r.netz;
+      const kanalAnalytisch = loecher.reduce((s, x) => s + x.volumen, 0);
+      let kanalGemessen = 0;
+      if (werkzeuge.length) {
+        m = neu(M.Manifold.difference([r.m, ...werkzeuge]));
+        for (const w of werkzeuge) weg(w);
+        netzAus = ausManifold(m);
+        kanalGemessen = r.volumen - m.volume();
+        const stuecke = koerperZahl(m);
+        if (stuecke !== 1) fehler.push(`Teil ${nr}: die Dübellöcher zerteilen das Teil in ${stuecke} Stücke`);
+        if (kanalGemessen < 0.97 * kanalAnalytisch) fehler.push(`Teil ${nr}: ein Dübelloch bricht durch (${zahl(kanalGemessen, 1)} statt ${zahl(kanalAnalytisch, 1)} mm³ abgezogen)`);
+        else if (kanalGemessen > 1.03 * kanalAnalytisch) fehler.push(`Teil ${nr}: Dübellöcher nehmen ${zahl(kanalGemessen, 1)} statt ${zahl(kanalAnalytisch, 1)} mm³`);
+        weg(r.m);
+      }
+      const volumen = m.volume();
+      weg(m);
+      if (!r.lage.passt) fehler.push(`Teil ${nr} passt in keiner Lage ins nutzbare Bett ${plan.nutz.map((x) => zahl(x, 1)).join(" × ")} (${[...r.lage.groesse].sort((a, b) => b - a).map((x) => zahl(x, 1)).join(" × ")} mm)`);
+      const dicke = Math.min(r.max[0] - r.min[0], r.max[1] - r.min[1], r.max[2] - r.min[2]);
+      if (volumen < ZERLEGER_START.splitterVolumen || dicke < ZERLEGER_START.splitterDicke)
+        warnungen.push(`Teil ${nr} ist ein Splitter (${zahl(volumen, 0)} mm³, ${zahl(dicke, 1)} mm dünn) – Schnitte verschieben`);
+      teile.push({ nr, zelle: r.zelle, netz: netzAus, volumen, volumenRoh: r.volumen, kanalAnalytisch, kanalGemessen, min: r.min, max: r.max, lage: r.lage, loecher });
+    });
+    // 5. Bilanz
+    const vTeile = teile.reduce((s, t) => s + t.volumen, 0);
+    const ka = teile.reduce((s, t) => s + t.kanalAnalytisch, 0), kg = teile.reduce((s, t) => s + t.kanalGemessen, 0);
+    const abweichung = vOriginal - vTeile - ka, grenze = 1e-3 * vOriginal;
+    const bilanz: ZerlegerBilanz = { original: vOriginal, teile: vTeile, kanaeleAnalytisch: ka, kanaeleGemessen: kg, abweichung, grenze, ok: Math.abs(abweichung) <= grenze };
+    if (!bilanz.ok) fehler.push(`Bilanz: Σ Teile + Σ Kanäle weicht um ${zahl(abweichung, 1)} mm³ vom Original ab (Grenze ${zahl(grenze, 1)})`);
+    return { teile, fehler, warnungen, bilanz };
+  } catch (e) {
+    throw fehlerUebersetzen(e);
+  } finally {
+    for (const m of lebend) m.delete();
+    lebend.clear();
+  }
+}
+
+// ── Ablage ───────────────────────────────────────────────────────────────────────────────────────────────────
+/** Platzierung je Teil. „zusammen“: wie geschnitten (EINS). „drucklage“: gedreht, z-min 0, flach in Reihen
+ *  (daten/ablage.ts anordnen) um die Mitte `mitte` (XY) des Originals. */
+export function teileAblegen(teile: readonly Pick<ZerlegerTeil, "netz" | "lage">[], lage: "drucklage" | "zusammen", mitte: Vec3, o: { abstand?: number; breite?: number } = {}): Matrix4[] {
+  if (lage === "zusammen") return teile.map(() => [...EINS]);
+  return ablegenGedreht(teile, mitte, o);
+}
+
+function ablegenGedreht(teile: readonly Pick<ZerlegerTeil, "netz" | "lage">[], mitte: Vec3, o: { abstand?: number; breite?: number }): Matrix4[] {
+  const einheiten: Einheit[] = teile.map((t, i) => {
+    const P = t.netz.positionen, R = t.lage.drehung;
+    const min: Vec3 = [Infinity, Infinity, Infinity], max: Vec3 = [-Infinity, -Infinity, -Infinity];
+    for (let k = 0; k < P.length; k += 3) {
+      const q = anwenden(R, [P[k], P[k + 1], P[k + 2]]);
+      for (let a = 0; a < 3; a++) (min[a] = Math.min(min[a], q[a])), (max[a] = Math.max(max[a], q[a]));
+    }
+    return { id: String(i), min, max };
+  });
+  const a = anordnen(einheiten, { abstand: o.abstand ?? STARTWERTE.ablage.abstand, ...(o.breite && { breite: o.breite }) });
+  const T = verschiebung([mitte[0], mitte[1], 0]);
+  return a.plaetze.map((p, i) => matMal(T, matMal(p.matrix, teile[i].lage.drehung)));
+}

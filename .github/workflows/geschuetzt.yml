@@ -1,0 +1,36 @@
+# Geschützte Bereiche (CONTRIBUTING.md, „Geschützte Bereiche“): PRs, die den Skizzen-Löser
+# (formwerk/src/loeser/, drittanbieter/skizzenloeser/), den nativen Kern (native/) oder das Kern-Protokoll
+# (formwerk/src/kern2/protokoll.ts) ändern, bekommen das Label `geschuetzt` und einmal einen Hinweis: Änderungen dort
+# nur nach Absprache. Maintainer bleiben unberührt. Die Logik steht in scripts/geschuetzt/ (getestet in ci.yml).
+name: Geschützte Bereiche
+
+on:
+  # pull_request_target, damit auch PRs aus Forks beschriftet werden. Es läuft das scripts/geschuetzt des
+  # Basis-Branches und listet nur die geänderten Pfade des PRs; der Code des PRs wird nie ausgecheckt.
+  pull_request_target:
+    types: [opened, reopened, synchronize]
+
+permissions:
+  contents: read # zum Auschecken von scripts/geschuetzt
+  issues: write # Label und Kommentar am PR laufen über die Issues-API
+  pull-requests: write # geänderte Pfade lesen, Label setzen
+
+concurrency:
+  group: geschuetzt-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  geschuetzt:
+    name: Geschützte Bereiche
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: scripts/geschuetzt
+          persist-credentials: false
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const g = require('./scripts/geschuetzt/geschuetzt.js');
+            core.info(await g.handlePull({ github, context }));

@@ -1,0 +1,35 @@
+{
+  "nr": "6",
+  "quelle": "F11 B7",
+  "aufgabe": "Halterplatte 60×40 als Skizze: Ecken R5, Bohrung Ø 6,4 konzentrisch zum Eckbogen, voll bestimmt, 5 hoch; dann Bohrung Ø 6,6 und Dicke 6 am Körper",
+  "aufrufe": [
+    {
+      "werkzeug": "formwerk_stapel",
+      "argumente": {
+        "name": "Halterplatte",
+        "schritte": [
+          { "befehl": "kurven.rechteck", "antworten": ["@0,0,0", "58 39"], "als": "$sk" },
+          { "befehl": "skizze.bedingung", "parameter": { "art": "fest", "elemente": { "objekt": "$sk", "art": "element", "tag": 1 } } },
+          { "befehl": "messen.mass", "auswahl": { "teile": [{ "objekt": "$sk", "art": "element", "filter": { "typ": "linie", "extrem": "vorne" } }] }, "antworten": ["60"] },
+          { "befehl": "messen.mass", "auswahl": { "teile": [{ "objekt": "$sk", "art": "element", "filter": { "typ": "linie", "extrem": "rechts" } }] }, "antworten": ["40"] },
+          { "befehl": "kurven.ecke", "parameter": { "punkte": { "objekt": "$sk", "art": "element", "filter": { "typ": "punkt" } }, "radius": 5 } },
+          { "befehl": "kurven.kreis", "antworten": ["@6,6,0", "3"] },
+          { "befehl": "skizze.bedingung", "parameter": { "art": "konzentrisch", "elemente": { "objekt": "$sk", "art": "element", "filter": { "oder": [{ "typ": "kreis" }, { "typ": "bogen", "in": { "min": [0, 0, -1], "max": [5, 5, 1] } }] }, "anzahl": 2 } } },
+          { "befehl": "messen.mass", "auswahl": { "teile": [{ "objekt": "$sk", "art": "element", "filter": { "typ": "kreis" } }] }, "antworten": ["6.4"] },
+          { "befehl": "koerper.hochziehen", "antworten": ["@30,20,0", "5"], "als": "$platte" },
+          { "pruefe": { "objekt": "$platte", "min": [0, 0, 0], "max": [60, 40, 5], "volumen": { "soll": "halterplatte5" } } },
+          { "befehl": "messen.mass", "auswahl": { "teile": [{ "objekt": "$platte", "art": "flaeche", "filter": { "typ": "zylinder", "loch": true } }] }, "antworten": ["6.6"] },
+          { "befehl": "messen.mass", "auswahl": { "teile": [{ "objekt": "$platte", "art": "flaeche", "filter": { "oder": [{ "extrem": "unten" }, { "extrem": "oben" }], "sortieren": "z" } }] }, "antworten": ["6"] }
+        ]
+      }
+    }
+  ],
+  "pruefungen": [
+    { "art": "skizze", "objekt": "$sk", "freiheitsgrade": 0 },
+    { "art": "huelle", "objekt": "$sk", "min": [0, 0, 0], "max": [60, 40, 0] },
+    { "art": "huelle", "objekt": "$platte", "min": [0, 0, 0], "max": [60, 40, 6] },
+    { "art": "volumen", "objekt": "$platte", "soll": "halterplatte6", "relativ": 0.0001 },
+    { "art": "anzahl", "objekt": "$platte", "teil": "flaeche", "filter": { "typ": "zylinder", "loch": true, "radius": 3.3 }, "anzahl": 1 }
+  ],
+  "budget": { "aufrufe": 1, "zeichen": 3072 }
+}

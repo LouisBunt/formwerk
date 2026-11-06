@@ -1,0 +1,553 @@
+// Werkzeugbau, Teil-Cache und Handle-Eigentum (Plan „Ideen 1–10“ §2.1 G5, §1.3 Nr. 10 und 15; Paket W1-6).
+//
+// Werkzeuge sind reine Daten (Art und Maße im Koordinatensystem des Ziels); werkzeugBauen macht daraus EIN Kern-Handle.
+// Arten: zylinder, kegel, prisma, tropfen (bohrgeometrie.ts, aus P10 herausgelöst), quader, rundquader (rundrechteck.ts),
+// achteck (Inkreis r, Flächen quer zu u und v – F9 „offen“), umriss (Kontur2D über profilbau.ts) und drehprofil
+// ((r, z)-Kontur, drehprofil.ts, K1). Zwischenstände (Kurven, Regionen) gehen nach dem Bau gleich über sicherFreigeben.
+//
+// Teil-Cache (Werkzeugbau): je Schlüssel EIN Handle – ein zweites gleiches Werkzeug kostet keinen Kernaufruf. Er lebt
+// einen Befehlslauf (werkzeugbauFuer(k): Handles über k.belegen, am Laufende leeren; F4/F7: kein globaler Pin). Der
+// Referenzzähler zählt Sitzungen (eine Sitzung = ein Bau bzw. eine Vorschau): Was eine Sitzung genommen hat, bleibt,
+// bis sie es abgibt. Über der Grenze verdrängt der Cache Einträge mit Zähler 0, die ältesten zuerst, und gibt sie frei.
+// Ein Eintrag, dessen Handle in Szene oder Verlauf gegangen ist (Sitzung.uebernehmen – eine Serie teilt sich so ein
+// Handle), wird nie freigegeben, nur vergessen.
+//
+// Handle-Eigentum (§1.3 Nr. 15): belegt (ein laufender Befehl hat es erzeugt) · im Cache (mit Zähler) · übernommen
+// (Szene, Verlauf mit allen Undo/Redo-Ständen, Merkmal-Basen, Regionen). K0 `freigeben` nur über sicherFreigeben: es gibt
+// nur frei, was weder in der lebend-Menge (eigentumEinrichten, die Oberfläche liefert Szene ∪ Verlauf ∪ Regionen) noch in
+// einem Cache mit Zähler > 0 bzw. übernommen steht. Ohne eingerichtete lebend-Menge gibt es NICHTS frei – dann räumt nur
+// `aufraeumen` je Epoche (so bleibt alles beim Alten, solange die Oberfläche die Menge nicht nennt, z. B. in Tests ohne
+// sie). Ein direkter K0-Aufruf aus Befehlen ist verboten (Gutachter-Prüfpunkt).
+// K6: vor dem Speicher-Neustart leert teilCacheLeeren() alle Teil-Caches; die genannten Handles rettet K6 nicht.
+//
+// Überstand (§1.3 Nr. 10): Werkzeugkanten liegen nie tangential oder deckungsgleich zu Körperflächen; Überstand gibt es
+// nur, wo ein Werkzeug durch eine Fläche austritt (offene Enden 0,5 mm nach außen, Anbauten 0,01 mm versenkt);
+// maßgebende Flächen (Bohrungsmantel, Taschenwand) wachsen nie radial. ueberstandPruefen prüft das rein (Tests).
+
+import type { Kontext } from "../befehle/rahmen.ts";
+import { flaeche, type Kontur2D } from "../geometrie/kontur2d.ts";
+import { konturHochziehen } from "../geometrie/profilbau.ts";
+import { type Ebene, type Handle, KernFehler, type KernV2, type KurvenDef, type Vec3 } from "../kern2/protokoll.ts";
+import { istHandle } from "../kern2/umschreiben.ts";
+import { handlesVon } from "../szene/szene.ts";
+import type { Werkzeug as LochWerkzeug } from "./bohrgeometrie.ts";
+import { type DrehProfil, drehprofilBauen, type DrehSystem, pappusVolumen } from "./drehprofil.ts";
+import { einheit, kreuz, laenge, mal, minus, plus, punkt } from "./mathe.ts";
+import { rundquaderBauen, rundrechteckFlaeche } from "./rundrechteck.ts";
+
+// ── Werkzeuge ──────────────────────────────────────────────────────────────────────────────────────────────
+
+export type Werkzeug =
+  | LochWerkzeug // zylinder, kegel, prisma, tropfen (mit Rolle der Bohrung)
+  | { art: "quader"; ecke: Vec3; groesse: Vec3; rolle?: string } // achsparallel, ecke = kleinste Ecke
+  | { art: "rundquader"; ebene: Ebene; mitte: [number, number]; breite: number; tiefe: number; radius: number; hoehe: number; rolle?: string }
+  // Achteck mit Inkreis r (Umkreis r/cos 22,5°), Flächen quer zu u und v; von basis längs achse um hoehe
+  | { art: "achteck"; basis: Vec3; achse: Vec3; u: Vec3; r: number; hoehe: number; rolle?: string }
+  | { art: "umriss"; ebene: Ebene; kontur: Kontur2D; hoehe: number; rolle?: string } // längs der Normale
+  | { art: "drehprofil"; profil: DrehProfil; system?: DrehSystem; winkel?: number; start?: number; rolle?: string };
+export type WerkzeugArt = Werkzeug["art"];
+
+export interface BauHilfe {
+  signal?: AbortSignal;
+  belegen?: (h: Handle) => void; // jedes neue Handle sofort (auch Zwischenstände)
+}
+export interface Gebaut {
+  handle: Handle;
+  zwischen: Handle[]; // Kurven, Regionen … – nach dem Bau entbehrlich
+}
+
+const fehler = (text: string, code: KernFehler["code"] = "ungueltige_eingabe") => new KernFehler({ code, text });
+
+// Ecken des Achtecks (Umkreis R = r/cos(π/8), Ecken bei 22,5° + k·45° von u) in der Ebene durch basis ⊥ achse
+export function achteckPunkte(w: Extract<Werkzeug, { art: "achteck" }>): Vec3[] {
+  const a = einheit(w.achse);
+  const u = einheit(minus(w.u, mal(a, punkt(w.u, a))));
+  if (!(laenge(w.achse) > 0) || !(laenge(u) > 0.5)) throw fehler("Achteck: Achse und u müssen verschieden sein");
+  const v = kreuz(a, u);
+  const R = w.r / Math.cos(Math.PI / 8);
+  return Array.from({ length: 8 }, (_, k) => {
+    const t = Math.PI / 8 + (k * Math.PI) / 4;
+    return plus(w.basis, plus(mal(u, R * Math.cos(t)), mal(v, R * Math.sin(t))));
+  });
+}
+
+// Werkzeug → ein Kern-Handle (Körper). Prüft die Maße nicht neu – das tun Planer und Kern (ungueltige_eingabe).
+export async function werkzeugBauen(kern: KernV2, w: Werkzeug, o: BauHilfe = {}): Promise<Gebaut> {
+  const opt = { signal: o.signal };
+  const zwischen: Handle[] = [];
+  const neu = (h: Handle) => {
+    o.belegen?.(h);
+    return h;
+  };
+  const kurve = async (def: KurvenDef) => {
+    const h = neu((await kern.anfrage("kurve", { def }, opt)).kurve);
+    zwischen.push(h);
+    return h;
+  };
+  const ziehen = async (profil: Handle, hoehe: number, richtung: Vec3) => neu((await kern.anfrage("hochziehen", { profil, hoehe, richtung }, opt)).koerper);
+  switch (w.art) {
+    case "zylinder":
+      return { handle: neu((await kern.anfrage("primitiv", { def: { art: "zylinder", basis: w.basis, achse: w.achse, radius: w.radius, hoehe: w.hoehe } }, opt)).koerper), zwischen };
+    case "kegel":
+      return { handle: neu((await kern.anfrage("primitiv", { def: { art: "kegel", basis: w.basis, achse: w.achse, radius1: w.radius1, radius2: w.radius2, hoehe: w.hoehe } }, opt)).koerper), zwischen };
+    case "quader":
+      return { handle: neu((await kern.anfrage("primitiv", { def: { art: "quader", ecke: w.ecke, groesse: w.groesse } }, opt)).koerper), zwischen };
+    case "prisma":
+      return { handle: await ziehen(await kurve({ art: "polylinie", punkte: w.punkte, geschlossen: true }), w.hoehe, w.richtung), zwischen };
+    case "achteck":
+      if (!(w.r > 0) || !(w.hoehe > 0)) throw fehler("Achteck: Inkreis und Höhe müssen größer als 0 sein");
+      return { handle: await ziehen(await kurve({ art: "polylinie", punkte: achteckPunkte(w), geschlossen: true }), w.hoehe, einheit(w.achse)), zwischen };
+    case "tropfen": {
+      // Exakt: Bogen unten herum + zwei Geraden zur Spitze → Region → hochziehen (Sonde bohrung.md §0)
+      const kurven = [
+        await kurve({ art: "bogen3", a: w.bogen.a, m: w.bogen.m, b: w.bogen.b }),
+        await kurve({ art: "linie", a: w.bogen.b, b: w.spitze }),
+        await kurve({ art: "linie", a: w.spitze, b: w.bogen.a }),
+      ];
+      const r = (await kern.anfrage("regionen", { ebene: w.ebene, kurven }, opt)).regionen;
+      for (const h of r) zwischen.push(neu(h));
+      if (r.length !== 1) throw fehler(`Tropfenform ergab ${r.length} Bereiche statt einem`);
+      return { handle: await ziehen(r[0], w.hoehe, w.richtung), zwischen };
+    }
+    case "rundquader":
+      return rundquaderBauen(kern, w, o);
+    case "umriss": {
+      const r = await konturHochziehen(kern, w.kontur, { ebene: w.ebene, hoehe: w.hoehe, signal: o.signal, belegen: o.belegen });
+      if (r.koerper.length !== 1) throw fehler(`Umriss ergab ${r.koerper.length} Körper statt einem`, "geometrie_fehlgeschlagen");
+      return { handle: r.koerper[0], zwischen: r.zwischen };
+    }
+    case "drehprofil": {
+      const r = await drehprofilBauen(kern, w.profil, { system: w.system, winkel: w.winkel, start: w.start, signal: o.signal, belegen: o.belegen });
+      return { handle: r.handle, zwischen: r.zwischen };
+    }
+  }
+}
+
+// Cache-Schlüssel: die Werkzeugdaten selbst (gleiche Zahlen ⇒ gleiches Werkzeug). Mit Rolle, wie bisher in P10.
+export const werkzeugSchluessel = (w: Werkzeug): string => `w|${JSON.stringify(w)}`;
+
+// Analytisches Volumen (mm³) – Sollwert für Tests, nie aus dem Kern
+export function werkzeugVolumen(w: Werkzeug): number {
+  switch (w.art) {
+    case "zylinder":
+      return Math.PI * w.radius * w.radius * w.hoehe;
+    case "kegel":
+      return ((Math.PI * w.hoehe) / 3) * (w.radius1 * w.radius1 + w.radius1 * w.radius2 + w.radius2 * w.radius2);
+    case "quader":
+      return Math.abs(w.groesse[0] * w.groesse[1] * w.groesse[2]);
+    case "prisma":
+      return Math.abs(punkt(vektorFlaeche(w.punkte), einheit(w.richtung))) * Math.abs(w.hoehe);
+    case "achteck":
+      return 8 * Math.tan(Math.PI / 8) * w.r * w.r * w.hoehe;
+    case "tropfen": {
+      const r = laenge(minus(w.bogen.m, w.ebene.ursprung)); // Bogen um die Lochmitte, m liegt gegenüber der Spitze
+      return ((3 * Math.PI) / 4 + 1) * r * r * Math.abs(w.hoehe);
+    }
+    case "rundquader":
+      return rundrechteckFlaeche(w) * Math.abs(w.hoehe);
+    case "umriss":
+      return flaeche(w.kontur) * Math.abs(w.hoehe);
+    case "drehprofil":
+      return pappusVolumen(w.profil, w.winkel ?? 360);
+  }
+}
+// Flächenvektor eines ebenen Vielecks (Newell): Betrag = Fläche, Richtung = Normale
+function vektorFlaeche(p: readonly Vec3[]): Vec3 {
+  let s: Vec3 = [0, 0, 0];
+  for (let i = 0; i < p.length; i++) s = plus(s, kreuz(p[i], p[(i + 1) % p.length]));
+  return mal(s, 0.5);
+}
+
+// ── Handle-Eigentum ────────────────────────────────────────────────────────────────────────────────────────
+
+let lebendQuelle: (() => Iterable<Handle>) | null = null;
+const caches = new Set<Werkzeugbau>(); // Teil-Caches mit Einträgen (für sicherFreigeben und K6)
+
+// Die lebend-Menge (Szene ∪ Verlauf mit allen Ständen ∪ Merkmal-Basen ∪ Regionen) einrichten – einmal in der
+// Oberfläche (app/zustand.ts), in Tests nach Bedarf; null nimmt sie weg (dann gibt sicherFreigeben nichts frei).
+// NICHT hinein gehören belegte Handles des laufenden Befehls: genau die gibt er ja frei.
+export function eigentumEinrichten(lebend: (() => Iterable<Handle>) | null): void {
+  lebendQuelle = lebend;
+}
+export const eigentumEingerichtet = () => lebendQuelle !== null;
+
+// K0 nach der Eigentumsregel: frei wird nur, was weder lebend (Quelle + `o.lebend`) noch im Cache gehalten
+// (Zähler > 0 oder übernommen) ist. Ohne lebend-Quelle: nichts. Rückgabe: die tatsächlich gesendeten Handles.
+export async function sicherFreigeben(kern: KernV2, handles: Iterable<Handle>, o: { lebend?: Iterable<Handle> } = {}): Promise<Handle[]> {
+  const quelle = lebendQuelle;
+  const kandidaten = [...new Set(handles)].filter((h) => istHandle(h));
+  if (!quelle || !kandidaten.length) return [];
+  const schutz = new Set<Handle>(quelle());
+  for (const h of o.lebend ?? []) schutz.add(h);
+  for (const c of caches) c.schuetzen(schutz);
+  const frei = kandidaten.filter((h) => !schutz.has(h));
+  if (!frei.length) return [];
+  // Ungenutzte Cache-Einträge dieser Handles vorher vergessen – sonst lieferte ein späterer Treffer ein totes Handle
+  // (GPT-Fund W1-6)
+  const weg = new Set(frei);
+  for (const c of caches) c.entfernen(weg);
+  await kern.anfrage("freigeben", { handles: frei });
+  return frei;
+}
+
+// K6 (kern2/client.ts vorNeustart): alle Teil-Caches leeren. Zurück kommen die Handles, die K6 nicht retten muss –
+// nur solche, die nach §1.3 Nr. 15 frei sein dürften (nicht übernommen, nicht lebend). Ohne lebend-Quelle: keine.
+export function teilCacheLeeren(): Handle[] {
+  const weg: Handle[] = [];
+  for (const c of [...caches]) weg.push(...c.vergessen());
+  const quelle = lebendQuelle;
+  if (!quelle) return [];
+  const lebend = new Set(quelle());
+  return [...new Set(weg)].filter((h) => !lebend.has(h));
+}
+
+// ── Teil-Cache ─────────────────────────────────────────────────────────────────────────────────────────────
+
+export const CACHE_GRENZE = 128; // Einträge je Lauf; darüber werden ungenutzte verdrängt
+
+interface Eintrag {
+  readonly schluessel: string;
+  readonly versprechen: Promise<Handle>;
+  handle?: Handle; // sobald gebaut
+  zaehler: number; // Sitzungen, die ihn halten
+  takt: number; // letzte Nutzung (älteste werden zuerst verdrängt)
+  uebernommen: boolean; // in Szene/Verlauf gegangen: nie freigeben
+}
+
+// Was ein Bau (ErzeugerDef.bauen) als `cache` bekommt
+export interface TeilCache {
+  werkzeug(w: Werkzeug): Promise<Handle>;
+  // Beliebiges Teil unter einem Schlüssel (Schale, Fuß-Vorlage, Muster-Kopie …). `bauen` meldet neue Handles über
+  // h.belegen; was es als `zwischen` zurückgibt, wird nach dem Bau freigegeben.
+  teil(schluessel: string, bauen: (h: BauHilfe) => Promise<Handle | Gebaut>): Promise<Handle>;
+}
+// Eine Sitzung hält alles, was sie genommen hat (Zähler + 1), bis abgeben()/uebernehmen()
+export interface Sitzung extends TeilCache {
+  readonly handles: readonly Handle[]; // genommene, fertig gebaute
+  abgeben(): void;
+  uebernehmen(handles: Iterable<Handle>): void; // diese Handles sind jetzt in Szene/Verlauf – dann abgeben
+}
+
+export interface WerkzeugbauOptionen {
+  signal?: AbortSignal; // für alle Bauten (Befehlsabbruch)
+  belegen?: (h: Handle) => void; // k.belegen
+  loesen?: (h: Handle) => void; // k.freigeben (nur die Belegung) – vor dem K0
+  lebend?: () => Iterable<Handle>; // zusätzlich geschützt, z. B. die Szene des Laufs
+  grenze?: number; // Standard CACHE_GRENZE
+}
+
+export class Werkzeugbau implements TeilCache {
+  readonly kern: KernV2;
+  readonly grenze: number;
+  bauten = 0; // Bauten im Kern (auch fehlgeschlagene)
+  treffer = 0; // Cache-Treffer
+  private o: WerkzeugbauOptionen;
+  private eintraege = new Map<string, Eintrag>();
+  private eigene = new Set<Handle>(); // alles, was hier entstand und noch nicht freigegeben ist
+  private takt = 0;
+
+  constructor(kern: KernV2, o: WerkzeugbauOptionen = {}) {
+    this.kern = kern;
+    this.o = o;
+    this.grenze = o.grenze ?? CACHE_GRENZE;
+  }
+
+  get groesse() {
+    return this.eintraege.size;
+  }
+  // Handle eines Cache-Eintrags?
+  hat(h: Handle): boolean {
+    for (const e of this.eintraege.values()) if (e.handle === h) return true;
+    return false;
+  }
+
+  // Ohne Sitzung: der Eintrag zählt nur, bis das Handle da ist – danach ist er verdrängbar. Wer das Handle noch
+  // braucht (etwa für einen Boolean), nimmt es über eine Sitzung.
+  werkzeug(w: Werkzeug): Promise<Handle> {
+    const s = this.sitzung();
+    return s.werkzeug(w).finally(() => s.abgeben());
+  }
+  teil(schluessel: string, bauen: (h: BauHilfe) => Promise<Handle | Gebaut>): Promise<Handle> {
+    const s = this.sitzung();
+    return s.teil(schluessel, bauen).finally(() => s.abgeben());
+  }
+
+  sitzung(): Sitzung {
+    const genommen = new Set<Eintrag>();
+    let offen = true;
+    const nehmen = (schluessel: string, bauen: (h: BauHilfe) => Promise<Handle | Gebaut>) => {
+      if (!offen) return Promise.reject(new Error("Sitzung schon abgegeben"));
+      const e = this.eintrag(schluessel, bauen);
+      if (!genommen.has(e)) {
+        genommen.add(e);
+        e.zaehler++;
+      }
+      return e.versprechen;
+    };
+    const abgeben = () => {
+      if (!offen) return;
+      offen = false;
+      for (const e of genommen) e.zaehler--;
+      genommen.clear();
+      this.kuerzen();
+    };
+    return {
+      werkzeug: (w) => nehmen(werkzeugSchluessel(w), (h) => werkzeugBauen(this.kern, w, h)),
+      teil: nehmen,
+      get handles() {
+        return [...genommen].flatMap((e) => (e.handle === undefined ? [] : [e.handle]));
+      },
+      abgeben,
+      uebernehmen: (handles) => {
+        const hs = new Set(handles);
+        for (const e of genommen) if (e.handle !== undefined && hs.has(e.handle)) e.uebernommen = true;
+        abgeben();
+      },
+    };
+  }
+
+  private eintrag(schluessel: string, bauen: (h: BauHilfe) => Promise<Handle | Gebaut>): Eintrag {
+    caches.add(this);
+    const da = this.eintraege.get(schluessel);
+    if (da) {
+      this.treffer++;
+      da.takt = ++this.takt;
+      return da;
+    }
+    this.bauten++;
+    const meine = new Set<Handle>(); // Handles dieses Baus – scheitert er, gehen sie gleich wieder
+    const hilfe: BauHilfe = {
+      signal: this.o.signal,
+      belegen: (h) => {
+        meine.add(h);
+        this.eigene.add(h);
+        this.o.belegen?.(h);
+      },
+    };
+    const versprechen = (async () => {
+      try {
+        const g = await bauen(hilfe);
+        const handle = typeof g === "number" ? g : g.handle;
+        hilfe.belegen!(handle);
+        if (typeof g !== "number") {
+          const zw = g.zwischen.filter((h) => h !== handle);
+          if (zw.length) void this.freigeben(zw).catch(() => {});
+        }
+        return handle;
+      } catch (f) {
+        if (meine.size) void this.freigeben(meine).catch(() => {});
+        throw f;
+      }
+    })();
+    const e: Eintrag = { schluessel, versprechen, zaehler: 0, takt: ++this.takt, uebernommen: false };
+    this.eintraege.set(schluessel, e);
+    // Vor jedem Aufrufer (gleiche Reihenfolge der Reaktionen): handle setzen, dann verdrängen
+    versprechen.then(
+      (h) => {
+        if (this.eintraege.get(schluessel) === e) {
+          e.handle = h;
+          this.kuerzen();
+        } else if (!e.uebernommen) void this.freigeben([h]).catch(() => {}); // während des Baus geleert/vergessen
+      },
+      () => {
+        if (this.eintraege.get(schluessel) === e) this.eintraege.delete(schluessel);
+      },
+    );
+    return e;
+  }
+
+  // Über der Grenze: ungenutzte, nicht übernommene Einträge, die ältesten zuerst, freigeben. Ohne lebend-Quelle
+  // nicht – dann würde nur vergessen, und ein späterer Bau läge doppelt im Kern.
+  private kuerzen() {
+    if (!lebendQuelle || this.eintraege.size <= this.grenze) return;
+    const kandidaten = [...this.eintraege.values()].filter((e) => e.zaehler <= 0 && !e.uebernommen && e.handle !== undefined).sort((a, b) => a.takt - b.takt);
+    const weg: Handle[] = [];
+    for (const e of kandidaten) {
+      if (this.eintraege.size <= this.grenze) break;
+      this.eintraege.delete(e.schluessel);
+      weg.push(e.handle!);
+    }
+    if (weg.length) void this.freigeben(weg).catch(() => {});
+  }
+
+  // Belegung lösen und nach der Eigentumsregel freigeben (Cache-Einträge und Übernommenes bleiben geschützt)
+  async freigeben(handles: Iterable<Handle>): Promise<Handle[]> {
+    const hs = [...new Set(handles)];
+    if (!hs.length) return [];
+    for (const h of hs) this.o.loesen?.(h);
+    const frei = await sicherFreigeben(this.kern, hs, { lebend: this.o.lebend?.() });
+    for (const h of frei) this.eigene.delete(h);
+    return frei;
+  }
+
+  /** @internal sicherFreigeben: Einträge dieser Handles vergessen (nur ungeschützte – geschützte kommen nie hierher) */
+  entfernen(handles: ReadonlySet<Handle>): void {
+    for (const [s, e] of this.eintraege) if (e.handle !== undefined && handles.has(e.handle)) this.eintraege.delete(s);
+  }
+
+  /** @internal sicherFreigeben: gehaltene (Zähler > 0) und übernommene Einträge schützen */
+  schuetzen(schutz: Set<Handle>): void {
+    for (const e of this.eintraege.values()) if (e.handle !== undefined && (e.zaehler > 0 || e.uebernommen)) schutz.add(e.handle);
+  }
+
+  // Ende des Laufs (auch Esc): alles, was nicht übernommen ist, freigeben; der Cache ist danach leer
+  async leeren(): Promise<Handle[]> {
+    const weg = new Set(this.eigene);
+    for (const e of this.eintraege.values()) {
+      if (e.handle === undefined) continue; // läuft noch: gibt sich nach dem Bau selbst frei (siehe eintrag)
+      if (e.uebernommen) weg.delete(e.handle);
+      else weg.add(e.handle);
+    }
+    this.eintraege.clear();
+    caches.delete(this);
+    return this.freigeben(weg);
+  }
+
+  // K6: vergessen ohne K0 (der alte Worker geht ohnehin). Zurück: was K6 nicht retten muss – alles Nicht-Übernommene
+  // ohne Sitzung. Von einer Sitzung gehaltene Einträge (neustarten() mitten im Lauf) bleiben samt Handle im Cache; K6
+  // rettet sie, weil der Aufrufer belegte Handles lebend nennt (aufraeumen). Läuft noch ein Bau, bleiben auch die
+  // übrigen eigenen Handles ungenannt – welche davon seine Zwischenstände sind, weiß nur der Bau (GPT-Fund Integration W1).
+  vergessen(): Handle[] {
+    const laeuft = [...this.eintraege.values()].some((e) => e.handle === undefined);
+    const weg = new Set(laeuft ? [] : this.eigene);
+    for (const [s, e] of this.eintraege) {
+      const h = e.handle;
+      if (e.zaehler > 0) {
+        if (h !== undefined) weg.delete(h); // gehalten: bleibt
+        continue;
+      }
+      this.eintraege.delete(s);
+      if (h === undefined) continue; // läuft noch: gibt sich nach dem Bau selbst frei (siehe eintrag)
+      if (e.uebernommen) {
+        weg.delete(h);
+        this.eigene.delete(h);
+      } else weg.add(h);
+    }
+    for (const h of weg) this.eigene.delete(h);
+    if (!this.eintraege.size) {
+      this.eigene.clear();
+      caches.delete(this);
+    }
+    return [...weg];
+  }
+}
+
+// Teil-Cache eines Befehlslaufs: belegt über k.belegen, schützt die Szene des Laufs, leert sich am Laufende
+export function werkzeugbauFuer(k: Kontext, o: { grenze?: number } = {}): Werkzeugbau {
+  const wb = new Werkzeugbau(k.kern, {
+    signal: k.signal,
+    belegen: (h) => k.belegen(h),
+    loesen: (h) => k.freigeben(h),
+    lebend: () => handlesVon(k.zustand().szene),
+    grenze: o.grenze,
+  });
+  k.amEnde(() => void wb.leeren().catch(() => {}));
+  return wb;
+}
+
+// Verdrängte Ergebnisse eines Laufs (Vorschau überholt, Esc): Belegung lösen und nach der Eigentumsregel freigeben
+export function verdraengtFreigeben(k: Kontext, handles: Iterable<Handle>): Promise<Handle[]> {
+  const hs = [...handles];
+  for (const h of hs) k.freigeben(h);
+  return sicherFreigeben(k.kern, hs, { lebend: handlesVon(k.zustand().szene) }).catch(() => []);
+}
+
+// ── Überstand-Prüfer (§1.3 Nr. 10, rein) ───────────────────────────────────────────────────────────────────
+
+export interface KoerperEbene {
+  punkt: Vec3; // ein Punkt der Fläche
+  normale: Vec3; // nach außen
+}
+export interface UeberstandBefund {
+  art: "deckungsgleich" | "tangential" | "ueberstand";
+  text: string;
+  ebene: number; // Index in `ebenen`
+  ist?: number;
+  soll?: number;
+}
+export interface UeberstandOptionen {
+  art?: "abziehen" | "anbau"; // abziehen: Austritt ≥ austritt; anbau: ≥ versenkt im Körper
+  austritt?: number; // Standard 0,5
+  versenkt?: number; // Standard 0,01
+  toleranz?: number; // Standard 1e-6
+}
+
+// Achse, Länge und Querschnitt eines Werkzeugs, soweit es ein gerades Prisma/Zylinder/Kegel ist
+function achsform(w: Werkzeug): { basis: Vec3; achse: Vec3; hoehe: number; quer: (n: Vec3) => { max: number; min: number; ecken: number[] | null } } | null {
+  // Rund: der Mantel reicht quer zur Achse r weit; Vieleck: Abstände der Ecken (Seitenkanten) längs n
+  const rund = (r: number) => () => ({ max: r, min: -r, ecken: null });
+  const vieleck = (pkte: Vec3[], basis: Vec3) => (n: Vec3) => {
+    const d = pkte.map((p) => punkt(minus(p, basis), n));
+    return { max: Math.max(...d), min: Math.min(...d), ecken: d };
+  };
+  switch (w.art) {
+    case "zylinder":
+      return { basis: w.basis, achse: einheit(w.achse), hoehe: w.hoehe, quer: rund(w.radius) };
+    case "kegel":
+      return { basis: w.basis, achse: einheit(w.achse), hoehe: w.hoehe, quer: rund(Math.max(w.radius1, w.radius2)) };
+    case "prisma":
+      return { basis: w.punkte[0], achse: einheit(w.richtung), hoehe: w.hoehe, quer: vieleck(w.punkte, w.punkte[0]) };
+    case "tropfen":
+      return { basis: w.ebene.ursprung, achse: einheit(w.richtung), hoehe: w.hoehe, quer: vieleck(w.punkte, w.ebene.ursprung) };
+    case "achteck":
+      return { basis: w.basis, achse: einheit(w.achse), hoehe: w.hoehe, quer: vieleck(achteckPunkte(w), w.basis) };
+    case "quader": {
+      const e = w.ecke, g = w.groesse;
+      const pk: Vec3[] = [e, [e[0] + g[0], e[1], e[2]], [e[0] + g[0], e[1] + g[1], e[2]], [e[0], e[1] + g[1], e[2]]];
+      return { basis: e, achse: [0, 0, 1], hoehe: g[2], quer: vieleck(pk, e) };
+    }
+    default:
+      return null; // rundquader, umriss, drehprofil: nur über den Kern prüfbar
+  }
+}
+
+// Befunde gegen die ebenen Flächen eines Körpers (leer = in Ordnung):
+// - Endflächen (quer zur Achse) deckungsgleich mit einer parallelen Körperfläche → „deckungsgleich“
+// - tritt das Werkzeug durch eine Körperfläche aus: Überstand außen ≥ austritt (abziehen) bzw. ≥ versenkt innen (anbau)
+// - Mantel parallel zu einer Körperfläche: Zylinder/Kegel berührt sie → „tangential“, eine Prisma-Kante liegt in ihr →
+//   „deckungsgleich“
+export function ueberstandPruefen(w: Werkzeug, ebenen: readonly KoerperEbene[], o: UeberstandOptionen = {}): UeberstandBefund[] {
+  const f = achsform(w);
+  if (!f) return [];
+  const tol = o.toleranz ?? 1e-6, art = o.art ?? "abziehen";
+  const aus: UeberstandBefund[] = [];
+  const ende = plus(f.basis, mal(f.achse, f.hoehe));
+  ebenen.forEach((e, i) => {
+    const n = einheit(e.normale);
+    const c = punkt(n, f.achse);
+    if (Math.abs(Math.abs(c) - 1) <= 1e-9) {
+      const s0 = punkt(minus(f.basis, e.punkt), n), s1 = punkt(minus(ende, e.punkt), n);
+      if (Math.abs(s0) <= tol || Math.abs(s1) <= tol) aus.push({ art: "deckungsgleich", text: `Endfläche des Werkzeugs liegt in Körperfläche ${i}`, ebene: i });
+      else if (s0 * s1 < 0) {
+        if (art === "abziehen") {
+          const ueber = Math.max(s0, s1);
+          const soll = o.austritt ?? 0.5;
+          if (ueber < soll - tol) aus.push({ art: "ueberstand", text: `Austritt durch Fläche ${i} nur ${ueber} mm (soll ${soll})`, ebene: i, ist: ueber, soll });
+        } else {
+          const tief = -Math.min(s0, s1);
+          const soll = o.versenkt ?? 0.01;
+          if (tief < soll - tol) aus.push({ art: "ueberstand", text: `Anbau an Fläche ${i} nur ${tief} mm versenkt (soll ${soll})`, ebene: i, ist: tief, soll });
+        }
+      }
+    } else if (Math.abs(c) <= 1e-9) {
+      const q = f.quer(n);
+      const mitte = punkt(minus(f.basis, e.punkt), n);
+      if (q.ecken === null) {
+        if (Math.abs(mitte + q.max) <= tol || Math.abs(mitte + q.min) <= tol) aus.push({ art: "tangential", text: `Mantel berührt Körperfläche ${i}`, ebene: i });
+      } else if (q.ecken.some((d) => Math.abs(mitte + d) <= tol)) aus.push({ art: "deckungsgleich", text: `Werkzeugkante liegt in Körperfläche ${i}`, ebene: i });
+    }
+  });
+  return aus;
+}
+
+// Ebenen eines achsparallelen Quaders (min, max) mit Normalen nach außen – für ueberstandPruefen
+export function quaderEbenen(min: Vec3, max: Vec3): KoerperEbene[] {
+  return [
+    { punkt: min, normale: [-1, 0, 0] },
+    { punkt: max, normale: [1, 0, 0] },
+    { punkt: min, normale: [0, -1, 0] },
+    { punkt: max, normale: [0, 1, 0] },
+    { punkt: min, normale: [0, 0, -1] },
+    { punkt: max, normale: [0, 0, 1] },
+  ];
+}

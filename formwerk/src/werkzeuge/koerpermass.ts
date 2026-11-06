@@ -1,0 +1,457 @@
+// Körpermaße (F11 B3 „Körper: sofort“, Smart Dimension): ein Maß direkt am Körper anklicken und ändern. Getriebene
+// Direktmaße – die Zahl wird immer live gemessen (app/ui/KoerperMasse.tsx), `wert` im Schema-Objekt `mass` ist der
+// zuletzt gemessene Stand. Ändern = Direktbearbeitung über Push/Pull (Kern `flaechenVersetzen`, F11 B6), ein Schritt
+// aus Geometrie plus Maß („Maß 10 → 15 mm“); der Körper wird flach (Erzeuger: die Info sagt es vorher).
+//
+// | Klick                              | Maß          | Ändern                                                     |
+// |------------------------------------|--------------|------------------------------------------------------------|
+// | zwei parallele ebene Flächen       | abstand      | Push/Pull der zweiten Fläche um Δ (bewegt: b / a / beide)  |
+// | Zylinderfläche (Bohrung, Bolzen)   | durchmesser  | Push/Pull rund, Δr = (neu − alt)/2 (Radius: Δr = neu − alt) |
+// | Kreiskante                         | durchmesser  | wie die Zylinderfläche gleicher Achse und gleichen Radius  |
+// | gerade Kante                       | laenge       | nur Anzeige                                                |
+// | zwei nicht parallele ebene Flächen | winkel       | nur Anzeige (Flächen kippen kommt nach 1.0)                |
+// | zwei gerade Kanten                 | winkel/abst. | nur Anzeige (parallel: Abstand, sonst Winkel)              |
+// | zwei Punkte (Fang Ecke/Zentrum)    | abstand      | nur Anzeige; Ziele mit `punkt` in Körperkoordinaten        |
+//
+// Befehl `messen.mass` (Umschalt+M): Flächen/Kanten vorwählen oder anklicken (eine oder zwei, Enter weiter). Das Feld
+// zeigt den Istwert: Enter unverändert legt das Maß an (nur Anzeige, folgt dem Körper), ein neuer Wert ändert den
+// Körper; während getippt wird, zeigt ein eigener Vorschau-Körper das Ergebnis (Esc verwirft ihn). Wahl „bewegt“ (zweite/erste/beide) bzw. „Durchmesser/Radius“ – Taste W (Tab springt schon zwischen Feldern). Mit {id} öffnet er ein vorhandenes Maß, mit
+// {id, wert} (Etikett in der Ansicht) übernimmt er sofort. Per Fern: Teile wählen, dann „15“ bzw. „fertig“.
+
+import type { InfoZeile, Kontext, Punkt, WahlGruppe } from "../befehle/rahmen.ts";
+import { ausfuehrungSetzen } from "../befehle/register.ts";
+import { batch } from "@preact/signals";
+import { vorschauErsetztListe, vorschauListe } from "../app/hilfen.ts";
+import { Vorschau } from "../befehle/vorschau.ts";
+import type { Handle, Info, Matrix4, Tag, TagHistorie, Vec3 } from "../kern2/protokoll.ts";
+import { mitObjekt, neueId, type Szene, type SzObjekt, type Teilauswahl } from "../szene/szene.ts";
+import { anwenden, einheit, invers, kreuz, laenge, mal, minus, plus, punkt, richtungAnwenden } from "./mathe.ts";
+import { geometrieErsetzen, uebernehmenMitHinweisen } from "./merkmale.ts";
+import { radial, rundLage } from "./pushpull.ts";
+
+export const KOERPERMASS_ID = "messen.mass";
+export type KoerperMassArt = "abstand" | "durchmesser" | "radius" | "laenge" | "winkel";
+export type Bewegt = "a" | "b" | "beide";
+type MassObjekt = Extract<SzObjekt, { art: "mass" }>;
+const fehler = (text: string) => Object.assign(new Error(text), { code: "ungueltige_eingabe" });
+export const mm = (v: number) => (Math.round(v * 1000) / 1000).toLocaleString("de-DE", { maximumFractionDigits: 3 });
+
+// ── Reine Helfer (pushpull-test.ts) ────────────────────────────────────────────────────────────────────────
+
+export interface KoerperMass {
+  massArt: KoerperMassArt;
+  wert: number; // Welt-mm bzw. Grad
+  aenderbar: boolean;
+  grund?: string; // warum nur Anzeige
+  linie: [Vec3, Vec3]; // Maßlinie in Weltlage (Anzeige)
+  ebenen?: { a: { tag: Tag; mitte: Vec3; normale: Vec3 }; b: { tag: Tag; mitte: Vec3; normale: Vec3 } };
+  zylinder?: { tag: Tag; radius: number; bohrung: boolean }; // Welt-Radius
+}
+
+export interface MassZiel {
+  tag: Tag;
+}
+
+// Maß aus ein oder zwei Teilen eines Körpers (Tags sind je Körper eindeutig: Fläche oder Kante steht in der Info).
+// `rund` wählt bei runden Zielen Durchmesser (Vorgabe) oder Radius; `blick` legt die Durchmesserlinie quer zur Sicht.
+export function koerperMass(info: Info, platzierung: readonly number[], ziele: readonly MassZiel[], o: { rund?: "durchmesser" | "radius"; blick?: Vec3 } = {}): KoerperMass {
+  const m = platzierung as Parameters<typeof anwenden>[0];
+  const skala = laenge([m[0], m[1], m[2]]) || 1;
+  const flaeche = (t: Tag) => info.flaechen.find((f) => f.tag === t);
+  const kante = (t: Tag) => info.kanten.find((x) => x.tag === t);
+  const rundArt = o.rund ?? "durchmesser";
+  const rund = (tag: Tag): KoerperMass => {
+    const r = rundLage(info, tag, platzierung)!;
+    const mitte = anwenden(m, flaeche(tag)!.mitte);
+    const fuss = plus(r.punkt, mal(r.achse, punkt(minus(mitte, r.punkt), r.achse)));
+    const quer = o.blick && laenge(kreuz(r.achse, o.blick)) > 1e-6 ? einheit(kreuz(r.achse, o.blick)) : radial(r, mitte);
+    const wert = rundArt === "durchmesser" ? 2 * r.radius : r.radius;
+    const linie: [Vec3, Vec3] = rundArt === "durchmesser" ? [plus(fuss, mal(quer, -r.radius)), plus(fuss, mal(quer, r.radius))] : [fuss, plus(fuss, mal(quer, r.radius))];
+    return { massArt: rundArt, wert, aenderbar: true, linie, zylinder: { tag, radius: r.radius, bohrung: r.bohrung } };
+  };
+  if (ziele.length === 1) {
+    const t = ziele[0].tag;
+    const f = flaeche(t);
+    if (f?.typ === "zylinder" && f.achse) return rund(t);
+    if (f) throw fehler("Für eine einzelne Fläche gibt es nur bei Bohrungen und Bolzen ein Maß – zweite Fläche dazunehmen");
+    const k = kante(t);
+    if (!k) throw fehler("Die Fläche bzw. Kante gibt es nicht mehr");
+    if (k.typ === "kreis" && k.kreis) {
+      // passende Zylinderfläche: gleiche Achse, gleicher Radius – dann wie diese
+      const z = info.flaechen.find((x) => {
+        if (x.typ !== "zylinder" || !x.achse) return false;
+        const a = einheit(x.achse.richtung);
+        const d = minus(k.kreis!.mitte, x.achse.punkt);
+        return laenge(kreuz(a, einheit(k.kreis!.normale))) <= 1e-6 && laenge(minus(d, mal(a, punkt(d, a)))) <= 1e-6 && Math.abs(x.achse.radius - k.kreis!.radius) <= 1e-6;
+      });
+      if (z) return rund(z.tag);
+      const c = anwenden(m, k.kreis.mitte), n = einheit(richtungAnwenden(m, k.kreis.normale)), r = k.kreis.radius * skala;
+      const quer = einheit(kreuz(n, Math.abs(n[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0]));
+      const wert = rundArt === "durchmesser" ? 2 * r : r;
+      return { massArt: rundArt, wert, aenderbar: false, grund: "Kreiskante ohne passende Zylinderfläche – nur Anzeige", linie: [plus(c, mal(quer, rundArt === "durchmesser" ? -r : 0)), plus(c, mal(quer, r))] };
+    }
+    if (k.typ === "linie") {
+      const a = anwenden(m, k.a), b = anwenden(m, k.b);
+      return { massArt: "laenge", wert: laenge(minus(b, a)), aenderbar: false, grund: "Kantenlänge – nur Anzeige (Wände mit zwei Flächen ändern)", linie: [a, b] };
+    }
+    throw fehler("Für diese Kante gibt es kein Maß – gerade Kante oder Kreiskante wählen");
+  }
+  if (ziele.length !== 2) throw fehler("Ein oder zwei Teile wählen");
+  const ka = kante(ziele[0].tag), kb = kante(ziele[1].tag);
+  if (ka && kb) {
+    if (ka.typ !== "linie" || kb.typ !== "linie") throw fehler("Zwei gerade Kanten wählen (Winkel oder Abstand)");
+    return kantenMass([anwenden(m, ka.a), anwenden(m, ka.b)], [anwenden(m, kb.a), anwenden(m, kb.b)]);
+  }
+  const fa = flaeche(ziele[0].tag), fb = flaeche(ziele[1].tag);
+  if (fa?.typ !== "eben" || fb?.typ !== "eben" || !fa.ebene || !fb.ebene) throw fehler("Zwei ebene Flächen oder zwei gerade Kanten wählen (Abstand oder Winkel)");
+  const a = { tag: fa.tag, mitte: anwenden(m, fa.mitte), normale: einheit(richtungAnwenden(m, fa.ebene.normale)) };
+  const b = { tag: fb.tag, mitte: anwenden(m, fb.mitte), normale: einheit(richtungAnwenden(m, fb.ebene.normale)) };
+  const c = punkt(a.normale, b.normale);
+  if (Math.abs(c) >= 1 - 1e-9) {
+    const d = punkt(minus(b.mitte, a.mitte), a.normale);
+    if (Math.abs(d) < 1e-9) throw fehler("Die Flächen liegen in einer Ebene – Abstand 0");
+    return { massArt: "abstand", wert: Math.abs(d), aenderbar: true, linie: [a.mitte, plus(a.mitte, mal(a.normale, d))], ebenen: { a, b } };
+  }
+  const winkel = 180 - (Math.acos(Math.max(-1, Math.min(1, c))) * 180) / Math.PI;
+  return { massArt: "winkel", wert: winkel, aenderbar: false, grund: "Winkel – nur Anzeige (Flächen kippen kommt nach 1.0)", linie: [a.mitte, b.mitte] };
+}
+
+// Zwei gerade Kanten (Welt): parallel → Abstand der Geraden, sonst der Winkel zwischen ihnen – vom gemeinsamen (bzw.
+// nächsten) Endpunkt aus gemessen, ohne gemeinsamen Punkt der spitze. Beides nur Anzeige.
+export function kantenMass(a: [Vec3, Vec3], b: [Vec3, Vec3]): KoerperMass {
+  const da = minus(a[1], a[0]), db = minus(b[1], b[0]);
+  if (laenge(da) < 1e-12 || laenge(db) < 1e-12) throw fehler("Kante ohne Länge");
+  const ua = einheit(da), ub = einheit(db);
+  if (laenge(kreuz(ua, ub)) <= 1e-6) { // parallel (Rundung der Kern-Info)
+    const d = minus(b[0], a[0]);
+    const quer = minus(d, mal(ua, punkt(d, ua)));
+    if (laenge(quer) < 1e-9) throw fehler("Die Kanten liegen auf einer Geraden – Abstand 0");
+    const fuss = plus(a[0], mal(ua, punkt(minus(mal(plus(b[0], b[1]), 0.5), a[0]), ua)));
+    return { massArt: "abstand", wert: laenge(quer), aenderbar: false, grund: "Abstand zweier Kanten – nur Anzeige (für Push/Pull zwei Flächen wählen)", linie: [fuss, plus(fuss, quer)] };
+  }
+  // Ecke: das Endpunktpaar mit dem kleinsten Abstand; die Schenkel zeigen von ihm weg
+  let best = { i: 0, j: 0, d: Infinity };
+  for (const i of [0, 1]) for (const j of [0, 1]) {
+    const d = laenge(minus(a[i], b[j]));
+    if (d < best.d) best = { i, j, d };
+  }
+  const gemeinsam = best.d <= 1e-6;
+  const ra = einheit(minus(a[1 - best.i], a[best.i])), rb = einheit(minus(b[1 - best.j], b[best.j]));
+  let w = (Math.acos(Math.max(-1, Math.min(1, punkt(ra, rb)))) * 180) / Math.PI;
+  if (!gemeinsam) w = Math.min(w, 180 - w);
+  return { massArt: "winkel", wert: w, aenderbar: false, grund: "Winkel – nur Anzeige", linie: [mal(plus(a[0], a[1]), 0.5), mal(plus(b[0], b[1]), 0.5)] };
+}
+
+// Zwei Punkte (Fang, Welt): Abstand, nur Anzeige (F11 B3 „zwei Punkte (Fang) → Abstand“)
+export function punktMass(a: Vec3, b: Vec3): KoerperMass {
+  const w = laenge(minus(b, a));
+  if (w < 1e-9) throw fehler("Beide Punkte liegen aufeinander – Abstand 0");
+  return { massArt: "abstand", wert: w, aenderbar: false, grund: "Abstand zweier Punkte – nur Anzeige", linie: [a, b] };
+}
+
+// Ein gespeichertes Maß-Objekt jetzt messen (Anzeige, Fern): Punkte in Weltlage ihrer Objekte, sonst die Tags am
+// Körper. `infoVon` liefert die Kern-Info eines Körpers (oder null, solange sie fehlt). null: nicht (mehr) messbar.
+export function massMessen(objekte: ReadonlyMap<string, SzObjekt>, m: MassObjekt, infoVon: (o: Extract<SzObjekt, { art: "koerper" }>) => Info | null, o: { blick?: Vec3 } = {}): KoerperMass | "warten" | null {
+  const koerper = (id: string) => {
+    const x = objekte.get(id);
+    return x?.art === "koerper" && x.sichtbar ? x : null;
+  };
+  try {
+    if (m.ziele.every((t) => t.punkt && t.tag === undefined)) {
+      if (m.ziele.length !== 2) return null;
+      const w = m.ziele.map((t) => {
+        const x = koerper(t.objekt);
+        return x ? anwenden(x.platzierung as Parameters<typeof anwenden>[0], t.punkt!) : null;
+      });
+      return w[0] && w[1] ? punktMass(w[0], w[1]) : null;
+    }
+    const x = koerper(m.ziele[0].objekt);
+    if (!x) return null;
+    const i = infoVon(x);
+    if (!i) return "warten";
+    return koerperMass(i, x.platzierung, m.ziele.flatMap((t) => (t.tag !== undefined ? [{ tag: t.tag }] : [])), { rund: m.massArt === "radius" ? "radius" : "durchmesser", blick: o.blick });
+  } catch {
+    return null; // Teile passen nicht mehr (z. B. nicht mehr parallel) – das Maß bleibt im Szenenbaum
+  }
+}
+
+// Neues Maß → Push/Pull-Schritte in Welt-mm (+ = Material dazu), der Reihe nach auf denselben Körper
+export function massSchritte(m: KoerperMass, neu: number, bewegt: Bewegt = "b"): { tag: Tag; abstand: number }[] {
+  if (!m.aenderbar) throw fehler(m.grund ?? "Dieses Maß ist nur Anzeige");
+  if (!Number.isFinite(neu) || !(neu > 0)) throw fehler("Das Maß muss größer als 0 sein");
+  const delta = neu - m.wert;
+  if (Math.abs(delta) < 1e-9) return [];
+  if (m.zylinder) {
+    const dr = m.massArt === "durchmesser" ? delta / 2 : delta;
+    return [{ tag: m.zylinder.tag, abstand: m.zylinder.bohrung ? -dr : dr }];
+  }
+  const { a, b } = m.ebenen!;
+  // Eine Fläche entlang ihrer Außennormale um s: der Abstand wächst um s, wenn die Normale von der anderen weg zeigt
+  const s = (f: typeof a, g: typeof a) => (punkt(minus(f.mitte, g.mitte), f.normale) > 0 ? 1 : -1);
+  if (bewegt === "beide") return [{ tag: b.tag, abstand: (s(b, a) * delta) / 2 }, { tag: a.tag, abstand: (s(a, b) * delta) / 2 }];
+  return bewegt === "a" ? [{ tag: a.tag, abstand: s(a, b) * delta }] : [{ tag: b.tag, abstand: s(b, a) * delta }];
+}
+
+export const massName = (art: KoerperMassArt) => ({ abstand: "Abstand", durchmesser: "Durchmesser", radius: "Radius", laenge: "Länge", winkel: "Winkel" })[art];
+export const massText = (art: KoerperMassArt, wert: number) => (art === "winkel" ? `${mm(wert)}°` : `${art === "durchmesser" ? "Ø " : art === "radius" ? "R " : ""}${mm(wert)} mm`);
+export const massSchrittName = (art: KoerperMassArt, alt: number, neu?: number) => {
+  const e = art === "winkel" ? "°" : " mm";
+  return neu === undefined ? `Maß ${mm(alt)}${e}` : `Maß ${mm(alt)} → ${mm(neu)}${e}`;
+};
+
+// ── Befehl ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+export interface MassParameter {
+  id?: string; // vorhandenes Maß-Objekt
+  wert?: number; // sofort übernehmen (Etikett in der Ansicht)
+  teile?: Teilauswahl[]; // fehlt: die gewählten Flächen/Kanten
+}
+
+// Ein gefangener Punkt an einem Körper (Welt) – für „zwei Punkte → Abstand“
+export interface MassPunkt {
+  objekt: string;
+  p: Vec3;
+}
+const PUNKT_FANG = new Set(["Ecke", "Zentrum", "Schnitt"]); // Fang auf einen Punkt; „Mitte“ einer Kante meint die Kante
+
+// Neues Maß-Objekt in die Szene (Tags bzw. Punkte in Körperkoordinaten, damit sie dem Körper folgen)
+export function massObjektNeu(s: Szene, mass: KoerperMass, ziele: MassObjekt["ziele"], bewegt?: Bewegt): Szene {
+  const zaehl = [...s.objekte.values()].filter((x) => x.art === "mass").length + 1;
+  const position: Vec3 = mal(plus(mass.linie[0], mass.linie[1]), 0.5);
+  return mitObjekt(s, { id: neueId("m"), name: `Maß ${zaehl}`, art: "mass", massArt: mass.massArt, ziele, wert: mass.wert, position, platzierung: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], sichtbar: true, gesperrt: false, ...(mass.massArt === "abstand" && bewegt && { bewegt }) } as MassObjekt);
+}
+
+// Zwei Punkte → Maß-Ziele in Körperkoordinaten; null, wenn ein Punkt an keinem Körper hängt
+export function punktZiele(s: Szene, punkte: readonly MassPunkt[]): MassObjekt["ziele"] | null {
+  const aus: MassObjekt["ziele"] = [];
+  for (const q of punkte) {
+    const o = s.objekte.get(q.objekt);
+    if (o?.art !== "koerper") return null;
+    aus.push({ objekt: o.id, punkt: anwenden(invers(o.platzierung), q.p) });
+  }
+  return aus;
+}
+
+// Zentrum-Fang, während der Treffer (Punkt.tag = Fläche unter dem Zeiger) eine Zylinderfläche desselben Körpers ist
+async function zentrumAufWand(k: Kontext, q: Punkt): Promise<boolean> {
+  if (q.fang !== "Zentrum" || q.tag === undefined || !q.objekt || q.quelle?.art === "kante") return false;
+  const o = k.zustand().szene.objekte.get(q.objekt);
+  if (o?.art !== "koerper") return false;
+  const info: Info = await k.kern.anfrage("info", { handle: o.handle }, { signal: k.signal });
+  return info.flaechen.some((f) => f.tag === q.tag && f.typ === "zylinder");
+}
+
+async function teileAnklicken(k: Kontext): Promise<{ teile: Teilauswahl[] } | { punkte: MassPunkt[] }> {
+  const teile: Teilauswahl[] = [];
+  const punkte: MassPunkt[] = [];
+  for (;;) {
+    const r = await k.frage({
+      hinweis: punkte.length ? "Zweiten Punkt anklicken (Ecke, Zentrum)" : teile.length ? "Zweite Fläche oder Kante anklicken (Abstand, Winkel) – Enter: Maß an diesem Teil" : "Fläche oder Kante anklicken (zwei parallele Flächen, Bohrung, Bolzen, Kante) – oder zwei Punkte (Ecke, Zentrum)",
+      punkt: true,
+      felder: [],
+      fertigErlaubt: teile.length > 0,
+    });
+    if (r.art === "fertig") return { teile };
+    if (r.art !== "punkt") continue;
+    const q = r.punkt;
+    const objekt = q.quelle?.objekt ?? q.objekt;
+    // Punktfang (Ecke, Zentrum) an einem Körper: zwei Punkte → Abstand (nur Anzeige). Ausnahme: das Zentrum, während
+    // der Zeiger auf einer Zylinderwand steht (Bohrung, Bolzen – Abnahme B8.2) – gemeint ist die Wand (Ø), nicht ihr
+    // Mittelpunkt in der Luft
+    if (!teile.length && q.fang && PUNKT_FANG.has(q.fang) && !(punkte.length === 0 && (await zentrumAufWand(k, q)))) {
+      const o = objekt ? k.zustand().szene.objekte.get(objekt) : undefined;
+      if (o?.art !== "koerper") {
+        k.ablehnen("Der Punkt muss an einem Körper liegen");
+        continue;
+      }
+      punkte.push({ objekt: o.id, p: q.p });
+      if (punkte.length === 2) return { punkte };
+      continue;
+    }
+    if (punkte.length) {
+      k.ablehnen("Zweiten Punkt fangen (Ecke oder Zentrum) – Flächen und Punkte nicht mischen");
+      continue;
+    }
+    const kanteTag = q.quelle?.art === "kante" ? q.quelle.tag : undefined;
+    const tag = kanteTag ?? q.tag;
+    if (!objekt || tag === undefined) {
+      k.ablehnen("Daneben – eine Fläche oder Kante eines Körpers anklicken");
+      continue;
+    }
+    if (teile.length && teile[0].objekt !== objekt) {
+      k.ablehnen("Beide Teile müssen zum selben Körper gehören");
+      continue;
+    }
+    if (!teile.some((t) => t.tag === tag)) teile.push({ objekt, art: kanteTag !== undefined ? "kante" : "flaeche", tag });
+    if (teile.length === 2) return { teile };
+  }
+}
+
+// Zwei Punkte: Wert zeigen, Enter legt das Maß an (nur Anzeige)
+async function punkteMessen(k: Kontext, punkte: MassPunkt[]) {
+  const mass = punktMass(punkte[0].p, punkte[1].p);
+  const r = await k.frage({ hinweis: `Abstand ${massText("abstand", mass.wert)} – Enter legt das Maß an (nur Anzeige)`, punkt: false, felder: [], fertigErlaubt: true, info: [{ name: "Nur Anzeige", wert: mass.grund ?? "" }] });
+  if (r.art !== "fertig" && r.art !== "werte") return;
+  const ziele = punktZiele(k.zustand().szene, punkte);
+  if (!ziele) throw fehler("Der Punkt muss an einem Körper liegen");
+  uebernehmenMitHinweisen(k, massSchrittName("abstand", mass.wert), { szene: massObjektNeu(k.zustand().szene, mass, ziele), auswahl: k.zustand().auswahl }, []);
+}
+
+export async function koerperMessen(k: Kontext) {
+  const p = (k.parameter ?? {}) as MassParameter;
+  const z = k.zustand();
+  let vorhanden: MassObjekt | null = null;
+  let teile: Teilauswahl[];
+  if (p.id) {
+    const x = z.szene.objekte.get(p.id);
+    if (x?.art !== "mass") throw fehler("Das Maß gibt es nicht mehr");
+    if (x.ziele.some((t) => t.tag === undefined)) throw fehler("Abstand zweier Punkte – nur Anzeige");
+    vorhanden = x;
+    teile = x.ziele.flatMap((t) => (t.tag !== undefined ? [{ objekt: t.objekt, art: "flaeche" as const, tag: t.tag }] : []));
+  } else {
+    const gewaehlt = (p.teile ?? z.auswahl.teile).filter((t) => (t.art === "flaeche" || t.art === "kante") && z.szene.objekte.has(t.objekt));
+    if (gewaehlt.length) teile = gewaehlt;
+    else {
+      const a = await teileAnklicken(k);
+      if ("punkte" in a) return punkteMessen(k, a.punkte);
+      teile = a.teile;
+    }
+  }
+  if (!teile.length || teile.length > 2) throw fehler("Ein oder zwei Teile eines Körpers wählen (Flächen oder Kanten)");
+  const id = teile[0].objekt;
+  if (teile.some((t) => t.objekt !== id)) throw fehler("Beide Teile müssen zum selben Körper gehören");
+  const o = z.szene.objekte.get(id);
+  if (o?.art === "netz") throw fehler("Netzkörper: erst in Körper umwandeln (0.95)");
+  if (o?.art !== "koerper") throw fehler("Maße gibt es nur an Körpern");
+  const info: Info = await k.kern.anfrage("info", { handle: o.handle }, { signal: k.signal });
+  let rund: "durchmesser" | "radius" = vorhanden?.massArt === "radius" ? "radius" : "durchmesser";
+  let bewegt: Bewegt = vorhanden?.bewegt ?? "b";
+  const ziele = teile.map((t) => ({ tag: t.tag }));
+  let mass = koerperMass(info, o.platzierung, ziele, { rund });
+  const erzeugerHinweis: InfoZeile[] = o.erzeuger ? [{ name: "Hinweis", wert: `‚${o.name}‘ wird flach – stattdessen Parameter ändern (Umschalt+E)` }] : [];
+
+  // Geometrie für einen neuen Wert: die Push/Pull-Schritte nacheinander auf denselben Körper (Vorschau und Enter)
+  type Geometrie = { handle: Handle; historien: TagHistorie[] };
+  const skala = laenge([o.platzierung[0], o.platzierung[1], o.platzierung[2]]) || 1;
+  const rechnen = async (schritte: { tag: Tag; abstand: number }[]): Promise<Geometrie> => {
+    let h: Handle = o.handle;
+    const historien: TagHistorie[] = [];
+    const zwischen: Handle[] = [];
+    try {
+      for (const x of schritte) {
+        const r = await k.kern.anfrage("flaechenVersetzen", { koerper: h, flaechen: [x.tag], abstand: x.abstand / skala }, { signal: k.signal });
+        k.belegen(r.koerper);
+        if (h !== o.handle) zwischen.push(h);
+        h = r.koerper;
+        historien.push(r.historie);
+      }
+    } catch (e) {
+      if (h !== o.handle) k.freigeben(h);
+      throw e;
+    } finally {
+      for (const x of zwischen) k.freigeben(x);
+    }
+    return { handle: h, historien };
+  };
+  // F11 B3: eigener Vorschau-Körper, solange getippt wird (Esc verwirft ihn, Enter übernimmt ihn ohne Neurechnen).
+  // Schlüssel = Wert, bewegt und Ø/R – dieselbe Zahl bedeutet mit anderer Wahl eine andere Geometrie.
+  const schluessel = (neu: number) => `${neu}|${bewegt}|${rund}`;
+  const schritteVon = (key: string) => massSchritte(mass, Number(key.split("|")[0]), bewegt);
+  const v = new Vorschau<string, Geometrie>((key) => rechnen(schritteVon(key)), (g) => k.freigeben(g.handle));
+  v.onAenderung = (st) =>
+    batch(() => {
+      vorschauListe.value = st.ergebnis ? [{ handle: st.ergebnis.handle, matrix: o.platzierung as Matrix4 }] : [];
+      vorschauErsetztListe.value = st.ergebnis ? [id] : [];
+    });
+  const vorschauWeg = () => {
+    v.verwerfen();
+    batch(() => {
+      vorschauListe.value = [];
+      vorschauErsetztListe.value = [];
+    });
+  };
+  k.amEnde(vorschauWeg);
+  const vorschauSetzen = (neu: number | null | undefined) => {
+    if (!mass.aenderbar || o.gesperrt || neu === null || neu === undefined || !(neu > 0) || Math.abs(neu - mass.wert) < 1e-9) return vorschauWeg();
+    v.setze(schluessel(neu));
+  };
+
+  const uebernehmen = async (neu: number | null) => {
+    const schritte = neu === null ? [] : massSchritte(mass, neu, bewegt);
+    if (o.gesperrt && schritte.length) throw fehler(`‚${o.name}‘ ist gesperrt`);
+    let s = k.zustand().szene;
+    const hinweise: string[] = [];
+    if (schritte.length) {
+      await v.untaetig();
+      const g = v.passtZu(schluessel(neu!)) ? v.uebernehmen()! : await rechnen(schritte);
+      const r = geometrieErsetzen(s, id, g);
+      s = r.szene;
+      hinweise.push(...r.hinweise);
+    }
+    // Maß-Objekt anlegen bzw. nachführen (Tags folgen über geometrieErsetzen)
+    const alt = vorhanden ? s.objekte.get(vorhanden.id) : undefined;
+    const wert = neu ?? mass.wert;
+    if (vorhanden && alt?.art !== "mass") hinweise.push("Das Maß fiel bei der Änderung weg");
+    else if (alt?.art === "mass") s = mitObjekt(s, { ...alt, wert, massArt: mass.massArt, ...(mass.massArt === "abstand" && { bewegt }) });
+    // neue Ziele: die Tags nach der Änderung (geometrieErsetzen hat nur vorhandene Maße nachgeführt)
+    else s = massObjektNeu(s, { ...mass, wert }, ziele.map((t) => ({ objekt: id, tag: t.tag })), mass.massArt === "abstand" ? bewegt : undefined);
+    const name = schritte.length ? massSchrittName(mass.massArt, mass.wert, wert) : massSchrittName(mass.massArt, wert);
+    if (vorhanden && !schritte.length && alt?.art === "mass" && alt.wert === wert && alt.bewegt === (mass.massArt === "abstand" ? bewegt : alt.bewegt)) return; // nichts geändert
+    uebernehmenMitHinweisen(k, name, { szene: s, auswahl: k.zustand().auswahl }, hinweise);
+  };
+
+  if (p.wert !== undefined) return uebernehmen(p.wert);
+  let getippt: number | null = null; // zuletzt getippt (Vorschau), überlebt das Umschalten von bewegt/Ø
+  for (;;) {
+    const gruppen: WahlGruppe[] = [];
+    if (mass.massArt === "abstand")
+      gruppen.push({ id: "bewegt", name: "Bewegt", taste: "w", optionen: [{ wert: "b", name: "zweite", an: bewegt === "b" }, { wert: "a", name: "erste", an: bewegt === "a" }, { wert: "beide", name: "beide (je Δ/2)", an: bewegt === "beide" }] });
+    if (mass.zylinder) gruppen.push({ id: "art", name: "Maß", taste: "w", optionen: [{ wert: "durchmesser", name: "Durchmesser", an: rund === "durchmesser" }, { wert: "radius", name: "Radius", an: rund === "radius" }] });
+    const istWert = Math.round(mass.wert * 1e6) / 1e6;
+    const r = await k.frage({
+      hinweis: mass.aenderbar ? `${massName(mass.massArt)} ${massText(mass.massArt, mass.wert)} – neuen Wert tippen (Vorschau), Enter übernimmt, Enter ohne Änderung legt das Maß an` : `${massName(mass.massArt)} ${massText(mass.massArt, mass.wert)} – Enter legt das Maß an (nur Anzeige)`,
+      punkt: false,
+      felder: [{ name: massName(mass.massArt), id: "wert", einheit: mass.massArt === "winkel" ? "°" : "mm", wert: getippt ?? istWert, min: 0 }],
+      gruppen,
+      fertigErlaubt: true,
+      info: [...erzeugerHinweis, ...(mass.aenderbar ? [] : [{ name: "Nur Anzeige", wert: mass.grund ?? "" }])],
+      beiEingabe: (w) => {
+        getippt = w[0] ?? null;
+        vorschauSetzen(getippt);
+      },
+    });
+    if (r.art === "wahl") {
+      if (r.gruppe === "bewegt" && (r.wert === "a" || r.wert === "b" || r.wert === "beide")) bewegt = r.wert;
+      if (r.gruppe === "art" && (r.wert === "durchmesser" || r.wert === "radius")) {
+        const alt = rund;
+        rund = r.wert;
+        mass = koerperMass(info, o.platzierung, ziele, { rund });
+        if (getippt !== null && alt !== rund) getippt = alt === "durchmesser" ? getippt / 2 : getippt * 2; // dieselbe Geometrie
+      }
+      vorschauSetzen(getippt);
+      continue;
+    }
+    // Enter mit dem stehengebliebenen getippten Wert (nach W) kommt als „fertig“ an – er gilt trotzdem
+    if (r.art === "fertig" && (getippt === null || !mass.aenderbar || !(getippt > 0) || Math.abs(getippt - istWert) < 1e-9)) return uebernehmen(null);
+    if (r.art === "fertig" || r.art === "werte") {
+      const neu = r.art === "fertig" ? getippt! : r.werte[0];
+      if (neu === undefined || Math.abs(neu - istWert) < 1e-9) return uebernehmen(null);
+      if (!mass.aenderbar) {
+        k.ablehnen(mass.grund ?? "Dieses Maß ist nur Anzeige");
+        continue;
+      }
+      if (!(neu > 0)) {
+        k.ablehnen("Das Maß muss größer als 0 sein");
+        continue;
+      }
+      return uebernehmen(neu);
+    }
+  }
+}
+
+let angemeldet = false;
+export function koerpermassAnmelden() {
+  if (angemeldet) return;
+  angemeldet = true;
+  ausfuehrungSetzen(KOERPERMASS_ID, koerperMessen); // skizze/werkzeuge.ts legt die Skizzen-Weiche darüber
+}

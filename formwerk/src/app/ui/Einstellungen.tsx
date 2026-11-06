@@ -1,0 +1,651 @@
+// Einstellungsfenster (F0-4, Plan §11): eigenes, verschiebbares Fenster im Midnight-Stil – links die Bereiche, rechts
+// die Optionen. Alles wirkt sofort (einstellungen.ts, zod-geprüft), „Zurücksetzen“ je Bereich.
+//   Allgemein            Einheit (Anzeige), Fangschritt, Autosave + Intervall, Sicherungskopien, Zuletzt-Liste, Startfenster,
+//                        Updates (0.96: Ordner, Suche beim Start, übersprungene Version)
+//   Aussehen & Bedienung Farbwelt (Schwarz & Lavendel, Violett, Hell, Zaribo, Voron), Akzentfarbe, 3D-Fläche, Speed-Lines, Anordnung
+//                        (F14: Werkstatt, Werkbank, Geführt, Klassisch – app/ui/leisten.ts), Maus-Navigation,
+//                        Fang (F11 §2: an/aus, Arten einzeln, Radius, Raster)
+//   Tastenkürzel         frei belegen (Taste drücken), Konfliktprüfung, Zurücksetzen je Befehl und für alle
+// Esc schließt (bei Fokus im Fenster); Tasten im Fenster gehören dem Fenster (tastatur.ts: .rahmen-fenster).
+// Dazu themaAnwenden: setzt Thema, Akzent und 3D-Hintergrund als CSS-Variablen am Wurzelelement (stil/farbwelten.ts).
+
+import type { ComponentChildren } from "preact";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { alleBefehle, befehl } from "../../befehle/register.ts";
+import { ausEreignis, type Belegung, type Ebene, type Konflikt, konflikteVon, STANDARD, tasteSetzen, tastenFuer, tasteUebernehmen, tasteZuruecksetzen, zuruecksetzenUebernehmen } from "../../befehle/tasten.ts";
+import { EIGENE_WELTEN_MAX, type EigeneWelt, EinstellungenSchema, MAUS_PRESETS, SCHRIFT_GROESSE, type ThemaDaten, UI_SKALIERUNG, type WeltWahl, weltWahlVon } from "../../daten/schema.ts";
+import { plattform, updatePlattform } from "../../plattform.ts";
+import { SLICER_NAME, SLICER_STANDARD, SLICER_WAHL, type SlicerWahl } from "../../daten/slicer.ts";
+import { updateOrdner, updateOrdnerLaden, updateOrdnerWaehlen, updateSucht, updateSuchen } from "../update.ts";
+import { akzentTokens, FARBWELT, FARBWELT_LISTE, farbweltVariablen, mischen, schriftVariablen, weltVon, WELT_VARIABLEN } from "../../stil/farbwelten.ts";
+import { type Bereich, bereichZuruecksetzen, belegung, eigeneWeltAendern, eigeneWeltAnlegen, eigeneWeltLoeschen, einstellen, einstellungen, massText, systemDunkel, systemFolgen, systemWeltSetzen, tastenSetzen, thema, themaFach, themaSetzen, weltWaehlen } from "../../zustand/einstellungen.ts";
+import { FANG_ARTEN } from "../ansicht/fang.ts";
+import { PRESET_NAMEN } from "../ansicht/navigation.ts";
+import { einstellungenOffen } from "../tastatur.ts";
+import { tasteAnzeige } from "./ReglerPanel.tsx";
+import { anordnungAktiv, anordnungSetzen } from "./anordnung.ts";
+import { ANORDNUNG_LISTE } from "./leisten.ts";
+import { AKTION_NAMEN } from "../hilfe/inhalt.ts";
+import { tourStarten } from "../hilfe/zustand.ts";
+
+export const BEREICHE: readonly { id: Bereich; name: string; unter?: boolean }[] = [
+  { id: "allgemein", name: "Allgemein" },
+  { id: "aussehen", name: "Aussehen & Bedienung" },
+  { id: "tasten", name: "Tastenkürzel", unter: true },
+];
+
+// ── Farbwelt ───────────────────────────────────────────────────────────────────────────────────────────────────
+// mischen und akzentTokens wohnen in stil/farbwelten.ts (hier weiter erreichbar)
+export { akzentTokens, mischen };
+
+// Farbwelt ans Wurzelelement (F14): data-farbwelt und alle Variablen der Welt (stil/farbwelten.ts) als Inline-Stil –
+// eigene Akzentfarbe und 3D-Fläche sind darin schon eingerechnet. Die 3D-Ansicht liest ihre Farben danach neu
+// (bindung2.ts reagiert auf einstellungen.oberflaeche).
+export function themaAnwenden(t: ThemaDaten, wurzel: HTMLElement = document.documentElement) {
+  wurzel.dataset.farbwelt = t.eigen ? "eigen" : t.farbwelt;
+  for (const k of WELT_VARIABLEN) wurzel.style.removeProperty(k);
+  for (const [k, v] of Object.entries(farbweltVariablen(t))) wurzel.style.setProperty(k, v);
+}
+
+// 1.0 UI-Skalierung (ganzes Fenster: Desktop über webFrame-Zoom, im Browser CSS zoom) und Schriftgröße (--text-* × Faktor)
+export function groesseAnwenden(e: { uiSkalierung: number; schriftGroesse: number }, wurzel: HTMLElement = document.documentElement) {
+  const zoom = typeof window === "undefined" ? undefined : window.formwerk?.zoomSetzen;
+  if (zoom) zoom(e.uiSkalierung);
+  else if (e.uiSkalierung === 1) wurzel.style.removeProperty("zoom");
+  else wurzel.style.setProperty("zoom", String(e.uiSkalierung));
+  wurzel.dataset.skalierung = String(Math.round(e.uiSkalierung * 100));
+  for (const [k, v] of Object.entries(schriftVariablen(e.schriftGroesse))) v === null ? wurzel.style.removeProperty(k) : wurzel.style.setProperty(k, v);
+}
+
+const SCHRIFT_NAMEN: Readonly<Record<string, string>> = { "0.9": "Klein", "1": "Normal", "1.15": "Groß", "1.3": "Sehr groß" };
+
+// ── Bausteine ──────────────────────────────────────────────────────────────────────────────────────────────────
+type ZahlFeld = "raster" | "winkelRaster" | "autosaveMinuten" | "sicherungen" | "zuletztAnzahl" | "fangRadius";
+
+// Zahl: übernimmt, sobald das Schema sie annimmt; sonst rot, bis sie passt oder das Feld verlassen wird
+function Zahl({ k, einheit, schritt = 1, testid }: { k: ZahlFeld; einheit?: string; schritt?: number; testid?: string }) {
+  const wert = einstellungen.value[k];
+  const [text, setText] = useState<string | null>(null);
+  const feld = EinstellungenSchema.shape[k];
+  const lesen = (t: string) => {
+    const v = Number(t.replace(",", "."));
+    const r = t.trim() === "" ? null : feld.safeParse(v);
+    return r?.success ? (r.data as number) : null;
+  };
+  const falsch = text !== null && lesen(text) === null;
+  return (
+    <span class={`e-zahl${falsch ? " falsch" : ""}`}>
+      <input
+        type="text"
+        inputMode="decimal"
+        data-testid={testid ?? `einst-${k}`}
+        aria-invalid={falsch || undefined}
+        value={text ?? String(wert).replace(".", ",")}
+        onInput={(e) => {
+          const t = (e.currentTarget as HTMLInputElement).value;
+          setText(t);
+          const v = lesen(t);
+          if (v !== null) einstellen(k, v as never);
+        }}
+        onBlur={() => setText(null)}
+        onKeyDown={(e) => {
+          if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+          e.preventDefault();
+          const r = feld.safeParse(Math.round((Number(wert) + (e.key === "ArrowUp" ? schritt : -schritt)) * 1000) / 1000);
+          if (r.success) einstellen(k, r.data as never);
+          setText(null);
+        }}
+      />
+      {einheit && <span class="e-einheit">{einheit}</span>}
+    </span>
+  );
+}
+
+function Schalter({ k, text, testid }: { k: "autosave" | "startfenster" | "einfuehrung" | "fangen"; text: string; testid?: string }) {
+  return (
+    <label class="e-schalter">
+      <input type="checkbox" data-testid={testid ?? `einst-${k}`} checked={einstellungen.value[k]} onChange={(e) => einstellen(k, (e.currentTarget as HTMLInputElement).checked)} />
+      <span class="e-schiene" aria-hidden="true" />
+      {text}
+    </label>
+  );
+}
+
+function Wahl<T extends string>({ werte, wert, setzen, name, testid }: { werte: readonly T[]; wert: T; setzen: (v: T) => void; name: (v: T) => string; testid: string }) {
+  return (
+    <span class="e-wahl" role="radiogroup">
+      {werte.map((v) => (
+        <button key={v} type="button" role="radio" aria-checked={v === wert} class={v === wert ? "an" : ""} data-testid={`${testid}-${v}`} onClick={() => setzen(v)}>
+          {name(v)}
+        </button>
+      ))}
+    </span>
+  );
+}
+
+function Zeile({ name, hilfe, children }: { name: string; hilfe?: string; children: ComponentChildren }) {
+  return (
+    <div class="e-zeile">
+      <div class="e-name">
+        {name}
+        {hilfe && <div class="e-hilfe">{hilfe}</div>}
+      </div>
+      <div class="e-wert">{children}</div>
+    </div>
+  );
+}
+
+// ── Bereiche ───────────────────────────────────────────────────────────────────────────────────────────────────
+function Allgemein() {
+  const e = einstellungen.value;
+  return (
+    <>
+      <h4>Einheiten und Fang</h4>
+      <Zeile name="Einheit" hilfe="Nur die Anzeige – gerechnet und gespeichert wird in mm">
+        <Wahl werte={["mm", "zoll"] as const} wert={e.einheit} setzen={(v) => einstellen("einheit", v)} name={(v) => (v === "mm" ? "Millimeter" : "Zoll")} testid="einst-einheit" />
+      </Zeile>
+      <Zeile name="Fangschritt" hilfe={`Fang und Ziehen rasten auf ${massText(e.raster)} – nicht das sichtbare Raster (1 cm)`}>
+        <Zahl k="raster" einheit="mm" schritt={0.5} />
+      </Zeile>
+      <Zeile name="Winkel-Schritt" hilfe="Drehen rastet in diesen Schritten">
+        <Zahl k="winkelRaster" einheit="°" schritt={5} />
+      </Zeile>
+      <h4>Sichern</h4>
+      <Zeile name="Autosave" hilfe="Sichert ungespeicherte Arbeit im Nutzerordner – nach einem Absturz bietet das Startfenster sie an">
+        <Schalter k="autosave" text={e.autosave ? "an" : "aus"} />
+      </Zeile>
+      <Zeile name="Autosave alle">
+        <Zahl k="autosaveMinuten" einheit="min" schritt={1} />
+      </Zeile>
+      <Zeile name="Sicherungskopien" hilfe="Beim Speichern wandert die bisherige Datei nach „name (Sicherung 1).3mf“ – 0 = keine">
+        <Zahl k="sicherungen" />
+      </Zeile>
+      <h4>Start</h4>
+      <Zeile name="Zuletzt geöffnet" hilfe="So viele Projekte zeigen Startfenster und Datei-Menü">
+        <Zahl k="zuletztAnzahl" />
+      </Zeile>
+      <Zeile name="Startfenster">
+        <Schalter k="startfenster" text="beim Start zeigen" />
+      </Zeile>
+      <Zeile name="Einführung" hilfe="Kurze Tour durch die Oberfläche – Fertig oder Überspringen schaltet sie aus">
+        <Schalter k="einfuehrung" text="beim nächsten Start zeigen" />
+        <button type="button" class="e-klein" data-testid="einst-einfuehrung-jetzt" onClick={() => ((einstellungenOffen.value = null), tourStarten())}>
+          Jetzt starten
+        </button>
+      </Zeile>
+      <SlicerWahlZeilen />
+      <Updates />
+    </>
+  );
+}
+
+// 1.0 „Im Slicer öffnen“ (daten/slicer.ts, electron/slicer.cjs): welcher Slicer, bei „Eigenes Programm“ der Pfad; darunter,
+// was der Hauptprozess damit fände (PATH, AppImage, Flatpak)
+function SlicerWahlZeilen() {
+  const s = einstellungen.value.slicer;
+  const [fund, setFund] = useState<{ name: string; wo: string } | null | undefined>(undefined);
+  const [fehler, setFehler] = useState<string | null>(null);
+  const [neu, setNeu] = useState(0); // nach „Programm wählen“ neu suchen
+  const setzen = (teil: Partial<typeof s>) => einstellen("slicer", { ...einstellungen.peek().slicer, ...teil });
+  useEffect(() => {
+    if (!plattform.istDesktop) return setFund(undefined);
+    let gilt = true;
+    void plattform.slicerFinden?.(s.wahl).then((r) => gilt && setFund(r), () => gilt && setFund(null));
+    return () => void (gilt = false);
+  }, [s.wahl, neu]);
+  const waehlen = () =>
+    void plattform.slicerEigenWaehlen?.().then(
+      () => (setFehler(null), setNeu((n) => n + 1)),
+      (f: unknown) => setFehler(f instanceof Error ? f.message : String(f)),
+    );
+  const hilfe = fund === undefined ? "Datei → Im Slicer öffnen gibt die 3MF an diesen Slicer" : fund ? `Gefunden: ${fund.wo}` : `${SLICER_NAME[s.wahl]} nicht gefunden – Formwerk nimmt dann den nächsten installierten Slicer, zuletzt das Standardprogramm`;
+  return (
+    <>
+      <h4>Slicer</h4>
+      <Zeile name="Im Slicer öffnen mit" hilfe={hilfe}>
+        <select class="e-auswahl" data-testid="einst-slicer" value={s.wahl} onChange={(e) => setzen({ wahl: (e.currentTarget as HTMLSelectElement).value as SlicerWahl })}>
+          {SLICER_WAHL.map((w) => (
+            <option key={w} value={w}>
+              {SLICER_NAME[w]}
+              {w === SLICER_STANDARD ? " (Standard)" : ""}
+            </option>
+          ))}
+        </select>
+      </Zeile>
+      {s.wahl === "eigen" && (
+        <Zeile name="Programm" hilfe={fehler ?? "Eine ausführbare Datei (z. B. ein AppImage) – sie bekommt die 3MF als einziges Argument"}>
+          <span class="e-text e-pfad" data-testid="einst-slicer-pfad" title={fund?.wo}>
+            {fund?.wo ?? "noch keins gewählt"}
+          </span>
+          <button type="button" class="e-klein" data-testid="einst-slicer-waehlen" disabled={!plattform.istDesktop} onClick={waehlen}>
+            Programm wählen …
+          </button>
+        </Zeile>
+      )}
+    </>
+  );
+}
+
+// 0.96 Auto-Updater (app/update.ts): Ordner mit Versionsunterordnern, Suche beim Start, übersprungene Version
+function Updates() {
+  const u = einstellungen.value.update;
+  const o = updateOrdner.value;
+  const setzen = (teil: Partial<typeof u>) => einstellen("update", { ...einstellungen.peek().update, ...teil });
+  useEffect(() => void updateOrdnerLaden(), []);
+  return (
+    <>
+      <h4>Updates</h4>
+      <Zeile name="Update-Ordner" hilfe="Je Version ein Unterordner „Formwerk X“ mit formwerk-X-x86_64.pacman und SHA256SUMS. Ändern nur über den Ordner-Dialog">
+        <span class="e-text e-pfad" data-testid="einst-update-ordner" title={o?.ordner}>
+          {o?.ordner ?? "–"}
+        </span>
+        <button type="button" class="e-klein" data-testid="einst-update-waehlen" disabled={!updatePlattform.moeglich} onClick={() => void updateOrdnerWaehlen()}>
+          Ändern …
+        </button>
+        {o && !o.standard && (
+          <button type="button" class="e-klein" data-testid="einst-update-standard" onClick={() => void updateOrdnerWaehlen(true)}>
+            Standard
+          </button>
+        )}
+      </Zeile>
+      <Zeile name="Beim Start suchen" hilfe="Still: nur eine neuere Version zeigt einen Hinweis – nie wird ohne Nachfrage installiert">
+        <label class="e-schalter">
+          <input type="checkbox" data-testid="einst-update-start" checked={u.beimStart} onChange={(e) => setzen({ beimStart: (e.currentTarget as HTMLInputElement).checked })} />
+          <span class="e-schiene" aria-hidden="true" />
+          {u.beimStart ? "an" : "aus"}
+        </label>
+      </Zeile>
+      <Zeile name="Jetzt suchen" hilfe={u.uebersprungen ? `Übersprungen: Formwerk ${u.uebersprungen} (beim Start kein Hinweis dafür)` : undefined}>
+        <button type="button" class="e-klein" data-testid="einst-update-suchen" disabled={updateSucht.value || !updatePlattform.moeglich} onClick={() => void updateSuchen({ manuell: true })}>
+          Nach Updates suchen
+        </button>
+        {u.uebersprungen && (
+          <button type="button" class="e-klein" data-testid="einst-update-uebersprungen" onClick={() => setzen({ uebersprungen: "" })}>
+            Überspringen zurücknehmen
+          </button>
+        )}
+      </Zeile>
+    </>
+  );
+}
+
+// Welt-Karten (1.0): die fünf Farbwelten, die eigenen und „＋ Eigene Farbwelt“; Name je Wahl für die System-Auswahl
+const weltName = (w: WeltWahl, eigene: readonly EigeneWelt[]) => (w.startsWith("eigen:") ? (eigene.find((e) => `eigen:${e.id}` === w)?.name ?? "Eigene Welt") : FARBWELT[w as keyof typeof FARBWELT].name);
+
+function Aussehen() {
+  const t = thema.value;
+  const fach = themaFach.value;
+  const eigene = fach.eigene ?? [];
+  const aktiv = weltWahlVon(fach, systemDunkel.value);
+  const info = weltVon(t);
+  const flaeche = t.eigen ? (t.eigen.hintergrund ?? info.hintergruende[0]) : (t.farben?.hintergrund ?? info.hintergruende[0]);
+  const akzentWert = t.eigen ? t.eigen.akzent : (t.akzent ?? info.muster.akzent);
+  const maus = einstellungen.value.maus;
+  const e = einstellungen.value;
+  const anordnung = anordnungAktiv.value;
+  const [loeschen, setLoeschen] = useState<string | null>(null);
+  const wahlen: WeltWahl[] = [...FARBWELT_LISTE.map((w) => w.id), ...eigene.map((x) => `eigen:${x.id}` as WeltWahl)];
+  return (
+    <>
+      <h4>Farbwelt</h4>
+      <Zeile name="Hell/Dunkel folgt dem System" hilfe={fach.system ? `Das System ist gerade ${systemDunkel.value ? "dunkel" : "hell"} – eine Karte wählt die Welt für diesen Modus` : "Wechselt mit dem hellen bzw. dunklen Modus des Systems zwischen zwei Welten"}>
+        <label class="e-schalter">
+          <input type="checkbox" data-testid="einst-system" checked={!!fach.system} onChange={(x) => systemFolgen((x.currentTarget as HTMLInputElement).checked)} />
+          <span class="e-schiene" aria-hidden="true" />
+          {fach.system ? "an" : "aus"}
+        </label>
+      </Zeile>
+      {fach.system &&
+        (["hell", "dunkel"] as const).map((modus) => (
+          <Zeile key={modus} name={modus === "hell" ? "Bei hellem System" : "Bei dunklem System"}>
+            <select class="e-auswahl" data-testid={`einst-system-${modus}`} value={fach.system![modus]} onChange={(x) => systemWeltSetzen(modus, (x.currentTarget as HTMLSelectElement).value as WeltWahl)}>
+              {wahlen.map((w) => (
+                <option key={w} value={w}>
+                  {weltName(w, eigene)}
+                </option>
+              ))}
+            </select>
+          </Zeile>
+        ))}
+      <div class="e-themen" role="radiogroup" aria-label="Farbwelt">
+        {FARBWELT_LISTE.map((w) => (
+          <button key={w.id} type="button" role="radio" aria-checked={aktiv === w.id} class={`e-thema${aktiv === w.id ? " an" : ""}`} data-testid={`einst-farbwelt-${w.id}`} title={w.text} onClick={() => weltWaehlen(w.id)}>
+            <span class="e-muster" style={{ background: w.muster.flaeche }}>
+              <span style={{ background: w.muster.hintergrund }} />
+              <span class="e-punkt" style={{ background: w.muster.akzent }} />
+            </span>
+            {w.name}
+          </button>
+        ))}
+        {eigene.map((x) => {
+          const an = aktiv === `eigen:${x.id}`;
+          const w = weltVon({ farbwelt: t.farbwelt, eigen: x });
+          return (
+            <button key={x.id} type="button" role="radio" aria-checked={an} class={`e-thema eigen${an ? " an" : ""}`} data-testid={`einst-eigen-${x.id}`} title={w.text} onClick={() => weltWaehlen(`eigen:${x.id}`)}>
+              <span class="e-muster" style={{ background: w.muster.flaeche }}>
+                <span style={{ background: w.muster.hintergrund }} />
+                <span class="e-punkt" style={{ background: w.muster.akzent }} />
+              </span>
+              {x.name}
+            </button>
+          );
+        })}
+        {eigene.length < EIGENE_WELTEN_MAX && (
+          <button type="button" class="e-thema neu" data-testid="einst-eigen-neu" title="Neue Farbwelt aus Grundton und Akzent – beginnt mit den Farben der jetzigen Welt" onClick={() => eigeneWeltAnlegen({ grundton: info.muster.flaeche, akzent: akzentWert })}>
+            <span class="e-muster leer" aria-hidden="true">＋</span>
+            Eigene Farbwelt
+          </button>
+        )}
+      </div>
+      {t.eigen && (
+        <div class="e-eigen" data-testid="einst-eigen-editor">
+          <Zeile name="Name">
+            <input type="text" class="e-pfad-eingabe" data-testid="einst-eigen-name" value={t.eigen.name} maxLength={40} onChange={(x) => eigeneWeltAendern(t.eigen!.id, { name: (x.currentTarget as HTMLInputElement).value })} />
+          </Zeile>
+          <Zeile name="Grundton" hilfe={`Die Fläche des Fensters – Leisten, Karten und Schrift leiten sich davon ab (${info.hell ? "hell" : "dunkel"}, Schrift ≥ 4,5:1)`}>
+            <input type="color" data-testid="einst-eigen-grundton" value={t.eigen.grundton} onInput={(x) => eigeneWeltAendern(t.eigen!.id, { grundton: (x.currentTarget as HTMLInputElement).value })} />
+          </Zeile>
+          <Zeile name="Diese Welt löschen">
+            {loeschen === t.eigen.id ? (
+              <>
+                <button type="button" class="e-klein warn" data-testid="einst-eigen-loeschen-ja" onClick={() => (eigeneWeltLoeschen(t.eigen!.id), setLoeschen(null))}>
+                  Ja, „{t.eigen.name}“ löschen
+                </button>
+                <button type="button" class="e-klein" onClick={() => setLoeschen(null)}>
+                  Behalten
+                </button>
+              </>
+            ) : (
+              <button type="button" class="e-klein" data-testid="einst-eigen-loeschen" onClick={() => setLoeschen(t.eigen!.id)}>
+                Löschen …
+              </button>
+            )}
+          </Zeile>
+        </div>
+      )}
+      <Zeile name="Akzentfarbe" hilfe={t.eigen ? "Auswahl, Hervorhebung und Knöpfe dieser eigenen Welt" : "Auswahl, Hervorhebung und Knöpfe – gilt für diese Farbwelt"}>
+        <input type="color" data-testid="einst-akzent" value={akzentWert} onInput={(x) => themaSetzen({ akzent: (x.currentTarget as HTMLInputElement).value })} />
+        {t.akzent && !t.eigen && (
+          <button type="button" class="e-klein" data-testid="einst-akzent-standard" onClick={() => themaSetzen({ akzent: null })}>
+            Welt-Standard
+          </button>
+        )}
+      </Zeile>
+      <Zeile name="3D-Fläche" hilfe="Die Farbe hinter dem Modell – gilt für diese Farbwelt">
+        <span class="e-vorschlaege">
+          {info.hintergruende.map((h) => (
+            <button key={h} type="button" class={`e-farbe${flaeche === h ? " an" : ""}`} style={{ background: h }} title={h} aria-label={`3D-Fläche ${h}`} data-testid={`einst-flaeche-${h.slice(1)}`} onClick={() => themaSetzen({ hintergrund: h })} />
+          ))}
+        </span>
+        <input type="color" data-testid="einst-hintergrund" value={flaeche} onInput={(x) => themaSetzen({ hintergrund: (x.currentTarget as HTMLInputElement).value })} />
+        {(t.eigen ? t.eigen.hintergrund : t.farben?.hintergrund) && (
+          <button type="button" class="e-klein" data-testid="einst-hintergrund-standard" onClick={() => themaSetzen({ hintergrund: null })}>
+            Welt-Standard
+          </button>
+        )}
+      </Zeile>
+      <Zeile name="Speed-Lines" hilfe={info.speedLines ? "Weiße Striche am Rand der 3D-Fläche" : `Diese Farbwelt hat keine Speed-Lines (nur „${FARBWELT.lavendel.name}“)`}>
+        <label class="e-schalter" title={info.speedLines ? "" : "Diese Farbwelt hat keine Speed-Lines"}>
+          <input type="checkbox" data-testid="einst-speedlines" checked={info.speedLines && t.speedLines} disabled={!info.speedLines} onChange={(x) => themaSetzen({ speedLines: (x.currentTarget as HTMLInputElement).checked })} />
+          <span class="e-schiene" aria-hidden="true" />
+          {info.speedLines && t.speedLines ? "an" : "aus"}
+        </label>
+      </Zeile>
+      <h4>Größe</h4>
+      <Zeile name="UI-Skalierung" hilfe="Das ganze Fenster größer oder kleiner – wie der Zoom im Browser">
+        <Wahl werte={UI_SKALIERUNG.stufen.map(String) as readonly string[]} wert={String(e.uiSkalierung)} setzen={(v) => einstellen("uiSkalierung", Number(v))} name={(v) => `${Math.round(Number(v) * 100)} %`} testid="einst-skalierung" />
+      </Zeile>
+      <Zeile name="Schriftgröße" hilfe="Nur die Schrift – Leisten und Abstände bleiben">
+        <Wahl werte={SCHRIFT_GROESSE.stufen.map(String) as readonly string[]} wert={String(e.schriftGroesse)} setzen={(v) => einstellen("schriftGroesse", Number(v))} name={(v) => SCHRIFT_NAMEN[v] ?? `${Math.round(Number(v) * 100)} %`} testid="einst-schrift" />
+      </Zeile>
+      <h4>Anordnung</h4>
+      <div class="e-maus" role="radiogroup" aria-label="Anordnung">
+        {ANORDNUNG_LISTE.map((v) => (
+          <button key={v.id} type="button" role="radio" aria-checked={anordnung === v.id} class={`e-preset${anordnung === v.id ? " an" : ""}`} data-testid={`einst-anordnung-${v.id}`} onClick={() => anordnungSetzen(v.id)}>
+            <span class="e-p-name">{v.name}</span>
+            <span class="e-p-text">{v.text}</span>
+          </button>
+        ))}
+      </div>
+      <h4>Maus-Navigation</h4>
+      <div class="e-maus" role="radiogroup" aria-label="Maus-Navigation">
+        {MAUS_PRESETS.map((p) => (
+          <button key={p} type="button" role="radio" aria-checked={maus === p} class={`e-preset${maus === p ? " an" : ""}`} data-testid={`einst-maus-${p}`} onClick={() => einstellen("maus", p)}>
+            <span class="e-p-name">{PRESET_NAMEN[p].name}</span>
+            <span class="e-p-text">{PRESET_NAMEN[p].text}</span>
+          </button>
+        ))}
+      </div>
+      <h4>Fang</h4>
+      <Zeile name="Fangen" hilfe="Punkte, Schnitte, Kanten, Flächen und Hilfslinien – Strg hält den Fang an, auch beim Ziehen">
+        <Schalter k="fangen" text={e.fangen ? "an" : "aus (nur Raster)"} />
+      </Zeile>
+      <Zeile name="Fangarten" hilfe="Einzeln abschaltbar; ein Befehl kann sie weiter einschränken (Bohrung: nur Zentren)">
+        <span class="e-haken-liste">
+          {FANG_ARTEN.map((art) => (
+            <label key={art} class="e-haken">
+              <input
+                type="checkbox"
+                data-testid={`einst-fang-${art}`}
+                checked={e.fangArten[art] !== false}
+                onChange={(x) => einstellen("fangArten", { ...e.fangArten, [art]: (x.currentTarget as HTMLInputElement).checked })}
+              />
+              {art}
+            </label>
+          ))}
+        </span>
+      </Zeile>
+      <Zeile name="Fangradius" hilfe="So nah muss der Zeiger an einem Punkt sein (6–30 px)">
+        <Zahl k="fangRadius" einheit="px" />
+      </Zeile>
+      <Zeile name="Fangschritt" hilfe="Gefangen wird in der Zeichenebene, relativ zu ihrem Ursprung">
+        <Zahl k="raster" einheit="mm" schritt={0.5} testid="einst-fang-raster" />
+      </Zeile>
+    </>
+  );
+}
+
+// ── Tastenkürzel ───────────────────────────────────────────────────────────────────────────────────────────────
+// Namen der Aktionen ohne Katalog-Eintrag (tastatur.ts AKTIONEN) – gemeinsam mit der Hilfe (Tastenkürzel-Abschnitt)
+export { AKTION_NAMEN };
+const EBENE_NAME: Record<Ebene, string> = { global: "immer", ansicht: "ohne Befehl", befehl: "im Befehl" };
+
+export interface TastenZeile {
+  befehl: string;
+  ebene: Ebene;
+  name: string;
+}
+// Alle belegbaren Zeilen: Standard (ohne die Befehls-Ebene: Enter, Esc, Tab, x/y/z gehören dem Rahmen) und jeder
+// angemeldete Befehl ohne Standardtaste (neu belegt gilt er „ohne Befehl“)
+export function tastenZeilen(): TastenZeile[] {
+  const zeilen = new Map<string, TastenZeile>();
+  const name = (id: string) => befehl(id)?.name ?? AKTION_NAMEN[id] ?? id;
+  for (const s of STANDARD) if (s.ebene !== "befehl") zeilen.set(`${s.ebene}|${s.befehl}`, { befehl: s.befehl, ebene: s.ebene, name: name(s.befehl) });
+  const mitTaste = new Set(STANDARD.map((s) => s.befehl));
+  for (const b of alleBefehle()) if (!mitTaste.has(b.id) && !b.id.startsWith("test.")) zeilen.set(`ansicht|${b.id}`, { befehl: b.id, ebene: "ansicht", name: b.name });
+  return [...zeilen.values()].sort((a, b) => (a.ebene === b.ebene ? a.name.localeCompare(b.name, "de") : a.ebene === "global" ? -1 : 1));
+}
+
+interface Erfasst {
+  zeile: TastenZeile;
+  taste: string | null; // null: wartet auf die Taste
+  konflikte: Konflikt[];
+  zuruecksetzen?: boolean; // ↺: die Standardtaste hat inzwischen ein anderer
+}
+const konfliktText = (k: Konflikt, z: TastenZeile) => {
+  const anderer = k.a.befehl === z.befehl && k.a.ebene === z.ebene ? k.b : k.a;
+  return `${befehl(anderer.befehl)?.name ?? AKTION_NAMEN[anderer.befehl] ?? anderer.befehl} (${EBENE_NAME[anderer.ebene]})`;
+};
+
+function Tastenkuerzel() {
+  const [suche, setSuche] = useState("");
+  const [erfasst, setErfasst] = useState<Erfasst | null>(null);
+  const eigene = einstellungen.value.tasten as readonly Belegung[];
+  const wirksam = belegung.value;
+  // Taste erfassen: vor allen anderen (Erfassungsphase), Esc bricht ab, reine Zusatztasten zählen nicht. Layout-Effekt:
+  // angemeldet, bevor die nächste Taste kommt (ein normaler Effekt liefe erst nach dem Zeichnen)
+  useLayoutEffect(() => {
+    if (!erfasst || erfasst.taste !== null) return;
+    const taste = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.key === "Escape") return setErfasst(null);
+      let t: string | null = null;
+      try {
+        t = ausEreignis(e);
+      } catch {
+        t = null;
+      }
+      if (!t) return;
+      const k = konflikteVon(tasteSetzen(eigene, erfasst.zeile.befehl, erfasst.zeile.ebene, t), erfasst.zeile.befehl, erfasst.zeile.ebene);
+      if (k.length === 0) {
+        tastenSetzen(tasteSetzen(eigene, erfasst.zeile.befehl, erfasst.zeile.ebene, t));
+        setErfasst(null);
+      } else setErfasst({ ...erfasst, taste: t, konflikte: k });
+    };
+    window.addEventListener("keydown", taste, true);
+    return () => window.removeEventListener("keydown", taste, true);
+  }, [erfasst, eigene]);
+  const s = suche.trim().toLowerCase();
+  const zeilen = tastenZeilen().filter((z) => !s || z.name.toLowerCase().includes(s) || z.befehl.includes(s) || tastenFuer(wirksam, z.befehl, z.ebene).some((t) => t.toLowerCase().includes(s)));
+  return (
+    <>
+      <div class="e-tasten-kopf">
+        <input type="search" class="e-suche" placeholder="Befehl oder Taste suchen …" value={suche} onInput={(e) => setSuche((e.currentTarget as HTMLInputElement).value)} data-testid="einst-tasten-suche" />
+        <span class="e-hilfe">Klick auf die Taste, dann die neue drücken · Esc bricht ab</span>
+      </div>
+      {erfasst && erfasst.taste !== null && (
+        <div class="e-konflikt" role="alert" data-testid="einst-konflikt">
+          <span>
+            <b>{tasteAnzeige(erfasst.taste)}</b> gehört schon {erfasst.konflikte.map((k) => konfliktText(k, erfasst.zeile)).join(", ")}.
+          </span>
+          {erfasst.konflikte.some((k) => k.a.ebene === "befehl" || k.b.ebene === "befehl") ? (
+            <span class="e-hilfe">Tasten im Befehl (Enter, Esc, Tab, X/Y/Z) lassen sich nicht vergeben.</span>
+          ) : (
+            <button type="button" class="primaer" data-testid="einst-konflikt-ersetzen" onClick={() => {
+                const { befehl: b, ebene: eb } = erfasst.zeile;
+                tastenSetzen(erfasst.zuruecksetzen ? zuruecksetzenUebernehmen(eigene, b, eb) : tasteUebernehmen(eigene, b, eb, erfasst.taste!));
+                setErfasst(null);
+              }}>
+              Dort entfernen und hier setzen
+            </button>
+          )}
+          <button type="button" onClick={() => setErfasst(null)}>
+            Abbrechen
+          </button>
+        </div>
+      )}
+      <div class="e-tasten" role="table" aria-label="Tastenkürzel">
+        {zeilen.map((z) => {
+          const tasten = tastenFuer(wirksam, z.befehl, z.ebene);
+          const eigen = eigene.some((x) => x.befehl === z.befehl && x.ebene === z.ebene);
+          const wartet = erfasst?.zeile.befehl === z.befehl && erfasst.zeile.ebene === z.ebene && erfasst.taste === null;
+          return (
+            <div key={`${z.ebene}|${z.befehl}`} class={`e-t-zeile${eigen ? " eigen" : ""}`} role="row" data-testid={`einst-taste-${z.befehl}`}>
+              <span class="e-t-name" role="cell" title={z.befehl}>
+                {z.name}
+              </span>
+              <span class="e-t-ebene" role="cell">
+                {EBENE_NAME[z.ebene]}
+              </span>
+              <span role="cell">
+                <button type="button" class={`e-t-taste${wartet ? " wartet" : ""}`} data-testid={`einst-taste-knopf-${z.befehl}`} onClick={() => setErfasst({ zeile: z, taste: null, konflikte: [] })}>
+                  {wartet ? "Taste drücken …" : tasten.length ? tasten.map((t) => <kbd key={t}>{tasteAnzeige(t)}</kbd>) : <span class="e-t-keine">—</span>}
+                </button>
+              </span>
+              <span class="e-t-aktionen" role="cell">
+                {tasten.length > 0 && (
+                  <button type="button" class="e-klein" title="Keine Taste" onClick={() => tastenSetzen(tasteSetzen(eigene, z.befehl, z.ebene, ""))}>
+                    ✕
+                  </button>
+                )}
+                {eigen && (
+                  <button type="button" class="e-klein" title="Standard" data-testid={`einst-taste-standard-${z.befehl}`} onClick={() => {
+                      // Zurück auf den Standard nur ohne Konflikt – sonst dieselbe Rückfrage wie beim Belegen
+                      const k = konflikteVon(tasteZuruecksetzen(eigene, z.befehl, z.ebene), z.befehl, z.ebene);
+                      if (k.length === 0) tastenSetzen(tasteZuruecksetzen(eigene, z.befehl, z.ebene));
+                      else setErfasst({ zeile: z, taste: k[0].taste, konflikte: k, zuruecksetzen: true });
+                    }}>
+                    ↺
+                  </button>
+                )}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </>
+  );
+}
+
+// ── Fenster ────────────────────────────────────────────────────────────────────────────────────────────────────
+const RESET_TEXT: Record<Bereich, string> = { allgemein: "Allgemein zurücksetzen", aussehen: "Aussehen zurücksetzen", tasten: "Alle Tastenkürzel zurücksetzen" };
+
+export function EinstellungenFenster() {
+  const bereich = einstellungenOffen.value;
+  const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
+  const fenster = useRef<HTMLDivElement>(null);
+  const zug = useRef<{ dx: number; dy: number } | null>(null);
+  useEffect(() => {
+    if (!bereich) return;
+    // Fokus ins Fenster, damit Esc und Tab gleich hier landen
+    if (!fenster.current?.contains(document.activeElement)) fenster.current?.focus();
+  }, [bereich !== null]);
+  if (!bereich) return null;
+  const ziehen = (e: PointerEvent) => {
+    if ((e.target as HTMLElement).closest("button")) return;
+    const r = fenster.current!.getBoundingClientRect();
+    zug.current = { dx: e.clientX - r.left, dy: e.clientY - r.top };
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+  };
+  const bewegen = (e: PointerEvent) => {
+    if (!zug.current) return;
+    const w = fenster.current!.offsetWidth;
+    const x = Math.min(Math.max(0, e.clientX - zug.current.dx), window.innerWidth - Math.min(w, 120));
+    const y = Math.min(Math.max(0, e.clientY - zug.current.dy), window.innerHeight - 40);
+    setPos({ x, y });
+  };
+  const schliessen = () => (einstellungenOffen.value = null);
+  return (
+    <div
+      ref={fenster}
+      class="rahmen-fenster einstellungen"
+      role="dialog"
+      aria-label="Einstellungen"
+      tabIndex={-1}
+      data-testid="einstellungen"
+      style={pos ? { left: `${pos.x}px`, top: `${pos.y}px`, transform: "none" } : undefined}
+      onKeyDown={(e) => {
+        if (e.key !== "Escape") return;
+        e.preventDefault();
+        e.stopPropagation();
+        schliessen();
+      }}
+    >
+      <header class="e-kopf" onPointerDown={ziehen} onPointerMove={bewegen} onPointerUp={() => (zug.current = null)}>
+        <span class="e-titel">Einstellungen</span>
+        <button type="button" class="e-zu" onClick={schliessen} aria-label="Schließen" data-testid="einstellungen-zu">
+          ✕
+        </button>
+      </header>
+      <div class="e-koerper">
+        <nav class="e-bereiche" aria-label="Bereiche">
+          {BEREICHE.map((b) => (
+            <button key={b.id} type="button" class={`${bereich === b.id ? "an" : ""}${b.unter ? " unter" : ""}`} data-testid={`einst-bereich-${b.id}`} onClick={() => (einstellungenOffen.value = b.id)}>
+              {b.name}
+            </button>
+          ))}
+        </nav>
+        <section class="e-inhalt">
+          {bereich === "allgemein" ? <Allgemein /> : bereich === "aussehen" ? <Aussehen /> : <Tastenkuerzel />}
+          <div class="e-reset">
+            <button type="button" data-testid={`einst-reset-${bereich}`} onClick={() => bereichZuruecksetzen(bereich)}>
+              {RESET_TEXT[bereich]}
+            </button>
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}
+

@@ -1,0 +1,28 @@
+name: Wunsch / Feature request
+description: Etwas, das Formwerk können sollte
+title: "Wunsch: "
+labels: [wunsch]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Danke für die Idee! Größere Vorhaben lassen sich gut vorher in den Discussions besprechen.
+        _English is fine._
+  - type: textarea
+    id: ziel
+    attributes:
+      label: Was möchtest du tun
+      description: Das Teil oder der Ablauf, den du im Kopf hast, und wo Formwerk dir heute im Weg steht.
+    validations:
+      required: true
+  - type: textarea
+    id: idee
+    attributes:
+      label: Wie stellst du es dir vor
+      description: Wahlweise. Beschreibe das Verhalten in eigenen Worten; bitte keine Dokumentation anderer Programme hineinkopieren.
+  - type: checkboxes
+    id: mitmachen
+    attributes:
+      label: Mitmachen
+      options:
+        - label: Ich würde das gern selbst (oder mit meinem KI-Agenten) umsetzen.

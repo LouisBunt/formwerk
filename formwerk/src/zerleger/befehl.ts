@@ -1,0 +1,390 @@
+// STL-Zerleger (0.95, Befehl „druck.zerleger“): einen Netzkörper (oder Körper, tesselliert) in Teile schneiden, die
+// ins Bett passen – Dübelkanäle an den Schnittflächen, Teile in Drucklage. Netz vorher wählen oder im Befehl anklicken.
+// Leiste: Bettmaß X/Y/Z (Startwerte, Formwerk ist druckerfrei), Schnittart (s: Auto-Raster · von Hand), Kanäle (k:
+// Dübel · keine), Dübel (d), Ablage (l: Drucklage · zusammen). Rechts: Rand, Schnittlagen von Hand je Achse, Dübel-Ø,
+// Anzahl je Fläche, Lochtiefe.
+// Vorschau: Schnittebenen, Schnittkonturen und Dübelkreise als Hilfslinien. Enter: Fehler blockieren (Zelle zu groß,
+// Durchbruch, Bilanz), Warnungen nicht; genau EIN Verlaufsschritt „<Name> zerlegen (n Teile)“ – das Original weicht n
+// eigenen Netzkörpern „<Name> 1 … n“ in der Gruppe „<Name> zerlegt“; die Meldung nennt Dübel und Stiftlängen.
+// Stabkanäle einer Armierung (Platzhalter „armierungsstab“ in der Szene) sind Sperrzonen für die Dübel.
+//
+// Planung rein in plan.ts (Vorbereitung einmal je Netz), Schneiden/Kanäle/Bilanz im Netz-Worker (ausfuehren.ts über
+// netz/logik.ts „zerlegen“).
+
+import { hilfslinien, hilfslinienFarbig } from "../app/hilfen.ts";
+import { type Anforderung, type Antwort, type Feld, type InfoZeile, type Kontext, meldung, type WahlGruppe } from "../befehle/rahmen.ts";
+import { ausfuehrungSetzen } from "../befehle/register.ts";
+import { HALBZEUGE, HALBZEUG_IDS, istHalbzeugId } from "../daten/halbzeuge.ts";
+import { STARTWERTE } from "../daten/startwerte.ts";
+import type { Matrix4, Vec3 } from "../kern2/protokoll.ts";
+import { netzDienst } from "../netz/dienst.ts";
+import { netzObjekt, type NetzObjekt } from "../netz/objekte.ts";
+import type { NetzDaten } from "../netz/typen.ts";
+import { mitObjekt, neueId, ohneObjekte, type Szene, type SzObjekt } from "../szene/szene.ts";
+import { zahl } from "../werkzeuge/armierung-plan.ts";
+import { anwenden } from "../werkzeuge/mathe.ts";
+import { vorgabenLesen, vorgabenMerken } from "../zustand/einstellungen.ts";
+import { teileAblegen } from "./ausfuehren.ts";
+import { type Schnittart, type Schnitte, type Sperrzone, ZERLEGER_START, type ZerlegerPlan, zerlegerPlanen, type ZerlegerVorbereitung, zerlegerVorbereiten } from "./plan.ts";
+
+export const ZERLEGER_BEFEHL = "druck.zerleger";
+export const ARMIERUNGSSTAB = "armierungsstab"; // Erzeuger-Art des Platzhalter-Stabs der Armierung (F9)
+
+type Teil = Extract<SzObjekt, { art: "koerper" | "netz" }>;
+export type Ablage = "drucklage" | "zusammen";
+interface Werte {
+  bett: Vec3;
+  rand: number;
+  schnittart: Schnittart;
+  schnitte: Schnitte; // von Hand (Weltlagen)
+  kanaele: "duebel" | "keine";
+  halbzeug: string;
+  d: number;
+  anzahl: number;
+  tiefe: number; // 0 = auto
+  ablage: Ablage;
+}
+
+// Dübel: Stäbe aus dem Halbzeug-Katalog (keine Rohre, keine Gewindestangen)
+export const DUEBEL_IDS: readonly string[] = HALBZEUG_IDS.filter((id) => HALBZEUGE[id].art === "stab");
+const BETT_MIN = 20, BETT_MAX = 2000;
+
+function vorgabe(): Werte {
+  const h = HALBZEUGE[ZERLEGER_START.halbzeug];
+  return { bett: [...ZERLEGER_START.bett] as Vec3, rand: ZERLEGER_START.rand, schnittart: "auto", schnitte: [[], [], []], kanaele: "duebel", halbzeug: h.id, d: h.d, anzahl: ZERLEGER_START.anzahl, tiefe: 0, ablage: "drucklage" };
+}
+// Gemerkte Werte übernehmen, soweit gültig (Schnitte von Hand gelten nur für ein Netz – nie gemerkt)
+function werteAus(basis: Werte, x: Record<string, unknown>): Werte {
+  const w = { ...basis, bett: [...basis.bett] as Vec3 };
+  const zahlIn = (v: unknown, lo: number, hi: number) => (typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi ? v : undefined);
+  (["bettX", "bettY", "bettZ"] as const).forEach((k, a) => (w.bett[a] = zahlIn(x[k], BETT_MIN, BETT_MAX) ?? w.bett[a]));
+  w.rand = zahlIn(x.rand, 0, 50) ?? w.rand;
+  if (x.kanaele === "duebel" || x.kanaele === "keine") w.kanaele = x.kanaele;
+  if (typeof x.halbzeug === "string" && DUEBEL_IDS.includes(x.halbzeug)) (w.halbzeug = x.halbzeug), (w.d = HALBZEUGE[x.halbzeug].d);
+  w.d = zahlIn(x.d, 2, 30) ?? w.d;
+  w.anzahl = zahlIn(x.anzahl, 1, 4) ?? w.anzahl;
+  w.tiefe = zahlIn(x.tiefe, 0, 200) ?? w.tiefe;
+  if (x.ablage === "drucklage" || x.ablage === "zusammen") w.ablage = x.ablage;
+  return w;
+}
+
+const istTeil = (o: SzObjekt | undefined): o is Teil => o?.art === "koerper" || o?.art === "netz";
+const istStab = (o: SzObjekt | undefined) => o?.art === "koerper" && o.erzeuger?.art === ARMIERUNGSSTAB;
+
+/** Netz in Weltlage (Platzierung angewandt; Spiegelung dreht die Windung zurück). */
+export function weltNetz(n: NetzDaten, m: Matrix4): NetzDaten {
+  const P = n.positionen, aus = new Float32Array(P.length);
+  for (let i = 0; i < P.length; i += 3) {
+    const q = anwenden(m, [P[i], P[i + 1], P[i + 2]]);
+    aus[i] = q[0];
+    aus[i + 1] = q[1];
+    aus[i + 2] = q[2];
+  }
+  const det = m[0] * (m[5] * m[10] - m[9] * m[6]) - m[4] * (m[1] * m[10] - m[9] * m[2]) + m[8] * (m[1] * m[6] - m[5] * m[2]);
+  let I = n.indizes;
+  if (det < 0) {
+    I = new Uint32Array(n.indizes);
+    for (let t = 0; t < I.length; t += 3) [I[t + 1], I[t + 2]] = [I[t + 2], I[t + 1]];
+  }
+  return { positionen: aus, indizes: I };
+}
+
+/** Sperrzonen aus den Platzhalter-Stäben der Armierung (Erzeuger „armierungsstab“: start, richtung, laenge, D, w):
+ *  Zylinder um den Stab, verlängert um D an jedem Ende (Klebekammer, Kegel), Radius D/2·√2 + w (Tropfenspitze). */
+export function sperrzonenAusSzene(s: Szene): Sperrzone[] {
+  const aus: Sperrzone[] = [];
+  const vec = (v: unknown): Vec3 | null => {
+    const x = typeof v === "string" ? (() => { try { return JSON.parse(v) as unknown; } catch { return null; } })() : v;
+    return Array.isArray(x) && x.length === 3 && x.every((y) => typeof y === "number" && Number.isFinite(y)) ? (x as Vec3) : null;
+  };
+  for (const o of s.objekte.values()) {
+    if (!istStab(o) || o.art !== "koerper" || !o.erzeuger) continue;
+    const p = o.erzeuger.parameter as Record<string, unknown>;
+    const start = vec(p.start), r = vec(p.richtung);
+    const L = Number(p.laenge), D = Number(p.D ?? p.d), w = Number(p.w ?? ZERLEGER_START.wand);
+    if (!start || !r || !(L > 0) || !(D > 0)) continue;
+    const l = Math.hypot(...r);
+    if (!(l > 0)) continue;
+    const e: Vec3 = [r[0] / l, r[1] / l, r[2] / l];
+    const von = anwenden(o.platzierung, [start[0] - e[0] * D, start[1] - e[1] * D, start[2] - e[2] * D]);
+    const bis = anwenden(o.platzierung, [start[0] + e[0] * (L + D), start[1] + e[1] * (L + D), start[2] + e[2] * (L + D)]);
+    aus.push({ von, bis, radius: (D / 2) * Math.SQRT2 + (Number.isFinite(w) ? w : ZERLEGER_START.wand) });
+  }
+  return aus;
+}
+
+/** Schnittlagen aus Text: „150 300“, „150; 300“, „150,5“ (Komma = Dezimalzeichen). null = unlesbar. */
+export function lagenLesen(t: string): number[] | null {
+  const teile = t.trim().split(/[;\s]+/).filter(Boolean);
+  const z = teile.map((x) => Number(x.replace(",", ".")));
+  return z.every((x) => Number.isFinite(x)) ? z : null;
+}
+const lagenText = (v: readonly number[]) => v.map((x) => zahl(x, 2)).join("; ");
+
+async function zerleger(k: Kontext) {
+  const z0 = k.zustand();
+  let werte = vorgabe();
+  if (k.quelle === "nutzer" || k.vorgaben === "zuletzt") werte = werteAus(werte, vorgabenLesen(ZERLEGER_BEFEHL));
+  let id: string | null = z0.auswahl.objekte.find((x) => istTeil(z0.szene.objekte.get(x)) && !istStab(z0.szene.objekte.get(x))) ?? null;
+
+  let vorb: { schluessel: string; v: ZerlegerVorbereitung; koerper: boolean } | null = null;
+  let plan: ZerlegerPlan | null = null, planFehler: string | null = null;
+  k.amEnde(() => {
+    hilfslinien.value = [];
+    hilfslinienFarbig.value = [];
+  });
+
+  for (;;) {
+    await rechnen();
+    const a: Antwort = await k.frage(frage());
+    switch (a.art) {
+      case "punkt": {
+        const o = a.punkt.objekt ? k.zustand().szene.objekte.get(a.punkt.objekt) : undefined;
+        if (!istTeil(o) || istStab(o)) {
+          k.ablehnen("Daneben – einen Netzkörper oder Körper anklicken");
+          continue;
+        }
+        if (o.gesperrt) {
+          k.ablehnen(`„${o.name}“ ist gesperrt`);
+          continue;
+        }
+        if (o.id !== id) werte = { ...werte, schnitte: [[], [], []], ...(werte.schnittart === "hand" && { schnittart: "auto" as const }) };
+        id = o.id;
+        continue;
+      }
+      case "wahl":
+        if (!wahlAnwenden(a.gruppe ?? "", a.wert)) k.ablehnen(`„${a.gruppe ?? ""}=${a.wert}“ gibt es hier nicht`);
+        continue;
+      case "werte": {
+        const neu = [...werte.bett] as Vec3;
+        let grund: string | null = null;
+        a.werte.slice(0, 3).forEach((x, i) => {
+          if (x === undefined || Number.isNaN(x)) return;
+          if (!(Number.isFinite(x) && x >= BETT_MIN && x <= BETT_MAX)) grund ??= `Bett ${"XYZ"[i]} ${zahl(x)} mm geht nicht (${BETT_MIN} … ${BETT_MAX})`;
+          else neu[i] = x;
+        });
+        if (grund) k.ablehnen(grund);
+        else werte = { ...werte, bett: neu };
+        continue;
+      }
+      case "feld": {
+        const g = feldAnwenden(a.feld, a.wert);
+        if (g) k.ablehnen(g);
+        continue;
+      }
+      case "fertig":
+        if (await fertig()) return;
+        continue;
+      default:
+        k.ablehnen("Diese Eingabe passt hier nicht");
+    }
+  }
+
+  // ── Planen ──
+  async function rechnen() {
+    plan = null;
+    planFehler = null;
+    const s = k.zustand().szene;
+    const o = id ? s.objekte.get(id) : undefined;
+    if (!istTeil(o)) {
+      id = null;
+      hilfslinien.value = [];
+      hilfslinienFarbig.value = [];
+      return;
+    }
+    const schluessel = `${o.id}:${o.art === "koerper" ? o.handle : netzKennung(o)}:${o.platzierung.join(",")}`;
+    try {
+      if (vorb?.schluessel !== schluessel) {
+        const lokal: NetzDaten = o.art === "koerper" ? await k.kern.anfrage("tessellieren", { handle: o.handle, qualitaet: "export" }, { signal: k.signal }) : o.netz;
+        vorb = { schluessel, v: zerlegerVorbereiten(weltNetz(lokal, o.platzierung), o.name), koerper: o.art === "koerper" };
+      }
+      plan = zerlegerPlanen(vorb.v, {
+        bett: werte.bett, rand: werte.rand, schnittart: werte.schnittart, schnitte: werte.schnitte, kanaele: werte.kanaele, halbzeug: werte.halbzeug, d: werte.d, anzahl: werte.anzahl,
+        tiefe: werte.tiefe, sperrzonen: sperrzonenAusSzene(s), signal: k.signal,
+      });
+    } catch (e) {
+      if (k.signal.aborted) throw e;
+      planFehler = e instanceof Error ? e.message : String(e);
+    }
+    hilfslinien.value = plan?.vorschau ?? []; // Schnittebenen, Dübelkreise
+    hilfslinienFarbig.value = (plan?.fugen ?? []).map((punkte) => ({ punkte, farbe: "fuge" as const })); // Schnittkonturen grün (Armierung F9)
+  }
+
+  // ── Fragen ──
+  function frage(): Omit<Anforderung, "beantworten"> {
+    const p = plan;
+    const h = istHalbzeugId(werte.halbzeug) ? HALBZEUGE[werte.halbzeug] : null;
+    const felder: Feld[] = [
+      ...(["X", "Y", "Z"] as const).map((n, a): Feld => ({ id: `bett${n}`, name: `Bett ${n}`, einheit: "mm", wert: werte.bett[a], min: BETT_MIN, max: BETT_MAX, schritt: 1, startwert: ZERLEGER_START.bett[a] })),
+      { id: "rand", name: "Rand", einheit: "mm", wert: werte.rand, min: 0, max: 50, schritt: 0.5, startwert: ZERLEGER_START.rand, ort: "seite", abschnitt: "Bett" },
+    ];
+    if (werte.schnittart === "hand")
+      (["X", "Y", "Z"] as const).forEach((n, a) => felder.push({ id: `schnitte${n}`, name: `Schnitte quer zu ${n}`, art: "text", text: lagenText(werte.schnitte[a]), platzhalter: "keine – z. B. 150; 300", ort: "seite", abschnitt: "Schnitte" }));
+    if (werte.kanaele === "duebel")
+      felder.push(
+        { id: "d", name: "Dübel-Ø (gemessen)", einheit: "mm", wert: werte.d, min: 2, max: 30, schritt: 0.05, startwert: h?.d ?? 8, ort: "seite", abschnitt: "Dübel" },
+        { id: "anzahl", name: "Dübel je Fläche", wert: werte.anzahl, min: 1, max: 4, schritt: 1, startwert: ZERLEGER_START.anzahl, ort: "seite", abschnitt: "Dübel" },
+        { id: "tiefe", name: "Lochtiefe je Seite", einheit: "mm", wert: werte.tiefe, min: 0, max: 200, schritt: 0.5, startwert: 0, platzhalter: "auto", ort: "seite", abschnitt: "Dübel" },
+      );
+    const opt = (wert: string, name: string, an: boolean, hinweis?: string) => ({ wert, name, ...(an && { an: true }), ...(hinweis && { hinweis }) });
+    const gruppen: WahlGruppe[] = [
+      { id: "schnitt", name: "Schnitte", taste: "s", optionen: [opt("auto", "Auto-Raster", werte.schnittart === "auto", "Wenigste Teile, gleich groß"), opt("hand", "von Hand", werte.schnittart === "hand", "Lagen je Achse rechts eintragen")] },
+      { id: "kanaele", name: "Kanäle", taste: "k", optionen: [opt("duebel", "Dübel", werte.kanaele === "duebel", "Dübellöcher an jeder Schnittfläche"), opt("keine", "keine", werte.kanaele === "keine", "Nur schneiden")] },
+      ...(werte.kanaele === "duebel" ? [{ id: "duebel", name: "Dübel", taste: "d", kompakt: true, optionen: DUEBEL_IDS.map((x) => opt(x, HALBZEUGE[x].name, werte.halbzeug === x, HALBZEUGE[x].hinweis)) }] : []),
+      { id: "ablage", name: "Ablage", taste: "l", optionen: [opt("drucklage", "Drucklage", werte.ablage === "drucklage", "Gedreht, flach nebeneinander"), opt("zusammen", "zusammen", werte.ablage === "zusammen", "Wie geschnitten")] },
+    ];
+    const ziel = id ? k.zustand().szene.objekte.get(id) : undefined;
+    const gesperrt = !!ziel?.gesperrt;
+    let hinweis: string;
+    if (gesperrt) hinweis = `„${ziel!.name}“ ist gesperrt – entsperren oder ein anderes Netz anklicken`;
+    else if (!id) hinweis = "Netzkörper anklicken (oder vorher wählen) – Enter zerlegt";
+    else if (p) {
+      const [nx, ny, nz] = p.raster;
+      hinweis = `Raster ${nx} × ${ny} × ${nz} · ${p.duebel.length} ${p.duebel.length === 1 ? "Dübel" : "Dübel"}${p.ok ? " – Enter zerlegt" : " – Fehler, siehe Info"}`;
+    } else hinweis = planFehler ? `Zerlegen geht so nicht: ${planFehler}` : "Netzkörper anklicken";
+    return { hinweis, punkt: true, felder, fertigErlaubt: !!p && !gesperrt, gruppen, info: infoZeilen() };
+  }
+
+  function infoZeilen(): InfoZeile[] {
+    const p = plan;
+    const z: InfoZeile[] = [];
+    if (!p) {
+      if (planFehler) z.push({ name: "Fehler", wert: planFehler });
+      z.push({ name: "Bett", wert: `${werte.bett.map((x) => zahl(x, 0)).join(" × ")} mm (Startwert ${STARTWERTE.zerleger.bettX} × ${STARTWERTE.zerleger.bettY} × ${STARTWERTE.zerleger.bettZ})` });
+      return z;
+    }
+    const o = id ? k.zustand().szene.objekte.get(id) : undefined;
+    if (o?.gesperrt) z.push({ name: "Gesperrt", wert: `„${o.name}“ ist gesperrt – Zerlegen erst nach dem Entsperren` });
+    for (const f of p.fehler) z.push({ name: "Fehler", wert: f });
+    const g = p.max.map((x, a) => x - p.min[a]);
+    z.push({ name: "Netz", wert: `${g.map((x) => zahl(x, 0)).join(" × ")} mm · ${zahl(p.volumen / 1000, 1)} cm³` });
+    z.push({ name: "Bett nutzbar", wert: `${p.nutz.map((x) => zahl(x, 0)).join(" × ")} mm (Rand ${zahl(p.rand)} je Seite)` });
+    const sch = p.schnitte.map((c, a) => (c.length ? `${"XYZ"[a]} ${c.map((x) => zahl(x, 1)).join("; ")}` : "")).filter(Boolean);
+    z.push({ name: "Schnitte", wert: sch.length ? sch.join(" · ") : "keine – passt schon" });
+    if (p.kanaele === "duebel") {
+      const m = p.mass;
+      z.push({ name: "Loch-Ø", wert: `${zahl(m.stehend.D, 2)} stehend (rund) / ${zahl(m.liegend.D, 2)} liegend (Tropfen) · Startwerte, nicht eingemessen` });
+      z.push({ name: "Dübel", wert: p.duebel.length ? `${p.duebel.length} × ${m.halbzeug.name} – ${p.stifte.map((x) => `${x.anzahl} × ${zahl(x.laenge, 1)} mm`).join(", ")}` : "keiner" });
+    }
+    const sz = sperrzonenAusSzene(k.zustand().szene).length;
+    if (sz) z.push({ name: "Sperrzonen", wert: `${sz} Stabkanal${sz === 1 ? "" : "äle"} der Armierung` });
+    for (const w of p.warnungen) z.push({ name: "Warnung", wert: w });
+    for (const h of p.hinweise) z.push({ name: "Hinweis", wert: h });
+    return z;
+  }
+
+  function wahlAnwenden(gruppe: string, wert: string): boolean {
+    switch (gruppe) {
+      case "schnitt":
+        if (wert !== "auto" && wert !== "hand") return false;
+        // von Hand startet mit den Lagen des Auto-Rasters
+        werte = { ...werte, schnittart: wert, ...(wert === "hand" && plan && !werte.schnitte.some((c) => c.length) && { schnitte: plan.schnitte.map((c) => c.map((x) => Math.round(x * 100) / 100)) as Schnitte }) };
+        return true;
+      case "kanaele":
+        if (wert !== "duebel" && wert !== "keine") return false;
+        werte = { ...werte, kanaele: wert };
+        return true;
+      case "duebel":
+        if (!DUEBEL_IDS.includes(wert)) return false;
+        werte = { ...werte, halbzeug: wert, d: HALBZEUGE[wert].d };
+        return true;
+      case "ablage":
+        if (wert !== "drucklage" && wert !== "zusammen") return false;
+        werte = { ...werte, ablage: wert };
+        return true;
+    }
+    return false;
+  }
+
+  // Feld der Seite (oder Bett-Feld per „bettX=…“) – Ablehnungsgrund oder null
+  function feldAnwenden(feld: string, wert: unknown): string | null {
+    const bett = ["bettX", "bettY", "bettZ"].indexOf(feld);
+    if (bett >= 0 && typeof wert === "number") {
+      if (!(wert >= BETT_MIN && wert <= BETT_MAX)) return `Bett ${"XYZ"[bett]} ${zahl(wert)} mm geht nicht (${BETT_MIN} … ${BETT_MAX})`;
+      const b = [...werte.bett] as Vec3;
+      b[bett] = wert;
+      werte = { ...werte, bett: b };
+      return null;
+    }
+    const schnitt = ["schnitteX", "schnitteY", "schnitteZ"].indexOf(feld);
+    if (schnitt >= 0 && typeof wert === "string") {
+      const l = lagenLesen(wert);
+      if (!l) return `„${wert}“: Lagen in mm, getrennt durch Leerzeichen oder Semikolon`;
+      const s = werte.schnitte.map((c) => [...c]) as Schnitte;
+      s[schnitt] = l;
+      werte = { ...werte, schnittart: "hand", schnitte: s };
+      return null;
+    }
+    const grenzen: Record<string, [number, number, string]> = { rand: [0, 50, "Rand"], d: [2, 30, "Dübel-Ø"], anzahl: [1, 4, "Dübel je Fläche"], tiefe: [0, 200, "Lochtiefe"] };
+    const gz = grenzen[feld];
+    if (gz && typeof wert === "number") {
+      if (!(wert >= gz[0] && wert <= gz[1])) return `${gz[2]} ${zahl(wert)} geht nicht (${zahl(gz[0])} … ${zahl(gz[1])})`;
+      werte = { ...werte, [feld]: feld === "anzahl" ? Math.round(wert) : wert };
+      return null;
+    }
+    return `Feld „${feld}“ passt hier nicht`;
+  }
+
+  // ── Übernehmen (ein Schritt) ──
+  async function fertig(): Promise<boolean> {
+    const p = plan, v = vorb;
+    if (!p || !v) return (k.ablehnen(planFehler ?? "Erst einen Netzkörper wählen"), false);
+    if (!p.ok) return (k.ablehnen(p.fehler[0]), false);
+    const z = k.zustand();
+    const o = id ? z.szene.objekte.get(id) : undefined;
+    if (!istTeil(o)) return (k.ablehnen("Das Netz ist nicht mehr da"), false);
+    if (o.gesperrt) return (k.ablehnen(`„${o.name}“ ist gesperrt – erst entsperren`), false);
+    meldung.value = { text: `Zerlegen: „${o.name}“ in ${p.raster.join(" × ")} Zellen …`, art: "info" };
+    let erg;
+    try {
+      erg = await netzDienst().anfrage("zerlegen", { netz: v.v.netz, plan: p, koerper: v.koerper }, { signal: k.signal });
+    } catch (e) {
+      if (k.signal.aborted) throw e;
+      const text = e instanceof Error ? e.message : String(e);
+      meldung.value = { text: `Zerlegen: ${text} – nichts geändert`, art: "fehler" };
+      k.ablehnen(text);
+      return false;
+    }
+    if (erg.fehler.length) {
+      meldung.value = { text: `Zerlegen: ${erg.fehler.join(" · ")} – nichts geändert`, art: "fehler" };
+      k.ablehnen(erg.fehler[0]);
+      return false;
+    }
+    if (!erg.teile.length) return (k.ablehnen("Kein Teil übrig"), false);
+    const mitte: Vec3 = [(p.min[0] + p.max[0]) / 2, (p.min[1] + p.max[1]) / 2, 0];
+    const lagen = teileAblegen(erg.teile, werte.ablage, mitte);
+    const gruppe = { id: neueId("g"), name: `${o.name} zerlegt`, offen: false, ...(o.gruppe !== undefined && { eltern: o.gruppe }) };
+    let szene: Szene = { ...z.szene, gruppen: [...z.szene.gruppen, gruppe] };
+    const neu: NetzObjekt[] = erg.teile.map((t, i) => ({
+      ...netzObjekt(`${o.name} ${t.nr}`, t.netz, { platzierung: lagen[i], gruppe: gruppe.id }),
+      ...(o.farbe !== undefined && { farbe: o.farbe }),
+      druckbar: o.druckbar,
+    }));
+    for (const x of neu) szene = mitObjekt(szene, x);
+    szene = ohneObjekte(szene, [o.id]);
+    k.uebernehmen(`${o.name} zerlegen (${neu.length} Teile)`, { szene, auswahl: { objekte: neu.map((x) => x.id), teile: [] } });
+    if (k.quelle === "nutzer")
+      vorgabenMerken(ZERLEGER_BEFEHL, { bettX: werte.bett[0], bettY: werte.bett[1], bettZ: werte.bett[2], rand: werte.rand, kanaele: werte.kanaele, halbzeug: werte.halbzeug, d: werte.d, anzahl: werte.anzahl, tiefe: werte.tiefe, ablage: werte.ablage });
+    const warn = [...p.warnungen, ...erg.warnungen];
+    const teileText = `„${o.name}“ in ${neu.length} Teile zerlegt (${werte.ablage === "drucklage" ? "in Drucklage" : "wie geschnitten"})`;
+    const duebel = p.kanaele === "duebel" && p.duebel.length ? `${p.duebel.length} Dübel ${p.mass.halbzeug.name}: ${p.stifte.map((x) => `${x.anzahl} × ${zahl(x.laenge, 1)} mm`).join(", ")}` : "";
+    meldung.value = { text: [teileText, duebel, ...warn.map((w) => `Warnung: ${w}`)].filter(Boolean).join(" · "), art: warn.length ? "warnung" : "info" };
+    return true;
+  }
+}
+
+// Kennung eines Netzes ohne Hash (gleiche Arrays → gleicher Schlüssel)
+const netzKennungen = new WeakMap<object, number>();
+let netzZaehler = 0;
+function netzKennung(o: Extract<SzObjekt, { art: "netz" }>): number {
+  let n = netzKennungen.get(o.netz.positionen);
+  if (n === undefined) netzKennungen.set(o.netz.positionen, (n = ++netzZaehler));
+  return n;
+}
+
+let angemeldet = false;
+export function zerlegerAnmelden() {
+  if (angemeldet) return;
+  angemeldet = true;
+  ausfuehrungSetzen(ZERLEGER_BEFEHL, zerleger);
+}

@@ -1,0 +1,11 @@
+SolidCraft, https://github.com/tangency-labs/solidcraft
+Commit: a6354dfec56de6b8fde3cf434e2506810803f093 (Workspace-Version 0.23.1)
+Copyright SolidCraft contributors; MIT OR Apache-2.0, siehe LICENSE-MIT / LICENSE-APACHE.
+Die NOTICE-Datei von SolidCraft liegt wörtlich als NOTICE.upstream daneben (Apache-2.0 §4 d).
+
+crates/sketch und crates/geom sind unveränderte Kopien einschließlich Tests/Beispielen.
+Der Workspace-Manifest wurde auf diese Crates und Formwerks separaten JSON/WASM-Adapter
+reduziert. Die Font-Verzeichnisse liberation-sans und biz-udp-gothic sind für
+include_bytes! und native Upstream-Tests erforderlich; ihre Lizenzen liegen daneben.
+Änderungen am Upstream-Rust-Code: keine.
+Der Adapter unter ../skizzenloeser und die TS-Hülle sind Formwerk-Ergänzungen.

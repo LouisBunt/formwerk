@@ -1,0 +1,45 @@
+name: Fehler melden / Bug report
+description: Formwerk macht etwas falsch, stürzt ab oder rechnet ein falsches Ergebnis
+title: "Fehler: "
+labels: [fehler]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Danke, dass du dir die Zeit nimmst! Je genauer die Schritte, desto schneller lässt sich der Fehler beheben.
+        Sicherheitslücken bitte **nicht** hier melden, sondern wie in SECURITY.md beschrieben.
+        _English is fine – please fill in the same fields._
+  - type: textarea
+    id: was
+    attributes:
+      label: Was ist passiert
+      description: Was hast du erwartet, und was ist stattdessen passiert? Bei Maßen bitte Soll- und Istwert.
+    validations:
+      required: true
+  - type: textarea
+    id: schritte
+    attributes:
+      label: Schritte zum Nachstellen
+      description: |
+        Was du geklickt oder getippt hast, der Reihe nach. Bei einem bestimmten Projekt hilft die `.3mf`-Datei (oder ein
+        kleines Beispiel, das den Fehler zeigt). Über die Fernsteuerung: die Befehlsfolge, z. B.
+        `formwerk-cli befehl koerper.quader @0,0,0 "60 40" 5`.
+      placeholder: |
+        1. Quader 60 × 40 × 5 mm
+        2. Obere Kanten wählen (3), Rundung (B) mit 2 mm
+        3. Fehlermeldung „…“
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Formwerk-Version und Betriebssystem
+      description: Die Version steht im Startfenster und im Menü. Dazu, ob mit nativem Kern (Paket) oder WASM (npm run dev/web).
+      placeholder: 1.0.0, CachyOS (KDE), Paket
+    validations:
+      required: true
+  - type: textarea
+    id: bilder
+    attributes:
+      label: Screenshots oder Video
+      description: Bei allem Sichtbaren hilft ein Bild oder ein kurzes Video am meisten. Bitte keine privaten Projekte oder persönlichen Daten.

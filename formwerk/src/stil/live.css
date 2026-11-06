@@ -1,0 +1,65 @@
+/* Live-Modus (F12 E): Agenten-Zeiger und Schrittleiste „Claude arbeitet“. Farben nur aus Tokens (--agent*, tokens.css bzw.
+   farbwelten.ts) – sie stimmen so in allen Farbwelten und Anordnungen. */
+
+/* ── Zeiger: SVG über dem ganzen Fenster, nie klickbar ── */
+.agent-ebene { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 2000; overflow: visible; }
+.agent-zeiger { opacity: 0; will-change: transform; }
+.agent-zeiger.sichtbar { opacity: 1; }
+.agent-pfeil { fill: var(--agent); stroke: var(--agent-auf); stroke-width: 1.2; stroke-linejoin: round; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .45)); }
+.agent-schild { fill: var(--agent-grund); }
+.agent-name { fill: var(--agent-auf); font: 600 11px var(--font-ui, "IBM Plex Sans", sans-serif); }
+.agent-befehl { fill: var(--agent-text); font: 500 12px var(--font-ui, "IBM Plex Sans", sans-serif); paint-order: stroke; stroke: var(--app); stroke-width: 3px; stroke-linejoin: round; }
+.agent-welle { fill: none; stroke: var(--agent); stroke-width: 3; animation: agent-welle .6s ease-out forwards; }
+@keyframes agent-welle { from { r: 6px; opacity: .95; stroke-width: 3px; } to { r: 28px; opacity: 0; stroke-width: 1px; } }
+.agent-rahmen { fill: var(--agent-bg); stroke: var(--agent); stroke-width: 2; }
+.agent-tippen rect { fill: var(--card); stroke: var(--agent); stroke-width: 1.5; }
+.agent-tippen text { fill: var(--text); font: 500 13px var(--font-mono, "IBM Plex Mono", monospace); }
+.agent-cursor { fill: var(--agent-text); animation: agent-blink 1s steps(2) infinite; }
+@keyframes agent-blink { 50% { opacity: 0; } }
+.agent-treffer rect { fill: var(--agent-bg); stroke: var(--agent); stroke-width: 1.5; }
+.agent-treffer text { fill: var(--text); font: 500 12px var(--font-ui, "IBM Plex Sans", sans-serif); }
+/* der angeklickte Knopf bzw. das Suchfeld leuchtet 0,6 s */
+.agent-ziel { outline: 2px solid var(--agent) !important; outline-offset: 2px; box-shadow: 0 0 0 5px var(--agent-bg), 0 0 14px var(--agent-rand) !important; }
+
+/* ── Schrittleiste ── */
+.agent-slot { position: absolute; z-index: 6; top: calc(12px + var(--lineal-oben, 0px)); left: 50%; transform: translateX(-50%); width: max-content; max-width: min(780px, calc(100% - 24px)); pointer-events: none; }
+.agent-slot:empty { display: none; }
+.app2[data-anordnung="werkbank"] .agent-slot { top: calc(66px + var(--lineal-oben, 0px)); }
+.agent-leiste { pointer-events: auto; display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-3) var(--space-4); background: var(--surface-overlay-strong); color: var(--text-soft); border: 1px solid var(--agent-rand); border-radius: var(--r-10); box-shadow: 0 4px 18px rgba(0, 0, 0, .32); font-size: var(--text-9); line-height: 1.35; }
+.agent-zeile { display: flex; align-items: center; gap: var(--space-4); flex-wrap: wrap; }
+.agent-punkt { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--agent); }
+.agent-leiste.arbeitet .agent-punkt { animation: agent-puls 1.2s ease-in-out infinite; }
+@keyframes agent-puls { 50% { opacity: .35; } }
+.agent-leiste.gestoppt { border-color: var(--danger); }
+.agent-kopf { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.agent-leiste.kompakt .agent-kopf { flex: none; } /* nur verbunden: so schmal wie nötig */
+.agent-kopf b { color: var(--agent-text); font-weight: 600; }
+.agent-titel, .agent-fortschritt { color: var(--text); }
+.agent-steuerung { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
+.agent-knopf { background: var(--raised); color: var(--text); border: 1px solid var(--border); border-radius: var(--r-6); padding: 2px 9px; font: inherit; cursor: pointer; }
+.agent-knopf:hover:not(:disabled) { background: var(--raised-2); }
+.agent-knopf:disabled { color: var(--text-disabled); cursor: not-allowed; }
+.agent-knopf:focus-visible, .agent-wahl select:focus-visible { outline: 2px solid var(--agent); outline-offset: 1px; }
+.agent-knopf.an { border-color: var(--agent); background: var(--agent-bg); }
+.agent-knopf.stopp { border-color: var(--danger); }
+.agent-knopf.klein { padding: 0 var(--space-3); min-width: 22px; }
+.agent-wahl { display: inline-flex; align-items: center; gap: var(--space-2); }
+.agent-wahl-name { color: var(--text-label); }
+.agent-wahl select { background: var(--card); color: var(--text); border: 1px solid var(--border); border-radius: var(--r-6); padding: 1px 4px; font: inherit; }
+.agent-meldung { display: flex; align-items: center; gap: var(--space-4); flex-wrap: wrap; padding: var(--space-2) var(--space-3); background: var(--agent-bg); border-radius: var(--r-6); color: var(--text); }
+.agent-schritte { list-style: none; margin: 0; padding: 0; max-height: 260px; overflow: auto; border-top: 1px solid var(--border-2); }
+.agent-schritte.tief { margin: 3px 0 0 -22px; border-top: 0; max-height: none; grid-column: 1 / -1; padding-left: 22px; }
+.agent-schritt { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: start; gap: var(--space-3); padding: 3px 2px; border-bottom: 1px solid var(--border-2); }
+.agent-schritt.tief { padding-left: 0; }
+.agent-schritt.fehler .agent-s-symbol, .agent-s-fehler { color: var(--danger); }
+.agent-schritt.ok .agent-s-symbol { color: var(--ok); }
+.agent-s-client { color: var(--agent-text); font-weight: 600; margin-right: var(--space-3); }
+.agent-s-name { color: var(--text); }
+.agent-s-erklaerung { color: var(--text-value); }
+.agent-notiz { display: block; color: var(--agent-text); font-style: italic; }
+.agent-schritt.leer { display: block; color: var(--text-label); }
+@media (prefers-reduced-motion: reduce) {
+  .agent-zeiger { transition: none !important; }
+  .agent-welle { animation-duration: .01ms; }
+  .agent-leiste.arbeitet .agent-punkt, .agent-cursor { animation: none; }
+}

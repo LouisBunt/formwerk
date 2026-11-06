@@ -1,0 +1,54 @@
+# Claim-Bot (CONTRIBUTING.md, „Claim“): `/claim` und `/unclaim` an Issues, ein PR mit Issue-Bezug
+# (`<Zusammenfassung> (#N)`, `Fixes #N`, `Behebt #N`) beansprucht das Issue, und eine tägliche Runde gibt
+# Ansprüche frei, an denen niemand mehr arbeitet (72 h ohne Entwurfs-PR, 14 Tage ohne Push).
+# Die Logik steht in scripts/claim/claim.js (getestet in ci.yml, Job „Bot-Tests“).
+name: Claim
+
+on:
+  issue_comment:
+    types: [created]
+  # pull_request_target, damit auch PRs aus Forks Labels und Zuweisungen bekommen. Es läuft das scripts/claim des
+  # Basis-Branches und liest nur Titel, Text und Autor des PRs; der Code des PRs wird nie ausgecheckt.
+  pull_request_target:
+    types: [opened, reopened]
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read # zum Auschecken von scripts/claim
+  issues: write
+  pull-requests: read
+
+jobs:
+  claim:
+    name: Claim-Bot
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # Am Job statt am Workflow: so belegen übersprungene Läufe (jeder andere Kommentar) die Gruppe nicht und
+    # verdrängen keinen wartenden Lauf. Ein Lauf je Issue gleichzeitig, damit zwei /claim nicht beide gewinnen.
+    concurrency:
+      group: claim-${{ github.event.issue.number || github.event.pull_request.number || 'runde' }}
+      cancel-in-progress: false
+    if: >-
+      github.event_name != 'issue_comment' ||
+      (!github.event.issue.pull_request && github.event.comment.user.type != 'Bot' &&
+      (startsWith(github.event.comment.body, '/claim') || startsWith(github.event.comment.body, '/unclaim')))
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: scripts/claim
+          persist-credentials: false
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const claim = require('./scripts/claim/claim.js');
+            if (context.eventName === 'issue_comment') {
+              await claim.handleComment({ github, context });
+            } else if (context.eventName === 'pull_request_target') {
+              const claimed = await claim.handlePull({ github, context });
+              core.info(`Beansprucht: ${claimed.join(', ') || 'nichts'}`);
+            } else {
+              const released = await claim.sweep({ github, context });
+              core.info(`Freigegeben: ${released.join(', ') || 'nichts'}`);
+            }

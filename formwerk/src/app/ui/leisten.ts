@@ -1,0 +1,279 @@
+// Anordnungen der Oberfläche (F14 B2, baut auf F13 A2 auf): rein datengetrieben. Eine Anordnung sagt, welche Elemente an
+// welchem Ort stehen und wie das Raster aussieht; die Oberfläche (App2.tsx) rendert sie aus diesen Daten, die Elemente
+// selbst (Titel, Band, Szenenbaum …) sind einmal gebaut und stehen in allen Anordnungen. Die Werkzeuge kommen aus den
+// Befehlsdaten (typ, kategorie, kontext), nie aus eigenen Listen.
+//
+//   werkstatt (Standard)  Menüband mit Reitern, Szenenbaum links, Eigenschaften rechts, Verlauf unten, Statusleiste
+//   werkbank              randlos, alle Bedienelemente schweben als Inseln über dem Modell
+//   gefuehrt              Alltagssprache, große Suche, Hinweise am Modell
+//   klassisch             wie 0.8: links alle Werkzeuge nach Kategorien, oben die Kontextleiste
+//
+// Gespeichert im Oberflächen-Fach `layout` ({ v: 3, daten: { anordnung, reiter?, panels? } }). v1 kannte { variante }:
+// „getrennt“ war nur der Standard und wird Werkstatt, „klassisch“ bleibt, Unbekanntes wird Werkstatt. v2 kannte noch keine
+// Panels (1.0): sie gelten dann als Standard. `panels` hält je Anordnung das eigene Panel-Layout (panels.ts liest es).
+
+import type { Einstellungen, JsonWert } from "../../daten/schema.ts";
+import { type Befehl, type Kategorie, KATEGORIEN } from "../../befehle/register.ts";
+
+export const LAYOUT_VERSION = 3;
+export type Anordnung = "werkstatt" | "werkbank" | "gefuehrt" | "klassisch";
+export const ANORDNUNG_STANDARD: Anordnung = "werkstatt";
+
+// Rahmen-Orte liegen im Raster; die Inseln schweben über der Ansicht (ol = oben links, om = oben Mitte, or = oben rechts,
+// lm = links Mitte, ro = rechts oben, um = unten Mitte, ul = unten links, ur = unten rechts)
+export type Rahmenort = "kopf" | "reiter" | "band" | "links" | "rechts" | "verlauf" | "status";
+export type Inselort = "ol" | "om" | "or" | "lm" | "ro" | "um" | "ul" | "ur";
+export type Ort = Rahmenort | Inselort;
+export const RAHMENORTE: readonly Rahmenort[] = ["kopf", "reiter", "band", "links", "rechts", "verlauf", "status"];
+export const INSELORTE: readonly Inselort[] = ["ol", "om", "or", "lm", "ro", "um", "ul", "ur"];
+
+export type Element =
+  | "titel" // Titelleiste mit Schnellknöpfen (Klassisch)
+  | "kopf" // Kopf der Werkstatt: Wortmarke, Menü, Projekt, Suche, Fensterknöpfe
+  | "reiter" // Werkzeug-Reiter
+  | "band" // Menüband des gewählten Reiters + Name und Hinweis des Werkzeugs
+  | "befehlsleiste" // Befehls-/Kontextleiste als Zeile (Klassisch)
+  | "werkzeuge" // alle Werkzeuge nach Kategorien (Klassisch)
+  | "outliner" // Szene als Liste (Klassisch)
+  | "szene" // Szenenbaum mit Merkmalen (Werkstatt)
+  | "rechte-spalte" // Eigenschaften bzw. Reiter „Befehl“ mit dem Regler-Panel
+  | "export" // „Exportieren“ unten in der rechten Spalte
+  | "rezepte" // Rezept-Regal (F12 F5): Rezepte des Projekts und Vorlagen im Nutzerordner
+  | "verlauf"
+  | "status"
+  | "modus" // Auswahl-Modus als Chips über der Ansicht
+  | "ansichten" // Iso/Vorne/Oben/Rechts
+  | "schnitt-etikett"
+  | "schnittregler"
+  | "befehlskarte" // der laufende Befehl mit Feldern als Karte über der Ansicht
+  // Werkbank (F14 B6): Inseln über dem randlosen Modell
+  | "kopf-insel" // Logo · Projekt ● · ↶ ↷ · ☰ (Menüleiste klappt aus)
+  | "suche" // Suchfeld als Insel
+  | "fenster-insel" // Minimieren · Maximieren · Schließen
+  | "werkzeugleiste" // Reiter-Symbole 42 px + ausklappbare Gruppe 210 px
+  | "objektkarte" // Name, Maße, Volumen – oder das Regler-Panel, wenn der Befehl Seitenfelder hat
+  | "kontext-insel" // „Passt zur Auswahl:“ (nur ohne Befehl)
+  | "status-chip" // ● Kern bereit · Raster · Fang, Klick klappt den Szenenbaum auf
+  | "maushilfe" // „Links drehen · Rechts verschieben · Rad zoomen“
+  // Geführt (F14 B7): Alltagssprache, große Suche, Hinweise am Modell
+  | "kopf-gefuehrt" // Wortmarke + Projekt · große Suche · ☰ Menü · ↶ Rückgängig · ? Hilfe · Fenster
+  | "naechster-schritt" // Karte mit dem ersten Hinweis, der einen Knopf hat
+  | "tun" // „Was möchtest du tun?“: passende Werkzeuge mit Alltagsnamen
+  | "fertige-teile" // Grundkörper und Vorlagen als Chips
+  | "dein-teil" // Name, Maße, Volumen der Auswahl
+  | "hinweise" // Liste der Hinweise mit „Beheben“
+  | "befehl-panel" // das Regler-Panel des laufenden Befehls
+  | "status-gefuehrt" // Maushilfe · Einheit
+  | "pins"; // Hinweis-Pins am Modell
+
+export interface Raster {
+  spalten: string;
+  zeilen: string;
+  flaechen: readonly string[]; // eine Zeile je Rasterzeile, Namen = Rahmenorte und „ansicht“
+  schmal?: { spalten: string }; // unter 1360 px Fensterbreite
+}
+export interface AnordnungDef {
+  id: Anordnung;
+  name: string;
+  text: string;
+  raster: Raster | null; // null = randlos (alles Inseln)
+  orte: Readonly<Partial<Record<Ort, readonly Element[]>>>;
+}
+
+const KLASSISCH_RASTER: Raster = { spalten: "232px minmax(0, 1fr) 288px", zeilen: "36px minmax(42px, auto) minmax(0, 1fr) 24px", flaechen: ["kopf kopf kopf", "band band band", "links ansicht rechts", "status status status"] };
+const KLASSISCH_ORTE: AnordnungDef["orte"] = {
+  kopf: ["titel"],
+  band: ["befehlsleiste"],
+  links: ["werkzeuge", "outliner", "rezepte"],
+  rechts: ["rechte-spalte"],
+  status: ["status"],
+  ol: ["modus"],
+  or: ["ansichten"],
+};
+
+export const ANORDNUNGEN: Readonly<Record<Anordnung, AnordnungDef>> = Object.freeze({
+  werkstatt: {
+    id: "werkstatt",
+    name: "Werkstatt",
+    text: "Menüband mit beschrifteten Werkzeugen, Szenenbaum links, Eigenschaften rechts, Verlauf unten",
+    raster: {
+      spalten: "260px minmax(0, 1fr) 300px",
+      zeilen: "36px 34px 84px minmax(0, 1fr) 62px 26px",
+      flaechen: ["kopf kopf kopf", "reiter reiter reiter", "band band band", "links ansicht rechts", "verlauf verlauf verlauf", "status status status"],
+      schmal: { spalten: "220px minmax(0, 1fr) 260px" },
+    },
+    orte: {
+      kopf: ["kopf"],
+      reiter: ["reiter"],
+      band: ["band"],
+      links: ["szene", "rezepte"],
+      rechts: ["rechte-spalte", "export"],
+      verlauf: ["verlauf"],
+      status: ["status"],
+      ol: ["schnitt-etikett"],
+      or: ["ansichten"],
+      ro: ["schnittregler"],
+      um: ["befehlskarte"],
+    },
+  },
+  werkbank: {
+    id: "werkbank",
+    name: "Werkbank",
+    text: "Modell randlos, alle Bedienelemente schweben als Inseln darüber",
+    raster: null,
+    orte: {
+      ol: ["kopf-insel"],
+      om: ["modus"],
+      or: ["suche", "ansichten", "fenster-insel"],
+      lm: ["werkzeugleiste"],
+      ro: ["objektkarte", "rezepte", "pins"],
+      um: ["befehlskarte", "kontext-insel"],
+      ul: ["status-chip"],
+      ur: ["maushilfe"],
+    },
+  },
+  gefuehrt: {
+    id: "gefuehrt",
+    name: "Geführt",
+    text: "Werkzeuge in Alltagssprache, große Suche, Hinweise am Modell",
+    raster: {
+      spalten: "320px minmax(0, 1fr) 340px",
+      zeilen: "56px minmax(0, 1fr) 30px",
+      flaechen: ["kopf kopf kopf", "links ansicht rechts", "status status status"],
+      schmal: { spalten: "260px minmax(0, 1fr) 300px" },
+    },
+    orte: {
+      kopf: ["kopf-gefuehrt"],
+      links: ["naechster-schritt", "tun", "fertige-teile", "rezepte", "szene"],
+      rechts: ["dein-teil", "hinweise", "befehl-panel", "export"],
+      status: ["status-gefuehrt"],
+      ol: ["modus"],
+      or: ["ansichten"],
+      ro: ["pins"],
+      um: ["befehlskarte"],
+    },
+  },
+  klassisch: {
+    id: "klassisch",
+    name: "Klassisch",
+    text: "Links alle Werkzeuge nach Kategorien (wie 0.8), oben die Werkzeuge zur Auswahl",
+    raster: KLASSISCH_RASTER,
+    orte: KLASSISCH_ORTE,
+  },
+});
+export const ANORDNUNG_LISTE: readonly AnordnungDef[] = [ANORDNUNGEN.werkstatt, ANORDNUNGEN.werkbank, ANORDNUNGEN.gefuehrt, ANORDNUNGEN.klassisch];
+
+const istAnordnung = (x: unknown): x is Anordnung => typeof x === "string" && Object.hasOwn(ANORDNUNGEN, x);
+const schlicht = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
+
+// ── Reiter (aus dem Katalog) ────────────────────────────────────────────────────────────────────────────────────
+export type ReiterId = "modellieren" | "bearbeiten" | "anordnen" | "messen" | "erzeuger";
+export interface ReiterAbschnitt {
+  name: string;
+  kategorien?: readonly Kategorie[];
+  ids?: readonly string[]; // zusätzlich zu den Kategorien
+  ohne?: readonly string[]; // aus den Kategorien ausgenommen (steht in einem anderen Abschnitt)
+  auswahl?: true; // die Modus-Chips (Körper, Fläche, Kante, Kurve)
+}
+export interface Reiter {
+  id: ReiterId;
+  name: string;
+  symbol: string;
+  abschnitte: readonly ReiterAbschnitt[];
+}
+export const REITER: readonly Reiter[] = [
+  {
+    id: "modellieren", name: "Modellieren", symbol: "◧",
+    abschnitte: [
+      { name: "Grundkörper", kategorien: ["grundkoerper"] },
+      { name: "Zeichnen", kategorien: ["zeichnen"] },
+      { name: "Formen", kategorien: ["formen"], ohne: ["bearbeiten.versatz"] },
+      { name: "Konstruktion", kategorien: ["konstruktion"] },
+    ],
+  },
+  {
+    id: "bearbeiten", name: "Bearbeiten", symbol: "◜",
+    abschnitte: [
+      { name: "Kanten & Flächen", kategorien: ["kanten"], ids: ["bearbeiten.versatz"] },
+      { name: "Körper", ids: ["bearbeiten.duplizieren", "bearbeiten.loeschen"] },
+      { name: "Netz", kategorien: ["netz"] },
+      { name: "Auswahl", auswahl: true },
+    ],
+  },
+  {
+    id: "anordnen", name: "Anordnen", symbol: "✥",
+    abschnitte: [
+      { name: "Bewegen", ids: ["transform.verschieben", "transform.drehen", "transform.skalieren", "transform.aufBett"] },
+      { name: "Vervielfältigen", ids: ["transform.spiegeln", "transform.muster"] },
+      { name: "Kombinieren", kategorien: ["kombinieren"] },
+    ],
+  },
+  { id: "messen", name: "Messen", symbol: "↔", abschnitte: [{ name: "Messen", kategorien: ["messen"] }] },
+  {
+    id: "erzeuger", name: "Erzeuger", symbol: "◈",
+    abschnitte: [
+      { name: "Vorlagen", kategorien: ["vorlagen"] },
+      { name: "Verbinden", kategorien: ["verbinden"] },
+    ],
+  },
+];
+export const REITER_STANDARD: ReiterId = "modellieren";
+export const istReiter = (x: unknown): x is ReiterId => typeof x === "string" && REITER.some((r) => r.id === x);
+
+// Kategorien, die nie in einer Leiste stehen (nur Suche und Menü)
+const NUR_SUCHE: readonly Kategorie[] = ["datei", "bearbeiten", "ansicht"];
+const inLeiste = (b: Befehl) => !b.intern && !b.nichtInLeiste;
+
+// Die Werkzeuge eines Reiters, nach Abschnitten; leere Abschnitte entfallen (Modus-Chips bleiben). Reihenfolge der
+// Kategorien, dann der `ids`.
+export function reiterInhalt(r: Reiter, befehle: readonly Befehl[]): { name: string; befehle: Befehl[]; auswahl?: true }[] {
+  return r.abschnitte.flatMap((a) => {
+    if (a.auswahl) return [{ name: a.name, befehle: [], auswahl: true as const }];
+    const aus: Befehl[] = [];
+    for (const k of a.kategorien ?? []) aus.push(...befehle.filter((b) => b.kategorie === k && inLeiste(b) && !a.ohne?.includes(b.id) && !NUR_SUCHE.includes(b.kategorie)));
+    for (const id of a.ids ?? []) {
+      const b = befehle.find((x) => x.id === id);
+      if (b && inLeiste(b) && !aus.includes(b)) aus.push(b);
+    }
+    return aus.length ? [{ name: a.name, befehle: aus }] : [];
+  });
+}
+
+// ── Klassisch: die Kategorien links ────────────────────────────────────────────────────────────────────────────
+const ALLE = KATEGORIEN.filter((k) => !NUR_SUCHE.includes(k.id)).map((k) => k.id);
+// Die Kategorien mit ihren Befehlen (ohne interne und ohne nichtInLeiste); leere entfallen
+export function kategorienInhalt(befehle: readonly Befehl[], kategorien: readonly Kategorie[] = ALLE): { kategorie: Kategorie; name: string; befehle: Befehl[] }[] {
+  return kategorien.flatMap((k) => {
+    const bs = befehle.filter((x) => x.kategorie === k && inLeiste(x));
+    return bs.length ? [{ kategorie: k, name: KATEGORIEN.find((x) => x.id === k)!.name, befehle: bs }] : [];
+  });
+}
+
+// ── Gespeicherte Wahl (Fach `layout`) ───────────────────────────────────────────────────────────────────────────
+function layoutDaten(e: Pick<Einstellungen, "oberflaeche">): { v: number; daten: Record<string, unknown> } | null {
+  const f = e.oberflaeche.layout;
+  return f && schlicht(f.daten) ? { v: f.v, daten: f.daten } : null;
+}
+// Gewählte Anordnung; ein fremdes Fach (andere Version, Unbekanntes) gilt als Werkstatt, v1 „getrennt“ ebenso
+export function anordnung(e: Pick<Einstellungen, "oberflaeche">): Anordnung {
+  const l = layoutDaten(e);
+  if (!l) return ANORDNUNG_STANDARD;
+  if (l.v === 1) return l.daten.variante === "klassisch" ? "klassisch" : ANORDNUNG_STANDARD;
+  if (l.v !== 2 && l.v !== LAYOUT_VERSION) return ANORDNUNG_STANDARD;
+  return istAnordnung(l.daten.anordnung) ? l.daten.anordnung : ANORDNUNG_STANDARD;
+}
+// Zuletzt gewählter Werkzeug-Reiter (Werkstatt)
+export function reiterGemerkt(e: Pick<Einstellungen, "oberflaeche">): ReiterId {
+  const l = layoutDaten(e);
+  return l && (l.v === 2 || l.v === LAYOUT_VERSION) && istReiter(l.daten.reiter) ? l.daten.reiter : REITER_STANDARD;
+}
+// Gespeicherte Panel-Layouts je Anordnung (roh, panels.ts prüft sie); v1/v2 hatten keine: alles Standard
+export function panelsRoh(e: Pick<Einstellungen, "oberflaeche">): Record<string, unknown> {
+  const l = layoutDaten(e);
+  return l && l.v === LAYOUT_VERSION && schlicht(l.daten.panels) ? { ...l.daten.panels } : {};
+}
+export function layoutFach(a: Anordnung, reiter: ReiterId = REITER_STANDARD, panels: Record<string, unknown> = {}): { v: number; daten: { [k: string]: JsonWert } } {
+  const daten: { [k: string]: JsonWert } = { anordnung: a, reiter };
+  if (Object.keys(panels).length) daten.panels = panels as { [k: string]: JsonWert };
+  return { v: LAYOUT_VERSION, daten };
+}

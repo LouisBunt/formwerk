@@ -1,0 +1,27 @@
+{
+  "nr": "2",
+  "aufgabe": "Gehäuse innen 80×50×30, Schraubdeckel, USB-C links, „LOUIS“ 0,6 tief auf dem Deckel, speichern",
+  "aufrufe": [
+    {
+      "werkzeug": "formwerk_stapel",
+      "argumente": {
+        "name": "Gehäuse",
+        "schritte": [
+          { "erzeuger": { "art": "gehaeuse", "parameter": { "breite": 80, "tiefe": 50, "hoehe": 30, "massbezug": "innen", "oeffnungen": "{\"liste\":[{\"typ\":\"rechteck\",\"seite\":\"links\",\"u\":0,\"v\":8,\"b\":12,\"h\":6.5}],\"v\":1}" }, "als": "$geh" } },
+          { "befehl": "erzeuger.text", "auswahl": { "teile": [{ "objekt": "$geh.deckel", "rolle": "deckel-aussen" }] }, "antworten": ["text=LOUIS", "art=graviert", "8 0.6", "fertig"] }
+        ]
+      }
+    },
+    { "werkzeug": "formwerk_bild", "argumente": { "kacheln": [{ "ansicht": "iso" }, { "ansicht": "unten" }] } },
+    { "werkzeug": "formwerk_projekt", "argumente": { "aktion": "speichern", "pfad": "gehaeuse.3mf" } }
+  ],
+  "pruefungen": [
+    { "art": "objekte", "arten": ["koerper"], "anzahl": 2 },
+    { "art": "messen", "auftrag": { "a": { "objekt": "$geh", "art": "flaeche", "filter": { "normale": [0, 1, 0], "in": { "min": [-90, -10, 0], "max": [-80, 10, 25] } } }, "b": { "objekt": "$geh", "art": "flaeche", "filter": { "normale": [0, -1, 0], "in": { "min": [-90, -10, 0], "max": [-80, 10, 25] } } } }, "wert": "abstand.min", "soll": "usbBreite" },
+    { "art": "hoehe", "a": { "objekt": "$geh", "art": "flaeche", "filter": { "normale": [0, 0, 1], "in": { "min": [-60, -10, 0], "max": [-30, 10, 5] } } }, "b": { "objekt": "$geh", "art": "flaeche", "filter": { "normale": [0, 0, 1], "in": { "min": [-90, -10, 0], "max": [-80, 10, 25] } } }, "soll": "usbUnterkante" },
+    { "art": "anzahl", "objekt": "$geh.deckel", "teil": "flaeche", "filter": { "normale": [0, 0, -1], "z": 0.6 }, "anzahl": [1, 30] },
+    { "art": "anzahl", "objekt": "$geh.deckel", "teil": "flaeche", "filter": { "normale": [0, 0, -1], "z": [0.01, 0.59] }, "anzahl": 0 },
+    { "art": "datei", "pfad": "gehaeuse.3mf", "format": "3mf" }
+  ],
+  "budget": { "aufrufe": 3, "zeichen": 6144 }
+}

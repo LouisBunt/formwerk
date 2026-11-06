@@ -1,0 +1,26 @@
+{
+  "nr": "3",
+  "aufgabe": "STL mit Y oben importieren, Außenmaße, Loch Ø 5 senkrecht mittig, 3MF",
+  "aufrufe": [
+    { "werkzeug": "formwerk_import", "argumente": { "pfad": "fuss-yoben.stl", "achse": "y", "aufsBett": true, "ablage": "mittig" } },
+    {
+      "werkzeug": "formwerk_stapel",
+      "argumente": {
+        "name": "Loch Ø 5",
+        "schritte": [
+          { "befehl": "koerper.zylinder", "antworten": ["@0,0,0", "2.5", "12"], "als": "$stift" },
+          { "befehl": "netz.boolean", "auswahl": { "objekte": ["fuss-yoben", "$stift"] }, "antworten": ["abziehen", "fertig"] },
+          { "pruefe": { "objekt": "fuss-yoben", "min": [-20, -20, 0], "max": [20, 20, { "soll": "fussHoehe" }] } }
+        ]
+      }
+    },
+    { "werkzeug": "formwerk_export", "argumente": { "pfad": "fuss.3mf", "ids": ["fuss-yoben"] } }
+  ],
+  "pruefungen": [
+    { "art": "huelle", "objekt": "fuss-yoben", "min": [-20, -20, 0], "max": [20, 20, "fussHoehe"] },
+    { "art": "volumen", "objekt": "fuss-yoben", "soll": "fussGebohrt", "relativ": 0.005 },
+    { "art": "objekte", "arten": ["koerper"], "anzahl": 0 },
+    { "art": "datei", "pfad": "fuss.3mf", "format": "3mf" }
+  ],
+  "budget": { "aufrufe": 3, "zeichen": 5120 }
+}
