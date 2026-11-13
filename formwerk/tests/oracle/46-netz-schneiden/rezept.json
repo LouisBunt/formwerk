@@ -1,0 +1,14 @@
+{
+  "notiz": "Netz-Quader 15 × 10 × 10 (Netz-Boolean zweier Würfel), bei z = 5 waagrecht geteilt (netz.schneiden) – zwei Netzkörper",
+  "schritte": [
+    {"befehl": "koerper.quader", "parameter": {"ecke": [0, 0, 0], "groesse": [10, 10, 10]}, "als": "$a"},
+    {"befehl": "koerper.quader", "parameter": {"ecke": [5, 0, 0], "groesse": [10, 10, 10]}, "als": "$b"},
+    {
+      "befehl": "netz.boolean",
+      "auswahl": {"objekte": ["$a", "$b"]},
+      "antworten": ["vereinen", "fertig"],
+      "als": "$n"
+    },
+    {"befehl": "netz.schneiden", "auswahl": {"objekte": ["$n"]}, "antworten": ["z", 5]}
+  ]
+}

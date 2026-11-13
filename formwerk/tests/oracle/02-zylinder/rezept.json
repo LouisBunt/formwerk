@@ -1,0 +1,4 @@
+{
+  "notiz": "Zylinder r = 15, h = 50 auf dem Boden um den Ursprung",
+  "schritte": [{"befehl": "koerper.zylinder", "parameter": {"mitte": [0, 0, 0], "radius": 15, "hoehe": 50}, "als": "$z"}]
+}

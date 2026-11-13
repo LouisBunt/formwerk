@@ -1,0 +1,10 @@
+{
+  "quelle": "analytisch",
+  "methode": "Platte a × a × c minus Loch r bleibt; dazu das Stück Box u × u (höher als die Platte) ∩ Platte = u × u × c minus dasselbe Loch: V = (a² − πr²)c + (u² − πr²)c, A = [2(a² − πr²) + 4ac + 2πrc] + [2(u² − πr²) + 4uc + 2πrc]; das Stück liegt rechts neben der Szene – Lage, Schwerpunkt und Hülle hängen davon ab, darum gibt es für sie keinen Sollwert (die Kerne vergleichen sie untereinander); Flächen 7 + 7",
+  "werte": {"a": 40, "c": 10, "r": 3, "u": 14},
+  "koerper": 2,
+  "volumen": "(a^2 - pi*r^2)*c + (u^2 - pi*r^2)*c",
+  "flaeche": "2*(a^2 - pi*r^2) + 4*a*c + 2*pi*r*c + 2*(u^2 - pi*r^2) + 4*u*c + 2*pi*r*c",
+  "flaechen": 14,
+  "vergleich": ["koerper", "volumen", "flaeche", "flaechen"]
+}

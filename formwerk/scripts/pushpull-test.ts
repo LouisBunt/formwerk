@@ -11,7 +11,8 @@
 //   node scripts/pushpull-test.ts [--kern=nativ]
 import assert from "node:assert/strict";
 import { ebenenAktuell } from "../src/app/ebenen.ts";
-import { k, kernSetzen, rueckgaengig, uebernehmen, zustand } from "../src/app/zustand.ts";
+import { infoVon } from "../src/app/infos.ts";
+import { k, kernSetzen, rueckgaengig, uebernehmen, wiederholen, zustand } from "../src/app/zustand.ts";
 import { katalogAnmelden } from "../src/befehle/katalog.ts";
 import { abbrechen, aktiv, type Anforderung, anforderung, type Antwort, antworten, meldung, type Punkt, starten } from "../src/befehle/rahmen.ts";
 import { vorschauErsetztListe, vorschauListe } from "../src/app/hilfen.ts";
@@ -451,18 +452,233 @@ await test("B3 messen.abstand: Ober-/Unterseite → Abstand 10, a legt das Körp
   // Punkt im Leeren: messen geht, behalten nicht
   const f5 = await bedienen("messen.abstand", {}, klick([0, 0, 0], { fang: "Raster" }), eckeKlick(id, [20, 0, 0]), ENTER);
   assert.ok(!f5[2].wahl?.length, "ohne a");
-  // Review masse: Ecke, dann Fläche ohne Punktfang – gemessen wird zum Trefferpunkt, ein Punktmaß gibt es nicht
+  // 1.1: Ecke, dann eine Fläche ohne Punktfang – Abstand Punkt–Fläche (lotrecht zur Oberseite z = 10), behaltbar
   const f6 = await bedienen("messen.abstand", {}, eckeKlick(id, [0, 0, 0]), flaecheKlick(id, ob.tag, [10, 10, 10]), ENTER);
-  assert.match(f6[2].hinweis, /^Abstand 17,321 mm/);
-  assert.ok(!f6[2].wahl?.length, "kein Punktmaß zu einem beliebigen Flächenpunkt");
+  assert.match(f6[2].hinweis, /^Abstand 10 mm\s+·\s+Punkt–Fläche – a: als Maß behalten/);
   // Fern: Punkte mit Fläche bleiben Punkte (Kurzschrift wie bisher)
   const r = await fertig("messen.abstand", [`@0,0,10|${id}|${ob.tag}`, "@30,40,10"]);
   assert.equal(r.status, "fertig");
   assert.match(meldung.value?.text ?? "", /^Abstand 50 mm/);
+  // das Panel Messen nennt den Client, der gemessen hat (Review: dort stand für jeden Fern-Client „Claude“)
+  const { letzterMesswert } = await import("../src/werkzeuge/messen.ts");
+  assert.deepEqual({ ...letzterMesswert.peek(), text: undefined }, { text: undefined, quelle: "fern", client: "pushpull-test" });
   // Fern: vorgewählte Teile werden sofort gemessen
   await fertig("messen.abstand", [], { teile: [{ objekt: id, art: "flaeche", tag: zyl.tag }] });
   assert.match(meldung.value?.text ?? "", /^Durchmesser Ø 6 mm/);
   void lokal;
+});
+
+await test("1.1 Punkt + Fläche: Abstand lotrecht zur Ebene, zur Zylinderwand, zur Kante; beide Reihenfolgen; a legt ein Maß an, das dem Push/Pull folgt", async () => {
+  await neu();
+  const id = await quader(); // Welt [0, 20]² × [0, 10]
+  await fertig("koerper.bohrung", ["groesse=M5", "typ=durchgang", "passung=normal", "tropfen=auto", "zugabeLoch=0.5", "@10,10,10", "fertig"]); // Ø 6 bei (10, 10)
+  const i = await info(id);
+  const ob = flaeche(i, [0, 0, 1]), re = flaeche(i, [1, 0, 0]), zyl = i.flaechen.find((f) => f.typ === "zylinder")!;
+  // Ecke (0, 0, 0) → rechte Seite x = 20: 20; Fläche zuerst, dann die Ecke (20, 20, 0) → Oberseite: 10
+  const f1 = await bedienen("messen.abstand", {}, eckeKlick(id, [0, 0, 0]), flaecheKlick(id, re.tag, [20, 5, 5]), ENTER);
+  assert.match(f1[1].hinweis, /Zweiten Punkt oder eine Fläche/);
+  assert.match(f1[2].hinweis, /^Abstand 20 mm\s+·\s+Punkt–Fläche/);
+  const f2 = await bedienen("messen.abstand", {}, flaecheKlick(id, ob.tag, [5, 5, 10]), eckeKlick(id, [20, 20, 0]), ENTER);
+  assert.match(f2[1].hinweis, /einen Punkt/);
+  assert.match(f2[2].hinweis, /^Abstand 10 mm\s+·\s+Punkt–Fläche/);
+  // Ecke (0, 0, 10) → Bohrungswand: Achse bei (10, 10), √200 − 3
+  const soll = Math.sqrt(200) - 3;
+  const f3 = await bedienen("messen.abstand", {}, eckeKlick(id, [0, 0, 10]), flaecheKlick(id, zyl.tag, [10, 7, 5]), ENTER);
+  assert.match(f3[2].hinweis, new RegExp(`^Abstand ${soll.toLocaleString("de-DE", { maximumFractionDigits: 3 })} mm`));
+  // Ecke (20, 20, 0) → Kante vorne oben (y = 0, z = 10, längs x): √(20² + 10²)
+  const lo = lokal(id, [0, 0, 10]), ro = lokal(id, [20, 0, 10]);
+  const vorneOben = kanteZwischen(i, lo, ro);
+  const f4 = await bedienen("messen.abstand", {}, eckeKlick(id, [20, 20, 0]), kanteKlick(id, vorneOben.tag, [10, 0, 10]), ENTER);
+  assert.match(f4[2].hinweis, new RegExp(`^Abstand ${Math.sqrt(500).toLocaleString("de-DE", { maximumFractionDigits: 3 })} mm\\s+·\\s+Punkt–Kante`));
+  // a: Ecke (0, 0, 0) ↔ Oberseite als Maß; Push/Pull der Oberseite +5 → 15 (die Fläche folgt über ihren Tag)
+  await bedienen("messen.abstand", {}, eckeKlick(id, [0, 0, 0]), flaecheKlick(id, ob.tag, [5, 5, 10]), BEHALTEN);
+  const m = masse().at(-1)!;
+  assert.equal(m.massArt, "abstand");
+  assert.ok(m.ziele[0].punkt && m.ziele[0].anker?.art === "ecke" && m.ziele[1].tag === ob.tag, JSON.stringify(m.ziele));
+  const jetzt = async () => {
+    const r = massMessen(zustand.peek().szene.objekte, masse().find((x) => x.id === m.id)!, () => null);
+    assert.equal(r, "warten", "ohne Info wartet das Maß");
+    const ii = await info(id);
+    const r2 = massMessen(zustand.peek().szene.objekte, masse().find((x) => x.id === m.id)!, () => ii);
+    assert.ok(r2 && r2 !== "warten");
+    return r2;
+  };
+  nahe((await jetzt()).wert, 10);
+  await fertig("bearbeiten.versatz", ["5"], { teile: [await oben(id)] });
+  nahe((await jetzt()).wert, 15);
+  rueckgaengig();
+  nahe((await jetzt()).wert, 10);
+});
+
+await test("1.1 Punktmaß folgt der Form: Ecken mit Anker wandern bei Push/Pull mit; Rundung an der Ecke → Bezug verloren (Hinweis, bleibt an der letzten Stelle)", async () => {
+  await neu();
+  const id = await quader(); // Welt [0, 20]² × [0, 10]
+  await bedienen("messen.mass", {}, eckeKlick(id, [0, 0, 0]), eckeKlick(id, [20, 20, 10]), ENTER);
+  const m0 = masse()[0];
+  assert.deepEqual(m0.ziele.map((z) => z.anker?.art), ["ecke", "ecke"]);
+  assert.equal(m0.ziele[1].anker!.kanten.length, 3, "drei Kanten an der Ecke");
+  const wert = async () => {
+    const ii = await info(id);
+    const r = massMessen(zustand.peek().szene.objekte, masse()[0]!, () => ii);
+    assert.ok(r && r !== "warten");
+    return r;
+  };
+  nahe((await wert()).wert, Math.sqrt(20 * 20 + 20 * 20 + 10 * 10));
+  // Oberseite +5: die obere Ecke steigt auf z = 15
+  await fertig("bearbeiten.versatz", ["5"], { teile: [await oben(id)] });
+  nahe((await wert()).wert, Math.sqrt(20 * 20 + 20 * 20 + 15 * 15));
+  naheVec((await wert()).linie[1], [20, 20, 15]);
+  // rechte Seite −3: x = 17
+  const re = flaeche(await info(id), [1, 0, 0]);
+  await fertig("bearbeiten.versatz", ["-3"], { teile: [{ objekt: id, art: "flaeche", tag: re.tag }] });
+  nahe((await wert()).wert, Math.sqrt(17 * 17 + 20 * 20 + 15 * 15));
+  assert.equal((await wert()).verloren, undefined);
+  // Rundung an allen drei Kanten der oberen Ecke: die Ecke gibt es nicht mehr – Hinweis, das Maß bleibt stehen
+  await infoVon(objekt(id).handle); // wie die Anzeige der Maße: die Info der alten Form liegt im Zwischenspeicher
+  const kanten = masse()[0].ziele[1].anker!.kanten;
+  meldung.value = null;
+  await fertig("bearbeiten.rundung", ["2"], { teile: kanten.map((tag) => ({ objekt: id, art: "kante" as const, tag })) });
+  const nach = masse()[0];
+  assert.ok(nach, "das Maß bleibt");
+  assert.equal(nach.ziele[1].verloren, true);
+  assert.equal(nach.ziele[1].anker, undefined);
+  assert.match((meldung.peek() as { text: string } | null)?.text ?? "", /Bezugspunkt verloren/);
+  // an der letzten Stelle (17, 20, 15), nicht an der, an der es angelegt wurde
+  const r = await wert();
+  assert.equal(r.verloren, true);
+  naheVec(welt(id, nach.ziele[1].punkt as Vec3), [17, 20, 15]);
+  // Die untere Ecke behält ihren Anker – die Rundung berührt ihre Kanten nicht (Review: im WASM-Kern hielt IsDeleted sie
+  // für gelöscht, die Ecke galt als verloren; ihre Lage allein zu prüfen verdeckte das, sie ändert sich hier nicht) …
+  assert.equal(nach.ziele[0].verloren, undefined, JSON.stringify(nach.ziele[0]));
+  assert.equal(nach.ziele[0].anker?.kanten.length, 3, JSON.stringify(nach.ziele[0]));
+  assert.match((meldung.peek() as { text: string } | null)?.text ?? "", /^„Maß 1“: Bezugspunkt verloren/, "nur die obere Ecke");
+  naheVec(r.linie[0], [0, 0, 0]);
+  rueckgaengig();
+  assert.equal(masse()[0].ziele[1].verloren, undefined, "Rückgängig holt den Anker zurück");
+  wiederholen();
+  assert.equal(masse()[0].ziele[1].verloren, true, "Wiederholen: wieder verloren");
+  // … und folgt weiter: linke Seite +2 → x = −2
+  const li = flaeche(await info(id), [-1, 0, 0]);
+  await fertig("bearbeiten.versatz", ["2"], { teile: [{ objekt: id, art: "flaeche", tag: li.tag }] });
+  const r2 = await wert();
+  naheVec(r2.linie[0], [-2, 0, 0]);
+  naheVec(r2.linie[1], [17, 20, 15]);
+  assert.equal(r2.verloren, true, "die obere bleibt verloren");
+});
+
+await test("1.1 Review: Rundung an zwei von drei Kanten einer Ecke – Bezug verloren (Hinweis), das Maß springt nicht auf den Rundungsbeginn", async () => {
+  await neu();
+  const id = await quader(); // Welt [0, 20]² × [0, 10]
+  await bedienen("messen.mass", {}, eckeKlick(id, [0, 0, 0]), eckeKlick(id, [20, 20, 10]), ENTER);
+  const i = await info(id);
+  const senkrecht = kanteZwischen(i, lokal(id, [20, 20, 0]), lokal(id, [20, 20, 10])), obenX = kanteZwischen(i, lokal(id, [0, 20, 10]), lokal(id, [20, 20, 10]));
+  await infoVon(objekt(id).handle); // wie die Anzeige
+  meldung.value = null;
+  await fertig("bearbeiten.rundung", ["2"], { teile: [senkrecht, obenX].map((k0) => ({ objekt: id, art: "kante" as const, tag: k0.tag })) });
+  // übrig bliebe nur die (verkürzte) Kante längs y – ihr Ende (20, 18, 10) ist nicht die Ecke
+  const m = masse()[0];
+  assert.equal(m.ziele[1].verloren, true, JSON.stringify(m.ziele[1]));
+  assert.match((meldung.peek() as { text: string } | null)?.text ?? "", /„Maß 1“: Bezugspunkt verloren/);
+  const ii = await info(id);
+  const r = massMessen(zustand.peek().szene.objekte, m, () => ii);
+  assert.ok(r && r !== "warten");
+  assert.equal(r.verloren, true);
+  nahe(r.wert, Math.sqrt(20 * 20 + 20 * 20 + 10 * 10)); // die letzte Stelle, nicht 28,705 zum Rundungsbeginn
+  naheVec(r.linie[1], [20, 20, 10]);
+  assert.equal(m.ziele[0].verloren, undefined, "die untere Ecke bleibt");
+});
+
+await test("1.1 Review: Naht-Ecke eines Zylinders – Anker aus Naht und Deckelkreis; Deckel +10 → die Ecke oben (√394), nicht die Unterkante", async () => {
+  await neu();
+  const z = (await fertig("koerper.zylinder", ["@0,0,0", "5", "3"])).neu[0]; // r 5, h 3
+  const q = (await fertig("koerper.quader", ["@20,0,0", "10 10", "10"])).neu[0]; // Ecke (20, 0, 0)
+  const iz = await info(z);
+  const naht = iz.kanten.find((e) => e.typ === "linie")!;
+  const obenW = welt(z, naht.a[2] > naht.b[2] ? naht.a : naht.b);
+  naheVec(obenW, [5, 0, 3]);
+  await bedienen("messen.mass", {}, eckeKlick(z, obenW), eckeKlick(q, [20, 0, 0]), ENTER);
+  const m0 = masse()[0];
+  assert.equal(m0.ziele[0].anker?.art, "ecke");
+  const deckelKreis = iz.kanten.find((e) => e.typ === "kreis" && naheV(e.a, lokal(z, obenW)))!;
+  assert.deepEqual(m0.ziele[0].anker!.kanten, [naht.tag, deckelKreis.tag].sort((x, y) => x - y), "Naht und geschlossener Deckelkreis");
+  await infoVon(objekt(z).handle);
+  await fertig("bearbeiten.versatz", ["10"], { teile: [{ objekt: z, art: "flaeche", tag: flaeche(await info(z), [0, 0, 1]).tag }] });
+  const iz2 = await info(z), iq = await info(q);
+  const r = massMessen(zustand.peek().szene.objekte, masse()[0]!, (o) => (o.id === z ? iz2 : iq));
+  assert.ok(r && r !== "warten" && !r.verloren, JSON.stringify(r));
+  naheVec(r.linie[0], [5, 0, 13]);
+  nahe(r.wert, Math.hypot(15, 0, 13));
+});
+
+await test("1.1 Review: Anker rein – zwei passende Enden nur mit der letzten Lage, zwei von drei Kanten genügen, eine weggerundete Ecke ist verloren, eine geteilte Kante geht mit ihrem Tag weiter", async () => {
+  const { ankerNachfuehren, ankerPunkt } = await import("../src/werkzeuge/punktanker.ts");
+  const kante = (tag: number, a: Vec3, b: Vec3, typ: "linie" | "kreis" = "linie") => ({ tag, typ, laenge: Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]), a, b, mitte: a });
+  const mit = (...kanten: ReturnType<typeof kante>[]) => ({ kanten }) as unknown as Info;
+  // eine Kante, ein Ende an der letzten Lage → dieses; beide Enden weg (die Kante hat sich geändert) → verloren
+  assert.deepEqual(ankerPunkt(mit(kante(5, [5, 0, 0], [5, 0, 3])), { art: "ecke", kanten: [5] }, [5, 0, 3]), [5, 0, 3]);
+  assert.equal(ankerPunkt(mit(kante(5, [5, 0, 0], [5, 0, 13])), { art: "ecke", kanten: [5] }, [5, 0, 3]), null, "früher: das nähere Ende (5, 0, 0)");
+  // mit dem geschlossenen Kreis: sein Punkt entscheidet
+  assert.deepEqual(ankerPunkt(mit(kante(5, [5, 0, 0], [5, 0, 13]), kante(7, [5, 0, 13], [5, 0, 13], "kreis")), { art: "ecke", kanten: [5, 7] }, [5, 0, 3]), [5, 0, 13]);
+  // zwei von drei Kanten treffen sich noch (die dritte blieb als Naht stehen, Desktop-Kern nach einer Rundung) → dort
+  const naht = mit(kante(7, [-2, 0, 15], [-2, 0, 0]), kante(10, [-2, 20, 0], [-2, 0, 0]), kante(15, [0, 0, 0], [17, 0, 0]));
+  assert.deepEqual(ankerPunkt(naht, { art: "ecke", kanten: [7, 10, 15] }, [0, 0, 0]), [-2, 0, 0]);
+  assert.equal(ankerPunkt(mit(kante(7, [-2, 0, 15], [-2, 0, 5]), kante(15, [0, 0, 0], [17, 0, 0])), { art: "ecke", kanten: [7, 15] }, [0, 0, 0]), null, "keine zwei treffen sich");
+  // Historie: eine Ecken-Kante gelöscht, nur eine übrig → verloren; geteilt → geht mit dem Stück weiter, das den Tag
+  // behielt, sonst fällt sie heraus; Zentrum und Mitte: geteilt = verloren
+  assert.equal(ankerNachfuehren({ art: "ecke", kanten: [12, 13, 18] }, new Map([[13, []], [18, []]])), null);
+  assert.deepEqual(ankerNachfuehren({ art: "ecke", kanten: [12, 13, 18] }, new Map([[13, []]])), { art: "ecke", kanten: [12, 18] });
+  assert.deepEqual(ankerNachfuehren({ art: "ecke", kanten: [12, 13, 18] }, new Map([[13, [40, 41]], [18, [42, 43]]])), { art: "ecke", kanten: [12] }, "geteilt ohne den Tag: heraus, nichts gelöscht");
+  assert.deepEqual(ankerNachfuehren({ art: "ecke", kanten: [7, 10, 15] }, new Map([[7, [7, 59]], [10, [10, 61]]])), { art: "ecke", kanten: [7, 10, 15] }, "geteilt mit dem Tag: weiter");
+  assert.deepEqual(ankerNachfuehren({ art: "ecke", kanten: [12, 13] }, new Map([[12, [50]], [13, [50]]])), { art: "ecke", kanten: [50] }, "zusammengelegt: einmal");
+  assert.equal(ankerNachfuehren({ art: "zentrum", kanten: [9] }, new Map([[9, []]])), null);
+  assert.equal(ankerNachfuehren({ art: "mitte", kanten: [9] }, new Map([[9, [9, 20]]])), null, "die Mitte eines Stücks ist nicht die der Kante");
+});
+
+await test("1.1 Review: Spitze mit 20 Kanten (Pyramide aus einem Netz) – der Anker nimmt höchstens 16 und findet die Spitze, das Projekt lässt sich speichern und laden", async () => {
+  const { netzZuKoerper } = await import("../src/umwandeln/ablauf.ts");
+  const { projektLesen, projektSchreiben } = await import("../src/app/projekt.ts");
+  const { ANKER_KANTEN_MAX, ankerPunkt } = await import("../src/werkzeuge/punktanker.ts");
+  await neu();
+  // 20 Dreiecke zur Spitze (0, 0, 10), Grundfläche als Fächer um (0, 0, 0) – Windung nach außen
+  const N = 20, pos = [0, 0, 10, 0, 0, 0];
+  for (let j = 0; j < N; j++) pos.push(10 * Math.cos((2 * Math.PI * j) / N), 10 * Math.sin((2 * Math.PI * j) / N), 0);
+  const ix: number[] = [];
+  for (let j = 0; j < N; j++) ix.push(2 + j, 2 + ((j + 1) % N), 0, 1, 2 + ((j + 1) % N), 2 + j);
+  const r = await netzZuKoerper(k(), { positionen: new Float32Array(pos), indizes: new Uint32Array(ix) });
+  assert.equal(r.handles.length, 1);
+  const o = { id: "pyr", name: "Pyramide", art: "koerper", handle: r.handles[0]!, platzierung: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], sichtbar: true, gesperrt: false, druckbar: true, flaechenFarben: [] } as unknown as SzObjekt;
+  uebernehmen("Pyramide", { ...zustand.peek(), szene: mitObjekt(zustand.peek().szene, o), auswahl: { objekte: [], teile: [] } });
+  const i = await info("pyr");
+  assert.equal(i.kanten.filter((e) => naheV(e.a, [0, 0, 10]) || naheV(e.b, [0, 0, 10])).length, N, "20 Kanten an der Spitze");
+  const basis = [10, 0, 0] as Vec3;
+  await bedienen("messen.mass", {}, eckeKlick("pyr", [0, 0, 10]), eckeKlick("pyr", basis), ENTER);
+  const m = masse()[0];
+  assert.equal(m.ziele[0].anker?.kanten.length, ANKER_KANTEN_MAX);
+  naheVec(ankerPunkt(i, m.ziele[0].anker!, m.ziele[0].punkt as Vec3)!, [0, 0, 10], 1e-5);
+  // Speichern und Laden gehen (vorher: „anker.kanten: Too big“, der Autosave scheiterte still)
+  const daten = await projektSchreiben();
+  const sz = await projektLesen(daten);
+  const m2 = [...sz.objekte.values()].find((x) => x.art === "mass") as typeof m;
+  assert.deepEqual(m2.ziele[0].anker, m.ziele[0].anker);
+});
+
+await test("1.1 Punktmaß nach einem Boolean in Weltlage: die gespeicherten Punkte wandern in die neue Lage, das Maß misst weiter", async () => {
+  (await import("../src/werkzeuge/verbinden.ts")).verbindenAnmelden();
+  await neu();
+  const a = await quader(); // Welt [0, 20]² × [0, 10], Platzierung verschoben (Mitte)
+  const b = (await fertig("koerper.quader", ["@15,0,0", "20 20", "10"])).neu[0];
+  await bedienen("messen.mass", {}, eckeKlick(a, [0, 0, 0]), eckeKlick(a, [0, 20, 10]), ENTER);
+  await fertig("koerper.vereinen", [], { objekte: [a, b] });
+  const ziel = zustand.peek().szene.objekte.has(a) ? a : b;
+  const m = masse()[0];
+  assert.ok(m, "das Maß bleibt");
+  assert.equal(m.ziele[0].objekt, ziel);
+  naheVec(welt(ziel, m.ziele[0].punkt as Vec3), [0, 0, 0]);
+  naheVec(welt(ziel, m.ziele[1].punkt as Vec3), [0, 20, 10]);
+  const ii = await info(ziel);
+  const r = massMessen(zustand.peek().szene.objekte, m, () => ii);
+  assert.ok(r && r !== "warten" && !r.verloren);
+  nahe(r.wert, Math.sqrt(500));
 });
 
 await test("Zusammenführung f11-rest (Abnahme B8.2): messen.mass – Zentrum-Fang auf der Bohrungswand meint die Wand (Ø), Zentrum auf der Oberseite startet das Punktmaß", async () => {

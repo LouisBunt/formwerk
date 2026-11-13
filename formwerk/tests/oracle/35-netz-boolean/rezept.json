@@ -1,0 +1,8 @@
+{
+  "notiz": "Zwei Würfel 10 um 5 versetzt über den Netz-Boolean vereint – das Ergebnis bleibt ein Netzkörper",
+  "schritte": [
+    {"befehl": "koerper.quader", "parameter": {"ecke": [0, 0, 0], "groesse": [10, 10, 10]}, "als": "$a"},
+    {"befehl": "koerper.quader", "parameter": {"ecke": [5, 0, 0], "groesse": [10, 10, 10]}, "als": "$b"},
+    {"befehl": "netz.boolean", "auswahl": {"objekte": ["$a", "$b"]}, "antworten": ["vereinen", "fertig"]}
+  ]
+}

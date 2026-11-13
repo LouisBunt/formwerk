@@ -1,0 +1,17 @@
+{
+  "notiz": "Netz-Würfel 20 (Netz-Boolean, x/y −10…10, z 0…20), M3-Durchgang von oben in den Netzkörper (F13 A8) – das Ergebnis bleibt ein Netzkörper",
+  "schritte": [
+    {"befehl": "koerper.quader", "parameter": {"mitte": [0, 0, 0], "groesse": [20, 20, 20]}, "als": "$a"},
+    {"befehl": "koerper.quader", "parameter": {"mitte": [0, 0, 5], "groesse": [10, 10, 10]}, "als": "$b"},
+    {
+      "befehl": "netz.boolean",
+      "auswahl": {"objekte": ["$a", "$b"]},
+      "antworten": ["vereinen", "fertig"],
+      "als": "$n"
+    },
+    {
+      "befehl": "koerper.bohrung",
+      "antworten": ["groesse=M3", "typ=durchgang", "passung=normal", "tropfen=auto", "@0,0,20|$n", "fertig"]
+    }
+  ]
+}

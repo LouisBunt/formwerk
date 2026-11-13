@@ -25,6 +25,7 @@ import { RELIEF_SKRIPT } from "../relief/skript.ts";
 import { SKIZZEN_SKRIPTE, SKIZZENMASS_ABLAUF, SKIZZENMASS_BEISPIELE } from "../skizze/skript.ts";
 import { befehl, skriptSetzen } from "./register.ts";
 import { ZERLEGER_SKRIPT } from "../zerleger/skript.ts";
+import { KOLLISION_SKRIPT } from "../werkzeuge/kollision-skript.ts";
 import { UMWANDELN_SKRIPT } from "../umwandeln/skript.ts";
 
 // Wiederkehrende Zeilen
@@ -609,10 +610,18 @@ const BESTAND: Record<string, SkriptHilfe> = {
   "relief.bild": RELIEF_SKRIPT,
   "ansicht.alles": fern("ansicht.kamera", "ansicht.kamera {einpassen: true}"),
   "ansicht.leistungsHud": fern(undefined, "Nur eine Anzeige in Louis' Fenster – per Fern nicht nötig"),
+  "ansicht.huellkoerper": {
+    vorher: "Körper oder Netzkörper auswählen (auswahl.setzen; eine Gruppe über ihre Mitglieder)",
+    ablauf: ["Zeigen als: „quader“ (Hüllquader), „konvex“ (grobe konvexe Hülle) oder „normal“ – „fertig“ nimmt die Vorgabe (sind schon alle Hüllkörper: normal, sonst quader)"],
+    hinweise: ["Nur Anzeige: Export, Projekt-Netz, messen (Fern) und Kern rechnen mit der echten Form – ein Messen-Klick in der Ansicht trifft den Hüllkörper (freier Punkt, kein Maß)", "Ohne Befehl: objekt.aendern {ids, darstellung: \"quader\" | \"konvex\" | null}"],
+    beispiele: [],
+    ohneBeispiel: "ändert keine Geometrie (die Beispiel-Prüfung misst Hüllen neuer Körper) – geprüft in scripts/baugruppe-test.ts",
+  },
   "ansicht.schnitt": fern(undefined, "Nur eine Ansicht in Louis' Fenster (Schnittregler) – Export und Projekt bleiben ganz, Bilder zeigen nie einen Schnitt"),
   "hilfe.zeigen": fern(undefined, "Nur ein Fenster in Louis' Oberfläche – Agenten lesen stattdessen formwerk_hilfe {thema}"),
   "hilfe.einfuehrung": fern(undefined, "Nur eine Tour in Louis' Oberfläche – per Fern nicht nötig"),
   "druck.zerleger": ZERLEGER_SKRIPT, // 0.95 STL-Zerleger
+  "messen.kollisionen": KOLLISION_SKRIPT, // 1.1 Kollisionen prüfen
   "netz.umwandeln": UMWANDELN_SKRIPT, // 0.96 STL → echter Körper
 } satisfies Record<string, SkriptHilfe>;
 

@@ -1,0 +1,12 @@
+{
+  "quelle": "analytisch",
+  "methode": "Zapfen r × h auf der Oberseite (nach außen = vereinen): V = abc + πr²h, A = 2(ab + bc + ca) + 2πrh; Schwerpunkt z aus c/2 und c + h/2; Flächen 6 + Mantel + Deckel",
+  "werte": {"a": 40, "b": 30, "c": 10, "r": 5, "h": 6, "V1": "a*b*c", "V2": "pi*r^2*h"},
+  "koerper": 1,
+  "volumen": "V1 + V2",
+  "flaeche": "2*(a*b + b*c + c*a) + 2*pi*r*h",
+  "schwerpunkt": ["a/2", "b/2", "(V1*c/2 + V2*(c + h/2))/(V1 + V2)"],
+  "huelle": {"min": [0, 0, 0], "max": ["a", "b", "c + h"]},
+  "flaechen": 8,
+  "form": {"vereinen": [{"quader": ["a", "b", "c"]}, {"zylinder": {"r": "r", "h": "h"}, "um": [20, 15, "c"]}]}
+}

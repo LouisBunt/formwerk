@@ -1,0 +1,9 @@
+{
+  "notiz": "Platte 40 × 20 × 5 mit Loch r 2 bei (10, 10); transform.skalieren „breite=80“: der Faktor (2) kommt aus der Hülle, Bezug die Mitte der Unterseite",
+  "schritte": [
+    {"befehl": "koerper.quader", "parameter": {"ecke": [0, 0, 0], "groesse": [40, 20, 5]}, "als": "$p"},
+    {"befehl": "koerper.zylinder", "parameter": {"mitte": [10, 10, -1], "radius": 2, "hoehe": 7}, "als": "$z"},
+    {"befehl": "koerper.abziehen", "auswahl": {"objekte": ["$p", "$z"]}},
+    {"befehl": "transform.skalieren", "auswahl": {"objekte": ["$p"]}, "antworten": ["breite=80"]}
+  ]
+}

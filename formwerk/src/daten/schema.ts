@@ -16,6 +16,7 @@ import { STARTWERTE } from "./startwerte.ts";
 import { SLICER_STANDARD, SLICER_WAHL } from "./slicer.ts";
 import { normieren } from "../befehle/tasten.ts";
 import { VERSION } from "../version.ts";
+import { ANKER_KANTEN_MAX } from "../werkzeuge/punktanker.ts";
 import { formatZuNeuText, neuereAppText } from "./projektformat.ts";
 
 const zahl = z.number().finite();
@@ -697,6 +698,20 @@ function versatzFehler(masse: SkizzenModell["masse"]): string[] {
   return aus;
 }
 
+// 1.1 (additiv): woher ein Körper kommt – STEP/IGES/BREP-Import. `pfad`: Baugruppen-Pfad aus der Datei (oberste
+// Baugruppe zuerst, ohne den Teilnamen selbst), `bearbeitet`: seit dem Import geometrisch geändert. Unbearbeitete
+// Importe zeichnet die Ansicht gröber (meist Bezug: Baugruppe, Kaufteil – app/ansicht/bindung2.ts anzeigeQualitaet).
+export const Herkunft = z.object({
+  datei: z.string().max(260),
+  pfad: z.array(z.string().max(200)).max(32).optional(),
+  bearbeitet: z.literal(true).optional(),
+});
+export type Herkunft = z.infer<typeof Herkunft>;
+// 1.1 (additiv): Darstellung in der Ansicht – „quader“ (Hüllquader) oder „konvex“ (grobe konvexe Hülle) statt des
+// Netzes; fehlt = normal. Nur Anzeige: Export, Projekt-Netz und Kern rechnen mit der echten Form.
+export const DARSTELLUNGEN = ["quader", "konvex"] as const;
+export const Darstellung = z.enum(DARSTELLUNGEN);
+
 export const Objekt = z.discriminatedUnion("art", [
   z.object({
     ...gemeinsam,
@@ -709,6 +724,8 @@ export const Objekt = z.discriminatedUnion("art", [
     flaechenFarben: z.array(z.tuple([Tag, Farbe])).default([]),
     merkmale: z.array(Merkmal).max(1000).optional(), // G12
     basis: ShapeRef.optional(), // G12: Shape vor dem ersten Merkmal (bei Erzeuger-Körpern: Ergebnis des Erzeugers)
+    herkunft: Herkunft.optional(), // 1.1: aus einem Import
+    darstellung: Darstellung.optional(), // 1.1: als Hüllkörper zeigen
   }),
   z.object({ ...gemeinsam, art: z.literal("flaeche"), shape: ShapeRef, erzeuger: Erzeuger.optional() }), // Sheet
   // `ebene`: ebene Kurve (Rechteck, Kreis …) – Kurven einer Ebene bilden zusammen die Regionen
@@ -727,13 +744,17 @@ export const Objekt = z.discriminatedUnion("art", [
     // F11 B3 (additiv): „laenge“ einer geraden Kante; Körpermaße sind getriebene Direktmaße – `wert` ist der zuletzt
     // gemessene Stand, angezeigt wird immer live
     massArt: z.enum(["abstand", "radius", "durchmesser", "winkel", "laenge"]),
-    ziele: z.array(z.object({ objekt: Id, tag: Tag.optional(), punkt: Vec3.optional() })).min(1).max(2),
+    // 1.1 (additiv): ein Punkt merkt sich, woran er gefangen wurde (werkzeuge/punktanker.ts) – Kanten-Tags, die über die
+    // Historien folgen; verloren = der Anker ist weg, das Maß steht an der letzten bekannten Stelle. Ein Anker-Tag, den
+    // es (nach einem Erzeuger-Neubau) nicht mehr gibt, ist kein Ladefehler: das Maß zeigt dann „Bezug verloren“. Mehr als
+    // ANKER_KANTEN_MAX (16) Kanten legt ankerVon nie an – auch nicht an einer Spitze mit 20 Flächen.
+    ziele: z.array(z.object({ objekt: Id, tag: Tag.optional(), punkt: Vec3.optional(), anker: z.object({ art: z.enum(["ecke", "zentrum", "mitte"]), kanten: z.array(Tag).min(1).max(ANKER_KANTEN_MAX) }).optional(), verloren: z.literal(true).optional() })).min(1).max(2),
     wert: zahl.nonnegative(), // mm bzw. Grad
     position: Vec3, // wo die Beschriftung sitzt
     bewegt: z.enum(["a", "b", "beide"]).optional(), // F11 B3: Abstand zweier Flächen – welche beim Ändern wandert (fehlt: b)
   }),
   // Netzkörper (G11b, Oberfläche ab W4): Dreiecksnetz statt B-Rep – STL/3MF-Import, Bild-Relief, STL-Zerleger
-  z.object({ ...gemeinsam, art: z.literal("netz"), netz: NetzRef, erzeuger: Erzeuger.optional(), ...druckFelder }),
+  z.object({ ...gemeinsam, art: z.literal("netz"), netz: NetzRef, erzeuger: Erzeuger.optional(), ...druckFelder, darstellung: Darstellung.optional() }),
 ]);
 export type Objekt = z.infer<typeof Objekt>;
 

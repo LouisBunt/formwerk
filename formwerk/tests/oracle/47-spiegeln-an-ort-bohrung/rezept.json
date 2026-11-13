@@ -1,0 +1,18 @@
+{
+  "notiz": "L-Profil (Polylinie, 20 hoch) an Ort und Stelle an X gespiegelt (kopie=aus, gespiegelte Platzierung), dann ein M3-Durchgang von oben in den nun rechten Schenkel",
+  "schritte": [
+    {
+      "befehl": "kurven.polylinie",
+      "parameter": {"punkte": [[0, 0, 0], [60, 0, 0], [60, 8, 0], [8, 8, 0], [8, 40, 0], [0, 40, 0]], "geschlossen": true},
+      "als": "$s"
+    },
+    {"befehl": "koerper.hochziehen", "parameter": {"profil": "$s", "hoehe": 20}, "als": "$l"},
+    {
+      "befehl": "transform.spiegeln",
+      "auswahl": {"objekte": ["$l"]},
+      "antworten": ["ebene=x", "kopie=aus", "fertig"]
+    },
+    {"pruefe": {"objekt": "$l", "min": [0, 0, 0], "max": [60, 40, 20]}},
+    {"befehl": "koerper.bohrung", "parameter": {"orte": [[56, 30, 20]], "groesse": "M3", "typ": "durchgang"}}
+  ]
+}

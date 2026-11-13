@@ -1,0 +1,15 @@
+{
+  "notiz": "STL-Import einer Platte 40 × 30 × 5 mit Bolzen Ø 8 × 6 (64-Eck); netz.umwandeln erkennt den Bolzen als echten Zylinder (Toleranz 0,02)",
+  "eingabe": {
+    "form": {"vereinen": [{"quader": ["a", "b", "c"]}, {"zylinder": {"r": "r", "h": "h"}, "um": ["x0", "y0", "c"]}]},
+    "segmente": 64,
+    "werte": {"a": 40, "b": 30, "c": 5, "r": 4, "h": 6, "x0": 10, "y0": 10}
+  },
+  "schritte": [
+    {
+      "befehl": "netz.umwandeln",
+      "auswahl": {"objekte": ["$eingabe"]},
+      "antworten": ["toleranz=0.02", "erkennen=zylinder", "fertig"]
+    }
+  ]
+}

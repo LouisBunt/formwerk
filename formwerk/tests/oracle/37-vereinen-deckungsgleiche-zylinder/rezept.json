@@ -1,0 +1,8 @@
+{
+  "notiz": "Zwei gleich dicke Zylinder r 10 übereinander (z 0…30 und 20…50) vereint – das Ergebnis ist ein Zylinder der Höhe 50",
+  "schritte": [
+    {"befehl": "koerper.zylinder", "parameter": {"mitte": [0, 0, 0], "radius": 10, "hoehe": 30}, "als": "$a"},
+    {"befehl": "koerper.zylinder", "parameter": {"mitte": [0, 0, 20], "radius": 10, "hoehe": 30}, "als": "$b"},
+    {"befehl": "koerper.vereinen", "auswahl": {"objekte": ["$a", "$b"]}}
+  ]
+}

@@ -163,4 +163,26 @@ await test("Speichern/Laden: die Basis geht mit, Spiel ändern nach dem Laden re
   // Ø 8 + 0,4 = 8,4 (r 4,2), Tiefe 3 + 0,1 + 0,3 = 3,4
   nah((await objektGeometrie(zustand.peek().szene.objekte.get(o.id)!))!.volumen,16000-4*Math.PI*4.2**2*3.4,.004);
 });
+// Der Verlauf im Projekt schrieb die Basis nur bei Merkmalen: ein Stand des Taschen-Körpers aus Formwerk/verlauf.json
+// (hier der vor dem Verschieben) kam ohne Basis zurück – Ändern rechnete dann aus dem schon gebohrten Körper.
+await test("Speichern/Laden mit Verlauf: nach Öffnen + Rückgängig hat der Taschen-Körper seine Basis, Spiel ändern rechnet aus ihr",async()=>{
+  await rufen("projekt.neu",{verwerfen:true});
+  const q=await rufen("befehl.ausfuehren",{id:"koerper.quader",antworten:["@0,0,0","40 40","10"]}) as {neu:string[]};const id=q.neu[0];
+  await rufen("befehl.ausfuehren",{id:"druck.magnet",antworten:["a=ecken","g=8x3","t=eingeschlossen","u=keins",{punkt:[20,20,10],objekt:id},"fertig"]});
+  const {projektLesen,projektSchreiben,alsZustand}=await import("../src/app/projekt.ts");const {laden,uebernehmen}=await import("../src/app/zustand.ts");const {mitObjekt}=await import("../src/szene/szene.ts");
+  const {verschiebung}=await import("../src/werkzeuge/mathe.ts");
+  // ein Schritt nach den Taschen, der den Körper ändert (5 mm in X verschieben) – der Stand davor steht nur im Verlauf
+  const vor=zustand.peek(),a=vor.szene.objekte.get(id)!;assert.equal(a.art,"koerper");if(a.art!=="koerper")return;
+  const x0=a.platzierung[12];
+  uebernehmen("Verschieben",{szene:mitObjekt(vor.szene,{...a,platzierung:matMal(verschiebung([5,0,0]),a.platzierung)}),auswahl:vor.auswahl});
+  laden(alsZustand(await projektLesen(await projektSchreiben(zustand.peek()))));
+  nah((zustand.peek().szene.objekte.get(id) as typeof a).platzierung[12],x0+5);
+  assert.ok(rueckgaengig(),"Verlauf aus der Datei");
+  const o=zustand.peek().szene.objekte.get(id)!;assert.equal(o.art,"koerper");if(o.art!=="koerper")return;
+  nah(o.platzierung[12],x0);
+  assert.ok(o.basisHandle!==undefined,"Basis auch im Verlauf gespeichert");nah((await kern.anfrage("info",{handle:o.basisHandle!})).volumen,16000);
+  nah((await objektGeometrie(o))!.volumen,16000-4*Math.PI*4.15**2*3.4,.004);
+  await rufen("erzeuger.setzen",{id,parameter:{spiel:0.4}});
+  nah((await objektGeometrie(zustand.peek().szene.objekte.get(id)!))!.volumen,16000-4*Math.PI*4.2**2*3.4,.004);
+});
 await kern.anfrage("aufraeumen",{lebend:[]});console.log(`\n${anzahl} Magnetplan-Tests bestanden (${kernArt}).`);

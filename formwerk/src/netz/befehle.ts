@@ -129,8 +129,8 @@ export const NETZ_BEFEHLE: Befehl[] = [
   // 0.96 STL → echter Körper (Plan §12 „mesh.convert“, src/umwandeln/)
   {
     id: UMWANDELN_BEFEHL, name: "In Körper umwandeln", leistenName: "Um\u00adwandeln", gruppe: "koerper", typ: "werkzeug", kategorie: "netz", kontext: { rang: 34, wenn: ["netz"] }, symbol: "⬡", braucht: ["koerper"],
-    suchbegriffe: ["stl zu koerper", "stl zu körper", "in koerper umwandeln", "netz zu koerper", "mesh to solid", "mesh convert", "convert", "umwandeln", "brep", "step aus stl", "flaechen erkennen", "zylinder erkennen", "rueckfuehren", "reverse engineering", "stl", "mesh"],
-    beschreibung: "Geschlossenen Netzkörper in einen echten Körper umwandeln: Ebenen und Zylinder (Bohrungen, Bolzen, Rundungen) werden erkannt, der Rest bleibt facettiert – danach gehen Push/Pull, Fasen und Bohrungen",
+    suchbegriffe: ["stl zu koerper", "stl zu körper", "in koerper umwandeln", "netz zu koerper", "mesh to solid", "mesh convert", "convert", "umwandeln", "brep", "step aus stl", "flaechen erkennen", "zylinder erkennen", "kegel erkennen", "rundung erkennen", "rueckfuehren", "reverse engineering", "stl", "mesh"],
+    beschreibung: "Geschlossenen Netzkörper in einen echten Körper umwandeln: Ebenen, Zylinder (Bohrungen, Bolzen, Rundungen) Kegel (Fasen, Senkungen) und Tori (Rundungen an runden Kanten) werden erkannt, der Rest bleibt facettiert – danach gehen Push/Pull, Fasen und Bohrungen",
     ausfuehren: umwandelnBefehl,
   },
 ];

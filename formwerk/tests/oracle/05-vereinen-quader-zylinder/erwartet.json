@@ -1,0 +1,20 @@
+{
+  "quelle": "analytisch",
+  "methode": "Quader [0,a]²×[0,c] ∪ Zylinder r an (a, a/2), z 0…H: V = a²c + halber Zylinder außen (x > a, z < c; Schwerpunkt x = a + 4r/3π) + voller Zylinder z c…H; A = Boden (a² + πr²/2) + Quaderdeckel (a² − πr²/2) + Zylinderdeckel πr² + drei Seiten 3ac + Seite x = a ohne die Sehne 2r × c + Mantel (πrH außen + πr(H − c) innen oben)",
+  "werte": {
+    "a": 40,
+    "c": 20,
+    "r": 12,
+    "H": 40,
+    "V1": "a*a*c",
+    "V2": "pi*r^2/2*c",
+    "V3": "pi*r^2*(H-c)",
+    "V": "V1+V2+V3"
+  },
+  "koerper": 1,
+  "volumen": "V",
+  "flaeche": "a*a + pi*r^2/2 + a*a - pi*r^2/2 + pi*r^2 + 3*a*c + (a*c - 2*r*c) + pi*r*H + pi*r*(H-c)",
+  "schwerpunkt": ["(V1*a/2 + V2*(a + 4*r/(3*pi)) + V3*a)/V", "a/2", "(V1*c/2 + V2*c/2 + V3*(c+H)/2)/V"],
+  "huelle": {"min": [0, 0, 0], "max": ["a+r", "a", "H"]},
+  "form": {"vereinen": [{"quader": ["a", "a", "c"]}, {"zylinder": {"r": "r", "h": "H"}, "um": ["a", "a/2", 0]}]}
+}

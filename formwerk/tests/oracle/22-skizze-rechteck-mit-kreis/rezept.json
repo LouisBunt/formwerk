@@ -1,0 +1,8 @@
+{
+  "notiz": "Skizze: Rechteck 60 × 40 und Kreis r 8 in der Mitte – die Region zwischen beiden (ein Punkt in ihr wählt sie) 5 mm hochgezogen",
+  "schritte": [
+    {"befehl": "kurven.rechteck", "parameter": {"ecke": [0, 0, 0], "groesse": [60, 40]}, "als": "$r"},
+    {"befehl": "kurven.kreis", "parameter": {"mitte": [30, 20, 0], "radius": 8}, "als": "$k"},
+    {"befehl": "koerper.hochziehen", "auswahl": {"objekte": []}, "antworten": ["@5,5,0", "5"]}
+  ]
+}

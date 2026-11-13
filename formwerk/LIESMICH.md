@@ -32,6 +32,215 @@ Plan und Stand: `../fahrplan.md`, Funktionsbeschreibungen in `../entwurf/funktio
 | A · X (Skizze) | Bogen (a schaltet 3-Punkt / Mittelpunkt / tangential) · Trimmen (Schere, nur im Skizzenmodus) – siehe „Neu in 0.9 (Teil 1)“ |
 | Umschalt+M · B/C/O (Skizze) | Maß – in einer Skizze das Skizzenmaß, sonst das Körpermaß · im Skizzenmodus: Ecke runden / fasen, Kurvenversatz – siehe „Neu in 0.9 (Teil 2)“ |
 
+### Neu in 1.1 – Große Baugruppen
+- **STEP-Baugruppen mit Struktur:** Formwerk liest Produkte, Baugruppen-Verweise samt Lage und die Einheit selbst aus dem
+  STEP-Klartext (`src/import/step-struktur.ts`) und ordnet die Körper des Kerns zu (`src/import/baugruppe.ts`, geprüft an
+  den Ecken jedes Teils). Körper heißen wie ihr Produkt („R0805 3“), jede Unterbaugruppe wird eine zugeklappte Gruppe,
+  und **gleiche Teile teilen ihre Geometrie** (ein Kern-Shape je Definition, je Instanz nur die Platzierung) – weniger
+  Speicher, kleinere Projekte, Kern-Info nur je Definition. Flache Dateien und Einzelteile heißen wie bisher nach der Datei.
+  Ecken dürfen so weit neben den Kanten des Kerns liegen, wie die Datei unsicher ist (mindestens 0,01 mm, höchstens
+  0,05 mm – Fusion-Exporte liegen bis 0,01 mm daneben); liefert der Kern eine andere Reihenfolge, bekommt jede Instanz
+  das passendste Teil (am wenigsten Ecken zu viel – ein Würfel bündig in seiner Tasche ist nicht die Platte).
+- **Baugruppen als Bezug:** importierte Körper tragen ihre Herkunft (Datei, Baugruppen-Pfad). Teile einer STEP-Baugruppe
+  kommen **ohne „Im Export“**: nicht im Slicer-Netz der Projektdatei (der Druckkopf sprengte dabei den Speicher) und
+  ohne Auswahl nicht im Export – was gedruckt werden soll, in den Eigenschaften einschalten (Fern: `objekt.aendern
+  {imExport: true}`). Einzelteile und flache Mehrkörper-Dateien kommen wie in 1.0 mit „Im Export“.
+- **Flüssige Ansicht:** Körper mit demselben Netz teilen die Puffer der Grafik (freigegeben mit dem letzten Körper –
+  Rückgängig/Wiederholen lässt nichts liegen); unbearbeitete Importe werden gröber vernetzt, bearbeitete (Boolean,
+  Inlay-Tasche …) wieder fein; Körper unter 10 px zeichnen eine grobe Stufe, unter 6 px ohne Kanten, unter einem Pixel
+  gar nicht (überfahrene und bis zu 100 gewählte bleiben ganz). E2E mit 300 Kugeln (fein 3 Mio. Dreiecke): eingepasst
+  0,2 Mio.
+- **Hüllkörper zeigen** (Ansicht-Menü, Suche „Hüllkörper“): die Auswahl als Hüllquader (Enter) oder grobe konvexe Hülle,
+  „normal“ zurück; ein Schritt, im Projekt gespeichert, nur Anzeige – auch gleich nach einem großen Import, während die
+  Netze noch rechnen. Fern: `objekt.aendern {ids, darstellung: "quader" | "konvex" | null}` (Fähigkeit
+  `objekt.aendern.darstellung`). Eine Gruppe im Szenenbaum wählen wählt ihre Teile.
+- **Viele Körper, wenig Kern-Fragen:** die Ortssuche von „@x,y,z“ (Zeichnen, Bohrung, Ebenen, Scharnier) fragt nur noch
+  Körper, deren gemerkte Hülle den Punkt enthält; der Info-Speicher ist nach Größe begrenzt statt auf 256 Einträge.
+- **Fremde STEP-Dateien:** die Struktur liest Formwerk mit festen Grenzen (Entitätsnummern, Verweise, Klammertiefe,
+  480 MB, Zyklen in der Baugruppe). Wird eine überschritten oder steht eine Instanz als Transformation statt als Lage
+  in der Datei (gespiegelt, skaliert), gibt es keine Struktur und der Import läuft flach wie in 1.0 – nie ein Hänger.
+- Tests: `npm run test:baugruppe` (WASM und nativ, Testbaugruppen aus `scripts/step-baugruppe.ts`), `e2e/baugruppe.spec.ts`.
+
+### Neu in 1.1 – Kollisionen prüfen
+- **Befehl „Kollisionen prüfen“** (Suche „kollision“, Reiter Messen, Kontextleiste bei mehreren Körpern): findet
+  Durchdringungen und Stellen unter einem **Mindestabstand** in der ganzen Szene – alles gegen alles, die Auswahl
+  untereinander oder die Auswahl gegen den Rest (u). **Toleranz** = so weit dürfen sich Teile berühren bzw. überlappen
+  (Anlagen, Passungen; Standard 0,01 mm). Liegt der Mindestabstand darüber (Spielprüfung, z. B. Print-in-Place), ist
+  auch eine Berührung **zu nah** (Abstand 0) – das Urteil wird nie „besser“, je näher die Teile kommen. Rechts: exakt
+  im Kern bestätigen (Standard an), Teile einer Gruppe untereinander auslassen, zwei Gesperrte auslassen (Standard
+  an), Ausgeblendete mitprüfen. Werte werden gemerkt.
+- **Ergebnis:** Liste rechts, schwerste zuerst (Kollision mit Volumen und Tiefe, „zu nah“ mit Abstand); das gewählte
+  Paar wirkt gewählt, die Kamera fährt hin; in der Ansicht Kollisionen rot (Bereich als Kasten, tiefste Stelle),
+  „zu nah“ blau (Punktpaar). n / Umschalt+N blättern, Klick auf ein Teil oder in die Liste springt hin, a zeigt alle,
+  t speichert den Bericht als Text, k kopiert ihn, p prüft neu. Nichts ändert sich, kein Verlaufsschritt.
+- **Wie es rechnet:** Breitphase Sweep-and-Prune über die Hüllen der Teile im Umfang (ohne Netz; eigener Speicher je
+  Teil, in der App aus dem Anzeige-Netz – ein zweiter Lauf fragt den Kern nicht mehr), feine Netze nur für nahe Paare,
+  Schmalphase mit three-mesh-bvh in einem eigenen Worker (Esc bricht sofort ab, Fortschritt in der Meldung):
+  Dreiecksschnitt bzw. Enthaltensein, Überlappungsvolumen und -tiefe aus einem Strahlenraster – an den Schnittkurven
+  verfeinert und die tiefste Stelle nachgeschärft, so treffen auch schräg gekreuzte Teile –, sonst der kürzeste
+  Abstand mit Punktpaar. Exakt: Abstand (`messen`) sowie Volumen, Dicke (2·Volumen/Oberfläche) und Bereich des
+  Kern-Schnitts (`boolean schneiden`) für höchstens 200 Paare – zuerst die, deren Urteil kippen kann; Flächenkontakte
+  ohne Befund kosten nichts. 350 Körper alles gegen alles (Testszene, 1,4 Mio. Dreiecke, ≈ 1000 nahe Paare) in rund 2 s.
+- **Fern:** `kollisionen.pruefen` · MCP `formwerk_kollisionen {a?, b?, mindestabstand?, toleranz?}` · CLI
+  `formwerk-cli kollisionen [a…] [--gegen b,c|--gegen-rest] [--abstand 0,2] [--text]` – ein einzelnes a prüft wie die
+  Oberfläche gegen den Rest, der Text-Bericht folgt `max`, sein Kopf zählt nur, was geprüft wurde.
+- **Nach den Reviews:** Blättern mit `ab` (Liste und Text zeigen dieselben Befunde, MCP nennt `weiter.ab`); ein Netz aus
+  mehreren getrennten Stücken, von denen eines ganz im anderen Körper steckt, ist eine Kollision; weit vom Ursprung
+  entscheidet bei dünnen Überlappungen der Kern statt des Float32-Netzes; bleiben knappe Paare ohne Kern-Bestätigung
+  (über 200, Kernfehler), sagt das die Zusammenfassung („n knappe Paare ohne Kern-Bestätigung“, Fern `unsicher`).
+- Code `src/analyse/kollision.ts` (rein), `src/werkzeuge/kollision-szene.ts`, `src/werkzeuge/kollision.ts`; Tests
+  `npm run test:kollision` (WASM und nativ), `e2e/kollision.spec.ts`.
+
+### Neu in 1.1 – STL-Zerleger: Ø-Stufen, Mittelebene, versetzte Fugen, Stab
+Für lange, flache Teile (Schwert, Platte) – wie beim Maw-Zweihänder von Hand gebaut, jetzt im Zerleger (Leertaste „zerleger“):
+- **Ø-Stufen** (rechts unter Dübel, Vorgabe auto): ist eine Schnittfläche zu schmal für den gewählten Dübel (oder jedes
+  Loch zu flach), nimmt sie den nächstkleineren Stab aus dem Halbzeug-Katalog – Buche Ø8 → Buche Ø6 → CFK Ø4 → CFK Ø3,
+  gleicher Werkstoff zuerst. Passt auch der kleinste nicht, bleibt sie ohne Dübel (Warnung). Die Info zählt „Ø je
+  Fläche“, Hinweise nennen, welche Fläche welchen Ø bekam und woran der gewählte scheiterte (zu schmal, neben dem
+  Stabkanal, Loch zu flach, zu nah an einem anderen Dübel; viele gleiche als eine Sammelzeile, gezählt nach Flächen).
+  Neu im Katalog: CFK Ø3/Ø4, Buche Ø6. Stehende Löcher bis Ø 5 enden flach (die kleine Decke überbrückt der Drucker).
+  Die Info nennt die wirklichen Lochtiefen („je 7 mm tief“), nicht die Vorgabe.
+- **Mittelebene** `m` (aus · auto · quer zu X/Y/Z): zusätzlich in der Mitte teilen – auto quer zur dünnsten
+  Ausdehnung. Jede Hälfte liegt mit der ebenen Schnittfläche auf dem Bett – auch bei Platten, deren Außenseite gleich
+  groß ist (nur eine größere ebene Außenseite geht vor); Passstifte (mit Ø-Stufen) auf jeder Überlappung der Hälften.
+  Das Raster rechnet mit der halben Dicke.
+- **Fugen** `v` (versetzt · durchgehend, nur mit Mittelebene): versetzt = Mauerwerksverband, die Hälfte über der
+  Mittelebene wird an den Zellmitten der unteren geschnitten (Endstücke halb so lang) – keine Fuge geht durch.
+- **Stab** `a` (kein · auto · Katalog): ein Armierungsstab längs durch alle Fugen, geplant mit dem Armierungs-Planer.
+  Auto = größter CFK-Stab mit 3 mm Wand über mindestens die halbe Länge; Kanal achteckig, 5 mm Endwand. Mit Mittelebene
+  liegt er in ihr (Rinne in beiden Hälften, beim Kleben einlegen), sonst geschlossen durch die Querfugen. Kommt ihm ein
+  Schnitt parallel zur Achse näher als 3 mm Wand (z. B. das Auto-Raster mit gerader Zellenzahl quer zum Stab), liegt
+  er als Rinne in dieser Längsfuge; geht das nicht, ist es ein Fehler. Rinnen bekommen am Mund die Längsfase 0,8 gegen
+  den Elefantenfuß (F09). Dübel halten Abstand – reicht der Platz neben dem Kanal nicht, sagt die Warnung das; die
+  Bilanz rechnet den Kanal mit. Die Stab-Probe rechnet je Netz die Achse einmal und schneidet jede Gerade nur einmal
+  (vorher etwa doppelt so lange), Eingaben ohne Wirkung auf den Plan (Ablage `l`) planen nicht neu.
+- Zweihänder 1400 × 60 × 12 (Rauten-Querschnitt), Bett 250 × 210: vorher 6 Teile hochkant (60 hoch) ohne Dübel; jetzt
+  ohne Mittelebene 6 Teile mit je einem CFK Ø3 in der Querfuge, mit Mittelebene + versetzt + Stab 13 flache Teile (6 hoch)
+  und ein CFK-Stab Ø4 × 1253 mm in der Mittelebene. Per Fern: `"mittelebene=auto"`, `"fugen=versetzt"`, `"stab=auto"`,
+  `"stufen=fest"` – in beliebiger Reihenfolge (Fugen, Dübel und Ø-Stufen stehen immer in der Leiste, grau, solange sie
+  nicht wirken); bloße Werte wie `"auto"` sind seit 1.1 mehrdeutig, also immer `gruppe=wert`. Code
+  `src/zerleger/plan.ts`, `src/zerleger/stab.ts`; Tests `npm run test:zerleger`, `e2e/zerleger.spec.ts`.
+
+### Neu in 1.1 – STL → Körper: Kegel, Tori, Fortschritt und Abbruch
+**In Körper umwandeln** erkennt jetzt auch **Kegel** und **Tori** und lässt sich jederzeit abbrechen:
+- **Kegel:** Fasen an runden Kanten, Senkungen und Kegelstümpfe werden echte Kegelflächen (Achse aus dem Kleinkreis der
+  Normalen, Öffnungswinkel und Spitze per Ausgleich; 0,5° … 85° halber Öffnungswinkel, Spitze außerhalb der Fläche).
+  Zylinder und Kegel mit derselben Achse grenzen über einen Kreis aneinander (Bohrung → Senkung, Bolzen → Fase) und
+  bleiben beide; sie bekommen eine gemeinsame Achse. Spitzkegel bleiben facettiert.
+- **Tori:** Rundungen an runden Kanten (Bolzenkopf, Lochrand, Hohlkehle am Bolzenfuß) werden echte Tori, wenn sie als
+  voller Ring zwischen zwei Kreisen liegen. Kugeln bleiben facettiert (der Pol bräuchte entartete Kanten). Grenze: die
+  Rundung braucht etwa 8 Facettenreihen je Viertelkreis (so vernetzt Formwerk selbst); gröbere Rundungen bleiben
+  facettiert, samt Bolzen oder Bohrung daneben – der Hinweis nennt dann „Rundung daneben nicht erkannt“.
+- **Skalierte Netze:** gerechnet wird im Weltmaß. Ein mit „Skalieren“ vergrößertes Netz (dort ändert sich nur die
+  Platzierung) wird mit der Toleranz in mm der Welt umgewandelt, Ø und Volumen der Info sind Weltmaße; der Körper trägt
+  den Maßstab danach in seiner Geometrie (Platzierung ohne Maßstab). Ungleichmäßig skalierte Netze werden abgelehnt.
+- **Achse senkrecht auf die Kappe:** grenzt eine Bohrung an eine Ebene, die höchstens 1° schief steht, bekommt sie deren
+  Normale als Achse – kurze Bohrungen in STL-Netzen stehen dann exakt senkrecht, ihre Kreisränder liegen in der Ebene.
+- **Info:** Anteil „… % kegelig · … % gerundet“, Flächen „1 Kegel (1 Senkung), 1 Torus“, unter „Rund“ z. B.
+  „Senkung 90° Ø6–12“ oder „Rundung R1 (Torus Ø6)“; Vorschau der Kegel und Tori im Ziel-Ton wie die Zylinder.
+- **Fortschritt und Esc:** Die Meldungszeile zeigt den Schritt („Zylinder suchen … 40 % – Esc bricht ab“, dann „Kern liest
+  und prüft …“), per Fern kommt er als `$/fortschritt`; jeder neue Schritt erscheint sofort, derselbe höchstens alle 100 ms
+  (Worker) bzw. 250 ms (Meldung). **Esc** beendet die Analyse sofort (der Netz-Worker wird beendet) und wartet auch beim
+  Prüfen und Messen nicht auf den Kern – dessen laufende Rechnung wird verworfen, die Handles gibt er danach frei.
+- **Rückfall in Stufen:** lehnt der Kern den Körper ab, wird zuerst ohne die ungenauen Rundungen gerechnet (Abweichung über
+  ¼ der Toleranz), erst dann „nur Ebenen“ – genaue Bohrungen bleiben so auch bei großer Toleranz erhalten.
+- **Robuster (Review):** schmale Fasen werden auch bei Toleranz 0,02 … 0,1 Kegel (passt ein Kegel viel genauer, ist das
+  Band kein schräger Zylinder); zwei koaxiale Kegel mit flachem Knick (Kegelstumpf mit Fase, zweistufige Verjüngung)
+  bleiben beide (gesammelt wird erst rundum, dann über den Knick); gefaste Rundecken behalten Teilkegel und Eck-Zylinder;
+  lange Bohrungen mit kleiner Fase und Senkungen in dicken Platten bekommen ihre gemeinsame Achse auch dann, wenn der
+  Achspunkt jenseits der Kegelspitze liegt.
+- **Schneller:** Ausgleich mit analytischer Ableitung, WASM-Kern prüft den Körper einmal statt dreimal, `info` rechnet Fläche
+  und Schwerpunkt wie fwkern aus einem Integral, die Info des neuen Körpers wird nicht noch einmal geholt. Kugel mit
+  49 612 Dreiecken (ohne Oberfläche, gleiche Last): WASM 22 s → 14 s, nativ 21 s → 19 s. Die Kegelsuche zählt eine
+  gescheiterte Menge ganz als versucht: Analyse auf glatten Freiformen mit ~50 000 Dreiecken (9.11., Last ~2,5) Kugel
+  4 s, Ellipsoid 15 s (vorher 49 s, 1.0: 38 s; davon Kegelsuche 0,7 s statt 33 s), Vase 12 s, Donut 5 s, Höhenfeld 3 s.
+- Logik: `src/umwandeln/kegel.ts`, `torus.ts`, `geometrie.ts` (Drehflächen, Ausgleich); Tests `npm run test:netzkoerper`
+  (Abschnitte 9g, 10–13), `e2e/netzkoerper.spec.ts` (Senkbohrung, Esc an der 50 000-Dreiecke-Kugel in Analyse und Kern).
+
+### Neu in 1.1 – Reste: Messen, Panel „Messen“, Kleinkram
+- **Punkt + Fläche messen:** Messen (`M`), erst einen Punkt (Ecke, Zentrum …), dann eine Fläche anklicken – oder
+  umgekehrt: Abstand lotrecht zur ebenen Fläche, zur Zylinderwand, zu einer geraden Kante bzw. zur Mitte einer
+  Kreiskante („Abstand 40 mm · Punkt–Fläche“). `a` behält ihn als Maß.
+- **Punktmaße folgen der Form:** Ein Maß an Ecken, Zentren oder Kantenmitten merkt sich die Kanten dort und wandert bei
+  Push/Pull, Boolean usw. mit – auch an der Naht eines Zylinders und an Spitzen mit vielen Kanten (Kegel oder Pyramide
+  aus STEP/Netz). Gibt es die Ecke nicht mehr (z. B. gerundet, auch nur an zwei ihrer Kanten), bleibt das Maß an der
+  letzten Stelle, die Meldung sagt es und das Etikett zeigt „⚠“ mit gestricheltem Rand – es springt nie still woandershin.
+- **Panel „Messen“** (Werkstatt, Klassisch, Geführt; Standard rechts unter den Eigenschaften, frei anordnbar über
+  Ansicht → Panels): der zuletzt gemessene Wert (auch Messungen per Fern, mit dem Namen des Clients: „· Claude“,
+  „· Codex“, „· Terminal“) und alle Maße mit ihrem Wert jetzt; Klick
+  wählt, „Ändern“ öffnet ein änderbares Maß. Ohne Messwert und ohne Maß belegt es keinen Platz.
+- **Ecke an einem Versatz:** Rundest du (`B` im Skizzenmodus) eine Ecke direkt am Versatz, rundet Formwerk die Quelle
+  so, dass der Versatz genau deinen Radius bekommt (außen R − Abstand, innen R + Abstand) – der Versatz bleibt; weitere
+  Ecken im selben Lauf bekommen deinen Radius. Geht das nicht (außen R kleiner als der Abstand, oder ein zweiter Versatz
+  derselben Quelle könnte nicht folgen) oder bei Fasen, wird nur der Versatz dieser Kette gelöst; die Meldung sagt es.
+- **Klassisch bei kleinen Fenstern:** Die Leiste „Passt zur Auswahl“ bleibt eine Zeile; was nicht passt, steht hinter
+  „+N ▾“. Die 3D-Fläche springt beim Befehlsstart nicht mehr.
+- **Esc schließt die Hilfe** auch, wenn der Fokus woanders ist – solange kein Werkzeug läuft (sonst bricht Esc zuerst
+  das Werkzeug ab).
+- **Innen = 0:** Ein Punkt, eine Fläche, eine Kante oder ein Körper innerhalb eines Körpers misst Abstand 0 – auch nach
+  Push/Pull, Boolean, Rundung oder Fase (der Kern meldete dort den Abstand zum Rand; Ursache und Umgehung in
+  `src/werkzeuge/innenabstand.ts`, ohne spürbare Mehrkosten). Betrifft `formwerk_messen` (Kollision, Überlappung) und
+  das Hochziehen aus einer Ebene mitten im Körper.
+- **Messen in der Skizze:** erst eine Körperecke, dann ein Skizzenpunkt misst wieder Punkt–Punkt.
+- **MCP:** Die Werkzeugliste (tools/list) ist kürzer (Texte gekürzt, Einzelheiten in `formwerk_hilfe`): die 25 Werkzeuge
+  von 1.0 unter 22 KB, mit dem neuen `formwerk_kollisionen` 22,9 KB (Testgrenze vorläufig 23 KB).
+  `app.beenden` hält Stopp und Pause der Live-Leiste ein (seit 0.9.1, Test `fern-server-test` „Nacharbeit L1“).
+- Tests: Bauzeit-Grenzen (Gehäuse F5 Test 20, Drehknopf T4) messen die Rechenzeit statt der Wandzeit (Lastzuschlag
+  höchstens ×1,5, damit eine echte Verlangsamung auffällt), die Warte-Fristen in `greifen` zählen nur eigene Wartezeit –
+  sie wackeln unter Last nicht mehr (`npm run test:zeitbudget`). Neu: `e2e/reste.spec.ts`.
+- WASM-Kern: Rundung und Fase lassen den Tag jeder nicht berührten Kante und Fläche stehen (wie der Desktop-Kern) –
+  vorher galten danach alle Punktmaße und Kanten-Bezüge des Körpers als verloren.
+
+### Neu in 1.1 – Stabilitäts-Durchgang vor dem Release
+Was sich sichtbar geändert hat (Fehlerbehebungen, je mit Regressionstest):
+- **Speichern bleibt möglich:** ein Netz-Boolean mit einem Körper als Ziel entfernt die Maße an diesem Körper (mit
+  Hinweis – das Ergebnis ist ein Netz, Maße auf seinen Flächen ließen das Projekt nicht mehr speichern); „Netz
+  schneiden“ behält die Gruppe eines Netzes, das allein in ihr liegt. Scheitert die **automatische Sicherung**, steht
+  das als Warnung in der Meldungszeile. Magnettaschen lassen sich auch nach Öffnen + Rückgängig noch ändern.
+- **STL-Zerleger:** der Stabkanal endet mit 5 mm Endwand vor einem Absatz (statt eine halbe Station dahinter durch die
+  Haut zu brechen); ein Netz aus Schalen, die sich durchdringen, ist ein Fehler („erst vereinen“) statt überlappender
+  Teile; Passstifte weichen schon gesetzten Dübellöchern aus (jede Überlappung der Hälften bekommt ihren Stift);
+  Plan-Meldungen nennen „Zellen a/b“ – die Teile heißen nach ihrer laufenden Nummer.
+- **Baugruppen:** schräg liegende Mehrfachteile (Räder, Schrauben) haben beim Import ihre genaue Hülle – die Baugruppe
+  liegt wirklich auf Z = 0, der Dialog schreibt bei solchen Teilen „ergibt höchstens …“. Ab 401 verschiedenen Teilen
+  teilen gleiche Teile weiter ihre Netze, Verschieben vernetzt nichts neu.
+- **Fern/MCP:** `formwerk_szene` bleibt bei großen Baugruppen lesbar (Auswahl: die ersten 20 Ids + `anzahl`; ab 17
+  Gruppen nur die der gezeigten Objekte samt `eltern` + `gruppenAnzahl`); Objekte zeigen `imExport: false` und
+  `darstellung`, `formwerk_objekt_info` die `herkunft`; `formwerk_objekt {gruppe: Name}` meldet gleichnamige Gruppen
+  als mehrdeutig; `formwerk_kollisionen` mit einem genannten ausgeblendeten Teil ist ein Fehler mit Hinweis auf
+  `ausgeblendete: true` statt „Keine Kollision“; Fortschrittszeilen stehen nicht mehr im Meldungs-Log.
+- **Nach der Gegenprüfung:** auch die **Armierung** (Auto-Achse) endet mit Endwand und Kegel vor einem Absatz; ein
+  loses Teil in einem geschlossenen Hohlraum gilt im Zerleger nicht mehr als „Schalen durchdringen sich“; gleich
+  gedrehte Mehrfachteile teilen beim Import eine Hüllen-Rechnung (60 liegende Räder: eine statt 60); nennt ein
+  Fern-Aufruf einen Gruppennamen, wo Objekte gemeint sind, sagt der Fehler „ist eine Gruppe“.
+- **Bekannt, offen:** Rundungen (Torus) in grob vernetzten STL-Dateien werden beim Umwandeln nicht erkannt; die
+  gemeldete Stab-Wand rechnet ohne die Längsfase (bis 0,8 mm zu groß); Netze weit vom Datei-Ursprung (ab etwa 30 m)
+  lassen sich nicht umwandeln – die Meldung nennt den Grund.
+
+### Neu in 1.1 – Referenzteile-Prüfung (Oracle)
+- **`npm run test:oracle`** spielt die Referenzteile in `tests/oracle/` (77 Fälle: Grundkörper, Booleans, Bohrungen mit
+  Senkung, Mutterfalle, Einschmelzmutter, Tropfenform und Opferschicht, Rundung, Fase, Schale, Muster, Spiegeln,
+  Push/Pull eben, rund und schräg, Skizzen mit Bogen, Eckrundung, Eckfase, Versatz und Skizzenmaß, Skizze auf einer
+  Körperfläche, Konstruktionsebenen, Drehen und Skalieren, Erzeuger-Parameter, Magnettaschen, Inlay, Ausschnitt, Vase,
+  STL → Körper, Netzkörper mit Platzierung und Bohrung, Rezept samt Neu-Abspielen)
+  headless in **beiden Kernen** über die Fern-Schicht ab und vergleicht Körperzahl, Volumen und Fläche (± 1e-6),
+  Schwerpunkt und Hülle (± 0,01 mm) und die Flächenzahl mit analytischen Sollwerten – die Formeln stehen in
+  `erwartet.json`, nichts ist abgeschrieben. So fallen schon 0,1 mm an einer Schlüsselweite oder eine fehlende
+  Opferschicht auf. Die Kerne müssen untereinander gleich rechnen, über alle gemessenen Größen; kann einer etwas nach
+  Vertrag nicht, erwartet der Fall dort den Fehler und misst nichts (Fall 59: Kugelfläche versetzen nur in fwkern).
+- **Formabgleich und OpenSCAD** für die 74 Fälle mit Formbaum: Formwerks Export-Netz gegen ein Referenznetz
+  (manifold-3d) bzw. gegen OpenSCAD 2021.01 (`teil.scad`, aus der Form erzeugt: `node scripts/oracle.ts
+  --scad-schreiben`) – beidseitiger Oberflächenabstand, Toleranz aus dem Sehnenfehler; Volumen der Referenznetze gegen
+  die Formeln mit der Fehlerschranke der Vielecke (Spalt × gekrümmte Fläche). Ohne Form, also nur mit der Messung:
+  46 und 60 (sich berührende Teile) und 67 (die Lage des Ausschnitts gibt das Werkzeug vor). Ohne OpenSCAD übersprungen.
+- **Export-Roundtrip:** STEP, BREP, STL und 3MF-Projekt speichern und wieder laden – Körperzahl, Volumen, Hülle und
+  Flächen bleiben (STL mit Sehnen-Toleranz); die Netzfälle 35, 71 und 72 nur STL und 3MF, 46 nur 3MF, 60 ohne STL.
+- **Bericht** `tests/oracle/BERICHT.md` (letzter voller Lauf, `npm run oracle:bericht`), sonst im Temp-Ordner je
+  Worktree. Optionen `--nur=04,quader`, `--kern=wasm|nativ`, `--ohne-openscad`, `--ohne-roundtrip`, `--json=…`. Läuft
+  in `test:alle`, in `test:ci` ohne OpenSCAD (mit `FORMWERK_OHNE_NATIV=1` nur WASM) und vor dem Bauen in
+  `npm run release` (`--ohne-oracle` lässt es aus). Ein Absturz oder Hänger (Frist je Fall) macht genau diesen Fall
+  rot, der Rest läuft weiter. Neuer Fall: `tests/oracle/README.md`.
+
 ### Neu in 1.0 – Hilfe, Tooltips, Einführung
 - **Tooltips:** eine Blase für alle Knöpfe statt der Browser-`title`-Blasen – nach 400 ms Ruhe, unter dem Knopf (am Rand
   darüber), nie aus dem Fenster. Werkzeuge zeigen Name · Taste (wirksame Belegung) · Kurzbeschreibung aus dem
@@ -91,7 +300,8 @@ gehen Push/Pull, Fasen, Rundungen, Bohrungen und Körpermaße wie an jedem Körp
   liegen. Bohrungen werden dabei wieder rund – der Körper ist um das Vieleck-Zuviel leichter als das Netz. Scheitert der
   Aufbau mit Zylindern, folgt einmal **„nur Ebenen“** als Rückfall (Warnung mit Grund).
 - **Grenzen:** offenes oder nicht-manifoldes Netz → „nicht geschlossen … erst „Netz reparieren““; nach innen gewendet →
-  ebenso; zu viele Dreiecke → Grenze mit Startwert. Kegel, Kugeln, Tori und Freiformen werden (noch) nicht erkannt.
+  ebenso; zu viele Dreiecke → Grenze mit Startwert. Kegel, Kugeln, Tori und Freiformen werden (noch) nicht erkannt
+  (Kegel und Tori seit 1.1, siehe oben).
 - **Per Fern/MCP:** `befehl.ausfuehren {id: "netz.umwandeln", auswahl: {objekte: [id]}, antworten: ["toleranz=0.02",
   "erkennen=zylinder", "fertig"]}` – drei Beispiele in der Skript-Hilfe. Logik ohne Oberfläche: `src/umwandeln/analyse.ts`
   (Regionen), `brep.ts` (Einrasten, Kanten, BREP-Text), `ablauf.ts` (Kern, Prüfung); Test `npm run test:netzkoerper`

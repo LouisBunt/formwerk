@@ -38,9 +38,26 @@ export interface NetzErgebnisse {
 }
 export type NetzArt = keyof NetzAnfragen;
 
+// Fortschritt des Workers gedrosselt (1.1): derselbe Schritt (gleicher Text) höchstens alle `ms`, ein neuer Schritt und
+// das Ende (Anteil 1) sofort – sonst verschluckte die Drossel kurze Schritte („Körper aufbauen“), und der alte stünde
+// noch, während längst der nächste rechnet. `uhr` nur für Tests.
+export function fortschrittDrossel(senden: (anteil: number, text: string) => void, ms = 100, uhr: () => number = () => performance.now()): (anteil: number, text: string) => void {
+  let zuletzt = -Infinity, schritt: string | null = null;
+  return (anteil, text) => {
+    const jetzt = uhr();
+    if (text === schritt && anteil < 1 && jetzt - zuletzt < ms) return;
+    zuletzt = jetzt;
+    schritt = text;
+    senden(anteil, text);
+  };
+}
+
 const puffer = (...n: (NetzDaten | null)[]) => n.flatMap((x) => (x ? [x.positionen.buffer, x.indizes.buffer] : [])) as ArrayBuffer[];
 
-export async function ausfuehren<A extends NetzArt>(art: A, d: NetzAnfragen[A], modul: () => Promise<ManifoldModul>): Promise<{ ergebnis: NetzErgebnisse[A]; transfer: ArrayBuffer[] }> {
+// `fortschritt` (1.1, bisher nur „umwandeln“): Anteil 0…1 und Schritt; wirft er, endet die Rechnung (Abbruch)
+export async function ausfuehren<A extends NetzArt>(
+  art: A, d: NetzAnfragen[A], modul: () => Promise<ManifoldModul>, fortschritt?: (anteil: number, text: string) => void,
+): Promise<{ ergebnis: NetzErgebnisse[A]; transfer: ArrayBuffer[] }> {
   const fertig = <B extends NetzArt>(ergebnis: NetzErgebnisse[B], transfer: ArrayBuffer[] = []) => ({ ergebnis, transfer }) as unknown as { ergebnis: NetzErgebnisse[A]; transfer: ArrayBuffer[] };
   switch (art) {
     case "anlegen": {
@@ -84,7 +101,7 @@ export async function ausfuehren<A extends NetzArt>(art: A, d: NetzAnfragen[A], 
     }
     case "umwandeln": {
       const a = d as NetzAnfragen["umwandeln"];
-      return fertig<"umwandeln">(umwandelnRechnen(a.netz, a.optionen));
+      return fertig<"umwandeln">(umwandelnRechnen(a.netz, { ...a.optionen, fortschritt }));
     }
   }
   throw new Error(`Unbekannte Netz-Anfrage: ${String(art)}`);

@@ -721,7 +721,7 @@ export function GruppeAuswahl({ g, fern = false }: { g: WahlGruppe; fern?: boole
   const t = g.taste ? tasteAnzeige(g.taste) : null;
   const vor = vorgemerkt(g);
   return (
-    <span class={`gruppe${g.kompakt ? " kompakt" : ""}`} data-testid={`gruppe-${g.id}`} role="group" aria-label={g.name}>
+    <span class={`gruppe${g.kompakt ? " kompakt" : ""}${g.liste ? " liste" : ""}`} data-testid={`gruppe-${g.id}`} role="group" aria-label={g.name}>
       <span class="g-name">{g.name}</span>
       {g.kompakt ? (
         <Ausklappliste g={g} fern={fern} />

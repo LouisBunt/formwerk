@@ -10,6 +10,7 @@ import { Abbruch, aktiv, type Antwort, type Feld, type InfoZeile, type Kontext, 
 import { befehl } from "../befehle/register.ts";
 import type { Box } from "../daten/ablage.ts";
 import { befehlFrei, infoVon, kernNoetig, standPruefen } from "../fern/methoden-szene.ts";
+import { lokaleHuelleFertig } from "../app/infos.ts";
 import { FernFehler, type FernKontext } from "../fern/verteiler.ts";
 import type { Handle, Info } from "../kern2/protokoll.ts";
 import { importPlattform } from "../plattform.ts";
@@ -91,7 +92,8 @@ function dialogFrage(name: string, g: Gelesen, o: ImportOptionen, rest: number, 
   const info: InfoZeile[] = [{ name: "Format", wert: f.name }];
   if ((g.art === "netz" || g.art === "kurven") && g.dateiEinheit && o.einheit === "datei") info.push({ name: "Datei", wert: g.dateiEinheit });
   if (g.art === "netz") info.push({ name: "Inhalt", wert: `${g.teile.length === 1 ? "1 Netz" : `${g.teile.length} Teile`} · ${g.teile.reduce((s, t) => s + (t.indizes ? t.indizes.length : t.positionen.length / 3) / 3, 0).toLocaleString("de-DE")} Dreiecke` });
-  if (g.art === "koerper") info.push({ name: "Inhalt", wert: `${g.teile.length} Körper` });
+  if (g.art === "koerper") info.push({ name: "Inhalt", wert: `${g.teile.length} Körper${g.baugruppe ? ` · Baugruppe, ${g.baugruppe.definitionen} verschiedene Teile` : ""}` });
+  if (g.art === "koerper" && g.bezug) info.push({ name: "Export", wert: "Bezug – „Im Export“ aus (je Teil in den Eigenschaften einschalten)" });
   if (g.art === "kurven") info.push({ name: "Inhalt", wert: `${g.kurven.length.toLocaleString("de-DE")} Kurven` });
   if (g.art === "bild") info.push({ name: "Bild", wert: `${g.kopf.breite} × ${g.kopf.hoehe} px${g.kopf.pxJeMm ? ` · ${Math.round(g.kopf.pxJeMm * 25.4)} dpi` : ""}` });
   const v = g.art === "bild" && !bildRef ? null : vorschauMasse(g, o);
@@ -197,7 +199,10 @@ async function importieren(k: Kontext) {
         }
       }
       weiter();
-      const szene = await szenenBox(k.zustand().szene.objekte.values(), info);
+      const szene = await szenenBox(k.zustand().szene.objekte.values(), (h) => {
+        const b = lokaleHuelleFertig(h);
+        return b ? Promise.resolve(b) : info(h);
+      });
       weiter();
       const u = { k, name, szene, info, weiter, fortschritt };
       let e: Eingefuegt;

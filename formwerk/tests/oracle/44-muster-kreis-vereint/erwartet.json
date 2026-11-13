@@ -1,0 +1,12 @@
+{
+  "quelle": "analytisch",
+  "methode": "Kreuz aus zwei Balken 2L × w, die sich im Quadrat w × w überlappen: Grundfläche 2 · 2Lw − w², Umfang 4w + 8(L − w/2); um t hoch: V = A₂t, A = 2A₂ + Umfang·t; symmetrisch; Flächen Deckel, Boden, 12 Seiten",
+  "werte": {"L": 30, "w": 6, "t": 5, "A2": "2*2*L*w - w^2", "U": "4*w + 8*(L - w/2)"},
+  "koerper": 1,
+  "volumen": "A2*t",
+  "flaeche": "2*A2 + U*t",
+  "schwerpunkt": [0, 0, "t/2"],
+  "huelle": {"min": ["-L", "-L", 0], "max": ["L", "L", "t"]},
+  "flaechen": 14,
+  "form": {"kreismuster": {"n": 4, "teil": {"quader": ["L", "w", "t"], "um": [0, "-w/2", 0]}}}
+}

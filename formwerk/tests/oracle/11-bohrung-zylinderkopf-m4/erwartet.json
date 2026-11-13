@@ -1,0 +1,28 @@
+{
+  "quelle": "analytisch",
+  "methode": "M4 Zylinderkopf (ISO 4762): Schaft d = 4,5 + 0,2 = 4,7; Senkung DIN 974-1 D = 8 + Kopfzugabe 0,25 = 8,25, Tiefe t = 4,4 + Kopftiefe-Zugabe 0,2 = 4,6; V = abc − πrs²(c − t) − πrk²t; A = 2(ab + bc + ca) − 2πrs² + 2πrk·t + 2πrs(c − t) (Deckel −πrk², Boden −πrs², Absatz +π(rk² − rs²)); Flächen 6 + Schaft + Senkungsmantel + Absatz",
+  "werte": {
+    "a": 40,
+    "b": 30,
+    "c": 10,
+    "rs": "(4.5 + 0.2)/2",
+    "rk": "(8 + 0.25)/2",
+    "t": "4.4 + 0.2",
+    "Vp": "a*b*c",
+    "Vs": "pi*rs^2*(c - t)",
+    "Vk": "pi*rk^2*t"
+  },
+  "koerper": 1,
+  "volumen": "Vp - Vs - Vk",
+  "flaeche": "2*(a*b + b*c + c*a) - 2*pi*rs^2 + 2*pi*rk*t + 2*pi*rs*(c - t)",
+  "schwerpunkt": ["a/2", "b/2", "(Vp*c/2 - Vs*(c - t)/2 - Vk*(c - t/2))/(Vp - Vs - Vk)"],
+  "huelle": {"min": [0, 0, 0], "max": ["a", "b", "c"]},
+  "flaechen": 9,
+  "form": {
+    "abziehen": [
+      {"quader": ["a", "b", "c"]},
+      {"zylinder": {"r": "rs", "h": "c+2"}, "um": ["a/2", "b/2", -1]},
+      {"zylinder": {"r": "rk", "h": "t + 1"}, "um": ["a/2", "b/2", "c - t"]}
+    ]
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "notiz": "Quader 40 × 40 × 20 vereint mit Zylinder r = 12, h = 40, dessen Achse auf der Seitenfläche x = 40 steht",
+  "schritte": [
+    {"befehl": "koerper.quader", "parameter": {"ecke": [0, 0, 0], "groesse": [40, 40, 20]}, "als": "$q"},
+    {
+      "befehl": "koerper.zylinder",
+      "parameter": {"mitte": [40, 20, 0], "radius": 12, "hoehe": 40},
+      "als": "$z"
+    },
+    {"befehl": "koerper.vereinen", "auswahl": {"objekte": ["$q", "$z"]}}
+  ]
+}

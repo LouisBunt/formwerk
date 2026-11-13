@@ -1,0 +1,11 @@
+{
+  "notiz": "Arm 30 × 6 × 5 ab dem Ursprung, viermal im Kreis um Z (transform.muster, vereinen=an) – die Arme überlappen in der Mitte: ein Kreuz",
+  "schritte": [
+    {"befehl": "koerper.quader", "parameter": {"ecke": [0, -3, 0], "groesse": [30, 6, 5]}, "als": "$a"},
+    {
+      "befehl": "transform.muster",
+      "auswahl": {"objekte": ["$a"]},
+      "antworten": ["art=kreis", "achse=z", "@0,0,0", "anzahl=4", "winkel=360", "vereinen=an", "fertig"]
+    }
+  ]
+}

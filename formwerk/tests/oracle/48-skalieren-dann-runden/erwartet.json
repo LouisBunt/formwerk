@@ -1,0 +1,35 @@
+{
+  "quelle": "analytisch",
+  "methode": "×2 um die Unterseitenmitte (10, 5, 0): Quader 40 × 20 × 10 ab (−10, −5, 0); Kante r = 3 (Welt) gerundet wie Fall 13: V = abc − (1 − π/4)r²a, A = 2(ab + bc + ca) − 2ra + πra/2 − 2(1 − π/4)r², Zwickel-Schwerpunkt aus Quadrat minus Viertelkreis",
+  "werte": {
+    "a": 40,
+    "b": 20,
+    "c": 10,
+    "r": 3,
+    "x0": -10,
+    "y0": -5,
+    "As": "(1 - pi/4)*r^2",
+    "ys": "(r^2*r/2 - pi*r^2/4*(r - 4*r/(3*pi)))/As",
+    "zs": "(r^2*(c - r/2) - pi*r^2/4*(c - r + 4*r/(3*pi)))/As",
+    "V0": "a*b*c",
+    "Vs": "As*a"
+  },
+  "koerper": 1,
+  "volumen": "V0 - Vs",
+  "flaeche": "2*(a*b + b*c + c*a) - 2*r*a + pi*r*a/2 - 2*As",
+  "schwerpunkt": ["x0 + a/2", "y0 + (V0*b/2 - Vs*ys)/(V0 - Vs)", "(V0*c/2 - Vs*zs)/(V0 - Vs)"],
+  "huelle": {"min": ["x0", "y0", 0], "max": ["x0 + a", "y0 + b", "c"]},
+  "flaechen": 7,
+  "form": {
+    "abziehen": [
+      {"quader": ["a", "b", "c"]},
+      {
+        "abziehen": [
+          {"quader": ["a+2", "r+1", "r+1"], "um": [-1, -1, "c-r"]},
+          {"zylinder": {"r": "r", "h": "a+2"}, "drehen": [0, 90, 0], "um": [-1, "r", "c-r"]}
+        ]
+      }
+    ],
+    "um": ["x0", "y0", 0]
+  }
+}

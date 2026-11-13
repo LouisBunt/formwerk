@@ -1,0 +1,8 @@
+{
+  "notiz": "Platte [−25, 25]² × [−20, 0] minus Kugel r = 15 um den Ursprung – die untere Halbkugel fehlt",
+  "schritte": [
+    {"befehl": "koerper.quader", "parameter": {"mitte": [0, 0, -20], "groesse": [50, 50, 20]}, "als": "$p"},
+    {"befehl": "koerper.kugel", "parameter": {"mitte": [0, 0, 0], "radius": 15}, "als": "$k"},
+    {"befehl": "koerper.abziehen", "auswahl": {"objekte": ["$p", "$k"]}}
+  ]
+}

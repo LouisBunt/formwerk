@@ -4,48 +4,22 @@
 // Ein Klick aufs Etikett öffnet ein Feld an Ort und Stelle (Ausdrücke wie „40+5“): Enter = bearbeiten.mass mit
 // {id, achse, wert, anker} (ein Schritt), Alt+Enter = die linke bzw. vordere Seite bleibt, Esc bricht ab, Tab springt
 // zum nächsten Etikett. Mehrere Objekte gewählt: Etiketten der gemeinsamen Hülle, nur Anzeige.
-// Die Regeln stehen in werkzeuge/masse.ts; die Etiketten rechnen nur Projektionen (Hülle je Handle zwischengespeichert).
+// Die Regeln stehen in werkzeuge/masse.ts; die Etiketten rechnen nur Projektionen. Die Hülle der Auswahl kommt aus
+// masshuelle.ts (lokale Hüllen, genau nur die Teile am Rand – Schluss-Review 1.1: kein Kreislauf bei großen Auswahlen).
 
 import type { RefObject } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { aktiv, starten, zahlLesen } from "../../befehle/rahmen.ts";
 import type { Vec3 } from "../../kern2/protokoll.ts";
-import type { SzObjekt } from "../../szene/szene.ts";
-import { abbildungVon, ACHSEN, eckenTreu, etikettenKanten, type Huelle, MASS_ID, MASS_NAMEN, type MassAchse, mmText, standardAnker, weltHuelle } from "../../werkzeuge/masse.ts";
+import { abbildungVon, ACHSEN, etikettenKanten, MASS_ID, MASS_NAMEN, type MassAchse, mmText, standardAnker } from "../../werkzeuge/masse.ts";
 import { einstellungen } from "../../zustand/einstellungen.ts";
 import { aktiveAnsicht2 } from "../ansicht/bindung2.ts";
 import { griffSichtbar, schnittEbene } from "../ansicht/schnitt.ts";
 import { kameraTakt } from "../hilfen.ts";
-import { infoFertig, infoVon, weltHuelleFertig, weltHuelleVon } from "../infos.ts";
 import { auswahlModus, zustand } from "../zustand.ts";
+import { auswahlHuelle, istMassTeil } from "./masshuelle.ts";
 
 const VERSATZ = 8; // px nach außen
-
-export function huelleVon(o: SzObjekt, nachladen: () => void): Huelle | null {
-  if (o.art === "netz") {
-    const q = o.netz.positionen;
-    const min: Vec3 = [Infinity, Infinity, Infinity], max: Vec3 = [-Infinity, -Infinity, -Infinity];
-    const m = o.platzierung;
-    for (let i = 0; i + 2 < q.length; i += 3) {
-      const p: Vec3 = [m[0] * q[i] + m[4] * q[i + 1] + m[8] * q[i + 2] + m[12], m[1] * q[i] + m[5] * q[i + 1] + m[9] * q[i + 2] + m[13], m[2] * q[i] + m[6] * q[i + 1] + m[10] * q[i + 2] + m[14]];
-      for (let a = 0; a < 3; a++) (min[a] = Math.min(min[a], p[a])), (max[a] = Math.max(max[a], p[a]));
-    }
-    return { min, max };
-  }
-  if (o.art !== "koerper") return null;
-  if (!eckenTreu(o.platzierung)) {
-    // gedreht: die exakte Hülle aus dem Kern (eingebacken), bis dahin keine Etiketten
-    const w = weltHuelleFertig(o.handle, o.platzierung);
-    if (!w) void weltHuelleVon(o.handle, o.platzierung).then(nachladen, () => {});
-    return w ?? null;
-  }
-  const i = infoFertig(o.handle);
-  if (!i) {
-    void infoVon(o.handle).then(nachladen, () => {});
-    return null;
-  }
-  return weltHuelle(i, o.platzierung);
-}
 
 interface Etikett {
   achse: MassAchse;
@@ -86,10 +60,7 @@ export function Masse({ ansicht }: { ansicht: RefObject<HTMLElement | null> }) {
   const modus = auswahlModus.value;
   const befehl = aktiv.value;
   const an = einstellungen.value.masseZeigen;
-  const ids = z.auswahl.objekte.filter((id) => {
-    const o = z.szene.objekte.get(id);
-    return o?.art === "koerper" || o?.art === "netz";
-  });
+  const ids = z.auswahl.objekte.filter((id) => istMassTeil(z.szene.objekte.get(id)));
   useEffect(() => setOffen(null), [ids.join("|")]);
   useEffect(() => {
     if (offen) eingabe.current?.select();
@@ -97,12 +68,10 @@ export function Masse({ ansicht }: { ansicht: RefObject<HTMLElement | null> }) {
   const a = aktiveAnsicht2();
   if (!an || modus !== "koerper" || befehl || !ids.length || z.auswahl.teile.length || !a) return null;
   // Hülle der Auswahl (bei mehreren die gemeinsame)
-  let h: Huelle | null = null;
-  for (const id of ids) {
-    const x = huelleVon(z.szene.objekte.get(id)!, () => neu((n) => n + 1));
-    if (!x) return null;
-    h = h ? { min: h.min.map((v, i) => Math.min(v, x.min[i])) as Vec3, max: h.max.map((v, i) => Math.max(v, x.max[i])) as Vec3 } : x;
-  }
+  const h = auswahlHuelle(
+    ids.map((id) => z.szene.objekte.get(id)).filter(istMassTeil),
+    () => neu((n) => n + 1),
+  );
   if (!h) return null;
   if (!griffSichtbar(schnittEbene.value, h.max[2])) return null; // F14: ein Schnitt durch das Objekt – die Maße gelten dem ganzen Modell, nicht dem Rest
   const r = ansicht.current?.getBoundingClientRect();

@@ -1,0 +1,19 @@
+{
+  "quelle": "analytisch",
+  "methode": "Gedreht: Quader x 10…30, y −10…30, z 0…10; minus Zylinder r × c bei (20, 25): V = abc − πr²c, A = 2(ab + bc + ca) − 2πr² + 2πrc, Schwerpunkt y aus Quader (10) und Loch (25); der Zylinder ist im Netz ein eingeschriebenes Vieleck (Export-Feinheit des Netz-Booleans: Sehne s = 0,0002 × 16 = 0,0032 mm bei 16,5 mm Diagonale): das Loch ist um höchstens s × Mantel 2πrc kleiner – Toleranz rel 2 × s · 2πrc / V, Oberfläche 0,025 mm",
+  "werte": {"a": 40, "b": 20, "c": 10, "r": 4, "s": 0.0032, "V0": "a*b*c", "Vl": "pi*r^2*c"},
+  "koerper": 1,
+  "volumen": "V0 - Vl",
+  "flaeche": "2*(a*b + b*c + c*a) - 2*pi*r^2 + 2*pi*r*c",
+  "schwerpunkt": [20, "(V0*10 - Vl*25)/(V0 - Vl)", "c/2"],
+  "huelle": {"min": [10, -10, 0], "max": [30, 30, "c"]},
+  "vergleich": ["koerper", "volumen", "flaeche", "schwerpunkt", "huelle"],
+  "toleranz": {"rel": "2*s*2*pi*r*c/(V0 - Vl)", "oberflaeche": 0.025},
+  "roundtrip": ["stl", "3mf"],
+  "form": {
+    "abziehen": [
+      {"quader": ["b", "a", "c"], "um": [10, -10, 0]},
+      {"zylinder": {"r": "r", "h": "c + 2"}, "um": [20, 25, -1]}
+    ]
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "quelle": "analytisch",
+  "methode": "Drehung um die Mitte (a/2, b/2): Volumen, Fläche und Schwerpunkt bleiben; Hülle ± (a cos 45° + b sin 45°)/2 um die Mitte",
+  "werte": {"a": 40, "b": 20, "c": 5, "w": 45, "hx": "(a*cos(w) + b*sin(w))/2", "hy": "(a*sin(w) + b*cos(w))/2"},
+  "koerper": 1,
+  "volumen": "a*b*c",
+  "flaeche": "2*(a*b + b*c + c*a)",
+  "schwerpunkt": ["a/2", "b/2", "c/2"],
+  "huelle": {"min": ["a/2 - hx", "b/2 - hy", 0], "max": ["a/2 + hx", "b/2 + hy", "c"]},
+  "flaechen": 6,
+  "form": {
+    "vereinen": [{"quader": ["a", "b", "c"], "um": ["-a/2", "-b/2", 0]}],
+    "drehen": [0, 0, "-w"],
+    "um": ["a/2", "b/2", 0]
+  }
+}

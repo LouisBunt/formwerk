@@ -489,17 +489,18 @@ await test("Per Fern ohne vorgegebene Datei: kein Dialog, sondern Fehler mit Hin
 // andere, was bindung2 aufruft oder setzt, schluckt sie
 function attrappe() {
   const gezeichnet = new Set<string>();
+  const huellen = new Map<string, string | null>(); // je Körper die zuletzt gezeichnete Darstellung (null = Netz)
   const z = { alles: 0, kamera: 0 };
   const teile: Record<string | symbol, unknown> = {
-    koerperSetzen: (id: string) => gezeichnet.add(id),
-    entfernen: (id: string) => gezeichnet.delete(id),
+    koerperSetzen: (id: string, _netz: unknown, _platz: unknown, o?: { huelle?: string }) => (gezeichnet.add(id), huellen.set(id, o?.huelle ?? null)),
+    entfernen: (id: string) => (gezeichnet.delete(id), huellen.delete(id)),
     ids: () => [...gezeichnet],
     koerperAnzahl: () => gezeichnet.size,
     alles: () => (z.alles++, z.kamera++),
     kameraLesen: () => ({ position: [z.kamera, 0, 0] }),
   };
   const ansicht = new Proxy(teile, { get: (t, p) => (p in t ? t[p] : () => {}), set: (t, p, v) => ((t[p] = v), true) });
-  return { ansicht: ansicht as unknown as Parameters<typeof ansichtBinden2>[0], gezeichnet, z };
+  return { ansicht: ansicht as unknown as Parameters<typeof ansichtBinden2>[0], gezeichnet, huellen, z };
 }
 // Bis alle Netze da sind und der letzte Prüftakt von nachZeichnen (datei.ts) gelaufen ist
 async function fertigGezeichnet() {
@@ -573,6 +574,42 @@ await test("Ansicht: ein nicht vernetzbarer Körper wird gemeldet („1 von 3 K�
     eingriff = null;
     Object.assign(einpassenZeiten, zeiten);
     process.off("unhandledRejection", fang);
+    los();
+  }
+});
+
+// 1.1: Großer Import ist zäh → gleich „Hüllkörper zeigen“. Der Quader (aus der gemerkten Hülle) ist vor dem Netz fertig;
+// das spät fertige Netz darf ihn nicht ersetzen – und zurück auf normal zeichnet es dann doch.
+await test("Ansicht: Hüllquader, bevor die Netze da sind – die späten Netze ersetzen sie nicht; normal danach wieder", async () => {
+  leeren();
+  await handlesNachAufraeumen();
+  const v = attrappe();
+  const los = ansichtBinden2(v.ansicht);
+  const zeiten = { ...einpassenZeiten };
+  einpassenZeiten.takt = 10;
+  try {
+    eingriff = (art) => (art === "tessellieren" ? schlaf(300) : null);
+    const e = await dateiImportieren({ name: "probe.step", daten: probe.daten });
+    const ids = e.koerper.map((x) => x.id);
+    assert.ok(zeichnet.peek() > 0, "Netze noch in Arbeit");
+    const darstellen = (d: "quader" | null) => {
+      const z0 = zustand.peek();
+      let szene = z0.szene;
+      for (const id of ids) {
+        const { darstellung: _d, ...o } = szene.objekte.get(id) as Extract<SzObjekt, { art: "koerper" }>;
+        szene = mitObjekt(szene, d ? { ...o, darstellung: d } : o);
+      }
+      uebernehmen(d ? "Hüllquader" : "Normal", { ...z0, szene });
+    };
+    darstellen("quader");
+    await fertigGezeichnet();
+    assert.deepEqual(ids.map((id) => v.huellen.get(id)), ["quader", "quader", "quader"]);
+    darstellen(null);
+    await fertigGezeichnet();
+    assert.deepEqual(ids.map((id) => v.huellen.get(id)), [null, null, null]);
+  } finally {
+    eingriff = null;
+    Object.assign(einpassenZeiten, zeiten);
     los();
   }
 });
@@ -655,16 +692,20 @@ if (GROSSE_STEP && existsSync(GROSSE_STEP)) {
     const e = await dateiImportieren({ name: GROSSE_STEP, daten });
     console.log(`    ${e.koerper.length} Körper in ${((performance.now() - t0) / 1000).toFixed(1)} s, Warnungen: ${e.warnungen.join("; ") || "–"}${heap(h0)}`);
     assert.equal(e.koerper.length, soll.solids);
-    assert.equal(e.koerper[0].name, "rpi5-x100-case-v14 1");
-    assert.equal(e.koerper.at(-1)!.name, "rpi5-x100-case-v14 56");
+    // 1.1: eine Baugruppe – Namen aus ihren Produkten (die erste Platine 28-mal, das Gehäuse am Ende), alle 56 Instanzen
+    // zugeordnet (Ecken bis zur Unsicherheit 0,01 mm der Datei neben ihren Kurven), als Bezug ohne „Im Export“
+    assert.equal(e.koerper[0].name, "PCB_for REF 060923 1");
+    assert.equal(e.koerper.at(-1)!.name, "Spacer 4");
+    assert.ok(!e.warnungen.some((w) => /ohne Platz/.test(w)), e.warnungen.join("; "));
     const ks = koerper();
+    assert.ok(ks.every((o) => o.druckbar === false), "Bezug: Im Export aus");
     for (const o of ks) assert.ok((await info(o.handle)).gueltig, `${o.name} ungültig`);
     naheMeldung(e.koerper.reduce((s, x) => s + x.volumen, 0), GROSSE_STEP_V_PRUSA, 1e-3);
     assert.ok(e.koerper.every((x) => x.volumen > 0));
     naheMeldung((await huelle(ks)).min[2], 0);
     // Die zwei „USB for REF“ (je 608 Flächen, zwei davon vernetzt BRepMesh nicht): jede Qualität klappt, fwkern
     // repariert beide Flächen, WASM lässt sie aus
-    const usb = ks.filter((x) => / 3[67]$/.test(x.name));
+    const usb = ks.filter((x) => /^USB for REF \d$/.test(x.name));
     assert.equal(usb.length, 2);
     for (const o of usb) {
       const fl = (await info(o.handle)).flaechen.length;

@@ -116,6 +116,8 @@ test("E4: Strg+E ⏎ → 3MF mit 2 Objekten; PrusaSlicer meldet beide dicht (fal
   const modell = strFromU8(unzipSync(readFileSync(pfad!))["3D/3dmodel.model"]);
   expect(modell.match(/<object\b/g)).toHaveLength(2);
   expect(modell.match(/<item\b/g), "beide Objekte im <build>").toHaveLength(2); // GPT-Fund: definiert ≠ gedruckt
+  // Als Flatpak sieht PrusaSlicer den Temp-Ordner nicht (Sandkasten) und bleibt hängen oder liest nichts – auslassen
+  if (spawnSync("sh", ["-c", 'grep -qs flatpak "$(command -v prusa-slicer)"']).status === 0) return test.info().annotations.push({ type: "übersprungen", description: "prusa-slicer läuft als Flatpak (sieht die Datei nicht)" });
   const p = spawnSync("prusa-slicer", ["--info", pfad!], { encoding: "utf8", timeout: 60_000 });
   if ((p.error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") return test.info().annotations.push({ type: "übersprungen", description: "prusa-slicer nicht installiert" });
   expect(p.error, "prusa-slicer startet").toBeUndefined();

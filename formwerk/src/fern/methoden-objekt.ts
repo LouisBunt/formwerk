@@ -11,7 +11,7 @@ import { k, mitHerkunft, stand, uebernehmen, zustand } from "../app/zustand.ts";
 import { bearbeitbar } from "../erzeuger/registry.ts";
 import type { Matrix4, Vec3 } from "../kern2/protokoll.ts";
 import { mitObjekt, neueId, type Szene, type SzObjekt } from "../szene/szene.ts";
-import { ankerAus, merkmalEntfernen, merkmaleNachrechnen } from "../werkzeuge/merkmale.ts";
+import { alsBearbeitet, ankerAus, merkmalEntfernen, merkmaleNachrechnen } from "../werkzeuge/merkmale.ts";
 import { anwenden, einheit, invers, kreuz, laenge, mal, matMal, minus, punkt, saeubern, verschiebung } from "../werkzeuge/mathe.ts";
 import type { BefehlKurz } from "./ergebnisse.ts";
 import { objekteKurz } from "./kurzform.ts";
@@ -65,7 +65,7 @@ function ausrichtenText(a: NonNullable<Params<"objekt.aendern">["ausrichten"]>):
 
 function schrittName(p: Params<"objekt.aendern">, objekte: readonly SzObjekt[]): string {
   const wer = objekte.length === 1 ? objekte[0]!.name : `${objekte.length} Objekte`;
-  const felder = (["name", "sichtbar", "gesperrt", "farbe", "imExport", "gruppe", "platzierung", "ausrichten", "merkmal"] as const).filter((x) => p[x] !== undefined);
+  const felder = (["name", "sichtbar", "gesperrt", "farbe", "imExport", "gruppe", "platzierung", "ausrichten", "merkmal", "darstellung"] as const).filter((x) => p[x] !== undefined);
   if (felder.length === 1) {
     switch (felder[0]) {
       case "name":
@@ -84,6 +84,8 @@ function schrittName(p: Params<"objekt.aendern">, objekte: readonly SzObjekt[]):
         return `Platzieren: ${wer}`;
       case "merkmal":
         return p.merkmal!.entfernen ? `Merkmal entfernen: ${wer}` : `Merkmal versetzen: ${wer}`;
+      case "darstellung":
+        return p.darstellung === "quader" ? `Hüllquader: ${wer}` : p.darstellung === "konvex" ? `Konvexe Hülle: ${wer}` : `Normal zeigen: ${wer}`;
     }
   }
   return `Objekt ändern: ${wer} (${felder.join(", ")})`;
@@ -123,7 +125,7 @@ async function merkmalVersetzen(o: Koerper, p: NonNullable<NonNullable<Params<"o
   const r = await merkmaleNachrechnen(k(), { basis: o.basisHandle, merkmale, signal: kx.signal });
   const tags = new Set((await k().anfrage("info", { handle: r.handle }, { signal: kx.signal })).flaechen.map((x0) => x0.tag));
   const hinweise = [...r.hinweise, ...(r.verwaist.includes(id) ? [`Merkmal ${id} trifft dort nicht – verwaist (nicht abgezogen)`] : [])];
-  return { koerper: { ...o, handle: r.handle, merkmale: r.merkmale, flaechenFarben: o.flaechenFarben.filter(([t]) => tags.has(t)) }, hinweise };
+  return { koerper: alsBearbeitet(o, { ...o, handle: r.handle, merkmale: r.merkmale, flaechenFarben: o.flaechenFarben.filter(([t]) => tags.has(t)) }), hinweise };
 }
 
 // objekt.aendern ohne Verteiler (auch als Stapel-Schritt)
@@ -131,7 +133,7 @@ export async function objektAendernFern(p: Params<"objekt.aendern">, kx: FernKon
   standPruefen(p.erwarteterStand);
   befehlFrei("Objekt ändern");
   const objekte = [...new Map(p.ids.map((r) => objektRef(r)).map((o) => [o.id, o])).values()];
-  const nurSperre = (["name", "sichtbar", "farbe", "imExport", "gruppe", "platzierung", "ausrichten", "merkmal"] as const).every((x) => p[x] === undefined);
+  const nurSperre = (["name", "sichtbar", "farbe", "imExport", "gruppe", "platzierung", "ausrichten", "merkmal", "darstellung"] as const).every((x) => p[x] === undefined);
   // Objekt-Sperre (szene/sperre.ts): Fern sperrt, entsperren kann nur Louis; Gesperrtes ändert Fern nicht
   for (const o of objekte) {
     if (!o.gesperrt) continue;
@@ -139,9 +141,9 @@ export async function objektAendernFern(p: Params<"objekt.aendern">, kx: FernKon
     if (!nurSperre) throw new FernFehler("verboten", `„${o.name}“ (${o.id}) ist gesperrt – Louis entsperrt es, dann geht die Änderung`, { stattdessen: SPERRE_STATTDESSEN });
   }
   const teilArt = (o: SzObjekt) => o.art === "koerper" || o.art === "netz";
-  if (p.imExport !== undefined || p.platzierung !== undefined || p.ausrichten !== undefined) {
+  if (p.imExport !== undefined || p.platzierung !== undefined || p.ausrichten !== undefined || p.darstellung !== undefined) {
     const falsch = objekte.find((o) => !teilArt(o));
-    if (falsch) throw new FernFehler("verboten", `„${falsch.name}“ ist ein${falsch.art === "kurve" ? "e Kurve" : ` Objekt der Art ${falsch.art}`} – imExport, platzierung und ausrichten gelten für Körper und Netzkörper`, { stattdessen: "Kurven und Ebenen mit formwerk_befehl verschieben (transform.verschieben)" });
+    if (falsch) throw new FernFehler("verboten", `„${falsch.name}“ ist ein${falsch.art === "kurve" ? "e Kurve" : ` Objekt der Art ${falsch.art}`} – imExport, platzierung, ausrichten und darstellung gelten für Körper und Netzkörper`, { stattdessen: "Kurven und Ebenen mit formwerk_befehl verschieben (transform.verschieben)" });
   }
   if (p.merkmal && objekte[0]!.art !== "koerper") throw new FernFehler("verboten", `„${objekte[0]!.name}“ ist kein Körper – Merkmale tragen nur Körper`, {});
   if (p.merkmal && !(objekte[0] as Koerper).merkmale?.some((m) => m.id === p.merkmal!.id)) {
@@ -198,7 +200,19 @@ export async function objektAendernFern(p: Params<"objekt.aendern">, kx: FernKon
   // Gruppe: Id oder Name (ohne Groß/klein); ein neuer Name legt sie an
   let gruppe: string | undefined;
   if (typeof p.gruppe === "string") {
-    const g = szene.gruppen.find((x) => x.id === p.gruppe) ?? szene.gruppen.find((x) => x.name.toLowerCase() === p.gruppe!.toLowerCase());
+    let g = szene.gruppen.find((x) => x.id === p.gruppe);
+    if (!g) {
+      // Name: gleichnamige Gruppen gibt es nach jedem Baugruppen-Import (je Unterbaugruppe eine) – nicht still die erste
+      const gleich = szene.gruppen.filter((x) => x.name.toLowerCase() === p.gruppe!.toLowerCase());
+      if (gleich.length > 1) {
+        const eltern = (x: (typeof gleich)[number]) => (x.eltern !== undefined ? szene.gruppen.find((y) => y.id === x.eltern)?.name : undefined);
+        throw new FernFehler("mehrdeutig", `„${p.gruppe}“ heißen ${gleich.length} Gruppen – Id nehmen: ${gleich.slice(0, 10).map((x) => `${x.id}${eltern(x) ? ` (in „${eltern(x)}“)` : ""}`).join(", ")}`, {
+          name: p.gruppe,
+          kandidaten: gleich.slice(0, 20).map((x) => ({ id: x.id, name: x.name, art: "gruppe", ...(x.eltern !== undefined && { eltern: x.eltern }) })),
+        });
+      }
+      g = gleich[0];
+    }
     if (g) gruppe = g.id;
     else {
       gruppe = neueId("g");
@@ -230,6 +244,10 @@ export async function objektAendernFern(p: Params<"objekt.aendern">, kx: FernKon
       o = (p.farbe === null ? rest : { ...rest, farbe: p.farbe }) as SzObjekt;
     }
     if (p.imExport !== undefined && teilArt(o)) o = { ...o, druckbar: p.imExport } as SzObjekt;
+    if (p.darstellung !== undefined && teilArt(o) && ((o as { darstellung?: string }).darstellung ?? null) !== p.darstellung) {
+      const { darstellung: _d, ...rest } = o as Extract<SzObjekt, { art: "koerper" | "netz" }>;
+      o = (p.darstellung === null ? rest : { ...rest, darstellung: p.darstellung }) as SzObjekt;
+    }
     if (p.gruppe !== undefined) {
       const { gruppe: _g, ...rest } = o;
       o = (gruppe === undefined ? rest : { ...rest, gruppe }) as SzObjekt;

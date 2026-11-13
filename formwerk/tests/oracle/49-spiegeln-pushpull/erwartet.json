@@ -1,0 +1,12 @@
+{
+  "quelle": "analytisch",
+  "methode": "Spiegelung an x = 20 legt die Bohrung nach x = 30; Oberseite um 5 versetzt, die Bohrung wächst mit: V = abH − πr²H (H = 15), A = 2(ab + bH + Ha) − 2πr² + 2πrH; Schwerpunkt x aus Platte (20) und Loch (30); Flächen 7",
+  "werte": {"a": 40, "b": 20, "H": 15, "r": 3, "V0": "a*b*H", "Vh": "pi*r^2*H"},
+  "koerper": 1,
+  "volumen": "V0 - Vh",
+  "flaeche": "2*(a*b + b*H + H*a) - 2*pi*r^2 + 2*pi*r*H",
+  "schwerpunkt": ["(V0*20 - Vh*30)/(V0 - Vh)", "b/2", "H/2"],
+  "huelle": {"min": [0, 0, 0], "max": ["a", "b", "H"]},
+  "flaechen": 7,
+  "form": {"abziehen": [{"quader": ["a", "b", "H"]}, {"zylinder": {"r": "r", "h": "H + 2"}, "um": [30, "b/2", -1]}]}
+}

@@ -1,0 +1,11 @@
+{
+  "notiz": "Skizze: Rechteck 40 × 30, alle vier Ecken R 5 (kurven.ecke in einem Lauf), 6 mm hochgezogen",
+  "schritte": [
+    {"befehl": "kurven.rechteck", "parameter": {"ecke": [0, 0, 0], "groesse": [40, 30]}, "als": "$s"},
+    {
+      "befehl": "kurven.ecke",
+      "parameter": {"punkte": {"objekt": "$s", "art": "element", "filter": {"typ": "punkt"}, "anzahl": 4}, "radius": 5}
+    },
+    {"befehl": "koerper.hochziehen", "parameter": {"profil": "$s", "hoehe": 6}}
+  ]
+}

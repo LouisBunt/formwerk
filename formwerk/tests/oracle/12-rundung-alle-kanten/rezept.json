@@ -1,0 +1,10 @@
+{
+  "notiz": "Quader 40 × 30 × 20, alle zwölf Kanten mit r = 3 gerundet (bearbeiten.rundung, Filter ohne Einschränkung)",
+  "schritte": [
+    {"befehl": "koerper.quader", "parameter": {"ecke": [0, 0, 0], "groesse": [40, 30, 20]}, "als": "$q"},
+    {
+      "befehl": "bearbeiten.rundung",
+      "parameter": {"kanten": {"objekt": "$q", "art": "kante", "filter": {}, "anzahl": 12}, "radius": 3}
+    }
+  ]
+}

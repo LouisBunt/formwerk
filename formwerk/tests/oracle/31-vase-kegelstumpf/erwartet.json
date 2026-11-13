@@ -1,0 +1,11 @@
+{
+  "quelle": "analytisch",
+  "methode": "Drehkörper eines geraden Profils = Kegelstumpf r1 → r2 über H: V = πH(r1² + r1r2 + r2²)/3, A = πr1² + πr2² + π(r1 + r2)√(H² + (r2 − r1)²), Schwerpunkt z = H(r1² + 2r1r2 + 3r2²)/(4(r1² + r1r2 + r2²))",
+  "werte": {"H": 60, "r1": 10, "r2": 20},
+  "koerper": 1,
+  "volumen": "pi*H*(r1^2 + r1*r2 + r2^2)/3",
+  "flaeche": "pi*r1^2 + pi*r2^2 + pi*(r1 + r2)*sqrt(H^2 + (r2 - r1)^2)",
+  "schwerpunkt": [0, 0, "H*(r1^2 + 2*r1*r2 + 3*r2^2)/(4*(r1^2 + r1*r2 + r2^2))"],
+  "huelle": {"min": ["-r2", "-r2", 0], "max": ["r2", "r2", "H"]},
+  "form": {"zylinder": {"r": "r1", "r2": "r2", "h": "H"}}
+}

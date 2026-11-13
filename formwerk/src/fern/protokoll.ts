@@ -85,6 +85,8 @@ export const FAEHIGKEITEN: readonly string[] = Object.freeze([
   // K2 (0.9.x): Bedingungen und Maße in teile.suchen (typ bedingung/mass, regel), parameter für messen.mass und
   // skizze.getrieben
   "teile.suchen.regeln",
+  // 1.1: Hüllkörper zeigen (große Baugruppen) – objekt.aendern {darstellung: "quader" | "konvex" | null}
+  "objekt.aendern.darstellung",
 ]);
 
 // ── Grenzen und Vorgaben ─────────────────────────────────────────────────────────────────────────────────
@@ -121,6 +123,10 @@ export const VORGABEN = Object.freeze({
   teileMax: 50,
   seiteMax: 50, // Flächen/Kanten je Seite in objekt.info
   szeneBudget: 2000, // Zeichen: szene.lesen kurz ohne max (~14 Objekte), dann Seiten
+  szeneObjekteMin: 1000, // Zeichen: so viel bleibt den Objekten einer Seite mindestens (~7), auch wenn der Kopf groß ist
+  szeneAuswahlMax: 20, // szene.lesen kurz: so viele gewählte Ids im Kopf, darüber nur die ersten + anzahl
+  szeneGruppenMax: 16, // szene.lesen kurz: bis hier alle Gruppen im Kopf, darüber nur die der gezeigten Objekte (+ Eltern)
+  szeneGruppenSeite: 40, // … und davon höchstens so viele
   winkelToleranz: 1, // Grad (teile.suchen normale/richtung)
   toleranz: 1e-3, // mm (teile.suchen z/radius/extrem)
   offenFristMs: 300_000, // offenLassen: so lange wartet ein offener Fernbefehl auf befehl.antworten
@@ -245,6 +251,8 @@ export const METHODEN = {
   "live.freigeben": { ziel: "renderer", aendert: false, zeitlimitMs: 120 * SEK, maxZeitlimitMs: 300 * SEK, wirkung: "ansicht" }, // wartet auf Louis' Ja in der Leiste (1.0)
   // pfad wie projekt.einfuegen geprüft (Erlaubnis, gesperrte Ordner): die App liest ihn, sobald Louis wählt
   "live.uebergabe": { ziel: "renderer", aendert: false, zeitlimitMs: 130 * SEK, maxZeitlimitMs: 150 * SEK, wirkung: "szene", datei: { param: "pfad", zweck: "projekt", art: "lesen", pflicht: true } },
+  // ── 1.1: Kollisionen ganzer Szenen – lesend und frei wie messen (Kopien im Kern werden wieder frei) ──
+  "kollisionen.pruefen": { ziel: "renderer", aendert: false, zeitlimitMs: 120 * SEK, maxZeitlimitMs: 600 * SEK, wirkung: "lesen" },
 } as const satisfies Record<string, MethodenEintrag>;
 
 export type Methode = keyof typeof METHODEN;
@@ -681,7 +689,9 @@ export interface ObjektBild {
   platzierung: Matrix4;
   gruppe?: string;
   farbe?: string; // #rrggbb
-  druckbar?: boolean; // in der App „Im Export“
+  druckbar?: boolean; // in der App „Im Export“ (Körper und Netzkörper)
+  darstellung?: "quader" | "konvex"; // 1.1: als Hüllkörper gezeigt (objekt.aendern {darstellung})
+  herkunft?: { datei: string; pfad?: string[]; bearbeitet?: true }; // 1.1: aus einem Import (Baugruppen-Pfad)
   erzeuger?: ErzeugerBild; // fehlt nach Direktbearbeitung
   ebene?: EbeneBild;
   groesse?: number;
@@ -964,6 +974,41 @@ export interface MessenBild {
   kollision?: boolean; // zwei Körper: berühren oder durchdringen sich (Abstand 0)
   ueberlappung?: { volumen: number; min?: Vec3; max?: Vec3 }; // art ueberlappung: gemeinsames Volumen
   wand?: { wand: number; von: Vec3; nach: Vec3; gegen?: number; exakt?: true }; // art wand: von a nach innen
+  stand: number;
+}
+
+// ── 1.1 Kollisionen ──
+// Ein Befund: Kollision (Durchdringung dicker als die Toleranz) oder zu nah (Abstand unter dem Mindestabstand).
+// von/nach: Punktpaar (zu nah: auf a bzw. b; Kollision: Anfang und Ende des tiefsten Abschnitts durch die Überlappung)
+export interface KollisionsPaarBild {
+  a: string;
+  b: string;
+  aName: string;
+  bName: string;
+  art: "kollision" | "nah";
+  abstand: number; // 0 bei Kollision
+  von: Vec3;
+  nach: Vec3;
+  tiefe?: number; // Kollision: Dicke der Überlappung (Netz; exakt mindestens 2·Volumen/Oberfläche des Kern-Schnitts)
+  volumen?: number; // Kollision: gemeinsames Volumen (exakt aus dem Kern, sonst grob aus dem Netz)
+  min?: Vec3; // Kollision: Bereich der Überlappung (exakt: Hülle des Kern-Schnitts)
+  max?: Vec3;
+  exakt?: true; // vom Kern bestätigt
+}
+export interface KollisionenBild {
+  kollisionen: number;
+  nah: number;
+  beruehrungen: number; // ausgenommen (bis zur Toleranz)
+  koerper: number; // geprüfte Teile
+  paare: number; // nahe Paare nach der Breitphase
+  ausgelassen?: { gruppe: number; gesperrt: number };
+  exakt: number; // vom Kern bestätigte Paare
+  unsicher?: number; // knappe Paare ohne Kern-Bestätigung (Budget, Kernfehler) – ihr Urteil stammt nur vom Netz
+  dauerMs: number;
+  befunde: KollisionsPaarBild[];
+  ab?: number; // erste gezeigte Nummer (nur beim Blättern, ab > 0)
+  weitere?: number; // nach den gezeigten (ab + max) noch übrig
+  text?: string; // Bericht (text: true)
   stand: number;
 }
 
@@ -1291,12 +1336,14 @@ const ObjektAendernFelder = {
   platzierung: Platzierung.optional().describe("Absolute Platzierung (Körper, Netzkörper); skaliert sperrt den Erzeuger"),
   ausrichten: AusrichtenAuftrag.optional().describe("Jedes Objekt einzeln: Hülle an min/mitte/max des Ursprungs (0) bzw. der Hülle von an – z: min legt es auf die Grundebene"),
   merkmal: MerkmalAuftrag.optional(),
+  // 1.1 (FAEHIGKEITEN „objekt.aendern.darstellung“): Hüllkörper zeigen – nur Anzeige, die Form bleibt
+  darstellung: z.union([z.enum(["quader", "konvex"]), z.null()]).optional().describe("Körper/Netzkörper als Hüllquader oder konvexe Hülle zeigen; null = normal (nur Anzeige)"),
 };
 const objektAendernPruefen = (p: { ids: string[]; name?: string; merkmal?: unknown; [k: string]: unknown }, ctx: z.RefinementCtx) => {
   if (p.name !== undefined && p.ids.length !== 1) ctx.addIssue({ code: "custom", message: "name nur bei genau einer Id", path: ["name"] });
   if (p.merkmal !== undefined && p.ids.length !== 1) ctx.addIssue({ code: "custom", message: "merkmal nur bei genau einer Id", path: ["merkmal"] });
   if (p.platzierung !== undefined && p.ausrichten !== undefined) ctx.addIssue({ code: "custom", message: "platzierung oder ausrichten, nicht beides", path: ["ausrichten"] });
-  const aenderungen = ["name", "sichtbar", "gesperrt", "farbe", "imExport", "gruppe", "platzierung", "ausrichten", "merkmal"];
+  const aenderungen = ["name", "sichtbar", "gesperrt", "farbe", "imExport", "gruppe", "platzierung", "ausrichten", "merkmal", "darstellung"];
   if (!aenderungen.some((k) => p[k] !== undefined)) ctx.addIssue({ code: "custom", message: `nichts zu ändern – ${aenderungen.join(", ")}`, path: [] });
 };
 export const ObjektAendern = z.strictObject(ObjektAendernFelder).superRefine(objektAendernPruefen);
@@ -1451,6 +1498,25 @@ export const ObjektInfoLesen = z.strictObject({
 export const idOderIds = (p: { id?: string; ids?: string[] }, ctx: z.RefinementCtx) => {
   if ((p.id === undefined) === (p.ids === undefined)) ctx.addIssue({ code: "custom", message: "id oder ids – genau eins", path: ["id"] });
 };
+
+// 1.1 kollisionen.pruefen (ohne superRefine, damit der MCP `detail` weglassen kann)
+export const KollisionenParams = z.strictObject({
+  a: ObjRefs.min(1).optional().describe("Liste A (Id/Name); fehlt: alle gegen alle; ein Teil allein: gegen den Rest"),
+  b: z.union([ObjRefs.min(1), z.literal("rest")]).optional().describe("Liste B; „rest“ = alle übrigen; fehlt: A untereinander"),
+  mindestabstand: z.number().min(0).max(1000).optional().describe("mm, näher = zu nah (Standard 0)"),
+  toleranz: z.number().min(0).max(100).optional().describe("Berührtoleranz mm (Standard 0,01)"),
+  exakt: z.boolean().optional().describe("Paare im Kern bestätigen (Standard true)"),
+  gruppenAuslassen: z.boolean().optional().describe("Teile einer Gruppe nicht gegeneinander"),
+  gesperrteAuslassen: z.boolean().optional().describe("Zwei gesperrte nicht gegeneinander (Standard true)"),
+  ausgeblendete: z.boolean().optional().describe("Ausgeblendete mitprüfen"),
+  max: z.number().int().min(1).max(PARAM_GRENZEN.ids).optional().describe("Höchstens so viele Befunde (Standard 50, MCP 20)"),
+  ab: z.number().int().min(0).optional().describe("Befunde ab dieser Nummer (weiter.ab)"),
+  text: z.boolean().optional().describe("Bericht als Text dazu (dieselben Befunde)"),
+  detail: z.enum(["kurz", "voll"]).optional().describe("kurz: gerundet wie alle Kurzformen"),
+});
+export function kollisionsRegeln(p: { a?: unknown; b?: unknown }, ctx: z.RefinementCtx): void {
+  if (p.b !== undefined && p.a === undefined) ctx.addIssue({ code: "custom", message: "b gilt nur mit a", path: ["b"] });
+}
 
 export const PARAMS = {
   // Client meldet sich an; Antwort sagt, was die Instanz kann. Mehrfach erlaubt (ändert nur Name/cwd).
@@ -1818,6 +1884,8 @@ export const PARAMS = {
     fristS: z.number().int().min(1).max(120).optional().describe("So lange auf Louis' Wahl warten (Standard 120)"),
     wahl: z.enum(["einfuegen", "oeffnen"]).optional().describe("Louis hat schon gewählt (im Chat): die App führt es aus wie aus der Leiste – ohne Frage"),
   }),
+  // 1.1: ohne a alles gegen alles; a allein untereinander; a + b gegeneinander (b „rest“: alle übrigen)
+  "kollisionen.pruefen": KollisionenParams.superRefine(kollisionsRegeln),
 } as const satisfies Record<Methode, z.ZodType<Record<string, unknown>>>;
 
 export type Params<M extends Methode> = z.infer<(typeof PARAMS)[M]>;
@@ -1926,6 +1994,7 @@ export interface FernErgebnisse {
   "live.freigeben": LiveBild;
   // wahl: einfuegen · oeffnen · spaeter (Louis hat vertagt) · wartet (Frist um, die Leiste fragt weiter)
   "live.uebergabe": { wahl: "einfuegen" | "oeffnen" | "spaeter" | "wartet"; pfad: string; name: string; neu?: string[]; stand?: number; ersetzt?: true; grund?: string };
+  "kollisionen.pruefen": KollisionenBild;
 }
 // Rezepte (F6): immer { ok: true, … } – lesen/regal mit rezepte, die Änderungen mit rezept, objekte (kurz), werte, stand
 export type RezeptBild = { ok: true; stand: number; [schluessel: string]: unknown };
@@ -2049,7 +2118,7 @@ export type RahmenAbgleich = [
   Erwarte<Gleich<FeldKern, Omit<FeldBild, "startwert">>>,
   Erwarte<Gleich<keyof WahlOption, keyof WahlOptionBild>>,
   Erwarte<Gleich<WahlOption, WahlOptionBild>>,
-  Erwarte<Gleich<Exclude<keyof WahlGruppe, "kompakt" | "ort" | "abschnitt">, keyof WahlGruppeBild>>,
+  Erwarte<Gleich<Exclude<keyof WahlGruppe, "kompakt" | "ort" | "abschnitt" | "liste">, keyof WahlGruppeBild>>, // liste (1.1): nur Darstellung
   Erwarte<Gleich<InfoZeile, InfoZeileBild>>,
   Erwarte<Gleich<keyof LaufErgebnis, keyof LaufBild>>,
   Erwarte<Gleich<LaufErgebnis["status"], LaufBild["status"]>>,

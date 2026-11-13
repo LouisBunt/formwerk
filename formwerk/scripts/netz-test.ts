@@ -355,6 +355,62 @@ await test(`[${kernArt}] Netz schneiden (Weltebene, gedrehte Platzierung): zwei 
   assert.ok(relativ(volumen(netzVon(o)), 2000) < 1e-6 && relativ(volumen(netzVon(u)), 6000) < 1e-6);
 });
 
+await test(`[${kernArt}] Netz-Boolean mit einem Körper als Ziel: seine Maße (Flächen-Tags, Punkte) fallen weg, Maße an anderen Körpern bleiben; Speichern/Laden geht, Rückgängig bringt sie zurück`, async () => {
+  leer();
+  const quader = async (ecke: Vec3, groesse: Vec3) => (await k().anfrage("primitiv", { def: { art: "quader", ecke, groesse } })).koerper;
+  const koerper = (id: string, handle: number) => ({ id, name: id, art: "koerper", handle, platzierung: verschiebung([0, 0, 0]), sichtbar: true, gesperrt: false, druckbar: true, flaechenFarben: [] }) as SzObjekt;
+  const [ha, hb, hc] = [await quader([0, 0, 0], [20, 20, 10]), await quader([5, 5, -10], [5, 5, 30]), await quader([50, 0, 0], [10, 10, 10])];
+  laden({ szene: { ...leereSzene(), objekte: new Map([["a", koerper("a", ha)], ["b", koerper("b", hb)], ["c", koerper("c", hc)]]) }, auswahl: LEERE_AUSWAHL });
+  const flaechenZ = async (h: number) => (await k().anfrage("info", { handle: h })).flaechen.filter((f) => f.typ === "eben" && Math.abs(f.ebene!.normale[2]) > 0.99).map((f) => f.tag);
+  const [a1, a2] = await flaechenZ(ha), [c1, c2] = await flaechenZ(hc);
+  const mass = (id: string, ziele: unknown[]) => ({ id, name: id, art: "mass", massArt: "abstand", wert: 10, ziele, position: [0, 0, 20], sichtbar: true, gesperrt: false }) as SzObjekt;
+  const s0 = zustand.peek().szene;
+  const mitMassen = new Map([
+    ...s0.objekte,
+    ["mTag", mass("mTag", [{ objekt: "a", tag: a1 }, { objekt: "a", tag: a2 }])], // Abstand Ober-/Unterseite von a
+    ["mPunkt", mass("mPunkt", [{ objekt: "a", punkt: [0, 0, 0] }, { objekt: "a", punkt: [20, 0, 0] }])],
+    ["mQuer", mass("mQuer", [{ objekt: "a", punkt: [0, 0, 0] }, { objekt: "c", punkt: [50, 0, 0] }])], // Punktmaß a–c: mit a nicht mehr messbar
+    ["mC", mass("mC", [{ objekt: "c", tag: c1 }, { objekt: "c", tag: c2 }])], // an c: bleibt
+  ]);
+  laden({ szene: { ...s0, objekte: mitMassen }, auswahl: LEERE_AUSWAHL });
+  await projektSchreiben(); // vorher speicherbar
+  await netzBoolean("abziehen", ["a", "b"]);
+  const s = zustand.peek().szene;
+  assert.equal(s.objekte.get("a")?.art, "netz");
+  assert.ok(relativ(volumen(netzVon("a")), 20 * 20 * 10 - 5 * 5 * 10) < 1e-6);
+  assert.deepEqual([...s.objekte.values()].filter((o) => o.art === "mass").map((o) => o.id), ["mC"]);
+  const wieder = await projektLesen(await projektSchreiben()); // scheiterte: „Tag … gibt es an a nicht“
+  assert.deepEqual([...wieder.objekte.values()].map((o) => `${o.art}:${o.name}`).sort(), ["koerper:c", "mass:mC", "netz:a"]);
+  assert.ok(rueckgaengig());
+  assert.deepEqual([...zustand.peek().szene.objekte.values()].filter((o) => o.art === "mass").map((o) => o.id).sort(), ["mC", "mPunkt", "mQuer", "mTag"]);
+  // Ziel schon ein Netz (Werkzeug ein Körper mit Maß): nur das Maß am verbrauchten Werkzeug fällt weg
+  leer();
+  const n = await netzAnlegen("Block", quaderSuppe([0, 0, 0], [20, 20, 20]));
+  const s1 = zustand.peek().szene;
+  const [hb2, hc2] = [await quader([5, 5, -10], [5, 5, 30]), await quader([50, 0, 0], [10, 10, 10])]; // frisch: leer() gab die alten frei
+  laden({ szene: { ...s1, objekte: new Map([...s1.objekte, ["c", koerper("c", hc2)], ["b", koerper("b", hb2)]]) }, auswahl: LEERE_AUSWAHL });
+  const [d1, d2] = await flaechenZ(hc2);
+  const s2 = zustand.peek().szene;
+  laden({ szene: { ...s2, objekte: new Map([...s2.objekte, ["mC", mass("mC", [{ objekt: "c", tag: d1 }, { objekt: "c", tag: d2 }])]]) }, auswahl: LEERE_AUSWAHL });
+  await netzBoolean("abziehen", [n, "b"]);
+  assert.deepEqual([...zustand.peek().szene.objekte.keys()].sort(), [n, "c", "mC"].sort());
+  await projektSchreiben();
+});
+
+await test(`[${kernArt}] Netz schneiden an einem Netz, das allein in seiner Gruppe liegt: die Gruppe bleibt, beide Hälften liegen darin; Speichern/Laden geht`, async () => {
+  leer();
+  const id = await netzAnlegen("Würfel", quaderSuppe([0, 0, 0], [10, 10, 10]));
+  const s0 = zustand.peek().szene;
+  laden({ szene: { ...s0, objekte: new Map([[id, { ...objekt(id)!, gruppe: "g1" } as SzObjekt]]), gruppen: [{ id: "g1", name: "Muster 1", offen: true }] }, auswahl: LEERE_AUSWAHL });
+  const [o, u] = await netzSchneiden(id, { punkt: [0, 0, 5], normale: [0, 0, 1] });
+  const s = zustand.peek().szene;
+  assert.deepEqual(s.gruppen.map((g) => g.id), ["g1"]);
+  assert.deepEqual([objekt(o)!.gruppe, objekt(u)!.gruppe, objekt(id)], ["g1", "g1", undefined]);
+  assert.deepEqual([volumen(netzVon(o)), volumen(netzVon(u))], [500, 500]);
+  const wieder = await projektLesen(await projektSchreiben()); // scheiterte: „Gruppe g1 fehlt“
+  assert.deepEqual([...wieder.objekte.values()].map((x) => [x.name, x.gruppe]), [["Würfel oben", "g1"], ["Würfel unten", "g1"]]);
+});
+
 await test(`[${kernArt}] Speichern/Laden gleich: Netz bitgleich, Platzierung, Name, Druckfelder; 3MF enthält das Netz; Wiederspeichern ergibt dieselben Netz-Bytes`, async () => {
   leer();
   const id = await netzAnlegen("Kugel", kugelSuppe(8, 32, 16), undefined, { platzierung: verschiebung([1, 2, 8]) });

@@ -50,6 +50,7 @@ export interface PruefbildZugang {
   kameraJetzt(): { position: Vec3; ziel: Vec3 };
   richtung(v: Voreinstellung): Vec3;
   zeichnen(): void; // die normale Ansicht (nach dem Bild, damit das Fenster nicht flackert)
+  alleZeigen?(): void; // 1.1: Größen-Culling der Ansicht aus (das Bild hat eigene Kameras; das nächste Bild rechnet neu)
 }
 
 // ── Optionen (aufgelöst) ─────────────────────────────────────────────────────────────────────────────────
@@ -544,6 +545,7 @@ export async function pruefbildAufnehmen(z: PruefbildZugang, o: PruefbildOptione
     const linienHv = o.hervorheben ? hervorhebungAnbringen(z, o.hervorheben, weg) : [];
     if ((o.lineal || o.gitter) && o.projektion !== "ortho") warnungen.push("Lineal und Gitter gibt es nur in ortho – weggelassen");
     r.setPixelRatio(1);
+    z.alleZeigen?.();
     for (let i = 0; i < o.kacheln.length; i++) {
       const k = o.kacheln[i]!;
       const t = lagen[i]!;

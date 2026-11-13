@@ -1,0 +1,13 @@
+{
+  "notiz": "Quader 40 × 20 × 10 um 90° um Z gedreht (Platzierung), dann Netz-Boolean abziehen mit einem Zylinder r 4 bei (20, 25) – das Netz entsteht in Weltlage",
+  "schritte": [
+    {"befehl": "koerper.quader", "parameter": {"ecke": [0, 0, 0], "groesse": [40, 20, 10]}, "als": "$a"},
+    {"befehl": "transform.drehen", "parameter": {"achse": "z", "winkel": 90}, "auswahl": {"objekte": ["$a"]}},
+    {
+      "befehl": "koerper.zylinder",
+      "parameter": {"mitte": [20, 25, -1], "radius": 4, "hoehe": 12},
+      "als": "$z"
+    },
+    {"befehl": "netz.boolean", "auswahl": {"objekte": ["$a", "$z"]}, "antworten": ["abziehen", "fertig"]}
+  ]
+}

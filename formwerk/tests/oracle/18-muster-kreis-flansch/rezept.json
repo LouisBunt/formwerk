@@ -1,0 +1,16 @@
+{
+  "notiz": "Flansch: Scheibe R 50 × 10 mit Mittelloch r 15 und sechs Löchern r 5 auf dem Teilkreis 40 – ein Loch-Zylinder, kreisförmig gemustert (transform.muster kreis), dann alle abgezogen",
+  "schritte": [
+    {"befehl": "koerper.zylinder", "parameter": {"mitte": [0, 0, 0], "radius": 50, "hoehe": 10}, "als": "$s"},
+    {"befehl": "koerper.zylinder", "parameter": {"mitte": [0, 0, -1], "radius": 15, "hoehe": 12}, "als": "$m"},
+    {"befehl": "koerper.abziehen", "auswahl": {"objekte": ["$s", "$m"]}},
+    {"befehl": "koerper.zylinder", "parameter": {"mitte": [40, 0, -1], "radius": 5, "hoehe": 12}, "als": "$l"},
+    {
+      "befehl": "transform.muster",
+      "parameter": {"art": "kreis", "achse": {"punkt": [0, 0, 0], "richtung": [0, 0, 1]}, "anzahl": 6, "winkel": 360},
+      "auswahl": {"objekte": ["$l"]},
+      "als": "$k"
+    },
+    {"befehl": "koerper.abziehen", "auswahl": {"objekte": ["$s", "$l", "$k", "$k.2", "$k.3", "$k.4", "$k.5"]}}
+  ]
+}

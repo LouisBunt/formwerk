@@ -1,0 +1,12 @@
+{
+  "quelle": "analytisch",
+  "methode": "90° um Y um die Mitte (20, 10, 5): x 15…25, z −15…25, auf den Boden gehalten z 0…40; die Oberseite (früher x = 0) um dz = 5 versetzt: Quader c × b × (a + dz) ab (15, 0, 0): V = cb(a + dz), A = 2(cb + b(a + dz) + (a + dz)c)",
+  "werte": {"a": 40, "b": 20, "c": 10, "dz": 5, "H": "a + dz"},
+  "koerper": 1,
+  "volumen": "c*b*H",
+  "flaeche": "2*(c*b + b*H + H*c)",
+  "schwerpunkt": [20, "b/2", "H/2"],
+  "huelle": {"min": [15, 0, 0], "max": [25, "b", "H"]},
+  "flaechen": 6,
+  "form": {"quader": ["c", "b", "H"], "um": [15, 0, 0]}
+}

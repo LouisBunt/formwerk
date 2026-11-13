@@ -1,0 +1,33 @@
+{
+  "notiz": "Rezept (rezept.anlegen) mit Parametern: Platte breite × tiefe × hoehe, senkrechte Kanten mit radius gerundet, Loch Ø loch in der Mitte – Ausdrücke ${…} in den Schritten",
+  "name": "Oracle-Platte",
+  "parameter": {
+    "breite": {"wert": 50, "min": 20, "max": 200, "einheit": "mm"},
+    "tiefe": {"wert": 30},
+    "hoehe": {"wert": 8},
+    "radius": {"wert": 4},
+    "loch": {"wert": 10}
+  },
+  "schritte": [
+    {
+      "befehl": "koerper.quader",
+      "parameter": {"ecke": [0, 0, 0], "groesse": ["${breite}", "${tiefe}", "${hoehe}"]},
+      "als": "$p"
+    },
+    {
+      "befehl": "bearbeiten.rundung",
+      "parameter": {
+        "kanten": {"objekt": "$p", "art": "kante", "filter": {"typ": "linie", "richtung": [0, 0, 1]}, "anzahl": 4},
+        "radius": "${radius}"
+      }
+    },
+    {
+      "befehl": "koerper.zylinder",
+      "parameter": {"mitte": ["${breite/2}", "${tiefe/2}", -1], "radius": "${loch/2}", "hoehe": "${hoehe+2}"},
+      "als": "$z"
+    },
+    {"befehl": "koerper.abziehen", "auswahl": {"objekte": ["$p", "$z"]}},
+    {"pruefe": {"objekt": "$p", "min": [0, 0, 0], "max": ["${breite}", "${tiefe}", "${hoehe}"]}}
+  ],
+  "ergebnis": ["$p"]
+}

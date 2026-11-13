@@ -22,7 +22,7 @@ import { Gizmo, type GriffArt } from "../src/app/ansicht/gizmo.ts";
 import { eingabeText, eingabeVersatz, feinAnker, GRENZE_ACHSE, sperrVersatz, zugEingabe, type ZugEingabe, zugGetippt, zugRohwert, zugTasteAus, zugText, zugTippen, zugVersatz, zugZahl, type ZugAnker } from "../src/app/ansicht/zugmathe.ts";
 import type { KernV2, Matrix4, Vec3 } from "../src/kern2/protokoll.ts";
 import type { ZugParameter } from "../src/app/ansicht/ziehen.ts";
-import { zeitGrenze } from "./zeitbudget.ts";
+import { warteFrist } from "./zeitbudget.ts";
 
 const kernArg = process.argv.find((a) => a.startsWith("--kern="))?.split("=")[1];
 const kernArt = kernArg ?? "wasm";
@@ -462,12 +462,13 @@ transformAnmelden();
 console.log(`Kern: ${kernArt}`);
 
 const schlaf = (ms = 0) => new Promise((r) => setTimeout(r, ms));
+// Frist zählt nur eigene Wartezeit (warteFrist): unter Last verlängert sie sich um die Zeit, die der Prozess nicht drankam
 async function warteAuf<T>(f: () => T | null | undefined | false, was: string, ms = 5000): Promise<T> {
-  const ende = Date.now() + zeitGrenze(ms);
+  const frist = warteFrist(ms);
   for (;;) {
     const v = f();
     if (v) return v;
-    if (Date.now() > ende) throw new Error(`Zeitüberschreitung: ${was} (Meldung: ${meldung.value?.text ?? "–"})`);
+    if (frist.abgelaufen()) throw new Error(`Zeitüberschreitung: ${was} (Meldung: ${meldung.value?.text ?? "–"})`);
     await schlaf(2);
   }
 }

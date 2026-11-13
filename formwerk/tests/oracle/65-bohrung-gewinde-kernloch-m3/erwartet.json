@@ -1,0 +1,32 @@
+{
+  "quelle": "analytisch",
+  "methode": "M3 Kernloch d = 2,5 (ISO 2306) + Zugabe Kernloch 0, Einführfase f = 0,3 (45°) am Eintritt: V = abc − πr²c − Fasenring (Dreieck (r, c − f), (r, c), (r + f, c), Pappus mit den Dreiecksintegralen); A = Deckel ab − π(r + f)² + Boden ab − πr² + Seiten 2(a + b)c + Lochmantel 2πr(c − f) + Kegel π(2r + f)f√2; Flächen 6 + Mantel + Kegel",
+  "werte": {
+    "a": 40,
+    "b": 30,
+    "c": 10,
+    "r": "2.5/2",
+    "f": 0.3,
+    "At": "f^2/2",
+    "Sr": "3*r + f",
+    "Sz": "3*c - f",
+    "Srz": "r*(c - f) + r*c + (r + f)*c",
+    "Vp": "a*b*c",
+    "Vl": "pi*r^2*c",
+    "Vf": "2*pi*At*Sr/3",
+    "Mf": "2*pi*At/12*(Sr*Sz + Srz)"
+  },
+  "koerper": 1,
+  "volumen": "Vp - Vl - Vf",
+  "flaeche": "2*a*b - pi*(r + f)^2 - pi*r^2 + 2*(a + b)*c + 2*pi*r*(c - f) + pi*(2*r + f)*f*sqrt(2)",
+  "schwerpunkt": ["a/2", "b/2", "(Vp*c/2 - Vl*c/2 - Mf)/(Vp - Vl - Vf)"],
+  "huelle": {"min": [0, 0, 0], "max": ["a", "b", "c"]},
+  "flaechen": 8,
+  "form": {
+    "abziehen": [
+      {"quader": ["a", "b", "c"]},
+      {"zylinder": {"r": "r", "h": "c + 2"}, "um": [20, 15, -1]},
+      {"zylinder": {"r": "r", "r2": "r + f + 1", "h": "f + 1"}, "um": [20, 15, "c - f"]}
+    ]
+  }
+}

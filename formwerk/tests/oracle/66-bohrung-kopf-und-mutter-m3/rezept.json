@@ -1,0 +1,21 @@
+{
+  "notiz": "Platte 40 × 30 × 10: M3-Zylinderkopf von oben mit Mutterfalle auf der Gegenseite (mutter=mit); die Mutter-Tasche zeigt zum Bett, also bleibt über ihr die Opferschicht",
+  "schritte": [
+    {"befehl": "koerper.quader", "parameter": {"ecke": [0, 0, 0], "groesse": [40, 30, 10]}, "als": "$p"},
+    {
+      "befehl": "koerper.bohrung",
+      "antworten": [
+        "groesse=M3",
+        "typ=zylinderkopf",
+        "passung=normal",
+        "seite=hier",
+        "mutter=mit",
+        "mutterform=standard",
+        "tropfen=auto",
+        "opferschicht=auto",
+        "@20,15,10",
+        "fertig"
+      ]
+    }
+  ]
+}

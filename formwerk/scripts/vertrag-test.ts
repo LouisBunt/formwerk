@@ -241,6 +241,25 @@ await test("Rundung und Fase an getaggter Kante, Rundungsfläche stammt aus der 
   assert.equal(await abdruck(q), vorher, "Eingabe nach Rundung/Fase/Fehlschlag verändert");
 });
 
+await test("1.1 Rundung und Fase: nicht berührte Kanten und Flächen behalten ihre Tags (t → [t], im Ergebnis), die gerundete fällt weg", async () => {
+  // Quader 20 × 20 × 10, gerundet bzw. gefast wird die senkrechte Kante bei (20, 20): die Kanten der Ecke (0, 0, 0) und
+  // alle Flächen bleiben (der WASM-Build meldete sie per IsDeleted als gelöscht – Punktmaße verloren dort ihren Bezug)
+  const q = await quader([0, 0, 0], [20, 20, 10]);
+  const i0 = await k.anfrage("info", { handle: q });
+  const t = await senkrechteKante(q, 20, 20);
+  const amUrsprung = i0.kanten.filter((e) => [e.a, e.b].some((p) => p.every((x) => Math.abs(x) < 1e-9))).map((e) => e.tag);
+  assert.equal(amUrsprung.length, 3, "drei Kanten an der Ecke (0, 0, 0)");
+  for (const r of [await k.anfrage("rundung", { koerper: q, kanten: [t], radius: 2 }), await k.anfrage("fase", { koerper: q, kanten: [t], breite: 2 })]) {
+    const abb = new Map(r.historie.abbildung);
+    const neu = new Set([...(await k.anfrage("info", { handle: r.koerper })).kanten.map((e) => e.tag), ...(await k.anfrage("info", { handle: r.koerper })).flaechen.map((f) => f.tag)]);
+    for (const x of [...amUrsprung, ...i0.flaechen.map((f) => f.tag)]) {
+      assert.deepEqual(abb.get(x), [x], `Tag ${x}: ${JSON.stringify(abb.get(x))}`);
+      assert.ok(neu.has(x), `Tag ${x} fehlt im Ergebnis`);
+    }
+    assert.deepEqual(abb.get(t), [], "die gerundete bzw. gefaste Kante gibt es nicht mehr");
+  }
+});
+
 await test("Einbacken: verschoben, neue Tags mit Abbildung; Kopie + Original vereinen ohne doppelte Tags", async () => {
   const q = await quader([0, 0, 0], [10, 10, 10]);
   const alt = await k.anfrage("info", { handle: q });

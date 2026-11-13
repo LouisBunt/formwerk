@@ -12,7 +12,7 @@
 import { type Anordnung, ANORDNUNGEN, type Element, type Raster } from "./leisten.ts";
 
 export type PanelAnordnung = Exclude<Anordnung, "werkbank">;
-export type PanelId = "werkzeuge" | "szene" | "rezepte" | "eigenschaften" | "teil" | "befehl" | "verlauf";
+export type PanelId = "werkzeuge" | "szene" | "rezepte" | "eigenschaften" | "teil" | "befehl" | "verlauf" | "messen";
 export type Rand = "links" | "rechts" | "unten";
 export const RAENDER: readonly Rand[] = ["links", "rechts", "unten"];
 // Rahmen-Ort (Rasterfläche) je Rand – „verlauf“ heißt die untere Fläche seit F14
@@ -35,6 +35,7 @@ export const PANELS: Readonly<Record<PanelAnordnung, readonly PanelDef[]>> = Obj
     def("szene", "Szene", ["szene"], "links", { fuellt: true }),
     def("rezepte", "Rezepte", ["rezepte"], "links"),
     def("eigenschaften", "Eigenschaften", ["rechte-spalte", "export"], "rechts", { fuellt: true }),
+    def("messen", "Messen", ["messen"], "rechts"), // 1.1: Messwert und Maße; ohne Inhalt kein Platz (Panels.tsx)
     def("verlauf", "Verlauf", ["verlauf"], "unten"),
   ],
   klassisch: [
@@ -42,6 +43,7 @@ export const PANELS: Readonly<Record<PanelAnordnung, readonly PanelDef[]>> = Obj
     def("szene", "Szene", ["outliner"], "links", { fuellt: true }),
     def("rezepte", "Rezepte", ["rezepte"], "links"),
     def("eigenschaften", "Eigenschaften", ["rechte-spalte"], "rechts", { fuellt: true }),
+    def("messen", "Messen", ["messen"], "rechts"),
     def("verlauf", "Verlauf", ["verlauf"], "unten", { offen: false }),
   ],
   gefuehrt: [
@@ -50,6 +52,7 @@ export const PANELS: Readonly<Record<PanelAnordnung, readonly PanelDef[]>> = Obj
     def("szene", "Deine Teile", ["szene"], "links", { fuellt: true }),
     def("teil", "Dein Teil", ["dein-teil", "hinweise"], "rechts"),
     def("befehl", "Befehl · Export", ["befehl-panel", "export"], "rechts", { fuellt: true }),
+    def("messen", "Messen", ["messen"], "rechts"),
     def("verlauf", "Verlauf", ["verlauf"], "unten", { offen: false }),
   ],
 });

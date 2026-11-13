@@ -115,6 +115,83 @@ test("Kugel Ø300 (≈ 50 000 Dreiecke): Suche „zerleger“, Hinweis/Info, k o
   expect((await szene()).objekte.map((o) => o.id)).toEqual([id]);
 });
 
+// Synthetischer Zweihänder (1.1) als Dreieckssuppe: Rauten-Querschnitt 60 × 12, ab x = 1250 zur Spitze auf 1/10
+function schwertSuppe(): number[] {
+  const raute: [number, number][] = [[-30, -1], [0, -6], [30, -1], [30, 1], [0, 6], [-30, 1]];
+  const st: [number, number][] = [[0, 1], [1250, 1], [1400, 0.1]];
+  const p = (r: number, k: number) => [st[r][0], raute[k % 6][0] * st[r][1], raute[k % 6][1] * st[r][1]];
+  const aus: number[] = [];
+  for (let r = 0; r + 1 < st.length; r++) for (let k = 0; k < 6; k++) aus.push(...p(r, k), ...p(r, k + 1), ...p(r + 1, k + 1), ...p(r, k), ...p(r + 1, k + 1), ...p(r + 1, k));
+  for (let k = 1; k < 5; k++) aus.push(...p(0, 0), ...p(0, k + 1), ...p(0, k), ...p(2, 0), ...p(2, k), ...p(2, k + 1));
+  return aus;
+}
+
+test("Zweihänder 1400 × 60 × 12 (1.1): Ø-Stufen in der Info, m = Mittelebene auto (versetzt, 13 Zellen), a = Stab, v = durchgehend, Enter = 13 flache Teile, Strg+Z", async () => {
+  test.setTimeout(240_000);
+  await c.aufruf("projekt.neu", { verwerfen: true });
+  await ruhig();
+  const id = await s.seite.evaluate((p) => window.__fwNetz!.anlegen("Schwert", new Float32Array(p)), schwertSuppe());
+  await ruhig();
+  await s.seite.evaluate((ids) => window.__fwNetz!.waehlen(ids), [id]);
+  await suchen("zerleger");
+  // Ohne Mittelebene: 1400 / 239 → 6 Zellen; jede Querfläche (Raute, Innenkreis 5,9) bekommt einen CFK Ø3 statt Buche Ø8
+  await expect.poll(hinweis, { timeout: 60_000 }).toBe("Raster 6 × 1 × 1 · 5 Dübel – Enter zerlegt");
+  const info = s.seite.getByTestId("befehl-info");
+  await expect(info).toContainText("5 × Ø3");
+  await expect(info).toContainText("5 Flächen quer zu X bekamen CFK-Stab Ø3 statt Buche Ø8");
+  // Fugen stehen schon da, aber gesperrt (Prüffund: sonst passte „fugen=…“ vor „mittelebene=…“ nicht)
+  await expect(s.seite.getByTestId("wahl-fugen-versetzt")).toHaveAttribute("aria-disabled", "true");
+  // m: Mittelebene aus → auto (quer zu Z, dünnste Ausdehnung 12), Fugen versetzt: 6 + 7 Zellen, alles zu dünn für Dübel
+  await canvas().hover();
+  await s.seite.keyboard.press("m");
+  await expect.poll(hinweis, { timeout: 60_000 }).toBe("Raster 6 × 1 × 2 versetzt (13 Zellen) · 0 Dübel – Enter zerlegt");
+  await expect(s.seite.getByTestId("wahl-fugen-versetzt")).not.toHaveAttribute("aria-disabled", "true");
+  await expect(info).toContainText("quer zu Z bei 0 (dünnste Ausdehnung 12 mm)");
+  // a: Stab aus → auto: CFK Ø4 in der Mittelebene
+  await s.seite.keyboard.press("a");
+  await expect.poll(hinweis, { timeout: 120_000 }).toBe("Raster 6 × 1 × 2 versetzt (13 Zellen) · 0 Dübel · Stab CFK-Stab Ø4 – Enter zerlegt");
+  await expect(info).toContainText("in der Mittelebene");
+  await ruhig();
+  await s.seite.screenshot({ path: test.info().outputPath("zerleger-schwert-vorschau.png") });
+  // v: durchgehend (12 Zellen), v: wieder versetzt
+  await s.seite.keyboard.press("v");
+  await expect.poll(hinweis, { timeout: 60_000 }).toBe("Raster 6 × 1 × 2 · 0 Dübel · Stab CFK-Stab Ø4 – Enter zerlegt");
+  await s.seite.keyboard.press("v");
+  await expect.poll(hinweis, { timeout: 60_000 }).toContain("versetzt (13 Zellen)");
+  await canvas().hover();
+  await s.seite.keyboard.press("Enter");
+  await expect.poll(async () => (await szene()).befehl, { timeout: 120_000 }).toBeNull();
+  await ruhig();
+  const nach = await szene();
+  expect(nach.objekte.map((o) => o.name).sort((a, b) => a.localeCompare(b, "de", { numeric: true }))).toEqual(Array.from({ length: 13 }, (_, i) => `Schwert ${i + 1}`));
+  // In Drucklage: alle flach auf dem Bett (Höhe ≤ 6, z-min 0) – Hülle des Netzes (zusammengebaut) mit der Platzierung
+  // in Weltlage (achsgleiche Drehung: die Ecken genügen)
+  let summe = 0;
+  for (const o of nach.objekte) {
+    const p = (await s.seite.evaluate((id) => window.__fwNetz!.pruefung(id), o.id)) as { min: number[]; max: number[]; volumen: number; geschlossen: boolean };
+    expect(p.geschlossen).toBe(true);
+    const m = o.platzierung;
+    const z = [0, 1, 2, 3, 4, 5, 6, 7].map((b) => {
+      const q = [b & 1 ? p.max[0] : p.min[0], b & 2 ? p.max[1] : p.min[1], b & 4 ? p.max[2] : p.min[2]];
+      return m[2] * q[0] + m[6] * q[1] + m[10] * q[2] + m[14];
+    });
+    expect(Math.max(...z) - Math.min(...z)).toBeLessThanOrEqual(6 + 1e-3);
+    expect(Math.abs(Math.min(...z))).toBeLessThan(1e-3);
+    summe += Math.abs(p.volumen);
+  }
+  // V(Schwert) = 420·1250 + 420·150·(1 + 0,1 + 0,01)/3 minus Stabkanal (Achteck, Apothem 2,3, mit Längsfase 0,8 am
+  // Rinnenmund: + 2 · 0,8² je mm – höchstens 1400 lang)
+  const vSchwert = 420 * 1250 + (420 * 150 * 1.11) / 3;
+  expect(summe).toBeLessThan(vSchwert);
+  expect(summe).toBeGreaterThan(vSchwert - (8 * Math.tan(Math.PI / 8) * 2.3 * 2.3 + 2 * 0.8 * 0.8) * 1400);
+  await s.seite.screenshot({ path: test.info().outputPath("zerleger-schwert-teile.png") });
+  // die Meldung mit den Warnungen liegt mitten über der Ansicht – an den Rand zeigen
+  await canvas().hover({ position: { x: 30, y: 30 } });
+  await s.seite.keyboard.press("Control+z");
+  await ruhig();
+  expect((await szene()).objekte.map((o) => o.id)).toEqual([id]);
+});
+
 test("Gesperrtes Netz (vorgewählt): Hinweis statt Zerlegen, „fertig“ wird abgelehnt, nichts geändert (Review P2)", async () => {
   await c.aufruf("projekt.neu", { verwerfen: true });
   const q = (await c.aufruf("befehl.ausfuehren", { id: "koerper.quader", antworten: ["@0,0,0", "400 100", "100"] })).neu[0];

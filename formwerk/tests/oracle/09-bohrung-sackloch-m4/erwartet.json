@@ -1,0 +1,14 @@
+{
+  "quelle": "analytisch",
+  "methode": "M4 Durchgang = ISO 273 mittel 4,5 + Zugabe 0,2 → d = 4,7, flacher Grund t = 6 unter der Oberseite: V = abc − πr²t; A = 2(ab + bc + ca) + 2πrt (Deckel verliert, Grund gewinnt πr²); Schwerpunkt z aus Platte (c/2) minus Loch (c − t/2); Flächen 6 + Mantel + Grund",
+  "werte": {"a": 40, "b": 30, "c": 10, "d": "4.5 + 0.2", "r": "d/2", "t": 6, "V1": "a*b*c", "V2": "pi*r^2*t"},
+  "koerper": 1,
+  "volumen": "V1 - V2",
+  "flaeche": "2*(a*b + b*c + c*a) + 2*pi*r*t",
+  "schwerpunkt": ["a/2", "b/2", "(V1*c/2 - V2*(c - t/2))/(V1 - V2)"],
+  "huelle": {"min": [0, 0, 0], "max": ["a", "b", "c"]},
+  "flaechen": 8,
+  "form": {
+    "abziehen": [{"quader": ["a", "b", "c"]}, {"zylinder": {"r": "r", "h": "t+1"}, "um": ["a/2", "b/2", "c-t"]}]
+  }
+}

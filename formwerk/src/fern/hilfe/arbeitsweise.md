@@ -21,3 +21,8 @@ Flächen und Kanten wählt man im Befehl selbst: `auswahl {teile: [{objekt: "Qua
 Louis hat Vorrang: `belegt` heißt warten (`formwerk_warten {bis: "frei"}`), `abgebrochen (nutzer)` heißt nachfragen.
 Was er inzwischen getan hat, zeigt `formwerk_szene {seit: <stand>}`. `verwerfen`, `ueberschreiben`,
 `laufendenAbbrechen` nur auf seinen ausdrücklichen Wunsch.
+
+Felder, die die Werkzeugliste nur nennt: `formwerk_objekt_info` liefert `flaechen`/`kanten` seitenweise mit Nachbarn,
+Knick und Loch, `ids` für mehrere Objekte; `formwerk_erzeuger setzen` lässt Lage und Satz-Partner stehen;
+`formwerk_meldungen filter` = `fehler`, `fern` oder `kern`; `formwerk_export flach` legt jede Datei auf z = 0
+nebeneinander, `jeObjekt` schreibt je Teil eine Datei.

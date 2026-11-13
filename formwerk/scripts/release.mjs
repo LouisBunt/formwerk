@@ -3,11 +3,12 @@
 // SHA256SUMS + NEU.txt (scripts/archiv-paket.mjs) – so, wie der Auto-Updater ihn liest.
 //
 //   npm run release -- --neu "Was neu ist" [--ersetzt 0.96] [--archiv ~/Archiv/Software/Formwerk-Builds]
-//                      [--ordner "Formwerk 1.0"] [--ueberschreiben] [--ohne-bau] [--ohne-archiv]
+//                      [--ordner "Formwerk 1.0"] [--ueberschreiben] [--ohne-bau] [--ohne-archiv] [--ohne-oracle]
 //
 // Bauen: build:kern nur, wenn ../native/build ein echter Ordner ist (in Worktrees ist es ein Symlink auf den Bau des
 // Haupt-Repos – dann gilt der), danach vite build, build:fern, lizenzen (DRITTANBIETER.txt), electron-builder.
-// Die Version kommt aus package.json.
+// Vorher die Referenzteile-Prüfung (scripts/oracle.ts, beide Kerne, OpenSCAD wenn vorhanden): ein roter Fall bricht
+// das Release ab, der Bericht liegt in release/oracle-bericht.md; --ohne-oracle lässt sie aus. Version aus package.json.
 import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -24,7 +25,7 @@ function argumente(argv) {
     const a = argv[i];
     if (!a.startsWith("--")) throw new Error(`Unbekanntes Argument: ${a}`);
     const k = a.slice(2);
-    if (["ueberschreiben", "ohne-bau", "ohne-archiv", "hilfe"].includes(k)) o[k] = true;
+    if (["ueberschreiben", "ohne-bau", "ohne-archiv", "ohne-oracle", "hilfe"].includes(k)) o[k] = true;
     else if (i + 1 < argv.length) o[k] = argv[++i];
     else throw new Error(`${a} braucht einen Wert`);
   }
@@ -43,7 +44,7 @@ export const kernBauen = (nativeBuild = join(FORMWERK, "..", "native", "build"))
 async function main() {
   const o = argumente(process.argv.slice(2));
   if (o.hilfe) {
-    console.log(readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").slice(1, 10).map((z) => z.replace(/^\/\/ ?/, "")).join("\n"));
+    console.log(readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").slice(1, 11).map((z) => z.replace(/^\/\/ ?/, "")).join("\n"));
     return;
   }
   const pkg = JSON.parse(readFileSync(join(FORMWERK, "package.json"), "utf8"));
@@ -52,6 +53,11 @@ async function main() {
   if (!o["ohne-bau"]) {
     if (kernBauen()) schritt("build:kern", "npm", ["run", "build:kern"]);
     else console.log("▸ build:kern übersprungen (../native/build ist ein Symlink)");
+  }
+  // Prüfschritt vor dem Bauen (nach build:kern, damit der native Kern der frische ist)
+  if (o["ohne-oracle"]) console.log("\n▸ Referenzteile-Prüfung übersprungen (--ohne-oracle)");
+  else schritt("Referenzteile-Prüfung (Oracle)", process.execPath, ["scripts/oracle.ts", `--bericht=${join(release, "oracle-bericht.md")}`]);
+  if (!o["ohne-bau"]) {
     schritt("vite build", "npx", ["vite", "build"]);
     schritt("build:fern", "npm", ["run", "build:fern"]);
     schritt("Lizenzen sammeln", "npm", ["run", "lizenzen"]);

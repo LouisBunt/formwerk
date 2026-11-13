@@ -38,6 +38,8 @@ import {
   Kachel,
   MessenParams,
   messRegeln,
+  KollisionenParams,
+  kollisionsRegeln,
   MessZiel,
   Hervorheben,
   ObjektInfoLesen,
@@ -135,6 +137,7 @@ interface Antwort {
   ab?: number | Record<string, number>; // Seitenbeginn für kappen()
   grenze?: number; // engere Grenze für diese Antwort (Listen) als die des Werkzeugs
   seiten?: string[]; // Listen, die sich mit ab nachladen lassen (nur sie bekommen mehr/weiter)
+  alsId?: string[]; // nicht blätterbare Listen, die das Ausgabeschema auch als Ids erlaubt (sonst ALS_ID_LISTEN: neu, geaendert)
   koerper?: string; // Text statt JSON (Hilfe: Markdown lesbar statt maskiert); structuredContent bleibt daten
 }
 
@@ -354,6 +357,7 @@ const ImportEingabe = PARAMS["datei.importieren"].safeExtend({ ausgabe: AusgabeK
 const SzeneEingabe = SzeneLesen.omit({ detail: true }).superRefine(seitAllein);
 const InfoEingabe = ObjektInfoLesen.omit({ detail: true }).superRefine(idOderIds);
 const MessenEingabe = MessenParams.omit({ detail: true }).superRefine(messRegeln);
+const KollisionenEingabe = KollisionenParams.omit({ detail: true }).superRefine(kollisionsRegeln);
 // formwerk_ansicht: Kamera (ansicht.kamera) und Anzeige (ansicht.anzeige) in einem Werkzeug
 const AnsichtEingabe = PARAMS["ansicht.kamera"]
   .safeExtend({
@@ -390,10 +394,10 @@ const TIEFER = new Set(["properties", "items", "prefixItems", "anyOf", "oneOf", 
 const WEG = new Set(["$schema", "minLength", "maxLength", "pattern", "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum"]);
 // Große, oft wiederholte Bausteine zeigt die Liste als einen Satz statt als Schema
 const KURZBILDER = new Map<unknown, Json>([
-  [SkriptAntwort, { $kurz: true, description: '"@x,y,z" · "40 20" · "_" · "x" · "gruppe=wert" · "feld=wert" · "fertig" · Zahl · {punkt}/{feld, wert}…' }],
-  [TeilFilter, { $kurz: true, type: "object", description: "typ, normale, richtung, z, in, radius, extrem, rolle, kante (konvex/konkav), angrenzend, loch, laenge, flaeche, achse, naechsteZu, nicht, oder, sortieren – formwerk_hilfe bezuege" }],
+  [SkriptAntwort, { $kurz: true, description: '"@x,y,z" · "40 20" · "gruppe=wert" · "feld=wert" · "fertig" … – formwerk_hilfe kurzschrift' }],
+  [TeilFilter, { $kurz: true, type: "object", description: "typ, normale, z, radius, extrem, rolle, kante (konvex/konkav), angrenzend, loch, naechsteZu, nicht, oder … – formwerk_hilfe bezuege" }],
   [TeilBezug, { $kurz: true, type: "object", description: "{objekt, art, tag | tags | filter, anzahl?} · {objekt, rolle}" }],
-  [MessZiel, { $kurz: true, type: "object", description: "{objekt} · {punkt} · {objekt, punkt} · ein Teil wie TeilBezug" }],
+  [MessZiel, { $kurz: true, type: "object", description: "{objekt} · {punkt} · {objekt, punkt} · Teil" }],
   [Kachel, { $kurz: true, type: "object", description: "{ansicht | kamera: {position, ziel}, schnitt?, gelenk?}" }],
   [Schnitt, { $kurz: true, type: "object", description: "{achse: x|y|z, wert, behalten?: unter|ueber} · {ebene}" }],
   [Gelenk, { $kurz: true, type: "object", description: "{satz: Scharnierteil, winkel}" }],
@@ -401,10 +405,10 @@ const KURZBILDER = new Map<unknown, Json>([
   [MerkmalAuftrag, { $kurz: true, type: "object", description: "{id, entfernen: true} · {id, ort: {art: \"flaeche\", tag | filter, punkt}}" }],
   [AuswahlVorgabe, { $kurz: true, type: "object", description: "{objekte: [Id/Name], teile: [{objekt, art, tag | tags | filter, anzahl?}]} – ersetzt die Auswahl" }],
   [SeitenWahl, { $kurz: true, description: "true oder {max, ab, filter}", anyOf: [{ type: "boolean" }, { type: "object" }] }],
-  [Hervorheben, { $kurz: true, type: "array", description: "[Teil wie TeilBezug | {objekt}] – in Agentenfarbe, die Auswahl bleibt" }],
+  [Hervorheben, { $kurz: true, type: "array", description: "[Teil | {objekt}] in Agentenfarbe, Auswahl bleibt" }],
   [ParamWert, { $kurz: true, description: "Zahl, Text, true/false oder [x, y, z]" }],
   [BildOptionen, { $kurz: true, type: "object", description: "ansicht, breite, hoehe, einpassen, bett, wuerfel – wie formwerk_bild" }],
-  [StapelSchritt, { $kurz: true, type: "object", description: "{befehl, antworten, auswahl, als} · {objekt:{…}} · {erzeuger:{art, parameter, als}} · {setzen:{id, parameter}} · {pruefe:{objekt, min, max, volumen, gueltig | messen+Soll}}" }],
+  [StapelSchritt, { $kurz: true, type: "object", description: "{befehl, antworten, auswahl, als} · {objekt} · {erzeuger} · {setzen} · {pruefe:{objekt, min, max, volumen, gueltig | messen+Soll}}" }],
   [PruefeAuftrag, { $kurz: true, type: "object", description: "objekt?, min?, max?, volumen?, gueltig?, toleranz?, messen + Soll" }],
 ]);
 // Feldtexte in tools/list (F12 §2.5, ≤ 22 KB für alle 25 Werkzeuge): nur die Sicherheitsschalter und, was der Name
@@ -596,8 +600,8 @@ function werkzeugeBauen(mcpVersion: string, startErlaubt: boolean, hinweiseJetzt
       titel: "Formwerk starten/beenden",
       klasse: "datei",
       text: startErlaubt
-        ? "Formwerk verbinden bzw. starten (connect/launch): Standard an Louis' Fenster andocken (startet es bei Bedarf); unsichtbar=true: eigene Instanz ohne Fenster, nur auf Wunsch. aktion beenden (Louis' Fenster nur auf seinen Wunsch), fenster (vorne, Größe)."
-        : "Mit Louis' laufendem Formwerk verbinden (connect). Starten ist abgeschaltet (FORMWERK_START=nie) – läuft es nicht, Louis bitten. aktion beenden nur auf seinen Wunsch, fenster: vorne, Größe.",
+        ? "Formwerk verbinden/starten (connect/launch): dockt an Louis' Fenster an, startet es bei Bedarf; unsichtbar=true nur auf Wunsch. aktion beenden nur auf Louis' Wunsch, fenster."
+        : "Mit Louis' laufendem Formwerk verbinden (connect). Starten ist abgeschaltet (FORMWERK_START=nie) – läuft es nicht, Louis bitten. aktion beenden nur auf seinen Wunsch, fenster.",
       eingabe: AppEingabe,
       ausgabe: E.AppKurz,
       grenze: 2 * KB,
@@ -638,7 +642,7 @@ function werkzeugeBauen(mcpVersion: string, startErlaubt: boolean, hinweiseJetzt
       name: "formwerk_hilfe",
       titel: "Hilfe",
       klasse: "lesen",
-      text: `Leitfaden je Thema: ${THEMEN.join(", ")}. Ohne thema die Übersicht.`,
+      text: "Leitfaden je thema (Ablauf, Kurzschrift, Bezüge, Stapel, Messen, Bilder, Live …); ohne thema die Übersicht.",
       eingabe: z.strictObject({ thema: z.enum(THEMEN).optional() }),
       ausgabe: E.HilfeKurz,
       grenze: 4 * KB,
@@ -657,7 +661,7 @@ function werkzeugeBauen(mcpVersion: string, startErlaubt: boolean, hinweiseJetzt
       name: "formwerk_befehle",
       titel: "Befehle finden",
       klasse: "lesen",
-      text: "Befehle finden: ohne suche Ids je Gruppe; suche deutsch/englisch („fillet“) → Id, Name, Zweck; detail \"hilfe\" mit ids → Ablauf und Beispiel – vor formwerk_befehl.",
+      text: "Befehle finden: suche deutsch/englisch („fillet“) → Id, Name, Zweck; ids + detail \"hilfe\" → Ablauf, Beispiel. Ohne suche: Ids je Gruppe.",
       eingabe: BefehleEingabe,
       ausgabe: E.BefehleKurz,
       grenze: 8 * KB,
@@ -671,7 +675,7 @@ function werkzeugeBauen(mcpVersion: string, startErlaubt: boolean, hinweiseJetzt
       name: "formwerk_szene",
       titel: "Szene lesen",
       klasse: "lesen",
-      text: "Szene: Objekte mit Id, Name, Hülle, Volumen, Gruppen, Auswahl, Stand. Seiten mit max/ab; ids, arten, name grenzen ein. seit=<stand>: nur Änderungen seitdem und wer.",
+      text: "Szene: Objekte (Id, Name, Hülle, Volumen, Gruppe), Auswahl, Stand – seitenweise. seit=<stand>: nur Änderungen seitdem und wer.",
       eingabe: SzeneEingabe,
       ausgabe: E.SzeneOderDelta,
       grenze: 8 * KB,
@@ -684,7 +688,7 @@ function werkzeugeBauen(mcpVersion: string, startErlaubt: boolean, hinweiseJetzt
       name: "formwerk_objekt_info",
       titel: "Objekt im Detail",
       klasse: "lesen",
-      text: "Objekt im Detail: Hülle, Volumen, gültig, Rollen, Merkmale, Erzeuger (parameter, schema); Netze: Dreiecke, dicht. flaechen/kanten seitenweise (Nachbarn, Knick, Loch); ids: mehrere.",
+      text: "Objekt im Detail: Hülle, Volumen, gültig, Rollen, Merkmale, Erzeuger-Parameter; Netze: Dreiecke, dicht. flaechen/kanten seitenweise.",
       eingabe: InfoEingabe,
       ausgabe: E.ObjektInfoOderListe,
       grenze: 8 * KB,
@@ -698,7 +702,7 @@ function werkzeugeBauen(mcpVersion: string, startErlaubt: boolean, hinweiseJetzt
       name: "formwerk_messen",
       titel: "Messen",
       klasse: "lesen",
-      text: "Messen: a allein → Ø, Länge, Fläche, Volumen, Schwerpunkt; a + b → Abstand, Mitte–Mitte, Winkel, Kollision; art wand → Wandstärke; ueberlappung → gemeinsames Volumen. Ziele: TeilBezug, {objekt}, {punkt}.",
+      text: "Messen: a allein → Ø, Länge, Fläche, Volumen; a + b → Abstand (auch Punkt–Fläche), Winkel, Kollision; art wand, ueberlappung. Ziele: Teil, {objekt}, {punkt}.",
       eingabe: MessenEingabe,
       ausgabe: E.MessenKurz,
       grenze: 2 * KB,
@@ -707,10 +711,25 @@ function werkzeugeBauen(mcpVersion: string, startErlaubt: boolean, hinweiseJetzt
       },
     },
     {
+      name: "formwerk_kollisionen",
+      titel: "Kollisionen prüfen",
+      klasse: "lesen",
+      text: "Kollisionen und zu kleine Abstände der Szene: ohne a alle gegen alle, a untereinander (ein Teil: gegen den Rest), a gegen b. Befunde mit Punktpaar, Abstand, Volumen, Tiefe – toleranz, mindestabstand: formwerk_hilfe messen.",
+      eingabe: KollisionenEingabe,
+      ausgabe: E.KollisionenKurz,
+      grenze: 8 * KB,
+      async fuehren(args, a) {
+        // max 20 als Standard (mit text 10: Liste und Text zeigen dieselben Befunde): so passt beides ohne Kürzen in die
+        // Grenze; bei sehr langen Namen kürzt kappen die Liste und nennt weiter.ab (Schluss-Review 1.1)
+        const p = { max: args.text ? 10 : 20, ...args, detail: "kurz" };
+        return { daten: (await a.rufen("kollisionen.pruefen", p, { zeitlimitMs: 600_000 })) as Record<string, unknown>, methode: "kollisionen.pruefen", ab: (args.ab as number | undefined) ?? 0, seiten: ["befunde"] };
+      },
+    },
+    {
       name: "formwerk_teile_suchen",
       titel: "Flächen/Kanten finden",
       klasse: "lesen",
-      text: "Flächen/Kanten per filter finden, wählt nichts aus – auch konvex/konkav, angrenzend, loch, rolle, naechsteZu. teile = fertige Bezüge; dieselbe Abfrage geht in die Auswahl eines Befehls (fillet).",
+      text: "Flächen/Kanten per filter finden, wählt nichts aus; teile = fertige Bezüge, dieselbe Abfrage passt in die auswahl eines Befehls (fillet).",
       eingabe: TeileEingabe,
       ausgabe: E.TeileKurz,
       grenze: 8 * KB,
@@ -723,7 +742,7 @@ function werkzeugeBauen(mcpVersion: string, startErlaubt: boolean, hinweiseJetzt
       name: "formwerk_bild",
       titel: "Prüfbild",
       klasse: "lesen",
-      text: `Prüfbild (screenshot), Louis' Sicht bleibt: ortho mit mm/px, ${VORGABEN.bildBreite}×${VORGABEN.bildHoehe} ≈ 400 Bild-Token; raster/kacheln ${VORGABEN.kachelBreite}×${VORGABEN.kachelHoehe}. nur, hervorheben, schnitt, masse, lineal, gitter, gelenk. Sparsam – die Zahlen stehen in den Ergebnissen.`,
+      text: `Prüfbild (screenshot), Louis' Sicht bleibt: ortho mit mm/px, ${VORGABEN.bildBreite}×${VORGABEN.bildHoehe} ≈ 400 Bild-Token, raster/kacheln ${VORGABEN.kachelBreite}×${VORGABEN.kachelHoehe}. Sparsam – die Zahlen stehen in den Ergebnissen.`,
       eingabe: BildEingabe,
       ausgabe: E.BildKurz,
       grenze: 2 * KB,
@@ -739,7 +758,7 @@ function werkzeugeBauen(mcpVersion: string, startErlaubt: boolean, hinweiseJetzt
       name: "formwerk_meldungen",
       titel: "Meldungen",
       klasse: "lesen",
-      text: "Meldungen und Fehler der App (≤ 2 KB): die 20 neuesten; seit=<nr> nur neuere; filter fehler/fern/kern; quelle log: Ende von formwerk.log.",
+      text: "Meldungen und Fehler der App (≤ 2 KB): die 20 neuesten, seit=<nr> nur neuere; quelle log: Ende von formwerk.log.",
       eingabe: MeldungenEingabe,
       ausgabe: E.MeldungenKurz,
       grenze: 8 * KB,
@@ -763,7 +782,7 @@ function werkzeugeBauen(mcpVersion: string, startErlaubt: boolean, hinweiseJetzt
       name: "formwerk_befehl",
       titel: "Befehl ausführen",
       klasse: "aendern",
-      text: "Modellier-Befehl ausführen (run command), ein Verlaufsschritt. antworten je Frage: \"@x,y,z\" Punkt, \"@x,y,z|objekt|tag\" auf Fläche, \"40 20\" Zahlen, \"gruppe=wert\", \"fertig\". Quader 60×40×5: id \"koerper.quader\", antworten [\"@0,0,0\",\"60 40\",\"5\"]. Mehrere Schritte: formwerk_stapel. Fehler nennen eine passende Antwort.",
+      text: "Modellier-Befehl ausführen (run command) = ein Verlaufsschritt; antworten je Frage (\"@x,y,z\", Zahlen, \"fertig\"), z. B. Quader 60×40×5: id \"koerper.quader\", antworten [\"@0,0,0\",\"60 40\",\"5\"]. Mehrere: formwerk_stapel.",
       eingabe: BefehlEingabe,
       ausgabe: E.BefehlKurz,
       grenze: 6 * KB,
@@ -776,7 +795,7 @@ function werkzeugeBauen(mcpVersion: string, startErlaubt: boolean, hinweiseJetzt
       name: "formwerk_befehl_antworten",
       titel: "Offenen Befehl weiterführen",
       klasse: "aendern",
-      text: "Offenen Befehl (offenLassen) weiterführen: antworten wie formwerk_befehl · abbrechen=true (nichts übernommen) · ohne beides: offene Frage lesen. Nie Louis' Befehl.",
+      text: "Offenen Befehl (offenLassen) weiterführen: antworten wie formwerk_befehl, abbrechen=true, ohne beides: Frage lesen. Nie Louis' Befehl.",
       eingabe: AntwortenEingabe,
       ausgabe: E.AntwortenKurz,
       grenze: 6 * KB,
@@ -791,7 +810,7 @@ function werkzeugeBauen(mcpVersion: string, startErlaubt: boolean, hinweiseJetzt
       name: "formwerk_auswahl",
       titel: "Auswahl setzen",
       klasse: "auswahl",
-      text: "Auswahl setzen: objekte (oder \"alle\"), teile als Tag, Tags oder Abfrage; modus ersetzen, hinzu, weg, leeren. Sicherer: auswahl direkt im Befehl.",
+      text: "Auswahl setzen: objekte (oder \"alle\"), teile als Tag oder Abfrage; modus ersetzen/hinzu/weg/leeren. Sicherer: auswahl direkt im Befehl.",
       eingabe: PARAMS["auswahl.setzen"],
       ausgabe: E.AuswahlKurz,
       grenze: 4 * KB,
@@ -806,7 +825,7 @@ function werkzeugeBauen(mcpVersion: string, startErlaubt: boolean, hinweiseJetzt
       name: "formwerk_erzeuger",
       titel: "Parametrisches Teil ändern",
       klasse: "aendern",
-      text: "Parametrisches Teil: aktion schema (art oder id), anlegen (art, parameter?, ablage?), setzen (id, parameter {breite: 120} – nur die genannten; Namen: formwerk_objekt_info {parameter: true}). Ein Schritt, Lage und Satz-Partner bleiben. Flach/skaliert geht nicht.",
+      text: "Parametrisches Teil: aktion schema, anlegen (art, parameter?), setzen (id, nur die zu ändernden parameter; Namen: formwerk_objekt_info {parameter: true}). Ein Schritt, Lage bleibt; flach/skaliert geht nicht.",
       eingabe: ErzeugerEingabe,
       ausgabe: z.looseObject({ ...E.BefehlKurz.partial().shape, erzeuger: z.array(z.record(z.string(), z.unknown())).optional() }),
       grenze: 6 * KB,
@@ -820,7 +839,7 @@ function werkzeugeBauen(mcpVersion: string, startErlaubt: boolean, hinweiseJetzt
       name: "formwerk_rezept",
       titel: "Rezept",
       klasse: "aendern",
-      text: "Rezept = Stapel mit benannten Maßen: anlegen {name, parameter {b: {wert, min, max}}, schritte mit \"${b*2}\", ergebnis [\"$x\"]}; setzen {id, parameter} spielt neu ab; aendern; aus = weiteres Teil; aufnehmen/beenden; lesen; ablegen/regal.",
+      text: "Rezept = Stapel mit benannten Maßen (\"${b*2}\"): anlegen, setzen spielt neu ab, aendern, aus = weiteres Teil, aufnehmen/beenden, lesen, ablegen/regal – formwerk_hilfe rezepte.",
             eingabe: RezeptEingabe,
       ausgabe: E.RezeptKurz,
       grenze: 6 * KB,
@@ -832,14 +851,14 @@ function werkzeugeBauen(mcpVersion: string, startErlaubt: boolean, hinweiseJetzt
         delete r.aliase; // die Aliase eines Rezepts gelten nur in ihm, nicht in der Sitzung
         // Listen (lesen ohne id, regal): ≤ 1 KB je Seite, weiter mit ab
         if (Array.isArray(r.rezepte)) return { daten: r, methode, ab: (rest.ab as number | undefined) ?? 0, seiten: ["rezepte"], grenze: 1 * KB };
-        return { daten: r, methode, seiten: [] };
+        return { daten: r, methode, seiten: [], alsId: ["neu", "geaendert", "objekte"] }; // RezeptKurz.objekte: Objekt oder Id
       },
     },
     {
       name: "formwerk_stapel",
       titel: "Viele Schritte als einer",
       klasse: "aendern",
-      text: "Mehrere Schritte als EIN Verlaufsschritt (batch): schritte [{befehl, antworten, auswahl?, als: \"$x\"}, {pruefe: {objekt: \"$x\", min, max, volumen}} …]. $x gilt danach überall. Fehler oder pruefe daneben → alles zurück (stapel_fehler); pruefen=true: Probelauf.",
+      text: "Mehrere Schritte als EIN Verlaufsschritt (batch), mit als: \"$x\" und pruefe-Schritten; Fehler oder pruefe daneben → alles zurück. pruefen=true: Probelauf. formwerk_hilfe stapel.",
       eingabe: StapelEingabe,
       ausgabe: E.StapelKurz,
       grenze: 6 * KB,
@@ -856,7 +875,7 @@ function werkzeugeBauen(mcpVersion: string, startErlaubt: boolean, hinweiseJetzt
       name: "formwerk_objekt",
       titel: "Objekt ändern",
       klasse: "aendern",
-      text: "Objekt ändern (rename, hide, lock, color, group, place, align): ids + name, sichtbar, gesperrt, farbe, imExport, gruppe, platzierung, ausrichten {z: \"min\", x: \"mitte\"}, merkmal. Ein Schritt; Gesperrtes nur mit gesperrt: false.",
+      text: "Objekt ändern (rename, hide, lock, color, group, place, align): ids + Felder, ausrichten {z: \"min\"}, merkmal, darstellung (Hüllkörper, nur Anzeige). Ein Schritt; Gesperrtes nur mit gesperrt: false.",
       eingabe: ObjektEingabe,
       ausgabe: E.BefehlKurz,
       grenze: 6 * KB,
@@ -868,7 +887,7 @@ function werkzeugeBauen(mcpVersion: string, startErlaubt: boolean, hinweiseJetzt
       name: "formwerk_warten",
       titel: "Warten",
       klasse: "lesen",
-      text: "Warten statt pollen: bis frei (Louis fertig), aenderung, ereignis (seit, arten) oder weiter; höchstens maxS (≤ 60). Danach formwerk_szene {seit}.",
+      text: "Warten statt pollen: bis frei (Louis fertig), aenderung, ereignis oder weiter, höchstens maxS (≤ 60). Danach formwerk_szene {seit}.",
       eingabe: WartenEingabe,
       ausgabe: E.WartenKurz,
       grenze: 4 * KB,
@@ -915,7 +934,7 @@ function werkzeugeBauen(mcpVersion: string, startErlaubt: boolean, hinweiseJetzt
       name: "formwerk_live",
       titel: "Live-Modus (pointer, progress)",
       klasse: "ansicht",
-      text: "Live-Modus (pointer): auftrag = Titel der Arbeit in Louis' Leiste, fertig = „Alles zurück“. tempo, zeiger, kameraFolgen nur auf seinen Wunsch; freigeben fragt ihn in Formwerk (nach Stopp). Ohne Angaben: lesen.",
+      text: "Live-Modus (pointer): auftrag = Titel in Louis' Leiste, fertig = „Alles zurück“. tempo, zeiger, kameraFolgen nur auf seinen Wunsch; freigeben fragt ihn (nach Stopp). Ohne Angaben: lesen.",
       eingabe: LiveEingabe,
       ausgabe: E.LiveKurz,
       grenze: 1 * KB,
@@ -936,7 +955,7 @@ function werkzeugeBauen(mcpVersion: string, startErlaubt: boolean, hinweiseJetzt
       name: "formwerk_verlauf",
       titel: "Rückgängig/Wiederholen",
       klasse: "aendern",
-      text: "Verlauf: rueckgaengig/wiederholen (schritte oder bis) · liste (neueste zuerst, wer) · marke (checkpoint) · zuruecksetzen {marke} – nie über Louis' Schritte.",
+      text: "Verlauf: rueckgaengig/wiederholen (schritte oder bis), liste, marke (checkpoint), zuruecksetzen {marke} – nie über Louis' Schritte.",
       eingabe: VerlaufEingabe,
       ausgabe: E.VerlaufKurz,
       grenze: 4 * KB,
@@ -960,7 +979,7 @@ function werkzeugeBauen(mcpVersion: string, startErlaubt: boolean, hinweiseJetzt
       name: "formwerk_projekt",
       titel: "Projekt",
       klasse: "datei",
-      text: "Projekt .3mf: neu, oeffnen, speichern (ohne pfad: bisheriger), einfuegen (ein Schritt), zuletzt, wiederherstellen (Autosave). neu/oeffnen ersetzen die Szene.",
+      text: "Projekt .3mf: neu, oeffnen, speichern (ohne pfad: bisheriger), einfuegen, zuletzt, wiederherstellen (Autosave). neu/oeffnen ersetzen die Szene.",
       eingabe: ProjektEingabe,
       ausgabe: E.ProjektKurz,
       grenze: 4 * KB,
@@ -983,7 +1002,7 @@ function werkzeugeBauen(mcpVersion: string, startErlaubt: boolean, hinweiseJetzt
       name: "formwerk_import",
       titel: "Datei importieren",
       klasse: "aendern",
-      text: "Datei importieren: STEP/IGES/BREP, STL/OBJ/3MF/PLY/glTF/AMF/FBX, SVG/DXF, Bilder, SCAD; achse = oben. Ein Schritt, Ergebnis mit Hülle und Volumen.",
+      text: "Datei importieren (STEP, IGES, STL, 3MF, OBJ, glTF, SVG, DXF, Bilder, SCAD …); achse = oben. Ein Schritt, Ergebnis mit Hülle und Volumen.",
       eingabe: ImportEingabe,
       ausgabe: E.BefehlKurz,
       grenze: 6 * KB,
@@ -996,7 +1015,7 @@ function werkzeugeBauen(mcpVersion: string, startErlaubt: boolean, hinweiseJetzt
       name: "formwerk_export",
       titel: "Exportieren",
       klasse: "datei",
-      text: "Exportieren: 3MF, STL, OBJ, PLY, AMF, GLB/glTF, STEP, IGES, BREP, SVG/DXF nach der Endung, .png = Bild. Ohne ids: Auswahl, sonst alles Sichtbare. flach, jeObjekt.",
+      text: "Exportieren nach der Endung (3MF, STL, STEP, OBJ, SVG …; .png = Bild). Ohne ids: die Auswahl, sonst alles Sichtbare.",
       eingabe: ExportEingabe,
       ausgabe: E.ExportKurz,
       grenze: 4 * KB,
@@ -1015,7 +1034,7 @@ function werkzeugeBauen(mcpVersion: string, startErlaubt: boolean, hinweiseJetzt
       name: "formwerk_ansicht",
       titel: "Louis' Kamera",
       klasse: "ansicht",
-      text: "Louis' Ansicht: Kamera (ansicht oder position+ziel, einpassen), Ortho, Raster, Lineal, Maße; hervorheben leuchtet kurz (kein Schritt). Ohne Angaben: Kamera lesen. Prüfbilder: formwerk_bild.",
+      text: "Louis' Ansicht: Kamera (ansicht oder position+ziel, einpassen), Ortho, Raster, Lineal, Maße; hervorheben leuchtet kurz. Ohne Angaben: lesen. Prüfbilder: formwerk_bild.",
       eingabe: AnsichtEingabe,
       ausgabe: E.KameraKurz,
       grenze: 1 * KB,
@@ -1370,7 +1389,7 @@ export function mcpServerBauen(o: McpOptionen = {}): { server: McpServer; trenne
           };
           const a = await w.fuehren(args, aufruf);
           for (const [k,v] of Object.entries((a.daten.aliase as Record<string,string> | undefined) ?? {})) aliase.set(k,v);
-          const { wert: daten } = kappen(a.daten, Math.min(a.grenze ?? w.grenze, w.grenze, HARTE_GRENZE), a.ab ?? 0, new Set(a.seiten ?? []));
+          const { wert: daten } = kappen(a.daten, Math.min(a.grenze ?? w.grenze, w.grenze, HARTE_GRENZE), a.ab ?? 0, new Set(a.seiten ?? []), a.alsId ? new Set(a.alsId) : undefined);
           // Hinweis einmal (Versionsabgleich) – der Status trägt ihn ohnehin immer
           const hinweis = hinweisOffen;
           hinweisOffen = null;

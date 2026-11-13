@@ -2,7 +2,7 @@
 //   node scripts/panels-test.ts
 import assert from "node:assert/strict";
 import { einstellungenLesen } from "../src/daten/schema.ts";
-import { anordnung, ANORDNUNGEN, LAYOUT_VERSION, layoutFach, panelsRoh, reiterGemerkt } from "../src/app/ui/leisten.ts";
+import { anordnung, ANORDNUNGEN, LAYOUT_VERSION, layoutFach, panelsRoh, reiterGemerkt, vorschlaegePassend } from "../src/app/ui/leisten.ts";
 import {
   ANSICHT_MIN,
   anteileSetzen,
@@ -55,14 +55,14 @@ const jedesPanelEinmal = (l: PanelLayout, a: keyof typeof PANELS) => {
 test("Standard je Anordnung: Werkstatt wie das Design, Klassisch/Geführt mit geschlossenem Verlauf, Werkbank ohne Panels", () => {
   const w = standardLayout("werkstatt");
   assert.deepEqual(schluessel(w, "links"), ["szene", "rezepte"]);
-  assert.deepEqual(schluessel(w, "rechts"), ["eigenschaften"]);
+  assert.deepEqual(schluessel(w, "rechts"), ["eigenschaften", "messen"]); // 1.1: Messen unter den Eigenschaften
   assert.deepEqual(schluessel(w, "unten"), ["verlauf"]);
   assert.deepEqual(w.geschlossen, []);
   const k = standardLayout("klassisch");
   assert.deepEqual(schluessel(k, "links"), ["werkzeuge", "szene", "rezepte"]);
   assert.deepEqual(k.geschlossen, ["verlauf"]);
   const g = standardLayout("gefuehrt");
-  assert.deepEqual(schluessel(g, "rechts"), ["teil", "befehl"]);
+  assert.deepEqual(schluessel(g, "rechts"), ["teil", "befehl", "messen"]);
   assert.deepEqual(g.geschlossen, ["verlauf"]);
   const b = standardLayout("werkbank");
   assert.equal(b.links.gruppen.length + b.rechts.gruppen.length + b.unten.gruppen.length + b.geschlossen.length, 0);
@@ -89,7 +89,8 @@ test("Lesen ist robust: Müll, doppelte und unbekannte Panels, fehlende Panels, 
     "werkstatt",
   );
   assert.deepEqual(l.links, { groesse: null, gruppen: [{ panels: ["szene"], aktiv: "szene", eingeklappt: false, anteil: null }, { panels: ["rezepte"], aktiv: "rezepte", eingeklappt: false, anteil: null }] }, "Rezepte fehlte: an den Standardplatz");
-  assert.deepEqual(l.rechts, { groesse: 334, gruppen: [{ panels: ["eigenschaften", "verlauf"], aktiv: "verlauf", eingeklappt: true, anteil: 120 }] });
+  // Messen (neu in 1.1) kennt das gespeicherte Layout nicht: an seinen Standardplatz, ans Ende des rechten Docks
+  assert.deepEqual(l.rechts, { groesse: 334, gruppen: [{ panels: ["eigenschaften", "verlauf"], aktiv: "verlauf", eingeklappt: true, anteil: 120 }, { panels: ["messen"], aktiv: "messen", eingeklappt: false, anteil: null }] });
   assert.deepEqual(l.unten.gruppen, [], "Verlauf steht schon rechts");
   assert.deepEqual(l.schwebend, [], "schwebende Panels, die es schon gibt, zählen nicht doppelt");
   assert.deepEqual(l.geschlossen, [], "Szene ist offen, Werkzeuge gibt es in der Werkstatt nicht");
@@ -129,8 +130,11 @@ test("Migration des Fachs `layout`: v1/v2 ohne Panels gelten als Standard, v3 tr
   assert.deepEqual(layoutLesen(panelsRoh(gelesen).werkstatt, "werkstatt"), l);
 });
 
+// Die Algebra-Tests ab hier rechnen mit dem Werkstatt-Standard von 1.0 (rechts nur Eigenschaften): Messen (1.1) zu
+const basis = () => schliessen(standardLayout("werkstatt"), "messen");
+
 test("Verschieben: andocken (ans Ende, vor eine Gruppe), als Reiter, schwebend, ganze Gruppe; leere Gruppen fallen weg", () => {
-  const s = standardLayout("werkstatt");
+  const s = basis();
   let l = verschieben(s, ["verlauf"], { art: "dock", rand: "rechts", vor: null });
   assert.deepEqual(schluessel(l, "rechts"), ["eigenschaften", "verlauf"]);
   assert.deepEqual(schluessel(l, "unten"), []);
@@ -151,7 +155,7 @@ test("Verschieben: andocken (ans Ende, vor eine Gruppe), als Reiter, schwebend, 
   assert.deepEqual(r.schwebend[0].gruppe.panels, ["szene"]);
   assert.equal(r.schwebend[0].gruppe.aktiv, "szene");
   // Neue Gruppe im Dock: feste Anteile der Nachbarn gelten nicht mehr
-  const a = anteileSetzen(standardLayout("werkstatt"), "links", { szene: 300, rezepte: 100 });
+  const a = anteileSetzen(basis(), "links", { szene: 300, rezepte: 100 });
   assert.deepEqual(a.links.gruppen.map((x) => x.anteil), [300, 100]);
   assert.deepEqual(verschieben(a, ["verlauf"], { art: "dock", rand: "links", vor: "rezepte" }).links.gruppen.map((x) => x.anteil), [null, null, null]);
   // Ziel-Gruppe gibt es nicht (Panel geschlossen): rechts ans Ende
@@ -161,15 +165,15 @@ test("Verschieben: andocken (ans Ende, vor eine Gruppe), als Reiter, schwebend, 
 });
 
 test("Schließen, Öffnen (Standardplatz), Umschalten, Einklappen, Reiter wählen, schwebend nach vorn", () => {
-  const s = standardLayout("werkstatt");
+  const s = basis();
   const zu = schliessen(s, "eigenschaften");
   assert.ok(!istOffen(zu, "eigenschaften"));
-  assert.deepEqual(zu.geschlossen, ["eigenschaften"]);
+  assert.deepEqual(zu.geschlossen, ["messen", "eigenschaften"]);
   assert.deepEqual(schluessel(zu, "rechts"), []);
   assert.equal(schliessen(zu, "eigenschaften"), zu);
   const auf = oeffnen(zu, "eigenschaften", "werkstatt");
   assert.deepEqual(schluessel(auf, "rechts"), ["eigenschaften"]);
-  assert.deepEqual(auf.geschlossen, []);
+  assert.deepEqual(auf.geschlossen, ["messen"]);
   assert.deepEqual(umschalten(umschalten(s, "verlauf", "werkstatt"), "verlauf", "werkstatt"), s);
   assert.deepEqual(umschalten(standardLayout("klassisch"), "verlauf", "klassisch").unten.gruppen.map((g) => g.panels), [["verlauf"]]);
   const e = einklappen(s, "szene");
@@ -193,12 +197,12 @@ test("Trenner ziehen: Summe bleibt, keine Gruppe unter die Mindesthöhe; Anteile
   assert.deepEqual(trennerZiehen([300, 200], 0, -500), [GRUPPE_MIN, 500 - GRUPPE_MIN]);
   assert.deepEqual(trennerZiehen([100, 200, 300], 1, 40), [100, 240, 260]);
   assert.deepEqual(trennerZiehen([100, 200], 3, 40), [100, 200], "ohne Nachbarn nichts");
-  const l = anteileSetzen(standardLayout("werkstatt"), "links", { rezepte: 90.6, szene: -1, fremd: 3 });
+  const l = anteileSetzen(basis(), "links", { rezepte: 90.6, szene: -1, fremd: 3 });
   assert.deepEqual(l.links.gruppen.map((g) => g.anteil), [null, 91]);
 });
 
 test("Wirksame Größen: Standard aus dem Raster (schmal unter 1360 px), Mindestgrößen, nichts fällt aus dem Fenster", () => {
-  const s = standardLayout("werkstatt");
+  const s = basis();
   assert.deepEqual(wirksam(s, "werkstatt", { b: 1480, h: 900 }), { links: 260, rechts: 300, unten: 62, schwebend: [] });
   assert.deepEqual(wirksam(s, "werkstatt", { b: 1300, h: 800 }), { links: 220, rechts: 260, unten: 62, schwebend: [] });
   assert.deepEqual(standardGroessen("gefuehrt", 1480), { links: 320, rechts: 340, unten: 62 });
@@ -227,7 +231,7 @@ test("Wirksame Größen: Standard aus dem Raster (schmal unter 1360 px), Mindest
 test("Raster mit Docks: Standard gleich dem Raster der Anordnung, untere Zeile nur mit Panels unten", () => {
   assert.deepEqual(rasterWerte("36px minmax(0, 1fr) 62px"), ["36px", "minmax(0, 1fr)", "62px"]);
   const r = ANORDNUNGEN.werkstatt.raster!;
-  const s = standardLayout("werkstatt");
+  const s = basis();
   const std = rasterMitPanels(r, wirksam(s, "werkstatt", { b: 1480, h: 900 }));
   assert.deepEqual(std, { spalten: r.spalten, zeilen: r.zeilen, flaechen: [...r.flaechen] }, "Standard = Design");
   const ohne = rasterMitPanels(r, wirksam(schliessen(s, "verlauf"), "werkstatt", { b: 1480, h: 900 }));
@@ -276,7 +280,7 @@ test("Andock-Ziel beim Ziehen: Kopf = Reiter, oberes/unteres Drittel = davor/dan
 });
 
 test("Sichtbar: Gruppen ohne Inhalt (Rezepte ohne Rezept) belegen im Dock keinen Platz, schwebende bleiben", () => {
-  const s = standardLayout("werkstatt");
+  const s = basis();
   const da = (id: string) => id !== "rezepte";
   assert.deepEqual(schluessel(sichtbar(s, da), "links"), ["szene"]);
   assert.equal(sichtbar(s, () => true), s);
@@ -289,7 +293,7 @@ test("Sichtbar: Gruppen ohne Inhalt (Rezepte ohne Rezept) belegen im Dock keinen
 });
 
 test("Wieder öffnen am letzten Platz: als Reiter, im Dock vor dem Nachbarn, schwebend; fehlt der Bezug, an den Standardplatz", () => {
-  const s = standardLayout("werkstatt");
+  const s = basis();
   // Szene als Reiter bei Eigenschaften, dann schließen und wieder öffnen → wieder Reiter dort
   const r = verschieben(s, ["szene"], { art: "reiter", zu: "eigenschaften" });
   const zr = zielVon(r, "szene");
@@ -310,6 +314,29 @@ test("Wieder öffnen am letzten Platz: als Reiter, im Dock vor dem Nachbarn, sch
   const ohneRezepte = schliessen(schliessen(s, "szene"), "rezepte");
   assert.deepEqual(schluessel(oeffnen(ohneRezepte, "szene", "werkstatt", zd), "links"), ["szene"]);
   assert.equal(zielVon(schliessen(s, "szene"), "szene"), null);
+});
+
+test("1.1 Messen: in Werkstatt, Klassisch und Geführt rechts, frei anordnbar; ohne Inhalt belegt es keinen Platz", () => {
+  for (const a of ["werkstatt", "klassisch", "gefuehrt"] as const) {
+    const l = standardLayout(a);
+    assert.equal(platzVon(l, "messen")?.ort, "rechts", a);
+    assert.equal(PANELS[a].find((d) => d.id === "messen")?.name, "Messen");
+    const leer = sichtbar(l, (id) => id !== "messen");
+    assert.ok(!leer.rechts.gruppen.some((g) => g.panels.includes("messen")), `${a}: leer ohne Platz`);
+    // schweben lassen und zurück: wie jedes Panel
+    const f = verschieben(l, ["messen"], { art: "schwebend", x: 40, y: 60, b: 260, h: 200 });
+    assert.equal(platzVon(f, "messen")?.ort, "schwebend");
+    jedesPanelEinmal(f, a);
+  }
+});
+
+test("1.1 Vorschläge in einer Zeile: alle, wenn sie passen; sonst so viele, dass „+N“ daneben passt", () => {
+  // Breiten 80, 60, 70 mit Lücke 10: zusammen 230
+  assert.equal(vorschlaegePassend([80, 60, 70], 230, 10, 40), 3);
+  assert.equal(vorschlaegePassend([80, 60, 70], 229, 10, 40), 2, "80 + 10 + 60 + 10 + Mehr 40 = 200");
+  assert.equal(vorschlaegePassend([80, 60, 70], 139, 10, 40), 1, "80 + 10 + 40 = 130");
+  assert.equal(vorschlaegePassend([80, 60, 70], 100, 10, 40), 0, "nur noch „+3“");
+  assert.equal(vorschlaegePassend([], 0, 10, 40), 0);
 });
 
 console.log(`\nAlle ${n} Panel-Tests bestanden.`);

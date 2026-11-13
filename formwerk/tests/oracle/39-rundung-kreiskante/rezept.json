@@ -1,0 +1,13 @@
+{
+  "notiz": "Zylinder R 15 × 20, die obere Kreiskante mit r 3 gerundet",
+  "schritte": [
+    {"befehl": "koerper.zylinder", "parameter": {"mitte": [0, 0, 0], "radius": 15, "hoehe": 20}, "als": "$z"},
+    {
+      "befehl": "bearbeiten.rundung",
+      "parameter": {
+        "kanten": {"objekt": "$z", "art": "kante", "filter": {"typ": "kreis", "z": 20}, "anzahl": 1},
+        "radius": 3
+      }
+    }
+  ]
+}

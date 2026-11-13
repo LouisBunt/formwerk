@@ -45,6 +45,7 @@ const FAEHIGKEITEN = Object.freeze([
   // 0.9.1: Louis hat im Chat gewählt – die App führt die Übergabe aus wie aus der Leiste
   "live.uebergabe.wahl",
   "teile.suchen.regeln", // K2: Bedingungen/Maße suchen, parameter für messen.mass und skizze.getrieben
+  "objekt.aendern.darstellung", // 1.1: Hüllkörper zeigen (große Baugruppen)
 ]);
 
 const MiB = 1024 * 1024;
@@ -218,6 +219,8 @@ const METHODEN = Object.freeze({
   "live.auftrag": eintrag("renderer", false, 10 * s, 30 * s),
   "live.freigeben": eintrag("renderer", false, 120 * s, 300 * s), // wartet auf Louis' Ja in der Leiste
   "live.uebergabe": eintrag("renderer", false, 130 * s, 150 * s, { param: "pfad", zweck: "projekt", art: "lesen", pflicht: true }),
+  // 1.1: Kollisionen ganzer Szenen (lesend und frei)
+  "kollisionen.pruefen": eintrag("renderer", false, 120 * s, 600 * s),
 });
 
 // Nur echte Einträge – „toString“, „__proto__“ oder „_intern.*“ fallen durch

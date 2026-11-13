@@ -8,7 +8,7 @@
 //   npx vite build --outDir /tmp/…/dist-x && FORMWERK_DIST=/tmp/…/dist-x npx playwright test -c e2e/playwright.config.ts e2e/erzeuger.spec.ts
 import { expect, test } from "@playwright/test";
 import type { BeliebigerErzeuger } from "../src/erzeuger/typen.ts";
-import { appStarten, fw, type Sitzung } from "./app.ts";
+import { appStarten, fw, type Sitzung, vorschlaege } from "./app.ts";
 
 test.describe.configure({ mode: "serial" });
 let s: Sitzung;
@@ -221,16 +221,20 @@ test("Gr5: zwei Körper → Vereinen, Abziehen von ‚A‘, Schneiden, Aufs Bett
   // ein Körper: kein Vereinen/Abziehen/Schneiden (die Kontextleiste gibt es in der Anordnung „Klassisch“; die Werkstatt hebt im Band hervor)
   await s.seite.evaluate(() => window.__fw!.anordnungSetzen("klassisch"));
   await zeile("gr5a").click();
-  await expect(s.seite.getByTestId("vorschlag-transform.aufBett")).toBeVisible();
-  await expect(s.seite.getByTestId("vorschlag-koerper.vereinen")).toHaveCount(0);
-  // Klick, Umschalt+Klick: Kombinieren vorn (F13 A2 Kontextleiste), Ziel im Knopf, Anordnen dahinter bis Auf den Boden
+  // 1.1: die Leiste bleibt eine Zeile – „Auf den Boden“ kann hinter „+N ▾“ stehen (vorschlaege liest beides)
+  await expect.poll(async () => vorschlaege(s.seite)).toContain("transform.aufBett");
+  expect(await vorschlaege(s.seite)).not.toContain("koerper.vereinen");
+  // Klick, Umschalt+Klick: Kombinieren vorn (F13 A2 Kontextleiste), Ziel im Knopf, Anordnen dahinter bis Auf den Boden,
+  // danach nur noch Messen (1.1: Kollisionen prüfen)
   await zeile("gr5b").click({ modifiers: ["Shift"] });
   await expect.poll(async () => (await szene()).auswahl.objekte).toEqual(["gr5a", "gr5b"]);
-  const ids = await s.seite.locator(".befehlsleiste .vorschlag").evaluateAll((l) => l.map((b) => b.getAttribute("data-testid")));
-  expect(ids.slice(0, 3)).toEqual(["vorschlag-koerper.vereinen", "vorschlag-koerper.abziehen", "vorschlag-koerper.schneiden"]);
-  expect(ids.at(-1)).toBe("vorschlag-transform.aufBett");
-  expect(ids).toContain("vorschlag-transform.verschieben");
-  expect(ids).not.toContain("vorschlag-transform.skalieren");
+  const ids = await vorschlaege(s.seite);
+  expect(ids.slice(0, 3)).toEqual(["koerper.vereinen", "koerper.abziehen", "koerper.schneiden"]);
+  expect(ids).toContain("transform.aufBett");
+  expect(ids.slice(ids.indexOf("transform.aufBett") + 1).every((x) => x.startsWith("messen.")), ids.join(", ")).toBe(true);
+  expect(ids).toContain("messen.kollisionen");
+  expect(ids).toContain("transform.verschieben");
+  expect(ids).not.toContain("transform.skalieren");
   await expect(s.seite.getByTestId("vorschlag-koerper.abziehen")).toContainText("Abziehen von ‚A‘");
   await s.seite.getByTestId("vorschlag-koerper.abziehen").click();
   await ruhig();

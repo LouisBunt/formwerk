@@ -19,7 +19,7 @@ import { z } from "zod";
 import { Rezept } from "../daten/rezept.ts";
 import { Gruppe, Komponente, type NetzRef, Objekt, type ShapeRef, Variable } from "../daten/schema.ts";
 import type { Handle } from "../kern2/protokoll.ts";
-import { type Auswahl, LEERE_AUSWAHL, type NetzDaten, type Szene, type SzObjekt, type Zustand } from "./szene.ts";
+import { type Auswahl, brauchtBasis, LEERE_AUSWAHL, type NetzDaten, type Szene, type SzObjekt, type Zustand } from "./szene.ts";
 import type { Eintrag } from "./verlauf.ts";
 
 export const VERLAUF_DATEI = "Formwerk/verlauf.json";
@@ -64,7 +64,7 @@ async function alsDatei(o: SzObjekt, h: SchreibHilfen): Promise<Objekt> {
   const shape = await h.shapeRef(o.handle);
   if (o.art === "koerper") {
     const { handle: _h, basisHandle, ...rest } = o;
-    const basis = basisHandle !== undefined && o.merkmale?.length ? await h.shapeRef(basisHandle) : undefined;
+    const basis = basisHandle !== undefined && brauchtBasis(o) ? await h.shapeRef(basisHandle) : undefined; // wie projektSchreiben
     return { ...rest, shape, ...(basis && { basis }) };
   }
   const { handle: _h, ...rest } = o;

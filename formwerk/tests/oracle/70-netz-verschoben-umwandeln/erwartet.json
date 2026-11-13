@@ -1,0 +1,15 @@
+{
+  "quelle": "analytisch",
+  "methode": "Wie Fall 32 (Platte a × b × c minus Zylinder r, nach dem Umwandeln echt), um (dx, 0, dz) verschoben: V = abc − πr²c, A = 2(ab + bc + ca) − 2πr² + 2πrc, Schwerpunkt und Hülle verschoben; Flächen 7",
+  "werte": {"a": 40, "b": 30, "c": 5, "r": 5, "dx": 10, "dz": 5},
+  "koerper": 1,
+  "volumen": "a*b*c - pi*r^2*c",
+  "flaeche": "2*(a*b + b*c + c*a) - 2*pi*r^2 + 2*pi*r*c",
+  "schwerpunkt": ["dx + a/2", "b/2", "dz + c/2"],
+  "huelle": {"min": ["dx", 0, "dz"], "max": ["dx + a", "b", "dz + c"]},
+  "flaechen": 7,
+  "form": {
+    "abziehen": [{"quader": ["a", "b", "c"]}, {"zylinder": {"r": "r", "h": "c + 2"}, "um": ["a/2", "b/2", -1]}],
+    "um": ["dx", 0, "dz"]
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "quelle": "analytisch",
+  "methode": "Zylinder r × h mit Achse +X durch (0, 0, z0): V = πr²h, A = 2πr² + 2πrh, Schwerpunkt (h/2, 0, z0); Flächen 3",
+  "werte": {"r": 5, "h": 30, "z0": 10},
+  "koerper": 1,
+  "volumen": "pi*r^2*h",
+  "flaeche": "2*pi*r^2 + 2*pi*r*h",
+  "schwerpunkt": ["h/2", 0, "z0"],
+  "huelle": {"min": [0, "-r", "z0 - r"], "max": ["h", "r", "z0 + r"]},
+  "flaechen": 3,
+  "form": {"zylinder": {"r": "r", "h": "h"}, "drehen": [0, 90, 0], "um": [0, 0, "z0"]}
+}

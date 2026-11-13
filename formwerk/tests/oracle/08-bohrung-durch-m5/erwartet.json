@@ -1,0 +1,12 @@
+{
+  "quelle": "analytisch",
+  "methode": "M5 Durchgang = ISO 273 mittel 5,5 + Startzugabe Loch 0,2 → d = 5,7; Platte a × b × c minus Zylinder r = d/2 durch: V = abc − πr²c, A = 2(ab + bc + ca) − 2πr² + 2πrc, mittig",
+  "werte": {"a": 40, "b": 30, "c": 10, "d": "5.5 + 0.2", "r": "d/2"},
+  "koerper": 1,
+  "volumen": "a*b*c - pi*r^2*c",
+  "flaeche": "2*(a*b + b*c + c*a) - 2*pi*r^2 + 2*pi*r*c",
+  "schwerpunkt": ["a/2", "b/2", "c/2"],
+  "huelle": {"min": [0, 0, 0], "max": ["a", "b", "c"]},
+  "flaechen": 7,
+  "form": {"abziehen": [{"quader": ["a", "b", "c"]}, {"zylinder": {"r": "r", "h": "c+2"}, "um": ["a/2", "b/2", -1]}]}
+}

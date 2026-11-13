@@ -16,7 +16,7 @@ const tropfen = ((3 * Math.PI) / 4 + 1) * rL * rL;
 export const ARMIERUNG_SKRIPT: SkriptHilfe = {
   vorher: "Teile auswählen: auswahl {objekte: [ids]} – Körper und Netzkörper gemischt; ein Punkt „@x,y,z|objekt“ nimmt im Befehl ein Teil hinzu oder heraus",
   ablauf: [
-    "Optionen in beliebiger Reihenfolge: stab=<id> (cfk-6/8/10, cfk-rohr-10x8/12x10, alu-8/10, alu-rohr-10x1/12x1, gfk-8, buche-8/10/12, m6/m8/m10, eigen) · lage=offen|liegend|stehend|szene · achse=auto|punkte · fase=an|aus · rinne=an|aus · kegel=auto|aus",
+    "Optionen in beliebiger Reihenfolge: stab=<id> (cfk-3/4/6/8/10, cfk-rohr-10x8/12x10, alu-8/10, alu-rohr-10x1/12x1, gfk-8, buche-6/8/10/12, m6/m8/m10, eigen) · lage=offen|liegend|stehend|szene · achse=auto|punkte · fase=an|aus · rinne=an|aus · kegel=auto|aus",
     "Zahlen „Ø Klebespalt Mindestwand Endwand“ in mm (z. B. „8 0.2 3 5“, „_“ = bleibt); der Stab setzt Ø und Klebespalt auf sein Nennmaß",
     "achse=punkte: zwei Punkte „@x,y,z“ – der Kanal läuft genau von P1 bis P2 (ohne Endwand); achse=auto legt Hauptachse + Pole der Querschnitte",
     "„fertig“: Kanal in alle Teile, Platzhalter-Stab „Stab … × L mm“ (Im Export: aus, Gruppe „Armierung n“) – EIN Schritt; die Meldung nennt Zuschnitt, Epoxid und Montagefolge",

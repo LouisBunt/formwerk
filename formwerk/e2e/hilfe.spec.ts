@@ -153,6 +153,29 @@ test("Kontext-Hilfe: F1 bei laufendem Werkzeug springt auf dessen Eintrag; Esc s
   await expect(id("hilfe-fenster")).toHaveCount(0);
 });
 
+test("1.1 Esc ohne Fokus in der Hilfe: ohne Werkzeug schließt es die Hilfe; läuft ein Werkzeug, bricht Esc zuerst das Werkzeug ab", async () => {
+  await mausWeg();
+  await s.seite.keyboard.press("F1");
+  const h = id("hilfe-fenster");
+  await expect(h).toBeVisible();
+  await s.seite.mouse.click(700, 520); // in die Ansicht: der Fokus verlässt die Hilfe, sie bleibt offen (nicht modal)
+  await expect(id("hilfe-suche")).not.toBeFocused();
+  await expect(h).toBeVisible();
+  await s.seite.keyboard.press("Escape");
+  await expect(h).toHaveCount(0);
+  // mit laufendem Werkzeug: erst das Werkzeug, dann die Hilfe
+  await s.seite.keyboard.press("F1");
+  await expect(h).toBeVisible();
+  await id("band-kurven.rechteck").click();
+  await expect.poll(async () => (await szene()).befehl).toBe("kurven.rechteck");
+  await s.seite.mouse.move(700, 520);
+  await s.seite.keyboard.press("Escape");
+  await expect.poll(async () => (await szene()).befehl).toBeNull();
+  await expect(h).toBeVisible();
+  await s.seite.keyboard.press("Escape");
+  await expect(h).toHaveCount(0);
+});
+
 test("Befehlssuche „Hilfe“ öffnet das Hilfe-Fenster", async () => {
   await mausWeg();
   await s.seite.mouse.click(700, 520);

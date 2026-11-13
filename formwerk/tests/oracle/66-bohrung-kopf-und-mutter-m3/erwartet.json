@@ -1,0 +1,36 @@
+{
+  "quelle": "analytisch",
+  "methode": "Oben Senkung DIN 974-1 rk = (6,5 + 0,25)/2 × tk = 3,4 + 0,2; unten Mutter ISO 4032 SW 5,5 + 0,25 × tm = 2,4 + 0,3 (Sechseck √3/2·SW², Seite SW/√3); dazwischen Schaft rs = (3,4 + 0,2)/2 von der Senkung bis zur Opferschicht s = 0,2 über der Mutter-Tasche: V = abc − πrk²tk − √3/2·SW²·tm − πrs²(c − tk − tm − s); A = 2(ab + bc + ca) + 2πrk·tk + 6(SW/√3)tm + 2πrs(c − tk − tm − s) (Deckel −πrk², Absatz +π(rk² − rs²), Schaftgrund +πrs², Boden −Sechseck, Taschendecke +Sechseck); Flächen 6 + 2 + 2 + 7; Form: erste Sechseck-Ecke in der x-Richtung der Fläche (bohrgeometrie drehung 0, Deckfläche: Welt-X; die Gegenseite ist längs der Achse gespiegelt, das Sechseck bleibt), Umkreis R6 = SW/√3",
+  "werte": {
+    "a": 40,
+    "b": 30,
+    "c": 10,
+    "rk": "(6.5 + 0.25)/2",
+    "tk": "3.4 + 0.2",
+    "sw": "5.5 + 0.25",
+    "tm": "2.4 + 0.3",
+    "s": 0.2,
+    "rs": "(3.4 + 0.2)/2",
+    "L": "c - tk - tm - s",
+    "R6": "sw/sqrt(3)",
+    "Vp": "a*b*c",
+    "Vk": "pi*rk^2*tk",
+    "Vm": "sqrt(3)/2*sw^2*tm",
+    "Vs": "pi*rs^2*L"
+  },
+  "koerper": 1,
+  "volumen": "Vp - Vk - Vm - Vs",
+  "flaeche": "2*(a*b + b*c + c*a) + 2*pi*rk*tk + 6*sw/sqrt(3)*tm + 2*pi*rs*L",
+  "schwerpunkt": ["a/2", "b/2", "(Vp*c/2 - Vk*(c - tk/2) - Vm*tm/2 - Vs*(tm + s + L/2))/(Vp - Vk - Vm - Vs)"],
+  "huelle": {"min": [0, 0, 0], "max": ["a", "b", "c"]},
+  "flaechen": 17,
+  "vergleich": ["koerper", "volumen", "flaeche", "schwerpunkt", "huelle", "flaechen"],
+  "form": {
+    "abziehen": [
+      {"quader": ["a", "b", "c"]},
+      {"zylinder": {"r": "rk", "h": "tk + 1"}, "um": ["a/2", "b/2", "c - tk"]},
+      {"zylinder": {"r": "rs", "h": "L + 0.5"}, "um": ["a/2", "b/2", "tm + s"]},
+      {"prisma": {"punkte": [["R6", 0], ["R6/2", "sw/2"], ["-R6/2", "sw/2"], ["-R6", 0], ["-R6/2", "-sw/2"], ["R6/2", "-sw/2"]], "h": "tm + 1"}, "um": ["a/2", "b/2", -1]}
+    ]
+  }
+}

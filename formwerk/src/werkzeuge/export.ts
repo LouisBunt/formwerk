@@ -304,7 +304,9 @@ function skalierHinweise(einheiten: readonly ExportEinheitPlan[], objekte: Reado
 }
 
 // Slicer-Netz im Projekt (app/projekt.ts, F10 §8): alle sichtbaren Einheiten mit „Im Export“ in Szenenlage, ohne
-// Inlays, Feinheit normal. Leere Szene → leeres Modell.
+// Inlays, Feinheit normal. Leere Szene → leeres Modell. 1.1: Teile einer importierten Baugruppe kommen ohne „Im Export“
+// (import/einfuegen.ts) – eine Baugruppe (Druckkopf: 2 500 Körper) einzeln zu vernetzen sprengte beim Speichern den
+// Speicher, und sie ist Bezug, kein Druckteil. Ein eingeschaltetes Teil gehört dazu wie jedes andere.
 export async function slicerNetz(szene: Szene): Promise<Uint8Array> {
   try {
     return (await exportErstellen("3mf", null, { szene, feinheit: "normal" })).daten;

@@ -1,0 +1,23 @@
+{
+  "notiz": "Quader 50 × 40 × 30 als Schale (Wand 2, oben offen), dann die vier senkrechten Innenkanten (konkav) mit r 4 gerundet – die Rundung füllt Material an",
+  "schritte": [
+    {"befehl": "koerper.quader", "parameter": {"ecke": [0, 0, 0], "groesse": [50, 40, 30]}, "als": "$q"},
+    {
+      "befehl": "bearbeiten.schale",
+      "auswahl": {"teile": [{"objekt": "$q", "art": "flaeche", "filter": {"extrem": "oben"}, "anzahl": 1}]},
+      "antworten": ["2", "richtung=innen", "fertig"]
+    },
+    {
+      "befehl": "bearbeiten.rundung",
+      "parameter": {
+        "kanten": {
+          "objekt": "$q",
+          "art": "kante",
+          "filter": {"typ": "linie", "richtung": [0, 0, 1], "kante": "konkav"},
+          "anzahl": 4
+        },
+        "radius": 4
+      }
+    }
+  ]
+}

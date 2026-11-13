@@ -169,7 +169,7 @@ test("Große STEP-Baugruppe (Pi-5-Gehäuse, Fusion, 4,8 MB): 56 Körper, Volumen
   console.log(`Pi-5-Gehäuse importiert in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
   await ruhig();
   const neu = (await szene()).objekte.slice(n);
-  expect(neu[0].name).toBe("rpi5-x100-case-v14 1");
+  expect(neu[0].name).toBe("PCB_for REF 060923 1"); // 1.1: Namen aus den Produkten der Baugruppe
   const m = await vermessen(neu.map((o) => o.id));
   const summe = m.reduce((a, x) => a + x.volumen, 0);
   expect(Math.abs(summe - 65013.746094) / 65013.746094).toBeLessThan(1e-3); // PrusaSlicer --info (Netz)

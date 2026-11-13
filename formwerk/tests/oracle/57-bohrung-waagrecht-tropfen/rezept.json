@@ -1,0 +1,10 @@
+{
+  "notiz": "Platte 40 × 20 × 10, M3-Durchgang waagrecht von vorn (y = 0) durch die Tiefe – Achse flacher als 45°, also Tropfenform mit der Spitze nach oben (tropfen=auto)",
+  "schritte": [
+    {"befehl": "koerper.quader", "parameter": {"ecke": [0, 0, 0], "groesse": [40, 20, 10]}, "als": "$p"},
+    {
+      "befehl": "koerper.bohrung",
+      "antworten": ["groesse=M3", "typ=durchgang", "passung=normal", "tropfen=auto", "@20,0,5", "fertig"]
+    }
+  ]
+}

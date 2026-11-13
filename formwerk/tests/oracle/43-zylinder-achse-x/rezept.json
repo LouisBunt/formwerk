@@ -1,0 +1,10 @@
+{
+  "notiz": "Liegender Zylinder r 5 × 30 längs +X ab (0, 0, 10) – koerper.zylinder mit achse",
+  "schritte": [
+    {
+      "befehl": "koerper.zylinder",
+      "parameter": {"mitte": [0, 0, 10], "radius": 5, "hoehe": 30, "achse": [1, 0, 0]},
+      "als": "$z"
+    }
+  ]
+}

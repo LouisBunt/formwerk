@@ -1,0 +1,14 @@
+{
+  "quelle": "analytisch",
+  "methode": "Region Rechteck a × b ohne Kreis r, um h hochgezogen: V = (ab − πr²)h, A = 2(ab − πr²) + 2(a + b)h + 2πrh; Flächen 7",
+  "werte": {"a": 60, "b": 40, "r": 8, "h": 5},
+  "koerper": 1,
+  "volumen": "(a*b - pi*r^2)*h",
+  "flaeche": "2*(a*b - pi*r^2) + 2*(a + b)*h + 2*pi*r*h",
+  "schwerpunkt": ["a/2", "b/2", "h/2"],
+  "huelle": {"min": [0, 0, 0], "max": ["a", "b", "h"]},
+  "flaechen": 7,
+  "form": {
+    "abziehen": [{"quader": ["a", "b", "h"]}, {"zylinder": {"r": "r", "h": "h + 2"}, "um": ["a/2", "b/2", -1]}]
+  }
+}

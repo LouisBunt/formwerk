@@ -16,6 +16,7 @@ import { bildOptionenAufloesen, hervorhebungAufloesen } from "../fern/bildoption
 import { einstellen, einstellungen } from "../zustand/einstellungen.ts";
 import { hervorhebungAnbringen, pruefbildAufnehmen } from "./ansicht/pruefbild.ts";
 import { methodenMessenAnmelden } from "../fern/methoden-messen.ts";
+import { methodenKollisionAnmelden } from "../fern/methoden-kollision.ts";
 import { methodenLiveAnmelden } from "../fern/methoden-live.ts";
 import { liveAppStarten } from "./live/start.ts";
 import { methodenRezeptAnmelden } from "../fern/methoden-rezept.ts";
@@ -186,6 +187,7 @@ export function fernsteuerungStarten(): void {
   aufnahmeAnmelden(); // F12 F2: rezept.aufnehmen/beenden
   regalEinrichten(); // Rezept-Regal im Nutzerordner (Preload)
   methodenMessenAnmelden(); // F12 D3: messen
+  methodenKollisionAnmelden(); // 1.1: kollisionen.pruefen
   ansichtMethodenAnmelden();
   erzeugerMethodenAnmelden(); // erzeuger.setzen (G1)
   methodenLiveAnmelden(); // F12 E5: live.lesen/setzen/auftrag/freigeben/uebergabe (auch in der unsichtbaren Instanz: aktiv false)

@@ -1,0 +1,12 @@
+{
+  "quelle": "analytisch",
+  "methode": "Drehung um 180° um (px, py): x → 2px − x, y → 2py − y; Kopie x 30…50, y 0…10; zwei Körper: V = 2abc, A = 2 · 2(ab + bc + ca), Schwerpunkt (px, py, c/2)",
+  "werte": {"a": 20, "b": 10, "c": 5, "px": 25, "py": 5},
+  "koerper": 2,
+  "volumen": "2*a*b*c",
+  "flaeche": "2*2*(a*b + b*c + c*a)",
+  "schwerpunkt": ["px", "py", "c/2"],
+  "huelle": {"min": [0, 0, 0], "max": ["2*px", "b", "c"]},
+  "flaechen": 12,
+  "form": {"vereinen": [{"quader": ["a", "b", "c"]}, {"quader": ["a", "b", "c"], "um": ["2*px - a", 0, 0]}]}
+}

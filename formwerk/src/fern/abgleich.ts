@@ -6,7 +6,7 @@ import { FERN_PROTOKOLL, FILTER_NEU, METHODEN, PRUEFBILD_SCHLUESSEL, type FernSi
 
 // Werkzeug → Methoden, die es zwingend braucht (F12 §2.2). Fehlt eine in der App, verschwindet das Werkzeug aus der
 // Liste. Methoden, die nur einzelne Aktionen brauchen (formwerk_app beenden/fenster, formwerk_export als PNG), prüft
-// das Werkzeug beim Aufruf. Die Liste nennt alle 25 Werkzeuge der Spezifikation; noch nicht gebaute stehen in
+// das Werkzeug beim Aufruf. Die Liste nennt alle 25 Werkzeuge der Spezifikation (dazu seit 1.1 formwerk_kollisionen); noch nicht gebaute stehen in
 // AUSSTEHEND (ihre Methoden fehlen auch in METHODEN – ein Test hält beides gleich).
 export const WERKZEUG_METHODEN: Readonly<Record<string, readonly string[]>> = Object.freeze({
   formwerk_app: [],
@@ -17,6 +17,7 @@ export const WERKZEUG_METHODEN: Readonly<Record<string, readonly string[]>> = Ob
   formwerk_objekt_info: ["objekt.info"],
   formwerk_teile_suchen: ["teile.suchen"],
   formwerk_messen: ["messen"],
+  formwerk_kollisionen: ["kollisionen.pruefen"], // 1.1
   formwerk_bild: ["ansicht.bild"],
   formwerk_meldungen: ["meldungen.lesen"],
   formwerk_warten: ["ereignisse.warten"],
@@ -52,6 +53,8 @@ export interface FaehigkeitParam {
   wenn?: (wert: unknown) => boolean; // nur diese Werte brauchen die Fähigkeit (z. B. eine neue Form eines alten Params)
 }
 const f = (methode: string, param: string, nurAusgabe = false, faehigkeit = `${methode}.${param}`, wenn?: (wert: unknown) => boolean): FaehigkeitParam => ({ methode, param, faehigkeit, nurAusgabe, ...(wenn && { wenn }) });
+// Schritte (Stapel, Rezept) mit einem Objekt-Schritt, der die Darstellung setzt (auch null = normal)
+const mitDarstellung = (v: unknown) => Array.isArray(v) && v.some((s) => !!s && typeof s === "object" && "objekt" in s && !!s.objekt && typeof s.objekt === "object" && "darstellung" in s.objekt);
 // B (0.8.7): alle ändern, was die App tut – bei einer älteren App bricht der MCP mit „version“ ab, bevor etwas
 // geschieht. feinheit meldet erst die App mit dem Export aus F13.
 export const FAEHIGKEIT_PARAMS: readonly FaehigkeitParam[] = Object.freeze([
@@ -90,6 +93,10 @@ export const FAEHIGKEIT_PARAMS: readonly FaehigkeitParam[] = Object.freeze([
   f("befehl.ausfuehren", "notiz", true),
   f("erzeuger.setzen", "notiz", true),
   f("live.uebergabe", "wahl"),
+  // 1.1: Hüllkörper zeigen – direkt, als Stapelschritt {objekt} und in den Schritten eines Rezepts (anlegen, ändern;
+  // rezept.setzen hat keine Schritte – Schluss-Review: dort stand der Eintrag wirkungslos, rezept.aendern fehlte)
+  f("objekt.aendern", "darstellung"),
+  ...["stapel.ausfuehren", "rezept.anlegen", "rezept.aendern"].map((m) => f(m, "schritte", false, "objekt.aendern.darstellung", mitDarstellung)),
 ]);
 
 // Die Abfragen nach Topologie, Rollen … (D2) stecken in jedem TeilFilter und als {objekt, rolle} in jedem Teilbezug –

@@ -1,0 +1,23 @@
+{
+  "quelle": "analytisch",
+  "methode": "Alle Kanten r gerundet = innerer Quader (a − 2r)(b − 2r)(c − 2r) um eine Kugel r gewachsen (Steiner): V = a'b'c' + 2r(a'b' + b'c' + c'a') + πr²(a' + b' + c') + 4/3 πr³, A = 2(a'b' + b'c' + c'a') + 2πr(a' + b' + c') + 4πr²; Flächen 6 Ebenen + 12 Viertelzylinder + 8 Kugelachtel",
+  "werte": {"a": 40, "b": 30, "c": 20, "r": 3, "ai": "a - 2*r", "bi": "b - 2*r", "ci": "c - 2*r"},
+  "koerper": 1,
+  "volumen": "ai*bi*ci + 2*r*(ai*bi + bi*ci + ci*ai) + pi*r^2*(ai + bi + ci) + 4/3*pi*r^3",
+  "flaeche": "2*(ai*bi + bi*ci + ci*ai) + 2*pi*r*(ai + bi + ci) + 4*pi*r^2",
+  "schwerpunkt": ["a/2", "b/2", "c/2"],
+  "huelle": {"min": [0, 0, 0], "max": ["a", "b", "c"]},
+  "flaechen": 26,
+  "form": {
+    "huelle": [
+      {"kugel": "r", "um": ["r", "r", "r"]},
+      {"kugel": "r", "um": ["r", "r", "c-r"]},
+      {"kugel": "r", "um": ["r", "b-r", "r"]},
+      {"kugel": "r", "um": ["r", "b-r", "c-r"]},
+      {"kugel": "r", "um": ["a-r", "r", "r"]},
+      {"kugel": "r", "um": ["a-r", "r", "c-r"]},
+      {"kugel": "r", "um": ["a-r", "b-r", "r"]},
+      {"kugel": "r", "um": ["a-r", "b-r", "c-r"]}
+    ]
+  }
+}

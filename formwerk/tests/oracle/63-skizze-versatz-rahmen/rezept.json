@@ -1,0 +1,11 @@
+{
+  "notiz": "Skizze: Rechteck 40 × 20, die Kette 2 mm nach außen versetzt (kurven.versatz, geteilte Ecken) – die Ring-Region zwischen beiden (Punkt in ihr) 5 mm hochgezogen: ein Rahmen",
+  "schritte": [
+    {"befehl": "kurven.rechteck", "parameter": {"ecke": [0, 0, 0], "groesse": [40, 20]}, "als": "$s"},
+    {
+      "befehl": "kurven.versatz",
+      "parameter": {"element": {"objekt": "$s", "art": "element", "tag": 5}, "abstand": 2, "seite": "aussen"}
+    },
+    {"befehl": "koerper.hochziehen", "auswahl": {"objekte": []}, "antworten": ["@-1,10,0", "5"]}
+  ]
+}

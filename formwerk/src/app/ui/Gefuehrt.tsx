@@ -22,7 +22,7 @@ import { PRESET_NAMEN } from "../ansicht/navigation.ts";
 import { ebenenAnzeige } from "../ebenen.ts";
 import { kameraTakt } from "../hilfen.ts";
 import { type Hinweis, hinweiseSammeln, naechsterSchritt, pinsAuswahl, type Quellen } from "../hinweise.ts";
-import { infoFertig, infoVon } from "../infos.ts";
+import { infoGueltig, infoVon } from "../infos.ts";
 import { projektName, ungespeichert } from "../projekt.ts";
 import { nutzerStarten } from "../tastatur.ts";
 import { hilfeOffen, hilfeSchliessen, hilfeZeigen } from "../hilfe/zustand.ts";
@@ -31,7 +31,7 @@ import { anordnungAktiv } from "./anordnung.ts";
 import { sucheNurBausteine, sucheVorgabe } from "./Befehlssuche.tsx";
 import { FernStatus } from "./FernStatus.tsx";
 import { Fensterknoepfe, useFlaechenArt } from "./Kopf.tsx";
-import { huelleVon } from "./Masse.tsx";
+import { huelleVon } from "./masshuelle.ts";
 import { kuerzel, Menueleiste } from "./Menue.tsx";
 import { menueUmschalten, useMenueAuf } from "./menueinsel.tsx";
 import { hatPanel, ReglerPanel } from "./ReglerPanel.tsx";
@@ -52,7 +52,9 @@ export function useHinweise(): Hinweis[] {
   const nTakt = netzTakt.value;
   const [takt, neu] = useState(0);
   const objekte = [...z.szene.objekte.values()];
-  const ohneInfo = objekte.flatMap((o) => (o.art === "koerper" && !infoFertig(o.handle) ? [o.handle] : []));
+  // Schluss-Review 1.1: nur die Gültigkeit je Handle (infos.ts infoGueltig) – sie bleibt, auch wenn der Info-Speicher die
+  // volle Info verdrängt; sonst fragte eine große Szene ihre Infos im Kreis
+  const ohneInfo = [...new Set(objekte.flatMap((o) => (o.art === "koerper" && infoGueltig(o.handle) === undefined ? [o.handle] : [])))];
   const ohneNetzBericht = objekte.flatMap((o) => (o.art === "netz" && !netzBerichtVon(o.id, z.szene) && !netzPruefungen.has(o.netz) ? [o] : []));
   useEffect(() => {
     if (!kernBereit.value) return;
@@ -79,7 +81,10 @@ export function useHinweise(): Hinweis[] {
           return null;
         }
       },
-      info: infoFertig,
+      info: (h) => {
+        const g = infoGueltig(h);
+        return g === undefined ? undefined : { gueltig: g };
+      },
       netz: (o) => netzBerichtVon(o.id, z.szene) ?? netzPruefungen.get(o.netz) ?? undefined,
       ebene: (id) => anzeige.get(id),
     };

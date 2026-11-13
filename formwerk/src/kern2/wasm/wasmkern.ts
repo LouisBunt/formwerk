@@ -102,6 +102,19 @@ interface AchsBereich {
 // Näher an der Achse gilt eine nur abgetastete Kurve (weder Strecke, Kegelschnitt noch B-Spline/Bézier) als unsicher
 const DREH_NAEHE = 1e-3;
 
+// Liegt alles der Form in Solids (keine Fläche außerhalb eines Solids, keine Kante außerhalb einer Fläche, kein Punkt
+// außerhalb einer Kante)?
+function allesInSolids(oc: OC, form: TopoShape): boolean {
+  const T = oc.TopAbs_ShapeEnum;
+  for (const [art, ausser] of [[T.TopAbs_FACE, T.TopAbs_SOLID], [T.TopAbs_EDGE, T.TopAbs_FACE], [T.TopAbs_VERTEX, T.TopAbs_EDGE]]) {
+    const ex = new oc.TopExp_Explorer(form, art, ausser);
+    const frei = ex.More() as boolean;
+    ex.delete();
+    if (frei) return false;
+  }
+  return true;
+}
+
 function drahtZahl(oc: OC, flaeche: TopoShape): number {
   const ex = new oc.TopExp_Explorer(flaeche, oc.TopAbs_ShapeEnum.TopAbs_WIRE, oc.TopAbs_ShapeEnum.TopAbs_SHAPE);
   let n = 0;
@@ -233,11 +246,11 @@ function karteBauen(oc: OC, form: TopoShape, art: UnterArt): { karte: IndexKarte
   return { karte, unter };
 }
 
-// Historie-Quelle: alles, was Modified/Generated/IsDeleted kennt (BRepAlgoAPI_*, BRepFilletAPI_*, Prism, Transform)
+// Historie-Quelle: alles, was Modified/Generated kennt (BRepAlgoAPI_*, BRepFilletAPI_*, Prism, Transform); IsDeleted
+// fragt mitHistorie nicht (siehe dort)
 interface Historie {
   Modified(s: TopoShape): TopoShape;
   Generated(s: TopoShape): TopoShape;
-  IsDeleted(s: TopoShape): boolean;
 }
 
 export class WasmKern implements KernV2 {
@@ -349,6 +362,9 @@ export class WasmKern implements KernV2 {
 
   // Ergebnis einer Operation: Tags über die Historie von den Eingaben übernehmen.
   // - unverändert/geändert: das erste Stück behält den Tag, weitere Stücke (Teilung) bekommen neue
+  // - unverändert heißt: die Teilform steht selbst im Ergebnis – gefragt wird das Ergebnis, nicht IsDeleted. Im WASM-Build
+  //   melden BRepFilletAPI_MakeFillet/MakeChamfer jede nicht berührte Teilform als gelöscht, obwohl sie im Ergebnis steht
+  //   (1.1, gefunden an Punktmaßen: nach jeder Rundung verlor jede ferne Kante ihren Tag); fwkern fragt ebenso das Ergebnis
   // - ein Tag wird im Ergebnis nie zweimal vergeben (zwei Eingaben mit gleichen Tags → die zweite neu)
   // - `neueLinien`: jede Teilform bekommt einen neuen Tag, die Abbildung alt → neu steht in der Historie (einbacken)
   private mitHistorie(form: AnyShape, h: Historie, eingaben: Eintrag[], neueLinien = false): { handle: Handle; historie: TagHistorie } {
@@ -375,7 +391,7 @@ export class WasmKern implements KernV2 {
           const ziel: Tag[] = [];
           const geaendert = listeZuArray(oc, h.Modified(s));
           if (geaendert.length > 0) for (const m of geaendert) setze(m, t, ziel);
-          else if (!h.IsDeleted(s)) setze(s, t, ziel);
+          else setze(s, t, ziel); // steht s nicht im Ergebnis, setzt setze nichts: gelöscht
           for (const m of geaendert) m.delete();
           abbildung.set(t, [...new Set([...(abbildung.get(t) ?? []), ...ziel])]);
         });
@@ -731,10 +747,6 @@ export class WasmKern implements KernV2 {
             if (liste.Size() > 0 || dreh.IsDeleted(b)) return liste;
             liste.delete();
             return arrayZuListe(oc, [b]);
-          },
-          IsDeleted: (s) => {
-            const b = bilder.get(s);
-            return b ? dreh.IsDeleted(b) : true;
           },
           Generated: (s) => {
             const b = bilder.get(s);
@@ -1381,7 +1393,14 @@ export class WasmKern implements KernV2 {
     const flaechen: FlaechenInfo[] = e.flaeche.unter.map((s, i) => {
       const f = cast(oc.TopoDS.Face(s)) as Face;
       const t = flaechenTyp(f.geomType);
-      const info: FlaechenInfo = { tag: e.flaeche.tags[i], typ: t, flaeche: measureArea(f), mitte: tupel(f.center) };
+      // Fläche und Schwerpunkt aus einem Integral wie fwkern (replicads `center` integriert ein zweites Mal, adaptiv
+      // auf 1e-7 – bei 50 000 Flächen der größte Teil von `info`)
+      const gp = new oc.GProp_GProps();
+      oc.BRepGProp.SurfaceProperties(s, gp, false, false);
+      const sp = gp.CentreOfMass();
+      const info: FlaechenInfo = { tag: e.flaeche.tags[i], typ: t, flaeche: gp.Mass(), mitte: [sp.X(), sp.Y(), sp.Z()] };
+      sp.delete();
+      gp.delete();
       if (t === "eben") {
         const n = norm(tupel(f.normalAt()));
         info.ebene = { ursprung: info.mitte, normale: n, xRichtung: ebenenX(n) };
@@ -1485,15 +1504,26 @@ export class WasmKern implements KernV2 {
     for (; ex.More(); ex.Next()) teile.push(cast(oc.TopoDS.Solid(ex.Value())) as AnyShape);
     ex.delete();
     if (teile.length === 0) teile.push(form);
-    // BREP wie fwkern: erst alles prüfen, dann Handles vergeben (STEP bleibt wie bisher)
-    if (format === "brep")
-      for (const t of [form, ...teile]) {
+    // BREP wie fwkern: erst alles prüfen, dann Handles vergeben (STEP bleibt wie bisher). 1.1 („In Körper umwandeln“ mit
+    // 50 000 Flächen): ein Compound, der nur aus diesen Solids besteht, prüft BRepCheck nicht ein zweites Mal – seine
+    // Teilformen sind genau die der Solids –, und das Ergebnis gilt gleich für `info` (sonst der dritte Lauf)
+    if (format === "brep") {
+      const nurSolids = form.wrapped.ShapeType() === oc.TopAbs_ShapeEnum.TopAbs_COMPOUND && teile[0] !== form && allesInSolids(oc, form.wrapped);
+      for (const t of nurSolids ? teile : [form, ...teile]) {
         const a = new oc.BRepCheck_Analyzer(t.wrapped, true, false, false);
         const ok = a.IsValid() as boolean;
         analyseLeeren(oc, a);
         a.delete();
         if (!ok) throw fehler("geometrie_fehlgeschlagen", "Die BREP-Datei enthält ungültige Geometrie.");
       }
+      return {
+        koerper: teile.map((t) => {
+          const h = this.neu(t);
+          this.eintrag(h).gueltig = true;
+          return h;
+        }),
+      };
+    }
     return { koerper: teile.map((t) => this.neu(t)) };
   }
 

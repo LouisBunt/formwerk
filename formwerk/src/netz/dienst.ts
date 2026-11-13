@@ -3,6 +3,8 @@
 // - Eingänge werden kopiert, nie übertragen: Szenen-Netze sind geteilt und dürfen nicht „detached“ werden.
 // - Stürzt der Worker ab oder ist sein Speicher voll („speicher“), startet die nächste Anfrage einen frischen
 //   (der WASM-Heap schrumpft nie – ein neuer Worker ist der einzige Weg zurück).
+// - Fortschritt (1.1, „umwandeln“): der Worker meldet Anteil und Schritt, `fortschritt` bekommt sie (nicht mehr nach
+//   einem Abbruch). Direkt in Node prüft jeder Fortschritt das Signal und bricht mit „abgebrochen“ ab.
 // - Abbrechen (AbortSignal, z. B. Esc im Befehl) beendet den Worker: WASM-Rechnungen lassen sich nicht anhalten.
 //   Die übrigen offenen Anfragen (z. B. Anzeige eines anderen Netzes) gehen an den frischen Worker, statt mit
 //   abgebrochen zu werden.
@@ -10,12 +12,17 @@
 import type { NetzAnfragen, NetzArt, NetzErgebnisse } from "./logik.ts";
 import { fehlerAusDaten, NetzFehler, type NetzFehlerDaten } from "./typen.ts";
 
+export type NetzFortschritt = (anteil: number, text: string) => void;
+export interface NetzAnfrageOptionen {
+  signal?: AbortSignal;
+  fortschritt?: NetzFortschritt;
+}
 export interface NetzDienst {
-  anfrage<A extends NetzArt>(art: A, daten: NetzAnfragen[A], o?: { signal?: AbortSignal }): Promise<NetzErgebnisse[A]>;
+  anfrage<A extends NetzArt>(art: A, daten: NetzAnfragen[A], o?: NetzAnfrageOptionen): Promise<NetzErgebnisse[A]>;
 }
 
-type Antwort = { id: number; ok: true; ergebnis: unknown } | { id: number; ok: false; fehler: NetzFehlerDaten };
-type Wartend = { erfuellen: (e: unknown) => void; ablehnen: (e: Error) => void; nachricht: { id: number; art: NetzArt; daten: unknown } };
+type Antwort = { id: number; ok: true; ergebnis: unknown } | { id: number; ok: false; fehler: NetzFehlerDaten } | { id: number; fortschritt: number; text: string };
+type Wartend = { erfuellen: (e: unknown) => void; ablehnen: (e: Error) => void; fortschritt?: NetzFortschritt; nachricht: { id: number; art: NetzArt; daten: unknown } };
 
 export const netzZaehler = { anfragen: 0, offen: 0, neustarts: 0 }; // für Tests und Diagnose
 
@@ -28,6 +35,15 @@ class WorkerDienst implements NetzDienst {
     if (this.worker) return this.worker;
     const w = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
     w.onmessage = (ev: MessageEvent<Antwort>) => {
+      if ("fortschritt" in ev.data) {
+        const { fortschritt, text } = ev.data;
+        try {
+          this.wartend.get(ev.data.id)?.fortschritt?.(fortschritt, text);
+        } catch {
+          /* Beobachter */
+        }
+        return;
+      }
       const x = this.wartend.get(ev.data.id);
       this.wartend.delete(ev.data.id);
       netzZaehler.offen = this.wartend.size;
@@ -72,7 +88,7 @@ class WorkerDienst implements NetzDienst {
     }
   }
 
-  anfrage<A extends NetzArt>(art: A, daten: NetzAnfragen[A], o: { signal?: AbortSignal } = {}): Promise<NetzErgebnisse[A]> {
+  anfrage<A extends NetzArt>(art: A, daten: NetzAnfragen[A], o: NetzAnfrageOptionen = {}): Promise<NetzErgebnisse[A]> {
     if (o.signal?.aborted) return Promise.reject(new NetzFehler("abgebrochen", "Abgebrochen", { reparierbar: false }));
     const id = this.naechste++;
     netzZaehler.anfragen++;
@@ -81,7 +97,7 @@ class WorkerDienst implements NetzDienst {
       o.signal?.addEventListener("abort", abbruch, { once: true });
       const ende = () => o.signal?.removeEventListener("abort", abbruch);
       const nachricht = { id, art, daten };
-      this.wartend.set(id, { erfuellen: (e) => (ende(), erfuellen(e as NetzErgebnisse[A])), ablehnen: (e) => (ende(), ablehnen(e)), nachricht });
+      this.wartend.set(id, { erfuellen: (e) => (ende(), erfuellen(e as NetzErgebnisse[A])), ablehnen: (e) => (ende(), ablehnen(e)), fortschritt: o.fortschritt, nachricht });
       netzZaehler.offen = this.wartend.size;
       this.holen().postMessage(nachricht);
     });
@@ -95,7 +111,15 @@ function direktDienst(): NetzDienst {
       if (o.signal?.aborted) throw new NetzFehler("abgebrochen", "Abgebrochen", { reparierbar: false });
       netzZaehler.anfragen++;
       const [{ ausfuehren }, { manifoldLaden }] = await Promise.all([import("./logik.ts"), import("./manifold.ts")]);
-      return (await ausfuehren(art, daten, () => manifoldLaden())).ergebnis;
+      const fortschritt = (anteil: number, text: string) => {
+        if (o.signal?.aborted) throw new NetzFehler("abgebrochen", "Abgebrochen", { reparierbar: false });
+        try {
+          o.fortschritt?.(anteil, text);
+        } catch {
+          /* Beobachter */
+        }
+      };
+      return (await ausfuehren(art, daten, () => manifoldLaden(), fortschritt)).ergebnis;
     },
   };
 }

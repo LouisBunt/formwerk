@@ -1,0 +1,8 @@
+{
+  "notiz": "Quader 80 × 20 × 20 minus ein 10 breiter Quader quer durch die Mitte – zurück bleiben zwei getrennte Volumenkörper",
+  "schritte": [
+    {"befehl": "koerper.quader", "parameter": {"ecke": [0, 0, 0], "groesse": [80, 20, 20]}, "als": "$q"},
+    {"befehl": "koerper.quader", "parameter": {"ecke": [35, -1, -1], "groesse": [10, 22, 22]}, "als": "$s"},
+    {"befehl": "koerper.abziehen", "auswahl": {"objekte": ["$q", "$s"]}}
+  ]
+}

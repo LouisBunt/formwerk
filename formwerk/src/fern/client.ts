@@ -784,6 +784,16 @@ function kurzfassungRoh(methode: string, e: unknown): string[] {
       if (m.wand) z.push(`  Wand ${zahl(m.wand.wand)} mm von ${m.wand.von.map((v) => zahl(v)).join("; ")} nach ${m.wand.nach.map((v) => zahl(v)).join("; ")}${m.wand.gegen !== undefined ? ` (Fläche ${m.wand.gegen})` : ""}`);
       return z;
     }
+    case "kollisionen.pruefen": {
+      const k = e as Ergebnis<"kollisionen.pruefen">;
+      if (k.text) return k.text.trimEnd().split("\n");
+      const z = [kopfzeile(methode, e)];
+      const p = (v: readonly number[]) => v.map((x) => zahl(x)).join("; ");
+      for (const b of k.befunde)
+        z.push(b.art === "kollision" ? `  Kollision ${zitat(b.aName)} – ${zitat(b.bName)}: ${b.volumen !== undefined ? `${zahl(b.volumen, 1)} mm³, ` : ""}Tiefe ${zahl(b.tiefe ?? 0)} mm${b.exakt ? "" : " (Netz)"} · ${p(b.von)} → ${p(b.nach)}` : `  Zu nah ${zitat(b.aName)} – ${zitat(b.bName)}: ${zahl(b.abstand)} mm${b.exakt ? "" : " (Netz)"} · ${p(b.von)} → ${p(b.nach)}`);
+      if (k.weitere) z.push(`  … ${k.weitere} weitere (--max)`);
+      return z;
+    }
     case "protokoll.lesen": {
       const l = e as Ergebnis<"protokoll.lesen">;
       return [kopfzeile(methode, e), ...l.zeilen.map((x) => `  ${x}`)];

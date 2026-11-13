@@ -1,0 +1,12 @@
+{
+  "quelle": "analytisch",
+  "methode": "Vereinigung koaxialer Zylinder gleichen Radius = ein Zylinder r × H (H = 50): V = πr²H, A = 2πr² + 2πrH; eine Mantelfläche (die beiden Mäntel liegen auf derselben Fläche), also 3 Flächen",
+  "werte": {"r": 10, "H": 50},
+  "koerper": 1,
+  "volumen": "pi*r^2*H",
+  "flaeche": "2*pi*r^2 + 2*pi*r*H",
+  "schwerpunkt": [0, 0, "H/2"],
+  "huelle": {"min": ["-r", "-r", 0], "max": ["r", "r", "H"]},
+  "flaechen": 3,
+  "form": {"zylinder": {"r": "r", "h": "H"}}
+}

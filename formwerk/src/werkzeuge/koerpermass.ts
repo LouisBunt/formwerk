@@ -25,9 +25,10 @@ import { vorschauErsetztListe, vorschauListe } from "../app/hilfen.ts";
 import { Vorschau } from "../befehle/vorschau.ts";
 import type { Handle, Info, Matrix4, Tag, TagHistorie, Vec3 } from "../kern2/protokoll.ts";
 import { mitObjekt, neueId, type Szene, type SzObjekt, type Teilauswahl } from "../szene/szene.ts";
-import { anwenden, einheit, invers, kreuz, laenge, mal, minus, plus, punkt, richtungAnwenden } from "./mathe.ts";
+import { anwenden, einheit, invers, kreuz, laenge, mal, minus, plus, normaleAnwenden, punkt, richtungAnwenden } from "./mathe.ts";
 import { geometrieErsetzen, uebernehmenMitHinweisen } from "./merkmale.ts";
 import { radial, rundLage } from "./pushpull.ts";
+import { ankerPunkt, ankerVon } from "./punktanker.ts";
 
 export const KOERPERMASS_ID = "messen.mass";
 export type KoerperMassArt = "abstand" | "durchmesser" | "radius" | "laenge" | "winkel";
@@ -46,6 +47,7 @@ export interface KoerperMass {
   linie: [Vec3, Vec3]; // Maßlinie in Weltlage (Anzeige)
   ebenen?: { a: { tag: Tag; mitte: Vec3; normale: Vec3 }; b: { tag: Tag; mitte: Vec3; normale: Vec3 } };
   zylinder?: { tag: Tag; radius: number; bohrung: boolean }; // Welt-Radius
+  verloren?: true; // 1.1: ein Punkt hat seinen Bezug verloren und steht an der letzten bekannten Stelle (punktanker.ts)
 }
 
 export interface MassZiel {
@@ -104,8 +106,8 @@ export function koerperMass(info: Info, platzierung: readonly number[], ziele: r
   }
   const fa = flaeche(ziele[0].tag), fb = flaeche(ziele[1].tag);
   if (fa?.typ !== "eben" || fb?.typ !== "eben" || !fa.ebene || !fb.ebene) throw fehler("Zwei ebene Flächen oder zwei gerade Kanten wählen (Abstand oder Winkel)");
-  const a = { tag: fa.tag, mitte: anwenden(m, fa.mitte), normale: einheit(richtungAnwenden(m, fa.ebene.normale)) };
-  const b = { tag: fb.tag, mitte: anwenden(m, fb.mitte), normale: einheit(richtungAnwenden(m, fb.ebene.normale)) };
+  const a = { tag: fa.tag, mitte: anwenden(m, fa.mitte), normale: einheit(normaleAnwenden(m, fa.ebene.normale)) };
+  const b = { tag: fb.tag, mitte: anwenden(m, fb.mitte), normale: einheit(normaleAnwenden(m, fb.ebene.normale)) };
   const c = punkt(a.normale, b.normale);
   if (Math.abs(c) >= 1 - 1e-9) {
     const d = punkt(minus(b.mitte, a.mitte), a.normale);
@@ -149,21 +151,81 @@ export function punktMass(a: Vec3, b: Vec3): KoerperMass {
   return { massArt: "abstand", wert: w, aenderbar: false, grund: "Abstand zweier Punkte – nur Anzeige", linie: [a, b] };
 }
 
-// Ein gespeichertes Maß-Objekt jetzt messen (Anzeige, Fern): Punkte in Weltlage ihrer Objekte, sonst die Tags am
-// Körper. `infoVon` liefert die Kern-Info eines Körpers (oder null, solange sie fehlt). null: nicht (mehr) messbar.
+// Punkt und Teil (1.1, Welt): Abstand eines Punkts zu einer ebenen Fläche (lotrecht zur Ebene), zu einer Zylinderfläche
+// (zur Wand, Lot auf die Achse), zu einer geraden Kante (zur Geraden) bzw. zur Mitte einer Kreiskante. Nur Anzeige.
+export function punktTeilMass(info: Info, platzierung: readonly number[], p: Vec3, tag: Tag): KoerperMass {
+  const m = platzierung as Parameters<typeof anwenden>[0];
+  const grund = "Abstand Punkt–Fläche – nur Anzeige (zum Ändern zwei Flächen wählen)";
+  const mass = (fuss: Vec3): KoerperMass => {
+    const w = laenge(minus(fuss, p));
+    if (w < 1e-9) throw fehler("Der Punkt liegt auf dem Teil – Abstand 0");
+    return { massArt: "abstand", wert: w, aenderbar: false, grund, linie: [p, fuss] };
+  };
+  const f = info.flaechen.find((x) => x.tag === tag);
+  if (f?.typ === "eben" && f.ebene) {
+    // Normale mit der inversen Transponierten (GPT-Review 1.1: ungleichmäßig skalierte Platzierung)
+    const n = einheit(normaleAnwenden(m, f.ebene.normale)), o = anwenden(m, f.mitte);
+    return mass(minus(p, mal(n, punkt(minus(p, o), n))));
+  }
+  if (f?.typ === "zylinder" && f.achse) {
+    const r = rundLage(info, tag, platzierung)!;
+    const fuss = plus(r.punkt, mal(r.achse, punkt(minus(p, r.punkt), r.achse)));
+    const quer = minus(p, fuss);
+    if (laenge(quer) < 1e-9) throw fehler("Der Punkt liegt auf der Achse – zur Wand überall gleich weit (Radius)");
+    return mass(plus(fuss, mal(einheit(quer), r.radius)));
+  }
+  if (f) throw fehler("Punkt und Fläche: eine ebene Fläche oder eine Zylinderfläche wählen");
+  const k = info.kanten.find((x) => x.tag === tag);
+  if (k?.typ === "linie") {
+    const a = anwenden(m, k.a), d = einheit(minus(anwenden(m, k.b), a));
+    return mass(plus(a, mal(d, punkt(minus(p, a), d))));
+  }
+  if (k?.typ === "kreis" && k.kreis) return mass(anwenden(m, k.kreis.mitte));
+  throw fehler(k ? "Punkt und Kante: eine gerade Kante oder eine Kreiskante wählen" : "Die Fläche bzw. Kante gibt es nicht mehr");
+}
+
+// Ein gespeichertes Maß-Objekt jetzt messen (Anzeige, Fern): Punkte in Weltlage ihrer Objekte – mit Anker an der Stelle,
+// an der die Kanten jetzt liegen (punktanker.ts) –, sonst die Tags am Körper; Punkt + Teil gemischt (1.1). `infoVon`
+// liefert die Kern-Info eines Körpers (oder null, solange sie fehlt). null: nicht (mehr) messbar.
 export function massMessen(objekte: ReadonlyMap<string, SzObjekt>, m: MassObjekt, infoVon: (o: Extract<SzObjekt, { art: "koerper" }>) => Info | null, o: { blick?: Vec3 } = {}): KoerperMass | "warten" | null {
   const koerper = (id: string) => {
     const x = objekte.get(id);
     return x?.art === "koerper" && x.sichtbar ? x : null;
   };
   try {
+    let verloren = false;
+    let warten = false;
+    // ein Punkt-Ziel in Welt; null = Körper fehlt
+    const punktWelt = (t: MassObjekt["ziele"][number]): Vec3 | null => {
+      const x = koerper(t.objekt);
+      if (!x) return null;
+      let lokal = t.punkt!;
+      if (t.verloren) verloren = true;
+      else if (t.anker) {
+        const i = infoVon(x);
+        if (!i) warten = true;
+        else {
+          const jetzt = ankerPunkt(i, t.anker, t.punkt!);
+          if (jetzt) lokal = jetzt;
+          else verloren = true;
+        }
+      }
+      return anwenden(x.platzierung as Parameters<typeof anwenden>[0], lokal);
+    };
+    const mitVerloren = (k: KoerperMass): KoerperMass => (verloren ? { ...k, verloren: true, grund: "Bezugspunkt verloren – das Maß steht an der letzten Stelle" } : k);
     if (m.ziele.every((t) => t.punkt && t.tag === undefined)) {
       if (m.ziele.length !== 2) return null;
-      const w = m.ziele.map((t) => {
-        const x = koerper(t.objekt);
-        return x ? anwenden(x.platzierung as Parameters<typeof anwenden>[0], t.punkt!) : null;
-      });
-      return w[0] && w[1] ? punktMass(w[0], w[1]) : null;
+      const w = m.ziele.map(punktWelt);
+      if (warten) return "warten";
+      return w[0] && w[1] ? mitVerloren(punktMass(w[0], w[1])) : null;
+    }
+    const pz = m.ziele.find((t) => t.punkt && t.tag === undefined), tz = m.ziele.find((t) => t.tag !== undefined);
+    if (pz && tz) {
+      const p = punktWelt(pz), x = koerper(tz.objekt);
+      if (!p || !x) return null;
+      const i = infoVon(x);
+      if (!i || warten) return "warten";
+      return mitVerloren(punktTeilMass(i, x.platzierung, p, tz.tag!));
     }
     const x = koerper(m.ziele[0].objekt);
     if (!x) return null;
@@ -221,15 +283,28 @@ export function massObjektNeu(s: Szene, mass: KoerperMass, ziele: MassObjekt["zi
   return mitObjekt(s, { id: neueId("m"), name: `Maß ${zaehl}`, art: "mass", massArt: mass.massArt, ziele, wert: mass.wert, position, platzierung: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], sichtbar: true, gesperrt: false, ...(mass.massArt === "abstand" && bewegt && { bewegt }) } as MassObjekt);
 }
 
-// Zwei Punkte → Maß-Ziele in Körperkoordinaten; null, wenn ein Punkt an keinem Körper hängt
-export function punktZiele(s: Szene, punkte: readonly MassPunkt[]): MassObjekt["ziele"] | null {
+// Punkte → Maß-Ziele in Körperkoordinaten; null, wenn ein Punkt an keinem Körper hängt. Mit `infos` (je Objekt-Id)
+// bekommt jeder Punkt seinen Anker (Ecke, Zentrum, Kantenmitte – punktanker.ts) und folgt damit der Form.
+export function punktZiele(s: Szene, punkte: readonly MassPunkt[], infos?: ReadonlyMap<string, Info>): MassObjekt["ziele"] | null {
   const aus: MassObjekt["ziele"] = [];
   for (const q of punkte) {
     const o = s.objekte.get(q.objekt);
     if (o?.art !== "koerper") return null;
-    aus.push({ objekt: o.id, punkt: anwenden(invers(o.platzierung), q.p) });
+    const lokal = anwenden(invers(o.platzierung), q.p);
+    const i = infos?.get(o.id);
+    const anker = i ? ankerVon(i, lokal) : null;
+    aus.push({ objekt: o.id, punkt: lokal, ...(anker && { anker }) });
   }
   return aus;
+}
+// Wie punktZiele, die Infos holt der Kern
+export async function punktZieleHolen(k: Pick<Kontext, "kern" | "signal">, s: Szene, punkte: readonly MassPunkt[]): Promise<MassObjekt["ziele"] | null> {
+  const infos = new Map<string, Info>();
+  for (const q of punkte) {
+    const o = s.objekte.get(q.objekt);
+    if (o?.art === "koerper" && !infos.has(o.id)) infos.set(o.id, await k.kern.anfrage("info", { handle: o.handle }, { signal: k.signal }));
+  }
+  return punktZiele(s, punkte, infos);
 }
 
 // Zentrum-Fang, während der Treffer (Punkt.tag = Fläche unter dem Zeiger) eine Zylinderfläche desselben Körpers ist
@@ -292,7 +367,7 @@ async function punkteMessen(k: Kontext, punkte: MassPunkt[]) {
   const mass = punktMass(punkte[0].p, punkte[1].p);
   const r = await k.frage({ hinweis: `Abstand ${massText("abstand", mass.wert)} – Enter legt das Maß an (nur Anzeige)`, punkt: false, felder: [], fertigErlaubt: true, info: [{ name: "Nur Anzeige", wert: mass.grund ?? "" }] });
   if (r.art !== "fertig" && r.art !== "werte") return;
-  const ziele = punktZiele(k.zustand().szene, punkte);
+  const ziele = await punktZieleHolen(k, k.zustand().szene, punkte);
   if (!ziele) throw fehler("Der Punkt muss an einem Körper liegen");
   uebernehmenMitHinweisen(k, massSchrittName("abstand", mass.wert), { szene: massObjektNeu(k.zustand().szene, mass, ziele), auswahl: k.zustand().auswahl }, []);
 }
@@ -305,7 +380,7 @@ export async function koerperMessen(k: Kontext) {
   if (p.id) {
     const x = z.szene.objekte.get(p.id);
     if (x?.art !== "mass") throw fehler("Das Maß gibt es nicht mehr");
-    if (x.ziele.some((t) => t.tag === undefined)) throw fehler("Abstand zweier Punkte – nur Anzeige");
+    if (x.ziele.some((t) => t.tag === undefined)) throw fehler(x.ziele.some((t) => t.tag !== undefined) ? "Abstand Punkt–Fläche – nur Anzeige" : "Abstand zweier Punkte – nur Anzeige");
     vorhanden = x;
     teile = x.ziele.flatMap((t) => (t.tag !== undefined ? [{ objekt: t.objekt, art: "flaeche" as const, tag: t.tag }] : []));
   } else {

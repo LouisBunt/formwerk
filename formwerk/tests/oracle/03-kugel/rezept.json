@@ -1,0 +1,4 @@
+{
+  "notiz": "Kugel r = 10, Mitte im Ursprung (liegt auf der Zeichenebene)",
+  "schritte": [{"befehl": "koerper.kugel", "parameter": {"mitte": [0, 0, 0], "radius": 10}, "als": "$k"}]
+}

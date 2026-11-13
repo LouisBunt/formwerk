@@ -1,0 +1,31 @@
+{
+  "quelle": "analytisch",
+  "methode": "Tropfen = Kreis r ∪ Drachen aus der Mitte, den Tangentenpunkten unter ±45° und der Spitze r√2 darüber: Fläche r²(3π/4 + 1), Umfang (3π/2 + 2)r; Schwerpunkt des Zusatzes (Drachen r² bei r/√2 minus 90°-Sektor bei 4√2r/3π) → Tropfen-Schwerpunkt r(1/√2 − √2/3)/(3π/4 + 1) über der Achse; d = 3,4 + 0,2; V = abc − A_t·b, A = 2(ab + bc + ca) − 2A_t + U_t·b; Flächen 6 + Bogen + 2 Flanken",
+  "werte": {
+    "a": 40,
+    "b": 20,
+    "c": 10,
+    "r": "(3.4 + 0.2)/2",
+    "At": "r^2*(3*pi/4 + 1)",
+    "Ut": "(3*pi/2 + 2)*r",
+    "yt": "r*(1/sqrt(2) - sqrt(2)/3)/(3*pi/4 + 1)",
+    "V1": "a*b*c",
+    "V2": "At*b"
+  },
+  "koerper": 1,
+  "volumen": "V1 - V2",
+  "flaeche": "2*(a*b + b*c + c*a) - 2*At + Ut*b",
+  "schwerpunkt": ["a/2", "b/2", "(V1*c/2 - V2*(c/2 + yt))/(V1 - V2)"],
+  "huelle": {"min": [0, 0, 0], "max": ["a", "b", "c"]},
+  "flaechen": 9,
+  "form": {
+    "abziehen": [
+      {"quader": ["a", "b", "c"]},
+      {
+        "vereinen": [{"zylinder": {"r": "r", "h": "b + 2"}}, {"quader": ["r", "r", "b + 2"], "drehen": [0, 0, 45]}],
+        "drehen": [90, 0, 0],
+        "um": ["a/2", "b + 1", "c/2"]
+      }
+    ]
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "quelle": "analytisch",
+  "methode": "Kugel r: V = 4/3 πr³, A = 4πr², Schwerpunkt in der Mitte, eine Fläche",
+  "werte": {"r": 10},
+  "koerper": 1,
+  "volumen": "4/3*pi*r^3",
+  "flaeche": "4*pi*r^2",
+  "schwerpunkt": [0, 0, 0],
+  "huelle": {"min": ["-r", "-r", "-r"], "max": ["r", "r", "r"]},
+  "flaechen": 1,
+  "form": {"kugel": "r"}
+}

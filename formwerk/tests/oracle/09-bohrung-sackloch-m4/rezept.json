@@ -1,0 +1,10 @@
+{
+  "notiz": "Platte 40 × 30 × 10 mit M4-Sackloch 6 mm tief von oben (koerper.bohrung, tiefe 6)",
+  "schritte": [
+    {"befehl": "koerper.quader", "parameter": {"ecke": [0, 0, 0], "groesse": [40, 30, 10]}, "als": "$p"},
+    {
+      "befehl": "koerper.bohrung",
+      "parameter": {"orte": [[20, 15, 10]], "groesse": "M4", "typ": "durchgang", "tiefe": 6}
+    }
+  ]
+}

@@ -25,12 +25,28 @@ description: Tests für Formwerk schreiben und laufen lassen – Unit-Tests in s
 - TypeScript: Importe mit `.ts`, keine Syntax, die Node nicht wegstreichen kann (`enum`, Parameter-Properties).
   `npm run typecheck` prüft `src`, `scripts` und `e2e`.
 
+## Referenzteile-Prüfung (Oracle)
+- `formwerk/tests/oracle/<nn-name>/`: `rezept.json` (Schritte wie `formwerk_stapel`) und `erwartet.json` (Quelle
+  „analytisch“, `methode`, Zahlen als Formeln über `werte`, optional `form` als CSG-Baum). `npm run test:oracle` spielt
+  alle Fälle in beiden Kernen, prüft Maße (Standard ± 1e-6 bzw. ± 0,01 mm), die Kerne untereinander, Formabgleich,
+  OpenSCAD (falls installiert) und den Export-Roundtrip. Eine eigene Toleranz nur mit Begründung in der Methode
+  (Netzkörper mit Vieleck: aus der Sehne, Fälle 71, 72).
+- Neuer Fall: Schritte erst per Stapel ausprobieren, Sollwerte aus der Geometrie herleiten, dann
+  `node scripts/oracle.ts --scad-schreiben --nur=nn && node scripts/oracle.ts --nur=nn`. Format und Felder:
+  `formwerk/tests/oracle/README.md`. Echter Fehler → nicht aufweichen, `bekannt` mit `befund` (samt Plan) und
+  `betrifft` eintragen – nur die Größen, die der Fehler verschiebt; alles andere und jeder Absturz bleibt rot.
+
 ## Zeit und Wackler
 - Leistungsziele über `scripts/zeitbudget.ts`: `zeitBudget(name, ms, f)` misst p95 nach Aufwärmen, wiederholt bei
   Last, überspringt bei Load > 15. Feste Grenzen in Tests mit `zeitGrenze(ms)` schreiben.
-- `FORMWERK_ZEITFAKTOR=3` (CI) vervielfacht alle Budgets. Bekannte Wackler auf geteilten Runnern: gehaeuse „F5 Test 20“,
-  drehknopf „T4“, greifen „Gr4“ (Warte-Fristen), dazu skizze/loeser-Budgets – `test:ci` gibt ihnen einen zweiten
-  Versuch, Playwright in der CI `retries: 1`. Neue Zeittests nie mit festen Millisekunden ohne `zeitGrenze`.
+- Feste Grenzen für einzelne Bauzeiten (gehaeuse „F5 Test 20“, drehknopf „T4“) messen seit 1.1 die **wirksame Dauer**
+  `min(Wand, Rechenzeit)` (`uhrStarten`, `wirksam`, `dauerGrenze`): Rechenzeit = CPU-Zeit aller Threads außer den
+  V8-Helfern (Linux `/proc/self/task`), unter Last wächst sie kaum – darum ist ihr Lastfaktor bei ×1,5 gedeckelt
+  (`RECHEN_LAST_MAX`; eine echte Verlangsamung fällt auch bei Load 20–30 auf). Warte-Fristen (greifen „Gr4“) zählen mit
+  `warteFrist` nur eigene Wartezeit. Beides prüft `npm run test:zeitbudget`.
+- `FORMWERK_ZEITFAKTOR=3` (CI) vervielfacht alle Budgets. `test:ci` gibt gehaeuse, drehknopf, greifen, skizze und loeser
+  weiter einen zweiten Versuch, Playwright in der CI `retries: 1`. Neue Zeittests nie mit festen Millisekunden ohne
+  `zeitGrenze` bzw. `dauerGrenze`.
 
 ## test:alle, test:ci und die CI
 - `npm run test:alle`: alles, **beide** Kerne (braucht `npm run build:kern`, siehe `formwerk-release`). Bricht beim

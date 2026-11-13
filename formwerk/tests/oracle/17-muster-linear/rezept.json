@@ -1,0 +1,12 @@
+{
+  "notiz": "Würfel 10 viermal in X mit Abstand 15 (transform.muster linear, ohne Vereinen: vier Körper)",
+  "schritte": [
+    {"befehl": "koerper.quader", "parameter": {"ecke": [0, 0, 0], "groesse": [10, 10, 10]}, "als": "$w"},
+    {
+      "befehl": "transform.muster",
+      "parameter": {"art": "linear", "richtung": [1, 0, 0], "anzahl": 4, "abstand": 15},
+      "auswahl": {"objekte": ["$w"]},
+      "als": "$m"
+    }
+  ]
+}

@@ -1,0 +1,32 @@
+{
+  "quelle": "analytisch",
+  "methode": "Fase s am Lochrand: zusätzlich fehlt der Ring mit dem Dreieck (r, H − s), (r, H), (r + s, H) als Querschnitt – Pappus mit den genauen Dreiecksintegralen ∫ρ dA = A(Σρ)/3 und ∫ρz dA = A/12 · ((Σρ)(Σz) + Σρz); A = Deckel ab − π(r + s)² + Boden ab − πr² + Seiten 2(a + b)H + Lochmantel 2πr(H − s) + Kegel π(2r + s)s√2; Flächen 6 + Loch + Kegel",
+  "werte": {
+    "a": 40,
+    "b": 30,
+    "H": 10,
+    "r": 4,
+    "s": 1,
+    "At": "s^2/2",
+    "Sr": "3*r + s",
+    "Sz": "3*H - s",
+    "Srz": "r*(H - s) + r*H + (r + s)*H",
+    "Vp": "a*b*H",
+    "Vl": "pi*r^2*H",
+    "Vf": "2*pi*At*Sr/3",
+    "Mf": "2*pi*At/12*(Sr*Sz + Srz)"
+  },
+  "koerper": 1,
+  "volumen": "Vp - Vl - Vf",
+  "flaeche": "2*a*b - pi*(r + s)^2 - pi*r^2 + 2*(a + b)*H + 2*pi*r*(H - s) + pi*(2*r + s)*s*sqrt(2)",
+  "schwerpunkt": ["a/2", "b/2", "(Vp*H/2 - Vl*H/2 - Mf)/(Vp - Vl - Vf)"],
+  "huelle": {"min": [0, 0, 0], "max": ["a", "b", "H"]},
+  "flaechen": 8,
+  "form": {
+    "abziehen": [
+      {"quader": ["a", "b", "H"]},
+      {"zylinder": {"r": "r", "h": "H + 2"}, "um": ["a/2", "b/2", -1]},
+      {"zylinder": {"r": "r", "r2": "r + s + 1", "h": "s + 1"}, "um": ["a/2", "b/2", "H - s"]}
+    ]
+  }
+}

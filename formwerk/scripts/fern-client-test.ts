@@ -1166,6 +1166,12 @@ await test("CLI B: stapel (Datei und stdin), objekt, verlauf liste/marke/zurueck
   assert.deepEqual(t.main.at(-1)?.params, { pfad: path.join(cwd, "x.stl"), format: "stl", umfang: "alle", jeObjekt: true, feinheit: "sehr fein" });
   const falsch = await cli([...s, "export", "x.stl", "--feinheit", "grob"], { cwd });
   assert.equal(falsch.code, 2);
+  // 1.1: kollisionen
+  assert.deepEqual((await zuletzt(["kollisionen", "Stift", "--gegen", "Halter,Deckel", "--abstand", "0,2", "--netz", "--max", "5"])).params, { detail: "kurz", a: ["Stift"], b: ["Halter", "Deckel"], mindestabstand: 0.2, exakt: false, max: 5 });
+  a = await zuletzt(["kollisionen", "--text", "--toleranz", "0.05", "--gruppen-auslassen", "--gesperrte-pruefen", "--ausgeblendete"]);
+  assert.deepEqual([a.methode, a.params], ["kollisionen.pruefen", { detail: "kurz", text: true, toleranz: 0.05, gruppenAuslassen: true, gesperrteAuslassen: false, ausgeblendete: true }]);
+  assert.deepEqual((await zuletzt(["kollisionen", "A", "B", "--gegen-rest"])).params, { detail: "kurz", a: ["A", "B"], b: "rest" });
+  assert.equal((await cli([...s, "kollisionen", "--gegen-rest"], { cwd })).code, 2, "B ohne A");
 });
 
 await test("CLI F: rezept anlegen (Datei), anlegen --aus, setzen name=wert, lesen --voll, aendern, ablegen, regal, aufnehmen, beenden", async () => {

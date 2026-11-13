@@ -1,0 +1,36 @@
+{
+  "quelle": "analytisch",
+  "methode": "M3 ruthex: Tasche Ø 4 + Zugabe 0,1 = 4,1, Tiefe Länge 5,7 + Zuschlag 0,8 = 6,5, Einführfase f = 0,3 (45°), Schaft d = 3,4 + 0,2 bis unten; V = abc − πre²te − Fasenring (Pappus mit den Dreiecksintegralen wie Fall 40) − πrs²(c − te); A = Deckel ab − π(re + f)² + Boden ab − πrs² + Seiten 2(a + b)c + Taschenwand 2πre(te − f) + Taschengrund π(re² − rs²) + Schaft 2πrs(c − te) + Kegel π(2re + f)f√2; Flächen 6 + 4",
+  "werte": {
+    "a": 40,
+    "b": 30,
+    "c": 10,
+    "re": "(4 + 0.1)/2",
+    "te": "5.7 + 0.8",
+    "f": 0.3,
+    "rs": "(3.4 + 0.2)/2",
+    "At": "f^2/2",
+    "Sr": "3*re + f",
+    "Sz": "3*c - f",
+    "Srz": "re*(c - f) + re*c + (re + f)*c",
+    "Vp": "a*b*c",
+    "Vt": "pi*re^2*te",
+    "Vf": "2*pi*At*Sr/3",
+    "Mf": "2*pi*At/12*(Sr*Sz + Srz)",
+    "Vs": "pi*rs^2*(c - te)"
+  },
+  "koerper": 1,
+  "volumen": "Vp - Vt - Vf - Vs",
+  "flaeche": "2*a*b - pi*(re + f)^2 - pi*rs^2 + 2*(a + b)*c + 2*pi*re*(te - f) + pi*(re^2 - rs^2) + 2*pi*rs*(c - te) + pi*(2*re + f)*f*sqrt(2)",
+  "schwerpunkt": ["a/2", "b/2", "(Vp*c/2 - Vt*(c - te/2) - Mf - Vs*(c - te)/2)/(Vp - Vt - Vf - Vs)"],
+  "huelle": {"min": [0, 0, 0], "max": ["a", "b", "c"]},
+  "flaechen": 10,
+  "form": {
+    "abziehen": [
+      {"quader": ["a", "b", "c"]},
+      {"zylinder": {"r": "rs", "h": "c + 2"}, "um": ["a/2", "b/2", -1]},
+      {"zylinder": {"r": "re", "h": "te + 1"}, "um": ["a/2", "b/2", "c - te"]},
+      {"zylinder": {"r": "re", "r2": "re + f + 1", "h": "f + 1"}, "um": ["a/2", "b/2", "c - f"]}
+    ]
+  }
+}

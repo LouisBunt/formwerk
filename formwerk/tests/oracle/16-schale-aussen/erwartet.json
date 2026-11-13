@@ -1,0 +1,14 @@
+{
+  "quelle": "analytisch",
+  "methode": "Außen-Schale w (scharfe Ecken): Quader (a + 2w)(b + 2w)(c + w) ab (−w, −w, −w) minus der alte Quader a × b × c als Innenraum; A = Boden + Außenseiten + Rand ((a + 2w)(b + 2w) − ab) + Innenboden ab + Innenwände 2(a + b)c; Flächen 11",
+  "werte": {"a": 40, "b": 20, "c": 10, "w": 2, "Va": "(a + 2*w)*(b + 2*w)*(c + w)", "Vi": "a*b*c"},
+  "koerper": 1,
+  "volumen": "Va - Vi",
+  "flaeche": "(a + 2*w)*(b + 2*w) + 2*(a + b + 4*w)*(c + w) + ((a + 2*w)*(b + 2*w) - a*b) + a*b + 2*(a + b)*c",
+  "schwerpunkt": ["a/2", "b/2", "(Va*(c - w)/2 - Vi*c/2)/(Va - Vi)"],
+  "huelle": {"min": ["-w", "-w", "-w"], "max": ["a + w", "b + w", "c"]},
+  "flaechen": 11,
+  "form": {
+    "abziehen": [{"quader": ["a + 2*w", "b + 2*w", "c + w"], "um": ["-w", "-w", "-w"]}, {"quader": ["a", "b", "c + 1"]}]
+  }
+}

@@ -174,6 +174,9 @@ function kopfRoh(methode: string, e: Record<string, unknown>): string {
     // ── D ──
     case "messen":
       return messenKopf(e);
+    // ── 1.1 ──
+    case "kollisionen.pruefen":
+      return kollisionenKopf(e);
     case "ansicht.anzeige": {
       const w = (e.warnungen as string[] | undefined) ?? [];
       return `Ansicht: ${e.projektion}, Raster ${e.raster ? "an" : "aus"}${typeof e.hervorgehoben === "number" ? ` · ${e.hervorgehoben} hervorgehoben` : ""}${w.length ? ` · ${w.length} Hinweis(e)` : ""}`;
@@ -222,8 +225,24 @@ function kopfRoh(methode: string, e: Record<string, unknown>): string {
   return "";
 }
 
+// kollisionen.pruefen in Worten: „2 Kollisionen, 1 zu nah · 12 Teile, 30 nahe Paare · 3 Berührungen ausgenommen“, dann
+// der schwerste Befund
+function kollisionenKopf(e: Record<string, unknown>): string {
+  const k = (e.kollisionen as number) ?? 0, n = (e.nah as number) ?? 0;
+  const t = [k || n ? [k && `${k} ${k === 1 ? "Kollision" : "Kollisionen"}`, n && `${n} zu nah`].filter(Boolean).join(", ") : "Keine Kollision", `${e.koerper} ${e.koerper === 1 ? "Teil" : "Teile"}, ${e.paare} ${e.paare === 1 ? "nahes Paar" : "nahe Paare"}`];
+  if (typeof e.beruehrungen === "number" && e.beruehrungen > 0) t.push(`${e.beruehrungen} Berührung(en) ausgenommen`);
+  if (typeof e.unsicher === "number" && e.unsicher > 0) t.push(`${e.unsicher} knappe(s) Paar(e) ohne Kern-Bestätigung`);
+  const b = (e.befunde as { art: string; aName: string; bName: string; abstand: number; volumen?: number }[] | undefined)?.[0];
+  if (b) t.push(`zuerst ${zitat(b.aName)} – ${zitat(b.bName)}: ${b.art === "kollision" ? (b.volumen !== undefined ? `${zahlText(b.volumen, 1)} mm³` : "Durchdringung") : `${zahlText(b.abstand)} mm`}`);
+  return `${t.join(" · ")}${typeof e.stand === "number" ? ` · Stand ${e.stand}` : ""}`;
+}
+
 // messen in Worten: das Wichtigste zuerst (Wand, Abstand, Mitte–Mitte, Winkel, Überlappung bzw. das Einzelmaß)
 function messenKopf(e: Record<string, unknown>): string {
+  return `${messenWorte(e)}${typeof e.stand === "number" ? ` · Stand ${e.stand}` : ""}`;
+}
+// … ohne Stand – auch der Messwert im Panel „Messen“ (fern/methoden-messen.ts)
+export function messenWorte(e: Record<string, unknown>): string {
   const t: string[] = [];
   const w = e.wand as { wand: number; exakt?: boolean } | undefined;
   if (w) t.push(`Wand ${zahlText(w.wand)} mm${w.exakt ? " (exakt)" : ""}`);
@@ -245,7 +264,7 @@ function messenKopf(e: Record<string, unknown>): string {
       if (!t.length) t.push(a.was === "flaeche" && a.tag !== undefined ? `Fläche ${a.tag}` : a.was);
     }
   }
-  return `${t.join(" · ")}${typeof e.stand === "number" ? ` · Stand ${e.stand}` : ""}`;
+  return t.join(" · ");
 }
 
 export function groesse(bytes: number): string {
@@ -442,16 +461,23 @@ function laengsteListe(x: unknown, pfad: (string | number)[] = [], tiefe = 0): {
 // anderen Listen auf oberster Ebene setzen weiter.ab
 const EIGENE_SEITE = new Set(["flaechen", "kanten"]);
 
+// Listen auf oberster Ebene, deren Einträge das Ausgabeschema auch als bloße Id erlaubt (ergebnisse.ts ObjektOderId:
+// neu/geaendert der Befehls- und Stapel-Ergebnisse). Alle anderen Listen werden beim Kappen abgeschnitten – sonst
+// lehnte das SDK die ganze Antwort ab (gruppen/regionen/rezepte von formwerk_szene verlangen Objekte).
+export const ALS_ID_LISTEN: ReadonlySet<string> = new Set(["neu", "geaendert"]);
+
 // Kürzt einen Wert so lange an seiner längsten Liste, bis sein JSON höchstens `grenze` Zeichen hat. Ergebnis gültig
 // und vollständig strukturiert; `gekuerzt` sagt wo und wie viel. Nur Listen, die sich seitenweise nachladen lassen
 // (`seiten`: Schlüssel auf oberster Ebene; ohne Angabe alle obersten), bekommen mehr/weiter (Beginn der nächsten
-// Seite = bisheriges ab dieser Liste + behaltene Einträge). Andere Listen – etwa die neuen Objekte eines Befehls,
-// den man nicht wiederholen darf – behalten ihre Einträge so weit wie möglich als Id statt ganz zu verschwinden.
+// Seite = bisheriges ab dieser Liste + behaltene Einträge). Andere Listen werden abgeschnitten; nur die in `alsId`
+// (oberste Ebene) – etwa die neuen Objekte eines Befehls, den man nicht wiederholen darf – behalten ihre Einträge
+// so weit wie möglich als Id statt ganz zu verschwinden.
 export function kappen<T>(
   wert: T,
   grenze: number,
   ab: number | Record<string, number> = 0,
   seiten?: ReadonlySet<string>,
+  alsId: ReadonlySet<string> = ALS_ID_LISTEN,
 ): { wert: T; gekuerzt?: { pfad: string; behalten: number; von: number; weiterAb?: number } } {
   let text = JSON.stringify(wert);
   if (text.length <= grenze) return { wert };
@@ -467,11 +493,11 @@ export function kappen<T>(
     const pfad = l.pfad.join(".");
     const von = letzte && letzte.pfad === pfad ? letzte.von : liste.length;
     const blaetterbar = l.pfad.length === 1 && (!seiten || seiten.has(String(schluessel)));
-    // nicht blätterbar: Einträge mit Id werden zur Id (die Identität bleibt, nur die Details fehlen)
-    const alsId = (x: unknown) => (x && typeof x === "object" && typeof (x as { id?: unknown }).id === "string" ? (x as { id: string }).id : null);
+    // nicht blätterbar und das Schema erlaubt Ids: Einträge mit Id werden zur Id (die Identität bleibt, nur die Details fehlen)
+    const idVon = (x: unknown) => (x && typeof x === "object" && typeof (x as { id?: unknown }).id === "string" ? (x as { id: string }).id : null);
     const voll = [...liste];
-    const mitIds = !blaetterbar && voll.some((x) => alsId(x) !== null);
-    const setzen = (n: number) => ((ziel as Record<string | number, unknown[]>)[schluessel] = mitIds ? [...voll.slice(0, n), ...voll.slice(n).map((x) => alsId(x) ?? x)] : voll.slice(0, n));
+    const mitIds = !blaetterbar && l.pfad.length === 1 && alsId.has(String(schluessel)) && voll.some((x) => idVon(x) !== null);
+    const setzen = (n: number) => ((ziel as Record<string | number, unknown[]>)[schluessel] = mitIds ? [...voll.slice(0, n), ...voll.slice(n).map((x) => idVon(x) ?? x)] : voll.slice(0, n));
     // binär: wie viele passen noch ganz (mit Platz für mehr/weiter/gekuerzt)?
     let unten = 0;
     let oben = voll.length - 1;

@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { ENDUNGEN, FAEHIGKEITEN, FEHLER, FERN_PROTOKOLL, METHODEN, METHODEN_NAMEN, PARAMS } from "../src/fern/protokoll.ts";
+import { FAEHIGKEIT_ELEMENTE, FAEHIGKEIT_PARAMS, FAEHIGKEIT_REGELN, FAEHIGKEIT_TOPOLOGIE, paramsFuerApp } from "../src/fern/abgleich.ts";
 
 const require = createRequire(import.meta.url);
 const transport = require("../electron/fern/methoden.cjs");
@@ -56,6 +57,51 @@ test("Erlaubte Dateiendungen je Zweck gleich", () => {
 
 test("Allowlist lässt nur echte Einträge durch", () => {
   for (const name of ["toString", "__proto__", "constructor", "_intern.x", "", 42]) assert.equal(transport.methodeEintrag(name), null, String(name));
+});
+
+// Eine Fähigkeit nützt nur, wenn der MCP sie vor dem Senden prüft (src/fern/abgleich.ts): sonst geht der neue Param
+// ungeprüft an eine ältere App, und die lehnt ihn über ihr strictObject ab, statt dass der MCP mit „version“ abbricht
+// (1.1: objekt.aendern.darstellung fehlte so)
+const NUR_GEMELDET = new Set(["rezept.anlegen.ausdruck"]); // nur angekündigt (fern-ausgabe-test), kein eigener Param
+const SONDERPRUEFUNG = new Set([FAEHIGKEIT_TOPOLOGIE, FAEHIGKEIT_ELEMENTE, FAEHIGKEIT_REGELN]); // eigene Prüfung in paramsFuerApp
+// Im Schema, aber noch nicht gebaut (die App lehnt ab, methoden-szene.ts): der MCP hält den Param zurück, bis eine App die
+// Fähigkeit meldet
+const NOCH_NICHT_GEMELDET = new Set(["export.datei.feinheit"]);
+test("Jede Fähigkeit prüft der MCP (FAEHIGKEIT_PARAMS): ein neuer Param heißt methode.param", () => {
+  const geprueft = new Set(FAEHIGKEIT_PARAMS.map((f) => f.faehigkeit));
+  for (const f of FAEHIGKEITEN) {
+    if (NUR_GEMELDET.has(f) || SONDERPRUEFUNG.has(f)) continue;
+    assert.ok(geprueft.has(f), `${f}: fehlt in FAEHIGKEIT_PARAMS (src/fern/abgleich.ts)`);
+    const i = f.lastIndexOf(".");
+    const methode = f.slice(0, i), param = f.slice(i + 1);
+    const form = (PARAMS[methode as keyof typeof PARAMS] as unknown as { shape?: Record<string, unknown> }).shape;
+    if (form && param in form) assert.ok(FAEHIGKEIT_PARAMS.some((x) => x.methode === methode && x.param === param && x.faehigkeit === f), `${f}: Param ${param} von ${methode} ohne eigenen Eintrag`);
+  }
+  for (const x of FAEHIGKEIT_PARAMS) assert.ok(FAEHIGKEITEN.includes(x.faehigkeit) || NOCH_NICHT_GEMELDET.has(x.faehigkeit), `${x.methode}.${x.param}: Fähigkeit ${x.faehigkeit} meldet die App nicht`);
+});
+
+test("Darstellung (1.1) geht an eine App ohne die Fähigkeit nicht ungeprüft – auch nicht als Stapel- oder Rezeptschritt", () => {
+  const alt = FAEHIGKEITEN.filter((f) => f !== "objekt.aendern.darstellung");
+  assert.equal(paramsFuerApp("objekt.aendern", { ids: ["a"], darstellung: "quader" }, alt).fehlt, "objekt.aendern.darstellung");
+  assert.equal(paramsFuerApp("objekt.aendern", { ids: ["a"], darstellung: null }, alt).fehlt, "objekt.aendern.darstellung");
+  assert.equal(paramsFuerApp("objekt.aendern", { ids: ["a"], darstellung: "quader" }, FAEHIGKEITEN).fehlt, undefined);
+  assert.equal(paramsFuerApp("objekt.aendern", { ids: ["a"], sichtbar: false }, alt).fehlt, undefined);
+  const schritte = [{ befehl: "koerper.quader", antworten: ["@0,0,0", "10 10 10"] }, { objekt: { ids: ["a"], darstellung: "konvex" } }];
+  assert.equal(paramsFuerApp("stapel.ausfuehren", { schritte }, alt).fehlt, "objekt.aendern.darstellung");
+  assert.equal(paramsFuerApp("stapel.ausfuehren", { schritte: schritte.slice(0, 1) }, alt).fehlt, undefined);
+  // Schluss-Review: rezept.aendern nimmt Schritte (formwerk_rezept {aktion: "aendern"}), rezept.setzen nicht
+  for (const m of ["rezept.anlegen", "rezept.aendern"]) assert.equal(paramsFuerApp(m, { id: "r", schritte }, alt).fehlt, "objekt.aendern.darstellung", m);
+  assert.equal(paramsFuerApp("rezept.aendern", { id: "r", schritte: schritte.slice(0, 1) }, alt).fehlt, undefined);
+});
+
+// Ein Eintrag in FAEHIGKEIT_PARAMS wirkt nur, wenn seine Methode den Param überhaupt hat (Schluss-Review 1.1: der
+// Eintrag „rezept.setzen schritte“ prüfte nichts – das strictObject von rezept.setzen kennt schritte nicht)
+test("Jeder Eintrag in FAEHIGKEIT_PARAMS nennt einen Param, den seine Methode hat", () => {
+  for (const x of FAEHIGKEIT_PARAMS) {
+    const form = (PARAMS[x.methode as keyof typeof PARAMS] as unknown as { shape?: Record<string, unknown> } | undefined)?.shape;
+    assert.ok(form, `${x.methode}: keine Methode mit Params`);
+    assert.ok(x.param in form, `${x.methode}.${x.param}: ${x.methode} hat keinen Param ${x.param}`);
+  }
 });
 
 console.log(`\n${n} Fern-Protokoll-Tests grün`);

@@ -1,0 +1,12 @@
+{
+  "quelle": "analytisch",
+  "methode": "Zylinder r, h: V = πr²h, A = 2πr² + 2πrh, Schwerpunkt auf der Achse in halber Höhe; Flächen: Mantel, Boden, Deckel",
+  "werte": {"r": 15, "h": 50},
+  "koerper": 1,
+  "volumen": "pi*r^2*h",
+  "flaeche": "2*pi*r^2 + 2*pi*r*h",
+  "schwerpunkt": [0, 0, "h/2"],
+  "huelle": {"min": ["-r", "-r", 0], "max": ["r", "r", "h"]},
+  "flaechen": 3,
+  "form": {"zylinder": {"r": "r", "h": "h"}}
+}

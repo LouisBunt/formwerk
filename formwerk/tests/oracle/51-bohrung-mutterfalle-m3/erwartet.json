@@ -1,0 +1,30 @@
+{
+  "quelle": "analytisch",
+  "methode": "M3: Durchgang d = 3,4 + 0,2; Mutter ISO 4032 SW 5,5 + Zugabe Sechskant 0,25 = 5,75, Tiefe m 2,4 + Mutterzugabe 0,3 = 2,7; Sechseck-Fläche √3/2 · SW², Seitenlänge SW/√3: V = abc − √3/2·SW²·t − πrs²(c − t); A = 2(ab + bc + ca) − 2πrs² + 6(SW/√3)t + 2πrs(c − t); Schwerpunkt z aus Platte, Tasche (c − t/2) und Schaft; Flächen 6 + 6 Taschenwände + Taschengrund + Schaft; Form: das Werkzeug legt die erste Sechseck-Ecke in die x-Richtung der Fläche (bohrgeometrie drehung 0; Deckfläche des Quaders: Welt-X), Umkreis R6 = SW/√3",
+  "werte": {
+    "a": 40,
+    "b": 30,
+    "c": 10,
+    "rs": "(3.4 + 0.2)/2",
+    "sw": "5.5 + 0.25",
+    "t": "2.4 + 0.3",
+    "R6": "sw/sqrt(3)",
+    "Vp": "a*b*c",
+    "Vm": "sqrt(3)/2*sw^2*t",
+    "Vs": "pi*rs^2*(c - t)"
+  },
+  "koerper": 1,
+  "volumen": "Vp - Vm - Vs",
+  "flaeche": "2*(a*b + b*c + c*a) - 2*pi*rs^2 + 6*sw/sqrt(3)*t + 2*pi*rs*(c - t)",
+  "schwerpunkt": ["a/2", "b/2", "(Vp*c/2 - Vm*(c - t/2) - Vs*(c - t)/2)/(Vp - Vm - Vs)"],
+  "huelle": {"min": [0, 0, 0], "max": ["a", "b", "c"]},
+  "flaechen": 14,
+  "vergleich": ["koerper", "volumen", "flaeche", "schwerpunkt", "huelle", "flaechen"],
+  "form": {
+    "abziehen": [
+      {"quader": ["a", "b", "c"]},
+      {"prisma": {"punkte": [["R6", 0], ["R6/2", "sw/2"], ["-R6/2", "sw/2"], ["-R6", 0], ["-R6/2", "-sw/2"], ["R6/2", "-sw/2"]], "h": "t + 1"}, "um": ["a/2", "b/2", "c - t"]},
+      {"zylinder": {"r": "rs", "h": "c - t + 1.5"}, "um": ["a/2", "b/2", -1]}
+    ]
+  }
+}

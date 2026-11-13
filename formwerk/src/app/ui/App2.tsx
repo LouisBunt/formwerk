@@ -2,6 +2,7 @@
 // Ansicht | Eigenschaften) · Statusleiste. Keine Schrittführung mehr – stattdessen Befehlssuche, Hinweiszeile
 // je Befehlszustand und Vorschläge aus der Auswahl.
 
+import { MessenPanel } from "./MessenPanel.tsx";
 import { SkizzenChip, SkizzenStatus, SkizzenZeichen } from "./Skizze.tsx";
 import { type RefObject } from "preact";
 import { useEffect, useRef } from "preact/hooks";
@@ -250,6 +251,8 @@ function ElementAnsicht({ el }: { el: Element }) {
       return <Exportieren />;
     case "rezepte":
       return <RezeptRegal form={anordnungAktiv.value === "gefuehrt" ? "gefuehrt" : anordnungAktiv.value === "werkbank" ? "karte" : "spalte"} />;
+    case "messen":
+      return <MessenPanel />;
     case "verlauf":
       return <Verlauf />;
     case "befehlskarte":

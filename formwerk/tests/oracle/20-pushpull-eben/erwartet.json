@@ -1,0 +1,14 @@
+{
+  "quelle": "analytisch",
+  "methode": "Oberseite um dz versetzt: Platte a × b × (c + dz) mit Durchgang d = 5,5 + 0,2 durch die ganze neue Höhe: V = abH − πr²H, A = 2(ab + bH + Ha) − 2πr² + 2πrH mit H = c + dz; Flächen 7",
+  "werte": {"a": 40, "b": 30, "c": 10, "dz": 5, "H": "c + dz", "r": "(5.5 + 0.2)/2"},
+  "koerper": 1,
+  "volumen": "a*b*H - pi*r^2*H",
+  "flaeche": "2*(a*b + b*H + H*a) - 2*pi*r^2 + 2*pi*r*H",
+  "schwerpunkt": ["a/2", "b/2", "H/2"],
+  "huelle": {"min": [0, 0, 0], "max": ["a", "b", "H"]},
+  "flaechen": 7,
+  "form": {
+    "abziehen": [{"quader": ["a", "b", "H"]}, {"zylinder": {"r": "r", "h": "H + 2"}, "um": ["a/2", "b/2", -1]}]
+  }
+}

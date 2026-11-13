@@ -1,0 +1,26 @@
+{
+  "quelle": "analytisch",
+  "methode": "Faktor k = 80/40 = 2 um (a/2, b/2, 0): V = k³(abc − πr²c), A = k²(2(ab + bc + ca) − 2πr² + 2πrc); das Loch wandert nach (a/2 + k(10 − a/2), b/2) = (0, 10), Radius kr; Schwerpunkt x aus Platte (20) und Loch (0)",
+  "werte": {
+    "a": 40,
+    "b": 20,
+    "c": 5,
+    "r": 2,
+    "k": 2,
+    "xl": "a/2 + k*(10 - a/2)",
+    "V1": "k^3*a*b*c",
+    "V2": "k^3*pi*r^2*c"
+  },
+  "koerper": 1,
+  "volumen": "V1 - V2",
+  "flaeche": "k^2*(2*(a*b + b*c + c*a) - 2*pi*r^2 + 2*pi*r*c)",
+  "schwerpunkt": ["(V1*a/2 - V2*xl)/(V1 - V2)", "b/2", "k*c/2"],
+  "huelle": {"min": ["a/2 - k*a/2", "b/2 - k*b/2", 0], "max": ["a/2 + k*a/2", "b/2 + k*b/2", "k*c"]},
+  "flaechen": 7,
+  "form": {
+    "abziehen": [
+      {"quader": ["k*a", "k*b", "k*c"], "um": ["a/2 - k*a/2", "b/2 - k*b/2", 0]},
+      {"zylinder": {"r": "k*r", "h": "k*c + 2"}, "um": ["xl", "b/2", -1]}
+    ]
+  }
+}

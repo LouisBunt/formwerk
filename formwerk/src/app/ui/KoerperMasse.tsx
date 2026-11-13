@@ -3,6 +3,8 @@
 // gemessen (werkzeuge/koerpermass.ts), nicht aus `wert`. Ein Klick auf die Zahl öffnet ein Feld an Ort und Stelle
 // (Ausdrücke wie „10+5“): Enter = messen.mass {id, wert} (ein Schritt „Maß 10 → 15 mm“), Esc bricht ab. Reine
 // Anzeigemaße (Winkel, Kantenlänge) sind nicht klickbar. Ausblendbar über Ansicht → Maße; ohne laufenden Befehl.
+// 1.1: Punktmaße folgen ihren Ankern (punktanker.ts); hat ein Punkt seinen Bezug verloren, zeigt das Etikett „⚠“ und
+// einen gestrichelten Rand (Panel Messen nennt den Grund).
 
 import type { RefObject } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -13,7 +15,7 @@ import { einheit, minus } from "../../werkzeuge/mathe.ts";
 import { einstellungen } from "../../zustand/einstellungen.ts";
 import { aktiveAnsicht2 } from "../ansicht/bindung2.ts";
 import { kameraTakt } from "../hilfen.ts";
-import { infoFertig, infoVon } from "../infos.ts";
+import { infoLeser, infosHalten } from "../infos.ts";
 import { zustand } from "../zustand.ts";
 
 const PFEIL = 6; // px
@@ -31,6 +33,10 @@ export function KoerperMasse({ ansicht }: { ansicht: RefObject<HTMLElement | nul
   const [offen, setOffen] = useState<string | null>(null);
   const [text, setText] = useState("");
   const eingabe = useRef<HTMLInputElement | null>(null);
+  // Schluss-Review 1.1: die Infos aller gemessenen Körper zugleich halten (wie im Panel Messen)
+  const [halter] = useState(() => ({}));
+  useEffect(() => () => infosHalten(halter, []), []);
+  const info = infoLeser(halter, () => neu((n) => n + 1));
   void kameraTakt.value;
   const z = zustand.value;
   const befehl = aktiv.value;
@@ -46,11 +52,7 @@ export function KoerperMasse({ ansicht }: { ansicht: RefObject<HTMLElement | nul
   const liste: Anzeige[] = [];
   for (const m of z.szene.objekte.values()) {
     if (m.art !== "mass" || !m.sichtbar) continue;
-    const mass = massMessen(z.szene.objekte, m, (o) => {
-      const i = infoFertig(o.handle);
-      if (!i) void infoVon(o.handle).then(() => neu((n) => n + 1), () => {});
-      return i ?? null;
-    }, { blick });
+    const mass = massMessen(z.szene.objekte, m, (o) => info(o.handle) ?? null, { blick });
     if (!mass || mass === "warten") continue;
     const pa = a.projizieren(mass.linie[0]), pb = a.projizieren(mass.linie[1]);
     if (!pa || !pb) continue;
@@ -109,6 +111,7 @@ export function KoerperMasse({ ansicht }: { ansicht: RefObject<HTMLElement | nul
             class="mass-etikett"
             data-testid={`koerpermass-${e.id}`}
             data-art={e.mass.massArt}
+            {...(e.mass.verloren && { "data-verloren": "" })}
             style={{ left: `${e.mitte.x}px`, top: `${e.mitte.y}px` }}
             title={e.mass.aenderbar ? `${massName(e.mass.massArt)} ändern` : e.mass.grund}
             disabled={!e.mass.aenderbar}
@@ -117,6 +120,7 @@ export function KoerperMasse({ ansicht }: { ansicht: RefObject<HTMLElement | nul
               setOffen(e.id);
             }}
           >
+            {e.mass.verloren ? "⚠ " : ""}
             {massText(e.mass.massArt, e.mass.wert)}
           </button>
         ),

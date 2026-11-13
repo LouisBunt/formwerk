@@ -1,0 +1,12 @@
+{
+  "quelle": "analytisch",
+  "methode": "Zwei Quader 35 × 20 × 20 (x 0…35 und 45…80): V = 2abc, A = 2 · 2(ab + bc + ca), Schwerpunkt in der Mitte; zwei Körper mit je 6 Flächen",
+  "werte": {"a": 35, "b": 20, "c": 20},
+  "koerper": 2,
+  "volumen": "2*a*b*c",
+  "flaeche": "2*2*(a*b + b*c + c*a)",
+  "schwerpunkt": [40, "b/2", "c/2"],
+  "huelle": {"min": [0, 0, 0], "max": [80, "b", "c"]},
+  "flaechen": 12,
+  "form": {"abziehen": [{"quader": [80, "b", "c"]}, {"quader": [10, "b + 2", "c + 2"], "um": [35, -1, -1]}]}
+}

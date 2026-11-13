@@ -19,7 +19,12 @@ export interface KnopfBau {
   cache: TeilCache;
   belegen(h: Handle): void; // jedes neue Handle außerhalb des Caches (Ergebnis und Zwischenstände)
   zeiten?: { boolean?: number }; // ms des Haupt-Booleans (Leistungsbudget, Tests)
+  stoppuhr?: () => () => number; // misst zeiten.boolean (Tests: wirksame Dauer aus Wand- und CPU-Zeit); Vorgabe Wandzeit
 }
+const wandUhr = () => {
+  const t0 = performance.now();
+  return () => performance.now() - t0;
+};
 
 const Z: Vec3 = [0, 0, 1];
 const runden = (m: Matrix4) => m.map((x) => (Math.abs(x) < 1e-15 ? 0 : x));
@@ -82,9 +87,9 @@ export async function knopfBauen(kern: KernV2, plan: KnopfPlan, o: KnopfBau): Pr
   for (const w of plan.werkzeuge) if (w.art === "bohrung") werkzeuge.push(await bohrwerkzeugBauen(kern, w, o));
   werkzeuge.push(...(await rillenBauen(kern, plan.werkzeuge.filter((w): w is Extract<KnopfWerkzeug, { art: "rille" }> => w.art === "rille"), o)));
   for (const w of plan.werkzeuge) if (w.art === "zeiger") werkzeuge.push(await quader(o.cache, w.min, w.max));
-  const t0 = performance.now();
+  const uhr = (o.stoppuhr ?? wandUhr)();
   const r = await kern.anfrage("boolean", { art: "abziehen", ziel: huelle, werkzeuge: [...new Set(werkzeuge)] }, { signal: o.signal });
-  if (o.zeiten) o.zeiten.boolean = performance.now() - t0;
+  if (o.zeiten) o.zeiten.boolean = uhr();
   o.belegen(r.koerper);
   return lageEinbacken(kern, r.koerper, plan.M_lage, o);
 }

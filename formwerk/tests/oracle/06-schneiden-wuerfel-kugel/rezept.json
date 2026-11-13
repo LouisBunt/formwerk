@@ -1,0 +1,8 @@
+{
+  "notiz": "Würfel [−20, 20]³ geschnitten mit Kugel R = 25 um den Ursprung (koerper.schneiden)",
+  "schritte": [
+    {"befehl": "koerper.quader", "parameter": {"mitte": [0, 0, -20], "groesse": [40, 40, 40]}, "als": "$w"},
+    {"befehl": "koerper.kugel", "parameter": {"mitte": [0, 0, 0], "radius": 25}, "als": "$k"},
+    {"befehl": "koerper.schneiden", "auswahl": {"objekte": ["$w", "$k"]}}
+  ]
+}

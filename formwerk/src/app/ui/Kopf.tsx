@@ -31,13 +31,14 @@ import { auswahlKnoepfe } from "../../erzeuger/bearbeiten.ts";
 import { fernSteuert } from "../../fern/verteiler.ts";
 import { plattform } from "../../plattform.ts";
 import { VERSION } from "../../version.ts";
-import { nutzerStarten, offeneListe, tippPufferNehmen } from "../tastatur.ts";
+import { nutzerStarten, offeneListe, tippPufferNehmen, VORSCHLAG_LISTE } from "../tastatur.ts";
 import { projektName, ungespeichert } from "../projekt.ts";
 import { kannVor, kannZurueck, kernBereit, rueckgaengig, schrittName, sucheOffen, wiederholen, zustand } from "../zustand.ts";
 import { kuerzel, Menueleiste } from "./Menue.tsx";
+import { vorschlaegePassend } from "./leisten.ts";
 import { Wortmarke } from "./Wortmarke.tsx";
 import { tasteFuer } from "./Befehlssuche.tsx";
-import { infoFertig, infoVon } from "../infos.ts";
+import { infoFertig, infosHalten, infoVon } from "../infos.ts";
 import type { FlaechenArt } from "../../befehle/kontext.ts";
 import type { Zustand } from "../../szene/szene.ts";
 import { HilfeKnopf } from "./Hilfe.tsx";
@@ -310,6 +311,10 @@ const VERSTECKT = { position: "absolute", width: "1px", height: "1px", overflow:
 export function useFlaechenArt(z: Zustand): FlaechenArt {
   const [, neu] = useState(0);
   const handles = [...new Set(z.auswahl.teile.filter((t) => t.art === "flaeche").map((t) => z.szene.objekte.get(t.objekt)).flatMap((o) => (o && "handle" in o ? [o.handle] : [])))];
+  // Schluss-Review 1.1: alle zugleich halten – sonst verdrängten sich große Körper und die Leiste fragte im Kreis
+  const [halter] = useState(() => ({}));
+  useEffect(() => () => infosHalten(halter, []), []);
+  infosHalten(halter, handles);
   const fehlen = handles.filter((h) => !infoFertig(h));
   useEffect(() => {
     let aktuell = true;
@@ -329,21 +334,73 @@ function LeereLeiste({ kinder }: { kinder?: ComponentChildren }) {
   const art = useFlaechenArt(z);
   const v = auswahlKnoepfe(z, art);
   const gewaehlt = z.auswahl.objekte.length + z.auswahl.teile.length > 0;
+  // 1.1: eine Zeile – was nicht passt, steht hinter „+N ▾“ (vorschlaegePassend). Gemessen wird mit allen Knöpfen
+  // (passend = null), danach stehen nur die passenden da; neue Vorschläge oder eine neue Breite messen neu.
+  const leiste = useRef<HTMLDivElement>(null);
+  const [passend, setPassend] = useState<number | null>(null);
+  const schluessel = v.map((b) => `${b.id}:${b.gesperrt ?? ""}`).join(",");
+  useLayoutEffect(() => setPassend(null), [schluessel]);
+  useLayoutEffect(() => {
+    const el = leiste.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    let breite = el.clientWidth;
+    const ro = new ResizeObserver(() => el.clientWidth !== breite && ((breite = el.clientWidth), setPassend(null)));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  useLayoutEffect(() => {
+    const el = leiste.current;
+    if (passend !== null || !el || !v.length) return;
+    const knoepfe = [...el.querySelectorAll<HTMLElement>(":scope > .vorschlag")];
+    const s = getComputedStyle(el);
+    const abstand = parseFloat(s.columnGap) || 0;
+    const rand = el.getBoundingClientRect().right - (parseFloat(s.paddingRight) || 0);
+    const start = knoepfe[0]?.getBoundingClientRect().left ?? rand;
+    const nachher = [...el.children].filter((x) => !(x as HTMLElement).classList.contains("vorschlag")).filter((x) => (x as HTMLElement).getBoundingClientRect().left >= start).reduce((a, x) => a + (x as HTMLElement).offsetWidth + abstand, 0);
+    const n = vorschlaegePassend(knoepfe.map((k) => k.offsetWidth), rand - start - nachher, abstand, MEHR_BREITE * (parseFloat(s.fontSize) || 12));
+    setPassend(n);
+  });
+  const offen = offeneListe.value === VORSCHLAG_LISTE;
+  useEffect(() => {
+    if (!offen) return;
+    const zu = (e: Event) => !(e.target as Element | null)?.closest?.(`[data-liste="${VORSCHLAG_LISTE}"]`) && (offeneListe.value = null);
+    document.addEventListener("pointerdown", zu, true);
+    return () => document.removeEventListener("pointerdown", zu, true);
+  }, [offen]);
+  const n = passend ?? v.length;
+  const knopf = (b: (typeof v)[number], zeile = false) => (
+    <button key={b.id} class={zeile ? "a-zeile" : "vorschlag"} {...(zeile && { role: "menuitem" })} data-testid={`vorschlag-${b.id}`} data-befehl={b.id} disabled={b.gesperrt !== undefined} onClick={() => ((offeneListe.value = null), void nutzerStarten(b.id))} title={b.gesperrt ?? b.beschreibung}>
+      <span class="b-symbol">{b.symbol}</span> {zeile ? <span class="a-name">{b.name}</span> : b.name} {tasteFuer(b.id) && <kbd>{tasteFuer(b.id)}</kbd>}
+    </button>
+  );
   return (
-    <div class={`befehlsleiste leer${kinder ? " ruhig" : ""}`} data-testid="kontextleiste">
+    <div ref={leiste} class={`befehlsleiste leer${kinder ? " ruhig" : ""}`} data-testid="kontextleiste">
       <button class="suche-knopf" data-befehl-suche onClick={() => (sucheOffen.value = true)} {...sucheTipp()}>
         ⌕ Suche <kbd>Leertaste</kbd>
       </button>
       {v.length > 0 && <span class="v-titel">{gewaehlt ? "Passt zur Auswahl:" : "Zeichnen:"}</span>}
-      {v.map((b) => (
-        <button key={b.id} class="vorschlag" data-testid={`vorschlag-${b.id}`} data-befehl={b.id} disabled={b.gesperrt !== undefined} onClick={() => void nutzerStarten(b.id)} title={b.gesperrt ?? b.beschreibung}>
-          <span class="b-symbol">{b.symbol}</span> {b.name} {tasteFuer(b.id) && <kbd>{tasteFuer(b.id)}</kbd>}
-        </button>
-      ))}
+      {v.slice(0, n).map((b) => knopf(b))}
+      {n < v.length && (
+        <span class="ausklapp vorschlaege-mehr" data-liste={VORSCHLAG_LISTE}>
+          <button class="vorschlag mehr" data-testid="vorschlaege-mehr" aria-haspopup="menu" aria-expanded={offen} title={`${v.length - n} weitere Vorschläge`} onClick={() => (offeneListe.value = offen ? null : VORSCHLAG_LISTE)}>
+            +{v.length - n} <span class="pfeil">▾</span>
+          </button>
+          {offen && (
+            <ul class="ausklapp-liste" role="menu" aria-label="Weitere Vorschläge" data-testid="vorschlaege-liste">
+              {v.slice(n).map((b) => (
+                <li key={b.id} role="none">
+                  {knopf(b, true)}
+                </li>
+              ))}
+            </ul>
+          )}
+        </span>
+      )}
       {kinder}
     </div>
   );
 }
+const MEHR_BREITE = 4.6; // em, Knopf „+N ▾“ (folgt Schriftgröße und UI-Skalierung; reicht für zweistellige N)
 
 // Ruhige Leiste (greifen-synthese „Risiken“, W2-Restpunkt): ein interner Befehl mit einer Zug-Frage (transform.ziehen,
 // Maustaste gedrückt bzw. der Zug rechnet noch) baut die Leiste nicht auf „Ziehen“ um und gleich wieder zurück – sonst

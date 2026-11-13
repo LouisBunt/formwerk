@@ -1,0 +1,12 @@
+{
+  "quelle": "analytisch",
+  "methode": "Breite a → B um die Grundflächen-Mitte (a/2, b/2, 0), Höhe c → H nach oben: Quader B × b × H ab (a/2 − B/2, 0, 0): V = BbH, A = 2(Bb + bH + HB), Schwerpunkt (a/2, b/2, H/2)",
+  "werte": {"a": 40, "b": 20, "B": 60, "H": 15},
+  "koerper": 1,
+  "volumen": "B*b*H",
+  "flaeche": "2*(B*b + b*H + H*B)",
+  "schwerpunkt": ["a/2", "b/2", "H/2"],
+  "huelle": {"min": ["a/2 - B/2", 0, 0], "max": ["a/2 + B/2", "b", "H"]},
+  "flaechen": 6,
+  "form": {"quader": ["B", "b", "H"], "um": ["a/2 - B/2", 0, 0]}
+}

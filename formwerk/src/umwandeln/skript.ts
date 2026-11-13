@@ -17,15 +17,17 @@ const LANG = [quader("@0,0,0", "10 10", "10"), quader("@5,0,0", "10 10", "10"), 
 export const UMWANDELN_SKRIPT: SkriptHilfe = {
   vorher: "Einen Netzkörper auswählen: auswahl {objekte: [id]}; ein Punkt „@x,y,z|objekt“ im Befehl wählt einen anderen",
   ablauf: [
-    "Optional Toleranz in mm als Zahl („0.02“) oder toleranz=… (Startwert 0,01, 0,0001 … 0,5): höchster Abstand der Netzpunkte von einer erkannten Ebene bzw. einem Zylinder",
-    "Optionen: erkennen=zylinder (Ebenen + Zylinder, Vorgabe) | erkennen=eben (nur Ebenen) · maxDreiecke=… (Startwert 50 000, bis 200 000)",
+    "Optional Toleranz in mm als Zahl („0.02“) oder toleranz=… (Startwert 0,01, 0,0001 … 0,5): höchster Abstand der Netzpunkte von einer erkannten Ebene, einem Zylinder oder Kegel",
+    "Optionen: erkennen=zylinder (Ebenen, Zylinder und Kegel, Vorgabe) | erkennen=eben (nur Ebenen) · maxDreiecke=… (Startwert 50 000, bis 200 000)",
     "„fertig“: der Netzkörper wird ein Körper – gleiche Id, Name und Lage, EIN Schritt; die Meldung nennt den erkannten Anteil",
   ],
   hinweise: [
     "Das Netz muss geschlossen sein (jede Kante genau zwei Dreiecke, gleichsinnig) – sonst lehnt „fertig“ mit Hinweis auf netz.reparieren ab; über maxDreiecke ebenso",
-    "Ebene Bereiche werden ebene Flächen, Bohrungen/Bolzen/Rundungen echte Zylinder (Achse und Radius per Ausgleich), der Rest bleibt facettiert (je Dreieck bzw. ebenes Facettenstück eine Fläche)",
-    "Ein Zylinder bleibt nur, wenn ihn Mantellinien oder Kreise auf Ebenen quer zur Achse beranden – an Fasen, Senkungen (Kegel) und Querbohrungen bleibt er facettiert (Hinweis in der Info)",
-    "Geprüft wird mit BRepCheck (gültig, geschlossen) und gegen das Netzvolumen; scheitert der Aufbau mit Zylindern, folgt „nur Ebenen“ als Rückfall (Warnung). Danach gehen koerper.pushpull, Fasen, Rundungen und Bohrungen; Rückgängig bringt das Netz zurück",
+    "Ebene Bereiche werden ebene Flächen, Bohrungen/Bolzen/Rundungen echte Zylinder (Achse und Radius per Ausgleich), Fasen an runden Kanten, Senkungen und Kegelstümpfe echte Kegel (Achse, Öffnungswinkel, Spitze), Rundungen an runden Kanten (Bolzenkopf, Lochrand, Hohlkehle) echte Tori; der Rest bleibt facettiert (je Dreieck bzw. ebenes Facettenstück eine Fläche)",
+    "Zylinder, Kegel und Tori bleiben nur, wenn sie Mantellinien oder Kreise quer zur Achse beranden (Tori nur als voller Ring) – an Ebenen quer zur Achse oder an einer runden Nachbarfläche mit derselben Achse (Bohrung mit Senkung); schräg angeschnitten, mit Querbohrung oder mit Spitze bleiben sie facettiert (Hinweis in der Info)",
+    "Lange Rechnungen zeigen den Fortschritt in der Meldung (über Fern als $/fortschritt); Esc bricht jederzeit sofort ab – eine laufende Prüfung im Kern rechnet noch zu Ende, ihr Ergebnis wird verworfen",
+    "Geprüft wird mit BRepCheck (gültig, geschlossen) und gegen das Netzvolumen; scheitert der Aufbau mit Rundungen, folgt ein Rückfall (Warnung, siehe unten). Danach gehen koerper.pushpull, Fasen, Rundungen und Bohrungen; Rückgängig bringt das Netz zurück",
+    "Scheitert der Aufbau, wird zuerst ohne die ungenauen Rundungen gerechnet (Abweichung über ¼ der Toleranz), erst dann nur mit Ebenen",
   ],
   beispiele: [
     {

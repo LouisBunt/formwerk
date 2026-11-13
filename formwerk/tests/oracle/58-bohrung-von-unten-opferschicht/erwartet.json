@@ -1,0 +1,29 @@
+{
+  "quelle": "analytisch",
+  "methode": "Senkung DIN 974-1 rk = (8 + 0,25)/2, Tiefe t = 4,4 + 0,2 von unten; Opferschicht s = 0,2 (Startwert) bleibt; Schaft rs = (4,5 + 0,2)/2 von t + s bis oben: V = abc − πrk²t − πrs²(c − t − s); A = 2(ab + bc + ca) + 2πrk·t + 2πrs(c − t − s) (Boden −πrk², Senkungsdecke +πrk², Deckel −πrs², Schaftgrund auf der Schicht +πrs²); Flächen 6 + 4",
+  "werte": {
+    "a": 40,
+    "b": 30,
+    "c": 10,
+    "rk": "(8 + 0.25)/2",
+    "t": "4.4 + 0.2",
+    "s": 0.2,
+    "rs": "(4.5 + 0.2)/2",
+    "Vp": "a*b*c",
+    "Vk": "pi*rk^2*t",
+    "Vs": "pi*rs^2*(c - t - s)"
+  },
+  "koerper": 1,
+  "volumen": "Vp - Vk - Vs",
+  "flaeche": "2*(a*b + b*c + c*a) + 2*pi*rk*t + 2*pi*rs*(c - t - s)",
+  "schwerpunkt": ["a/2", "b/2", "(Vp*c/2 - Vk*t/2 - Vs*(t + s + c)/2)/(Vp - Vk - Vs)"],
+  "huelle": {"min": [0, 0, 0], "max": ["a", "b", "c"]},
+  "flaechen": 10,
+  "form": {
+    "abziehen": [
+      {"quader": ["a", "b", "c"]},
+      {"zylinder": {"r": "rk", "h": "t + 1"}, "um": [20, 15, -1]},
+      {"zylinder": {"r": "rs", "h": "c - t - s + 1"}, "um": [20, 15, "t + s"]}
+    ]
+  }
+}

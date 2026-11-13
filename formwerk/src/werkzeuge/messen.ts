@@ -11,22 +11,38 @@
 //   neu (nach einem einzelnen Teil: ein zweites Teil misst beide zusammen), Enter/Esc beendet. Per Fern endet der
 //   Befehl nach dem ersten Ergebnis.
 
+import { signal } from "@preact/signals";
 import { hilfslinien } from "../app/hilfen.ts";
 import { type Kontext, meldung, type Punkt } from "../befehle/rahmen.ts";
 import type { Info, Vec3 } from "../kern2/protokoll.ts";
+import { clientAnzeige, fernBelegt, fernSteuert } from "../fern/verteiler.ts";
 import { aktiveSkizze, sperrText } from "../skizze/modus.ts";
 import type { SkizzenObjekt } from "../skizze/skizze.ts";
 import { skizzenMassBehalten, type SkizzenMessung, skizzenMessung, type Teil as SkizzenTeil, teilAn } from "../skizze/werkzeuge.ts";
 import type { SzObjekt, Teilauswahl } from "../szene/szene.ts";
-import { type KoerperMass, koerperMass, massName, massObjektNeu, massSchrittName, massText, mm, punktMass, punktZiele } from "./koerpermass.ts";
+import { type KoerperMass, koerperMass, massName, massObjektNeu, massSchrittName, massText, mm, punktMass, punktTeilMass, punktZiele } from "./koerpermass.ts";
 import { anwenden, laenge, minus, richtungAnwenden } from "./mathe.ts";
 import { uebernehmenMitHinweisen } from "./merkmale.ts";
 
 type Koerper = Extract<SzObjekt, { art: "koerper" }>;
 type Wahl =
-  | { art: "punkt"; p: Vec3; objekt?: string }
+  | { art: "punkt"; p: Vec3; objekt?: string; huelle?: string } // huelle: auf einem nur so gezeigten Körper (Text)
   | { art: "teil"; objekt: string; tag: number }
   | { art: "skizze"; o: SkizzenObjekt; teil: SkizzenTeil };
+
+// 1.1: der zuletzt gezeigte Messwert für das Panel „Messen“ (app/ui/MessenPanel.tsx) – bleibt nach dem Befehl stehen,
+// bis neu gemessen oder im Panel weggeklickt wird
+export interface Messwert {
+  text: string;
+  quelle: "nutzer" | "fern";
+  client?: string; // per Fern: wer gemessen hat, als Anzeigename („Claude“, „Codex“, „Terminal“ …)
+}
+export const letzterMesswert = signal<Messwert | null>(null);
+// Der Fern-Client, der diesen Befehl gerade bedient (Befehlsleiste „ferngesteuert von …“), sonst der, der gerade ändert
+const fernClientName = (): string | undefined => {
+  const c = fernSteuert.peek()?.client ?? fernBelegt.peek()?.client;
+  return c ? clientAnzeige(c) : undefined;
+};
 
 // Ergebnis einer Messung: Text für Meldung/Hinweis, Hilfslinie, und wie „als Maß behalten“ geht (oder warum nicht)
 export interface Messung {
@@ -47,6 +63,9 @@ export function wahlAus(objekte: ReadonlyMap<string, SzObjekt>, skizze: SkizzenO
   }
   const objekt = q.quelle?.objekt ?? q.objekt;
   const o = objekt ? objekte.get(objekt) : undefined;
+  // 1.1 Hüllkörper (Schluss-Review): getroffen ist der gezeigte Quader bzw. die konvexe Hülle, nicht der Körper – ein
+  // freier Punkt (kein Maß an einem Punkt neben dem Körper), die Messung sagt es dazu
+  if ((o?.art === "koerper" || o?.art === "netz") && o.darstellung) return { art: "punkt", p: q.p, huelle: `${o.darstellung === "konvex" ? "der konvexen Hülle" : "dem Hüllquader"} von „${o.name}“` };
   if (nutzer && o?.art === "koerper" && q.fang && TEIL_FANG.has(q.fang)) {
     const tag = q.quelle?.art === "kante" ? q.quelle.tag : q.tag;
     if (tag !== undefined) return { art: "teil", objekt: o.id, tag };
@@ -75,17 +94,31 @@ function weltInfo(teile: { info: Info; platzierung: readonly number[]; tag: numb
 
 const EINS = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 
+// Punkte auf Hüllkörpern: Zusatz zum Messtext und warum kein Maß daraus wird
+const huellen = (...ws: (Wahl | null)[]) => [...new Set(ws.flatMap((w) => (w?.art === "punkt" && w.huelle ? [w.huelle] : [])))];
+const huellZusatz = (h: string[]) => (h.length ? `  ·  Punkt auf ${h.join(" und ")}` : "");
+const huellGrund = (h: string[]) => `Punkt auf ${h[0]} – ein Maß nur an der echten Form (erst „Normal“ zeigen)`;
+
 // Eine Messung aus einem oder zwei gewählten Teilen; `infoVon` liefert die Kern-Info eines Körpers
 export async function messungVon(objekte: ReadonlyMap<string, SzObjekt>, a: Wahl, b: Wahl | null, infoVon: (o: Koerper) => Promise<Info>): Promise<Messung | string> {
-  if (a.art === "punkt" || b?.art === "punkt") {
-    if (a.art !== "punkt" || !b || b.art !== "punkt") return "Zwei Punkte oder zwei Teile anklicken – nicht mischen";
+  // Anker der Punkte (punktanker.ts): die Infos ihrer Körper, damit ein behaltenes Maß der Form folgt
+  const ankerInfos = async (...ps: Wahl[]) => {
+    const m = new Map<string, Info>();
+    for (const w of ps) if (w.art === "punkt" && w.objekt && !m.has(w.objekt)) m.set(w.objekt, await infoVon(objekte.get(w.objekt) as Koerper));
+    return m;
+  };
+  if (a.art === "punkt" && b?.art === "punkt") {
     const d = minus(b.p, a.p);
-    const text = `Abstand ${zahl(laenge(d))} mm  ·  Δx ${zahl(d[0])}  Δy ${zahl(d[1])}  Δz ${zahl(d[2])}`;
+    const hu = huellen(a, b);
+    const text = `Abstand ${zahl(laenge(d))} mm  ·  Δx ${zahl(d[0])}  Δy ${zahl(d[1])}  Δz ${zahl(d[2])}${huellZusatz(hu)}`;
     const pa = a.objekt, pb = b.objekt;
-    const behalten = pa && pb && laenge(d) > 1e-9
+    const infos = await ankerInfos(a, b);
+    const behalten = hu.length
+      ? huellGrund(hu)
+      : pa && pb && laenge(d) > 1e-9
       ? (k: Kontext) => {
           const s = k.zustand().szene;
-          const ziele = punktZiele(s, [{ objekt: pa, p: a.p }, { objekt: pb, p: b.p }])!;
+          const ziele = punktZiele(s, [{ objekt: pa, p: a.p }, { objekt: pb, p: b.p }], infos)!;
           const m = punktMass(a.p, b.p);
           const name = massSchrittName("abstand", m.wert);
           uebernehmenMitHinweisen(k, name, { szene: massObjektNeu(s, m, ziele), auswahl: k.zustand().auswahl }, []);
@@ -94,6 +127,35 @@ export async function messungVon(objekte: ReadonlyMap<string, SzObjekt>, a: Wahl
       : "Als Maß nur zwischen zwei Punkten an Körpern (Ecke, Zentrum)";
     return { text, linie: [a.p, b.p], behalten };
   }
+  // 1.1: Punkt + Fläche (bzw. Kante) – Abstand lotrecht zur Ebene, zur Zylinderwand, zur Geraden
+  const pw = a.art === "punkt" ? a : b?.art === "punkt" ? b : null;
+  const tw = pw === a ? b : a;
+  if (pw && tw?.art === "teil") {
+    const o = objekte.get(tw.objekt) as Koerper;
+    let m: KoerperMass;
+    try {
+      m = punktTeilMass(await infoVon(o), o.platzierung, pw.p, tw.tag);
+    } catch (e) {
+      return (e as Error).message;
+    }
+    const was = (await infoVon(o)).flaechen.some((f) => f.tag === tw.tag) ? "Punkt–Fläche" : "Punkt–Kante";
+    const infos = await ankerInfos(pw);
+    const po = pw.objekt;
+    const hu = huellen(pw);
+    const behalten = hu.length
+      ? huellGrund(hu)
+      : po
+      ? (k: Kontext) => {
+          const s = k.zustand().szene;
+          const ziele = [...punktZiele(s, [{ objekt: po, p: pw.p }], infos)!, { objekt: tw.objekt, tag: tw.tag }];
+          const name = massSchrittName("abstand", m.wert);
+          uebernehmenMitHinweisen(k, name, { szene: massObjektNeu(s, m, ziele), auswahl: k.zustand().auswahl }, []);
+          return name;
+        }
+      : "Als Maß nur, wenn der Punkt an einem Körper hängt (Ecke, Zentrum)";
+    return { text: `Abstand ${zahl(m.wert)} mm  ·  ${was}${huellZusatz(hu)}`, linie: m.linie, behalten };
+  }
+  if (a.art === "punkt" || b?.art === "punkt") return "Punkt und Skizzenteil nicht mischen – einen Punkt und eine Fläche oder Kante eines Körpers";
   if (a.art === "skizze" || b?.art === "skizze") {
     if (a.art !== "skizze" || (b && (b.art !== "skizze" || b.o.id !== a.o.id))) return "Skizzenteile und Körper nicht mischen – zwei Teile derselben Skizze";
     const m: SkizzenMessung | string = skizzenMessung(a.o, a.teil, b?.art === "skizze" ? b.teil : null);
@@ -110,7 +172,7 @@ export async function messungVon(objekte: ReadonlyMap<string, SzObjekt>, a: Wahl
       m = koerperMass(ia, oa.platzierung, [{ tag: a.tag }]);
     } catch (e) {
       const eben = ia.flaechen.find((f) => f.tag === a.tag)?.typ === "eben";
-      return eben ? "Ebene Fläche: eine zweite Fläche oder Kante anklicken (Abstand, Winkel)" : (e as Error).message;
+      return eben ? "Ebene Fläche: eine zweite Fläche, eine Kante oder einen Punkt anklicken (Abstand, Winkel)" : (e as Error).message;
     }
     return { text: messText(m), linie: m.linie, behalten: (k) => teilBehalten(k, oa.id, m, [a.tag]), einzeln: true };
   }
@@ -181,7 +243,7 @@ export async function messen(k: Kontext) {
         if (typeof m === "string") meldung.value = { text: m, art: "info" };
         const p0 = a.art === "punkt" ? a.p : null;
         const r = await k.frage({
-          hinweis: a.art === "punkt" ? "Zweiten Punkt anklicken" : a.art === "skizze" ? "Zweites Teil der Skizze anklicken" : "Zweite Fläche oder Kante anklicken",
+          hinweis: a.art === "punkt" ? "Zweiten Punkt oder eine Fläche anklicken" : a.art === "skizze" ? "Zweites Teil der Skizze anklicken" : "Zweite Fläche, Kante oder einen Punkt anklicken",
           punkt: true,
           felder: [],
           fertigErlaubt: false,
@@ -189,9 +251,10 @@ export async function messen(k: Kontext) {
         });
         if (r.art !== "punkt") continue;
         const w = wahl(r.punkt);
-        // nur ein gefangener Punkt hängt am Körper (Punktmaß); ein Flächen-/Kantentreffer misst bloß zum Trefferpunkt
-        const objekt = w.art === "punkt" ? w.objekt : undefined;
-        b = a.art === "punkt" ? { art: "punkt", p: r.punkt.p, ...(objekt && { objekt }) } : w;
+        // nach einem Punkt: ein zweiter Punkt (Abstand mit Δ) oder eine Fläche/Kante eines Körpers (1.1: Abstand
+        // Punkt–Fläche). Ein Skizzenteil (Punkt, Linie der offenen Skizze) zählt dort als Punkt an der Klickstelle, wie
+        // bis 1.0 – sonst lehnte „nicht mischen“ den Klick ab (Review)
+        b = a.art === "punkt" && w.art === "skizze" ? { art: "punkt", p: r.punkt.p } : w;
         m = null;
       }
     }
@@ -204,6 +267,8 @@ export async function messen(k: Kontext) {
     // Ergebnis zeigen; per Fern endet der Befehl hier
     for (;;) {
       meldung.value = { text: m.text, art: "info" };
+      const client = nutzer ? undefined : fernClientName();
+      letzterMesswert.value = { text: m.text, quelle: nutzer ? "nutzer" : "fern", ...(client && { client }) };
       hilfslinien.value = m.linie ? [[m.linie[0], m.linie[1]]] : [];
       if (!nutzer) return;
       const behaltbar = typeof m.behalten !== "string";

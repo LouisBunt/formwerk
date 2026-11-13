@@ -1,0 +1,11 @@
+{
+  "notiz": "Quader 40 × 20 × 10 als Schale, Wand 2 nach außen, Oberseite offen – die Wand wächst nach außen und unten",
+  "schritte": [
+    {"befehl": "koerper.quader", "parameter": {"ecke": [0, 0, 0], "groesse": [40, 20, 10]}, "als": "$q"},
+    {
+      "befehl": "bearbeiten.schale",
+      "auswahl": {"teile": [{"objekt": "$q", "art": "flaeche", "filter": {"extrem": "oben"}, "anzahl": 1}]},
+      "antworten": ["2", "richtung=aussen", "fertig"]
+    }
+  ]
+}

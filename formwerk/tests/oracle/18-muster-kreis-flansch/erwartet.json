@@ -1,0 +1,18 @@
+{
+  "quelle": "analytisch",
+  "methode": "Ring R/r × h minus 6 Durchgänge rh auf dem Radius t: V = π(R² − r²)h − 6πrh²h, A = 2π(R² − r²) + 2π(R + r)h + 6(2πrh·h − 2πrh²); sechszählig, also Schwerpunkt auf der Achse; Flächen Deckel, Boden, Außen- und Innenmantel, 6 Lochmäntel",
+  "werte": {"R": 50, "r": 15, "h": 10, "rh": 5, "t": 40},
+  "koerper": 1,
+  "volumen": "pi*(R^2 - r^2)*h - 6*pi*rh^2*h",
+  "flaeche": "2*pi*(R^2 - r^2) + 2*pi*(R + r)*h + 6*(2*pi*rh*h - 2*pi*rh^2)",
+  "schwerpunkt": [0, 0, "h/2"],
+  "huelle": {"min": ["-R", "-R", 0], "max": ["R", "R", "h"]},
+  "flaechen": 10,
+  "form": {
+    "abziehen": [
+      {"zylinder": {"r": "R", "h": "h"}},
+      {"zylinder": {"r": "r", "h": "h + 2"}, "um": [0, 0, -1]},
+      {"kreismuster": {"n": 6, "teil": {"zylinder": {"r": "rh", "h": "h + 2"}, "um": ["t", 0, -1]}}}
+    ]
+  }
+}

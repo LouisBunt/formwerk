@@ -1,0 +1,10 @@
+{
+  "notiz": "Vase (erzeuger.vase, gedrehtes Profil): Höhe 60, Ø 40, Fuß/Bauch/Hals/Lippe 0,5/0,71/0,91/1 – auf einer Geraden, also ein Kegelstumpf Ø 20 → Ø 40",
+  "schritte": [
+    {
+      "befehl": "erzeuger.vase",
+      "auswahl": {"objekte": []},
+      "antworten": ["hoehe=60", "durchmesser=40", "fuss=0.5", "bauch=0.71", "hals=0.91", "lippe=1", "fertig"]
+    }
+  ]
+}

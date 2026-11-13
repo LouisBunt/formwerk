@@ -11,7 +11,7 @@ export const THEMA_ZWECK: Readonly<Record<Thema, string>> = Object.freeze({
   bezuege: "Objekte über Namen, Flächen und Kanten über Abfragen",
   stapel: "Viele Schritte als einer: Aliase, Prüfungen, Rollback, Probelauf, Verlauf und Warten",
   rezepte: "Parametrische Teile: Rezept anlegen, Werte ändern, aufnehmen, Regal",
-  messen: "Ø, Abstand, Mitte–Mitte, Winkel, Wandstärke, Kollision und Überlappung",
+  messen: "Ø, Abstand, Mitte–Mitte, Winkel, Wandstärke, Kollision und Überlappung, Kollisionen der ganzen Szene",
   bilder: "Prüfbilder: ortho mit mm/px, Kacheln, Hervorheben, Schnitt, Maße, Lineal, Gelenk",
   live: "Zeiger und Leiste in Louis' Fenster: Auftrag, Pause/Stopp, unsichtbar und übergeben",
   fallen: "Häufige Fehler und wie man sie vermeidet",

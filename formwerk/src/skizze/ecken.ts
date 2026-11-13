@@ -19,11 +19,75 @@ import { Bau, elementVon, formVon, punktLage, type UV } from "./skizze.ts";
 const EPS = 1e-9;
 const mm = (v: number) => (Math.floor(v * 1000 + 1e-9) / 1000).toLocaleString("de-DE", { maximumFractionDigits: 3 });
 
-export type EckErgebnis = { modell: SkizzenModell; bogen?: number; entfernt: number } | { fehler: string };
+export type EckErgebnis = { modell: SkizzenModell; bogen?: number; entfernt: number; hinweis?: string } | { fehler: string };
 
 // Die beiden Elemente an einem Punkt (genau zwei Linien/Bögen enden dort), sonst null
 // Gehört eines der Elemente zu den (berechneten) Zielen eines Versatzes?
 const anVersatzZiel = (m: SkizzenModell, els: readonly SkElement[]) => m.masse.some((x) => x.art === "versatz" && els.some((e) => x.ziele?.includes(e.n)));
+
+// ── Ecke an einem Versatz-Ziel (1.1) ────────────────────────────────────────────────────────────────────────────
+// Ein Ziel folgt seiner Quelle – eine eigene Ecke nur am Ziel kann der Versatz nicht tragen. Rundung: Formwerk rundet die
+// Quell-Ecke so, dass der versetzte Bogen genau den gewünschten Radius bekommt (konzentrisch, also r − Abstand bzw.
+// r + Abstand – welches, prüft das Ergebnis selbst nach); der Versatz bleibt, die Wand bleibt überall gleich dick. Die
+// Quelle bekommt dabei ihr eigenes Radius-Maß (nie „gleich“ zur ersten Rundung eines Laufs: ihr Radius ist ein anderer),
+// und das Ergebnis nennt als `bogen` den Bogen am Ziel – den, der den gewünschten Radius hat; er trägt kein eigenes Maß,
+// darum ist er nie die „erste“ Rundung eines Laufs (skizze/werkzeuge.ts eckeBefehl). Geht das nicht (außen ist der
+// Radius kleiner als der Abstand, oder ein weiterer Versatz derselben Quelle, etwa eine Wand um eine Mittellinie, könnte
+// der gerundeten Quelle nicht folgen und würde still gelöst) und bei Fasen (deren Schenkel ändern sich beim Versetzen mit
+// dem Winkel), löst Formwerk nur den Versatz dieser Kette und baut die Ecke am Ziel selbst. Beides sagt der Hinweis.
+interface ZielEcke {
+  x: SkMass; // der Versatz
+  quellPunkt: number; // Ecke der Quelle zwischen den beiden Quell-Elementen
+}
+function versatzZielEcke(m: SkizzenModell, an: readonly [SkElement, SkElement]): ZielEcke | null {
+  for (const x of m.masse) {
+    if (x.art !== "versatz" || !x.quellen || !x.ziele) continue;
+    const i1 = x.ziele.indexOf(an[0].n), i2 = x.ziele.indexOf(an[1].n);
+    if (i1 < 0 || i2 < 0) continue;
+    const q1 = elementVon(m, x.quellen[i1]), q2 = elementVon(m, x.quellen[i2]);
+    if (!q1 || !q2) continue;
+    const ende = (e: SkElement) => (e.art === "linie" ? [e.p[0], e.p[1]] : e.art === "bogen" ? [e.p[1], e.p[2]] : []);
+    const gemeinsam = ende(q1).filter((n) => ende(q2).includes(n));
+    const p = gemeinsam.find((n) => eckElemente(m, n)?.every((e) => e.n === q1.n || e.n === q2.n));
+    if (p !== undefined) return { x, quellPunkt: p };
+  }
+  return null;
+}
+// Den Versatz lösen (die Ziele bleiben als freie Elemente stehen, wo sie sind)
+const versatzLoesen = (m: SkizzenModell, x: SkMass): SkizzenModell => ({ ...m, masse: m.masse.filter((y) => y.n !== x.n) });
+// Das Ziel-Element von Versatz n, das zum Quell-Element `quelle` gehört, samt Radius – nur ein Bogen
+function zielBogen(m: SkizzenModell, n: number, quelle: number): { n: number; r: number } | null {
+  const x = m.masse.find((y) => y.n === n);
+  const j = x?.quellen?.indexOf(quelle) ?? -1;
+  const z = j >= 0 ? elementVon(m, x!.ziele![j]) : undefined;
+  return z?.art === "bogen" ? { n: z.n, r: G.abstand(punktLage(m, z.p[0]), punktLage(m, z.p[1])) } : null;
+}
+const versatzNummern = (m: SkizzenModell) => m.masse.flatMap((y) => (y.art === "versatz" ? [y.n] : []));
+function rundenAmVersatzZiel(m: SkizzenModell, punkt: number, an: readonly [SkElement, SkElement], r: number, erste?: number): EckErgebnis {
+  const z = versatzZielEcke(m, an);
+  const x = z?.x ?? m.masse.find((y) => y.art === "versatz" && an.some((e) => y.ziele?.includes(e.n)))!;
+  let andererVersatz = false; // die Quelle ließe sich runden, ein weiterer Versatz könnte aber nicht folgen
+  if (z) {
+    const vorher = versatzNummern(m);
+    for (const rq of [r - x.wert, r + x.wert]) {
+      if (!(rq > 1e-9)) continue;
+      const e = eckeRunden(m, z.quellPunkt, rq);
+      if ("fehler" in e || e.bogen === undefined) continue;
+      const zb = zielBogen(e.modell, x.n, e.bogen);
+      if (!zb || Math.abs(zb.r - r) > 1e-6) continue;
+      const nachher = versatzNummern(e.modell);
+      if (vorher.some((n) => !nachher.includes(n))) {
+        andererVersatz = true;
+        continue;
+      }
+      return { ...e, bogen: zb.n, hinweis: `Ecke über die Quelle gerundet: dort R ${mm(rq)}, am Versatz R ${mm(r)} – der Versatz bleibt` };
+    }
+  }
+  const e = eckeRunden(versatzLoesen(m, x), punkt, r, erste);
+  if ("fehler" in e) return e;
+  const grund = andererVersatz ? "ein weiterer Versatz derselben Quelle könnte dieser Rundung nicht folgen" : "an der Quelle gäbe es diese Rundung nicht";
+  return { ...e, hinweis: `Versatz gelöst (${grund}) – die Ecke gilt nur hier; Strg+Z holt den Versatz zurück` };
+}
 
 export function eckElemente(m: SkizzenModell, punkt: number): [SkElement, SkElement] | null {
   const an = m.elemente.filter((e) => (e.art === "linie" ? e.p.includes(punkt) : e.art === "bogen" ? e.p[1] === punkt || e.p[2] === punkt : false));
@@ -223,7 +287,7 @@ function eckSchenkel(m: SkizzenModell, punkt: number, erstes?: number): { s1: Sc
 export function eckeRunden(m: SkizzenModell, punkt: number, r: number, erste?: number): EckErgebnis {
   if (!(r > 0)) return { fehler: "Der Radius muss größer als 0 sein" };
   const an = eckElemente(m, punkt);
-  if (an && anVersatzZiel(m, an)) return { fehler: "Ecke an einem Versatz geht nicht – erst den Versatz an der Quelle runden" };
+  if (an && anVersatzZiel(m, an)) return rundenAmVersatzZiel(m, punkt, an, r, erste);
   const sch = eckSchenkel(m, punkt);
   if ("fehler" in sch) return sch;
   const { s1, s2 } = sch;
@@ -259,7 +323,11 @@ export function eckeRunden(m: SkizzenModell, punkt: number, r: number, erste?: n
 export function eckeFasen(m: SkizzenModell, punkt: number, s: number, s2 = s, erstes?: number): EckErgebnis {
   if (!(s > 0) || !(s2 > 0)) return { fehler: "Der Schenkel muss größer als 0 sein" };
   const an = eckElemente(m, punkt);
-  if (an && anVersatzZiel(m, an)) return { fehler: "Fase an einem Versatz geht nicht – erst den Versatz an der Quelle fasen" };
+  if (an && anVersatzZiel(m, an)) {
+    const x = m.masse.find((y) => y.art === "versatz" && an.some((e) => y.ziele?.includes(e.n)))!;
+    const e = eckeFasen(versatzLoesen(m, x), punkt, s, s2, erstes);
+    return "fehler" in e ? e : { ...e, hinweis: "Versatz gelöst (eine Fase ändert beim Versetzen ihre Schenkel) – die Fase gilt nur hier; Strg+Z holt den Versatz zurück" };
+  }
   const sch = eckSchenkel(m, punkt, erstes);
   if ("fehler" in sch) return sch;
   const { s1, s2: z2 } = sch;

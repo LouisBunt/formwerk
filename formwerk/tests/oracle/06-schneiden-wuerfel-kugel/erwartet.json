@@ -1,0 +1,12 @@
+{
+  "quelle": "analytisch",
+  "methode": "Würfel [−s, s]³ ∩ Kugel R (s < R < s√2): Kugel minus 6 Kappen der Höhe h = R − s (sie überlappen nicht, weil 2s² > R²): V = 4/3 πR³ − 6 · πh²(3R − h)/3, A = 4πR² − 6 · 2πRh + 6 · π(R² − s²); Flächen 6 Kreisscheiben + Kugelrest",
+  "werte": {"s": 20, "R": 25, "h": "R - s"},
+  "koerper": 1,
+  "volumen": "4/3*pi*R^3 - 6*pi*h^2*(3*R - h)/3",
+  "flaeche": "4*pi*R^2 - 6*2*pi*R*h + 6*pi*(R^2 - s^2)",
+  "schwerpunkt": [0, 0, 0],
+  "huelle": {"min": ["-s", "-s", "-s"], "max": ["s", "s", "s"]},
+  "flaechen": 7,
+  "form": {"schneiden": [{"quader": ["2*s", "2*s", "2*s"], "um": ["-s", "-s", "-s"]}, {"kugel": "R"}]}
+}

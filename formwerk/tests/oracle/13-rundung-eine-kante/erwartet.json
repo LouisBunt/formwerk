@@ -1,0 +1,32 @@
+{
+  "quelle": "analytisch",
+  "methode": "Eine Kante der Länge a mit r gerundet: es fehlt der Zwickel (Quadrat r² minus Viertelkreis, Fläche (1 − π/4)r²) längs a; V = abc − (1 − π/4)r²a; A = 2(ab + bc + ca) − 2ra + πra/2 − 2(1 − π/4)r²; Schwerpunkt des Zwickels aus Quadrat (r/2) minus Viertelkreis (Mitte r von der Ecke, 4r/3π zur Ecke hin); Flächen 6 + Rundung",
+  "werte": {
+    "a": 40,
+    "b": 30,
+    "c": 10,
+    "r": 3,
+    "As": "(1 - pi/4)*r^2",
+    "ys": "(r^2*r/2 - pi*r^2/4*(r - 4*r/(3*pi)))/As",
+    "zs": "(r^2*(c - r/2) - pi*r^2/4*(c - r + 4*r/(3*pi)))/As",
+    "V0": "a*b*c",
+    "Vs": "As*a"
+  },
+  "koerper": 1,
+  "volumen": "V0 - Vs",
+  "flaeche": "2*(a*b + b*c + c*a) - 2*r*a + pi*r*a/2 - 2*As",
+  "schwerpunkt": ["a/2", "(V0*b/2 - Vs*ys)/(V0 - Vs)", "(V0*c/2 - Vs*zs)/(V0 - Vs)"],
+  "huelle": {"min": [0, 0, 0], "max": ["a", "b", "c"]},
+  "flaechen": 7,
+  "form": {
+    "abziehen": [
+      {"quader": ["a", "b", "c"]},
+      {
+        "abziehen": [
+          {"quader": ["a+2", "r+1", "r+1"], "um": [-1, -1, "c-r"]},
+          {"zylinder": {"r": "r", "h": "a+2"}, "drehen": [0, 90, 0], "um": [-1, "r", "c-r"]}
+        ]
+      }
+    ]
+  }
+}

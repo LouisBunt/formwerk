@@ -1,0 +1,19 @@
+{
+  "notiz": "Block 30 × 30 × 10 mit Zapfen r 6 × 15, an der YZ-Ebene gespiegelt (Kopie) und mit dem Original vereint",
+  "schritte": [
+    {"befehl": "koerper.quader", "parameter": {"ecke": [0, 0, 0], "groesse": [30, 30, 10]}, "als": "$b"},
+    {
+      "befehl": "koerper.zylinder",
+      "parameter": {"mitte": [15, 15, 10], "radius": 6, "hoehe": 15},
+      "als": "$z"
+    },
+    {"befehl": "koerper.vereinen", "auswahl": {"objekte": ["$b", "$z"]}, "als": "$t"},
+    {
+      "befehl": "transform.spiegeln",
+      "parameter": {"ebene": "yz"},
+      "auswahl": {"objekte": ["$t"]},
+      "als": "$s"
+    },
+    {"befehl": "koerper.vereinen", "auswahl": {"objekte": ["$t", "$s"]}}
+  ]
+}

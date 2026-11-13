@@ -1,0 +1,19 @@
+{
+  "quelle": "analytisch",
+  "methode": "Lokal ein Quader (a + d) × b × c ab dem Ursprung, um 30° um die alte Mitte (a/2, b/2) gedreht: V = (a + d)bc, A = 2((a + d)b + bc + c(a + d)); Schwerpunkt = alte Mitte + d/2 · (cos 30°, sin 30°); Hülle aus den gedrehten Ecken",
+  "werte": {"a": 40, "b": 20, "c": 10, "d": 5, "w": 30, "co": "cos(w)", "si": "sin(w)", "L": "a + d"},
+  "koerper": 1,
+  "volumen": "L*b*c",
+  "flaeche": "2*(L*b + b*c + c*L)",
+  "schwerpunkt": ["a/2 + d/2*co", "b/2 + d/2*si", "c/2"],
+  "huelle": {
+    "min": ["a/2 - a/2*co - b/2*si", "b/2 - a/2*si - b/2*co", 0],
+    "max": ["a/2 + (L - a/2)*co + b/2*si", "b/2 + (L - a/2)*si + b/2*co", "c"]
+  },
+  "flaechen": 6,
+  "form": {
+    "vereinen": [{"quader": ["L", "b", "c"], "um": ["-a/2", "-b/2", 0]}],
+    "drehen": [0, 0, "w"],
+    "um": ["a/2", "b/2", 0]
+  }
+}

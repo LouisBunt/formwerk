@@ -1,0 +1,12 @@
+{
+  "quelle": "analytisch",
+  "methode": "Bohrung auf den neuen Durchmesser d = 4 versetzt: V = abc − π(d/2)²c, A = 2(ab + bc + ca) − 2π(d/2)² + πdc; mittig; Flächen 7",
+  "werte": {"a": 40, "b": 30, "c": 10, "r": 2},
+  "koerper": 1,
+  "volumen": "a*b*c - pi*r^2*c",
+  "flaeche": "2*(a*b + b*c + c*a) - 2*pi*r^2 + 2*pi*r*c",
+  "schwerpunkt": ["a/2", "b/2", "c/2"],
+  "huelle": {"min": [0, 0, 0], "max": ["a", "b", "c"]},
+  "flaechen": 7,
+  "form": {"abziehen": [{"quader": ["a", "b", "c"]}, {"zylinder": {"r": "r", "h": "c+2"}, "um": ["a/2", "b/2", -1]}]}
+}

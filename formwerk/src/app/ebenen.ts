@@ -16,7 +16,7 @@ import type { Ebene, Handle, Info, Matrix4, Netz, Tag, Vec3 } from "../kern2/pro
 import { type AbleitQuelle, BETT_EBENE, ebeneAbleiten, type EbenenBezug, type EbenenObjekt, lageAus, type NachfuehrHilfe } from "../szene/ebenen.ts";
 import type { Szene } from "../szene/szene.ts";
 import { anwenden, aufEbene, ausEbene, einheit, invers, kreuz, mal, minus, plus, punkt, richtungAnwenden } from "../werkzeuge/mathe.ts";
-import { infoFertig, infoVon } from "./infos.ts";
+import { infoFertig, infosHalten, infoVon } from "./infos.ts";
 import { ebenenHilfeSetzen, k, kernBereit, zustand } from "./zustand.ts";
 
 export interface EbenenAnzeige {
@@ -203,12 +203,16 @@ export function rechteckFuer(s: Szene, e: Ebene, b: EbenenBezug | undefined, gro
 
 // ── Anzeige ableiten ───────────────────────────────────────────────────────────────────────────────────────────────
 let szeneJetzt: Szene | null = null;
+// Schluss-Review 1.1: die Infos aller Bezugskörper zugleich halten (infos.ts) – sonst verdrängten sich große Körper und
+// das Nachrechnen fragte sie im Kreis
+const HALTER = {};
 function rechnen(s: Szene) {
   const q = quelleFuer(s);
   const aus = new Map<string, EbenenAnzeige>();
   const alt = ebenenAnzeige.peek();
   // Ketten: eine Ebene als Bezug zuerst (sie liefert Lage und Rechteck)
   const ebenen = [...s.objekte.values()].filter((o): o is EbenenObjekt => o.art === "ebene");
+  infosHalten(HALTER, ebenen.flatMap((o) => (o.bezug && !o.verwaist ? bezugsHandles(s, o.bezug) : [])));
   const fertig = new Set<string>();
   const lage = new Map<string, Ebene>();
   const quelle: AbleitQuelle = { ...q, ebene: (id) => lage.get(id) ?? q.ebene(id) };

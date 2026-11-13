@@ -1,0 +1,30 @@
+{
+  "quelle": "analytisch",
+  "methode": "Tasche u × v × t (t = 1) in der Oberseite c = 9,95, Einleger u × v × (t + ü) mit ü = 0,25 in der Tasche, Spalt 0: V = a²c − uvt + uv(t + ü); A = Platte mit Tasche 2a² + 4ac + 2(u + v)t plus Einleger 2uv + 2(u + v)(t + ü); Schwerpunkt aus Platte, Tasche (Mitte (9, 9, c − t/2)) und Einleger (Mitte (9, 9, c − t + (t + ü)/2)); Flächen 11 + 6",
+  "werte": {
+    "a": 20,
+    "c": 9.95,
+    "u": 10,
+    "v": 8,
+    "t": 1,
+    "ue": 0.25,
+    "x0": 4,
+    "y0": 5,
+    "Vp": "a*a*c",
+    "Vt": "u*v*t",
+    "Ve": "u*v*(t + ue)",
+    "V": "Vp - Vt + Ve"
+  },
+  "koerper": 2,
+  "volumen": "V",
+  "flaeche": "2*a*a + 4*a*c + 2*(u + v)*t + 2*u*v + 2*(u + v)*(t + ue)",
+  "schwerpunkt": [
+    "(Vp*a/2 + (Ve - Vt)*(x0 + u/2))/V",
+    "(Vp*a/2 + (Ve - Vt)*(y0 + v/2))/V",
+    "(Vp*c/2 - Vt*(c - t/2) + Ve*(c - t + (t + ue)/2))/V"
+  ],
+  "huelle": {"min": [0, 0, 0], "max": ["a", "a", "c + ue"]},
+  "flaechen": 17,
+  "roundtrip": ["step", "brep", "3mf"],
+  "notiz": "Ohne Form und ohne STL-Roundtrip: Platte und Einleger berühren sich in der Tasche flächig (Spalt 0) – ein vereintes Referenznetz hätte die Taschenwände nicht, und im STL verschweißen die beiden Schalen an den gemeinsamen Punkten zu einem ungültigen Netz"
+}

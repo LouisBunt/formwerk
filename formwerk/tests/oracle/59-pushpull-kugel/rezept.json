@@ -1,0 +1,10 @@
+{
+  "notiz": "Kugel r 10; ihre Fläche per Push/Pull 2 mm nach außen (bearbeiten.versatz) – runde Flächen außer vollen Zylindern versetzt nur der Desktop-Kern (BRepOffset), WASM lehnt ab",
+  "schritte": [
+    {"befehl": "koerper.kugel", "parameter": {"mitte": [0, 0, 0], "radius": 10}, "als": "$k"},
+    {
+      "befehl": "bearbeiten.versatz",
+      "parameter": {"flaechen": {"objekt": "$k", "art": "flaeche", "filter": {"typ": "kugel"}, "anzahl": 1}, "abstand": 2}
+    }
+  ]
+}

@@ -10,10 +10,24 @@
 // 3. Zylinder (wenn nicht „nur eben“): Flächenstücke, die über flache Knicke (≤ ZYL_KNICK) zusammenhängen und deren
 //    Normalen alle quer zu einer gemeinsamen Achse stehen (Achse = kleinster Eigenvektor von Σ A·n·nᵀ). Kreis per
 //    Ausgleich (algebraisch, dann geometrisch samt Achsrichtung, Levenberg–Marquardt); Stücke, deren Ecken mehr als
-//    `toleranz` vom Kreis abweichen (z. B. tangentiale Flanken), fallen nacheinander heraus.
-//    Ein Zylinder bleibt nur, wenn ihn der Körper exakt berandet: jede Randkante achsparallel (Mantellinie) oder auf
-//    einer Ebene quer zur Achse (Kreisbogen), ein Rand (Teilzylinder) oder zwei volle Kreise (Bohrung, Bolzen).
-//    Sonst (Fase/Senkung als Kegel, schräger Anschnitt, Querbohrung) wird er wieder facettiert – mit Meldung.
+//    `toleranz` vom Kreis abweichen (z. B. tangentiale Flanken), fallen nacheinander heraus. Passt ein Kegel viel
+//    genauer auf dieselben Stücke (schmale Fase: über einen Teil des Umfangs auch ein schräger Zylinder), bleiben sie
+//    für die Kegelsuche frei (kegelband).
+// 3b. Kegel (1.1, Fasen an runden Kanten, Senkungen, Kegelstümpfe) auf den übrigen Stücken: genauso gesammelt, nur
+//    stehen die Normalen im festen Winkel zur Achse (n·a ≈ c, Kleinkreis); Ausgleich in kegel.ts (Achse, Öffnungswinkel,
+//    Spitze). Nur mit Spitze außerhalb, 0,5°…85° halbem Öffnungswinkel und mindestens einem Achtelkreis. Gesammelt
+//    wird über den flachsten Knick zuerst (erst das Band rundum, dann über einen Kreis-Knick – einen koaxialen
+//    Nachbarkegel hält dann n·a ≈ c draußen); nach dem Ausdünnen kommen freie Nachbarn auf dem Kegel wieder dazu
+//    (tangentiale Übergänge an gefasten Rundecken). Eine gescheiterte Menge zählt ganz als versucht.
+//    Eine Drehfläche bleibt nur, wenn ihn der Körper exakt berandet: jede Randkante auf einer Mantellinie oder auf
+//    einem Kreis quer zur Achse – an einer Ebene quer zur Achse oder an einer Nachbar-Drehfläche mit derselben Achse
+//    (Bohrung → Senkung, Bolzen → Fase); ein Rand (Teilfläche) oder zwei volle Kreise (Bohrung, Bolzen, Senkung).
+//    Koaxiale Nachbarn (Achsen unter 1°) bekommen vorher eine gemeinsame Achse. Sonst (schräger Anschnitt,
+//    Querbohrung) wird die Fläche wieder facettiert – mit Meldung; fällt eine, prüft dieselbe Runde ihre Nachbarn neu.
+// 3c. Tori (1.1, Rundungen an runden Kanten) zuerst, vor den Zylindern (torus.ts: Achse aus den Normalen-Geraden,
+//    Meridiankreis): nur Ring-Tori mit zwei Kreisrändern. Die fast ebene letzte Reihe einer tangential auslaufenden
+//    Rundung, die beim Wachsen in die Ebene geraten ist, geht an den Torus zurück (abspalten). Danach bekommt jede
+//    Drehfläche, deren Kappen-Ebene höchstens 1° schief steht, deren Normale als Achse (kappenAngleichen).
 // 4. Übrige Stücke: „eben“, wenn höchstens die Hälfte ihres Randes flach in andere facettierte Stücke übergeht,
 //    sonst „facettiert“ (Facetten einer gekrümmten Fläche). Die Geometrie ist in beiden Fällen dieselbe Ebene.
 //
@@ -23,9 +37,18 @@
 // gerade hochgezogen); hier bleibt alles Unerkannte facettiert.
 
 import { NetzFehler, type NetzDaten } from "../netz/typen.ts";
+import {
+  add, ausgleichen, cross, dot, type DrehG, drehAbstand, drehMantel, drehNormale, drehRadius, eigen3, kegelSpitze, len, loese3, mul, norm,
+  punkt, radialAbstand, senkrecht, sub, type V3, zylinderKoordinaten,
+} from "./geometrie.ts";
+import { type FlaechenStueck, kegelAusgleich, mitFesterAchse, NormalenStreuung, radialNeu } from "./kegel.ts";
+import { torusAusgleich } from "./torus.ts";
 
-export type V3 = [number, number, number];
-export type RegionArt = "eben" | "zylinder" | "facettiert";
+export type RegionArt = "eben" | "zylinder" | "kegel" | "torus" | "facettiert";
+export const REGION_ARTEN: readonly RegionArt[] = ["eben", "zylinder", "kegel", "torus", "facettiert"];
+
+// Fortschritt der Analyse (0…1) mit kurzem Text; darf werfen (Abbruch)
+export type Fortschritt = (anteil: number, text: string) => void;
 
 // Startwerte und Grenzen (Felder des Befehls)
 export const UMWANDELN_START = { toleranz: 0.01, maxDreiecke: 50_000 } as const;
@@ -35,7 +58,9 @@ export const DREIECKE_MAX = 200_000; // harte Grenze (Speicher, BREP-Text, BRepC
 
 const GRAD = Math.PI / 180;
 const EBEN_WINKEL = 1 * GRAD; // Normalenwinkel beim Wachsen einer Ebene
-const ZYL_KNICK = 30 * GRAD; // größter Knick zwischen zwei Facetten eines Zylinders (≥ 12 Facetten je Umlauf)
+// Größter Knick zwischen zwei Facetten eines Zylinders: 30° = 12 Facetten je Umlauf. Mit 0,5° Spielraum – der Knick
+// eines Zwölfecks aus Float32-Punkten streut um ± 1e-7 um genau 30° und fiel sonst meist heraus (ein Elfeck hat 32,7°)
+const ZYL_KNICK = 30.5 * GRAD;
 const ZYL_KNICK_MIN = 0.05 * GRAD;
 const ZYL_QUER = Math.sin(6 * GRAD); // |n·Achse| der Facetten beim Sammeln
 const ZYL_QUER_FEST = Math.sin(10 * GRAD); // … nach dem Ausgleich (jede Facette)
@@ -43,12 +68,24 @@ const SEHNE = 5; // Sehnenfehler der Facetten (Kantenmitten, Schwerpunkte) höch
 const KAPPE = Math.cos(1 * GRAD); // Kappen-Ebene: Normale höchstens 1° neben der Achse
 const MANTEL = Math.cos(2 * GRAD); // Randkante als Mantellinie: höchstens 2° neben der Achse
 const GLATT = Math.cos(20 * GRAD); // „flacher Übergang“ für die Einordnung eben/facettiert
+const KEGEL_QUER = Math.sin(5 * GRAD); // |n·a − c| der Facetten beim Sammeln eines Kegels
+const KEGEL_STREU = Math.sin(1.5 * GRAD) ** 2; // … und Streuung der Normalen quer zum Kleinkreis (Varianz)
+const KEGEL_MIN = 0.45 * GRAD; // halber Öffnungswinkel: darunter ist es ein Zylinder (0,5° Entformungsschräge ist noch ein Kegel),
+const KEGEL_MAX = 85 * GRAD; // darüber fast eine Ebene
+const KEGEL_BESSER = 0.25; // Zylinder auf einem Kegelband: der Kegel weicht höchstens so viel ab wie der Zylinder
+const DREH_NORMALE = Math.cos(10 * GRAD); // Facettennormale ↔ Flächennormale am Schwerpunkt (Kegel)
+const ABSPALT_KNICK = 0.05 * GRAD; // so schief muss ein Dreieck in seinem Ebenen-Stück liegen, um an einen Torus zu gehen
+const KOAXIAL = Math.sin(1 * GRAD); // Nachbar-Drehflächen mit Achsen unter 1° bekommen eine gemeinsame Achse
 
 export interface UmwandelnOptionen {
   toleranz?: number; // mm: höchste Abweichung der Netzpunkte von einer erkannten Fläche
-  nurEben?: boolean; // keine Zylinder suchen
+  nurEben?: boolean; // keine Zylinder und Kegel suchen
   maxDreiecke?: number;
+  // 1.1, erster Rückfall: Zylinder und Kegel nur, wenn das Netz höchstens STRENG × Toleranz von ihnen abweicht – lose
+  // Ausgleiche bei großer Toleranz (Bögen, die sich dann innerhalb der Kanten-Toleranz berühren) werden facettiert
+  streng?: boolean;
 }
+export const STRENG = 0.25;
 
 export interface EbeneG {
   normale: V3; // Außennormale (Einheitsvektor)
@@ -60,13 +97,32 @@ export interface ZylinderG {
   radius: number;
   bohrung: boolean; // umschließt Luft (Außennormale zeigt zur Achse)
 }
+export interface KegelG {
+  spitze: V3;
+  achse: V3; // Einheitsvektor von der Spitze weg
+  winkel: number; // halber Öffnungswinkel (Bogenmaß)
+  rMin: number; // kleinster und größter Radius der Fläche (mm)
+  rMax: number;
+  bohrung: boolean; // Senkung (Außennormale zeigt zur Achse)
+}
+
+export interface TorusG {
+  mitte: V3;
+  achse: V3;
+  radius: number; // großer Radius (Achse → Rohr-Mittelkreis)
+  rohr: number; // kleiner Radius (Rundungsradius)
+  bohrung: boolean; // Hohlkehle (Außennormale zeigt zum Rohr-Mittelkreis)
+}
 
 export interface Region {
   art: RegionArt;
   dreiecke: number[];
   flaeche: number;
   ebene?: EbeneG; // eben und facettiert
+  dreh?: DrehG; // zylinder, kegel und torus (BREP-Aufbau)
   zylinder?: ZylinderG;
+  kegel?: KegelG;
+  torus?: TorusG;
   weich: boolean; // Ebene erst nach dem Einrasten aus den Punkten (einzelnes facettiertes Dreieck)
   abweichung: number; // größter Abstand der Netzpunkte von der Fläche (mm)
   teil: number; // Zusammenhangskomponente
@@ -91,60 +147,15 @@ export interface UmwandelnAnalyse {
   regionen: Region[];
   toleranz: number;
   nurEben: boolean;
-  meldungen: string[]; // z. B. „2 Zylinder facettiert: Rand nicht kreisförmig (Fase/Senkung?)“
+  meldungen: string[]; // z. B. „2 Zylinder bleiben facettiert: Rand nicht kreisförmig (schräger Anschnitt?)“
   anteile: Record<RegionArt, number>; // Flächenanteile 0…1
-  zahlen: { eben: number; zylinder: number; bohrungen: number; facettiert: number; dreiecke: number };
+  zahlen: { eben: number; zylinder: number; bohrungen: number; kegel: number; senkungen: number; torus: number; facettiert: number; dreiecke: number };
   volumen: number; // Netzvolumen (vorzeichenbehaftet, Summe)
 }
 
-// ── Vektoren ────────────────────────────────────────────────────────────────────────────────────────────────
-export const sub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-export const add = (a: V3, b: V3): V3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
-export const mul = (a: V3, s: number): V3 => [a[0] * s, a[1] * s, a[2] * s];
-export const dot = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-export const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-export const len = (a: V3) => Math.hypot(a[0], a[1], a[2]);
-export const norm = (a: V3): V3 => {
-  const l = len(a);
-  return l > 0 ? [a[0] / l, a[1] / l, a[2] / l] : [0, 0, 0];
-};
-// Einheitsvektor senkrecht zu n
-export function senkrecht(n: V3): V3 {
-  const a: V3 = Math.abs(n[0]) < 0.6 ? [1, 0, 0] : Math.abs(n[1]) < 0.6 ? [0, 1, 0] : [0, 0, 1];
-  return norm(cross(n, a));
-}
-export const punkt = (P: Float64Array, i: number): V3 => [P[3 * i], P[3 * i + 1], P[3 * i + 2]];
-
-// Eigenwerte/-vektoren einer symmetrischen 3×3-Matrix (Jacobi), aufsteigend sortiert
-export function eigen3(m: number[]): { werte: number[]; vektoren: V3[] } {
-  const a = [[m[0], m[1], m[2]], [m[1], m[4], m[5]], [m[2], m[5], m[8]]];
-  const v = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
-  for (let it = 0; it < 50; it++) {
-    let p = 0, q = 1;
-    for (const [i, j] of [[0, 1], [0, 2], [1, 2]]) if (Math.abs(a[i][j]) > Math.abs(a[p][q])) (p = i), (q = j);
-    if (Math.abs(a[p][q]) < 1e-300) break;
-    const th = (a[q][q] - a[p][p]) / (2 * a[p][q]);
-    const t = Math.sign(th || 1) / (Math.abs(th) + Math.sqrt(th * th + 1));
-    const c = 1 / Math.sqrt(t * t + 1), s = t * c;
-    for (let k = 0; k < 3; k++) {
-      const akp = a[k][p], akq = a[k][q];
-      a[k][p] = c * akp - s * akq;
-      a[k][q] = s * akp + c * akq;
-    }
-    for (let k = 0; k < 3; k++) {
-      const apk = a[p][k], aqk = a[q][k];
-      a[p][k] = c * apk - s * aqk;
-      a[q][k] = s * apk + c * aqk;
-    }
-    for (let k = 0; k < 3; k++) {
-      const vkp = v[k][p], vkq = v[k][q];
-      v[k][p] = c * vkp - s * vkq;
-      v[k][q] = s * vkp + c * vkq;
-    }
-  }
-  const idx = [0, 1, 2].sort((i, j) => a[i][i] - a[j][j]);
-  return { werte: idx.map((i) => a[i][i]), vektoren: idx.map((i) => norm([v[0][i], v[1][i], v[2][i]])) };
-}
+// Vektoren, Eigenwerte, Gleichungen: geometrie.ts (hier weitergereicht – brep.ts und Tests holen sie von hier)
+export { add, cross, dot, eigen3, len, mul, norm, punkt, radialAbstand, senkrecht, sub } from "./geometrie.ts";
+export type { DrehG, V3 } from "./geometrie.ts";
 
 // ── 1. Topologie ────────────────────────────────────────────────────────────────────────────────────────────
 export function topologie(netz: NetzDaten, maxDreiecke: number = UMWANDELN_START.maxDreiecke): Topologie {
@@ -420,137 +431,106 @@ function nachbarn(topo: Topologie, region: Int32Array, anzahl: number): Map<numb
   return aus;
 }
 
-// ── 3. Zylinder ─────────────────────────────────────────────────────────────────────────────────────────────
-interface KreisFit {
-  punkt: V3;
-  achse: V3;
-  radius: number;
-  fehler: Map<number, number>; // je Stück größte |Abstand − r|
+// ── 3. Drehflächen: Zylinder, dann Kegel ────────────────────────────────────────────────────────────────────
+interface DrehFit {
+  g: DrehG;
+  fehler: Map<number, number>; // je Stück größter |Abstand von der Fläche|
   max: number;
 }
+interface DrehMengen {
+  mengen: number[][];
+  fits: DrehFit[];
+}
 
-function kreisAusgleich(topo: Topologie, stuecke: Stueck[], menge: number[], achse0: V3, nurAlgebraisch = false): KreisFit | null {
+// Kreis quer zur Achse: algebraisch (Kåsa), dann geometrisch samt Achsrichtung (Levenberg–Marquardt)
+function kreisAusgleich(topo: Topologie, stuecke: Stueck[], menge: number[], achse0: V3, nurAlgebraisch = false): DrehFit | null {
   const { P } = topo;
   const pts = new Set<number>();
   for (const s of menge) for (const i of stuecke[s].punkte) pts.add(i);
   const ids = [...pts];
-  if (ids.length < 4) return null;
+  const n = ids.length;
+  if (n < 4) return null;
   let o: V3 = [0, 0, 0];
   for (const i of ids) o = add(o, punkt(P, i));
-  o = mul(o, 1 / ids.length);
-  const X = ids.map((i) => sub(punkt(P, i), o));
-  let d = achse0;
-  let e1 = senkrecht(d), e2 = cross(d, e1);
+  o = mul(o, 1 / n);
+  const X = new Float64Array(3 * n);
+  ids.forEach((i, j) => {
+    X[3 * j] = P[3 * i] - o[0];
+    X[3 * j + 1] = P[3 * i + 1] - o[1];
+    X[3 * j + 2] = P[3 * i + 2] - o[2];
+  });
+  const d = achse0;
+  const e1 = senkrecht(d), e2 = cross(d, e1);
   // algebraisch (Kåsa) in der Ebene quer zur Achse
   const M = [0, 0, 0, 0, 0, 0, 0, 0, 0], b = [0, 0, 0];
-  for (const x of X) {
+  for (let j = 0; j < n; j++) {
+    const x: V3 = [X[3 * j], X[3 * j + 1], X[3 * j + 2]];
     const u = dot(x, e1), v = dot(x, e2), w = u * u + v * v;
     const r = [u, v, 1];
     for (let i = 0; i < 3; i++) {
-      for (let j = 0; j < 3; j++) M[3 * i + j] += r[i] * r[j];
+      for (let k = 0; k < 3; k++) M[3 * i + k] += r[i] * r[k];
       b[i] -= r[i] * w;
     }
   }
   const s = loese3(M, b);
   if (!s) return null;
-  let cu = -s[0] / 2, cv = -s[1] / 2;
-  let r = Math.sqrt(Math.max(0, cu * cu + cv * cv - s[2]));
+  const cu = -s[0] / 2, cv = -s[1] / 2;
+  const r = Math.sqrt(Math.max(0, cu * cu + cv * cv - s[2]));
   if (!(r > 0) || !Number.isFinite(r)) return null;
-  // geometrisch: (cu, cv, r, α, β) mit Achse norm(d + α e1 + β e2), Levenberg–Marquardt mit Zahlenableitung
-  const rest = (q: number[], aus: number[]) => {
-    const dd = norm(add(d, add(mul(e1, q[3]), mul(e2, q[4]))));
-    const c = add(mul(e1, q[0]), mul(e2, q[1]));
-    for (let i = 0; i < X.length; i++) {
-      const y = sub(X[i], c);
-      const t = dot(y, dd);
-      aus[i] = len(sub(y, mul(dd, t))) - q[2];
+  if (nurAlgebraisch) return fehlerJeStueck(topo, stuecke, menge, { form: "zylinder", punkt: add(o, add(mul(e1, cu), mul(e2, cv))), achse: d, radius: r, winkel: 0, bohrung: false });
+  // geometrisch: (cu, cv, r, α, β) mit Achse norm(d + α e1 + β e2)
+  const rest = (q: Float64Array, aus: Float64Array) => {
+    let dx = d[0] + q[3] * e1[0] + q[4] * e2[0], dy = d[1] + q[3] * e1[1] + q[4] * e2[1], dz = d[2] + q[3] * e1[2] + q[4] * e2[2];
+    const dl = Math.hypot(dx, dy, dz);
+    dx /= dl;
+    dy /= dl;
+    dz /= dl;
+    const cx = q[0] * e1[0] + q[1] * e2[0], cy = q[0] * e1[1] + q[1] * e2[1], cz = q[0] * e1[2] + q[1] * e2[2];
+    for (let j = 0; j < n; j++) {
+      const yx = X[3 * j] - cx, yy = X[3 * j + 1] - cy, yz = X[3 * j + 2] - cz;
+      const t = yx * dx + yy * dy + yz * dz;
+      aus[j] = Math.hypot(yx - dx * t, yy - dy * t, yz - dz * t) - q[2];
     }
   };
-  let q = [cu, cv, r, 0, 0];
-  const f = new Array<number>(X.length), g = new Array<number>(X.length);
-  if (nurAlgebraisch) return fehlerJeStueck(topo, stuecke, menge, add(o, add(mul(e1, cu), mul(e2, cv))), d, r);
-  rest(q, f);
-  let ss = f.reduce((a, x) => a + x * x, 0), lambda = 1e-3;
-  for (let it = 0; it < 30; it++) {
-    const J: number[][] = [];
-    for (let p = 0; p < 5; p++) {
-      const h = p < 3 ? Math.max(1e-7, Math.abs(q[p]) * 1e-7) : 1e-7;
-      const q2 = [...q];
-      q2[p] += h;
-      rest(q2, g);
-      J.push(g.map((x, i) => (x - f[i]) / h));
+  // Ableitung: ∂/∂r = −1, ∂/∂c = −u (u radialer Einheitsvektor), ∂/∂Achse = −(y·d)·u·∂d/∂α mit
+  // ∂d/∂α = (e1 − d (d·e1)) / |d₀ + α e1 + β e2| (β entsprechend)
+  const ableitung = (q: Float64Array, J: Float64Array) => {
+    const roh: V3 = add(d, add(mul(e1, q[3]), mul(e2, q[4])));
+    const dl = len(roh), dd = mul(roh, 1 / dl);
+    const da = mul(sub(e1, mul(dd, dot(dd, e1))), 1 / dl), db = mul(sub(e2, mul(dd, dot(dd, e2))), 1 / dl);
+    const cx = q[0] * e1[0] + q[1] * e2[0], cy = q[0] * e1[1] + q[1] * e2[1], cz = q[0] * e1[2] + q[1] * e2[2];
+    for (let j = 0; j < n; j++) {
+      const yx = X[3 * j] - cx, yy = X[3 * j + 1] - cy, yz = X[3 * j + 2] - cz;
+      const t = yx * dd[0] + yy * dd[1] + yz * dd[2];
+      let ux = yx - dd[0] * t, uy = yy - dd[1] * t, uz = yz - dd[2] * t;
+      const ul = Math.hypot(ux, uy, uz) || 1;
+      ux /= ul;
+      uy /= ul;
+      uz /= ul;
+      J[j] = -(ux * e1[0] + uy * e1[1] + uz * e1[2]);
+      J[n + j] = -(ux * e2[0] + uy * e2[1] + uz * e2[2]);
+      J[2 * n + j] = -1;
+      J[3 * n + j] = -t * (ux * da[0] + uy * da[1] + uz * da[2]);
+      J[4 * n + j] = -t * (ux * db[0] + uy * db[1] + uz * db[2]);
     }
-    const JtJ = Array.from({ length: 5 }, (_, i) => Array.from({ length: 5 }, (_, j) => J[i].reduce((a, x, k) => a + x * J[j][k], 0)));
-    const Jtf = J.map((row) => row.reduce((a, x, k) => a + x * f[k], 0));
-    let besser = false;
-    for (let versuch = 0; versuch < 8; versuch++) {
-      const A2 = JtJ.map((row, i) => row.map((x, j) => x + (i === j ? lambda * (JtJ[i][i] + 1e-12) : 0)));
-      const dq = loeseN(A2, Jtf.map((x) => -x));
-      if (!dq) break;
-      const q2 = q.map((x, i) => x + dq[i]);
-      rest(q2, g);
-      const ss2 = g.reduce((a, x) => a + x * x, 0);
-      if (ss2 < ss) {
-        q = q2;
-        for (let i = 0; i < f.length; i++) f[i] = g[i];
-        const fertig = ss - ss2 < 1e-14 * (1 + ss);
-        ss = ss2;
-        lambda = Math.max(1e-12, lambda / 10);
-        besser = true;
-        if (fertig) it = 99;
-        break;
-      }
-      lambda *= 10;
-    }
-    if (!besser) break;
-  }
-  d = norm(add(d, add(mul(e1, q[3]), mul(e2, q[4]))));
-  e1 = senkrecht(d);
-  const c = add(o, add(mul(senkrecht(achse0), q[0]), mul(cross(achse0, senkrecht(achse0)), q[1])));
-  r = q[2];
-  if (!(r > 0)) return null;
-  return fehlerJeStueck(topo, stuecke, menge, c, d, r);
+  };
+  const q = ausgleichen([cu, cv, r, 0, 0], n, rest, (j, x) => (j < 3 ? Math.max(1e-7, Math.abs(x) * 1e-7) : 1e-7), ableitung);
+  const achse = norm(add(d, add(mul(e1, q[3]), mul(e2, q[4]))));
+  const c = add(o, add(mul(e1, q[0]), mul(e2, q[1])));
+  if (!(q[2] > 0)) return null;
+  return fehlerJeStueck(topo, stuecke, menge, { form: "zylinder", punkt: c, achse, radius: q[2], winkel: 0, bohrung: false });
 }
 
-function fehlerJeStueck(topo: Topologie, stuecke: Stueck[], menge: number[], c: V3, d: V3, r: number): KreisFit {
+function fehlerJeStueck(topo: Topologie, stuecke: Stueck[], menge: number[], g: DrehG): DrehFit {
   const fehler = new Map<number, number>();
   let max = 0;
   for (const st of menge) {
     let m = 0;
-    for (const i of stuecke[st].punkte) m = Math.max(m, Math.abs(radialAbstand(punkt(topo.P, i), c, d) - r));
+    for (const i of stuecke[st].punkte) m = Math.max(m, Math.abs(drehAbstand(g, punkt(topo.P, i))));
     fehler.set(st, m);
     max = Math.max(max, m);
   }
-  return { punkt: c, achse: d, radius: r, fehler, max };
-}
-
-export function radialAbstand(p: V3, c: V3, d: V3): number {
-  const y = sub(p, c);
-  return len(sub(y, mul(d, dot(y, d))));
-}
-
-function loese3(M: number[], b: number[]): number[] | null {
-  return loeseN([M.slice(0, 3), M.slice(3, 6), M.slice(6, 9)], b);
-}
-function loeseN(A: number[][], b: number[]): number[] | null {
-  const n = b.length, a = A.map((r, i) => [...r, b[i]]);
-  for (let i = 0; i < n; i++) {
-    let p = i;
-    for (let j = i + 1; j < n; j++) if (Math.abs(a[j][i]) > Math.abs(a[p][i])) p = j;
-    if (Math.abs(a[p][i]) < 1e-300) return null;
-    [a[i], a[p]] = [a[p], a[i]];
-    for (let j = i + 1; j < n; j++) {
-      const f = a[j][i] / a[i][i];
-      for (let k = i; k <= n; k++) a[j][k] -= f * a[i][k];
-    }
-  }
-  const x = new Array<number>(n).fill(0);
-  for (let i = n - 1; i >= 0; i--) {
-    let s = a[i][n];
-    for (let k = i + 1; k < n; k++) s -= a[i][k] * x[k];
-    x[i] = s / a[i][i];
-  }
-  return x.every(Number.isFinite) ? x : null;
+  return { g, fehler, max };
 }
 
 function achseAusNormalen(topo: Topologie, stuecke: Stueck[], menge: number[]): V3 {
@@ -561,6 +541,49 @@ function achseAusNormalen(topo: Topologie, stuecke: Stueck[], menge: number[]): 
       for (let r = 0; r < 3; r++) for (let q = 0; q < 3; q++) m[3 * r + q] += a * n[r] * n[q];
     }
   return eigen3(m).vektoren[0];
+}
+
+// Kleinster Schlüssel zuerst (binärer Heap über Schlüssel und Wert)
+class Vorrang {
+  private k: number[] = [];
+  private v: number[] = [];
+  get groesse() {
+    return this.k.length;
+  }
+  rein(schluessel: number, wert: number) {
+    const { k, v } = this;
+    let i = k.length;
+    k.push(schluessel);
+    v.push(wert);
+    while (i > 0) {
+      const e = (i - 1) >> 1;
+      if (k[e] <= schluessel) break;
+      k[i] = k[e];
+      v[i] = v[e];
+      i = e;
+    }
+    k[i] = schluessel;
+    v[i] = wert;
+  }
+  raus(): number {
+    const { k, v } = this;
+    const oben = v[0], lk = k.pop()!, lv = v.pop()!;
+    if (k.length) {
+      let i = 0;
+      for (;;) {
+        let c = 2 * i + 1;
+        if (c >= k.length) break;
+        if (c + 1 < k.length && k[c + 1] < k[c]) c++;
+        if (k[c] >= lk) break;
+        k[i] = k[c];
+        v[i] = v[c];
+        i = c;
+      }
+      k[i] = lk;
+      v[i] = lv;
+    }
+    return oben;
+  }
 }
 
 // Kreis quer zur Achse d durch Punkte, algebraisch (Kåsa) mit nachgeführten Summen: dazu() O(1), passt() je Punkt
@@ -610,13 +633,50 @@ class KreisSummen {
   }
 }
 
-function zylinderSuchen(topo: Topologie, stuecke: Stueck[], nb: Map<number, number>[], toleranz: number, diagonale: number): { mengen: number[][]; fits: KreisFit[] } {
+// Ausgleich, Ausreißer heraus (Stücke mit großem Fehler, dann solche mit Sehnenfehler), größte Komponente – bis die
+// Menge in der Toleranz liegt (höchstens 12 Runden). Die Runden rechnen zuerst mit dem schnellen Ansatz (`fit(m,
+// true)`: ohne geometrischen Ausgleich); erst wenn der passt, kommt der genaue – und danach rechnen die Runden genau
+// weiter (so bleibt das Ergebnis das des genauen Ausgleichs, auf Freiformen spart es die meisten teuren Läufe)
+function ausduennen(topo: Topologie, stuecke: Stueck[], nb: Map<number, number>[], menge: number[], toleranz: number, fit: (m: number[], schnell: boolean) => DrehFit | null): { menge: number[]; fit: DrehFit } | null {
+  let aktuell = [...menge];
+  let f: DrehFit | null = null;
+  let schnell = true;
+  for (let runde = 0; runde < 12; runde++) {
+    if (aktuell.length < 3) break;
+    f = fit(aktuell, schnell);
+    if (f && schnell && f.max <= 3 * toleranz) {
+      schnell = false;
+      f = fit(aktuell, false);
+    }
+    if (!f) break;
+    const f0 = f;
+    if (f.max <= toleranz) {
+      // Ecken auf der Fläche, Kantenmitten weit innen: eine Ebene, deren Ecken zufällig auf der Fläche liegen
+      // (flache Abflachung einer Welle, Fase) – heraus damit, sonst scheiterte unten alles am Sehnenfehler
+      const sehnig = new Set(aktuell.filter((s) => sehnenFehler(topo, stuecke, [s], f0.g) > SEHNE * toleranz));
+      if (!sehnig.size || sehnig.size === aktuell.length) break;
+      aktuell = groessteKomponente(aktuell.filter((s) => !sehnig.has(s)), nb);
+      f = null;
+      continue;
+    }
+    const grenze = Math.max(2 * toleranz, 0.5 * f.max);
+    const raus = new Set(aktuell.filter((s) => f0.fehler.get(s)! >= grenze));
+    aktuell = groessteKomponente(aktuell.filter((s) => !raus.has(s)), nb);
+    f = null;
+  }
+  if (!f || f.max > toleranz || aktuell.length < 3) return null;
+  return { menge: aktuell, fit: f };
+}
+
+function zylinderSuchen(topo: Topologie, stuecke: Stueck[], nb: Map<number, number>[], toleranz: number, diagonale: number, melden: (anteil: number) => void, belegt?: Int32Array): DrehMengen {
   const imZyl = new Int32Array(stuecke.length).fill(-1);
+  if (belegt) for (let s = 0; s < stuecke.length; s++) if (belegt[s] >= 0) imZyl[s] = stuecke.length; // schon vergeben (Torus; Kegelbänder unten)
   const versucht = new Uint8Array(stuecke.length);
-  const mengen: number[][] = [], fits: KreisFit[] = [];
+  const mengen: number[][] = [], fits: DrehFit[] = [];
   const knick = (a: number, b: number) => Math.acos(Math.max(-1, Math.min(1, dot(stuecke[a].normale, stuecke[b].normale))));
   const reihe = [...stuecke.keys()].sort((a, b) => stuecke[a].flaeche - stuecke[b].flaeche);
-  for (const p of reihe) {
+  for (const [nr, p] of reihe.entries()) {
+    if ((nr & 255) === 0) melden(nr / reihe.length);
     if (imZyl[p] >= 0 || versucht[p]) continue;
     versucht[p] = 1;
     for (const q of nb[p].keys()) {
@@ -639,39 +699,27 @@ function zylinderSuchen(topo: Topologie, stuecke: Stueck[], nb: Map<number, numb
           for (const j of stuecke[y].punkte) kreis.dazu(j);
         }
       if (menge.length < 3) continue;
-      let aktuell = [...menge];
-      let fit: KreisFit | null = null;
-      for (let runde = 0; runde < 12; runde++) {
-        if (aktuell.length < 3) break;
-        const achse0 = achseAusNormalen(topo, stuecke, aktuell);
-        const achse = dot(achse0, d0) < 0 ? mul(achse0, -1) : achse0;
-        fit = kreisAusgleich(topo, stuecke, aktuell, achse);
-        if (!fit) break;
-        const f0 = fit;
-        if (fit.max <= toleranz) {
-          // Ecken auf dem Kreis, Kantenmitten weit innen: eine Ebene, deren Ecken zufällig auf dem Kreis liegen (flache
-          // Abflachung einer Welle, Fase) – heraus damit, sonst scheiterte unten der ganze Zylinder am Sehnenfehler
-          const sehnig = new Set(aktuell.filter((s) => sehnenFehler(topo, stuecke, [s], f0) > SEHNE * toleranz));
-          if (!sehnig.size || sehnig.size === aktuell.length) break;
-          aktuell = groessteKomponente(aktuell.filter((s) => !sehnig.has(s)), nb);
-          fit = null;
-          continue;
-        }
-        const grenze = Math.max(2 * toleranz, 0.5 * fit.max);
-        const raus = new Set(aktuell.filter((s) => f0.fehler.get(s)! >= grenze));
-        aktuell = groessteKomponente(aktuell.filter((s) => !raus.has(s)), nb);
-        fit = null;
-      }
-      if (!fit || fit.max > toleranz || aktuell.length < 3) continue;
-      if (fit.radius < 5 * toleranz || fit.radius > 100 * diagonale) continue;
+      const a = ausduennen(topo, stuecke, nb, menge, toleranz, (m, schnell) => {
+        const achse0 = achseAusNormalen(topo, stuecke, m);
+        return kreisAusgleich(topo, stuecke, m, dot(achse0, d0) < 0 ? mul(achse0, -1) : achse0, schnell);
+      });
+      if (!a) continue;
+      const { menge: aktuell, fit } = a;
+      if (fit.g.radius < 5 * toleranz || fit.g.radius > 100 * diagonale) continue;
       // mindestens ein Achtelkreis: kleine Streifen passen auf Kegeln und Freiformen zufällig auf einen Zylinder
-      if (abdeckung(topo, stuecke, aktuell, fit) < Math.PI / 4) continue;
+      if (abdeckung(topo, stuecke, aktuell, fit.g) < Math.PI / 4) continue;
       // Ecken auf dem Kreis reicht nicht: lange, fast ebene Facetten liegen sonst auf einem Riesenzylinder
-      if (sehnenFehler(topo, stuecke, aktuell, fit) > SEHNE * toleranz) continue;
-      // jede Facette quer zur Achse, gesamter Knick der Menge mindestens zwei Facetten
+      if (sehnenFehler(topo, stuecke, aktuell, fit.g) > SEHNE * toleranz) continue;
+      // jede Facette quer zur Achse
       let quer = true;
-      for (const s of aktuell) for (const t of stuecke[s].dreiecke) if (topo.A[t] > 0 && topo.H[t] > 0.05 * toleranz && Math.abs(dot(nrm(topo, t), fit.achse)) > ZYL_QUER_FEST) quer = false;
+      for (const s of aktuell) for (const t of stuecke[s].dreiecke) if (topo.A[t] > 0 && topo.H[t] > 0.05 * toleranz && Math.abs(dot(nrm(topo, t), fit.g.achse)) > ZYL_QUER_FEST) quer = false;
       if (!quer) continue;
+      if (kegelband(topo, stuecke, aktuell, fit)) {
+        // für Zylinder vergeben (sonst wüchsen die Nachbarn immer wieder in dasselbe Band), für die Kegelsuche frei
+        for (const s of aktuell) imZyl[s] = stuecke.length;
+        if (aktuell.includes(p)) break;
+        continue;
+      }
       const id = mengen.length;
       for (const s of aktuell) imZyl[s] = id;
       mengen.push(aktuell);
@@ -682,13 +730,311 @@ function zylinderSuchen(topo: Topologie, stuecke: Stueck[], nb: Map<number, numb
   return { mengen, fits };
 }
 
-// Winkel, den die Punkte um die Achse überdecken (2π minus größte Lücke)
-function abdeckung(topo: Topologie, stuecke: Stueck[], menge: number[], fit: KreisFit): number {
-  const e1 = senkrecht(fit.achse), e2 = cross(fit.achse, e1);
+// Ein schmales Kegelband (Fase an einer runden Kante) passt über einen Teil des Umfangs auch auf einen schräg liegenden
+// Zylinder (Krümmung quer zur Mantellinie, Radius r/cos w) – mit einer Toleranz über dem Stich des Bandes. Passt ein
+// Kegel (0,5° … 85°) auf dieselben Stücke klar genauer (höchstens ¼ der Abweichung), ist es keiner: frei für die Kegelsuche
+function kegelband(topo: Topologie, stuecke: Stueck[], menge: readonly number[], fit: DrehFit): boolean {
+  const pts = new Set<number>();
+  for (const s of menge) for (const i of stuecke[s].punkte) pts.add(i);
+  const g = kegelAusgleich(topo.P, [...pts], stueckFlaechen(topo, stuecke, menge));
+  if (!g || !(g.winkel >= KEGEL_MIN && g.winkel <= KEGEL_MAX)) return false;
+  return fehlerJeStueck(topo, stuecke, [...menge], g).max <= KEGEL_BESSER * fit.max;
+}
+
+function stueckFlaechen(topo: Topologie, stuecke: Stueck[], menge: readonly number[]): FlaechenStueck[] {
+  return menge.map((s) => {
+    const st = stuecke[s];
+    let g: V3 = [0, 0, 0];
+    for (const i of st.punkte) g = add(g, punkt(topo.P, i));
+    return { n: st.normale, g: mul(g, 1 / st.punkte.length), w: st.flaeche };
+  });
+}
+
+// Kegel auf den Stücken, die kein Zylinder belegt: wie die Zylindersuche (Saat aus zwei flach geknickten Nachbarn,
+// wachsen, ausgleichen, ausdünnen), nur mit der Normalen-Bedingung n·a ≈ c statt n·a ≈ 0
+function kegelSuchen(topo: Topologie, stuecke: Stueck[], nb: Map<number, number>[], toleranz: number, diagonale: number, belegt: Int32Array, melden: (anteil: number) => void): DrehMengen {
+  const imK = new Int32Array(stuecke.length).fill(-1);
+  const versucht = new Uint8Array(stuecke.length);
+  const mengen: number[][] = [], fits: DrehFit[] = [];
+  const knick = (a: number, b: number) => Math.acos(Math.max(-1, Math.min(1, dot(stuecke[a].normale, stuecke[b].normale))));
+  const frei = (s: number) => belegt[s] < 0 && imK[s] < 0;
+  const reihe = [...stuecke.keys()].filter((s) => belegt[s] < 0).sort((a, b) => stuecke[a].flaeche - stuecke[b].flaeche);
+  const ein = (s: number) => stueckFlaechen(topo, stuecke, [s])[0];
+  for (const [nr, p] of reihe.entries()) {
+    if ((nr & 255) === 0) melden(nr / reihe.length);
+    if (!frei(p) || versucht[p]) continue;
+    versucht[p] = 1;
+    // Saat mit dem flachsten Nachbarn (rundum statt über einen Kreis-Knick zum koaxialen Nachbarkegel)
+    const saat = [...nb[p].keys()].filter(frei).map((q) => [knick(p, q), q] as const).filter(([w]) => w > ZYL_KNICK_MIN && w <= ZYL_KNICK).sort((x, y) => x[0] - y[0]);
+    for (const [, q] of saat) {
+      // sammeln: flache Knicke, und die Normalen bleiben auf einem Kleinkreis (Streuung quer dazu klein) – auf einer
+      // Kugel oder Freiform endet das nach wenigen Reihen
+      // Die Streuung (Eigenwerte) nur neu, wenn die Menge um ein Viertel gewachsen ist; dazwischen prüft jedes neue
+      // Stück nur n·a ≈ c gegen den letzten Stand. Liegt die Menge nicht mehr auf einem Kleinkreis, endet das Wachsen.
+      // Der flachste Knick zuerst: so wächst erst das Band rundum (Achse aus dem Umlauf bestimmt), bevor es über den
+      // Kreis-Knick zu einem koaxialen Nachbarkegel ginge – den hält dann n·a ≈ c draußen
+      const streuung = new NormalenStreuung();
+      streuung.dazu(ein(p));
+      streuung.dazu(ein(q));
+      const menge = [p, q], drin = new Set(menge);
+      const rand = new Vorrang();
+      const randDazu = (x: number) => {
+        for (const y of nb[x].keys()) {
+          if (drin.has(y) || !frei(y)) continue;
+          const k = knick(x, y);
+          if (k <= ZYL_KNICK) rand.rein(k, y);
+        }
+      };
+      randDazu(p);
+      randDazu(q);
+      let stand: ReturnType<NormalenStreuung["streuung"]> = null, naechste = 3;
+      while (rand.groesse) {
+        const y = rand.raus();
+        if (drin.has(y)) continue;
+        const fy = ein(y);
+        const bestimmt = stand && stand.breite > 10 * KEGEL_STREU;
+        if (bestimmt && Math.abs(dot(fy.n, stand!.achse) - stand!.c) > KEGEL_QUER) continue;
+        streuung.dazu(fy);
+        if (streuung.anzahl >= naechste) {
+          const e = streuung.streuung();
+          naechste = Math.ceil(1.25 * streuung.anzahl) + 1;
+          if (e && e.rest > KEGEL_STREU) {
+            streuung.dazu(fy, -1);
+            break;
+          }
+          stand = e;
+        }
+        drin.add(y);
+        menge.push(y);
+        randDazu(y);
+      }
+      if (menge.length < 3) continue;
+      const a = ausduennen(topo, stuecke, nb, menge, toleranz, (m, schnell) => {
+        const pts = new Set<number>();
+        for (const s of m) for (const i of stuecke[s].punkte) pts.add(i);
+        const g = kegelAusgleich(topo.P, [...pts], stueckFlaechen(topo, stuecke, m), schnell);
+        return g && fehlerJeStueck(topo, stuecke, m, g);
+      });
+      // Die Kegel-Menge hängt kaum vom zweiten Saat-Stück ab (anders als die Zylinder-Achse): ein Versuch je Stück. Und
+      // eine gescheiterte Menge zählt ganz als versucht (wie bei der Torus-Suche): auf glatten Freiformen wüchse sonst
+      // jedes ihrer Stücke dieselbe Menge noch einmal und glich sie bis zu zwölfmal aus (Ellipsoid mit 50 000
+      // Dreiecken: 33 s statt 0,7 s)
+      if (!a) {
+        for (const s of menge) versucht[s] = 1;
+        break;
+      }
+      // Wächst die Menge über tangentiale Ebenen in Nachbarkegel (gefaste Rundecken: alle Normalen auf demselben
+      // Kleinkreis), wirft das Ausdünnen auch gute Stücke am Rand hinaus – freie Nachbarn auf dem Kegel wieder dazu
+      const aktuell = nachwachsen(topo, stuecke, nb, a.menge, a.fit.g, toleranz, frei);
+      const fit = aktuell.length > a.menge.length ? fehlerJeStueck(topo, stuecke, aktuell, a.fit.g) : a.fit;
+      if (!kegelTauglich(topo, stuecke, aktuell, fit.g, toleranz, diagonale)) {
+        for (const s of menge) versucht[s] = 1;
+        break;
+      }
+      const id = mengen.length;
+      for (const s of aktuell) imK[s] = id;
+      mengen.push(aktuell);
+      fits.push(fit);
+      break;
+    }
+  }
+  return { mengen, fits };
+}
+
+// Tori (Rundungen an runden Kanten) auf den Stücken, die kein Zylinder belegt: Saat aus zwei flach geknickten
+// Nachbarn, wachsen über flache Knicke, ausgleichen, ausdünnen. Ohne Normalen-Bedingung beim Wachsen – darum zählt
+// jede gescheiterte Menge als versucht (auf Freiformen sonst ein Ausgleich je Facette)
+function torusSuchen(topo: Topologie, stuecke: Stueck[], stueck: Int32Array, nb: Map<number, number>[], toleranz: number, diagonale: number, melden: (anteil: number) => void): DrehMengen {
+  const n0 = stuecke.length;
+  const imT = new Int32Array(n0).fill(-1);
+  const versucht = new Uint8Array(n0);
+  const mengen: number[][] = [], fits: DrehFit[] = [];
+  const knick = (a: number, b: number) => Math.acos(Math.max(-1, Math.min(1, dot(stuecke[a].normale, stuecke[b].normale))));
+  const frei = (s: number) => s < n0 && imT[s] < 0;
+  const reihe = [...stuecke.keys()].sort((a, b) => stuecke[a].flaeche - stuecke[b].flaeche);
+  for (const [nr, p] of reihe.entries()) {
+    if ((nr & 255) === 0) melden(nr / reihe.length);
+    if (!frei(p) || versucht[p]) continue;
+    versucht[p] = 1;
+    const q = [...nb[p].keys()].find((y) => frei(y) && knick(p, y) > ZYL_KNICK_MIN && knick(p, y) <= ZYL_KNICK);
+    if (q === undefined) continue;
+    const menge = [p, q], drin = new Set(menge);
+    for (let i = 0; i < menge.length; i++)
+      for (const y of nb[menge[i]].keys()) {
+        if (drin.has(y) || !frei(y) || knick(menge[i], y) > ZYL_KNICK) continue;
+        drin.add(y);
+        menge.push(y);
+      }
+    if (menge.length < 4) continue;
+    const a = ausduennen(topo, stuecke, nb, menge, toleranz, (m, schnell) => {
+      const pts = new Set<number>();
+      for (const s of m) for (const i of stuecke[s].punkte) pts.add(i);
+      const g = torusAusgleich(topo.P, [...pts], stueckFlaechen(topo, stuecke, m), schnell);
+      return g && fehlerJeStueck(topo, stuecke, m, g);
+    });
+    if (!a || !torusTauglich(topo, stuecke, a.menge, a.fit.g, toleranz, diagonale)) {
+      for (const s of menge) versucht[s] = 1;
+      continue;
+    }
+    // Das Ausdünnen wirft bei einer anfangs gemischten Menge (Rundung + Bolzen + Deckel) auch gute Stücke hinaus:
+    // freie Nachbarn, die auf dem gefundenen Torus liegen, wieder dazu (sonst zerfiele er in Teile, die kein Ring sind)
+    const menge2 = nachwachsen(topo, stuecke, nb, a.menge, a.fit.g, toleranz, frei), drin2 = new Set(menge2);
+    abspalten(topo, stuecke, stueck, menge2, drin2, a.fit.g, toleranz, frei);
+    const fit = menge2.length > a.menge.length ? fehlerJeStueck(topo, stuecke, menge2, a.fit.g) : a.fit;
+    const id = mengen.length;
+    for (const s of menge2) if (s < n0) imT[s] = id;
+    mengen.push(menge2);
+    fits.push(fit);
+  }
+  return { mengen, fits };
+}
+
+// Freie Nachbarn (über flache Knicke), die auf der Drehfläche g liegen – Ecken in der Toleranz, Kantenmitten und
+// Schwerpunkte im Sehnenfehler, jede Facette in Richtung der Flächennormalen –, kommen zur Menge dazu
+function nachwachsen(topo: Topologie, stuecke: Stueck[], nb: Map<number, number>[], menge: readonly number[], g: DrehG, toleranz: number, frei: (s: number) => boolean): number[] {
+  const { P, T } = topo;
+  const aus = [...menge], drin = new Set(aus);
+  const passt = (y: number) => {
+    if (stuecke[y].punkte.some((j) => Math.abs(drehAbstand(g, punkt(P, j))) > toleranz)) return false;
+    if (sehnenFehler(topo, stuecke, [y], g) > SEHNE * toleranz) return false;
+    for (const t of stuecke[y].dreiecke) {
+      if (!(topo.A[t] > 0 && topo.H[t] > 0.05 * toleranz)) continue;
+      const n = drehNormale(g, mul(add(add(punkt(P, T[3 * t]), punkt(P, T[3 * t + 1])), punkt(P, T[3 * t + 2])), 1 / 3));
+      if (!n || Math.abs(dot(n, nrm(topo, t))) < DREH_NORMALE) return false;
+    }
+    return true;
+  };
+  for (let i = 0; i < aus.length; i++)
+    for (const y of nb[aus[i]].keys()) {
+      if (drin.has(y) || !frei(y) || dot(stuecke[aus[i]].normale, stuecke[y].normale) < Math.cos(ZYL_KNICK) || !passt(y)) continue;
+      drin.add(y);
+      aus.push(y);
+    }
+  return aus;
+}
+
+// Läuft eine Rundung tangential in eine Ebene aus, ist ihre letzte Reihe fast eben und beim Wachsen der Ebene in deren
+// Stück geraten – oft nur teilweise, der Rand springt dann zwischen zwei Reihen (kein Kreis). Dreiecke der Nachbar-
+// stücke, die (Ecken, Kantenmitten, Schwerpunkt, Normale) auf dem Torus liegen, gehen an ihn zurück: ganze Stücke
+// direkt, Teile als neues Stück (stueck/stuecke werden ergänzt).
+function abspalten(topo: Topologie, stuecke: Stueck[], stueck: Int32Array, menge: number[], drin: Set<number>, g: DrehG, toleranz: number, frei: (s: number) => boolean) {
+  const { P, T, zwilling } = topo;
+  const zu = new Set<number>();
+  const passt = (u: number) => {
+    const a = punkt(P, T[3 * u]), b = punkt(P, T[3 * u + 1]), c = punkt(P, T[3 * u + 2]);
+    if ([a, b, c].some((x) => Math.abs(drehAbstand(g, x)) > toleranz)) return false;
+    const m = mul(add(add(a, b), c), 1 / 3);
+    if ([mul(add(a, b), 0.5), mul(add(b, c), 0.5), mul(add(c, a), 0.5), m].some((x) => Math.abs(drehAbstand(g, x)) > SEHNE * toleranz)) return false;
+    const n = drehNormale(g, m);
+    return !!n && !(topo.A[u] > 0 && Math.abs(dot(n, nrm(topo, u))) < DREH_NORMALE);
+  };
+  const liste: number[] = [];
+  for (const s of menge) for (const t of stuecke[s].dreiecke) liste.push(t);
+  for (let i = 0; i < liste.length; i++)
+    for (let k = 0; k < 3; k++) {
+      const u = dreieckVon(zwilling[3 * liste[i] + k]);
+      if (drin.has(stueck[u]) || zu.has(u) || !frei(stueck[u]) || !passt(u)) continue;
+      // nur Dreiecke, die merklich schief in ihrem Stück liegen (die Reihe der Rundung) – nicht die eigenen der Ebene,
+      // die am Berührkreis ebenfalls in der Toleranz auf dem Torus lägen
+      if (topo.A[u] > 0 && dot(nrm(topo, u), stuecke[stueck[u]].normale) > Math.cos(ABSPALT_KNICK)) continue;
+      zu.add(u);
+      liste.push(u);
+    }
+  if (!zu.size) return;
+  const jeStueck = new Map<number, number[]>();
+  for (const u of zu) jeStueck.set(stueck[u], [...(jeStueck.get(stueck[u]) ?? []), u]);
+  const ab: number[] = [];
+  for (const [s, ts] of jeStueck) {
+    const st = stuecke[s];
+    if (ts.length === st.dreiecke.length) {
+      menge.push(s);
+      drin.add(s);
+      continue;
+    }
+    const weg = new Set(ts);
+    st.dreiecke = st.dreiecke.filter((t) => !weg.has(t));
+    st.flaeche = st.dreiecke.reduce((x, t) => x + topo.A[t], 0);
+    // Ebene neu ausgleichen: die abgegebenen Dreiecke zogen sie um ihren Bogen-Stich mit
+    const e = ebeneAusDreiecken(topo, st.dreiecke);
+    st.normale = e.normale;
+    st.abstand = e.abstand;
+    st.punkte = e.punkte;
+    ab.push(...ts);
+  }
+  if (!ab.length) return;
+  const id = stuecke.length;
+  let n: V3 = [0, 0, 0];
+  for (const t of ab) {
+    n = add(n, mul(nrm(topo, t), topo.A[t]));
+    stueck[t] = id;
+  }
+  const normale = norm(n);
+  const punkte = [...new Set(ab.flatMap((t) => [T[3 * t], T[3 * t + 1], T[3 * t + 2]]))];
+  stuecke.push({ dreiecke: ab, flaeche: ab.reduce((x, t) => x + topo.A[t], 0), normale, abstand: dot(normale, punkt(P, punkte[0])), punkte });
+  menge.push(id);
+  drin.add(id);
+}
+
+function torusTauglich(topo: Topologie, stuecke: Stueck[], menge: number[], g: DrehG, toleranz: number, diagonale: number): boolean {
+  const r = g.rohr!;
+  if (!(r >= 5 * toleranz && g.radius - r >= 5 * toleranz && g.radius + r <= 100 * diagonale)) return false;
+  // Meridian-Bogen mindestens 10° (sonst ein Kegel- oder Zylinderstreifen mit Riesenradius), höchstens 300°
   const w: number[] = [];
   for (const s of menge)
     for (const i of stuecke[s].punkte) {
-      const y = sub(punkt(topo.P, i), fit.punkt);
+      const { z, rho } = zylinderKoordinaten(g, punkt(topo.P, i));
+      w.push(Math.atan2(z, rho - g.radius));
+    }
+  w.sort((a, b) => a - b);
+  let gap = w[0] + 2 * Math.PI - w[w.length - 1];
+  for (let i = 1; i < w.length; i++) gap = Math.max(gap, w[i] - w[i - 1]);
+  const bogen = 2 * Math.PI - gap;
+  if (bogen < 10 * GRAD || bogen > 300 * GRAD) return false;
+  if (abdeckung(topo, stuecke, menge, g) < Math.PI / 4) return false;
+  if (sehnenFehler(topo, stuecke, menge, g) > SEHNE * toleranz) return false;
+  const { P, T } = topo;
+  for (const s of menge)
+    for (const t of stuecke[s].dreiecke) {
+      if (!(topo.A[t] > 0 && topo.H[t] > 0.05 * toleranz)) continue;
+      const c = mul(add(add(punkt(P, T[3 * t]), punkt(P, T[3 * t + 1])), punkt(P, T[3 * t + 2])), 1 / 3);
+      const n = drehNormale(g, c);
+      if (!n || Math.abs(dot(n, nrm(topo, t))) < DREH_NORMALE) return false;
+    }
+  return true;
+}
+
+function kegelTauglich(topo: Topologie, stuecke: Stueck[], menge: number[], g: DrehG, toleranz: number, diagonale: number): boolean {
+  if (!(g.winkel >= KEGEL_MIN && g.winkel <= KEGEL_MAX)) return false;
+  // Spitze weit genug weg (kein Punkt näher als 5 × Toleranz an der Achse), Radien vernünftig
+  let rMin = Infinity, rMax = 0;
+  for (const s of menge)
+    for (const i of stuecke[s].punkte) {
+      const r = zylinderKoordinaten(g, punkt(topo.P, i)).rho;
+      rMin = Math.min(rMin, r);
+      rMax = Math.max(rMax, r);
+    }
+  if (rMin < 5 * toleranz || rMax > 100 * diagonale) return false;
+  if (abdeckung(topo, stuecke, menge, g) < Math.PI / 4) return false;
+  if (sehnenFehler(topo, stuecke, menge, g) > SEHNE * toleranz) return false;
+  // jede Facette in Richtung der Kegelnormalen an ihrem Schwerpunkt
+  const { P, T } = topo;
+  for (const s of menge)
+    for (const t of stuecke[s].dreiecke) {
+      if (!(topo.A[t] > 0 && topo.H[t] > 0.05 * toleranz)) continue;
+      const c = mul(add(add(punkt(P, T[3 * t]), punkt(P, T[3 * t + 1])), punkt(P, T[3 * t + 2])), 1 / 3);
+      const n = drehNormale(g, c);
+      if (!n || Math.abs(dot(n, nrm(topo, t))) < DREH_NORMALE) return false;
+    }
+  return true;
+}
+
+// Winkel, den die Punkte um die Achse überdecken (2π minus größte Lücke)
+function abdeckung(topo: Topologie, stuecke: Stueck[], menge: number[], g: DrehG): number {
+  const e1 = senkrecht(g.achse), e2 = cross(g.achse, e1);
+  const w: number[] = [];
+  for (const s of menge)
+    for (const i of stuecke[s].punkte) {
+      const y = sub(punkt(topo.P, i), g.punkt);
       w.push(Math.atan2(dot(y, e2), dot(y, e1)));
     }
   w.sort((a, b) => a - b);
@@ -697,14 +1043,14 @@ function abdeckung(topo: Topologie, stuecke: Stueck[], menge: number[], fit: Kre
   return 2 * Math.PI - gap;
 }
 
-function sehnenFehler(topo: Topologie, stuecke: Stueck[], menge: number[], fit: KreisFit): number {
+function sehnenFehler(topo: Topologie, stuecke: Stueck[], menge: number[], g: DrehG): number {
   const { P, T } = topo;
   let m = 0;
   for (const s of menge)
     for (const t of stuecke[s].dreiecke) {
       const a = punkt(P, T[3 * t]), b = punkt(P, T[3 * t + 1]), c = punkt(P, T[3 * t + 2]);
       for (const x of [mul(add(a, b), 0.5), mul(add(b, c), 0.5), mul(add(c, a), 0.5), mul(add(add(a, b), c), 1 / 3)])
-        m = Math.max(m, Math.abs(radialAbstand(x, fit.punkt, fit.achse) - fit.radius));
+        m = Math.max(m, Math.abs(drehAbstand(g, x)));
     }
   return m;
 }
@@ -754,10 +1100,12 @@ export function randSchleifen(topo: Topologie, region: Int32Array, r: number, dr
 }
 
 // ── Analyse ─────────────────────────────────────────────────────────────────────────────────────────────────
-export function netzAnalysieren(netz: NetzDaten, o: UmwandelnOptionen = {}): UmwandelnAnalyse {
+export function netzAnalysieren(netz: NetzDaten, o: UmwandelnOptionen & { fortschritt?: Fortschritt } = {}): UmwandelnAnalyse {
   const toleranz = o.toleranz ?? UMWANDELN_START.toleranz;
   if (!(Number.isFinite(toleranz) && toleranz >= TOLERANZ_MIN && toleranz <= TOLERANZ_MAX))
     throw new NetzFehler("ungueltig", `Toleranz ${toleranz} mm geht nicht (${TOLERANZ_MIN} … ${TOLERANZ_MAX})`, { reparierbar: false });
+  const melden = o.fortschritt ?? (() => {});
+  melden(0, "Netz prüfen");
   const topo = topologie(netz, o.maxDreiecke ?? UMWANDELN_START.maxDreiecke);
   const { P, T } = topo;
   const nT = T.length / 3;
@@ -765,31 +1113,75 @@ export function netzAnalysieren(netz: NetzDaten, o: UmwandelnOptionen = {}): Umw
   for (let i = 0; i < P.length; i += 3)
     for (let a = 0; a < 3; a++) (min[a] = Math.min(min[a], P[i + a])), (max[a] = Math.max(max[a], P[i + a]));
   const diagonale = len(sub(max, min));
+  melden(0.05, "Ebenen suchen");
   const gewachsen = stueckeWachsen(topo, toleranz);
   const { stueck, stuecke } = ebenenVereinen(topo, gewachsen.stueck, gewachsen.stuecke, toleranz);
-  const nb = nachbarn(topo, stueck, stuecke.length);
+  let nb = nachbarn(topo, stueck, stuecke.length);
   const meldungen: string[] = [];
 
-  // Zylinder suchen und gegen den Rand prüfen (Rückfall wiederholt, bis nichts mehr fällt)
-  let zyl = o.nurEben ? { mengen: [] as number[][], fits: [] as KreisFit[] } : zylinderSuchen(topo, stuecke, nb, toleranz, diagonale);
+  // Drehflächen suchen (erst Zylinder, auf dem Rest Kegel) und gegen den Rand prüfen
+  let dreh: DrehMengen = { mengen: [], fits: [] };
+  if (!o.nurEben) {
+    // Tori zuerst: schmale Reihen einer Rundung passen sonst einzeln auf Zylinder (am Übergang zum Bolzen) oder
+    // Kegelstümpfe; ein Zylinder oder Kegel passt nie auf einen Torus (gerader Meridian)
+    melden(0.15, "Rundungen suchen");
+    const tor = torusSuchen(topo, stuecke, stueck, nb, toleranz, diagonale, (x) => melden(0.15 + 0.15 * x, "Rundungen suchen"));
+    // die Torus-Suche kann Dreiecke aus Ebenen abspalten (neue Stücke): Nachbarschaft neu
+    if (tor.mengen.length) nb = nachbarn(topo, stueck, stuecke.length);
+    const belegt = new Int32Array(stuecke.length).fill(-1);
+    tor.mengen.forEach((m) => m.forEach((s) => (belegt[s] = 0)));
+    // Zylinder vor Kegeln: auf einen Zylinder passt kein Kegel genauer als er selbst; umgekehrt passt ein schmales
+    // Kegelband (Fase) über einen Teil des Umfangs auch auf einen schrägen Zylinder – das fängt kegelband() ab
+    melden(0.3, "Zylinder suchen");
+    const zyl = zylinderSuchen(topo, stuecke, nb, toleranz, diagonale, (x) => melden(0.3 + 0.35 * x, "Zylinder suchen"), belegt);
+    zyl.mengen.forEach((m) => m.forEach((s) => (belegt[s] = 0)));
+    melden(0.65, "Kegel suchen");
+    const keg = kegelSuchen(topo, stuecke, nb, toleranz, diagonale, belegt, (x) => melden(0.65 + 0.2 * x, "Kegel suchen"));
+    dreh = { mengen: [...zyl.mengen, ...tor.mengen, ...keg.mengen], fits: [...zyl.fits, ...tor.fits, ...keg.fits] };
+    if (o.streng) {
+      const lose = dreh.fits.map((f) => f.max > STRENG * toleranz);
+      if (lose.some(Boolean)) meldungen.push(`${lose.filter(Boolean).length} ungenaue Rundungen facettiert (Abweichung über ${STRENG * 100} % der Toleranz)`);
+      dreh = { mengen: dreh.mengen.filter((_, i) => !lose[i]), fits: dreh.fits.filter((_, i) => !lose[i]) };
+    }
+  }
+  melden(0.85, "Ränder prüfen");
   const verworfen: Record<string, number> = {};
   let regionen: RegionIntern[] = [], region: Int32Array = new Int32Array(nT);
-  for (let runde = 0; runde < 50; runde++) {
-    ({ regionen, region } = regionenBauen(topo, stuecke, stueck, zyl, nb));
-    const raus = new Set<number>();
-    regionen.forEach((rg, r) => {
-      if (rg.art !== "zylinder") return;
-      const grund = zylinderRandPruefen(topo, region, regionen, r, toleranz);
-      if (grund) {
-        raus.add(rg.zylinderNr!);
-        // gemeldet nur, was wie ein echter Zylinder aussieht (mindestens ein Viertelkreis) – auf Freiformen passen
-        // viele kleine Streifen zufällig auf einen Zylinder
-        if (winkelLuecke(topo, rg) < 1.5 * Math.PI) verworfen[grund] = (verworfen[grund] ?? 0) + 1;
-      }
-    });
-    if (!raus.size) break;
-    zyl = { mengen: zyl.mengen.filter((_, i) => !raus.has(i)), fits: zyl.fits.filter((_, i) => !raus.has(i)) };
+  if (dreh.mengen.length) {
+    ({ regionen, region } = regionenBauen(topo, stuecke, stueck, dreh, nb));
+    kappenAngleichen(topo, region, regionen, dreh, toleranz);
   }
+  // Jede Runde: Regionen bauen, koaxiale Nachbarn auf eine gemeinsame Achse setzen, Ränder prüfen. Fällt eine
+  // Drehfläche, prüft dieselbe Runde ihre Dreh-Nachbarn gleich mit (deren Kreisrand an ihr gilt dann nicht mehr) –
+  // so kippt eine Kette gestapelter Kegel in einer Runde statt in einer je Glied
+  for (let runde = 0; runde < 20; runde++) {
+    ({ regionen, region } = regionenBauen(topo, stuecke, stueck, dreh, nb));
+    const raus = new Map<number, string>(); // Region → Grund
+    if (koaxialAngleichen(topo, region, regionen, dreh, toleranz).geaendert) ({ regionen, region } = regionenBauen(topo, stuecke, stueck, dreh, nb));
+    const nbR = nachbarn(topo, region, regionen.length);
+    const offen = regionen.map((_, r) => r).filter((r) => regionen[r].dreh && !raus.has(r));
+    for (let i = 0; i < offen.length; i++) {
+      const r = offen[i];
+      if (raus.has(r)) continue;
+      const grund = drehRandPruefen(topo, region, regionen, r, toleranz, (x) => raus.has(x));
+      if (!grund) continue;
+      raus.set(r, grund);
+      for (const q of nbR[r].keys()) if (regionen[q].dreh && !raus.has(q)) offen.push(q); // nochmals prüfen
+    }
+    for (const [r, grund] of raus) {
+      const rg = regionen[r];
+      // gemeldet nur, was wie ein echter Zylinder/Kegel aussieht (mindestens ein Viertelkreis) – auf Freiformen passen
+      // viele kleine Streifen zufällig
+      if (winkelLuecke(topo, rg) < 1.5 * Math.PI) {
+        const k = `${rg.art}|${grund}`;
+        verworfen[k] = (verworfen[k] ?? 0) + 1;
+      }
+    }
+    if (!raus.size) break;
+    const nrRaus = new Set([...raus.keys()].map((r) => regionen[r].zylinderNr!));
+    dreh = { mengen: dreh.mengen.filter((_, i) => !nrRaus.has(i)), fits: dreh.fits.filter((_, i) => !nrRaus.has(i)) };
+  }
+  melden(0.95, "Flächen ordnen");
   // Facettierte Stücke, die nicht exakt eben sind (z. B. zwei Dreiecke einer gekrümmten Fläche), zerfallen in einzelne
   // Dreiecke mit eigener Ebene: sonst zöge das Einrasten ihre Ecken auf den Schnitt fast paralleler Ebenen
   const exakt = Math.max(1e-6, 20 * topo.rauschen);
@@ -816,70 +1208,82 @@ export function netzAnalysieren(netz: NetzDaten, o: UmwandelnOptionen = {}): Umw
     region = new Int32Array(nT);
     regionen.forEach((rg, r) => rg.dreiecke.forEach((t) => (region[t] = r)));
   }
-  for (const [grund, n] of Object.entries(verworfen)) meldungen.push(`${n} ${n === 1 ? "Zylinder bleibt" : "Zylinder bleiben"} facettiert: ${grund}`);
+  for (const [k, n] of Object.entries(verworfen)) {
+    const [art, grund] = k.split("|");
+    const name = art === "kegel" ? "Kegel" : art === "torus" ? "Torus" : "Zylinder";
+    meldungen.push(`${n} ${name} ${n === 1 ? "bleibt" : "bleiben"} facettiert: ${grund}`);
+  }
 
   // Anteile und Zahlen
-  const flaeche: Record<RegionArt, number> = { eben: 0, zylinder: 0, facettiert: 0 };
-  const zahlen = { eben: 0, zylinder: 0, bohrungen: 0, facettiert: 0, dreiecke: nT };
+  const flaeche: Record<RegionArt, number> = { eben: 0, zylinder: 0, kegel: 0, torus: 0, facettiert: 0 };
+  const zahlen = { eben: 0, zylinder: 0, bohrungen: 0, kegel: 0, senkungen: 0, torus: 0, facettiert: 0, dreiecke: nT };
   let gesamt = 0;
   for (const rg of regionen) {
     flaeche[rg.art] += rg.flaeche;
     gesamt += rg.flaeche;
     zahlen[rg.art]++;
     if (rg.zylinder?.bohrung) zahlen.bohrungen++;
+    if (rg.kegel?.bohrung) zahlen.senkungen++;
   }
-  const anteile = { eben: flaeche.eben / gesamt, zylinder: flaeche.zylinder / gesamt, facettiert: flaeche.facettiert / gesamt };
+  const anteile = { eben: flaeche.eben / gesamt, zylinder: flaeche.zylinder / gesamt, kegel: flaeche.kegel / gesamt, torus: flaeche.torus / gesamt, facettiert: flaeche.facettiert / gesamt };
   if (topo.teile > 1) meldungen.push(`Das Netz besteht aus ${topo.teile} Schalen (Teile oder Hohlräume)`);
+  melden(1, "Analyse fertig");
   return { topo, region, regionen: regionen.map(({ zylinderNr: _, ...r }) => r), toleranz, nurEben: !!o.nurEben, meldungen, anteile, zahlen, volumen: netzVolumen(topo) };
 }
 
 type RegionIntern = Region & { zylinderNr?: number };
 
-function regionenBauen(topo: Topologie, stuecke: Stueck[], stueck: Int32Array, zyl: { mengen: number[][]; fits: KreisFit[] }, nb: Map<number, number>[]): { regionen: RegionIntern[]; region: Int32Array } {
+function regionenBauen(topo: Topologie, stuecke: Stueck[], stueck: Int32Array, dreh: DrehMengen, nb: Map<number, number>[]): { regionen: RegionIntern[]; region: Int32Array } {
   const { P, T, A } = topo;
   const nT = T.length / 3;
   const region = new Int32Array(nT).fill(-1);
   const regionen: RegionIntern[] = [];
-  const stueckZyl = new Int32Array(stuecke.length).fill(-1);
-  zyl.mengen.forEach((m, i) => m.forEach((s) => (stueckZyl[s] = i)));
-  zyl.mengen.forEach((m, i) => {
-    const f = zyl.fits[i];
+  const stueckDreh = new Int32Array(stuecke.length).fill(-1);
+  dreh.mengen.forEach((m, i) => m.forEach((s) => (stueckDreh[s] = i)));
+  dreh.mengen.forEach((m, i) => {
+    const g0 = dreh.fits[i].g;
     const dreiecke = m.flatMap((s) => stuecke[s].dreiecke);
-    let fl = 0, innen = 0, abw = 0;
+    let fl = 0, innen = 0, abw = 0, rMin = Infinity, rMax = 0;
     for (const t of dreiecke) {
       fl += A[t];
       const c = mul(add(add(punkt(P, T[3 * t]), punkt(P, T[3 * t + 1])), punkt(P, T[3 * t + 2])), 1 / 3);
-      const y = sub(c, f.punkt);
-      const radial = sub(y, mul(f.achse, dot(y, f.achse)));
-      innen += A[t] * dot(nrm(topo, t), radial);
-      // Abweichung: Ecken, Kantenmitten und Schwerpunkt gegen den Zylinder (Sehnenfehler der Facetten)
+      const n = drehNormale(g0, c);
+      if (n) innen += A[t] * dot(nrm(topo, t), n);
+      // Abweichung: Ecken, Kantenmitten und Schwerpunkt gegen die Fläche (Sehnenfehler der Facetten)
       for (let k = 0; k < 3; k++) {
         const a = punkt(P, T[3 * t + k]), b = punkt(P, T[3 * t + ((k + 1) % 3)]);
-        abw = Math.max(abw, Math.abs(radialAbstand(a, f.punkt, f.achse) - f.radius), Math.abs(radialAbstand(mul(add(a, b), 0.5), f.punkt, f.achse) - f.radius));
+        abw = Math.max(abw, Math.abs(drehAbstand(g0, a)), Math.abs(drehAbstand(g0, mul(add(a, b), 0.5))));
+        const r = zylinderKoordinaten(g0, a).rho;
+        rMin = Math.min(rMin, r);
+        rMax = Math.max(rMax, r);
       }
-      abw = Math.max(abw, Math.abs(radialAbstand(c, f.punkt, f.achse) - f.radius));
+      abw = Math.max(abw, Math.abs(drehAbstand(g0, c)));
     }
+    const g: DrehG = { ...g0, bohrung: innen < 0 };
     const r = regionen.length;
     for (const t of dreiecke) region[t] = r;
-    regionen.push({ art: "zylinder", dreiecke, flaeche: fl, zylinder: { punkt: f.punkt, achse: f.achse, radius: f.radius, bohrung: innen < 0 }, weich: false, abweichung: abw, teil: topo.teil[dreiecke[0]], zylinderNr: i });
+    const basis = { dreiecke, flaeche: fl, dreh: g, weich: false, abweichung: abw, teil: topo.teil[dreiecke[0]], zylinderNr: i };
+    if (g.form === "zylinder") regionen.push({ ...basis, art: "zylinder", zylinder: { punkt: g.punkt, achse: g.achse, radius: g.radius, bohrung: g.bohrung } });
+    else if (g.form === "torus") regionen.push({ ...basis, art: "torus", torus: { mitte: g.punkt, achse: g.achse, radius: g.radius, rohr: g.rohr!, bohrung: g.bohrung } });
+    else regionen.push({ ...basis, art: "kegel", kegel: { spitze: kegelSpitze(g), achse: g.achse, winkel: g.winkel, rMin, rMax, bohrung: g.bohrung } });
   });
   stuecke.forEach((s, i) => {
-    if (stueckZyl[i] >= 0) return;
+    if (stueckDreh[i] >= 0) return;
     const r = regionen.length;
     for (const t of s.dreiecke) region[t] = r;
     let abw = 0;
     for (const p of s.punkte) abw = Math.max(abw, Math.abs(dot(s.normale, punkt(P, p)) - s.abstand));
     regionen.push({ art: "eben", dreiecke: s.dreiecke, flaeche: s.flaeche, ebene: { normale: s.normale, abstand: s.abstand }, weich: s.dreiecke.length === 1, abweichung: abw, teil: topo.teil[s.dreiecke[0]] });
   });
-  // eben oder facettiert: Anteil des Randes, der flach in ein anderes nicht-zylindrisches Stück übergeht
+  // eben oder facettiert: Anteil des Randes, der flach in ein anderes nicht-rundes Stück übergeht
   const nbR = nachbarn(topo, region, regionen.length);
   regionen.forEach((rg, r) => {
-    if (rg.art === "zylinder") return;
+    if (rg.dreh) return;
     let rand = 0, glatt = 0;
     for (const [q, l] of nbR[r]) {
       rand += l;
       const o2 = regionen[q];
-      if (o2.art !== "zylinder" && dot(rg.ebene!.normale, o2.ebene!.normale) > GLATT) glatt += l;
+      if (!o2.dreh && dot(rg.ebene!.normale, o2.ebene!.normale) > GLATT) glatt += l;
     }
     if (glatt > 0.5 * rand) rg.art = "facettiert";
   });
@@ -888,42 +1292,188 @@ function regionenBauen(topo: Topologie, stuecke: Stueck[], stueck: Int32Array, z
   return { regionen, region };
 }
 
-// Kann der Zylinder r exakt berandet werden? null = ja, sonst der Grund (für die Meldung)
-function zylinderRandPruefen(topo: Topologie, region: Int32Array, regionen: Region[], r: number, toleranz: number): string | null {
-  const { P, T, zwilling } = topo;
-  const z = regionen[r].zylinder!;
-  const schleifen = randSchleifen(topo, region, r, regionen[r].dreiecke);
-  const aufKreisHoehe = (a: V3, b: V3, e: EbeneG) => {
-    const h = (e.abstand - dot(e.normale, z.punkt)) / dot(e.normale, z.achse);
-    return Math.abs(dot(sub(a, z.punkt), z.achse) - h) <= toleranz && Math.abs(dot(sub(b, z.punkt), z.achse) - h) <= toleranz;
+// Achse senkrecht auf die Kappe: grenzt eine Drehfläche an eine Ebene, die höchstens 1° schief zur Achse steht (Boden,
+// Deckel), bekommt sie deren Normale als Achse – wenn ihre Punkte damit noch in der Toleranz liegen (sonst die nächst-
+// kleinere Kappe, sonst bleibt sie). Dann liegt der Kreisrand exakt in der Ebene: kleine Kanten-Toleranzen statt
+// Zehntelmillimetern an kurzen Bohrungen, und Kreisbögen, die sich an flachen Übergängen berühren, schneiden sich
+// nicht mehr innerhalb der Toleranz (Rückfall bei großer Toleranz).
+function kappenAngleichen(topo: Topologie, region: Int32Array, regionen: RegionIntern[], dreh: DrehMengen, toleranz: number) {
+  const nbR = nachbarn(topo, region, regionen.length);
+  regionen.forEach((rg, r) => {
+    if (!rg.dreh) return;
+    const g = rg.dreh;
+    const kappen = [...nbR[r].keys()]
+      .filter((q) => regionen[q].ebene && !regionen[q].weich && regionen[q].art === "eben" && Math.abs(dot(regionen[q].ebene!.normale, g.achse)) >= KAPPE)
+      .sort((a, b) => regionen[b].flaeche - regionen[a].flaeche);
+    if (!kappen.length) return;
+    const pts = new Set<number>();
+    for (const t of rg.dreiecke) for (let k = 0; k < 3; k++) pts.add(topo.T[3 * t + k]);
+    const liste = [...pts];
+    for (const q of kappen) {
+      const n = regionen[q].ebene!.normale;
+      if (len(cross(n, g.achse)) < 1e-12) return; // steht schon senkrecht
+      const neu = mitFesterAchse(g, n, topo.P, liste);
+      if (!neu || (neu.form === "kegel" && !(neu.winkel >= KEGEL_MIN && neu.winkel <= KEGEL_MAX))) continue;
+      let fehler = 0;
+      for (const i of liste) fehler = Math.max(fehler, Math.abs(drehAbstand(neu, punkt(topo.P, i))));
+      if (fehler > toleranz) continue;
+      const nr = rg.zylinderNr!;
+      dreh.fits[nr] = { ...dreh.fits[nr], g: { ...neu, bohrung: g.bohrung }, max: fehler };
+      return;
+    }
+  });
+}
+
+// Gleiche Achse (nach dem Angleichen exakt dieselbe Gerade)
+function koaxialGleich(a: DrehG, b: DrehG): boolean {
+  return len(cross(a.achse, b.achse)) <= 1e-12 && radialAbstand(b.punkt, a.punkt, a.achse) <= 1e-9 * (1 + len(a.punkt));
+}
+
+// Benachbarte Drehflächen mit fast gleicher Achse (unter 1°, nah beieinander) bekommen eine gemeinsame Achse; Radius
+// bzw. Kegel-Gerade werden bei fester Achse neu ausgeglichen. Schreibt die angeglichenen Flächen in dreh.fits.
+function koaxialAngleichen(topo: Topologie, region: Int32Array, regionen: RegionIntern[], dreh: DrehMengen, toleranz: number): { geaendert: boolean } {
+  const nbR = nachbarn(topo, region, regionen.length);
+  const eltern = new Map<number, number>();
+  const wurzel = (r: number): number => {
+    let x = r;
+    while (eltern.has(x)) x = eltern.get(x)!;
+    return x;
   };
-  let kappenSchleifen = 0;
+  const fast = (a: DrehG, b: DrehG) => {
+    if (len(cross(a.achse, b.achse)) > KOAXIAL) return false;
+    const rmin = Math.max(Math.min(a.radius, b.radius), 0);
+    const grenze = Math.max(10 * toleranz, 0.05 * rmin);
+    return radialAbstand(b.punkt, a.punkt, a.achse) <= grenze && radialAbstand(a.punkt, b.punkt, b.achse) <= grenze;
+  };
+  regionen.forEach((rg, r) => {
+    if (!rg.dreh) return;
+    for (const q of nbR[r].keys()) {
+      const o2 = regionen[q];
+      if (q <= r || !o2.dreh || !fast(rg.dreh, o2.dreh)) continue;
+      const a = wurzel(r), b = wurzel(q);
+      if (a !== b) eltern.set(Math.max(a, b), Math.min(a, b));
+    }
+  });
+  const gruppen = new Map<number, number[]>();
+  regionen.forEach((rg, r) => {
+    if (!rg.dreh) return;
+    const w = wurzel(r);
+    gruppen.set(w, [...(gruppen.get(w) ?? []), r]);
+  });
+  let geaendert = false;
+  for (const g of gruppen.values()) {
+    if (g.length < 2) continue;
+    const erst = regionen[g[0]].dreh!;
+    if (g.every((r) => koaxialGleich(erst, regionen[r].dreh!))) continue;
+    // gemeinsame Achse: flächengewichtetes Mittel der Richtungen und der Achspunkte (quer zur neuen Richtung)
+    let d: V3 = [0, 0, 0];
+    for (const r of g) {
+      const a = regionen[r].dreh!.achse;
+      d = add(d, mul(a, regionen[r].flaeche * (dot(a, erst.achse) < 0 ? -1 : 1)));
+    }
+    d = norm(d);
+    // Achspunkt: je Fläche der Punkt ihrer Achse, der dem gemeinsamen Bezugspunkt R am nächsten liegt (R = Mittel der
+    // Achspunkte, nahe an den Flächen – so verschiebt ein kleiner Winkel weit vom Ursprung nichts), gemittelt
+    let R: V3 = [0, 0, 0], w = 0;
+    for (const r of g) {
+      R = add(R, mul(regionen[r].dreh!.punkt, regionen[r].flaeche));
+      w += regionen[r].flaeche;
+    }
+    R = mul(R, 1 / w);
+    let p: V3 = [0, 0, 0];
+    for (const r of g) {
+      const { punkt: x, achse: a } = regionen[r].dreh!;
+      p = add(p, mul(add(x, mul(a, dot(sub(R, x), a))), regionen[r].flaeche));
+    }
+    p = mul(p, 1 / w);
+    // alle oder keiner: passt einer mit der gemeinsamen Achse nicht mehr in die Toleranz, behalten alle ihre eigene
+    // (die Randprüfung entscheidet dann, ob ein Kreisrand zwischen ihnen nötig war)
+    const neue: [number, DrehG, number][] = [];
+    for (const r of g) {
+      const rg = regionen[r];
+      const pts = new Set<number>();
+      for (const t of rg.dreiecke) for (let k = 0; k < 3; k++) pts.add(topo.T[3 * t + k]);
+      const neu = radialNeu(rg.dreh!, d, p, topo.P, [...pts]);
+      if (!neu || (neu.form === "kegel" && !(neu.winkel >= KEGEL_MIN && neu.winkel <= KEGEL_MAX))) break;
+      let fehler = 0;
+      for (const i of pts) fehler = Math.max(fehler, Math.abs(drehAbstand(neu, punkt(topo.P, i))));
+      if (fehler > toleranz) break;
+      neue.push([r, { ...neu, bohrung: rg.dreh!.bohrung }, fehler]);
+    }
+    if (neue.length < g.length) continue;
+    for (const [r, neu, fehler] of neue) {
+      const nr = regionen[r].zylinderNr!;
+      dreh.fits[nr] = { ...dreh.fits[nr], g: neu, max: fehler };
+    }
+    geaendert = true;
+  }
+  return { geaendert };
+}
+
+// Kann die Drehfläche r exakt berandet werden? null = ja, sonst der Grund (für die Meldung). `gefallen(q)`: Region q
+// ist in dieser Runde schon verworfen (ihr Kreisrand zählt nicht mehr)
+function drehRandPruefen(topo: Topologie, region: Int32Array, regionen: Region[], r: number, toleranz: number, gefallen: (q: number) => boolean): string | null {
+  const { P, T, zwilling } = topo;
+  const z = regionen[r].dreh!;
+  const schleifen = randSchleifen(topo, region, r, regionen[r].dreiecke);
+  const hoehe = (p: V3) => dot(sub(p, z.punkt), z.achse);
+  // Kreisrand: beide Enden auf derselben Höhe; Nachbar ist eine Ebene quer zur Achse (Kreis = Achse ∩ Ebene) oder
+  // eine Drehfläche mit derselben Achse, deren Radius dort passt
+  const kreis = (a: V3, b: V3, q: number): boolean => {
+    if (Math.abs(hoehe(b) - hoehe(a)) > toleranz) return false;
+    const n = regionen[q];
+    if (n.dreh) {
+      if (gefallen(q) || !koaxialGleich(z, n.dreh)) return false;
+      const m = mul(add(a, b), 0.5);
+      const h1 = hoehe(m), h2 = dot(sub(m, n.dreh.punkt), n.dreh.achse), rho = zylinderKoordinaten(z, m).rho;
+      return Math.abs(drehRadius(z, h1, rho) - drehRadius(n.dreh, h2, rho)) <= 2 * toleranz;
+    }
+    const e = n.ebene;
+    if (!e || Math.abs(dot(e.normale, z.achse)) < KAPPE) return false;
+    // Kappe: beide Enden höchstens `toleranz` neben der Höhe des Kreises (Achse ∩ Ebene) – je Kante allein ließe eine
+    // leicht geneigte Kappe bei feinem Netz durch, der eine Kreis passte dann nicht
+    const h = (e.abstand - dot(e.normale, z.punkt)) / dot(e.normale, z.achse);
+    return Math.abs(hoehe(a) - h) <= toleranz && Math.abs(hoehe(b) - h) <= toleranz;
+  };
+  let kreisSchleifen = 0;
   for (const s of schleifen) {
-    let alleKappe = true;
+    let alleKreis = true;
     for (const h of s) {
       const a = punkt(P, T[h]), b = punkt(P, T[naechste(h)]);
       const ab = sub(b, a), l = len(ab);
-      const nachbar = regionen[region[dreieckVon(zwilling[h])]];
-      // Mantellinie: quer zur Achse höchstens `toleranz` versetzt (ein Winkel allein ließe lange Kanten schief zu)
-      const mantel = l > 0 && Math.abs(dot(ab, z.achse)) >= MANTEL * l && len(sub(ab, mul(z.achse, dot(ab, z.achse)))) <= toleranz;
-      // Kappe: Ebene quer zur Achse und beide Enden höchstens `toleranz` neben der Höhe des Kreises (Achse ∩ Ebene) –
-      // je Kante allein ließe eine leicht geneigte Kappe bei feinem Netz durch, der eine Kreis passte dann nicht
-      const kappe = !!nachbar.ebene && Math.abs(dot(nachbar.ebene.normale, z.achse)) >= KAPPE && Math.abs(dot(ab, z.achse)) <= toleranz && aufKreisHoehe(a, b, nachbar.ebene);
-      if (!kappe) alleKappe = false;
-      if (!mantel && !kappe) return nachbar.art === "zylinder" ? "zwei Rundungen schneiden sich" : "Rand nicht kreisförmig (Fase, Senkung oder schräger Anschnitt)";
+      const q = region[dreieckVon(zwilling[h])];
+      // Mantellinie: entlang der Mantellinie und quer dazu höchstens `toleranz` versetzt (ein Winkel allein ließe
+      // lange Kanten schief zu)
+      const g = drehMantel(z, mul(add(a, b), 0.5));
+      const mantel = !!g && l > 0 && Math.abs(dot(ab, g)) >= MANTEL * l && len(sub(ab, mul(g, dot(ab, g)))) <= toleranz;
+      const k = kreis(a, b, q);
+      if (!k) alleKreis = false;
+      if (!mantel && !k) {
+        const n = regionen[q];
+        if (n.dreh && !gefallen(q)) return koaxialGleich(z, n.dreh) ? "Radien passen am Übergang nicht" : "zwei Rundungen schneiden sich";
+        // Flacher Knick über den Rand (≤ ZYL_KNICK): daneben liegt keine scharfe Kante, sondern eine Rundung (oder
+        // flache Schräge), die nicht erkannt wurde – der Grund soll das sagen statt „Fase, Senkung …“ (grob vernetzte
+        // Rundungen unter etwa 8 Reihen je Viertelkreis findet die Torus-Suche nicht)
+        const ta = 3 * dreieckVon(h), tb = 3 * dreieckVon(zwilling[h]);
+        const flach = topo.N[ta] * topo.N[tb] + topo.N[ta + 1] * topo.N[tb + 1] + topo.N[ta + 2] * topo.N[tb + 2] >= Math.cos(ZYL_KNICK);
+        if (flach) return "Rundung daneben nicht erkannt (zu grob vernetzt oder nicht kreisrund) – feineres Netz ab etwa 8 Reihen je Viertelkreis";
+        return z.form === "zylinder" ? "Rand nicht kreisförmig (Fase, Senkung oder schräger Anschnitt)" : "Rand nicht kreisförmig (schräger Anschnitt)";
+      }
     }
-    if (alleKappe) kappenSchleifen++;
+    if (alleKreis) kreisSchleifen++;
   }
-  // Ring (voller Umlauf) oder Teilzylinder? Entscheidet die Randtopologie, nicht die Winkellücke: ein Rand = Teilzylinder
+  // Ring (voller Umlauf) oder Teil? Entscheidet die Randtopologie, nicht die Winkellücke: ein Rand = Teilfläche
   // (auch 330° oder eine Welle mit flacher Abflachung), zwei reine Kreisränder = Ring
+  // Torus nur als voller Ring (zwei Kreisränder): ein Teil hätte Meridian-Bögen als Rand
+  if (z.form === "torus") return schleifen.length === 2 && kreisSchleifen === 2 ? null : "Rundung nur als voller Ring";
   if (schleifen.length === 1) return null;
-  if (schleifen.length === 2 && kappenSchleifen === 2) return null;
+  if (schleifen.length === 2 && kreisSchleifen === 2) return null;
   return winkelLuecke(topo, regionen[r]) < Math.PI / 4 ? "voller Umlauf ohne zwei Kreisränder (Querbohrung?)" : "Rand mit Loch (Querbohrung?)";
 }
 
 // Größte Lücke der Punktwinkel um die Achse (Bogenmaß): klein = voller Umlauf
 export function winkelLuecke(topo: Topologie, rg: Region): number {
-  const z = rg.zylinder!;
+  const z = rg.dreh!;
   const e1 = senkrecht(z.achse), e2 = cross(z.achse, e1);
   const w: number[] = [];
   const pts = new Set<number>();

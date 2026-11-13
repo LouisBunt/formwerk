@@ -40,6 +40,7 @@ import { textAnmelden } from "../text/text.ts";
 import { stempelAnmelden } from "../stempel/befehl.ts";
 import { dateiAnmelden } from "../werkzeuge/datei.ts";
 import { sperreAnmelden } from "../werkzeuge/sperre.ts";
+import { huellkoerperAnmelden } from "../werkzeuge/huellkoerper.ts";
 import { kontextmenueEinrichten } from "./ui/Kontextmenue.tsx";
 import { exportAnmelden } from "../werkzeuge/export.ts";
 import { grundwerkzeugeAnmelden } from "../werkzeuge/grundwerkzeuge.ts";
@@ -56,6 +57,7 @@ import { groesseAnwenden, themaAnwenden } from "./ui/Einstellungen.tsx";
 import { einstellungen, thema } from "../zustand/einstellungen.ts";
 import { kernSetzen } from "./zustand.ts";
 import { zerlegerAnmelden } from "../zerleger/befehl.ts";
+import { kollisionAnmelden } from "../werkzeuge/kollision.ts";
 import { updaterAnmelden } from "./update.ts";
 import { hilfeAnmelden } from "./hilfe/zustand.ts";
 
@@ -88,8 +90,10 @@ ziehenAnmelden(); // Gr3/Gr4: Ziehen mit Vorschau, G folgt der Maus (nach transf
 exportAnmelden();
 dateiAnmelden();
 sperreAnmelden(); // 1.0: Objekt-Sperre (Befehl „Sperren/Entsperren“)
+huellkoerperAnmelden(); // 1.1: Hüllkörper zeigen (große Baugruppen)
 kontextmenueEinrichten(); // 1.0: Rechtsklick in der Ansicht
 zerlegerAnmelden(); // 0.95 STL-Zerleger (nach katalogAnmelden)
+kollisionAnmelden(); // 1.1: Kollisionen prüfen (nach katalogAnmelden)
 hilfeAnmelden(); // 1.0: „Hilfe“ und „Einführung“ in der Befehlssuche (nach katalogAnmelden)
 testAnmelden2();
 themaAnwenden(thema.peek()); // vor dem ersten Bild: kein Blitz in den Farben von Runde 1

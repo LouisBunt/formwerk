@@ -1,0 +1,4 @@
+{
+  "notiz": "Quader 40 × 30 × 20 ab dem Ursprung über koerper.quader (Weltparameter)",
+  "schritte": [{"befehl": "koerper.quader", "parameter": {"ecke": [0, 0, 0], "groesse": [40, 30, 20]}, "als": "$quader"}]
+}

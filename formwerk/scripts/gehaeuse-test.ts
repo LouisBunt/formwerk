@@ -23,7 +23,7 @@ import { fileURLToPath } from "node:url";
 import { effect } from "@preact/signals";
 import { alsZustand, projektLesen, projektSchreiben } from "../src/app/projekt.ts";
 import { kernSetzen, laden, offeneAnfragen, rueckgaengig, schrittName, uebernehmen, wiederholen, zustand } from "../src/app/zustand.ts";
-import { zeitGrenze } from "./zeitbudget.ts";
+import { type Dauer, dauerGrenze, dauerText, uhrStarten, wirksam } from "./zeitbudget.ts";
 import { katalogAnmelden } from "../src/befehle/katalog.ts";
 import { abbrechen, aktiv, type Anforderung, anforderung, anforderungsTasten, type Antwort, antworten, meldung, starten } from "../src/befehle/rahmen.ts";
 import { befehl, befehlAnmelden } from "../src/befehle/register.ts";
@@ -482,7 +482,7 @@ await test(`[${kernArt}] Drucklage: Deckel umgedreht neben dem Boden, Oberseite 
 });
 
 await test(`[${kernArt}] F5 Test 20: Matrix Spiel/Wand/Zugaben × Befestigung × Kopf (+ M2,5/M4) – gültig, 1 Körper je Teil, Volumen = Soll; Bau < 2 s`, async () => {
-  let n0 = 0, langsam = 0;
+  let n0 = 0, langsam: Dauer = { wand: 0, cpu: 0, prozess: 0 };
   const faelle: Partial<GehaeuseParameter>[] = [];
   // vier Passungs-/Zugabe-Sätze statt 2 Drucker × 2 Materialien (F13): Startwerte, weiter, Bear-1,0-artig, ohne Zugaben
   const saetze: Partial<GehaeuseParameter>[] = [{}, { spiel: 0.3 }, { wand: 2.1, spiel: 0.5, bodenfase: 0.6, zugabeLoch: 0.35, zugabeKopf: 0.6 }, { zugabeLoch: 0, zugabeKopf: 0, zugabeEinschmelz: 0, zugabeKernloch: 0, bodenfase: 0 }];
@@ -492,10 +492,10 @@ await test(`[${kernArt}] F5 Test 20: Matrix Spiel/Wand/Zugaben × Befestigung ×
   for (const p of faelle) {
     const pl = planVon(p);
     await bauVorbereiten(); // Kernstart gehört nicht zur gemessenen Bauzeit.
-    const t0 = performance.now();
+    const uhr = uhrStarten();
     await mitBau(pl, async (h) => {
-      const dt = performance.now() - t0;
-      langsam = Math.max(langsam, dt);
+      const dt = uhr();
+      if (wirksam(dt) > wirksam(langsam)) langsam = dt;
       const was = JSON.stringify(p);
       for (const [k, soll] of [[h.boden, pl.soll.boden], [h.deckel, pl.soll.deckel]] as const) {
         const i = await info(k);
@@ -505,8 +505,8 @@ await test(`[${kernArt}] F5 Test 20: Matrix Spiel/Wand/Zugaben × Befestigung ×
     });
     n0++;
   }
-  console.log(`  ${n0} Bauten, längster ${langsam.toFixed(0)} ms`);
-  assert.ok(langsam < zeitGrenze(2000), `Bau-Ziel < 2 s (F5 §5.4): ${langsam.toFixed(0)} ms`);
+  console.log(`  ${n0} Bauten, längster ${dauerText(langsam)}`);
+  assert.ok(wirksam(langsam) < dauerGrenze(2000), `Bau-Ziel < 2 s (F5 §5.4): ${dauerText(langsam)}`);
 });
 
 // ── 3. G1-Ablauf (Durchstich D1) ─────────────────────────────────────────────────────────────────────────────
@@ -937,7 +937,7 @@ await test("F5 Test 19: ST-M16 – Loch ΔV 566,476 (Beleg 19.10, Wand 2,5); Rin
 });
 
 await test("F5 Test 20 (v1): Matrix – alle Öffnungsarten × Lüftung × Platine × Befestigung × Kopf × 2 Spiele × 2 Zugaben-Sätze: gültig, 1 Körper je Teil, Volumen = Soll", async () => {
-  let n0 = 0, langsam = 0;
+  let n0 = 0, langsam: Dauer = { wand: 0, cpu: 0, prozess: 0 };
   const LUEFT = LUEFTUNGEN, LOCH = ["aus", "eigen", "pi"] as const;
   // Spiel 0,2 / 0,3 und die Zugaben-Sätze der früheren 0,4er- bzw. PETG-Profile (Loch 0,2 / 0,25, Senkung 0,25 / 0,3)
   for (const spiel of [0.2, 0.3]) for (const [zugabeLoch, zugabeKopf] of [[0.2, 0.25], [0.25, 0.3]]) for (let i = 0; i < 12; i++) {
@@ -948,9 +948,10 @@ await test("F5 Test 20 (v1): Matrix – alle Öffnungsarten × Lüftung × Plati
     const pl = planOk(p).plan;
     const was = JSON.stringify({ ...p, oeffnungen: undefined });
     await bauVorbereiten(); // Kernstart gehört nicht zur gemessenen Bauzeit.
-    const t0 = performance.now();
+    const uhr = uhrStarten();
     await mitBau(pl, async (h) => {
-      langsam = Math.max(langsam, performance.now() - t0);
+      const dt = uhr();
+      if (wirksam(dt) > wirksam(langsam)) langsam = dt;
       for (const [hd, soll, teil] of [[h.boden, pl.soll.boden, "Boden"], [h.deckel, pl.soll.deckel, "Deckel"]] as const) {
         const i2 = await info(hd);
         assert.ok(i2.gueltig && i2.koerper === 1, `${was} ${teil}: gültig, 1 Körper`);
@@ -959,8 +960,8 @@ await test("F5 Test 20 (v1): Matrix – alle Öffnungsarten × Lüftung × Plati
     });
     n0++;
   }
-  console.log(`  ${n0} Bauten, längster ${langsam.toFixed(0)} ms`);
-  assert.ok(langsam < zeitGrenze(2000), `Bau-Ziel < 2 s (F5 §5.4): ${langsam.toFixed(0)} ms`);
+  console.log(`  ${n0} Bauten, längster ${dauerText(langsam)}`);
+  assert.ok(wirksam(langsam) < dauerGrenze(2000), `Bau-Ziel < 2 s (F5 §5.4): ${dauerText(langsam)}`);
 });
 
 await test("G17-Schnappschuss: Katalogzeilen für Verschraubung und Platine – Quelle je Zeile, ohne „eingemessen“ (F13), ST-M16 Gewindelänge 8", () => {

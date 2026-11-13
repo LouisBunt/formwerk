@@ -8,6 +8,7 @@ import { ABSCHNITT_PASSUNG, spielFeld, zugabeFeld } from "../../befehle/zugaben.
 import { altRasterOderStandard, altWert, altZugabe, type MigrationsKontext } from "../../daten/migration.ts";
 import type { SkriptHilfe } from "../../fern/protokoll.ts";
 import { Vorschau } from "../../befehle/vorschau.ts";
+import { ausserhalbWelt, infoFertig, infoVon, lokaleHuelleFertig } from "../../app/infos.ts";
 import { stand as standZaehler, uebernehmen as zustandUebernehmen } from "../../app/zustand.ts";
 import { vorgabenMerken } from "../../zustand/einstellungen.ts";
 import { hilfspunkte, vorschauListe, vorschauErsetztListe } from "../../app/hilfen.ts";
@@ -96,7 +97,10 @@ async function quelleFinden(k: Kontext): Promise<{ quelle: QuelleStand; objekte:
   else {
     const treffer: Awaited<ReturnType<typeof lesen>>[] = [];
     for (const o of z.szene.objekte.values()) if (o.art === "koerper" && o.id !== first.o.id && o.sichtbar) {
-      const info = await k.kern.anfrage("info", { handle: o.handle }, { signal: k.signal });
+      // 1.1: Körper, deren Hülle die Kante nicht erreicht, ohne volle Info übergehen
+      const b = lokaleHuelleFertig(o.handle) ?? (await infoVon(o.handle));
+      if (ausserhalbWelt(b, o.platzierung, [first.q.kante.a, first.q.kante.b], 0.05)) continue;
+      const info = infoFertig(o.handle) ?? (await k.kern.anfrage("info", { handle: o.handle }, { signal: k.signal }));
       for (const edge of info.kanten) if (edge.typ === "linie") {
         const q = weltQuelle(o, info, edge), a = first.q.kante, b = q.kante;
         if (Math.min(Math.max(laenge(minus(a.a, b.a)), laenge(minus(a.b, b.b))), Math.max(laenge(minus(a.a, b.b)), laenge(minus(a.b, b.a)))) < .05) treffer.push(await lesen(o.id, edge.tag));

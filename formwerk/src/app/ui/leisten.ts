@@ -39,6 +39,7 @@ export type Element =
   | "rechte-spalte" // Eigenschaften bzw. Reiter „Befehl“ mit dem Regler-Panel
   | "export" // „Exportieren“ unten in der rechten Spalte
   | "rezepte" // Rezept-Regal (F12 F5): Rezepte des Projekts und Vorlagen im Nutzerordner
+  | "messen" // 1.1: Panel „Messen“ – letzter Messwert und gemerkte Maße
   | "verlauf"
   | "status"
   | "modus" // Auswahl-Modus als Chips über der Ansicht
@@ -85,7 +86,7 @@ const KLASSISCH_ORTE: AnordnungDef["orte"] = {
   kopf: ["titel"],
   band: ["befehlsleiste"],
   links: ["werkzeuge", "outliner", "rezepte"],
-  rechts: ["rechte-spalte"],
+  rechts: ["rechte-spalte", "messen"],
   status: ["status"],
   ol: ["modus"],
   or: ["ansichten"],
@@ -107,7 +108,7 @@ export const ANORDNUNGEN: Readonly<Record<Anordnung, AnordnungDef>> = Object.fre
       reiter: ["reiter"],
       band: ["band"],
       links: ["szene", "rezepte"],
-      rechts: ["rechte-spalte", "export"],
+      rechts: ["rechte-spalte", "export", "messen"],
       verlauf: ["verlauf"],
       status: ["status"],
       ol: ["schnitt-etikett"],
@@ -145,7 +146,7 @@ export const ANORDNUNGEN: Readonly<Record<Anordnung, AnordnungDef>> = Object.fre
     orte: {
       kopf: ["kopf-gefuehrt"],
       links: ["naechster-schritt", "tun", "fertige-teile", "rezepte", "szene"],
-      rechts: ["dein-teil", "hinweise", "befehl-panel", "export"],
+      rechts: ["dein-teil", "hinweise", "befehl-panel", "export", "messen"],
       status: ["status-gefuehrt"],
       ol: ["modus"],
       or: ["ansichten"],
@@ -276,4 +277,17 @@ export function layoutFach(a: Anordnung, reiter: ReiterId = REITER_STANDARD, pan
   const daten: { [k: string]: JsonWert } = { anordnung: a, reiter };
   if (Object.keys(panels).length) daten.panels = panels as { [k: string]: JsonWert };
   return { v: LAYOUT_VERSION, daten };
+}
+
+// ── Vorschläge in einer Zeile (1.1, Klassisch bei 1280 × 720) ───────────────────────────────────────────────────────
+// Die Leiste ohne Befehl („Passt zur Auswahl:“) bleibt eine Zeile in derselben Höhe wie die Befehlsleiste – sonst springt
+// die 3D-Ansicht beim Befehlsstart. Was nicht passt, wandert hinter den Knopf „+N ▾“. Wie viele der Reihe nach passen:
+// Breiten der Vorschläge in px, `frei` = Platz für sie (ohne Suche und Titel), `abstand` = Lücke, `mehr` = Breite des
+// Knopfs. Alle passen ohne Knopf; sonst so viele, dass der Knopf noch daneben passt (mindestens 0).
+export function vorschlaegePassend(breiten: readonly number[], frei: number, abstand: number, mehr: number): number {
+  const summe = (n: number) => breiten.slice(0, n).reduce((a, b) => a + b, 0) + Math.max(0, n - 1) * abstand;
+  if (summe(breiten.length) <= frei) return breiten.length;
+  let n = breiten.length - 1;
+  while (n > 0 && summe(n) + abstand + mehr > frei) n--;
+  return n;
 }

@@ -41,6 +41,18 @@ export const anwenden = (m: Matrix4, p: Vec3): Vec3 => [
 // ── Matrizen für Greifen/Drehen/Skalieren (Gr2, greifen-technik.md §mathe) ────────────────────────────────
 // Nur die 3×3 anwenden (Richtungen, ohne Verschiebung)
 export const richtungAnwenden = (m: Matrix4, d: Vec3): Vec3 => [m[0] * d[0] + m[4] * d[1] + m[8] * d[2], m[1] * d[0] + m[5] * d[1] + m[9] * d[2], m[2] * d[0] + m[6] * d[1] + m[10] * d[2]];
+// Normale durch eine Platzierung: mit der inversen Transponierten (∝ Kofaktoren · Vorzeichen der Determinante) – bei
+// ungleichmäßigem Maßstab kippt richtungAnwenden sie (Ebene x + y = 0 unter diag(2,1,1): Normale (1,2,0), nicht
+// (2,1,0)). Nicht normiert; starr und gespiegelt dieselbe Richtung wie richtungAnwenden.
+export function normaleAnwenden(m: Matrix4, n: Vec3): Vec3 {
+  const c0 = m[5] * m[10] - m[9] * m[6], c1 = m[9] * m[2] - m[1] * m[10], c2 = m[1] * m[6] - m[5] * m[2];
+  const s = m[0] * c0 + m[4] * c1 + m[8] * c2 < 0 ? -1 : 1; // Determinante über die erste Spalte
+  return [
+    s * (c0 * n[0] + c1 * n[1] + c2 * n[2]),
+    s * ((m[8] * m[6] - m[4] * m[10]) * n[0] + (m[0] * m[10] - m[8] * m[2]) * n[1] + (m[4] * m[2] - m[0] * m[6]) * n[2]),
+    s * ((m[4] * m[9] - m[8] * m[5]) * n[0] + (m[8] * m[1] - m[0] * m[9]) * n[1] + (m[0] * m[5] - m[4] * m[1]) * n[2]),
+  ];
+}
 const ohneMinusNull = (m: Matrix4): Matrix4 => m.map((v) => (v === 0 ? 0 : v)); // −0 → 0 (deepEqual, Vergleiche)
 
 // sin/cos in Grad – bei Vielfachen von 90° exakt 0/±1, damit sich in wiederholten Drehungen nichts ansammelt

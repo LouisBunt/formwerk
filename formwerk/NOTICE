@@ -22,6 +22,13 @@ lizenzen/solidcraft/).
     `convert_prismatic_mesh` und crates/engine/src/cmd/mesh.rs: geschlossenes, gleichsinniges Netz als Vorbedingung,
     Dreiecks-Grenze mit klarer Meldung, Toleranz-Bereich, Zylinder nur, wo sie in der Toleranz „zertifiziert“ sind,
     nichts Stilles bei Unpassendem.
+  - Referenzteile-Prüfung (1.1: scripts/oracle.ts, scripts/oracle/, tests/oracle/) nach tests/oracle/README.md und
+    `cargo xtask oracle` (xtask/src/main.rs `cmd_oracle`): je Fall ein Rezept und die Sollwerte (expected.json →
+    erwartet.json: Quelle, Methode, Körperzahl, Volumen, Fläche, Schwerpunkt, Hülle, Flächenzahl, Vergleichsliste,
+    Toleranzen – dort rel 1e-3 und abs 1e-3 × Hüllendiagonale, bei uns strenger: 1e-6 und 0,01 mm –, bekannte Fehler
+    getrennt gezählt), Oberflächenabstand gegen ein Referenznetz, Export-Roundtrip und ein Bericht als Markdown –
+    eigener Code, kein übernommener. Analytische Sollwerte nach den dortigen Fällen 03, 07, 08, 09, 11, 12, 13, 14,
+    15, 19, 38 und 43 (bei uns Fälle 04, 12, 14, 15, 18, 19, 05, 07, 06, 23, 37 und 38, als Formeln nachgerechnet).
   - scripts/claim/ (Claim-Bot) und scripts/triage/ (Triage-Bot, `braucht-info`) im Wurzelordner des Repos – portiert
     und an Formwerk angepasst (deutsche Antworten, Labels, Pfade) nach scripts/claim/claim.js,
     scripts/triage/triage.js und scripts/triage/needs-info.js samt Tests; scripts/geschuetzt/ nach dem Vorbild von

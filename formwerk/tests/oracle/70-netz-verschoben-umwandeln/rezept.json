@@ -1,0 +1,15 @@
+{
+  "notiz": "Netz-Platte 40 × 30 × 5 mit Bohrung Ø 10 (Netz-Boolean), dann um (10, 0, 5) verschoben (Platzierung am Netzkörper) und erst danach in einen Körper umgewandelt – die Lage muss bleiben",
+  "schritte": [
+    {"befehl": "koerper.quader", "parameter": {"ecke": [0, 0, 0], "groesse": [40, 30, 5]}, "als": "$q"},
+    {"befehl": "koerper.zylinder", "parameter": {"mitte": [20, 15, -1], "radius": 5, "hoehe": 7}, "als": "$z"},
+    {
+      "befehl": "netz.boolean",
+      "auswahl": {"objekte": ["$q", "$z"]},
+      "antworten": ["abziehen", "fertig"],
+      "als": "$n"
+    },
+    {"befehl": "transform.verschieben", "parameter": {"um": [10, 0, 5]}, "auswahl": {"objekte": ["$n"]}},
+    {"befehl": "netz.umwandeln", "auswahl": {"objekte": ["$n"]}, "antworten": ["fertig"]}
+  ]
+}

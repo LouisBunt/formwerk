@@ -1,0 +1,34 @@
+{
+  "notiz": "L-Winkel (Polylinie, 20 hoch): die Innenkante (konkav) mit r 4 und die gegenüberliegende Außenkante mit R 12 = r + Wanddicke 8 gerundet – gleiche Achse, also ein Winkel mit gleichmäßiger Biegung",
+  "schritte": [
+    {
+      "befehl": "kurven.polylinie",
+      "parameter": {"punkte": [[0, 0, 0], [60, 0, 0], [60, 8, 0], [8, 8, 0], [8, 40, 0], [0, 40, 0]], "geschlossen": true},
+      "als": "$s"
+    },
+    {"befehl": "koerper.hochziehen", "parameter": {"profil": "$s", "hoehe": 20}, "als": "$l"},
+    {
+      "befehl": "bearbeiten.rundung",
+      "parameter": {
+        "kanten": {
+          "objekt": "$l",
+          "art": "kante",
+          "filter": {"typ": "linie", "richtung": [0, 0, 1], "kante": "konkav"},
+          "anzahl": 1
+        },
+        "radius": 4
+      }
+    },
+    {
+      "befehl": "bearbeiten.rundung",
+      "parameter": {
+        "kanten": {
+          "objekt": "$l",
+          "art": "kante",
+          "filter": {"typ": "linie", "richtung": [0, 0, 1], "naechsteZu": [0, 0, 10]}
+        },
+        "radius": 12
+      }
+    }
+  ]
+}

@@ -14,7 +14,7 @@
 
 import { ebenenAnzeige, ebeneJetzt, netzHolen, quelleFuer, rechteckFuer, seitenPunkt } from "../app/ebenen.ts";
 import { hilfslinien, zugAnzeige } from "../app/hilfen.ts";
-import { infoVon } from "../app/infos.ts";
+import { ausserhalbWelt, infoVon, lokaleHuelleFertig } from "../app/infos.ts";
 import { type Anforderung, type Kontext, type Punkt, starten, type WahlOption } from "../befehle/rahmen.ts";
 import { ausfuehrungSetzen } from "../befehle/register.ts";
 import type { Ebene, FlaechenInfo, Info, KantenInfo, Tag, Vec3 } from "../kern2/protokoll.ts";
@@ -148,6 +148,10 @@ async function punktAlsBezug(k: Kontext, p: Punkt, o: BezugOptionen): Promise<Be
 async function flaecheAmPunkt(k: Kontext, p: Vec3): Promise<FlaechenWahl | null> {
   for (const o of k.zustand().szene.objekte.values()) {
     if (o.art !== "koerper" || !o.sichtbar) continue;
+    // 1.1: ferne Körper über die gemerkte Hülle aussortieren, ohne volle Info (Baugruppen mit Tausenden Körpern)
+    const b = lokaleHuelleFertig(o.handle) ?? (await infoVon(o.handle));
+    k.signal.throwIfAborted();
+    if (ausserhalbWelt(b, o.platzierung, [p], 1e-3)) continue;
     const info = await infoVon(o.handle);
     k.signal.throwIfAborted();
     const lokal = anwenden(invers(o.platzierung), p);

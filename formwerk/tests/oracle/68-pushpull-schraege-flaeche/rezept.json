@@ -1,0 +1,14 @@
+{
+  "notiz": "Quader 40 × 20 × 10 um 30° um Z gedreht; die frühere +X-Seite (Normale (cos 30°, sin 30°, 0)) per Push/Pull 5 mm hinaus",
+  "schritte": [
+    {"befehl": "koerper.quader", "parameter": {"ecke": [0, 0, 0], "groesse": [40, 20, 10]}, "als": "$q"},
+    {"befehl": "transform.drehen", "parameter": {"achse": "z", "winkel": 30}, "auswahl": {"objekte": ["$q"]}},
+    {
+      "befehl": "bearbeiten.versatz",
+      "parameter": {
+        "flaechen": {"objekt": "$q", "art": "flaeche", "filter": {"normale": [0.8660254037844387, 0.5, 0]}, "anzahl": 1},
+        "abstand": 5
+      }
+    }
+  ]
+}

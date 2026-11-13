@@ -1,0 +1,12 @@
+{
+  "notiz": "Platte 40 × 30 × 10 mit M5-Durchgang (Ø 5,7); die Bohrungswand per Push/Pull auf Ø 4 (bearbeiten.versatz durchmesser=4)",
+  "schritte": [
+    {"befehl": "koerper.quader", "parameter": {"ecke": [0, 0, 0], "groesse": [40, 30, 10]}, "als": "$p"},
+    {"befehl": "koerper.bohrung", "parameter": {"orte": [[20, 15, 10]], "groesse": "M5", "typ": "durchgang"}},
+    {
+      "befehl": "bearbeiten.versatz",
+      "auswahl": {"teile": [{"objekt": "$p", "art": "flaeche", "filter": {"typ": "zylinder"}, "anzahl": 1}]},
+      "antworten": ["durchmesser=4"]
+    }
+  ]
+}

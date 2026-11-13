@@ -1,0 +1,24 @@
+{
+  "notiz": "Platte 40 × 20 × 10 mit Bohrung r 3 bei x = 10, an Ort und Stelle an X gespiegelt (Bohrung jetzt bei x = 30), dann die Oberseite per Push/Pull 5 höher",
+  "schritte": [
+    {"befehl": "koerper.quader", "parameter": {"ecke": [0, 0, 0], "groesse": [40, 20, 10]}, "als": "$p"},
+    {
+      "befehl": "koerper.zylinder",
+      "parameter": {"mitte": [10, 10, -1], "radius": 3, "hoehe": 12},
+      "als": "$z"
+    },
+    {"befehl": "koerper.abziehen", "auswahl": {"objekte": ["$p", "$z"]}},
+    {
+      "befehl": "transform.spiegeln",
+      "auswahl": {"objekte": ["$p"]},
+      "antworten": ["ebene=x", "kopie=aus", "fertig"]
+    },
+    {
+      "befehl": "bearbeiten.versatz",
+      "parameter": {
+        "flaechen": {"objekt": "$p", "art": "flaeche", "filter": {"extrem": "oben"}, "anzahl": 1},
+        "abstand": 5
+      }
+    }
+  ]
+}

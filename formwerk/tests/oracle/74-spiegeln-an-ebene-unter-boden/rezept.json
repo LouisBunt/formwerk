@@ -1,0 +1,15 @@
+{
+  "notiz": "Würfel 10 mit Zapfen r 2 × 5 oben (vereint); Konstruktionsebene 2 mm unter seiner Unterseite (ebene.versetzt an der Bodenfläche), das Teil als Kopie an ihr gespiegelt – mit Abstand, damit sich die beiden nicht berühren",
+  "schritte": [
+    {"befehl": "koerper.quader", "parameter": {"ecke": [0, 0, 0], "groesse": [10, 10, 10]}, "als": "$w"},
+    {"befehl": "koerper.zylinder", "parameter": {"mitte": [5, 5, 10], "radius": 2, "hoehe": 5}, "als": "$z"},
+    {"befehl": "koerper.vereinen", "auswahl": {"objekte": ["$w", "$z"]}, "als": "$t"},
+    {"befehl": "ebene.versetzt", "antworten": ["@5,5,0", "2"], "als": "$e"},
+    {
+      "befehl": "transform.spiegeln",
+      "auswahl": {"objekte": ["$t"]},
+      "antworten": ["@5,5,-2|$e", "fertig"],
+      "als": "$s"
+    }
+  ]
+}

@@ -10,6 +10,7 @@
 //   M10 58,0 mm²) über einen Ersatz-Ø dS = √(4·As/π) – M8 ≈ 0,29 kg/m (F09: „≈ 0,31 kg/m“, Größenordnung passt).
 // - Klebespalt radial s: 0,20 mm (Clearwater 0,13–0,25 je Seite, MDPI 0,2), Gewindestange 0,30 (Gewindegänge).
 // - Handelslängen: CFK, Alu, GFK, Gewindestange 1000/2000, Buche 1000 (übliche Lieferlängen, DIN 976 1 m).
+// - 1.1: CFK Ø3/Ø4 und Buche Ø6 – die kleinen Stufen, auf die der STL-Zerleger bei schmalen Flächen ausweicht.
 
 export type HalbzeugArt = "stab" | "rohr" | "gewinde";
 export type Werkstoff = "cfk" | "alu" | "gfk" | "buche" | "stahl";
@@ -56,7 +57,10 @@ function zeile(id: string, name: string, art: HalbzeugArt, werkstoff: Werkstoff,
 
 const Q_STAB = "Nennmaß, übliche Lieferlängen 1 m / 2 m";
 const H_STREUT = "Nennmaß – Ø mit dem Messschieber nachmessen (streut ±0,1–0,3)";
+const H_PASSSTIFT = "Klein – als Passstift für dünne Teile (STL-Zerleger: Mittelebene, schmale Schnittflächen)";
 export const HALBZEUGE: Readonly<Record<string, Halbzeug>> = Object.freeze(Object.fromEntries([
+  zeile("cfk-3", "CFK-Stab Ø3", "stab", "cfk", 3, 0, [1000, 2000], Q_STAB, H_PASSSTIFT),
+  zeile("cfk-4", "CFK-Stab Ø4", "stab", "cfk", 4, 0, [1000, 2000], `${Q_STAB}; Maw-Projekt Passstifte Ø4`, H_PASSSTIFT),
   zeile("cfk-6", "CFK-Stab Ø6", "stab", "cfk", 6, 0, [1000, 2000], Q_STAB, H_STREUT),
   zeile("cfk-8", "CFK-Stab Ø8", "stab", "cfk", 8, 0, [1000, 2000], `${Q_STAB}; Maw-Projekt Ø8`, H_STREUT),
   zeile("cfk-10", "CFK-Stab Ø10", "stab", "cfk", 10, 0, [1000, 2000], Q_STAB, H_STREUT),
@@ -67,6 +71,7 @@ export const HALBZEUGE: Readonly<Record<string, Halbzeug>> = Object.freeze(Objec
   zeile("alu-rohr-10x1", "Alu-Rohr 10×1", "rohr", "alu", 10, 8, [1000, 2000], Q_STAB),
   zeile("alu-rohr-12x1", "Alu-Rohr 12×1", "rohr", "alu", 12, 10, [1000, 2000], Q_STAB),
   zeile("gfk-8", "GFK-Stab Ø8", "stab", "gfk", 8, 0, [1000, 2000], Q_STAB, H_STREUT),
+  zeile("buche-6", "Buche Ø6", "stab", "buche", 6, 0, [1000], "Rundstab 1 m", "Holzstäbe sind oft krumm und haben Untermaß – nachmessen"),
   zeile("buche-8", "Buche Ø8", "stab", "buche", 8, 0, [1000], "Rundstab 1 m", "Holzstäbe sind oft krumm und haben Untermaß – nachmessen"),
   zeile("buche-10", "Buche Ø10", "stab", "buche", 10, 0, [1000], "Rundstab 1 m", "Holzstäbe sind oft krumm und haben Untermaß – nachmessen"),
   zeile("buche-12", "Buche Ø12", "stab", "buche", 12, 0, [1000], "Rundstab 1 m", "Holzstäbe sind oft krumm und haben Untermaß – nachmessen"),

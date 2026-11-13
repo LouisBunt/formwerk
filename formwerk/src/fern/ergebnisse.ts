@@ -42,6 +42,8 @@ export const ObjektKurz = z.looseObject({
   volumen: Zahl.optional(),
   sichtbar: z.literal(false).optional(),
   gesperrt: z.literal(true).optional(),
+  imExport: z.literal(false).optional(), // 1.1: „Im Export“ aus (Bezugsteil) – fehlt, wenn an
+  darstellung: z.enum(["quader", "konvex"]).optional(), // 1.1: als Hüllkörper gezeigt
   erzeuger: z.string().optional(), // Art, z. B. „gehaeuse“
   gruppe: z.string().optional(),
   ebene: z.looseObject({ ursprung: Vec3, normale: Vec3 }).optional(), // Konstruktionsebene, Kurve
@@ -111,11 +113,15 @@ export const SzeneKurz = z.looseObject({
   objekte: z.array(ObjektKurz),
   anzahl: Ganz, // alle passenden Objekte (auch die der weiteren Seiten)
   regionen: z.array(RegionKurz).optional(),
-  auswahl: z.looseObject({ objekte: Texte.optional(), teile: z.array(TeileKurzform).optional() }).optional(),
+  // objekte: bei großer Auswahl nur die ersten (protokoll.ts VORGABEN.szeneAuswahlMax), anzahl nennt dann alle
+  auswahl: z.looseObject({ objekte: Texte.optional(), anzahl: Ganz.optional(), teile: z.array(TeileKurzform).optional() }).optional(),
   verlauf: z.looseObject({ zurueck: z.string().optional(), vor: z.string().optional(), schritte: Ganz.optional() }).optional(),
   befehl: z.looseObject({ id: z.string(), name: z.string(), quelle: z.string() }).optional(),
   // B1: Gruppen (Mitglieder tragen gruppe), Referenzbilder; voll: seit war zu alt, das ist die ganze Szene
-  gruppen: z.array(z.looseObject({ id: z.string(), name: z.string(), anzahl: Ganz })).optional(),
+  // 1.1: eltern (Baugruppen-Hierarchie). Bei vielen Gruppen (mehr als VORGABEN.szeneGruppenMax) nur die der gezeigten
+  // Objekte samt ihren Eltern – gruppenAnzahl nennt dann alle
+  gruppen: z.array(z.looseObject({ id: z.string(), name: z.string(), anzahl: Ganz, eltern: z.string().optional() })).optional(),
+  gruppenAnzahl: Ganz.optional(),
   referenzbilder: z.array(z.looseObject({ id: z.string(), datei: z.string(), ebene: z.string() })).optional(),
   rezepte: z.array(z.looseObject({ id: z.string(), name: z.string(), parameter: Texte, teile: Ganz })).optional(), // F: Rezepte des Projekts
   voll: z.literal(true).optional(),
@@ -155,6 +161,9 @@ export const ObjektInfoKurz = z.looseObject({
   erzeuger: z.looseObject({ art: z.string(), bearbeitbar: z.boolean(), grund: z.string().optional(), parameter: z.record(z.string(), z.unknown()).optional() }).optional(),
   sichtbar: z.literal(false).optional(),
   gesperrt: z.literal(true).optional(),
+  imExport: z.literal(false).optional(), // 1.1
+  darstellung: z.enum(["quader", "konvex"]).optional(), // 1.1
+  herkunft: z.looseObject({ datei: z.string(), pfad: Texte.optional(), bearbeitet: z.literal(true).optional() }).optional(), // 1.1: aus einem Import
   gruppe: z.string().optional(),
   ebene: z.looseObject({ ursprung: Vec3, normale: Vec3 }).optional(),
   flaechen: z.array(FlaecheKurz).optional(),
@@ -226,6 +235,38 @@ export const MessenKurz = z.looseObject({
   kollision: z.boolean().optional(),
   ueberlappung: z.looseObject({ volumen: Zahl, min: Vec3.optional(), max: Vec3.optional() }).optional(),
   wand: z.looseObject({ wand: Zahl, von: Vec3, nach: Vec3, gegen: Ganz.optional(), exakt: z.literal(true).optional() }).optional(),
+  stand: Ganz,
+});
+
+// 1.1 kollisionen.pruefen
+const KollisionsPaarKurz = z.looseObject({
+  a: z.string(),
+  b: z.string(),
+  aName: z.string(),
+  bName: z.string(),
+  art: z.enum(["kollision", "nah"]),
+  abstand: Zahl,
+  von: Vec3,
+  nach: Vec3,
+  tiefe: Zahl.optional(),
+  volumen: Zahl.optional(),
+  min: Vec3.optional(),
+  max: Vec3.optional(),
+  exakt: z.literal(true).optional(),
+});
+export const KollisionenKurz = z.looseObject({
+  kollisionen: Ganz,
+  nah: Ganz,
+  beruehrungen: Ganz,
+  koerper: Ganz,
+  paare: Ganz,
+  ausgelassen: z.looseObject({ gruppe: Ganz, gesperrt: Ganz }).optional(),
+  exakt: Ganz,
+  dauerMs: Ganz,
+  befunde: z.array(KollisionsPaarKurz),
+  ab: Ganz.optional(),
+  weitere: Ganz.optional(),
+  text: z.string().optional(),
   stand: Ganz,
 });
 

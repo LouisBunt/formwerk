@@ -1,0 +1,27 @@
+{
+  "quelle": "analytisch",
+  "methode": "Drehkörper (Pappus): es fehlt der Zwickel (1 − π/4)r² an der Ecke (R, h), sein Schwerpunkt aus Quadrat minus Viertelkreis (Mitte (R − r, h − r), 4r/3π zur Ecke); V = πR²h − 2πρ·A_z; z-Moment des gedrehten Zwickels genau 2π∫∫ρz dA (Quadrat ∫ρ dρ·∫z dz minus Viertelkreis c_ρc_z·πr²/4 + (c_ρ + c_z)r³/3 + r⁴/8), nicht V_z · z̄ der ebenen Fläche; A = πR² + π(R − r)² + 2πR(h − r) + Viertelbogen πr/2 um ρ_b = R − r + 2r/π (Pappus); Flächen Boden, Deckel, Mantel, Rundung",
+  "werte": {
+    "R": 15,
+    "h": 20,
+    "r": 3,
+    "Az": "(1 - pi/4)*r^2",
+    "rho": "(r^2*(R - r/2) - pi*r^2/4*(R - r + 4*r/(3*pi)))/Az",
+    "Mz": "2*pi*((R^2 - (R - r)^2)/2*(h^2 - (h - r)^2)/2 - ((R - r)*(h - r)*pi*r^2/4 + (R - r + h - r)*r^3/3 + r^4/8))",
+    "V0": "pi*R^2*h",
+    "Vz": "2*pi*rho*Az"
+  },
+  "koerper": 1,
+  "volumen": "V0 - Vz",
+  "flaeche": "pi*R^2 + pi*(R - r)^2 + 2*pi*R*(h - r) + 2*pi*(R - r + 2*r/pi)*pi*r/2",
+  "schwerpunkt": [0, 0, "(V0*h/2 - Mz)/(V0 - Vz)"],
+  "huelle": {"min": ["-R", "-R", 0], "max": ["R", "R", "h"]},
+  "flaechen": 4,
+  "form": {
+    "vereinen": [
+      {"zylinder": {"r": "R - r", "h": "h"}},
+      {"zylinder": {"r": "R", "h": "h - r"}},
+      {"torus": {"R": "R - r", "r": "r"}, "um": [0, 0, "h - r"]}
+    ]
+  }
+}

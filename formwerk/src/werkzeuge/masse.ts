@@ -65,6 +65,47 @@ export const eckenTreu = (m: Matrix4): boolean =>
     return s > 0 && [m[c], m[c + 1], m[c + 2]].filter((v) => Math.abs(v) > 1e-12 * s).length === 1;
   });
 
+// Gemeinsame Hülle vieler Teile (Etiketten einer Mehrfachauswahl, Schluss-Review 1.1): je Teil ist die genaue
+// Welt-Hülle bekannt (`exakt`) oder nur eine Obergrenze, die sie sicher umschließt (`ueber`: die Ecken der lokalen Hülle
+// durch die Platzierung – für gedrehte runde Teile zu groß, für Quader genau). Genau braucht es nur die Teile, deren
+// Obergrenze an einer Seite (±X, ±Y, ±Z) über das schon genau Bekannte hinausragt – je Seite zuerst die am weitesten
+// ragenden (`jeSeite`, solange noch nichts genau ist: eins). Ergebnis: die genaue gemeinsame Hülle, oder die Teile
+// (Indizes), deren genaue Hülle als Nächstes gebraucht wird – Teile ohne jede Hülle zuerst. 300 gedrehte Quader brauchen
+// so 6 genaue Hüllen statt 300.
+export interface HuellTeil {
+  exakt?: Huelle;
+  ueber?: Huelle;
+}
+export const HUELLE_JE_SEITE = 8;
+export function gemeinsameHuelle(teile: readonly HuellTeil[], jeSeite = HUELLE_JE_SEITE): { huelle: Huelle } | { fehlt: number[] } {
+  const min: Vec3 = [Infinity, Infinity, Infinity], max: Vec3 = [-Infinity, -Infinity, -Infinity];
+  const fehlt = new Set<number>();
+  teile.forEach((t, i) => {
+    if (t.exakt)
+      for (let a = 0; a < 3; a++) {
+        min[a] = Math.min(min[a], t.exakt.min[a]);
+        max[a] = Math.max(max[a], t.exakt.max[a]);
+      }
+    else if (!t.ueber) fehlt.add(i);
+  });
+  if (fehlt.size || !teile.length) return { fehlt: [...fehlt] };
+  for (let a = 0; a < 3; a++)
+    for (const seite of [-1, 1] as const) {
+      const grenze = seite < 0 ? min[a] : max[a];
+      const offen = !Number.isFinite(grenze); // noch kein Teil genau
+      const eps = offen ? 0 : 1e-9 * Math.max(1, Math.abs(grenze));
+      const ragen: [number, number][] = [];
+      teile.forEach((t, i) => {
+        if (t.exakt || !t.ueber) return;
+        const w = seite < 0 ? t.ueber.min[a] : t.ueber.max[a];
+        if (seite < 0 ? w < grenze - eps : w > grenze + eps) ragen.push([w, i]);
+      });
+      ragen.sort((p, q) => seite * (q[0] - p[0]));
+      for (const [, i] of ragen.slice(0, offen ? 1 : jeSeite)) fehlt.add(i);
+    }
+  return fehlt.size ? { fehlt: [...fehlt].sort((x, y) => x - y) } : { huelle: { min, max } };
+}
+
 // Achsparallel? Rotation = Achsen-Permutation mit Vorzeichen (± 1e-9), Maßstab s gleich in allen Achsen. Liefert je
 // Weltachse die lokale Achse und s – sonst null (dann gilt die Erzeuger-Abbildung nicht)
 export function achsTreu(m: Matrix4): { lokal: Record<MassAchse, MassAchse>; s: number } | null {

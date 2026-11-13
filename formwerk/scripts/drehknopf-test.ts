@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { effect } from "@preact/signals";
 import { netzPruefen } from "./netzpruefung.ts";
-import { zeitGrenze } from "./zeitbudget.ts";
+import { dauerGrenze, rechenLastJetzt, wirksameStoppuhr } from "./zeitbudget.ts";
 import { alsZustand, projektLesen, projektSchreiben } from "../src/app/projekt.ts";
 import { kernSetzen, laden, rueckgaengig, schrittName, uebernehmen, zustand } from "../src/app/zustand.ts";
 import { katalogAnmelden } from "../src/befehle/katalog.ts";
@@ -155,7 +155,7 @@ async function knopf(a: Partial<KnopfParameter>, zeiten?: { boolean?: number }) 
   // eigener Cache je Knopf: das Aufräumen der Oberfläche (nach laden) kennt Cache-Handles außerhalb eines Befehls nicht
   const s = new Werkzeugbau(kern, { lebend: () => gesehen }).sitzung();
   try {
-    const h = await knopfBauen(kern, q, { cache: s, belegen: () => {}, ...(zeiten && { zeiten }) });
+    const h = await knopfBauen(kern, q, { cache: s, belegen: () => {}, ...(zeiten && { zeiten, stoppuhr: wirksameStoppuhr }) });
     gesehen.add(h);
     return { q, h, i: await info(h) };
   } finally {
@@ -194,7 +194,8 @@ await test(`[${kernArt}] T2 D 6,25/4,75, T 9, D-Länge 7, Schlüssel ab 2,2 mit 
 });
 
 await test(`[${kernArt}] T4 Vorlage M (Startwerte) komplett: 1 Körper, z_min 0, Volumen in den Rillenschranken, Boolean ≤ ${kernArt === "nativ" ? "0,5" : "1"} s`, async () => {
-  // Leistung: bestes von drei Läufen (der erste wärmt JIT und Kern auf; parallele Last auf dem Rechner verrauscht)
+  // Leistung: bestes von drei Läufen (der erste wärmt JIT und Kern auf), je die wirksame Dauer – unter Last die CPU-Zeit
+  // statt der Wandzeit (zeitbudget.ts), die Grenze mit Lastfaktor
   const zeiten: { boolean?: number } = {};
   let best = Infinity;
   for (let lauf = 0; lauf < 3; lauf++) {
@@ -211,7 +212,7 @@ await test(`[${kernArt}] T4 Vorlage M (Startwerte) komplett: 1 Körper, z_min 0,
   const za = 2.5 + 1.25, bohrMin = dFlaeche(r, h) * q.dachansatz, bohrMax = kreis(r + 0.5) * q.spitze;
   const ober = huelle - bohrMin - n * l * (q.hoehe - m - za), unter = huelle - bohrMax - n * l * q.hoehe - q.parameter.zeigerBreite * R * q.kerbenTiefe;
   assert.ok(i.volumen < ober && i.volumen > unter, `${unter} < ${i.volumen} < ${ober}`);
-  assert.ok(zeiten.boolean! <= zeitGrenze(kernArt === "nativ" ? 500 : 1000), `Boolean ${zeiten.boolean!.toFixed(0)} ms`);
+  assert.ok(zeiten.boolean! <= dauerGrenze(kernArt === "nativ" ? 500 : 1000), `Boolean ${zeiten.boolean!.toFixed(0)} ms (wirksam, Rechen-Lastfaktor ${rechenLastJetzt().toFixed(2)})`);
   console.log(`   Boolean ${zeiten.boolean!.toFixed(0)} ms, V ${i.volumen.toFixed(3)} mm³`);
 });
 
@@ -227,7 +228,7 @@ await test(`[${kernArt}] Matrix: Lage × Tasche × Welle × Zeiger × Schürze �
     assert.ok(i.gueltig && i.koerper === 1, JSON.stringify(a));
     nah(i.min[2], 0, 1e-6, JSON.stringify(a)); nah(i.max[2], q.hoehe, 1e-6, JSON.stringify(a));
     assert.ok(i.volumen < q.huellvolumen && i.volumen > 0.5 * q.huellvolumen, JSON.stringify(a));
-    assert.ok(zeiten.boolean! < (kernArt === "nativ" ? 1500 : 3000), `${JSON.stringify(a)}: ${zeiten.boolean!.toFixed(0)} ms`);
+    assert.ok(zeiten.boolean! < dauerGrenze(kernArt === "nativ" ? 1500 : 3000), `${JSON.stringify(a)}: ${zeiten.boolean!.toFixed(0)} ms (wirksam)`);
   }
 });
 

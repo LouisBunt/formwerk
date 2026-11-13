@@ -1,0 +1,32 @@
+{
+  "quelle": "analytisch",
+  "methode": "Wie Fall 36 mit den neuen Werten a = 70, b = 40, R = 6, r = 6, h = 8: A₂ = ab − (4 − π)R² − πr², V = A₂h, A = 2A₂ + (2(a + b) − 8R + 2πR + 2πr)h; mit R = r ist (4 − π)R² + πr² = 4R² – also A₂ = ab − 4R² glatt; Flächen 11",
+  "werte": {
+    "a": 70,
+    "b": 40,
+    "h": 8,
+    "R": 6,
+    "r": 6,
+    "A2": "a*b - (4 - pi)*R^2 - pi*r^2",
+    "U": "2*(a + b) - 8*R + 2*pi*R"
+  },
+  "koerper": 1,
+  "volumen": "A2*h",
+  "flaeche": "2*A2 + (U + 2*pi*r)*h",
+  "schwerpunkt": ["a/2", "b/2", "h/2"],
+  "huelle": {"min": [0, 0, 0], "max": ["a", "b", "h"]},
+  "flaechen": 11,
+  "form": {
+    "abziehen": [
+      {
+        "huelle": [
+          {"zylinder": {"r": "R", "h": "h"}, "um": ["R", "R", 0]},
+          {"zylinder": {"r": "R", "h": "h"}, "um": ["R", "b-R", 0]},
+          {"zylinder": {"r": "R", "h": "h"}, "um": ["a-R", "R", 0]},
+          {"zylinder": {"r": "R", "h": "h"}, "um": ["a-R", "b-R", 0]}
+        ]
+      },
+      {"zylinder": {"r": "r", "h": "h + 2"}, "um": ["a/2", "b/2", -1]}
+    ]
+  }
+}

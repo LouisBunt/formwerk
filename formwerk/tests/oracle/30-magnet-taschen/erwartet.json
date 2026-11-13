@@ -1,0 +1,20 @@
+{
+  "quelle": "analytisch",
+  "methode": "Magnet 6 × 2, Art kleben (Startwerte): Tasche Ø 6 + Spiel 0,45 = 6,45, Tiefe 2 + Luft 0,2 = 2,2, offen von oben; V = a²c − 4πr²t, A = 2(a² + 2ac) + 4 · 2πrt (je Tasche Deckel −πr², Grund +πr²); symmetrisch, Schwerpunkt z aus c/2 und c − t/2; Flächen 6 + 4 × (Mantel, Grund)",
+  "werte": {"a": 40, "c": 10, "r": "(6 + 0.45)/2", "t": "2 + 0.2", "V1": "a*a*c", "V2": "4*pi*r^2*t"},
+  "koerper": 1,
+  "volumen": "V1 - V2",
+  "flaeche": "2*(a*a + 2*a*c) + 4*2*pi*r*t",
+  "schwerpunkt": ["a/2", "a/2", "(V1*c/2 - V2*(c - t/2))/(V1 - V2)"],
+  "huelle": {"min": [0, 0, 0], "max": ["a", "a", "c"]},
+  "flaechen": 14,
+  "form": {
+    "abziehen": [
+      {"quader": ["a", "a", "c"]},
+      {"zylinder": {"r": "r", "h": "t + 1"}, "um": [8, 8, "c - t"]},
+      {"zylinder": {"r": "r", "h": "t + 1"}, "um": [32, 8, "c - t"]},
+      {"zylinder": {"r": "r", "h": "t + 1"}, "um": [8, 32, "c - t"]},
+      {"zylinder": {"r": "r", "h": "t + 1"}, "um": [32, 32, "c - t"]}
+    ]
+  }
+}

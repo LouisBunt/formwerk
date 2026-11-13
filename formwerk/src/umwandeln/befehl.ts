@@ -2,18 +2,22 @@
 // echten Ebenen und Zylindern umwandeln – danach gehen Push/Pull, Fasen, Rundungen, Bohrungen wie an jedem Körper.
 // Netz vorher wählen oder im Befehl anklicken. Leiste: Toleranz (mm), Erkennen (e: Ebenen + Zylinder · nur Ebenen).
 // Rechts: Dreiecks-Grenze. Vorschau (nur in Louis' Fenster): erkannte Flächen in den Hilfsfarben der Ansicht –
-// eben = Vorschau (Akzent), zylindrisch = Ziel, facettiert = Berührung; das Netz ist solange ausgeblendet.
+// eben = Vorschau (Akzent), zylindrisch, kegelig und gerundet (1.1) = Ziel, facettiert = Berührung; das Netz ist solange
+// ausgeblendet.
 // Enter: genau EIN Verlaufsschritt „<Name> in Körper umwandeln“ – Rückgängig bringt das Netz zurück.
+// 1.1: Analyse und Kern-Prüfung melden ihren Fortschritt in der Meldungszeile (über Fern als $/fortschritt); Esc bricht
+// jederzeit ab (der Netz-Worker wird beendet, eine laufende Kern-Prüfung verworfen).
 
 import { vorschauErsetztListe, vorschauListe, type VorschauEintrag, type VorschauStil } from "../app/hilfen.ts";
+import { infoMerken } from "../app/infos.ts";
 import { type Anforderung, type Antwort, type Feld, type InfoZeile, type Kontext, meldung, type WahlGruppe } from "../befehle/rahmen.ts";
 import type { Handle } from "../kern2/protokoll.ts";
 import { maengelMeldung, netzBerichtVon } from "../netz/objekte.ts";
 import { mitObjekt, type SzObjekt } from "../szene/szene.ts";
 import { sicherFreigeben } from "../werkzeuge/werkzeugbau.ts";
 import { vorgabenLesen, vorgabenMerken } from "../zustand/einstellungen.ts";
-import { DREIECKE_MAX, type RegionArt, TOLERANZ_MAX, TOLERANZ_MIN, UMWANDELN_START } from "./analyse.ts";
-import { anteilText, erkannt, flaechenText, koerperAusNetz, netzZuKoerper, umwandelnAnalyse } from "./ablauf.ts";
+import { DREIECKE_MAX, REGION_ARTEN, type RegionArt, TOLERANZ_MAX, TOLERANZ_MIN, UMWANDELN_START } from "./analyse.ts";
+import { anteilText, erkannt, flaechenText, koerperAusNetz, netzImWeltmass, netzZuKoerper, umwandelnAnalyse } from "./ablauf.ts";
 import type { UmwandelnErgebnis } from "./rechnen.ts";
 
 export const UMWANDELN_BEFEHL = "netz.umwandeln";
@@ -25,8 +29,9 @@ interface Werte {
   maxDreiecke: number;
 }
 const VORGABE: Werte = { toleranz: UMWANDELN_START.toleranz, nurEben: false, maxDreiecke: UMWANDELN_START.maxDreiecke };
-const STIL: Record<RegionArt, VorschauStil> = { eben: "vorschau", zylinder: "ziel", facettiert: "beruehrung" };
+const STIL: Record<RegionArt, VorschauStil> = { eben: "vorschau", zylinder: "ziel", kegel: "ziel", torus: "ziel", facettiert: "beruehrung" };
 const zahl = (x: number, n = 3) => x.toLocaleString("de-DE", { maximumFractionDigits: n });
+const FORTSCHRITT_MS = 250; // Meldung höchstens so oft neu
 const prozent = (x: number) => `${Math.round(100 * x).toLocaleString("de-DE")} %`;
 
 function werteAus(x: Record<string, unknown>): Werte {
@@ -53,9 +58,25 @@ export async function umwandelnBefehl(k: Kontext) {
     for (const h of alt) k.freigeben(h);
     if (alt.length) await sicherFreigeben(k.kern, alt).catch(() => []);
   };
+  // Fortschritt in der Meldungszeile; am Ende (fertig, Fehler, Esc) verschwindet sie wieder, falls noch unsere
+  // (ein neuer Schritt sofort, derselbe höchstens alle FORTSCHRITT_MS)
+  let fortschrittMeldung: { text: string; art: "info"; fluechtig: true } | null = null, zuletzt = 0, schritt = "";
+  const esc = k.quelle === "nutzer" ? " – Esc bricht ab" : ""; // per Fern gibt es kein Esc (dort: Abbruch der Anfrage)
+  const fortschritt = (name: string) => (anteil: number, text: string) => {
+    const jetzt = Date.now();
+    if (text === schritt && anteil < 1 && jetzt - zuletzt < FORTSCHRITT_MS) return;
+    zuletzt = jetzt;
+    schritt = text;
+    meldung.value = fortschrittMeldung = { text: `Umwandeln „${name}“: ${text} … ${prozent(anteil)}${esc}`, art: "info", fluechtig: true };
+  };
+  const fortschrittWeg = () => {
+    if (fortschrittMeldung && meldung.peek() === fortschrittMeldung) meldung.value = null;
+    fortschrittMeldung = null;
+  };
   k.amEnde(() => {
     vorschauListe.value = [];
     vorschauErsetztListe.value = [];
+    fortschrittWeg();
   });
 
   for (;;) {
@@ -114,6 +135,11 @@ export async function umwandelnBefehl(k: Kontext) {
   }
 
   // ── Analyse (Worker) und Vorschau (Kern) ──
+  // Wofür die Vorschau gerechnet ist: Netz, Maßstab der Platzierung und die Werte
+  function schluesselVon(o: NetzObjekt, welt: ReturnType<typeof netzImWeltmass>): string {
+    return `${o.id}:${netzKennung(o)}:${typeof welt === "string" ? "x" : welt.massstab}:${werte.toleranz}:${werte.nurEben}:${werte.maxDreiecke}`;
+  }
+
   async function rechnen() {
     const o = id ? k.zustand().szene.objekte.get(id) : undefined;
     if (o?.art !== "netz") {
@@ -123,16 +149,25 @@ export async function umwandelnBefehl(k: Kontext) {
       await vorschauWeg();
       return;
     }
-    const schluessel = `${o.id}:${netzKennung(o)}:${werte.toleranz}:${werte.nurEben}:${werte.maxDreiecke}`;
+    // Gerechnet wird im Weltmaß (netzImWeltmass): eine skalierte Platzierung steckt danach in den Punkten
+    const welt = netzImWeltmass(o);
+    const schluessel = schluesselVon(o, welt);
     if (stand?.schluessel === schluessel || (fehler && fehlerSchluessel === schluessel)) return;
     await vorschauWeg();
     stand = null;
     fehler = null;
     fehlerSchluessel = schluessel;
+    if (typeof welt === "string") {
+      fehler = welt;
+      fehlerReparierbar = false;
+      return;
+    }
     try {
-      const ergebnis = await umwandelnAnalyse(o.netz, { toleranz: werte.toleranz, nurEben: werte.nurEben, maxDreiecke: werte.maxDreiecke, vorschau: zeigen, signal: k.signal });
+      const ergebnis = await umwandelnAnalyse(welt.netz, { toleranz: werte.toleranz, nurEben: werte.nurEben, maxDreiecke: werte.maxDreiecke, vorschau: zeigen, signal: k.signal, fortschritt: fortschritt(o.name) });
       stand = { schluessel, ergebnis };
+      fortschrittWeg();
     } catch (e) {
+      fortschrittWeg();
       if (k.signal.aborted) throw e;
       fehler = e instanceof Error ? e.message : String(e);
       fehlerReparierbar = (e as { reparierbar?: boolean }).reparierbar === true;
@@ -140,14 +175,14 @@ export async function umwandelnBefehl(k: Kontext) {
     }
     if (!zeigen) return;
     const eintraege: VorschauEintrag[] = [];
-    for (const art of ["eben", "zylinder", "facettiert"] as const) {
+    for (const art of REGION_ARTEN) {
       const text = stand.ergebnis.vorschau[art];
       if (!text) continue;
       try {
         const { handle } = await k.kern.anfrage("lesen", { daten: new TextEncoder().encode(text), format: "brep-text" }, { signal: k.signal });
         k.belegen(handle);
         vorschau.push(handle);
-        eintraege.push({ handle, matrix: o.platzierung, stil: STIL[art] });
+        eintraege.push({ handle, matrix: welt.platzierung, stil: STIL[art] });
       } catch (e) {
         if (k.signal.aborted) throw e;
       }
@@ -198,9 +233,15 @@ export async function umwandelnBefehl(k: Kontext) {
     z.push({ name: "Flächen", wert: flaechenText(b) });
     z.push({ name: "Dreiecke", wert: `${zahl(b.dreiecke, 0)} (Grenze ${zahl(werte.maxDreiecke, 0)})` });
     if (b.koerper > 1) z.push({ name: "Körper", wert: `${b.koerper} Teile – jedes wird ein eigener Körper` });
-    const zyl = [...new Map(b.zylinder.map((c) => [`${c.bohrung ? "Bohrung" : "Zylinder"} Ø${zahl(2 * c.radius, 3)}`, 0])).keys()];
+    const zyl = [
+      ...new Map([
+        ...b.zylinder.map((c) => [`${c.bohrung ? "Bohrung" : "Zylinder"} Ø${zahl(2 * c.radius, 3)}`, 0] as const),
+        ...b.kegel.map((c) => [`${c.bohrung ? "Senkung" : "Kegel"} ${zahl(2 * c.winkel, 1)}° Ø${zahl(2 * c.rMin, 2)}–${zahl(2 * c.rMax, 2)}`, 0] as const),
+        ...b.torus.map((c) => [`${c.bohrung ? "Hohlkehle" : "Rundung"} R${zahl(c.rohr, 3)} (Torus Ø${zahl(2 * c.radius, 2)})`, 0] as const),
+      ]).keys(),
+    ];
     if (zyl.length) z.push({ name: "Rund", wert: zyl.slice(0, 6).join(", ") + (zyl.length > 6 ? " …" : "") });
-    if (b.rueckfall) z.push({ name: "Rückfall", wert: `nur Ebenen – ${b.rueckfall}` });
+    if (b.rueckfall) z.push({ name: "Rückfall", wert: `${b.nurEben ? "nur Ebenen" : "ungenaue Rundungen facettiert"} – ${b.rueckfall}` });
     for (const m of b.meldungen) z.push({ name: "Hinweis", wert: m });
     const schranke = b.volumenToleranz < 0.001 ? "unter 0,001" : zahl(b.volumenToleranz, 3);
     z.push({ name: "Volumen", wert: `${zahl(b.volumenNetz, 1)} mm³ (Körper weicht höchstens ${schranke} mm³ ab)` });
@@ -213,11 +254,16 @@ export async function umwandelnBefehl(k: Kontext) {
     if (o?.art !== "netz") return (k.ablehnen("Erst einen Netzkörper wählen"), false);
     if (o.gesperrt) return (k.ablehnen(`„${o.name}“ ist gesperrt – erst entsperren`), false);
     if (fehler || !stand) return (k.ablehnen(fehler ?? "Noch nicht gerechnet"), false);
-    meldung.value = { text: `Umwandeln: „${o.name}“ …`, art: "info" };
+    const welt = netzImWeltmass(o);
+    if (typeof welt === "string") return (k.ablehnen(welt), false);
+    // Die Analyse gehört zu genau diesem Netz, Maßstab und diesen Werten (API-Review 1.1)
+    if (stand.schluessel !== schluesselVon(o, welt)) return (await rechnen(), fertig());
+    meldung.value = fortschrittMeldung = { text: `Umwandeln „${o.name}“ …`, art: "info", fluechtig: true };
     let r;
     try {
-      r = await netzZuKoerper(k.kern, o.netz, { toleranz: werte.toleranz, nurEben: werte.nurEben, maxDreiecke: werte.maxDreiecke, signal: k.signal, fertig: stand.ergebnis });
+      r = await netzZuKoerper(k.kern, welt.netz, { toleranz: werte.toleranz, nurEben: werte.nurEben, maxDreiecke: werte.maxDreiecke, signal: k.signal, fertig: stand.ergebnis, fortschritt: fortschritt(o.name) });
     } catch (e) {
+      fortschrittWeg();
       if (k.signal.aborted) throw e;
       const text = e instanceof Error ? e.message : String(e);
       meldung.value = { text: `Umwandeln: ${text} – nichts geändert`, art: "fehler" };
@@ -225,8 +271,9 @@ export async function umwandelnBefehl(k: Kontext) {
       return false;
     }
     for (const h of r.handles) k.belegen(h);
+    r.handles.forEach((h, i) => infoMerken(h, r.infos[i])); // die Ansicht fragt sonst gleich noch einmal
     await vorschauWeg();
-    const neu = koerperAusNetz(o, r.handles);
+    const neu = koerperAusNetz(o, r.handles, welt);
     let szene = k.zustand().szene;
     for (const x of neu) szene = mitObjekt(szene, x);
     k.uebernehmen(`${o.name} in Körper umwandeln`, { szene, auswahl: { objekte: neu.map((x) => x.id), teile: [] } });
@@ -236,7 +283,7 @@ export async function umwandelnBefehl(k: Kontext) {
     const teile = [
       `„${o.name}“ ist jetzt ein Körper – ${prozent(erkannt(b))} erkannt (${flaechenText(b)})`,
       `Volumen ${dv >= 0 ? "+" : "−"}${zahl(Math.abs(dv), 3)} mm³ gegenüber dem Netz`,
-      b.rueckfall && `Rückfall nur Ebenen: ${b.rueckfall}`,
+      b.rueckfall && `Rückfall ${b.nurEben ? "nur Ebenen" : "ohne ungenaue Rundungen"}: ${b.rueckfall}`,
       "Rückgängig bringt das Netz zurück",
     ].filter(Boolean);
     meldung.value = { text: teile.join(" · "), art: b.rueckfall ? "warnung" : "info" };

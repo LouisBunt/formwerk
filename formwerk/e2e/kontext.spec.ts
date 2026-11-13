@@ -3,7 +3,7 @@
 // Hochziehen …; Anordnung „Klassisch“ zeigt links alle Kategorien (auch „Anordnen“). Listen und Rangfolge prüft scripts/befehle-test.ts (rein).
 //   npx vite build --outDir /tmp/…/dist-x && FORMWERK_DIST=/tmp/…/dist-x npx playwright test -c e2e/playwright.config.ts e2e/kontext.spec.ts
 import { expect, test } from "@playwright/test";
-import { appStarten, fw, type Sitzung } from "./app.ts";
+import { appStarten, fw, type Sitzung, vorschlaege } from "./app.ts";
 
 test.describe.configure({ mode: "serial" });
 let s: Sitzung;
@@ -11,7 +11,8 @@ type Szene = { objekte: { id: string; art: string }[]; auswahl: { objekte: strin
 const szene = () => fw(s.seite, (f) => f.szene()) as Promise<Szene>;
 const ruhig = () => fw(s.seite, (f) => f.untaetig());
 const id = (t: string) => s.seite.getByTestId(t);
-const leiste = async () => (await s.seite.locator(".befehlsleiste .vorschlag").evaluateAll((l) => l.map((b) => b.getAttribute("data-testid")!.slice("vorschlag-".length))));
+// alle Vorschläge, auch die hinter „+N ▾“ (1.1: die Leiste bleibt eine Zeile)
+const leiste = () => vorschlaege(s.seite);
 
 async function tippen(...werte: (number | string)[]) {
   for (const [i, w] of werte.entries()) {

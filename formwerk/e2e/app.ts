@@ -44,6 +44,25 @@ export async function klassisch(seite: Page): Promise<void> {
   await seite.locator(".app2[data-anordnung=\"klassisch\"]").waitFor();
 }
 
+// Vorschläge der Kontextleiste (Klassisch, ohne Befehl) in ihrer Reihenfolge, ohne „vorschlag-“. Seit 1.1 bleibt die
+// Leiste eine Zeile: was nicht passt, steht hinter „+N ▾“ – die Liste wird dafür kurz geöffnet und mit Esc wieder
+// geschlossen (Esc schließt zuerst sie, die Auswahl bleibt).
+export async function vorschlaege(seite: Page): Promise<string[]> {
+  const mehr = seite.getByTestId("vorschlaege-mehr");
+  const ueberlauf = (await mehr.count()) > 0;
+  const offen = ueberlauf && (await seite.getByTestId("vorschlaege-liste").count()) > 0;
+  if (ueberlauf && !offen) {
+    await mehr.click();
+    await seite.getByTestId("vorschlaege-liste").waitFor();
+  }
+  const ids = await seite.locator('.befehlsleiste [data-testid^="vorschlag-"]').evaluateAll((l) => l.map((b) => b.getAttribute("data-testid")!.slice("vorschlag-".length)));
+  if (ueberlauf && !offen) {
+    await seite.keyboard.press("Escape");
+    await seite.getByTestId("vorschlaege-liste").waitFor({ state: "detached" });
+  }
+  return ids;
+}
+
 // Hülle einer Skizze (F11 B1) aus ihrem Modell in Welt – Linien exakt, Kreise und Bögen über ihre Punkte auf den
 // Ebenenachsen (für die Prüfungen der Specs genügt das; exakt rechnet src/skizze/skizze.ts weltHuelle)
 type V3e = [number, number, number];

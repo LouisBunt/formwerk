@@ -38,7 +38,9 @@ const MIT_WERT = new Set(["aus", "socket", "zeitlimit", "start", "antwort", "aus
   // B: Objekt, Stapel, Verlauf, Warten, Export
   "name", "farbe", "ausrichten", "an", "bis", "umfang", "feinheit", "warten", "platzierung",
   // D: Abfragen, Messen, Prüfbild, Anzeige, Log
-  "kante", "laenge", "flaeche", "achse-richtung", "naechste", "sortieren", "rolle", "art", "projektion", "kacheln", "nur", "ausblenden", "durchsichtig", "hervorheben", "schnitt", "gelenk", "dauer", "zeilen", "filter"]);
+  "kante", "laenge", "flaeche", "achse-richtung", "naechste", "sortieren", "rolle", "art", "projektion", "kacheln", "nur", "ausblenden", "durchsichtig", "hervorheben", "schnitt", "gelenk", "dauer", "zeilen", "filter",
+  // 1.1: Kollisionen
+  "gegen", "abstand"]);
 const KURZ: Record<string, string> = { j: "json", a: "antwort", h: "hilfe" };
 
 interface Argumente {
@@ -482,6 +484,25 @@ function plan(a: Argumente): Plan {
       if (p.length < 1 || p.length > 2) throw new AufrufFehler("messen <a> [<b>] [--art auto|abstand|winkel|wand|ueberlappung]   Ziel: Id/Name · x,y,z · objekt@x,y,z · objekt:flaeche|kante:tag · JSON wie {\"objekt\":\"Platte\",\"art\":\"flaeche\",\"filter\":{\"loch\":true}}");
       return { methode: "messen", params: { a: messZielAus(p[0] as string), ...(p[1] !== undefined ? { b: messZielAus(p[1]) } : {}), ...(wert(a, "art") ? { art: wert(a, "art") } : {}), ...detail } };
     }
+    case "kollisionen": {
+      // kollisionen [a…] [--gegen b,c | --gegen-rest] [--abstand mm] [--toleranz mm] [--netz] [--gruppen-auslassen]
+      // [--gesperrte-pruefen] [--ausgeblendete] [--max n] [--text] – ohne a alles gegen alles, a allein untereinander
+      // (ein einzelnes Teil gegen den Rest)
+      const params: Record<string, unknown> = { ...detail };
+      if (p.length) params.a = p;
+      if (hat(a, "gegen-rest")) params.b = "rest";
+      else if (wert(a, "gegen")) params.b = liste(wert(a, "gegen") as string);
+      if (params.b !== undefined && !p.length) throw new AufrufFehler("kollisionen <a…> --gegen b,c | --gegen-rest – B nur zusammen mit A");
+      if (wert(a, "abstand")) params.mindestabstand = zahlAus(wert(a, "abstand") as string, "--abstand");
+      if (wert(a, "toleranz")) params.toleranz = zahlAus(wert(a, "toleranz") as string, "--toleranz");
+      if (hat(a, "netz")) params.exakt = false;
+      if (hat(a, "gruppen-auslassen")) params.gruppenAuslassen = true;
+      if (hat(a, "gesperrte-pruefen")) params.gesperrteAuslassen = false;
+      if (hat(a, "ausgeblendete")) params.ausgeblendete = true;
+      if (wert(a, "max")) params.max = ganz(wert(a, "max") as string, "--max");
+      if (hat(a, "text")) params.text = true;
+      return { methode: "kollisionen.pruefen", params };
+    }
     case "anzeige": {
       // Louis' Ansicht: --ortho/--perspektive, --raster[=false], --hervorheben JSON [--dauer s]
       const params: Record<string, unknown> = {};
@@ -548,6 +569,9 @@ Aufruf: formwerk-cli [--json] [--voll] [--socket PFAD] [--start andocken|unsicht
         [--sortieren z|flaeche|laenge|abstand] [--filter '{"nicht":{"typ":"kreis"}}']
   messen <a> [<b>] [--art wand|abstand|winkel|ueberlappung]   Ø, Abstand, Mitte–Mitte, Winkel, Wand, Kollision
                                   Ziel: Id/Name · x,y,z · objekt@x,y,z · o1:flaeche:7 · JSON-Teilbezug
+  kollisionen [a…] [--gegen b,c|--gegen-rest] [--abstand mm] [--toleranz mm] [--netz] [--max n] [--text]
+        [--gruppen-auslassen] [--gesperrte-pruefen] [--ausgeblendete]   Kollisionen/zu nah der Szene (ohne a: alle,
+                                  ein a: gegen den Rest)
   auswahl [ids…] [--teil o1:kante:7,9] [--hinzu|--weg|--leeren]
   befehle [suche] [--gruppe g] [--ids a,b] [--ablauf] [--nur-fern]   ohne Suche: Ids je Gruppe
   befehl <id> [antwort…] [-a antwort]… [--auswahl ids] [--teil …] [--abbrechen-laufend]

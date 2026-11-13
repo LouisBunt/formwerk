@@ -172,6 +172,7 @@ katalogAnmelden();
 (await import("../src/werkzeuge/armierung.ts")).armierungAnmelden(); // F9
 (await import("../src/werkzeuge/ebenen.ts")).ebenenBefehleAnmelden();
 (await import("../src/zerleger/befehl.ts")).zerlegerAnmelden(); // 0.95 STL-Zerleger
+(await import("../src/werkzeuge/kollision.ts")).kollisionAnmelden(); // 1.1 Kollisionen prüfen (Skript-Beispiele)
 (await import("../src/skizze/befehle.ts")).skizzenBefehleAnmelden(); // F11 B7: Skizzenbefehle (Skript-Beispiele)
 if (!(await (await import("../src/skizze/modell.ts")).loeserLaden())) throw new Error("Löser lädt nicht");
 regionenStarten();

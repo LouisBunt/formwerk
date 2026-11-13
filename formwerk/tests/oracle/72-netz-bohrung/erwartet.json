@@ -1,0 +1,19 @@
+{
+  "quelle": "analytisch",
+  "methode": "Würfel k = 20 minus M3-Durchgang d = 3,4 + 0,2 durch die ganze Höhe (der innere Würfel verschwindet im Vereinen): V = k³ − πr²k, A = 6k² − 2πr² + 2πrk; das Loch ist im Netz ein eingeschriebenes Vieleck (Werkzeug „fein“ tesselliert: Sehne s = 0,0002 × 16 = 0,0032 mm): um höchstens s × Mantel 2πrk kleiner – Toleranz rel 2 × s · 2πrk / V, Oberfläche 0,02 mm",
+  "werte": {"k": 20, "r": "(3.4 + 0.2)/2", "s": 0.0032},
+  "koerper": 1,
+  "volumen": "k^3 - pi*r^2*k",
+  "flaeche": "6*k^2 - 2*pi*r^2 + 2*pi*r*k",
+  "schwerpunkt": [0, 0, "k/2"],
+  "huelle": {"min": ["-k/2", "-k/2", 0], "max": ["k/2", "k/2", "k"]},
+  "vergleich": ["koerper", "volumen", "flaeche", "schwerpunkt", "huelle"],
+  "toleranz": {"rel": "2*s*2*pi*r*k/(k^3 - pi*r^2*k)", "oberflaeche": 0.02},
+  "roundtrip": ["stl", "3mf"],
+  "form": {
+    "abziehen": [
+      {"quader": ["k", "k", "k"], "um": ["-k/2", "-k/2", 0]},
+      {"zylinder": {"r": "r", "h": "k + 2"}, "um": [0, 0, -1]}
+    ]
+  }
+}

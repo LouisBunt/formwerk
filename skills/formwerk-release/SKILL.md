@@ -26,7 +26,8 @@ einsetzt (in Node-Tests „dev“). Neuerungen in `formwerk/LIESMICH.md` („Neu
   `npm run build:loeser` (Rust, `wasm32-unknown-unknown`, `wasm-bindgen`, Quelle `drittanbieter/skizzenloeser/`).
 
 ## Ablauf `npm run release -- --neu "…"` (`scripts/release.mjs`)
-1. `build:kern` (übersprungen, wenn `../native/build` ein Symlink ist – Worktree).
+1. `build:kern` (übersprungen, wenn `../native/build` ein Symlink ist – Worktree), danach die Referenzteile-Prüfung
+   (`scripts/oracle.ts`, beide Kerne): ein roter Fall bricht ab, Bericht in `release/oracle-bericht.md`.
 2. `vite build` → `dist/`; 3. `build:fern` → `dist-fern/formwerk-cli.mjs`; 4. `lizenzen` →
    `dist-lizenzen/DRITTANBIETER.txt` (`scripts/lizenzen-sammeln.mjs`).
 5. `electron-builder --linux AppImage pacman` → `release/` (legt fwkern, OCCT, CLI und Lizenzen als `extraResources` bei).
@@ -34,7 +35,7 @@ einsetzt (in Node-Tests „dev“). Neuerungen in `formwerk/LIESMICH.md` („Neu
 7. `scripts/archiv-paket.mjs` → Archivordner mit `.pacman`, `.AppImage`, `.run`, `installieren.sh`, `NEU.txt`,
    `SHA256SUMS`. Diesen Ordner liest der Updater (`electron/updater.cjs`): er prüft **immer** gegen `SHA256SUMS` und
    installiert per `pkexec pacman -U` (System) oder ersetzt das AppImage („Für mich“).
-Schalter: `--ersetzt`, `--archiv`, `--ordner`, `--ueberschreiben`, `--ohne-bau`, `--ohne-archiv`.
+Schalter: `--ersetzt`, `--archiv`, `--ordner`, `--ueberschreiben`, `--ohne-bau`, `--ohne-archiv`, `--ohne-oracle`.
 Veröffentlichen auf GitHub (Releases mit `.run`, `.AppImage`, `SHA256SUMS`) macht der Maintainer von Hand.
 
 ## Regeln

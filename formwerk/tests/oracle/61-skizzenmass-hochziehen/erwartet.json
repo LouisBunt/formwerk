@@ -1,0 +1,12 @@
+{
+  "quelle": "analytisch",
+  "methode": "Untere Linie a → L symmetrisch um ihre Mitte (x = a/2): Rechteck x a/2 − L/2 … a/2 + L/2, y 0 … b; hochgezogen h: V = Lbh, A = 2(Lb + bh + hL), Schwerpunkt (a/2, b/2, h/2); Flächen 6",
+  "werte": {"a": 40, "b": 20, "L": 60, "h": 8},
+  "koerper": 1,
+  "volumen": "L*b*h",
+  "flaeche": "2*(L*b + b*h + h*L)",
+  "schwerpunkt": ["a/2", "b/2", "h/2"],
+  "huelle": {"min": ["a/2 - L/2", 0, 0], "max": ["a/2 + L/2", "b", "h"]},
+  "flaechen": 6,
+  "form": {"quader": ["L", "b", "h"], "um": ["a/2 - L/2", 0, 0]}
+}

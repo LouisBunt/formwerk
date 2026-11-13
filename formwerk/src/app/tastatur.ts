@@ -40,16 +40,18 @@ import { ZAHLENMODUS_IDS } from "./ansicht/ziehen.ts";
 import { auswahlModus, sucheOffen, uebernehmen, zustand } from "./zustand.ts";
 import { schnitt, schnittBereich, schnittEinAus } from "./ansicht/schnitt.ts";
 import { allesEinblenden, auswahlAusblenden } from "./sichtbarkeit.ts";
-import { hilfeKontext, tourSchritt, tourStarten } from "./hilfe/zustand.ts";
+import { hilfeKontext, hilfeOffen, hilfeSchliessen, tourSchritt, tourStarten } from "./hilfe/zustand.ts";
 
 // Offene Ausklappliste einer kompakten Gruppe (Gruppen-Id). Hier statt in Kopf.tsx, weil Escape sie zuerst
 // schließen muss – auch wenn der Fokus gar nicht in der Liste steht.
 export const offeneListe = signal<string | null>(null);
 
 // Gilt die offene Liste noch? Endet der Befehl oder verschwindet die Gruppe, ist sie von selbst zu.
+// 1.1: die Überlauf-Liste der Vorschläge (Leiste ohne Befehl, Kopf.tsx) – Esc schließt auch sie zuerst
+export const VORSCHLAG_LISTE = "vorschlaege";
 export function listeOffen(): string | null {
   const id = offeneListe.peek();
-  return id !== null && anforderung.peek()?.gruppen?.some((g) => g.id === id) ? id : null;
+  return id !== null && (anforderung.peek()?.gruppen?.some((g) => g.id === id) || (id === VORSCHLAG_LISTE && !aktiv.peek())) ? id : null;
 }
 
 // ── Fenster des App-Rahmens (F0-4): Menü, Startfenster, Einstellungen, „Über“ – hier statt in den Komponenten, weil
@@ -328,6 +330,13 @@ export function tasteGedrueckt(e: KeyboardEvent) {
     e.preventDefault();
     e.stopPropagation();
     offeneListe.value = null;
+    return;
+  }
+  // 1.1: Das Hilfe-Fenster (nicht modal) schließt mit Esc auch ohne Fokus darin – solange kein Werkzeug läuft; sonst bricht
+  // Esc zuerst das Werkzeug ab und die Hilfe bleibt daneben offen. Vor dem Aufheben der Auswahl und dem Skizzenmodus.
+  if (taste === "Escape" && hilfeOffen.peek() && !aktiv.peek()) {
+    e.preventDefault();
+    hilfeSchliessen();
     return;
   }
   // Esc ist Weiterarbeiten: eine stehende Meldung (auch ein Fehler) geht weg – mit dem Abbrechen bzw. Auswahl-Aufheben

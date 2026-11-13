@@ -53,6 +53,7 @@ bohrungAnmelden();
 (await import("../src/werkzeuge/armierung.ts")).armierungAnmelden(); // F9
 (await import("../src/werkzeuge/ebenen.ts")).ebenenBefehleAnmelden(); // F11 A2: Konstruktionsebenen
 (await import("../src/zerleger/befehl.ts")).zerlegerAnmelden(); // 0.95 STL-Zerleger
+(await import("../src/werkzeuge/kollision.ts")).kollisionAnmelden(); // 1.1 Kollisionen prüfen
 (await import("../src/skizze/befehle.ts")).skizzenBefehleAnmelden(); // F11 B7: Skizzenbefehle fernfähig
 if (!(await (await import("../src/skizze/modell.ts")).loeserLaden())) throw new Error("Löser lädt nicht");
 regionenStarten();
@@ -1197,6 +1198,33 @@ await test("K2 per Fern: teile.suchen findet Bedingungen und Maße (typ, regel, 
   const h2 = (await objektGeometrie(zustand.peek().szene.objekte.get(q.id)!))!;
   assert.deepEqual([h2.min[2], h2.max[2]].map((x) => Math.round(x * 1e6) / 1e6), [-2, 14]);
   aufgeraeumt("K2 Fern");
+});
+
+await test("Zerleger per Fern (Prüffund zerleger2): Optionen in beliebiger Reihenfolge, Ablage plant nicht neu", async () => {
+  const { zerlegerZaehler } = await import("../src/zerleger/plan.ts");
+  const platte = async () => {
+    await neueSzene();
+    return (await befehlRufen({ id: "koerper.quader", antworten: ["@0,0,0", "600 100", "20"] })).neu[0];
+  };
+  // fugen= vor mittelebene=, stufen=/duebel= nach kanaele=keine: die Gruppen stehen immer in der Frage (gesperrt, solange
+  // sie nicht wirken) – durchgehend gilt, sobald die Mittelebene an ist: beide Hälften bei x = 200 und 400 → 3 + 3 Teile
+  // (versetzt wären es 3 + 4)
+  const q = await platte();
+  const r = await befehlRufen({ id: "druck.zerleger", auswahl: { objekte: [q] }, antworten: ["fugen=durchgehend", "mittelebene=auto", "kanaele=keine", "stufen=fest", "duebel=cfk-4", "ablage=zusammen", "fertig"] });
+  assert.equal(r.neu.length, 6);
+  aufgeraeumt("Zerleger Reihenfolge");
+  // Ablage ändert den Plan nicht: dreimal umschalten rechnet keinen Plan mehr als einmal setzen
+  const plaene = async (antworten: string[]) => {
+    const id = await platte();
+    const p0 = zerlegerZaehler.plaene;
+    await befehlRufen({ id: "druck.zerleger", auswahl: { objekte: [id] }, antworten: [...antworten, "fertig"] });
+    return zerlegerZaehler.plaene - p0;
+  };
+  const einmal = await plaene(["kanaele=keine", "ablage=zusammen"]);
+  const oft = await plaene(["kanaele=keine", "ablage=zusammen", "ablage=drucklage", "ablage=zusammen", "ablage=drucklage", "ablage=zusammen"]);
+  assert.equal(oft, einmal);
+  assert.equal(einmal, 2); // Start und kanaele=keine
+  aufgeraeumt("Zerleger Ablage");
 });
 
 console.log(`\nAlle ${n} Fern-Befehl-Tests bestanden (Kern: ${kernArt}).`);

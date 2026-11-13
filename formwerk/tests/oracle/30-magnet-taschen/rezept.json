@@ -1,0 +1,11 @@
+{
+  "notiz": "Platte 40 × 40 × 10 mit vier offenen 6×2-Magnettaschen zum Kleben (druck.magnet, Startwerte), Orte von Hand",
+  "schritte": [
+    {"befehl": "koerper.quader", "parameter": {"ecke": [0, 0, 0], "groesse": [40, 40, 10]}, "als": "$p"},
+    {
+      "befehl": "druck.magnet",
+      "auswahl": {"objekte": []},
+      "antworten": ["g=6x2", "t=kleben", "sockel=aus", "@8,8,10", "@32,8,10", "@8,32,10", "@32,32,10", "fertig"]
+    }
+  ]
+}

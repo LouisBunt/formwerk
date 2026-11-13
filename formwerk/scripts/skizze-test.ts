@@ -762,14 +762,48 @@ await test("Review: Kreis-Versatz außen 2 → r 12, innen 2 → r 8, innen 12 �
   nahe(r(mit.modell, zweit.ziele[0]), 20, 1e-9, "zweiter Versatz folgt in einem Lösen");
 });
 
-await test("Review: Ecke am Versatz-Ziel abgelehnt, an der Quelle bleibt der Versatz; Fase-Hilfspunkt verschwindet mit seinen Regeln", async () => {
+await test("1.1 Ecke am Versatz-Ziel: R ≥ Abstand → über die Quelle (R − 2 außen, R + 2 innen), der Versatz bleibt; sonst und bei Fasen wird er gelöst; an der Quelle bleibt er; Fase-Hilfspunkt verschwindet mit seinen Regeln", async () => {
   await neueSzene();
   const o = await rechteck4020();
   const v = versatzAnlegen(skizze(o.id).modell, 5, 2, "aussen");
   assert.ok(!("fehler" in v));
   const zielPunkt = v.modell.elemente.find((e) => e.n === v.ziele[0])!.p[1];
+  const radius = (m: typeof v.modell, n: number) => {
+    const e = m.elemente.find((x) => x.n === n)!;
+    const lage = (k: number) => m.punkte.find((p) => p.n === k)!;
+    return Math.hypot(lage(e.p[0]).u - lage(e.p[1]).u, lage(e.p[0]).v - lage(e.p[1]).v);
+  };
+  // R 5 am Versatz (außen, Abstand 2): die Quelle bekommt R 3 (eigenes Maß), der versetzte Bogen genau R 5, der Versatz
+  // bleibt; `bogen` ist der Bogen am Ziel (der angeklickten Ecke), ohne eigenes Maß
+  const r5 = eckeRunden(v.modell, zielPunkt, 5);
+  assert.ok(!("fehler" in r5), JSON.stringify(r5));
+  assert.match(r5.hinweis ?? "", /über die Quelle gerundet: dort R 3, am Versatz R 5/);
+  const x5 = r5.modell.masse.find((x) => x.art === "versatz")!;
+  assert.ok(x5, "der Versatz bleibt");
+  nahe(radius(r5.modell, r5.bogen!), 5, 1e-9, "Versatz R 5");
+  const quellBogen = x5.quellen![x5.ziele!.indexOf(r5.bogen!)];
+  nahe(radius(r5.modell, quellBogen), 3, 1e-9, "Quelle R 3");
+  assert.ok(r5.modell.masse.some((x) => x.art === "radius" && x.refs[0] === quellBogen && x.wert === 3), "Radius-Maß an der Quelle");
+  assert.ok(!r5.modell.masse.some((x) => x.refs.includes(r5.bogen!) && x.art === "radius"), "kein Maß am Ziel-Bogen");
+  // R 1 < Abstand 2 außen: an der Quelle unmöglich → Versatz gelöst, die Ecke nur am (nun freien) Ziel
   const r1 = eckeRunden(v.modell, zielPunkt, 1);
-  assert.ok("fehler" in r1 && /Versatz/.test(r1.fehler));
+  assert.ok(!("fehler" in r1), JSON.stringify(r1));
+  assert.match(r1.hinweis ?? "", /Versatz gelöst/);
+  assert.ok(!r1.modell.masse.some((x) => x.art === "versatz"));
+  nahe(radius(r1.modell, r1.bogen!), 1, 1e-9, "R 1 am früheren Ziel");
+  // innen (Abstand 2): R 1 am Versatz → Quelle R 3
+  const vi = versatzAnlegen(skizze(o.id).modell, 5, 2, "innen");
+  assert.ok(!("fehler" in vi));
+  const innenPunkt = vi.modell.elemente.find((e) => e.n === vi.ziele[0])!.p[1];
+  const ri = eckeRunden(vi.modell, innenPunkt, 1);
+  assert.ok(!("fehler" in ri), JSON.stringify(ri));
+  assert.match(ri.hinweis ?? "", /dort R 3, am Versatz R 1/);
+  const xi = ri.modell.masse.find((x) => x.art === "versatz")!;
+  nahe(radius(ri.modell, ri.bogen!), 1, 1e-9, "innen R 1");
+  nahe(radius(ri.modell, xi.quellen![xi.ziele!.indexOf(ri.bogen!)]), 3, 1e-9, "Quelle R 3");
+  // Fase am Ziel: Versatz gelöst, Fase am früheren Ziel
+  const fz = eckeFasen(v.modell, zielPunkt, 2);
+  assert.ok(!("fehler" in fz) && /Versatz gelöst/.test(fz.hinweis ?? "") && !fz.modell.masse.some((x) => x.art === "versatz"), JSON.stringify("fehler" in fz ? fz : fz.hinweis));
   const r2 = eckeRunden(v.modell, 3, 1);
   assert.ok(!("fehler" in r2) && r2.modell.masse.some((x) => x.art === "versatz") && r2.entfernt === 0, "Versatz bleibt (K3: Ecke an der Quelle)");
   const f = eckeFasen(skizze(o.id).modell, 3, 5);
@@ -778,6 +812,69 @@ await test("Review: Ecke am Versatz-Ziel abgelehnt, an der Quelle bleibt der Ver
   assert.equal(regeln.length, 4);
   const ohne = regelnLoeschen(regelnLoeschen(f.modell, regeln.slice(0, 2)), regeln.slice(2));
   assert.equal(ohne.punkte.some((p) => p.n === 3), false, "virtuelle Ecke weg");
+});
+
+await test("1.1 Review: Ecken-Lauf mit einer Ecke am Versatz-Ziel – die nächste Ecke bekommt R 5 (nicht den Radius der Quelle), in beiden Reihenfolgen; die Linien bleiben", async () => {
+  // Rechteck 40 × 20 mit Versatz außen 2, daneben ein zweites (100, 0)–(140, 20); ein Lauf R 5 über die Ziel-Ecke (−2, −2)
+  // und die Ecke (100, 0). Soll: Ziel-Bogen R 5 (Quelle R 3, eigenes Maß), Bogen an (100, 0) R 5 mit Mitte (105, 5) und
+  // Tangentenpunkten (105, 0) / (100, 5) – nicht „gleich“ zur Quelle (R 3, die Linien rückten um 0,75 mm)
+  const radiusVon = (m: SkizzenObjekt["modell"], n: number) => {
+    const e = m.elemente.find((x) => x.n === n)!;
+    return G.abstand(punktLageVon(m, e.p[0]), punktLageVon(m, e.p[1]));
+  };
+  for (const reihenfolge of ["ziel zuerst", "ziel danach"] as const) {
+    await neueSzene();
+    const o = await rechteck4020();
+    await bedienen("kurven.rechteck", {}, klick([100, 0, 0]), klick([140, 20, 0]));
+    uebernehmen("Auswahl", { ...zustand.value, auswahl: { objekte: [], teile: [] } }, true);
+    await bedienen("kurven.versatz", {}, an(o, 5, [20, 0, 0]), wahl("seite", "aussen"), tippen(2));
+    const m0 = skizze(o.id).modell;
+    const x0 = m0.masse.find((x) => x.art === "versatz")!;
+    const lage = (e: number) => m0.elemente.find((x) => x.n === e)!.p.map((n) => punktLageVon(m0, n));
+    const zielUnten = x0.ziele!.find((n) => lage(n).every((q) => Math.abs(q[1] + 2) < 1e-9))!;
+    const zweitUnten = m0.elemente.find((e) => e.art === "linie" && lage(e.n).every((q) => Math.abs(q[1]) < 1e-9 && q[0] >= 99))!.n;
+    const zielKlick = an(o, zielUnten, [-1.9, -2, 0]), zweitKlick = an(o, zweitUnten, [100.1, 0, 0]);
+    const klicks = reihenfolge === "ziel zuerst" ? [zielKlick, zweitKlick] : [zweitKlick, zielKlick];
+    await bedienen("kurven.ecke", { parameter: { art: "rundung" } }, tippen(5), ...klicks, { art: "fertig" });
+    const m = skizze(o.id).modell;
+    const x = m.masse.find((y) => y.art === "versatz");
+    assert.ok(x, `${reihenfolge}: der Versatz bleibt (Meldung: ${meldung.value?.text ?? "–"})`);
+    const boegen = m.elemente.filter((e) => e.art === "bogen");
+    const zweit = boegen.find((e) => punktLageVon(m, e.p[0])[0] > 99)!;
+    assert.ok(zweit, `${reihenfolge}: Bogen an (100, 0)`);
+    nahe(radiusVon(m, zweit.n), 5, 1e-6, `${reihenfolge}: R 5 an (100, 0)`);
+    const [mi, a, b] = zweit.p.map((n) => punktLageVon(m, n));
+    nahe(G.abstand(mi, [105, 5]), 0, 1e-6, `${reihenfolge}: Mitte (105, 5)`);
+    nahe(Math.min(G.abstand(a, [105, 0]) + G.abstand(b, [100, 5]), G.abstand(a, [100, 5]) + G.abstand(b, [105, 0])), 0, 1e-6, `${reihenfolge}: Tangentenpunkte`);
+    const zielB = x!.ziele!.find((n) => m.elemente.find((e) => e.n === n)?.art === "bogen")!;
+    nahe(radiusVon(m, zielB), 5, 1e-6, `${reihenfolge}: Ziel R 5`);
+    nahe(radiusVon(m, x!.quellen![x!.ziele!.indexOf(zielB)]), 3, 1e-6, `${reihenfolge}: Quelle R 3`);
+    assert.ok(!m.bedingungen.some((y) => y.art === "gleich" && y.refs.includes(x!.quellen![x!.ziele!.indexOf(zielB)])), `${reihenfolge}: die Quelle ist an nichts „gleich“`);
+  }
+});
+
+await test("1.1 Review: zwei Versätze derselben Quelle (außen und innen 2) – eine Ecke am Außen-Ziel löst nur den Außen-Versatz, der innere bleibt; der Hinweis sagt warum", async () => {
+  await neueSzene();
+  const o = await rechteck4020();
+  const aussen = versatzAnlegen(skizze(o.id).modell, 5, 2, "aussen");
+  assert.ok(!("fehler" in aussen));
+  const beide = versatzAnlegen(aussen.modell, 5, 2, "innen");
+  assert.ok(!("fehler" in beide));
+  const m = beide.modell;
+  const ecke = m.elemente.find((e) => e.n === aussen.ziele[0])!.p[1];
+  // R 3 außen hieße Quelle R 1, innen dann R −1: der Innen-Versatz könnte nicht folgen (früher still gelöst, Hinweis
+  // „der Versatz bleibt“)
+  const r = eckeRunden(m, ecke, 3);
+  assert.ok(!("fehler" in r), JSON.stringify(r));
+  assert.match(r.hinweis ?? "", /Versatz gelöst \(ein weiterer Versatz derselben Quelle/);
+  const versaetze = r.modell.masse.filter((x) => x.art === "versatz");
+  assert.deepEqual(versaetze.map((x) => x.n), [beide.n], "nur der innere bleibt");
+  assert.equal(r.modell.elemente.filter((e) => e.art === "bogen").length, 1, "die Quelle bleibt eckig");
+  nahe(G.abstand(punktLageVon(r.modell, r.modell.elemente.find((e) => e.n === r.bogen)!.p[0]), punktLageVon(r.modell, r.modell.elemente.find((e) => e.n === r.bogen)!.p[1])), 3, 1e-9, "R 3 am früheren Außen-Ziel");
+  // R 5 außen (Quelle R 3, innen R 1) geht weiter über die Quelle, beide Versätze bleiben
+  const r5 = eckeRunden(m, ecke, 5);
+  assert.ok(!("fehler" in r5) && /der Versatz bleibt/.test(r5.hinweis ?? ""), JSON.stringify("fehler" in r5 ? r5 : r5.hinweis));
+  assert.equal(r5.modell.masse.filter((x) => x.art === "versatz").length, 2);
 });
 
 await test("Review: überbestimmendes Maß mit anderem Wert → getrieben; Platzierung am eigenen Endpunkt bleibt Länge; Winkel > 180° treibend", async () => {
@@ -1415,6 +1512,20 @@ await test("Review masse: messen.abstand zweier Skizzenpunkte misst den echten A
   const m = skizze(o.id).modell.masse.at(-1)!;
   assert.equal(m.art, "abstand");
   nahe(m.wert, Math.hypot(20, 8));
+});
+
+await test("1.1 Review: messen.abstand in der offenen Skizze – erst eine Körperecke, dann ein Skizzenpunkt → Abstand Punkt–Punkt (wie bis 1.0, nicht „nicht mischen“)", async () => {
+  await neueSzene();
+  await bedienen("koerper.quader", {}, klick([50, 0, 0]), tippen(20, 20), tippen(10)); // Welt [50, 70] × [0, 20] × [0, 10]
+  const q = neueste("koerper");
+  uebernehmen("Auswahl leer", { ...zustand.peek(), auswahl: { objekte: [], teile: [] } }, true);
+  const o = await rechteck4020(); // die Skizze ist offen
+  assert.equal(skizzeAktiv.value, o.id);
+  uebernehmen("Auswahl leer", { ...zustand.peek(), auswahl: { objekte: [], teile: [] } }, true);
+  const p2 = o.modell.punkte.find((p) => Math.abs(p.u - 40) < 1e-9 && Math.abs(p.v) < 1e-9)!.n;
+  const f = await bedienen("messen.abstand", {}, klick([50, 0, 10], { fang: "Ecke", objekt: q.id, quelle: { objekt: q.id, art: "punkt" } }), an(o, p2, [40, 0, 0]), { art: "fertig" });
+  assert.match(f[2].hinweis, new RegExp(`^Abstand ${Math.hypot(10, 10).toLocaleString("de-DE", { maximumFractionDigits: 3 })} mm\\s+·\\s+Δx`), f[2].hinweis);
+  assert.equal(f[2].abgelehnt, undefined);
 });
 
 // ══ Strang K1 (0.9.x): Skizze-Bedienung ═════════════════════════════════════════════════════════════════════════

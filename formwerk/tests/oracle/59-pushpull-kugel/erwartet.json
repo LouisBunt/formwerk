@@ -1,0 +1,18 @@
+{
+  "quelle": "analytisch",
+  "methode": "Kugelfläche um d entlang der Außennormale versetzt = Kugel r + d um dieselbe Mitte: V = 4/3 π(r + d)³, A = 4π(r + d)²; eine Fläche",
+  "werte": {"r": 10, "d": 2, "R": "r + d"},
+  "koerper": 1,
+  "volumen": "4/3*pi*R^3",
+  "flaeche": "4*pi*R^2",
+  "schwerpunkt": [0, 0, 0],
+  "huelle": {"min": ["-R", "-R", "-R"], "max": ["R", "R", "R"]},
+  "flaechen": 1,
+  "kerne": {
+    "wasm": {
+      "fehler": "Desktop-Kern",
+      "notiz": "Kern-Vertrag flaechenVersetzen: Kugeln, Kegel und Tori versetzt nur fwkern über BRepOffset_MakeOffset, der WASM-Adapter meldet nicht_unterstuetzt (kein eigener OCCT-WASM-Bau, F11 offene Frage 1)"
+    }
+  },
+  "form": {"kugel": "R"}
+}

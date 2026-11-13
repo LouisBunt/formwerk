@@ -1,0 +1,12 @@
+{
+  "quelle": "analytisch",
+  "methode": "Tasche u × v × t in der Oberseite (Region berührt den Körper, nach innen = abziehen): V = abc − uvt, A = 2(ab + bc + ca) + 2(u + v)t (Deckel verliert, Taschengrund gewinnt uv); Schwerpunkt aus Platte und Tasche (Mitte (20, 15, c − t/2)); Flächen 6 + 5",
+  "werte": {"a": 40, "b": 30, "c": 10, "u": 20, "v": 10, "t": 4, "V1": "a*b*c", "V2": "u*v*t"},
+  "koerper": 1,
+  "volumen": "V1 - V2",
+  "flaeche": "2*(a*b + b*c + c*a) + 2*(u + v)*t",
+  "schwerpunkt": ["a/2", "b/2", "(V1*c/2 - V2*(c - t/2))/(V1 - V2)"],
+  "huelle": {"min": [0, 0, 0], "max": ["a", "b", "c"]},
+  "flaechen": 11,
+  "form": {"abziehen": [{"quader": ["a", "b", "c"]}, {"quader": ["u", "v", "t + 1"], "um": [10, 10, "c - t"]}]}
+}

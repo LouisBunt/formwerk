@@ -1,0 +1,7 @@
+{
+  "notiz": "Quader 40 × 20 × 10 als Erzeuger; Stapel-Schritt setzen ändert Breite 60 und Höhe 15 (erzeuger.setzen: Breite um die Mitte der Grundfläche, Höhe nach oben)",
+  "schritte": [
+    {"befehl": "koerper.quader", "parameter": {"ecke": [0, 0, 0], "groesse": [40, 20, 10]}, "als": "$q"},
+    {"setzen": {"id": "$q", "parameter": {"breite": 60, "hoehe": 15}}}
+  ]
+}

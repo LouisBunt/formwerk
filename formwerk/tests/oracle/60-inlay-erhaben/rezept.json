@@ -1,0 +1,12 @@
+{
+  "notiz": "Platte 20 × 20 × 9,95; Rechteck 10 × 8 auf der Oberseite als Inlay (koerper.inlay): Tasche 1 tief, Einleger 0,25 erhaben, Spalt 0 – zwei Körper",
+  "schritte": [
+    {"befehl": "koerper.quader", "parameter": {"ecke": [0, 0, 0], "groesse": [20, 20, 9.95]}, "als": "$p"},
+    {"befehl": "kurven.rechteck", "auswahl": {"objekte": []}, "antworten": ["@4,5,9.95", "10 8"], "als": "$r"},
+    {
+      "befehl": "koerper.inlay",
+      "auswahl": {"objekte": ["$r"]},
+      "antworten": ["sitz=lose", "1 0.25 0", "fertig"]
+    }
+  ]
+}

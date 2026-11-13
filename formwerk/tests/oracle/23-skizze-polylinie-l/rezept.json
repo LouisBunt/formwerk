@@ -1,0 +1,11 @@
+{
+  "notiz": "Skizze: geschlossene Polylinie als L-Profil (0,0)–(60,0)–(60,8)–(8,8)–(8,40)–(0,40), 20 mm hochgezogen",
+  "schritte": [
+    {
+      "befehl": "kurven.polylinie",
+      "parameter": {"punkte": [[0, 0, 0], [60, 0, 0], [60, 8, 0], [8, 8, 0], [8, 40, 0], [0, 40, 0]], "geschlossen": true},
+      "als": "$l"
+    },
+    {"befehl": "koerper.hochziehen", "parameter": {"profil": "$l", "hoehe": 20}}
+  ]
+}

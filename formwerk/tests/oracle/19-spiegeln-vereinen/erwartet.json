@@ -1,0 +1,17 @@
+{
+  "quelle": "analytisch",
+  "methode": "Block [−a, a] × [0, a] × [0, c] (Original + Spiegelbild an x = 0) plus zwei Zapfen r × h bei (±a/2, a/2) auf dem Deckel: V = 2a²c + 2πr²h, A = 2(2a·a + a·c + 2a·c) + 2 · 2πrh (der Deckel verliert und der Zapfen gewinnt je πr²); Schwerpunkt z aus Block (c/2) und Zapfen (c + h/2)",
+  "werte": {"a": 30, "c": 10, "r": 6, "h": 15, "V1": "2*a*a*c", "V2": "2*pi*r^2*h"},
+  "koerper": 1,
+  "volumen": "V1 + V2",
+  "flaeche": "2*(2*a*a + a*c + 2*a*c) + 2*2*pi*r*h",
+  "schwerpunkt": [0, "a/2", "(V1*c/2 + V2*(c + h/2))/(V1 + V2)"],
+  "huelle": {"min": ["-a", 0, 0], "max": ["a", "a", "c + h"]},
+  "form": {
+    "vereinen": [
+      {"quader": ["2*a", "a", "c"], "um": ["-a", 0, 0]},
+      {"zylinder": {"r": "r", "h": "h"}, "um": ["a/2", "a/2", "c"]},
+      {"zylinder": {"r": "r", "h": "h"}, "um": ["-a/2", "a/2", "c"]}
+    ]
+  }
+}

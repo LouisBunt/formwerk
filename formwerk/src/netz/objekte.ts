@@ -139,16 +139,34 @@ export async function netzBooleanRechnen(s: Szene, art: BooleanNetzArt, ids: rea
   }
 }
 
+// Maße, die an einem Körper hängen, der unter gleicher Id zum Netz wird: ein Netz hat weder Flächen-Tags noch eine
+// Kern-Info – Maße auf Tags ließen das Projekt nicht mehr speichern („Tag … gibt es an … nicht“), Punktmaße wären nie
+// wieder messbar (massMessen kennt nur Körper). Sie fallen deshalb weg, wie bei jeder anderen Änderung, die die
+// gemessenen Flächen entfernt (masseNachfuehren).
+export function masseAmKoerper(s: Szene, id: string): string[] {
+  if (s.objekte.get(id)?.art !== "koerper") return [];
+  return [...s.objekte.values()].filter((m) => m.art === "mass" && m.ziele.some((z) => z.objekt === id)).map((m) => m.id);
+}
+
 export function netzBooleanSzene(s: Szene, r: { netz: NetzDaten; ziel: Teil; werkzeuge: Teil[] }): Szene {
   const weg = r.werkzeuge.map((w) => w.id).filter((id) => id !== r.ziel.id);
-  return mitObjekt(ohneObjekte(s, weg), alsNetzObjekt(r.ziel, r.netz));
+  return mitObjekt(ohneObjekte(s, [...weg, ...masseAmKoerper(s, r.ziel.id)]), alsNetzObjekt(r.ziel, r.netz));
 }
 
 export async function netzBoolean(art: BooleanNetzArt, ids: readonly string[], o: { kontext?: SchrittKontext } = {}): Promise<string> {
   const kx = o.kontext ?? global;
   const r = await netzBooleanRechnen(kx.zustand().szene, art, ids, { signal: kx.signal });
   const z = kx.zustand();
+  const masse = masseAmKoerper(z.szene, r.ziel.id).length;
+  const vorher = meldung.peek();
   kx.uebernehmen(NETZ_BOOLEAN_NAMEN[art], { szene: netzBooleanSzene(z.szene, r), auswahl: { objekte: [r.ziel.id], teile: [] } });
+  if (masse) {
+    // zusammen mit dem, was uebernehmen eben selbst gemeldet hat (Druckhilfe-Regeln)
+    const regeln = meldung.peek() !== vorher ? meldung.peek() : null;
+    const text = `${masse === 1 ? "Ein Maß" : `${masse} Maße`} auf „${r.ziel.name}“ entfernt – das Ergebnis ist ein Netzkörper`;
+    // Stufe und Ort einer Warnung bleiben (API-Review 1.1), nur der Text kommt dazu
+    meldung.value = regeln ? { ...regeln, text: `${text} · ${regeln.text}` } : { text, art: "info" };
+  }
   return r.ziel.id;
 }
 
@@ -205,13 +223,16 @@ export async function netzSchneiden(id: string, ebene: { punkt: Vec3; normale: V
   const r = await netzDienst().anfrage("schneiden", { netz: n.netz, ebene: { normale: lokal, abstand } }, { signal: kx.signal });
   if (!r.oben || !r.unten) throw new NetzFehler("leer", "Die Ebene schneidet das Netz nicht", { reparierbar: false });
   const z = kx.zustand();
-  let s = ohneObjekte(z.szene, [id]);
+  // Erst die Hälften anlegen, dann das Original löschen (wie der Zerleger): liegt es allein in seiner Gruppe, bliebe die
+  // sonst leer zurück und fiele weg – die Hälften zeigten auf eine Gruppe, die es nicht mehr gibt
+  let s = z.szene;
   const neu: NetzObjekt[] = [];
   for (const [teil, wort] of [[r.oben, "oben"], [r.unten, "unten"]] as const) {
     const x: NetzObjekt = { ...alsNetzObjekt(n, teil), id: neueId(), name: `${n.name} ${wort}` };
     s = mitObjekt(s, x);
     neu.push(x);
   }
+  s = ohneObjekte(s, [id]);
   kx.uebernehmen(`${n.name} schneiden`, { szene: s, auswahl: { objekte: neu.map((x) => x.id), teile: [] } });
   return neu.map((x) => x.id);
 }

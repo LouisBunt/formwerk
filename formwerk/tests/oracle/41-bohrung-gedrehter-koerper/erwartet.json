@@ -1,0 +1,18 @@
+{
+  "quelle": "analytisch",
+  "methode": "Gedreht um die Mitte (20, 10): Quader x 10…30, y −10…30; zwei Durchgänge d = 5,5 + 0,2 bei (20, 10) und (20, 25): V = abc − 2πr²c, A = 2(ab + bc + ca) − 4πr² + 4πrc, Schwerpunkt y aus Quader (10) und Löchern (10, 25); Flächen 6 + 2",
+  "werte": {"a": 40, "b": 20, "c": 10, "r": "(5.5 + 0.2)/2", "V0": "a*b*c", "Vl": "pi*r^2*c"},
+  "koerper": 1,
+  "volumen": "V0 - 2*Vl",
+  "flaeche": "2*(a*b + b*c + c*a) - 4*pi*r^2 + 4*pi*r*c",
+  "schwerpunkt": [20, "(V0*10 - Vl*10 - Vl*25)/(V0 - 2*Vl)", "c/2"],
+  "huelle": {"min": [10, -10, 0], "max": [30, 30, "c"]},
+  "flaechen": 8,
+  "form": {
+    "abziehen": [
+      {"quader": ["b", "a", "c"], "um": [10, -10, 0]},
+      {"zylinder": {"r": "r", "h": "c + 2"}, "um": [20, 10, -1]},
+      {"zylinder": {"r": "r", "h": "c + 2"}, "um": [20, 25, -1]}
+    ]
+  }
+}

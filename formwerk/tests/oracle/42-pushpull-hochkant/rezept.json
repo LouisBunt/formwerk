@@ -1,0 +1,15 @@
+{
+  "notiz": "Quader 40 × 20 × 10 um 90° um Y hochkant gedreht (auf dem Boden gehalten), dann die neue Oberseite per Push/Pull 5 mm höher",
+  "schritte": [
+    {"befehl": "koerper.quader", "parameter": {"ecke": [0, 0, 0], "groesse": [40, 20, 10]}, "als": "$q"},
+    {"befehl": "transform.drehen", "auswahl": {"objekte": ["$q"]}, "antworten": ["y", "90"]},
+    {"pruefe": {"objekt": "$q", "min": [15, 0, 0], "max": [25, 20, 40]}},
+    {
+      "befehl": "bearbeiten.versatz",
+      "parameter": {
+        "flaechen": {"objekt": "$q", "art": "flaeche", "filter": {"extrem": "oben"}, "anzahl": 1},
+        "abstand": 5
+      }
+    }
+  ]
+}

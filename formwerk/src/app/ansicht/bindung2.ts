@@ -84,7 +84,8 @@ import { skizzeAktiv, skizzeBetreten, skizzenStand, skizzeVerlassen } from "../.
 import { weltPolylinien } from "../../skizze/skizze.ts";
 import { ebeneStarten } from "../../werkzeuge/ebenen.ts";
 import { exaktAnfordernSetzen, fangErlaubt, fangExaktSetzen, fangHilfe, fangpunkteSetzen, fangpunkteVergessen, greifpunkt, merkpunkteLeeren, punktMitFang } from "./fang.ts";
-import { infoFertig, infoVon } from "../infos.ts";
+import { anzeigeNetzQuelleSetzen, huelleMelden, infoFertig, infoVon, lokaleHuelleFertig, punktHuelle } from "../infos.ts";
+import { type HuellNetz, konvexNetz, quaderNetz } from "../../werkzeuge/huellkoerper.ts";
 import { type GriffArt, istRing } from "./gizmo.ts";
 import { type DirektArt, istDirekt } from "./direktgriffe.ts";
 import { VERSATZ_ID, type VersatzParameter, wandZiel } from "../../werkzeuge/pushpull.ts";
@@ -120,6 +121,9 @@ export const doppelklickHakenSetzen = (h: DoppelklickHook<Treffer> | null) => vo
 
 const netze = new Map<string, Promise<Netz>>(); // "handle|qualitaet" → Netz
 const fertigeNetze = new Map<string, Netz>(); // dieselben, sobald da (Vorschau-Liste ohne Warten je Mausbewegung)
+// Hüllen aus den Anzeige-Netzen für die Breitphase der Kollisionsprüfung (app/infos.ts anzeigeHuelle): kein Kern-Aufruf;
+// unbearbeitete Importe zeichnen nur die grobe Vorschau-Qualität (± ihre größere Sehne, die Hülle bleibt nie zu klein)
+anzeigeNetzQuelleSetzen((h) => fertigeNetze.get(`${h}|anzeige`) ?? fertigeNetze.get(`${h}|vorschau`));
 function tessellieren(h: Handle, q: "vorschau" | "anzeige" = "anzeige"): Promise<Netz> {
   const key = `${h}|${q}`;
   let p = netze.get(key);
@@ -127,20 +131,76 @@ function tessellieren(h: Handle, q: "vorschau" | "anzeige" = "anzeige"): Promise
     zeichnet.value++;
     p = k().anfrage("tessellieren", { handle: h, qualitaet: q }).finally(() => zeichnet.value--);
     p.then(
-      (n) => netze.get(key) === p && fertigeNetze.set(key, n),
+      (n) => {
+        // 1.1: die Hülle des Netzes merken (Vorfilter ohne Kern, app/infos.ts) – bis auf die Sehnentoleranz genau
+        const b = punktHuelle(n.positionen);
+        if (b) huelleMelden(h, { ...b, toleranz: n.toleranz });
+        if (netze.get(key) === p) fertigeNetze.set(key, n);
+      },
       () => netze.delete(key),
     );
     netze.set(key, p);
-    if (netze.size > 400) {
-      const alt = netze.keys().next().value!;
-      netze.delete(alt);
-      fertigeNetze.delete(alt);
-    }
+    netzeKuerzen();
   }
   return p;
 }
+// Der Speicher hält höchstens NETZE_MAX Netze, die NICHT mehr gebraucht werden (Vorschauen, gelöschte oder geänderte
+// Körper) – die ältesten fliegen zuerst. Netze von Handles, die in der Szene stehen, bleiben immer: sonst verdrängte
+// sich der Speicher ab 401 verschiedenen Teilen selbst (große Baugruppe) – gleiche Teile bekämen eigene Netze statt
+// gemeinsamer Puffer, und jedes Verschieben vernetzte alles neu im Kern. Mehr Speicher kostet das nicht, die Ansicht
+// hält die gezeichneten Netze ohnehin. Ist alles geschützt, wird erst nach NETZE_LUFT weiteren Einträgen wieder gesucht.
+const NETZE_MAX = 400, NETZE_LUFT = 32;
+let netzeGeschuetzt = 0; // Größe nach dem letzten Kürzen, das nichts mehr fand
+function netzeKuerzen(): void {
+  if (netze.size <= NETZE_MAX || netze.size < netzeGeschuetzt + NETZE_LUFT) return;
+  const inSzene = new Set<string>();
+  for (const o of zustand.peek().szene.objekte.values()) if ("handle" in o) inSzene.add(String(o.handle));
+  for (const key of netze.keys()) {
+    if (netze.size <= NETZE_MAX) break;
+    if (inSzene.has(key.slice(0, key.indexOf("|")))) continue;
+    netze.delete(key);
+    fertigeNetze.delete(key);
+  }
+  netzeGeschuetzt = netze.size > NETZE_MAX ? netze.size : 0;
+}
+export const netzSpeicherGroesse = () => netze.size; // für Tests
 // Netz für die Vorschau-Liste: das angezeigte, wenn es das Handle schon gibt (Kopie-Vorschau), sonst „vorschau“
 const listenSchluessel = (h: Handle) => (netze.has(`${h}|anzeige`) ? `${h}|anzeige` : `${h}|vorschau`);
+
+// Detailstufe (1.1, Baugruppen): unbearbeitete Importe (Kaufteile, Bezug) gröber vernetzen – Sehnenfehler 2e-3 statt
+// 5e-4 der Hüllen-Diagonale, rund ein Drittel der Dreiecke. Eigene und bearbeitete Teile bleiben „anzeige“.
+export const anzeigeQualitaet = (o: SzObjekt): "vorschau" | "anzeige" => (o.art === "koerper" && o.herkunft && !o.herkunft.bearbeitet ? "vorschau" : "anzeige");
+
+// Hüllkörper (1.1, ansicht.huellkoerper): Anzeige-Netz je Handle bzw. Netz und Art einmal gebaut – gleiche Teile teilen
+// es (und damit die Puffer der Ansicht)
+const huellNetze = new Map<string, Promise<HuellNetz>>();
+const huellNetzeJeNetz = new WeakMap<NetzDaten, Map<string, Promise<HuellNetz>>>();
+function huellNetzVon(o: Extract<SzObjekt, { art: "koerper" | "netz" }>, art: "quader" | "konvex"): Promise<HuellNetz> {
+  if (o.art === "netz") {
+    let m = huellNetzeJeNetz.get(o.netz);
+    if (!m) huellNetzeJeNetz.set(o.netz, (m = new Map()));
+    let p = m.get(art);
+    if (!p) {
+      const pos = o.netz.positionen;
+      m.set(art, (p = Promise.resolve(art === "konvex" ? konvexNetz(pos) : quaderNetz(punktHuelle(pos) ?? { min: [0, 0, 0], max: [0, 0, 0] }))));
+    }
+    return p;
+  }
+  const h = o.handle;
+  const schluessel = `${h}|${art}`;
+  let p = huellNetze.get(schluessel);
+  if (!p) {
+    p = (async () => {
+      if (art === "konvex") return konvexNetz((await tessellieren(h, "vorschau")).positionen);
+      const b = lokaleHuelleFertig(h) ?? (await infoVon(h));
+      return quaderNetz(b);
+    })();
+    p.catch(() => huellNetze.delete(schluessel));
+    huellNetze.set(schluessel, p);
+    if (huellNetze.size > 20_000) huellNetze.delete(huellNetze.keys().next().value!);
+  }
+  return p;
+}
 
 // Ein Zug läuft (die Bindung hat ihn gestartet): sein Befehl (Ziehen, am Ring Drehen, am Würfel Skalieren – F11 A3),
 // sein Lauf und ein Loslassen, das vor seiner ersten Frage kam
@@ -158,6 +218,8 @@ export function strichAbbrechen(): boolean {
   aktiv?.zugBeenden(); // der Rest des Drucks wird verschluckt
   return true;
 }
+
+const darstellungVon = (o: SzObjekt) => (o.art === "koerper" || o.art === "netz" ? (o.darstellung ?? null) : null);
 
 export function ansichtBinden2(a: Ansicht2): () => void {
   aktiv = a;
@@ -249,7 +311,8 @@ export function ansichtBinden2(a: Ansicht2): () => void {
       zeichnet.value--;
     }
     const jetzt = zustand.peek().szene.objekte.get(o.id);
-    if (jetzt?.art !== "netz" || jetzt.netz !== o.netz || !jetzt.sichtbar) return; // inzwischen überholt
+    // inzwischen überholt – auch von „Hüllkörper zeigen“ (dessen Quader ist meist vor dem Netz fertig)
+    if (jetzt?.art !== "netz" || jetzt.netz !== o.netz || !jetzt.sichtbar || darstellungVon(jetzt) !== null) return;
     const erstes = a.koerperAnzahl() === 0;
     a.koerperSetzen(o.id, n.netz, jetzt.platzierung, { netzkoerper: true, kantenSegmente: n.kanten });
     a.platzierungSetzen(o.id, jetzt.platzierung);
@@ -260,7 +323,34 @@ export function ansichtBinden2(a: Ansicht2): () => void {
     einpassenWennBereit();
   };
 
+  // Hüllkörper (1.1): Quader bzw. konvexe Hülle statt des Netzes, nur als Ganzes wählbar, ohne Fangpunkte
+  const zeichneHuelle = async (o: Extract<SzObjekt, { art: "koerper" | "netz" }>, art: "quader" | "konvex") => {
+    zeichnet.value++;
+    let h: HuellNetz;
+    try {
+      h = await huellNetzVon(o, art);
+    } catch (e) {
+      meldung.value = { text: `„${o.name}“ lässt sich nicht als Hüllkörper zeigen: ${e instanceof Error ? e.message : e}`, art: "fehler" };
+      return;
+    } finally {
+      zeichnet.value--;
+    }
+    const jetzt = zustand.peek().szene.objekte.get(o.id);
+    const quelle = (x: SzObjekt | undefined) => (x?.art === "netz" ? x.netz : x && "handle" in x ? x.handle : undefined);
+    if (!jetzt || jetzt.art !== o.art || quelle(jetzt) !== quelle(o) || !jetzt.sichtbar || (jetzt as typeof o).darstellung !== art) return; // überholt
+    const erstes = a.koerperAnzahl() === 0;
+    a.koerperSetzen(o.id, h.netz, jetzt.platzierung, { huelle: art, kantenSegmente: h.kanten });
+    if (jetzt.farbe) a.koerperFarbeSetzen?.(o.id, jetzt.farbe);
+    a.platzierungSetzen(o.id, jetzt.platzierung);
+    angezeigt.set(o.id, quelle(o)!);
+    fangpunkteSetzen(o.id, { fangpunkte: [] }, jetzt.platzierung, jetzt.name);
+    anzeigeAktualisieren();
+    if (erstes) a.alles();
+    einpassenWennBereit();
+  };
+
   const zeichneObjekt = async (o: SzObjekt) => {
+    if ((o.art === "koerper" || o.art === "netz") && o.darstellung && o.sichtbar) return zeichneHuelle(o, o.darstellung);
     if (o.art === "netz") return zeichneNetz(o);
     if (!("handle" in o)) return;
     if (!o.sichtbar) {
@@ -268,9 +358,11 @@ export function ansichtBinden2(a: Ansicht2): () => void {
       angezeigt.delete(o.id);
       return a.entfernen(o.id);
     }
-    const n = await tessellieren(o.handle);
+    const n = await tessellieren(o.handle, anzeigeQualitaet(o));
     const jetzt = zustand.peek().szene.objekte.get(o.id);
-    if (!jetzt || !("handle" in jetzt) || jetzt.handle !== o.handle || !jetzt.sichtbar) return; // inzwischen überholt
+    // inzwischen überholt: anderes Netz, unsichtbar, als Hüllkörper gezeigt (der Quader ist meist vor dem Netz fertig –
+    // großer Import, gleich „Hüllkörper zeigen“) oder in anderer Feinheit bestellt (bearbeitet)
+    if (!jetzt || !("handle" in jetzt) || jetzt.handle !== o.handle || !jetzt.sichtbar || darstellungVon(jetzt) !== null || anzeigeQualitaet(jetzt) !== anzeigeQualitaet(o)) return;
     const erstes = a.koerperAnzahl() === 0;
     if (o.art === "koerper") a.koerperSetzen(o.id, n, jetzt.platzierung);
     else a.linienSetzen(o.id, "kurve", n.kanten.map((x) => x.punkte));
@@ -305,11 +397,13 @@ export function ansichtBinden2(a: Ansicht2): () => void {
       const da = new Set(a.ids());
       for (const id of d.geaendert) {
         const alt = vorher.objekte.get(id)!, neu = s.objekte.get(id)!;
-        if ("handle" in alt && "handle" in neu && alt.handle === neu.handle && alt.sichtbar === neu.sichtbar && da.has(id)) {
+        const gleicheDarstellung = darstellungVon(alt) === darstellungVon(neu) && anzeigeQualitaet(alt) === anzeigeQualitaet(neu);
+        if ("handle" in alt && "handle" in neu && alt.handle === neu.handle && alt.sichtbar === neu.sichtbar && gleicheDarstellung && da.has(id)) {
           a.platzierungSetzen(id, neu.platzierung); // nur verschoben: kein neues Netz
           if (neu.art === "koerper" && alt.art === "koerper" && neu.farbe !== alt.farbe) a.koerperFarbeSetzen?.(id, neu.farbe);
-          void tessellieren(neu.handle).then((n) => zustand.peek().szene.objekte.get(id) === neu && fangAnmelden(neu, n));
-        } else if (alt.art === "netz" && neu.art === "netz" && alt.netz === neu.netz && alt.sichtbar === neu.sichtbar && da.has(id)) a.platzierungSetzen(id, neu.platzierung);
+          if (darstellungVon(neu)) fangpunkteSetzen(id, { fangpunkte: [] }, neu.platzierung, neu.name);
+          else void tessellieren(neu.handle, anzeigeQualitaet(neu)).then((n) => zustand.peek().szene.objekte.get(id) === neu && fangAnmelden(neu, n));
+        } else if (alt.art === "netz" && neu.art === "netz" && alt.netz === neu.netz && alt.sichtbar === neu.sichtbar && gleicheDarstellung && da.has(id)) a.platzierungSetzen(id, neu.platzierung);
         else void zeichneObjekt(neu);
       }
       vorher = s;

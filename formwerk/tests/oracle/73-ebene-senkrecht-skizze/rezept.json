@@ -1,0 +1,9 @@
+{
+  "notiz": "Block 40 × 20 × 10; Konstruktionsebene 5 mm vor der rechten Seite (x = 45, Normale +X); auf ihr ein Kreis r 3, 4 mm entlang der Normale hochgezogen – ein liegender, schwebender Zylinder",
+  "schritte": [
+    {"befehl": "koerper.quader", "parameter": {"ecke": [0, 0, 0], "groesse": [40, 20, 10]}, "als": "$b"},
+    {"befehl": "ebene.versetzt", "antworten": ["@40,10,5", "5"], "als": "$e"},
+    {"befehl": "kurven.kreis", "antworten": ["@45,10,5|$e", "3"], "als": "$k"},
+    {"befehl": "koerper.hochziehen", "auswahl": {"objekte": ["$k"]}, "antworten": ["4"]}
+  ]
+}

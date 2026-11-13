@@ -8,6 +8,7 @@
 // Panel-Menü (nach links/rechts/unten, schwebend, als Reiter zu …, einklappen, schließen); Trenner und Dock-Ränder
 // lassen sich fokussieren und mit den Pfeiltasten verschieben. Ansicht → Panels und die Befehlssuche öffnen/schließen.
 
+import { masseVon, messenDa } from "./MessenPanel.tsx";
 import { computed, signal } from "@preact/signals";
 import { type ComponentChildren, Fragment } from "preact";
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
@@ -76,7 +77,8 @@ export const panelLayout = computed<PanelLayout | null>(() => {
 });
 // Rezepte ohne Rezept, Vorlage und Aufnahme zeigen nichts – dann belegen sie auch keinen Platz im Dock
 const rezepteDa = () => rezepteVon(zustand.value.szene).length > 0 || (regalListe.value?.length ?? 0) > 0 || !!aufnahmeStatus.value;
-const da = (id: PanelId) => id !== "rezepte" || rezepteDa();
+// … ebenso Messen ohne Messwert und ohne Maß (1.1)
+const da = (id: PanelId) => (id === "rezepte" ? rezepteDa() : id === "messen" ? messenDa() : true);
 export const panelAnzeige = computed<PanelLayout | null>(() => {
   const l = panelLayout.value;
   return l && sichtbar(l, da);
@@ -150,6 +152,7 @@ function zusatz(id: PanelId): string | null {
     return r > 0 ? `${n} · ${r} Regionen` : String(n);
   }
   if (id === "rezepte") return String(rezepteVon(zustand.value.szene).length);
+  if (id === "messen") return String(masseVon(zustand.value.szene.objekte).length);
   return null;
 }
 

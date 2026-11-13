@@ -440,6 +440,37 @@ await test(`K4 (${kernArt}): Längshälften 200×40×20 – liegend (π/4 + 1)·
   for (const id of ["A", "B"]) assert.ok(lf.dV[id] > l.dV[id] && lf.dV[id] < l.dV[id] + vieleckFlaeche(laengsfasePunkte(r, ARMIERUNG_START.fase)) * 180 / 2, `Längsfase ${id}: ${lf.dV[id]}`);
 });
 
+// Gegenprüfung 1.1: Die Auto-Achse ließ den Kanal eine halbe Station hinter der letzten guten Station enden, die
+// Kegelspitze noch dahinter – an einem Absatz (Welle Ø 40, ab x = 301 ein Zapfen Ø 5) brach er still durch die Haut
+// (Kanalende 301,5). Jetzt zählen Endwand 5 und Kegel ab der letzten Station vor dem Absatz; eine allmähliche
+// Verjüngung (Ø 40 → Ø 6 über 450 mm) endet wie vorher bei 459.
+function drehteil(profil: [number, number][], m = 64): NetzQuelle {
+  const p: number[] = [], ix: number[] = [];
+  for (const [x, r] of profil) for (let k = 0; k < m; k++) p.push(x, r * Math.cos((2 * Math.PI * k) / m), r * Math.sin((2 * Math.PI * k) / m));
+  const n = profil.length, c0 = n * m, c1 = n * m + 1;
+  p.push(profil[0][0], 0, 0, profil[n - 1][0], 0, 0);
+  for (let k = 0; k < m; k++) {
+    const a = k, b = (k + 1) % m;
+    ix.push(c0, b, a, c1, (n - 1) * m + a, (n - 1) * m + b);
+    for (let j = 0; j + 1 < n; j++) ix.push(j * m + a, j * m + b, (j + 1) * m + b, j * m + a, (j + 1) * m + b, (j + 1) * m + a);
+  }
+  return { positionen: Float32Array.from(p), indizes: Uint32Array.from(ix) };
+}
+await test("Auto-Achse am Absatz: Kanal endet mit Endwand (und Kegel) vor dem Absatz; allmähliche Verjüngung unverändert", () => {
+  const A = teil("A", drehteil([[0, 20], [150, 20]]));
+  const absatz = teil("B", drehteil([[150, 20], [301, 20], [301, 2.5], [600, 2.5]]));
+  const mit = plan([A, absatz], { halbzeug: "cfk-8" });
+  assert.ok(mit.ok, fehlerText(mit));
+  const kegelH = 4.3 / Math.cos(Math.PI / 8); // Achteck r 4,3: Kegelhöhe = Eckradius
+  assert.ok(mit.kanal[1] <= 301 - 5 - kegelH + 1e-6 && mit.kanal[1] > 301 - 5 - kegelH - 2, `mit Kegel: Kanalende ${mit.kanal[1]}`);
+  const ohne = plan([A, absatz], { halbzeug: "cfk-8", kegelende: false });
+  assert.ok(ohne.ok, fehlerText(ohne));
+  assert.ok(ohne.kanal[1] <= 296 + 1e-6 && ohne.kanal[1] > 294, `ohne Kegel: Kanalende ${ohne.kanal[1]}`);
+  const sanft = plan([A, teil("B", drehteil([[150, 20], [600, 3]]))], { halbzeug: "cfk-8" });
+  assert.ok(sanft.ok, fehlerText(sanft));
+  nahe(sanft.kanal[1], 459, 1e-6, "Verjüngung: Kanalende wie vor der Regel");
+});
+
 await test(`K5 (${kernArt}): Quader 200×6×40 – der Kanal zerteilt das Teil → Fehler`, async () => {
   const q = await kernQuader("dünn", [0, 0, 0], [200, 6, 40]);
   const v = armierungVorbereiten([q.teil]);

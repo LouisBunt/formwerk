@@ -21,7 +21,7 @@ import { nachDuplizieren } from "../erzeuger/satz.ts";
 import { erzeugerAusfuehrung } from "../erzeuger/ablauf.ts";
 import { grundkoerperAnmelden, grundRahmen, KUGEL, KUGEL_BEFEHL, QUADER, QUADER_BEFEHL, ZYLINDER, ZYLINDER_BEFEHL } from "../erzeuger/grundkoerper.ts";
 import type { BeliebigerErzeuger, Parameter } from "../erzeuger/typen.ts";
-import type { BooleanArt, Ebene, Handle, KoerperErgebnis, Matrix4, TagHistorie, Vec3 } from "../kern2/protokoll.ts";
+import type { BooleanArt, Ebene, FlaechenInfo, Handle, KoerperErgebnis, Matrix4, TagHistorie, Vec3 } from "../kern2/protokoll.ts";
 import { vorgabenLesen, vorgabenMerken } from "../zustand/einstellungen.ts";
 import { AUF_FLAECHE, KoerperCache } from "./bohrung-ort.ts";
 import { aehnlichkeit, starrInvers } from "./bohrgeometrie.ts";
@@ -36,6 +36,7 @@ import { sperrePruefen } from "../szene/sperre.ts";
 import { loeschHinweis } from "../rezepte/zugriff.ts";
 import { anwenden, aufEbene, aufEbeneProjizieren, ausEbene, einheit, EINS, kreuz, laenge, mal, matMal, minus, plus, punkt, verschiebung } from "./mathe.ts";
 import { geometrieErsetzen, uebernehmenMitHinweisen } from "./merkmale.ts";
+import { abstandMitInnen } from "./innenabstand.ts";
 import { BOOLEAN_NAMEN, booleanSzene, booleanWahl, booleanWelt, ergebnisPruefen, weltMitHistorie } from "./verbinden.ts";
 
 type Koerper = Extract<SzObjekt, { art: "koerper" }>;
@@ -160,8 +161,12 @@ async function flaechenEbene(k: Kontext, objekt?: string, tag?: number, treffer?
   if (o?.art === "skizze") return o.ebene; // Klick auf ein Skizzenelement: in ihrer Ebene weiter (F11 B2)
   if (o?.art !== "koerper" || tag === undefined) return null;
   const f = (await k.kern.anfrage("info", { handle: o.handle }, { signal: k.signal })).flaechen.find((x) => x.tag === tag);
-  if (f?.typ !== "eben" || !f.ebene) return null;
-  const m = o.platzierung;
+  return f ? ebeneAusFlaeche(o.platzierung, f, treffer) : null;
+}
+
+// Zeichenebene auf einer ebenen Fläche (lokale Info) eines platzierten Körpers
+function ebeneAusFlaeche(m: Matrix4, f: FlaechenInfo, treffer?: Vec3): Ebene | null {
+  if (f.typ !== "eben" || !f.ebene) return null;
   const n = einheit(minus(anwenden(m, f.ebene.normale), anwenden(m, [0, 0, 0])));
   // x-Achse möglichst entlang Welt-X (sonst Welt-Y), damit „Breite ⇥ Tiefe“ wie auf dem Boden wirkt
   const welt: Vec3 = Math.abs(n[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
@@ -180,19 +185,20 @@ async function ebeneAmPunkt(k: Kontext, e0: Ebene, p: Vec3): Promise<Ebene> {
   const n = einheit(e0.normale);
   const cache = new KoerperCache(k);
   let beste: { e: Ebene; d: number } | null = null;
+  // 1.1: erst die gemerkten Hüllen (ohne Kern), volle Info und `messen` nur für die Kandidaten
   for (const o of k.zustand().szene.objekte.values()) {
     if (o.art !== "koerper" || !o.sichtbar) continue;
     const inv = starrInvers(o.platzierung);
     if (!inv) continue;
     const s = aehnlichkeit(inv)!.s;
     const pL = anwenden(inv, p);
+    if (await cache.ausserhalb(o.handle, pL, AUF_FLAECHE * s)) continue;
     const info = await cache.info(o.handle);
-    if (pL.some((x, i) => x < info.min[i] - AUF_FLAECHE * s || x > info.max[i] + AUF_FLAECHE * s)) continue;
     for (const f of info.flaechen) {
       if (f.typ !== "eben" || !f.ebene || Math.abs(punkt(minus(pL, f.ebene.ursprung), f.ebene.normale)) > AUF_FLAECHE * s) continue;
       const m = await k.kern.anfrage("messen", { a: { punkt: pL }, b: { handle: o.handle, tag: f.tag } }, { signal: k.signal });
       if (m.abstand > AUF_FLAECHE * s) continue;
-      const e = await flaechenEbene(k, o.id, f.tag, p);
+      const e = ebeneAusFlaeche(o.platzierung, f, p);
       const d = e ? punkt(einheit(e.normale), n) : -Infinity;
       if (e && (!beste || d > beste.d + 1e-9)) beste = { e, d };
     }
@@ -599,17 +605,11 @@ async function autoBooleanZiel(k: Kontext, region: Region): Promise<{ ziel: Koer
       const r = await k.kern.anfrage("hochziehen", { profil: region.handle, hoehe: 0.01 * vz, richtung: region.ebene.normale, boolean: { art: "schneiden", ziel: welt } }, { signal: k.signal }).catch(() => null);
       return r ? (await k.kern.anfrage("info", { handle: r.koerper }, { signal: k.signal })).volumen : 0;
     };
-    const d = await k.kern.anfrage("messen", { a: { handle: region.handle }, b: { handle: welt } }, { signal: k.signal });
-    if (d.abstand > 1e-6) {
-      // Region ganz im Körper (Ebene mittig, F11 B8.3): der Desktop-Kern misst bei manchen Körpern (nach Push/Pull) den
-      // Abstand zum Rand statt 0. Liegt die Region in der Hülle des Körpers, entscheidet das Probeprisma.
-      const [ri, ki] = await Promise.all([k.kern.anfrage("info", { handle: region.handle }, { signal: k.signal }), k.kern.anfrage("info", { handle: welt }, { signal: k.signal })]);
-      const drin = [0, 1, 2].every((i) => ri.min[i] >= ki.min[i] - 1e-6 && ri.max[i] <= ki.max[i] + 1e-6);
-      if (!drin) continue;
-      const vor = await probe(1);
-      if (vor <= 1e-9 && (await probe(-1)) <= 1e-9) continue;
-      return { ziel: o, welt, historie, materialSeite: vor > 1e-9 ? 1 : -1 };
-    }
+    // Region ganz im Körper (Ebene mittig, F11 B8.3) zählt als berührend: nach Push/Pull, Boolean, Rundung liegt der
+    // Körper als Compound vor, und der Kern misst dann den Abstand zum Rand statt 0 (beide Kerne) – abstandMitInnen
+    // prüft das an einem Punkt der Region (werkzeuge/innenabstand.ts)
+    const d = await abstandMitInnen(k.kern, { handle: region.handle }, { handle: welt }, { signal: k.signal });
+    if (d.abstand > 1e-6) continue;
     return { ziel: o, welt, historie, materialSeite: (await probe(1)) > 1e-9 ? 1 : -1 };
   }
   return null;

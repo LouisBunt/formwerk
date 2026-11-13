@@ -19,6 +19,7 @@
 // Verschiebung. Gesetzt wird in der Arbeitslage (Front oben) – nur als Vorschau-Matrix P·A; ein Klick p gilt, wenn
 // starrInvers(P·A)·p auf der Front liegt (|z'| < 1e-3), sonst „neben dem Panel“.
 
+import { infoVon, lokaleHuelleFertig } from "../app/infos.ts";
 import { hilfslinien, konstruktionsEbene, vorschauErsetzt, vorschauKoerper, vorschauMatrix } from "../app/hilfen.ts";
 import { Abbruch, type Anforderung, type Antwort, type Feld, type InfoZeile, type Kontext, meldung, type Punkt, type WahlGruppe } from "../befehle/rahmen.ts";
 import { ausfuehrungSetzen, type Befehl, befehl, skriptSetzen } from "../befehle/register.ts";
@@ -283,7 +284,9 @@ async function szenenHuelle(k: Kontext): Promise<Box | null> {
   const boxen: Box[] = [];
   for (const o of k.zustand().szene.objekte.values()) {
     if (o.art !== "koerper" || !o.sichtbar) continue;
-    const i = await k.kern.anfrage("info", { handle: o.handle }, { signal: k.signal });
+    // 1.1: gemerkte Hülle bzw. Info je Handle (app/infos.ts) – nicht je Lauf alle Infos neu
+    const i = lokaleHuelleFertig(o.handle) ?? (await infoVon(o.handle));
+    k.signal.throwIfAborted();
     if (![...i.min, ...i.max].every(Number.isFinite)) continue;
     const ecken: Vec3[] = [];
     for (const x of [i.min[0], i.max[0]]) for (const y of [i.min[1], i.max[1]]) for (const z of [i.min[2], i.max[2]]) ecken.push(anwenden(o.platzierung, [x, y, z]));

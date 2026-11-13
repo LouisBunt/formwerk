@@ -1,0 +1,12 @@
+{
+  "quelle": "analytisch",
+  "methode": "L-Profil in XZ (0,0)–(50,0)–(50,10)–(20,10)–(20,25)–(0,25), 30 tief: Profilfläche 50 · 10 + 20 · 15, Umfang 150; V = A₂ · 30, A = 2A₂ + 150 · 30, Schwerpunkt aus den Rechtecken; die Ebenen sind exakt, also auch das Volumen; Flächen 8",
+  "werte": {"A1": "50*10", "A2": "20*15", "Ap": "A1 + A2", "t": 30},
+  "koerper": 1,
+  "volumen": "Ap*t",
+  "flaeche": "2*Ap + 150*t",
+  "schwerpunkt": ["(A1*25 + A2*10)/Ap", "t/2", "(A1*5 + A2*17.5)/Ap"],
+  "huelle": {"min": [0, 0, 0], "max": [50, "t", 25]},
+  "flaechen": 8,
+  "form": {"vereinen": [{"quader": [50, 30, 10]}, {"quader": [20, 30, 25]}]}
+}

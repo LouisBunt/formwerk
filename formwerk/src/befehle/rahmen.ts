@@ -142,6 +142,7 @@ export interface WahlGruppe {
   kompakt?: boolean; // nur die gewählte Option als Knopf mit Ausklappliste (lange Listen)
   ort?: "leiste" | "seite"; // Befehlsleiste (Vorgabe) oder rechte Spalte (Nebensachen)
   abschnitt?: string; // Überschrift im Panel (nur ort: "seite"), wie Feld.abschnitt – ReglerPanel.tsx ordnet die Gruppe dort ein
+  liste?: boolean; // 1.1: Optionen untereinander mit langen Namen (Befundliste der Kollisionsprüfung), nur ort: "seite"
 }
 
 // Zusatzinfo als Name/Wert-Zeile (errechnete Maße mit Norm-Quelle); ohne Namen eine freie Zeile
@@ -252,7 +253,9 @@ export const zuletzt = signal<string[]>([]); // zuletzt ausgeführte Befehle, ne
 // `punkt`: Weltpunkt, den die Ansicht als Hilfspunkt zeigt, solange die Meldung steht (z. B. Scharnier-Anschlag).
 // „warnung“ (F13 A3): etwas ist anders als verlangt, aber gegangen (z. B. Zeichenebene angehoben) – die Fernsteuerung
 // meldet sie bis F12 als „info“
-export const meldung = signal<{ text: string; art: "info" | "warnung" | "fehler"; punkt?: Vec3 } | null>(null);
+// `fluechtig` (1.1): Fortschritt eines laufenden Befehls – steht nur in der Meldungszeile, nicht im Meldungs-Log und
+// nicht als Ereignis der Fernsteuerung (die bekommt ihn als $/fortschritt); sonst verdrängte er dort alles andere
+export const meldung = signal<{ text: string; art: "info" | "warnung" | "fehler"; punkt?: Vec3; fluechtig?: true } | null>(null);
 // Eine Meldung gilt bis zum nächsten Arbeitsschritt: der Start eines Befehls (auch Ziehen, Fern) und Esc räumen sie ab,
 // das Ende ihres eigenen Befehls nicht. Infos gehen zusätzlich nach kurzer Zeit; Fehler und Warnungen bleiben lesbar,
 // bis man weiterarbeitet (oder sie wegklickt). Dauer in ms, null = bis zum nächsten Schritt.

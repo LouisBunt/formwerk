@@ -3,7 +3,9 @@
 // STL bzw. SVG lesen). Noch ohne Szene: Einfügen kommt nach dem Dialog (einfuegen.ts).
 
 import type { Kontext } from "../befehle/rahmen.ts";
-import type { Handle, Info } from "../kern2/protokoll.ts";
+import type { Handle, Info, Matrix4 } from "../kern2/protokoll.ts";
+import { baugruppeZuordnen } from "./baugruppe.ts";
+import { type StepStruktur, stepStrukturLesen } from "./step-struktur.ts";
 import { importPlattform } from "../plattform.ts";
 import { type BildKopf, bildKopfLesen } from "./bildkopf.ts";
 import { fbxLesen, gltfLesen, plyLesen } from "./drei.ts";
@@ -23,8 +25,21 @@ export interface ImportDatei {
   daten: Uint8Array;
 }
 
+// Körper aus dem Kern; aus einer STEP-Baugruppe (1.1, baugruppe.ts) mit Name, Pfad und Lage je Instanz – gleiche
+// Definitionen teilen dann ein Handle
+export interface GelesenerKoerper {
+  handle: Handle;
+  info: Info;
+  name?: string;
+  pfad?: string[];
+  knoten?: string[];
+  lage?: Matrix4;
+}
+// `bezug`: Teile einer echten STEP-Baugruppe (benannte Produkte mit Baugruppen-Verweisen) – Kaufteile, Platinen, die
+// Umgebung, für die man konstruiert. Sie kommen ohne „Im Export“ (einfuegen.ts), auch wenn sich die Struktur nicht
+// zuordnen ließ und der flache Weg gilt.
 export type Gelesen =
-  | { art: "koerper"; format: Format; teile: { handle: Handle; info: Info }[]; warnungen: string[] }
+  | { art: "koerper"; format: Format; teile: GelesenerKoerper[]; warnungen: string[]; baugruppe?: { definitionen: number; weg: "reihenfolge" | "eckpunkte" }; bezug?: true }
   | { art: "netz"; format: Format; teile: NetzTeil[]; mmJeEinheit: number | null; dateiEinheit?: string; warnungen: string[] }
   | { art: "kurven"; format: Format; kurven: Kurve2D[]; mmJeEinheit: number | null; dateiEinheit?: string; warnungen: string[] }
   | { art: "bild"; format: Format; kopf: BildKopf; daten: Uint8Array; warnungen: string[] };
@@ -64,6 +79,9 @@ export async function dateiLesen(
       }
       for (const h of handles) k.belegen(h); // bis zum Übernehmen gehören sie dem Befehl (Aufräumen, Esc)
       o.weiter();
+      // 1.1: Baugruppe aus dem STEP-Klartext (Namen, Pfade, gemeinsame Geometrie) – scheitert sie, gilt der flache Weg
+      const b = f.id === "step" && handles.length > 1 ? await baugruppeLesen(datei.daten, handles, o) : null;
+      if (b?.gelesen) return { ...b.gelesen, format: f, warnungen: [...warnungen, ...b.gelesen.warnungen] };
       // Vermessen über den Cache: der nächste Import (szenenBox) kostet für diese Körper nichts mehr
       const teile: { handle: Handle; info: Info }[] = [];
       for (const [i, handle] of handles.entries()) {
@@ -75,7 +93,7 @@ export async function dateiLesen(
       // op_info nennt jeden COMPOUND „koerper“ – auch zwei lose Flächen (fwkern sagt dort „flaeche“)
       const solids = teile.filter((t) => t.info.art === "koerper" && t.info.koerper > 0);
       if (!solids.length) throw fehler(`„${name}“ enthält keine Volumenkörper (nur Flächen oder Kanten) – importiert werden nur geschlossene Solids`);
-      return { art: "koerper", format: f, teile: solids, warnungen };
+      return { art: "koerper", format: f, teile: solids, warnungen, ...(b?.baugruppe && { bezug: true as const }) };
     }
     case "netz": {
       const r = await netzLesen(f, name, datei.daten);
@@ -145,4 +163,27 @@ async function netzLesen(f: Format, name: string, d: Uint8Array): Promise<Extrac
     default:
       throw fehler(`„${name}“: ${f.name} ist kein Netzformat`);
   }
+}
+
+// Struktur lesen und zuordnen. gelesen null = flach weiter (keine Baugruppe, unbrauchbar oder nicht zuzuordnen);
+// baugruppe: die Datei ist eine echte Baugruppe (dann auch flach als Bezug)
+async function baugruppeLesen(daten: Uint8Array, handles: Handle[], o: { fortschritt: (text: string, sofort?: boolean) => void; info: (h: Handle) => Promise<Info>; weiter: () => void }): Promise<{ gelesen: Omit<Extract<Gelesen, { art: "koerper" }>, "format"> | null; baugruppe: boolean }> {
+  let s: StepStruktur | null;
+  try {
+    s = stepStrukturLesen(daten);
+  } catch {
+    s = null; // kaputter Klartext: der Kern hat ihn gelesen, die Struktur nicht – flach
+  }
+  o.weiter();
+  // Nur echte Baugruppen: flache Mehrkörper-Dateien heißen wie bisher nach der Datei (ihre Produktnamen sind meist
+  // generisch – „Teil 1“, „Body“, „Open CASCADE STEP translator …“; der native Kern schreibt mehrere Körper als
+  // Baugruppe ohne Namen)
+  if (!s || s.instanzen.length < 2 || !s.baugruppe || s.instanzen.every((x) => !x.name)) return { gelesen: null, baugruppe: false };
+  const z = await baugruppeZuordnen(s, handles, o.info, (t) => o.fortschritt(t));
+  o.weiter();
+  if (!z) return { gelesen: null, baugruppe: true };
+  const teile = z.teile.filter((t) => t.info.art === "koerper" && t.info.koerper > 0);
+  if (!teile.length) return { gelesen: null, baugruppe: true };
+  const warnungen = z.ohneStruktur ? [`${z.ohneStruktur} Körper ohne Platz in der Baugruppe (ohne Namen übernommen)`] : [];
+  return { gelesen: { art: "koerper", teile: teile.map((t) => ({ handle: t.handle, info: t.info, ...(t.name && { name: t.name }), pfad: t.pfad, knoten: t.knoten, lage: t.lage })), warnungen, baugruppe: { definitionen: z.definitionen, weg: z.weg }, bezug: true }, baugruppe: true };
 }

@@ -144,6 +144,7 @@ export const MENUES: readonly Hauptmenue[] = [
         "—",
         { name: "Ausblenden", id: "ansicht.ausblenden", gesperrt: !hatAuswahl() },
         { name: "Alles einblenden", id: "ansicht.allesEinblenden", gesperrt: ![...zustand.value.szene.objekte.values()].some((o) => !o.sichtbar) },
+        { name: "Hüllkörper zeigen …", id: "ansicht.huellkoerper", gesperrt: !hatAuswahl() || fern(), titel: fern() ? FERN_SPERRE : "Gewählte Körper als Hüllquader oder konvexe Hülle zeigen (große Baugruppen)" },
         "—",
         { name: "Raster", id: "ansicht.raster", haken: e.rasterZeigen },
         { name: "Lineal", id: "ansicht.lineal", haken: e.linealZeigen },

@@ -1,0 +1,12 @@
+{
+  "notiz": "Skizze: Strecke (−20,0)–(20,0) und 3-Punkt-Bogen zurück über (0,20) – die Halbkreis-Region (Punkt in ihr) 10 mm hochgezogen",
+  "schritte": [
+    {
+      "befehl": "kurven.polylinie",
+      "parameter": {"punkte": [[-20, 0, 0], [20, 0, 0]], "geschlossen": false},
+      "als": "$l"
+    },
+    {"befehl": "kurven.bogen", "antworten": ["@20,0,0", "@-20,0,0", "@0,20,0"], "als": "$b"},
+    {"befehl": "koerper.hochziehen", "auswahl": {"objekte": []}, "antworten": ["@0,10,0", "10"]}
+  ]
+}

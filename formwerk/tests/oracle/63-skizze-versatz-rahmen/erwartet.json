@@ -1,0 +1,17 @@
+{
+  "quelle": "analytisch",
+  "methode": "Versatz w nach außen mit geteilten (spitzen) Ecken: Außenrechteck (a + 2w)(b + 2w); Rahmen-Region = Außen − Innen, um h hoch: V = ((a + 2w)(b + 2w) − ab)h, A = 2 · Region + (Außenumfang + Innenumfang)h; Flächen 2 + 4 + 4",
+  "werte": {"a": 40, "b": 20, "w": 2, "h": 5, "R": "(a + 2*w)*(b + 2*w) - a*b", "U": "2*(a + b + 4*w) + 2*(a + b)"},
+  "koerper": 1,
+  "volumen": "R*h",
+  "flaeche": "2*R + U*h",
+  "schwerpunkt": ["a/2", "b/2", "h/2"],
+  "huelle": {"min": ["-w", "-w", 0], "max": ["a + w", "b + w", "h"]},
+  "flaechen": 10,
+  "form": {
+    "abziehen": [
+      {"quader": ["a + 2*w", "b + 2*w", "h"], "um": ["-w", "-w", 0]},
+      {"quader": ["a", "b", "h + 2"], "um": [0, 0, -1]}
+    ]
+  }
+}

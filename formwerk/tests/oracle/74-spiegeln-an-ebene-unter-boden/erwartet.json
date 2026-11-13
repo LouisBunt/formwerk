@@ -1,0 +1,19 @@
+{
+  "quelle": "analytisch",
+  "methode": "Ebene z = −d (Bodenfläche, Normale −Z, um d nach außen versetzt); Teil = Würfel k³ + Zapfen r × h auf dem Deckel, gespiegelt an z = −d: z → −2d − z, Kopie z −2d − (k + h) … −2d; zwei Körper, V = 2(k³ + πr²h), A = 2(6k² + 2πrh), Schwerpunkt in z = −d; Flächen je 6 + Mantel + Deckel",
+  "werte": {"k": 10, "r": 2, "h": 5, "d": 2},
+  "koerper": 2,
+  "volumen": "2*(k^3 + pi*r^2*h)",
+  "flaeche": "2*(6*k^2 + 2*pi*r*h)",
+  "schwerpunkt": ["k/2", "k/2", "-d"],
+  "huelle": {"min": [0, 0, "-2*d - k - h"], "max": ["k", "k", "k + h"]},
+  "flaechen": 16,
+  "form": {
+    "vereinen": [
+      {"quader": ["k", "k", "k"]},
+      {"zylinder": {"r": "r", "h": "h"}, "um": ["k/2", "k/2", "k"]},
+      {"quader": ["k", "k", "k"], "um": [0, 0, "-2*d - k"]},
+      {"zylinder": {"r": "r", "h": "h"}, "um": ["k/2", "k/2", "-2*d - k - h"]}
+    ]
+  }
+}

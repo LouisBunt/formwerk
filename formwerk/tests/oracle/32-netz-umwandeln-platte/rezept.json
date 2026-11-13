@@ -1,0 +1,14 @@
+{
+  "notiz": "Platte 40 × 30 × 5 minus Bohrung Ø 10 als Netz-Boolean (Netzkörper), dann netz.umwandeln: die Bohrung wird wieder ein echter Zylinder",
+  "schritte": [
+    {"befehl": "koerper.quader", "parameter": {"ecke": [0, 0, 0], "groesse": [40, 30, 5]}, "als": "$q"},
+    {"befehl": "koerper.zylinder", "parameter": {"mitte": [20, 15, -1], "radius": 5, "hoehe": 7}, "als": "$z"},
+    {
+      "befehl": "netz.boolean",
+      "auswahl": {"objekte": ["$q", "$z"]},
+      "antworten": ["abziehen", "fertig"],
+      "als": "$n"
+    },
+    {"befehl": "netz.umwandeln", "auswahl": {"objekte": ["$n"]}, "antworten": ["fertig"]}
+  ]
+}

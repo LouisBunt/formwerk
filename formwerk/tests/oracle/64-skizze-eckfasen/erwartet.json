@@ -1,0 +1,17 @@
+{
+  "quelle": "analytisch",
+  "methode": "Rechteck a × b mit vier gleichschenkligen Eckfasen s: Fläche ab − 4 · s²/2, Umfang 2(a + b) − 8s + 4s√2; um h hoch: V = A₂h, A = 2A₂ + Umfang·h; Flächen 2 + 8",
+  "werte": {"a": 40, "b": 30, "s": 4, "h": 6, "A2": "a*b - 2*s^2", "U": "2*(a + b) - 8*s + 4*s*sqrt(2)"},
+  "koerper": 1,
+  "volumen": "A2*h",
+  "flaeche": "2*A2 + U*h",
+  "schwerpunkt": ["a/2", "b/2", "h/2"],
+  "huelle": {"min": [0, 0, 0], "max": ["a", "b", "h"]},
+  "flaechen": 10,
+  "form": {
+    "prisma": {
+      "punkte": [["s", 0], ["a - s", 0], ["a", "s"], ["a", "b - s"], ["a - s", "b"], ["s", "b"], [0, "b - s"], [0, "s"]],
+      "h": "h"
+    }
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "notiz": "Block 40 × 20 × 10 mit Zapfen r 4 × 8 bei x = 8; Mittelebene zwischen linker und rechter Seite (ebene.mittig), der Zapfen an ihr gespiegelt und alles vereint",
+  "schritte": [
+    {"befehl": "koerper.quader", "parameter": {"ecke": [0, 0, 0], "groesse": [40, 20, 10]}, "als": "$b"},
+    {"befehl": "koerper.zylinder", "parameter": {"mitte": [8, 10, 10], "radius": 4, "hoehe": 8}, "als": "$z"},
+    {"befehl": "ebene.mittig", "auswahl": {"objekte": []}, "antworten": ["@0,10,5", "@40,10,5"], "als": "$e"},
+    {
+      "befehl": "transform.spiegeln",
+      "auswahl": {"objekte": ["$z"]},
+      "antworten": ["@20,10,5|$e", "kopie=an", "fertig"],
+      "als": "$s"
+    },
+    {"befehl": "koerper.vereinen", "auswahl": {"objekte": ["$b", "$z", "$s"]}}
+  ]
+}

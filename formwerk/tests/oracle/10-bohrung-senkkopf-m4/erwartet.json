@@ -1,0 +1,29 @@
+{
+  "quelle": "analytisch",
+  "methode": "M4 Senkkopf: Schaft d = 4,5 + 0,2 = 4,7, Senkung D = 9,18 (DIN 74) + Startzugabe Kopf 0,25 = 9,43, Kegel 90° → Tiefe h = (D − d)/2; V = abc − πrs²(c − h) − Kegelstumpf πh(rk² + rk·rs + rs²)/3 (Schwerpunkt h(rs² + 2rs·rk + 3rk²)/(4(rs² + rs·rk + rk²)) über seiner kleinen Seite); A = 2(ab + bc + ca) − πrk² − πrs² + 2πrs(c − h) + π(rk + rs)·h√2; Flächen 6 + Schaft + Kegel",
+  "werte": {
+    "a": 40,
+    "b": 30,
+    "c": 10,
+    "rs": "(4.5 + 0.2)/2",
+    "rk": "(9.18 + 0.25)/2",
+    "h": "rk - rs",
+    "Vp": "a*b*c",
+    "Vs": "pi*rs^2*(c - h)",
+    "Vk": "pi*h*(rk^2 + rk*rs + rs^2)/3",
+    "zk": "c - h + h*(rs^2 + 2*rs*rk + 3*rk^2)/(4*(rs^2 + rs*rk + rk^2))"
+  },
+  "koerper": 1,
+  "volumen": "Vp - Vs - Vk",
+  "flaeche": "2*(a*b + b*c + c*a) - pi*rk^2 - pi*rs^2 + 2*pi*rs*(c - h) + pi*(rk + rs)*h*sqrt(2)",
+  "schwerpunkt": ["a/2", "b/2", "(Vp*c/2 - Vs*(c - h)/2 - Vk*zk)/(Vp - Vs - Vk)"],
+  "huelle": {"min": [0, 0, 0], "max": ["a", "b", "c"]},
+  "flaechen": 8,
+  "form": {
+    "abziehen": [
+      {"quader": ["a", "b", "c"]},
+      {"zylinder": {"r": "rs", "h": "c+2"}, "um": ["a/2", "b/2", -1]},
+      {"zylinder": {"r": "rs", "r2": "rk + 1", "h": "h + 1"}, "um": ["a/2", "b/2", "c - h"]}
+    ]
+  }
+}

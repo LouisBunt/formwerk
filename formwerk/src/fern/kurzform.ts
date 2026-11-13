@@ -157,6 +157,9 @@ export async function objektKurz(o: SzObjekt): Promise<ObjektKurz> {
   }
   if (!o.sichtbar) k.sichtbar = false;
   if (o.gesperrt) k.gesperrt = true;
+  // 1.1: „Im Export“ aus (Bezugsteile einer importierten Baugruppe) und Hüllkörper-Darstellung – nur wenn gesetzt
+  if ((o.art === "koerper" || o.art === "netz") && o.druckbar === false) k.imExport = false;
+  if ((o.art === "koerper" || o.art === "netz") && o.darstellung) k.darstellung = o.darstellung;
   const e = "erzeuger" in o ? o.erzeuger : undefined;
   if (e) k.erzeuger = e.art;
   if (o.gruppe !== undefined) k.gruppe = o.gruppe;

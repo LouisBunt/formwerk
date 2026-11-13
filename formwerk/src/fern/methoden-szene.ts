@@ -114,6 +114,12 @@ function kandidaten(ref: string): { id: string; name: string }[] {
 
 const nichtGefunden = (id: string) => {
   if (id.startsWith("region:")) return new FernFehler("nicht_gefunden", `Region „${id}“ gibt es nicht (mehr) – Regionen ändern sich mit ihren Kurven, szene.lesen zeigt die aktuellen`, { was: "region", id });
+  // Ein Gruppenname, wo Objekte gemeint sind (Gegenprüfung 1.1): sagen, dass es eine Gruppe ist, statt „gibt es nicht“
+  const gruppen = zustand.peek().szene.gruppen.filter((g) => g.id === id || g.name === id || g.name.toLowerCase() === id.toLowerCase());
+  if (gruppen.length) {
+    const wer = gruppen.length > 1 ? `heißen ${gruppen.length} Gruppen (${gruppen.slice(0, KANDIDATEN_MAX).map((g) => g.id).join(", ")})` : `ist eine Gruppe (${gruppen[0]!.id})`;
+    return new FernFehler("nicht_gefunden", `„${id}“ ${wer} – hier sind Objekte gemeint: die Teile der Gruppe nennen (szene.lesen zeigt je Objekt die gruppe)`, { was: "objekt", id, gruppen: gruppen.slice(0, 20).map((g) => ({ id: g.id, name: g.name })) });
+  }
   const k = kandidaten(id);
   return new FernFehler("nicht_gefunden", `Objekt „${id}“ gibt es nicht${k.length ? ` – ähnlich: ${k.map((x) => `${x.name} (${x.id})`).join(", ")}` : " (szene.lesen zeigt Ids und Namen)"}`, {
     was: "objekt",
@@ -200,7 +206,11 @@ export function objektBild(o: SzObjekt): ObjektBild {
   const erzeuger = e ? { art: e.art, version: e.version, parameter: { ...e.parameter }, ...(e.satz && { satz: { id: e.satz.id, rolle: e.satz.rolle, partner: [...e.satz.partner] } }), ...(e.bezugsFlaechen && { bezugsFlaechen: e.bezugsFlaechen.map((b) => ({ tag: b.tag, rolle: b.rolle })) }), ...((e as Record<string, unknown>).vonHand === true && { vonHand: true as const }) } : undefined;
   switch (o.art) {
     case "koerper":
+    case "netz":
       b.druckbar = o.druckbar;
+      // 1.1 (additiv): Hüllkörper-Darstellung und Herkunft aus einem Import – vorher nur schreibbar bzw. gar nicht lesbar
+      if (o.darstellung) b.darstellung = o.darstellung;
+      if (o.art === "koerper" && o.herkunft) b.herkunft = { datei: o.herkunft.datei, ...(o.herkunft.pfad && { pfad: [...o.herkunft.pfad] }), ...(o.herkunft.bearbeitet && { bearbeitet: true as const }) };
       break;
     case "kurve":
       if (o.ebene) b.ebene = ebeneBild(o.ebene);
@@ -718,9 +728,23 @@ async function szeneKurz(p: Params<"szene.lesen">, objekte: SzObjekt[], rs: read
     anzahl: kurz.length,
   };
   if (rs.length) ergebnis.regionen = rs.map((r) => ({ id: r.id, kurven: [...r.kurven] }));
-  if (z.auswahl.objekte.length || teile.length) ergebnis.auswahl = { ...(z.auswahl.objekte.length && { objekte: [...z.auswahl.objekte] }), ...(teile.length && { teile }) };
-  // B1: Gruppen (Mitglieder tragen gruppe im Objekt), Referenzbilder, Verlauf mit der Zahl der Schritte
-  if (z.szene.gruppen.length) ergebnis.gruppen = z.szene.gruppen.map((g) => ({ id: g.id, name: g.name, anzahl: [...z.szene.objekte.values()].filter((o) => o.gruppe === g.id).length }));
+  // Der Kopf steht auf jeder Seite – darum gedeckelt: nach dem Import einer Baugruppe sind alle Teile gewählt und es
+  // gibt eine Gruppe je Unterbaugruppe; unbegrenzt fräße das die Seite auf (1 Objekt je Aufruf) und sprengte die
+  // 8-KB-Grenze des MCP. Große Auswahl: die ersten Ids + anzahl (alle Ids: szene.lesen mit detail voll).
+  const gewaehlt = z.auswahl.objekte;
+  if (gewaehlt.length || teile.length)
+    ergebnis.auswahl = {
+      ...(gewaehlt.length && { objekte: gewaehlt.slice(0, VORGABEN.szeneAuswahlMax) }),
+      ...(gewaehlt.length > VORGABEN.szeneAuswahlMax && { anzahl: gewaehlt.length }),
+      ...(teile.length && { teile }),
+    };
+  // B1: Gruppen (Mitglieder tragen gruppe im Objekt; eltern = Hierarchie), Referenzbilder, Verlauf mit der Zahl der
+  // Schritte. Viele Gruppen: erst nach der Seite, nur die der gezeigten Objekte (unten)
+  const mitglieder = new Map<string, number>();
+  for (const o of z.szene.objekte.values()) if (o.gruppe !== undefined) mitglieder.set(o.gruppe, (mitglieder.get(o.gruppe) ?? 0) + 1);
+  const gruppeBild = (g: Szene["gruppen"][number]) => ({ id: g.id, name: g.name, anzahl: mitglieder.get(g.id) ?? 0, ...(g.eltern !== undefined && { eltern: g.eltern }) });
+  const vieleGruppen = z.szene.gruppen.length > VORGABEN.szeneGruppenMax;
+  if (z.szene.gruppen.length && !vieleGruppen) ergebnis.gruppen = z.szene.gruppen.map(gruppeBild);
   // F12 F: Rezepte des Projekts (Name, Maße, Teile) – die Parameter eines Teils stehen in objekt.info
   if (z.szene.rezepte?.length)
     ergebnis.rezepte = z.szene.rezepte.map((r) => ({
@@ -734,10 +758,20 @@ async function szeneKurz(p: Params<"szene.lesen">, objekte: SzObjekt[], rs: read
   const schritte = verlaufEintraege().eintraege.length - 1;
   if (v.zurueck || v.vor || schritte) ergebnis.verlauf = { ...(v.zurueck && { zurueck: v.zurueck }), ...(v.vor && { vor: v.vor }), ...(schritte && { schritte }) };
   if (a) ergebnis.befehl = { id: a.id, name: a.name, quelle: a.quelle };
-  // Ohne max: die ganze Antwort ≤ VORGABEN.szeneBudget – der Kopf zählt mit (dazu Platz für mehr/weiter)
-  const budget = p.max === undefined ? Math.max(200, VORGABEN.szeneBudget - JSON.stringify(ergebnis).length - 40) : undefined;
+  // Ohne max: die ganze Antwort ≤ VORGABEN.szeneBudget – der Kopf zählt mit (dazu Platz für mehr/weiter); den
+  // Objekten bleibt aber immer eine brauchbare Seite
+  const budget = p.max === undefined ? Math.max(VORGABEN.szeneObjekteMin, VORGABEN.szeneBudget - JSON.stringify(ergebnis).length - 40) : undefined;
   const s = seite(kurz, { max: p.max, ab: p.ab, budget });
   ergebnis.objekte = s.teil;
+  if (vieleGruppen) {
+    // die Gruppen der gezeigten Objekte samt Eltern, in Szenen-Reihenfolge
+    const eltern = new Map(z.szene.gruppen.map((g) => [g.id, g.eltern]));
+    const noetig = new Set<string>();
+    for (const o of s.teil) for (let g = o.gruppe; g !== undefined && !noetig.has(g) && eltern.has(g); g = eltern.get(g)) noetig.add(g);
+    const gezeigt = z.szene.gruppen.filter((g) => noetig.has(g.id)).slice(0, VORGABEN.szeneGruppenSeite);
+    if (gezeigt.length) ergebnis.gruppen = gezeigt.map(gruppeBild);
+    ergebnis.gruppenAnzahl = z.szene.gruppen.length;
+  }
   if (s.mehr) {
     ergebnis.mehr = true;
     ergebnis.weiter = { ab: s.weiterAb! };
@@ -886,6 +920,7 @@ async function objektInfoEins(o: SzObjekt, p: Params<"objekt.info">, kx: FernKon
   const [okurz] = await objekteKurz([o]);
   const { erzeuger: _art, ...ohneArt } = okurz!; // im Detail steht der Erzeuger ausführlich (erzeugerKurz)
   const ergebnis: ObjektInfoKurz = { ...ohneArt, stand: standJetzt };
+  if (o.art === "koerper" && o.herkunft) ergebnis.herkunft = { datei: o.herkunft.datei, ...(o.herkunft.pfad && { pfad: [...o.herkunft.pfad] }), ...(o.herkunft.bearbeitet && { bearbeitet: true as const }) };
   if (koordinaten === "lokal" && info) Object.assign(ergebnis, (({ min, max }) => ({ min: vecMm(min), max: vecMm(max) }))(huelle(info, a)));
   // Volumen in den gefragten Koordinaten (lokal: ohne die Skalierung der Platzierung)
   if (info && o.art === "koerper") ergebnis.volumen = mm3(info.volumen * a.detBetrag);
@@ -1047,7 +1082,7 @@ export function methodenSzeneAnmelden(o: SzeneOptionen = {}): void {
   ereignisseStarten();
   effect(() => {
     const m = meldung.value;
-    if (m) meldungAufnehmen(m.art, "app", m.text);
+    if (m && !m.fluechtig) meldungAufnehmen(m.art, "app", m.text); // Fortschrittszeilen gehören nicht ins Log
   });
 
   methodeAnmelden("szene.lesen", async (p) => {
@@ -1390,7 +1425,12 @@ export function methodenSzeneAnmelden(o: SzeneOptionen = {}): void {
     // (bisher „Druckstellung“), sonst Szenenlage; feinheit: Vernetzung der Netzformate (Vorgabe fein). jeObjekt: je Einheit eine Datei (der Kleber legt sie neben pfad).
     const e = await exportErstellen(format, teile ?? null, { signal: kx.signal, flach: p.flach === true, ...(p.feinheit !== undefined && { feinheit: p.feinheit === "sehr fein" ? ("sehrFein" as const) : p.feinheit }), einheit: p.einheit, ...(p.umfang && { umfang: p.umfang }), ...(p.jeObjekt && { jeObjekt: true }) }).catch((f: unknown) => {
       // nichts da bzw. nur Inlays sichtbar (der allgemeine Export lässt sie weg, F8) – wie „kein Körper“ melden
-      if (f instanceof Error && (f as { code?: string }).code === "ungueltige_eingabe") throw new FernFehler("nicht_gefunden", `Nichts zu exportieren: ${f.message} – Inlays nur mit ids`, { was: "objekt" });
+      if (f instanceof Error && (f as { code?: string }).code === "ungueltige_eingabe") {
+        // sichtbare Teile ohne „Im Export“ (Bezugsteile einer importierten Baugruppe) sind der häufigste Grund
+        const aus = [...zustand.peek().szene.objekte.values()].filter((o) => (o.art === "koerper" || o.art === "netz") && o.sichtbar && o.druckbar === false).length;
+        const grund = aus ? `${aus} sichtbare${aus === 1 ? "s Teil hat" : " Teile haben"} „Im Export“ aus – formwerk_objekt {ids, imExport: true} oder ids angeben` : "ids angeben (Inlays nur mit ids)";
+        throw new FernFehler("nicht_gefunden", `${f.message} – ${grund}`, { was: "objekt" });
+      }
       throw f;
     });
     const szene = zustand.peek().szene;

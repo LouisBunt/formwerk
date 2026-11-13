@@ -87,8 +87,9 @@ export function netzBox(n: NetzDaten): Box | null {
 
 // Hülle aller Objekte mit Shape (Körper, Flächen, Kurven) und aller Netzkörper in Weltkoordinaten. `info` liest aus dem
 // Cache je Handle (infoVon): die volle Info neu für jedes Szenenobjekt kostete in Louis' Pi-5-Szene (56 Körper) je Import
-// ~2 s und auf WASM +36 MB Heap – Shapes sind unveränderlich, einmal rechnen reicht.
-export async function szenenBox(objekte: Iterable<SzObjekt>, info: (h: Handle) => Promise<Info>): Promise<Box | null> {
+// ~2 s und auf WASM +36 MB Heap – Shapes sind unveränderlich, einmal rechnen reicht. 1.1: eine gemerkte Hülle
+// (app/infos.ts, auch aus dem gezeichneten Netz) reicht ebenso – ohne Kern-Anfrage.
+export async function szenenBox(objekte: Iterable<SzObjekt>, info: (h: Handle) => Promise<Pick<Info, "min" | "max">>): Promise<Box | null> {
   const boxen: Box[] = [];
   for (const o of objekte) {
     if (o.art === "netz") {

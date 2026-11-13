@@ -14,7 +14,7 @@ import { migrationsText, projektMigrieren } from "../daten/migration.ts";
 import { type NetzRef, type Objekt, type Projekt, PROJEKT_VERSION, projektPruefen, type ShapeRef } from "../daten/schema.ts";
 import { erzeugerDef } from "../erzeuger/registry.ts";
 import type { Handle } from "../kern2/protokoll.ts";
-import { LEERE_AUSWAHL, leereSzene, type NetzDaten, type Szene, type SzObjekt, type Zustand } from "../szene/szene.ts";
+import { brauchtBasis, LEERE_AUSWAHL, leereSzene, type NetzDaten, type Szene, type SzObjekt, type Zustand } from "../szene/szene.ts";
 import { VERLAUF_DATEI, verlaufSchreiben, verlaufVermerken, verlaufVormerken } from "../szene/verlauf-datei.ts";
 import { VERSION } from "../version.ts";
 import { slicerNetz } from "../werkzeuge/export.ts";
@@ -154,7 +154,7 @@ export async function projektSchreiben(z: Zustand = zustand.peek(), erstellt?: s
       // nach dem Öffnen nicht mehr ändern). Sonst ist sie bedeutungslos (flach() hat sie vergessen) – dann nicht
       // schreiben, statt das Speichern scheitern zu lassen
       const { handle: _h, basisHandle, ...rest } = o;
-      const basis = basisHandle !== undefined && (o.merkmale?.length || o.erzeuger?.art === "magnet") ? await shapeRef(basisHandle) : undefined;
+      const basis = basisHandle !== undefined && brauchtBasis(o) ? await shapeRef(basisHandle) : undefined;
       objekte.push({ ...rest, shape, ...(basis && { basis }) });
     } else {
       const { handle: _h, ...rest } = o;
@@ -416,8 +416,19 @@ effect(() => {
 // gefragt (Abbruch → OeffnenAbgebrochen, nichts geladen).
 export class OeffnenAbgebrochen extends Error {}
 export async function projektOeffnenAus(d: { name: string; pfad: string; daten: Uint8Array }, o: { gespeichert?: boolean; vorher?: Zustand } = {}): Promise<number> {
-  const szene = await projektLesen(d.daten);
-  if (o.vorher && zustand.peek() !== o.vorher && !(await ungespeichertKlaeren("Öffnen"))) throw new OeffnenAbgebrochen("Öffnen abgebrochen");
+  let szene = await projektLesen(d.daten);
+  // Hat Louis während des Lesens weitergearbeitet, wird gefragt. Solange die Nachfrage offen ist (und beim Speichern
+  // auf ihre Antwort hin), stehen die gelesenen Handles in keinem Verlauf – das Kern-Aufräumen gäbe sie frei und das
+  // geöffnete Projekt zeigte auf tote Shapes. Darum nach einer wirklich gestellten Nachfrage neu lesen und ohne
+  // weiteres Warten laden; ändert sich die Szene beim zweiten Lesen wieder, noch einmal fragen. Die Handles des
+  // verworfenen Lesens räumt das nächste Aufräumen weg.
+  for (let stand = o.vorher; stand && zustand.peek() !== stand; ) {
+    const gefragt = ungespeichert.peek();
+    if (!(await ungespeichertKlaeren("Öffnen"))) throw new OeffnenAbgebrochen("Öffnen abgebrochen");
+    if (!gefragt) break; // nichts zu verlieren: keine Nachfrage, kein Warten
+    stand = zustand.peek();
+    szene = await projektLesen(d.daten);
+  }
   laden(alsZustand(szene));
   const text = projektMeldung(szene);
   projektPfad.value = d.pfad || null;
@@ -501,6 +512,7 @@ export function autosaveFaellig(o: { an: boolean; minuten: number; jetzt: number
 let autosaveSzene: unknown = null;
 let autosaveZeit = Date.now();
 let autosaveLaeuft = false;
+let autosaveFehler: unknown = null; // Szene, für die der Fehlschlag schon gemeldet ist
 export async function autosaveJetzt(): Promise<boolean> {
   if (autosaveLaeuft || !kernBereit.peek() || aktiv.peek() || !rahmenPlattform.sitzungMoeglich) return false;
   const z = zustand.peek();
@@ -515,7 +527,13 @@ export async function autosaveJetzt(): Promise<boolean> {
     if (!ungespeichert.peek() && !wiederherstellung.peek()) await rahmenPlattform.sitzungLoeschen();
     return true;
   } catch (f) {
-    console.warn(`Autosave fehlgeschlagen: ${f instanceof Error ? f.message : String(f)}`);
+    const text = f instanceof Error ? f.message : String(f);
+    console.warn(`Autosave fehlgeschlagen: ${text}`);
+    // Sichtbar melden, je Stand einmal: sonst gäbe es ab hier still keine Sicherung mehr (Abbruch ist kein Fehlschlag)
+    if (autosaveFehler !== z.szene && !(f instanceof Error && f.name === "AbortError")) {
+      autosaveFehler = z.szene;
+      meldung.value = { text: `Automatische Sicherung fehlgeschlagen – dieser Stand ist nicht gesichert: ${text.split("\n").slice(0, 2).join(" ")}`, art: "warnung" };
+    }
     return false;
   } finally {
     autosaveZeit = Date.now();

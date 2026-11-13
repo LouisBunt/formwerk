@@ -512,6 +512,11 @@ async function eckeBefehl(k: Kontext) {
   let wert2: number | undefined = par?.wert2 && par.wert2 > 0 ? par.wert2 : undefined; // Fase: zweiter Schenkel (sonst gleich)
   const faseText = () => `Fase ${zahlText(wert)}${wert2 !== undefined && wert2 !== wert ? ` × ${zahlText(wert2)}` : ""}`;
   let erste: number | undefined; // erste Rundung dieses Laufs (die weiteren werden „gleich“)
+  // Die erste ist nur ein Bogen mit eigenem Radius-Maß: eine Ecke am Versatz-Ziel (skizze/ecken.ts) hängt an ihrer Quelle
+  // (dort ein anderer Radius) – „gleich“ zu ihr gäbe der nächsten Ecke den Radius der Quelle
+  const ersteMerken = (e: { modell: SkizzenModell; bogen?: number }) => {
+    if (art === "rundung" && erste === undefined && e.bogen !== undefined && e.modell.masse.some((x) => x.art === "radius" && x.refs[0] === e.bogen)) erste = e.bogen;
+  };
   let ecken = 0;
   const gruppe = (): WahlGruppe => ({ id: "art", name: "Ecke", taste: "Tab", optionen: [{ wert: "rundung", name: "Rundung", an: art === "rundung" }, { wert: "fase", name: "Fase", an: art === "fase" }] });
   // Per Fern vorgewählte Eckpunkte: alle in einem Lauf, dann fertig (F11 B7); die erste Rundung trägt das Radius-Maß
@@ -520,8 +525,9 @@ async function eckeBefehl(k: Kontext) {
     const o = jetztVon(k, id)!;
     const e = art === "rundung" ? eckeRunden(o.modell, punkt, wert, erste) : eckeFasen(o.modell, punkt, wert, wert2);
     if ("fehler" in e) throw fehler(`Punkt ${punkt}: ${e.fehler}`);
-    if (art === "rundung" && erste === undefined) erste = e.bogen;
+    ersteMerken(e);
     setzen(k, o, e.modell, art === "rundung" ? `Ecke R ${zahlText(wert)}` : faseText(), e.bogen !== undefined ? [e.bogen] : []);
+    if (e.hinweis) meldung.value = { text: e.hinweis, art: "info" };
     ecken++;
   }
   if (vor.length) return;
@@ -580,9 +586,10 @@ async function eckeBefehl(k: Kontext) {
       k.ablehnen(e.fehler);
       continue;
     }
-    if (art === "rundung" && erste === undefined) erste = e.bogen;
+    ersteMerken(e);
     setzen(k, o, e.modell, art === "rundung" ? `Ecke R ${zahlText(wert)}` : faseText(), e.bogen !== undefined ? [e.bogen] : []);
-    if (e.entfernt) meldung.value = { text: `${e.entfernt} Bedingung${e.entfernt === 1 ? "" : "en"} entfernt`, art: "info" };
+    const hinweise = [...(e.hinweis ? [e.hinweis] : []), ...(e.entfernt ? [`${e.entfernt} Bedingung${e.entfernt === 1 ? "" : "en"} entfernt`] : [])];
+    if (hinweise.length) meldung.value = { text: hinweise.join(" · "), art: "info" };
     ecken++;
   }
   if (!ecken && k.quelle !== "nutzer") throw fehler("Keine Ecke angelegt");

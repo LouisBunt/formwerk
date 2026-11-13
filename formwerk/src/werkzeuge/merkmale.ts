@@ -34,6 +34,7 @@ import type { Handle, Info, KernV2, Matrix4, Tag, TagHistorie, Vec3 } from "../k
 import { ebenenTagsNachfuehren } from "../szene/ebenen.ts";
 import { mitObjekt, ohneObjekte, type Szene, type SzObjekt, type Zustand } from "../szene/szene.ts";
 import { anwenden, einheit, invers, kreuz, laenge, mal, matMal, minus, plus, punkt, richtungAnwenden } from "./mathe.ts";
+import { ankerNachfuehren, ankerPunkt, infoJetzt } from "./punktanker.ts";
 import { sicherFreigeben, type TeilCache, type Werkzeug, Werkzeugbau, werkzeugBauen, werkzeugbauFuer } from "./werkzeugbau.ts";
 
 type Koerper = Extract<SzObjekt, { art: "koerper" }>;
@@ -87,8 +88,15 @@ export function flach(o: Koerper, neu: NeueGeometrie): Koerper {
   void _m;
   void _b;
   const r = rollenNachfuehren(rollenLesen(o), neu.historien ?? []);
-  const x: Koerper = { ...rest, rollen: r.rollen, rollenVerloren: [...new Set([...(o.rollenVerloren ?? []), ...r.verloren])], handle: neu.handle, flaechenFarben: farbenNachfuehren(o.flaechenFarben, ...(neu.historien ?? [])) };
+  const x = alsBearbeitet(o, { ...rest, rollen: r.rollen, rollenVerloren: [...new Set([...(o.rollenVerloren ?? []), ...r.verloren])], handle: neu.handle, flaechenFarben: farbenNachfuehren(o.flaechenFarben, ...(neu.historien ?? [])) });
   return neu.platzierung && !gleich(neu.platzierung, o.platzierung) ? lageUmrechnen(x, matMal(invers(neu.platzierung), o.platzierung), neu.platzierung) : x;
+}
+
+// 1.1: Ein importierter Körper mit neuer Geometrie ist ein eigenes Teil (herkunft.bearbeitet; die Ansicht zeigt ihn dann
+// in voller Feinheit). Gilt für jede Änderung des Handles – flach() wie Merkmale (Inlay-Tasche, Merkmal versetzen),
+// die an flach() vorbei schreiben.
+export function alsBearbeitet(alt: Koerper, neu: Koerper): Koerper {
+  return alt.herkunft && !alt.herkunft.bearbeitet && neu.handle !== alt.handle ? { ...neu, herkunft: { ...alt.herkunft, bearbeitet: true } } : neu;
 }
 
 // Körperlokale Druckdaten mit m (alte → neue lokale Koordinaten) umrechnen
@@ -113,24 +121,50 @@ function lageUmrechnen(o: Koerper, m: Matrix4, platzierung: Matrix4): Koerper {
 }
 
 // Maße auf den Tags eines Objekts nachführen (eindeutig abgebildet → neuer Tag; gelöscht oder geteilt → das Maß fällt
-// weg, sonst ließe sich das Projekt nicht speichern)
-export function masseNachfuehren(s: Szene, id: string, historien: readonly Historie[]): { szene: Szene; hinweise: string[] } {
+// weg, sonst ließe sich das Projekt nicht speichern). Punkte mit Anker (1.1, punktanker.ts): erst die letzte Lage aus der
+// alten Form (`altHandle`, sofern die Info schon geholt ist), dann die Anker-Kanten über die Historien; bleibt keine
+// (oder ist die Ecke weg gerundet, ankerNachfuehren), ist der Bezug verloren – das Maß bleibt an der letzten Lage stehen
+// und sagt es. `umrechnen` (alte → neue körperlokale
+// Koordinaten, wenn ein Boolean in Weltlage die Platzierung ändert) trägt die gespeicherten Punkte in die neue Lage.
+export function masseNachfuehren(s: Szene, id: string, historien: readonly Historie[], altHandle?: Handle, umrechnen?: Matrix4): { szene: Szene; hinweise: string[] } {
   let szene = s;
   const weg: string[] = [];
+  const verloren: string[] = [];
+  const altInfo = altHandle !== undefined ? infoJetzt(altHandle) : undefined;
+  const neuLage = (p: Vec3): Vec3 => (umrechnen ? anwenden(umrechnen, p) : p);
   for (const m of s.objekte.values()) {
     if (m.art !== "mass") continue;
     const tags = m.ziele.flatMap((z) => (z.objekt === id && z.tag !== undefined ? [z.tag] : []));
-    if (!tags.length) continue;
+    const punkte = m.ziele.some((z) => z.objekt === id && z.punkt && (z.anker || umrechnen));
+    if (!tags.length && !punkte) continue;
     const karte = tagsNachfuehren(tags, ...historien);
     if (tags.some((t) => karte.get(t)?.length !== 1)) {
       weg.push(m.id);
       continue;
     }
-    const ziele = m.ziele.map((z) => (z.objekt === id && z.tag !== undefined && karte.get(z.tag)![0] !== z.tag ? { ...z, tag: karte.get(z.tag)![0] } : z));
+    let bezugWeg = false;
+    const ziele = m.ziele.map((z) => {
+      if (z.objekt !== id) return z;
+      if (z.tag !== undefined) return karte.get(z.tag)![0] !== z.tag ? { ...z, tag: karte.get(z.tag)![0] } : z;
+      if (!z.punkt) return z;
+      if (!z.anker) return umrechnen ? { ...z, punkt: neuLage(z.punkt) } : z;
+      const jetzt = altInfo && ankerPunkt(altInfo, z.anker, z.punkt);
+      const punkt = neuLage(jetzt && laenge(minus(jetzt, z.punkt)) > 1e-12 ? jetzt : z.punkt);
+      const neu = ankerNachfuehren(z.anker, tagsNachfuehren(z.anker.kanten, ...historien));
+      if (neu && neu.kanten.join() === z.anker.kanten.join() && laenge(minus(punkt, z.punkt)) <= 1e-12) return z;
+      if (neu) return { ...z, punkt, anker: neu };
+      bezugWeg = true;
+      const { anker: _a, ...rest } = z;
+      void _a;
+      return { ...rest, punkt, verloren: true as const };
+    });
+    if (bezugWeg) verloren.push(m.name);
     if (ziele.some((z, i) => z !== m.ziele[i])) szene = mitObjekt(szene, { ...m, ziele });
   }
   if (weg.length) szene = ohneObjekte(szene, weg);
-  return { szene, hinweise: weg.length ? [`${weg.length === 1 ? "Ein Maß" : `${weg.length} Maße`} auf geänderten Flächen entfernt`] : [] };
+  const hinweise = weg.length ? [`${weg.length === 1 ? "Ein Maß" : `${weg.length} Maße`} auf geänderten Flächen entfernt`] : [];
+  if (verloren.length) hinweise.push(`${verloren.map((n) => `„${n}“`).join(", ")}: Bezugspunkt verloren – das Maß bleibt an der letzten Stelle`);
+  return { szene, hinweise };
 }
 
 // Direktbearbeitung eines Körpers in die Szene übernehmen: flach, dazu Maße und Konstruktionsebenen (F11 A2) auf seinen
@@ -138,7 +172,9 @@ export function masseNachfuehren(s: Szene, id: string, historien: readonly Histo
 export function geometrieErsetzen(s: Szene, id: string, neu: NeueGeometrie): { szene: Szene; hinweise: string[] } {
   const o = s.objekte.get(id);
   if (o?.art !== "koerper") throw new Error(`Objekt ${id} ist kein Körper`);
-  const m = masseNachfuehren(mitObjekt(s, flach(o, neu)), id, neu.historien ?? []);
+  // Boolean in Weltlage (neue Platzierung): gespeicherte Punkte der Maße von der alten in die neue körperlokale Lage
+  const umrechnen = neu.platzierung && !gleich(neu.platzierung, o.platzierung) ? matMal(invers(neu.platzierung), o.platzierung) : undefined;
+  const m = masseNachfuehren(mitObjekt(s, flach(o, neu)), id, neu.historien ?? [], o.handle, umrechnen);
   const e = ebenenTagsNachfuehren(m.szene, id, (tags) => tagsNachfuehren(tags, ...(neu.historien ?? [])));
   return { szene: e.szene, hinweise: [...m.hinweise, ...e.hinweise] };
 }

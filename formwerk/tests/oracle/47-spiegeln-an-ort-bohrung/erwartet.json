@@ -1,0 +1,28 @@
+{
+  "quelle": "analytisch",
+  "methode": "L (Rechtecke 60 × 8 und 8 × 32) an x = 30 gespiegelt: x → 60 − x; M3-Durchgang d = 3,4 + 0,2 bei (56, 30) durch h: V = A₂h − πr²h, A = 2A₂ + Uh − 2πr² + 2πrh; Schwerpunkt aus dem gespiegelten L und dem Loch; Flächen 8 + Loch",
+  "werte": {
+    "A1": "60*8",
+    "A2": "8*32",
+    "Ap": "A1 + A2",
+    "U": 200,
+    "h": 20,
+    "r": "(3.4 + 0.2)/2",
+    "xl": "60 - (A1*30 + A2*4)/Ap",
+    "yl": "(A1*4 + A2*24)/Ap",
+    "VL": "Ap*h",
+    "Vh": "pi*r^2*h"
+  },
+  "koerper": 1,
+  "volumen": "VL - Vh",
+  "flaeche": "2*Ap + U*h - 2*pi*r^2 + 2*pi*r*h",
+  "schwerpunkt": ["(VL*xl - Vh*56)/(VL - Vh)", "(VL*yl - Vh*30)/(VL - Vh)", "h/2"],
+  "huelle": {"min": [0, 0, 0], "max": [60, 40, "h"]},
+  "flaechen": 9,
+  "form": {
+    "abziehen": [
+      {"prisma": {"punkte": [[0, 0], [60, 0], [60, 40], [52, 40], [52, 8], [0, 8]], "h": "h"}},
+      {"zylinder": {"r": "r", "h": "h + 2"}, "um": [56, 30, -1]}
+    ]
+  }
+}

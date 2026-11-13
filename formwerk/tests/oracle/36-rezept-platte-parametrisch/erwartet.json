@@ -1,0 +1,32 @@
+{
+  "quelle": "analytisch",
+  "methode": "Grundriss a × b mit vier Eckrundungen R minus Kreis r = loch/2: Fläche A₂ = ab − (4 − π)R² − πr², Außenumfang 2(a + b) − 8R + 2πR; V = A₂h, A = 2A₂ + (Außenumfang + 2πr)h; Flächen 2 + 4 Ebenen + 4 Rundungen + Bohrung",
+  "werte": {
+    "a": 50,
+    "b": 30,
+    "h": 8,
+    "R": 4,
+    "r": 5,
+    "A2": "a*b - (4 - pi)*R^2 - pi*r^2",
+    "U": "2*(a + b) - 8*R + 2*pi*R"
+  },
+  "koerper": 1,
+  "volumen": "A2*h",
+  "flaeche": "2*A2 + (U + 2*pi*r)*h",
+  "schwerpunkt": ["a/2", "b/2", "h/2"],
+  "huelle": {"min": [0, 0, 0], "max": ["a", "b", "h"]},
+  "flaechen": 11,
+  "form": {
+    "abziehen": [
+      {
+        "huelle": [
+          {"zylinder": {"r": "R", "h": "h"}, "um": ["R", "R", 0]},
+          {"zylinder": {"r": "R", "h": "h"}, "um": ["R", "b-R", 0]},
+          {"zylinder": {"r": "R", "h": "h"}, "um": ["a-R", "R", 0]},
+          {"zylinder": {"r": "R", "h": "h"}, "um": ["a-R", "b-R", 0]}
+        ]
+      },
+      {"zylinder": {"r": "r", "h": "h + 2"}, "um": ["a/2", "b/2", -1]}
+    ]
+  }
+}

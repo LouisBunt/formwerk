@@ -996,7 +996,7 @@ const ELEMENT_MARKE: Record<string, RegExp> = {
 // Elemente, die nur unter einer Bedingung erscheinen: Befehlskarte (läuft ein Befehl), Objektkarte (etwas gewählt oder ein
 // Panel), Kontext-Insel (kein Befehl), Fensterknöpfe (nur in der Desktop-App), Nächster Schritt und Pins (nur mit Hinweisen),
 // Befehl-Panel (Befehl mit Seitenfeldern)
-const BEDINGT = new Set(["rezepte", "befehlskarte", "objektkarte", "kontext-insel", "fenster-insel", "naechster-schritt", "befehl-panel", "pins"]);
+const BEDINGT = new Set(["rezepte", "messen", "befehlskarte", "objektkarte", "kontext-insel", "fenster-insel", "naechster-schritt", "befehl-panel", "pins"]);
 await test("F14 Anordnungen: jede rendert in jedem Zustand (leer, Körper, Erzeuger, Befehl läuft, ferngesteuert) mit ihren Elementen – ohne Druckerwort", async () => {
   const { anordnungSetzen } = await import("../src/app/ui/anordnung.ts");
   const { ANORDNUNGEN } = await import("../src/app/ui/leisten.ts");
@@ -1046,6 +1046,40 @@ await test("F14 Anordnungen: jede rendert in jedem Zustand (leer, Körper, Erzeu
   assert.match(h, /data-testid="sb-erzeuger-a"/);
   assert.match(h, /data-testid="eig-name">Kasten</);
   assert.match(h, /data-testid="eig-masse"/);
+});
+
+await test("1.1 Panel Messen: leer ohne Platz; mit Messwert und Maß in Werkstatt, Klassisch und Geführt rechts, Punktmaß ohne Bezug mit ⚠", async () => {
+  const { anordnungSetzen } = await import("../src/app/ui/anordnung.ts");
+  const { letzterMesswert } = await import("../src/werkzeuge/messen.ts");
+  anordnungSetzen("werkstatt");
+  zeigen([], ko("a", { name: "Platte" }));
+  letzterMesswert.value = null;
+  assert.doesNotMatch(ohneKommentare(render(<App2 />)), /data-testid="messen-panel"/, "ohne Inhalt kein Panel");
+  const mass = { id: "m1", name: "Maß 1", art: "mass", massArt: "abstand", ziele: [{ objekt: "a", punkt: [0, 0, 0] }, { objekt: "a", punkt: [3, 4, 0], verloren: true }], wert: 5, position: [0, 0, 0], platzierung: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], sichtbar: true, gesperrt: false } as unknown as SzObjekt;
+  for (const a of ["werkstatt", "klassisch", "gefuehrt"] as const) {
+    anordnungSetzen(a);
+    zeigen([], ko("a", { name: "Platte" }), mass);
+    letzterMesswert.value = { text: "Abstand 10 mm  ·  Punkt–Fläche", quelle: "nutzer" };
+    const h = ohneKommentare(render(<App2 />));
+    assert.match(h, /data-testid="messen-panel"/, a);
+    assert.match(h, /data-testid="messen-wert"[^]*?Abstand 10 mm/, `${a}: Messwert`);
+    assert.match(h, /data-testid="messen-mass-m1"[^]*?5 mm/, `${a}: Maß mit Wert (zwei Punkte, 3-4-5)`);
+    assert.match(h, /data-testid="messen-warn-m1"/, `${a}: Bezug verloren`);
+    assert.match(h, /data-dock="rechts"[^]*?data-testid="messen-panel"/, `${a}: rechts`);
+  }
+  // per Fern: der Client, der gemessen hat – nicht für jeden „Claude“ (Review)
+  anordnungSetzen("werkstatt");
+  zeigen([], ko("a", { name: "Platte" }), mass);
+  letzterMesswert.value = { text: "Abstand 3 mm", quelle: "fern", client: "Codex" };
+  let h = ohneKommentare(render(<App2 />));
+  assert.match(h, /ZULETZT GEMESSEN · Codex/);
+  assert.doesNotMatch(h, /ZULETZT GEMESSEN · Claude/);
+  letzterMesswert.value = { text: "Abstand 3 mm", quelle: "fern" };
+  h = ohneKommentare(render(<App2 />));
+  assert.match(h, /ZULETZT GEMESSEN · ferngesteuert/);
+  letzterMesswert.value = { text: "Abstand 3 mm", quelle: "nutzer" };
+  assert.match(ohneKommentare(render(<App2 />)), /ZULETZT GEMESSEN<\/span>/, "selbst gemessen: ohne Zusatz");
+  letzterMesswert.value = null;
 });
 
 await test("F14 Werkbank: Objektkarte, Kontext-Insel ohne Befehl, Regler-Panel statt Objektkarte beim Befehl, Gruppe zu, kein Raster", async () => {

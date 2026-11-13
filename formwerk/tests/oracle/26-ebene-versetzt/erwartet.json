@@ -1,0 +1,14 @@
+{
+  "quelle": "analytisch",
+  "methode": "Block a × a × c und Zylinder r × h auf der Ebene z = c + d (versetzt um d): V = a²c + πr²h, A = 2(a² + 2ac) + 2πr² + 2πrh; zwei Körper, Schwerpunkt z aus c/2 und c + d + h/2",
+  "werte": {"a": 40, "c": 10, "d": 5, "r": 8, "h": 6, "V1": "a*a*c", "V2": "pi*r^2*h"},
+  "koerper": 2,
+  "volumen": "V1 + V2",
+  "flaeche": "2*(a*a + 2*a*c) + 2*pi*r^2 + 2*pi*r*h",
+  "schwerpunkt": ["a/2", "a/2", "(V1*c/2 + V2*(c + d + h/2))/(V1 + V2)"],
+  "huelle": {"min": [0, 0, 0], "max": ["a", "a", "c + d + h"]},
+  "flaechen": 9,
+  "form": {
+    "vereinen": [{"quader": ["a", "a", "c"]}, {"zylinder": {"r": "r", "h": "h"}, "um": ["a/2", "a/2", "c + d"]}]
+  }
+}

@@ -14,14 +14,17 @@ import { k, stand } from "../app/zustand.ts";
 import type { FlaechenInfo, Handle, Info, Matrix4, Netz } from "../kern2/protokoll.ts";
 import type { SzObjekt } from "../szene/szene.ts";
 import { anwenden, einheit, invers, istEins, kreuz, laenge, mal, minus, plus, punkt } from "../werkzeuge/mathe.ts";
+import { letzterMesswert } from "../werkzeuge/messen.ts";
 import { sicherFreigeben } from "../werkzeuge/werkzeugbau.ts";
+import { messenWorte } from "./ausgabe.ts";
 import { grad, mm, mm2, mm3, richtungKurz, vecMm } from "./ergebnisse.ts";
 import { abbildung, flaecheBild, kanteBild, netzHuelle, r6, v6 } from "./kurzform.ts";
 import { weltHuelle } from "./methoden-objekt.ts";
 import { kernNoetig, objektRef, teileAufloesen } from "./methoden-szene.ts";
 import type { FlaechenBild, KantenBild, MessAuftrag, MessenBild, MessTeilBild, MessZiel, Params, Vec3 } from "./protokoll.ts";
 import { dreieckFlaeche, dreieckNormale, feinesNetz, naechstesDreieck, netzPruefungVon, schwerpunkt, strahlAustritt } from "./topologie.ts";
-import { FernFehler, type FernKontext, methodeAnmelden } from "./verteiler.ts";
+import { abstandMitInnen, type KoerperKenntnis } from "../werkzeuge/innenabstand.ts";
+import { clientAnzeige, FernFehler, type FernKontext, methodeAnmelden } from "./verteiler.ts";
 
 type Koerper = Extract<SzObjekt, { art: "koerper" }>;
 type NetzObjekt = Extract<SzObjekt, { art: "netz" }>;
@@ -89,7 +92,7 @@ class Kopien {
 
 async function kernZiel(z: Ziel, kopien: Kopien): Promise<{ handle: Handle; tag?: number } | { punkt: Vec3 }> {
   if (z.was === "punkt") return { punkt: z.p };
-  if (z.was === "netz") throw new FernFehler("verboten", `„${z.o.name}“ ist ein Netzkörper – Abstände misst der Kern nur an Körpern`, { stattdessen: "objekt_info (Hülle) oder messen mit art wand; Netz → Körper kommt mit 0.95" });
+  if (z.was === "netz") throw new FernFehler("verboten", `„${z.o.name}“ ist ein Netzkörper – Abstände misst der Kern nur an Körpern`, { stattdessen: "formwerk_kollisionen {a, b, mindestabstand} (Abstand am Netz) oder das Netz mit netz.umwandeln in einen Körper umwandeln, dann messen" });
   const w = await kopien.welt(z.o);
   return z.was === "flaeche" || z.was === "kante" ? { handle: w.handle, tag: w.tag(z.tag) } : { handle: w.handle };
 }
@@ -343,7 +346,10 @@ export async function messenRechnen(p: MessAuftrag, kx: FernKontext): Promise<Me
     } else {
       const za = await kernZiel(a, kopien);
       const zb = await kernZiel(b, kopien);
-      const m = await k().anfrage("messen", { a: za, b: zb }, { signal: kx.signal });
+      // innen = 0 auch für Körper als Compound (nach Push/Pull, Boolean …) – siehe werkzeuge/innenabstand.ts. Volumen und
+      // Welt-Hülle eines Körpers stehen schon im Teilbild: die Kopien in Weltlage brauchen dafür keine Kern-Info
+      const kenntnis = (bild: MessTeilBild): KoerperKenntnis | undefined => (bild.was === "koerper" && bild.min && bild.max && bild.volumen !== undefined ? { art: "koerper", volumen: bild.volumen, min: bild.min, max: bild.max } : undefined);
+      const m = await abstandMitInnen(k(), za, zb, { signal: kx.signal, koerper: { a: kenntnis(ergebnis.a), b: kenntnis(ergebnis.b!) } });
       ergebnis.abstand = { min: r6(m.abstand), von: v6(m.pa), nach: v6(m.pb), delta: v6(minus(m.pb, m.pa)) };
     }
     const ga = geo(a);
@@ -405,7 +411,11 @@ export function methodenMessenAnmelden(): void {
   methodeAnmelden("messen", async (p: Params<"messen">, kx) => {
     const { detail, ...auftrag } = p;
     const r = await messenRechnen(auftrag, kx);
-    return (detail === "kurz" ? messenKurz(r) : r) as MessenBild;
+    const kurz = messenKurz(r) as MessenBild;
+    // Panel „Messen“ (Schluss-Review 1.1): auch formwerk_messen zeigt seinen Wert dort, mit dem Namen des Clients wie
+    // der Befehl Messen per Fern (werkzeuge/messen.ts). Die Prüfschritte eines Stapels messen über messenRechnen ohne das.
+    letzterMesswert.value = { text: messenWorte(kurz as unknown as Record<string, unknown>), quelle: "fern", client: clientAnzeige(kx.client.name) };
+    return detail === "kurz" ? kurz : r;
   });
 }
 

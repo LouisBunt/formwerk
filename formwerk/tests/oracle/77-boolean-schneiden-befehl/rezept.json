@@ -1,0 +1,8 @@
+{
+  "notiz": "Platte 20 × 20 × 10 und Stift r 3 × 12; koerper.boolean (Art wählbar) mit „schneiden“: es bleibt der Stift in der Platte",
+  "schritte": [
+    {"befehl": "koerper.quader", "parameter": {"ecke": [0, 0, 0], "groesse": [20, 20, 10]}, "als": "$p"},
+    {"befehl": "koerper.zylinder", "parameter": {"mitte": [10, 10, 0], "radius": 3, "hoehe": 12}, "als": "$z"},
+    {"befehl": "koerper.boolean", "auswahl": {"objekte": ["$p", "$z"]}, "antworten": ["schneiden", "fertig"]}
+  ]
+}

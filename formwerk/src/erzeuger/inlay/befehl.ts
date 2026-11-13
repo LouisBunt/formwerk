@@ -26,7 +26,7 @@ import { regionKontur } from "../../werkzeuge/inlay-kontur.ts";
 import { regionenAktuell } from "../../app/regionen.ts";
 import { EINS } from "../../werkzeuge/mathe.ts";
 import { anwenden, aufEbene, aufEbeneProjizieren, ausEbene, ebenenY, invers, matMal, punkt, minus, richtungAnwenden, einheit, plus, mal } from "../../werkzeuge/mathe.ts";
-import { farbenNachfuehren, merkmalArtAnmelden, merkmalArt, ankerAus, tagsNachfuehren, merkmaleSperre, rahmenGueltig, masseNachfuehren, type MerkmalArt } from "../../werkzeuge/merkmale.ts";
+import { alsBearbeitet, farbenNachfuehren, merkmalArtAnmelden, merkmalArt, ankerAus, tagsNachfuehren, merkmaleSperre, rahmenGueltig, masseNachfuehren, type MerkmalArt } from "../../werkzeuge/merkmale.ts";
 import { sicherFreigeben, verdraengtFreigeben, werkzeugbauFuer, type Werkzeug } from "../../werkzeuge/werkzeugbau.ts";
 
 
@@ -314,7 +314,8 @@ export async function inlayAusfuehrung(k: Kontext, o: { bearbeite?: string; setz
     for (const h of b.werkzeuge) werkzeugTags.push(...(await k.kern.anfrage("info", { handle: h }, { signal: k.signal })).flaechen.map(f => f.tag));
     st.merkmal = { ...st.merkmal, flaechen: [...new Set([...tagsNachfuehren(werkzeugTags, b.historie).values()].flat())].filter(t => ergebnisTags.has(t)) };
     const merkmale = [...(q.ziel.merkmale ?? []).filter(m => m.id !== st.merkmal.id).map(m => ({ ...m, flaechen: [...new Set([...tagsNachfuehren(m.flaechen, b.historie).values()].flat())].filter(t => ergebnisTags.has(t)) })), st.merkmal];
-    let szene = mitObjekt(z.szene, { ...q.ziel, handle: b.grund, basisHandle: q.ziel.basisHandle ?? q.ziel.handle, merkmale, flaechenFarben: farbenNachfuehren(q.ziel.flaechenFarben, b.historie) });
+    // Die Tasche ändert die Geometrie: ein Import ist danach bearbeitet (wie bei flach())
+    let szene = mitObjekt(z.szene, alsBearbeitet(q.ziel, { ...q.ziel, handle: b.grund, basisHandle: q.ziel.basisHandle ?? q.ziel.handle, merkmale, flaechenFarben: farbenNachfuehren(q.ziel.flaechenFarben, b.historie) }));
     const alt = [...szene.objekte.values()].filter((o): o is Koerper => o.art === "koerper" && o.erzeuger?.art === "inlay" && o.erzeuger.parameter.grund === q.ziel.id && o.erzeuger.parameter.merkmal === st.merkmal.id);
     const idListe: string[] = [];
     const gueltigeTags = new Map<string, Set<number>>([[q.ziel.id, ergebnisTags]]);

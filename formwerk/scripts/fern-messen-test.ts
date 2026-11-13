@@ -18,10 +18,10 @@ import { bildOptionenAufloesen, gelenkDrehung, schnittEbene } from "../src/fern/
 import { weltHuelle } from "../src/fern/methoden-objekt.ts";
 import { linealTeilung } from "../src/app/ansicht/lineal.ts";
 import { ausfuehren, type FernKontext, fehlerBild } from "../src/fern/verteiler.ts";
-import { KernFehler, type KernV2 } from "../src/kern2/protokoll.ts";
+import { KernFehler, type KernV2, type Matrix4 } from "../src/kern2/protokoll.ts";
 import { mitObjekt, type SzObjekt } from "../src/szene/szene.ts";
 import { grundwerkzeugeAnmelden } from "../src/werkzeuge/grundwerkzeuge.ts";
-import { EINS, richtungAnwenden } from "../src/werkzeuge/mathe.ts";
+import { anwenden, EINS, invers, richtungAnwenden } from "../src/werkzeuge/mathe.ts";
 
 const kernArt = process.argv.find((a) => a.startsWith("--kern="))?.split("=")[1] ?? "wasm";
 async function kernLaden(): Promise<KernV2> {
@@ -33,7 +33,13 @@ async function kernLaden(): Promise<KernV2> {
 // Ein Schalter lässt den Kern-Boolean scheitern (Review D: Fehler beim Überlappen gehen an den Client)
 const rohKern = await kernLaden();
 let booleanScheitert = false;
-kernSetzen({ anfrage: (art, d, o) => (art === "boolean" && booleanScheitert ? Promise.reject(new KernFehler({ code: "geometrie_fehlgeschlagen", text: "simuliert" })) : rohKern.anfrage(art, d, o)) } as KernV2);
+const anfragen = new Map<string, number>(); // Kern-Anfragen je Art (Review: Kosten von messen mit „innen = 0“)
+kernSetzen({
+  anfrage: (art, d, o) => {
+    anfragen.set(art, (anfragen.get(art) ?? 0) + 1);
+    return art === "boolean" && booleanScheitert ? Promise.reject(new KernFehler({ code: "geometrie_fehlgeschlagen", text: "simuliert" })) : rohKern.anfrage(art, d, o);
+  },
+} as KernV2);
 katalogAnmelden();
 grundwerkzeugeAnmelden();
 (await import("../src/werkzeuge/transform.ts")).transformAnmelden();
@@ -254,6 +260,58 @@ await test("Zwei Quader: Abstand 4 ohne Kollision; überlappend: Kollision und �
   // Kante: Länge; zwei Treffer sind für messen einer zu viel
   nahe((await messen({ a: { objekt: a, art: "kante", filter: { naechsteZu: [10, 0, 5] } } })).a.laenge, 10, 1e-9, "Kantenlänge");
   assert.equal((await fehler("messen", { a: { objekt: a, art: "kante", filter: { richtung: [0, 0, 1], extrem: "rechts" } } }, "nicht_gefunden")).daten.treffer, 2);
+});
+
+await test("1.1 innen = 0 auch nach Push/Pull: der Kern misst einen Compound zum Rand (Ursache), messen sagt 0, Kollision, Überlappung", async () => {
+  await neueSzene();
+  // Platte 20 × 20 × 10 ab dem Ursprung, Oberseite +2 (Push/Pull) → Welt [0, 20]² × [0, 12]; Würfel 2 mm frei darin
+  const r = await stapel({ schritte: [quader("@0,0,0", "20 20", "10", "$q"), { befehl: "bearbeiten.versatz", auswahl: { teile: [{ objekt: "$q", art: "flaeche", filter: { extrem: "oben" } }] }, antworten: ["2"] }, quader("@9,9,0", "2 2", "2", "$k"), { befehl: "transform.verschieben", auswahl: { objekte: ["$k"] }, antworten: ["0 0 5"] }] });
+  const q = zustand.peek().szene.objekte.get(r.aliase.$q!) as Extract<SzObjekt, { art: "koerper" }>;
+  const iq = await messen({ a: { objekt: q.id } });
+  nahe(iq.a.volumen, 20 * 20 * 12, 1e-6, "Dicke 12");
+  naheVec(iq.a.max, [20, 20, 12], 1e-6);
+  // Ursache (beide Kerne): flaechenVersetzen liefert einen Compound – oberste Form im brep-text „Co“, nicht „So“ –, und
+  // BRepExtrema_DistShapeShape erkennt „innen“ nur an einem Solid: roh 6 mm bis zur nächsten Deckfläche
+  const brep = new TextDecoder().decode((await k().anfrage("schreiben", { handle: q.handle, format: "brep-text" })).daten);
+  const arten = brep.slice(brep.indexOf("TShapes")).split("\n").map((z) => z.trim()).filter((z) => /^(Ve|Ed|Wi|Fa|Sh|So|Co)$/.test(z));
+  assert.equal(arten.at(-1), "Co", "Push/Pull-Ergebnis ist ein Compound");
+  const lokal = anwenden(invers(q.platzierung as Matrix4), [10, 10, 6]);
+  nahe((await k().anfrage("messen", { a: { punkt: lokal }, b: { handle: q.handle } })).abstand, 6, 1e-6, "Kern roh");
+  // messen (Welt): Punkt innen → 0, außen unverändert; der Würfel darin kollidiert, Überlappung = sein Volumen
+  const innen = await messen({ a: { punkt: [10, 10, 6] }, b: { objekt: q.id } });
+  nahe(innen.abstand!.min, 0, 1e-9, "Punkt innen");
+  naheVec(innen.abstand!.von, [10, 10, 6], 1e-9);
+  nahe((await messen({ a: { punkt: [3, 4, 0.5] }, b: { objekt: q.id } })).abstand!.min, 0, 1e-9, "Punkt innen nahe am Boden");
+  nahe((await messen({ a: { punkt: [10, 10, 15] }, b: { objekt: q.id } })).abstand!.min, 3, 1e-6, "Punkt außen");
+  const kq = await messen({ a: { objekt: r.aliase.$k! }, b: { objekt: q.id }, art: "ueberlappung" });
+  naheVec(kq.a.min, [9, 9, 5], 1e-6, "Würfel");
+  nahe(kq.abstand!.min, 0, 1e-9, "Würfel innen");
+  assert.equal(kq.kollision, true, "innen liegender Körper kollidiert");
+  nahe(kq.ueberlappung!.volumen, 8, 1e-6, "Überlappung = Volumen des Würfels");
+  // die andere Reihenfolge ebenso
+  nahe((await messen({ a: { objekt: q.id }, b: { objekt: r.aliase.$k! } })).abstand!.min, 0, 1e-9, "Reihenfolge");
+  // Review: Fläche und Kante des Würfels innen ebenso 0 (vorher 6 bzw. 4 – nur Punkte und Körper waren umgangen); eine
+  // Fläche außen misst weiter zum Rand
+  const wk = zustand.peek().szene.objekte.get(r.aliase.$k!) as Extract<SzObjekt, { art: "koerper" }>;
+  const iw = await k().anfrage("info", { handle: wk.handle });
+  const deckel = iw.flaechen.find((f) => f.ebene && f.ebene.normale[2] > 0.5)!;
+  for (const a of [{ objekt: wk.id, art: "flaeche", tag: deckel.tag }, { objekt: wk.id, art: "kante", tag: iw.kanten[0]!.tag }]) {
+    nahe((await messen({ a, b: { objekt: q.id } })).abstand!.min, 0, 1e-9, `${a.art} innen`);
+    nahe((await messen({ a: { objekt: q.id }, b: a })).abstand!.min, 0, 1e-9, `${a.art} innen, andere Reihenfolge`);
+  }
+  // Kosten: zwei Körper → ein Boolean (a ∩ b ist symmetrisch, früher zweimal) und keine Kern-Info der Weltkopien (Hülle
+  // und Volumen kennt das Teilbild); Punkt → ein Würfelchen, ein Boolean
+  for (const [was, p] of [["Körper", { a: { objekt: r.aliase.$k! }, b: { objekt: q.id } }], ["Punkt", { a: { punkt: [10, 10, 6] }, b: { objekt: q.id } }]] as const) {
+    await messen(p); // Infos der Objekte liegen danach im Zwischenspeicher wie in der App
+    anfragen.clear();
+    nahe((await messen(p)).abstand!.min, 0, 1e-9, was);
+    assert.equal(anfragen.get("boolean") ?? 0, 1, `${was}: ${JSON.stringify(Object.fromEntries(anfragen))}`);
+    assert.equal(anfragen.get("info") ?? 0, 1, `${was}: nur die Info des Schnitts – ${JSON.stringify(Object.fromEntries(anfragen))}`);
+  }
+  // ein Punkt außerhalb der Hülle der Platte: kein Boolean
+  anfragen.clear();
+  nahe((await messen({ a: { punkt: [30, 10, 6] }, b: { objekt: q.id } })).abstand!.min, 10, 1e-6, "Punkt neben der Platte");
+  assert.equal(anfragen.get("boolean") ?? 0, 0, "außerhalb der Hülle: kein Boolean");
 });
 
 await test("Messen an einem verschobenen Körper rechnet in Welt-mm (Kopie eingebacken, danach frei); kurz rundet", async () => {

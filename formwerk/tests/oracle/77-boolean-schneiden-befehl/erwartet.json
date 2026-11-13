@@ -1,0 +1,12 @@
+{
+  "quelle": "analytisch",
+  "methode": "Schnittmenge Platte ∩ Zylinder r × 12 = Zylinder r × c (c = 10): V = πr²c, A = 2πr² + 2πrc, Schwerpunkt (10, 10, c/2); Flächen 3",
+  "werte": {"r": 3, "c": 10},
+  "koerper": 1,
+  "volumen": "pi*r^2*c",
+  "flaeche": "2*pi*r^2 + 2*pi*r*c",
+  "schwerpunkt": [10, 10, "c/2"],
+  "huelle": {"min": ["10 - r", "10 - r", 0], "max": ["10 + r", "10 + r", "c"]},
+  "flaechen": 3,
+  "form": {"zylinder": {"r": "r", "h": "c"}, "um": [10, 10, 0]}
+}

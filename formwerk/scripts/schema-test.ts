@@ -8,6 +8,8 @@ import {
   PROJEKT_VERSION, ProjektFehler, projektPruefen, SKIZZEN_GRENZEN, skizzenModellFehler, VORGABEN_GRENZEN,
 } from "../src/daten/schema.ts";
 import { migrationsText, projektMigrieren } from "../src/daten/migration.ts";
+import type { Info } from "../src/kern2/protokoll.ts";
+import { ANKER_KANTEN_MAX, ankerVon } from "../src/werkzeuge/punktanker.ts";
 import { zeitBudget } from "./zeitbudget.ts";
 
 const hash = "a".repeat(64);
@@ -82,6 +84,23 @@ test("Review-Funde: Tags, Hierarchie, Maße, Matrizen, Ebenen", () => {
   kaputt((p) => ((o(p, 3).platzierung = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]), p), /nicht umkehrbar/);
   kaputt((p) => ((o(p, 1).ebene = { ursprung: [0, 0, 0], normale: [0, 0, 0], xRichtung: [1, 0, 0] }), p), /Einheitsvektoren/);
   kaputt((p) => ((o(p, 1).ebene = { ursprung: [0, 0, 0], normale: [0, 0, 1], xRichtung: [0, 0, 1] }), p), /senkrecht/);
+  // 1.1: Punktmaß mit Anker (Kanten-Tags) und Punkt + Fläche; ein Anker-Tag, den es nicht mehr gibt, lädt trotzdem
+  // (das Maß zeigt „Bezug verloren“); eine unbekannte Anker-Art und leere Kanten nicht
+  const anker = structuredClone(gut);
+  o(anker, 2).ziele = [{ objekt: "k1", punkt: [0, 0, 0], anker: { art: "ecke", kanten: [4, 5, 77] } }, { objekt: "k1", tag: 1 }];
+  const gelesen = projektPruefen(anker).objekte[2] as Extract<ReturnType<typeof projektPruefen>["objekte"][number], { art: "mass" }>;
+  assert.deepEqual(gelesen.ziele[0].anker, { art: "ecke", kanten: [4, 5, 77] });
+  o(anker, 2).ziele = [{ objekt: "k1", punkt: [0, 0, 0], verloren: true }, { objekt: "k1", punkt: [1, 0, 0], anker: { art: "zentrum", kanten: [4] } }];
+  assert.equal((projektPruefen(anker).objekte[2] as typeof gelesen).ziele[0].verloren, true);
+  kaputt((p) => ((o(p, 2).ziele = [{ objekt: "k1", punkt: [0, 0, 0], anker: { art: "flaeche", kanten: [4] } }, { objekt: "k1", tag: 1 }]), p), /anker|art|Invalid/i);
+  kaputt((p) => ((o(p, 2).ziele = [{ objekt: "k1", punkt: [0, 0, 0], anker: { art: "ecke", kanten: [] } }, { objekt: "k1", tag: 1 }]), p), /kanten|Too small|>=1/i);
+  // Review: höchstens ANKER_KANTEN_MAX Kanten – dieselbe Grenze, die ankerVon einhält (Spitze mit 20 Kanten)
+  const kanten = (n: number) => Array.from({ length: n }, (_, i) => i + 4);
+  o(anker, 2).ziele = [{ objekt: "k1", punkt: [0, 0, 0], anker: { art: "ecke", kanten: kanten(ANKER_KANTEN_MAX) } }, { objekt: "k1", tag: 1 }];
+  assert.equal((projektPruefen(anker).objekte[2] as typeof gelesen).ziele[0].anker!.kanten.length, 16);
+  kaputt((p) => ((o(p, 2).ziele = [{ objekt: "k1", punkt: [0, 0, 0], anker: { art: "ecke", kanten: kanten(ANKER_KANTEN_MAX + 1) } }, { objekt: "k1", tag: 1 }]), p), /kanten|Too big|<=16/i);
+  const spitze = ankerVon({ kanten: kanten(20).map((tag, j) => ({ tag, typ: "linie", laenge: 10, a: [0, 0, 10], b: [Math.cos(j), Math.sin(j), 0], mitte: [0, 0, 5] })) } as unknown as Info, [0, 0, 10]);
+  assert.equal(spitze?.kanten.length, ANKER_KANTEN_MAX, "ankerVon nimmt höchstens die Grenze");
   // Ungleichmäßig skaliert ist in der Szene erlaubt
   const ok = structuredClone(gut);
   (ok.objekte[3] as unknown as O).platzierung = [2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];

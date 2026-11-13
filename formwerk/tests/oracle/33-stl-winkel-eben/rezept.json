@@ -1,0 +1,11 @@
+{
+  "notiz": "STL-Import (aus der Form erzeugt, Lage aus der Datei): Winkel aus zwei Quadern, nur Ebenen – netz.umwandeln mit erkennen=eben",
+  "eingabe": {"form": {"vereinen": [{"quader": [50, 30, 10]}, {"quader": [20, 30, 25]}]}},
+  "schritte": [
+    {
+      "befehl": "netz.umwandeln",
+      "auswahl": {"objekte": ["$eingabe"]},
+      "antworten": ["erkennen=eben", "fertig"]
+    }
+  ]
+}

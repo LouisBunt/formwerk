@@ -1,0 +1,12 @@
+{
+  "quelle": "analytisch",
+  "methode": "Quader a × b × c ab dem Ursprung: V = abc, A = 2(ab + bc + ca), Schwerpunkt in der Mitte",
+  "werte": {"a": 40, "b": 30, "c": 20},
+  "koerper": 1,
+  "volumen": "a*b*c",
+  "flaeche": "2*(a*b + b*c + c*a)",
+  "schwerpunkt": ["a/2", "b/2", "c/2"],
+  "huelle": {"min": [0, 0, 0], "max": ["a", "b", "c"]},
+  "flaechen": 6,
+  "form": {"quader": ["a", "b", "c"]}
+}

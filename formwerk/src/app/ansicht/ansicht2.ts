@@ -33,6 +33,7 @@ import { DirektGriffe, type DirektArt, type DirektZiel, istDirekt } from "./dire
 import { Gizmo, type GriffArt } from "./gizmo.ts";
 import type { PruefbildZugang } from "./pruefbild.ts";
 import { EBENE_UMRISS, Umriss, type UmrissStand } from "./umriss.ts";
+import { GROB_AB, GROB_PX, grobIndizes } from "./detailstufe.ts";
 import { GRENZE_ACHSE, zugRohwert } from "./zugmathe.ts";
 import { gleicherStand, type LinealStand, linealStand, orthoHoehe, perspektivAbstand } from "./lineal.ts";
 import { Schnittkappe } from "./schnittkappe.ts";
@@ -143,7 +144,30 @@ interface KoerperDarstellung {
   kantenPolylinien: Map<Tag, Float32Array>; // lokal
   faerbung: KoerperFaerbung; // Ton (Uniforms) und Flächenfarben (Puffer)
   netzkoerper?: true; // Objektart „netz“ (G11b): ohne Flächen/Kanten-Tags, nur als Ganzes wählbar
+  huelle?: "quader" | "konvex"; // 1.1: als Hüllkörper gezeigt (wie ein Netzkörper nur als Ganzes wählbar)
+  geteilt: GeteiltesNetz; // 1.1: Puffer und BVH gemeinsam mit allen Körpern desselben Netzes (gleiches Handle)
+  kantenDa: boolean; // hat Kantenlinien (sonst bleiben sie unsichtbar, auch nach dem Größen-Culling)
+  grob?: THREE.Mesh | null; // 1.1: grobe Detailstufe (gleiche Puffer, wenige Dreiecke) – erst gebaut, wenn gebraucht; null = keine
 }
+
+// 1.1 Baugruppen: was Körper mit demselben Netz (gleiches Handle, z. B. 600 gleiche Schrauben) teilen – Punkte, Normalen,
+// Dreiecke, BVH (an einem eigenen Träger, der nie gezeichnet wird) und die Kantenlinien. Je Körper bleiben nur der
+// Farbpuffer (Flächen-Hover und -Auswahl) und die Materialien. Entsorgt wird mit dem letzten Nutzer (geteiltesFreigeben).
+interface GeteiltesNetz {
+  netz: Netz;
+  traeger: THREE.BufferGeometry;
+  flaechenEcken: Map<Tag, [number, number]>;
+  kanten: LineSegmentsGeometry;
+  kantenQuelle: Float32Array | undefined; // die übergebenen Kantenstrecken (andere → eigenes Teilen)
+  nutzer: number;
+  grobIndex?: THREE.BufferAttribute | null; // grobe Detailstufe: Dreiecke über dieselben Ecken (Ecken-Raster)
+  hochgeladen: boolean; // Punkte und Normalen liegen auf der GPU (three.js hat sie für einen Körper hochgeladen)
+}
+// Detailstufe (1.1): grobe Stufe kleiner Körper – detailstufe.ts
+// Größen-Culling (1.1): Körper, die im Bild kleiner sind, zeichnen kein Netz bzw. keine Kanten (Radius der Hüllkugel in px)
+export const KLEIN_OHNE_NETZ_PX = 0.75;
+export const KLEIN_OHNE_KANTEN_PX = 6;
+export const KLEIN_AUSWAHL = 100; // so viele gewählte Körper bleiben vom Culling ausgenommen
 interface LinienDarstellung {
   art: "kurve" | "region";
   gruppe: THREE.Group;
@@ -195,6 +219,9 @@ export interface AnsichtDiagnose {
   vorschau: VorschauDiagnose;
   netzkoerper?: { id: string; dreiecke: number; kanten: number; matrix: Matrix4 }[]; // gezeichnete Netzkörper (G11b), Matrix wie gezeigt
   ebenen?: { id: string; ecken: Vec3[]; verwaist: boolean; sichtbar: boolean }[]; // F11 A2: gezeichnete Konstruktionsebenen (Welt)
+  // 1.1 Baugruppen: gezeichnete Körper, gemeinsame Netze (Puffer je Handle), im letzten Bild ohne Netz bzw. ohne Kanten
+  // (Größen-Culling) und die als Hüllkörper gezeigten
+  baugruppe?: { koerper: number; geteilteNetze: number; ohneNetz: number; ohneKanten: number; grob: number; huellen: { id: string; art: "quader" | "konvex"; dreiecke: number }[] };
   // F11 B1/B5: gezeichnete Skizzen (aktiv = vorn, nach Bestimmtheit gefärbt; Farben 0xRRGGBB je Linie) und das
   // hervorgehobene Teilstück beim Trimmen (Punkte, Farbe)
   skizzen?: { id: string; aktiv: boolean; elemente: number; farben: number[]; sichtbar: boolean }[];
@@ -457,7 +484,7 @@ export class Ansicht2 {
     // sonst wechselte der Licht-Stand von three.js zweimal je Bild, und jedes Körpermaterial prüfte sein Programm neu
     sonne.layers.enable(EBENE_UMRISS);
     violett.layers.enable(EBENE_UMRISS);
-    this.szene.add(sonne, violett, this.bett, this.objektGruppe, this.vorschau, this.vorschauListeGruppe, this.hilfen, this.kappe.gruppe);
+    this.szene.add(sonne, violett, this.bett, this.objektGruppe, this.vorschau, this.vorschauListeGruppe, this.hilfen, this.kappe.gruppe, this.friedhof);
 
     // Kamera: Z oben
     this.kamera.up.set(0, 0, 1);
@@ -693,7 +720,9 @@ export class Ansicht2 {
     this.schnittPausiert = true; // Bilder (Vorschaubild, Fern-Bild) zeigen nie einen Schnitt
     this.schnittAktualisieren();
     try {
-      // Bild ohne Hover, Fang-Hilfslinien, Gizmo und Umriss (der läuft nur in bild()); die Auswahl bleibt getönt
+      // Bild ohne Hover, Fang-Hilfslinien, Gizmo und Umriss (der läuft nur in bild()); die Auswahl bleibt getönt.
+      // Ohne Größen-Culling: das Bild hat seine eigene Kamera (das nächste bild() rechnet es neu)
+      this.kleineAusblenden(false);
       this.hoverSetzen({});
       this.fangLinien.visible = false;
       this.gizmo.gruppe.visible = false;
@@ -731,6 +760,7 @@ export class Ansicht2 {
       this.schnittPausiert = false;
       this.schnittAktualisieren();
       if (!this.beendet) {
+        this.kleineAusblenden();
         r.clear();
         r.render(this.szene, this.kamera);
         this.ansichtsWuerfel.render(r);
@@ -768,7 +798,9 @@ export class Ansicht2 {
       kameraStand: (p, z, fov) => this.kameraStand(new THREE.Vector3(...p), new THREE.Vector3(...z), fov),
       kameraJetzt: () => ({ position: v3(this.steuerung.getPosition(new THREE.Vector3(), true)), ziel: v3(this.steuerung.getTarget(new THREE.Vector3(), true)) }),
       richtung: (v) => [...RICHTUNG[v]],
+      alleZeigen: () => this.kleineAusblenden(false),
       zeichnen: () => {
+        this.kleineAusblenden();
         this.renderer.clear();
         this.renderer.render(this.szene, this.kamera);
         this.ansichtsWuerfel.render(this.renderer);
@@ -928,15 +960,63 @@ export class Ansicht2 {
   // setzt sie gleich danach neu, falls sie noch gilt – anzeigeLagenSetzen)
   // Netzkörper (G11b, `netzkoerper`): ein Mesh wie ein Körper (Hover, Auswahl, Umriss, Gizmo gleich), aber ohne
   // Flächen und ohne Kanten-Tags – die Kantenlinien kommen als fertige Strecken (netzanzeige.ts, scharfe Kanten).
-  koerperSetzen(id: string, netz: Netz, platzierung: Matrix4, o: { netzkoerper?: boolean; kantenSegmente?: Float32Array } = {}) {
+  koerperSetzen(id: string, netz: Netz, platzierung: Matrix4, o: { netzkoerper?: boolean; kantenSegmente?: Float32Array; huelle?: "quader" | "konvex" } = {}) {
+    // Erst das gemeinsame Netz holen, dann die alte Darstellung entfernen: zeichnet der Körper dasselbe Netz neu (Farbe,
+    // Sichtbarkeit, Darstellung), bleiben BVH und GPU-Puffer stehen, statt freigegeben und neu gebaut zu werden
+    const geteilt = this.geteiltesNetz(netz, o.kantenSegmente);
     this.entfernenIntern(id);
     this.szeneLagen.set(id, platzierung);
     const g = new THREE.BufferGeometry();
-    g.setAttribute("position", new THREE.BufferAttribute(netz.positionen, 3));
-    g.setAttribute("normal", new THREE.BufferAttribute(netz.normalen, 3));
-    g.setIndex(new THREE.BufferAttribute(netz.indizes, 1));
+    for (const n of ["position", "normal"] as const) g.setAttribute(n, geteilt.traeger.getAttribute(n));
+    g.setIndex(geteilt.traeger.getIndex());
+    g.boundingSphere = geteilt.traeger.boundingSphere;
+    g.boundingBox = geteilt.traeger.boundingBox;
     const farben = new Float32Array(netz.positionen.length);
     g.setAttribute("color", new THREE.BufferAttribute(farben, 3));
+    // indirect (am Träger): ohne sortiert der BVH das geteilte netz.indizes um – faceIndex passte dann nicht mehr zu den
+    // Bereichen in netz.flaechen und ein Flächenklick träfe den Tag einer anderen Fläche
+    g.boundsTree = geteilt.traeger.boundsTree;
+    g.userData.geteilt = true;
+    // Material je Körper: Hover/Auswahl tönen über dessen Farbe und emissive (farben.ts), ohne Puffer-Upload
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.05, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+    const mesh = new THREE.Mesh(g, mat);
+    mesh.userData = { objekt: id, art: "koerper" };
+    const kantenPolylinien = new Map(netz.kanten.map((k) => [k.tag, k.punkte] as const));
+    const kanten = this.linien([], this.farben.kante, KANTEN_BREITE.grund);
+    kanten.geometry.dispose();
+    kanten.geometry = geteilt.kanten;
+    const kantenDa = (geteilt.kanten.getAttribute("instanceStart")?.count ?? 0) > 0;
+    kanten.visible = kantenDa;
+    const gruppe = new THREE.Group();
+    gruppe.matrixAutoUpdate = false;
+    gruppe.matrix.fromArray(platzierung);
+    gruppe.add(mesh, kanten);
+    this.objektGruppe.add(gruppe);
+    const faerbung = new KoerperFaerbung({ material: mat, farben: g.getAttribute("color") as THREE.BufferAttribute, kanten: kanten.material as LineMaterial, bereiche: geteilt.flaechenEcken });
+    faerbung.hochgeladen = () => void this.farbUploads++;
+    this.objekte.set(id, { art: "koerper", gruppe, mesh, kanten, netz, flaechenEcken: geteilt.flaechenEcken, kantenPolylinien, faerbung, geteilt, kantenDa, ...((o.netzkoerper || o.huelle) && { netzkoerper: true as const }), ...(o.huelle && { huelle: o.huelle }) });
+    this.einfaerben(id);
+    this.sichtbarkeit(id);
+  }
+
+  // Gemeinsame Puffer je Netz (1.1): beim ersten Körper gebaut, mit dem letzten entsorgt. Die Liste je Netz hält nur
+  // lebende Einträge (verschiedene Kantenstrecken zum selben Netz)
+  private geteilteNetze = new WeakMap<Netz, GeteiltesNetz[]>();
+  private geteiltesNetz(netz: Netz, kantenSegmente: Float32Array | undefined): GeteiltesNetz {
+    let liste = this.geteilteNetze.get(netz);
+    const da = liste?.find((x) => x.kantenQuelle === kantenSegmente);
+    if (da) {
+      da.nutzer++;
+      return da;
+    }
+    const traeger = new THREE.BufferGeometry();
+    const punkte = new THREE.BufferAttribute(netz.positionen, 3);
+    traeger.setAttribute("position", punkte);
+    traeger.setAttribute("normal", new THREE.BufferAttribute(netz.normalen, 3));
+    traeger.setIndex(new THREE.BufferAttribute(netz.indizes, 1));
+    traeger.computeBoundingSphere();
+    traeger.computeBoundingBox();
+    traeger.computeBoundsTree({ indirect: true });
     const flaechenEcken = new Map<Tag, [number, number]>();
     for (const f of netz.flaechen) {
       let von = Infinity, bis = -Infinity;
@@ -946,25 +1026,58 @@ export class Ansicht2 {
       }
       if (von < bis) flaechenEcken.set(f.tag, [von, bis]);
     }
-    // indirect: ohne sortiert der BVH das geteilte netz.indizes um – faceIndex passte dann nicht mehr zu den
-    // Bereichen in netz.flaechen und ein Flächenklick träfe den Tag einer anderen Fläche
-    g.computeBoundsTree({ indirect: true });
-    // Material je Körper: Hover/Auswahl tönen über dessen Farbe und emissive (farben.ts), ohne Puffer-Upload
-    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.05, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
-    const mesh = new THREE.Mesh(g, mat);
-    mesh.userData = { objekt: id, art: "koerper" };
-    const kantenPolylinien = new Map(netz.kanten.map((k) => [k.tag, k.punkte] as const));
-    const kanten = this.linien(o.kantenSegmente ?? segmente(netz.kanten.map((k) => k.punkte)), this.farben.kante, KANTEN_BREITE.grund);
-    const gruppe = new THREE.Group();
-    gruppe.matrixAutoUpdate = false;
-    gruppe.matrix.fromArray(platzierung);
-    gruppe.add(mesh, kanten);
-    this.objektGruppe.add(gruppe);
-    const faerbung = new KoerperFaerbung({ material: mat, farben: g.getAttribute("color") as THREE.BufferAttribute, kanten: kanten.material as LineMaterial, bereiche: flaechenEcken });
-    faerbung.hochgeladen = () => void this.farbUploads++;
-    this.objekte.set(id, { art: "koerper", gruppe, mesh, kanten, netz, flaechenEcken, kantenPolylinien, faerbung, ...(o.netzkoerper && { netzkoerper: true as const }) });
-    this.einfaerben(id);
-    this.sichtbarkeit(id);
+    const kanten = new LineSegmentsGeometry();
+    const seg = kantenSegmente ?? segmente(netz.kanten.map((k) => k.punkte));
+    if (seg.length) kanten.setPositions(seg);
+    kanten.userData.geteilt = true;
+    const neu: GeteiltesNetz = { netz, traeger, flaechenEcken, kanten, kantenQuelle: kantenSegmente, nutzer: 1, hochgeladen: false };
+    punkte.onUpload(() => void (neu.hochgeladen = true)); // Normalen kommen im selben Zug (gleiche Geometrie)
+    if (!liste) this.geteilteNetze.set(netz, (liste = []));
+    liste.push(neu);
+    this.geteilteZahl++;
+    return neu;
+  }
+  private geteilteZahl = 0; // lebende gemeinsame Netze (Diagnose)
+  // Der letzte Nutzer ist weg. three.js gibt GPU-Puffer nur über eine Geometrie frei, die es gezeichnet hat (der Träger
+  // wird nie gezeichnet, und die Körper-Geometrien lösen Punkte, Normalen und Index vor ihrem dispose() ab, weil andere
+  // Körper noch damit zeichnen). Darum gehen die gemeinsamen Puffer an den Friedhof: Geometrien nur mit ihnen, die das
+  // nächste Bild erfasst, ohne sie zu zeichnen – danach entsorgt (friedhofLeeren).
+  private geteiltesFreigeben(x: GeteiltesNetz) {
+    if (--x.nutzer > 0) return;
+    this.geteilteZahl--;
+    const liste = this.geteilteNetze.get(x.netz);
+    const i = liste?.indexOf(x) ?? -1;
+    if (i >= 0) liste!.splice(i, 1);
+    if (liste && !liste.length) this.geteilteNetze.delete(x.netz);
+    x.kanten.dispose(); // die Kantenlinien zeichnen alle Körper mit genau dieser Geometrie – three.js kennt sie
+    const t = x.traeger;
+    // Nie hochgeladen (kein Körper je gezeichnet): auf der GPU liegt nichts – ein Index kommt nur beim Zeichnen hinauf
+    if (x.hochgeladen) {
+      this.friedhofDazu({ position: t.getAttribute("position"), normal: t.getAttribute("normal") }, t.getIndex(), t.boundingSphere);
+      if (x.grobIndex) this.friedhofDazu({}, x.grobIndex, t.boundingSphere);
+    }
+    t.disposeBoundsTree();
+    t.dispose();
+  }
+  private friedhof = new THREE.Group();
+  private friedhofMaterial = new THREE.MeshBasicMaterial({ visible: false }); // nie gezeichnet: kein Programm, kein Aufruf
+  private friedhofDazu(attribute: Record<string, THREE.BufferAttribute | THREE.InterleavedBufferAttribute>, index: THREE.BufferAttribute | null, kugel: THREE.Sphere | null) {
+    const g = new THREE.BufferGeometry();
+    for (const [name, a] of Object.entries(attribute)) g.setAttribute(name, a);
+    g.setIndex(index);
+    g.boundingSphere = kugel; // sonst rechnet das Sortieren eine
+    const m = new THREE.Mesh(g, this.friedhofMaterial);
+    m.frustumCulled = false; // immer erfasst
+    m.matrixAutoUpdate = false;
+    m.raycast = () => {};
+    this.friedhof.add(m);
+  }
+  // Nach einem render() der Szene: three.js hat jede Friedhof-Geometrie erfasst (projectObject), dispose() gibt ihre
+  // Puffer jetzt wirklich frei
+  private friedhofLeeren() {
+    if (!this.friedhof.children.length) return;
+    for (const m of this.friedhof.children) (m as THREE.Mesh).geometry.dispose();
+    this.friedhof.clear();
   }
 
   koerperFarbeSetzen(id: string, farbe?: string) {
@@ -1121,6 +1234,7 @@ export class Ansicht2 {
     if (!d) return;
     this.objektGruppe.remove(d.gruppe);
     this.entsorgen(d.gruppe);
+    if (d.art === "koerper") this.geteiltesFreigeben(d.geteilt);
     if (d.art === "ebene") d.name.remove();
     this.objekte.delete(id);
     this.skizzenDaten.delete(id);
@@ -1505,7 +1619,7 @@ export class Ansicht2 {
         stile: this.vorschauEintraege.map((e) => e.stil),
         ausgeblendet: [...this.objekte].filter(([, d]) => !d.gruppe.visible).map(([id]) => id),
       },
-      netzkoerper: [...this.objekte].flatMap(([id, d]) => (d.art === "koerper" && d.netzkoerper ? [{ id, dreiecke: d.netz.indizes.length / 3, kanten: d.kanten.visible ? (d.kanten.geometry.getAttribute("instanceStart")?.count ?? 0) : 0, matrix: d.gruppe.matrix.toArray() as Matrix4 }] : [])),
+      netzkoerper: [...this.objekte].flatMap(([id, d]) => (d.art === "koerper" && d.netzkoerper ? [{ id, dreiecke: d.netz.indizes.length / 3, kanten: d.kantenDa ? (d.kanten.geometry.getAttribute("instanceStart")?.count ?? 0) : 0, matrix: d.gruppe.matrix.toArray() as Matrix4 }] : [])),
       skizzen: [...this.objekte].flatMap(([id, d]) => (d.art === "kurve" && d.skizze ? [{ id, aktiv: d.skizze.aktiv, elemente: d.polylinien.length, farben: d.gruppe.children.map((l) => ((l as LineSegments2).material as LineMaterial).color.getHex()), sichtbar: d.gruppe.visible }] : [])),
       trimm: this.trimmLinie ? { punkte: (this.trimmLinie.geometry.getAttribute("instanceStart")?.count ?? 0) + 1, stuecke: this.trimmStuecke, farbe: (this.trimmLinie.material as LineMaterial).color.getHex() } : null,
       ebenen: [...this.objekte].flatMap(([id, d]) => (d.art === "ebene" ? [{ id, ecken: d.ecken.map((p) => v3(new THREE.Vector3(...p).applyMatrix4(d.gruppe.matrix))), verwaist: (d.rahmen.material as LineMaterial).dashed, sichtbar: d.gruppe.visible }] : [])),
@@ -1516,6 +1630,12 @@ export class Ansicht2 {
       leere: this.renderer.getClearColor(new THREE.Color()).getHex(),
       farben: { ...this.farben },
       schnitt: { z: this.schnittHoehe, deckel: this.kappe.deckelAnzahl, bereich: this.bereichZuletzt },
+      baugruppe: {
+        koerper: this.koerperAnzahl(),
+        geteilteNetze: this.geteilteZahl,
+        ...this.kleinStand,
+        huellen: [...this.objekte].flatMap(([id, d]) => (d.art === "koerper" && d.huelle ? [{ id, art: d.huelle, dreiecke: d.netz.indizes.length / 3 }] : [])),
+      },
     };
   }
 
@@ -2116,6 +2236,7 @@ export class Ansicht2 {
       this.onZeigen?.(t);
     }
     this.schnittAktualisieren();
+    this.kleineAusblenden();
     const r = this.renderer;
     r.info.reset();
     r.clear();
@@ -2124,6 +2245,7 @@ export class Ansicht2 {
     const gizmo = (ziele.hover.length > 0 || ziele.auswahl.length > 0) && this.gizmo.gruppe.visible;
     if (gizmo) this.gizmo.gruppe.visible = false;
     r.render(this.szene, this.kamera);
+    this.friedhofLeeren(); // freigegebene gemeinsame Netze: jetzt erfasst, also wirklich frei
     this.umriss.zeichnen(r, this.szene, this.kamera, ziele); // ohne Ziele: nichts (nur der Stand)
     if (gizmo) {
       this.gizmo.gruppe.visible = true;
@@ -2134,6 +2256,67 @@ export class Ansicht2 {
     if (this.ansichtsWuerfel.animating) this.ansichtsWuerfel.update(dt);
     this.ansichtsWuerfel.render(r);
     bildGezeichnet(start, performance.now(), r.info.render);
+  }
+
+  // Größen-Culling (1.1, Baugruppen): Körper, deren Hüllkugel im Bild kleiner ist als KLEIN_OHNE_NETZ_PX bzw.
+  // KLEIN_OHNE_KANTEN_PX (Radius), zeichnen kein Netz bzw. keine Kanten – bei einem Druckkopf mit Tausenden SMD-Teilen
+  // sind das die meisten. Überfahrene bleiben immer ganz, gewählte behalten ihre (farbigen) Kanten, solange höchstens
+  // KLEIN_AUSWAHL gewählt sind – nach einem Import ist die ganze Baugruppe gewählt, dann gilt das Culling auch für sie.
+  // Treffer (Strahl) sehen alle. an = false: alles zeigen (Bilder für Vorschau und Fern, die eigene Kamera haben).
+  private kleinStand = { ohneNetz: 0, ohneKanten: 0, grob: 0 };
+  // Grobe Stufe eines Körpers: einmal je Netz gerechnet (GeteiltesNetz), je Körper ein Mesh mit seinem Material und
+  // Farbpuffer über demselben Index – nie getroffen (Strahl und Umriss nehmen das feine Netz)
+  private grobVon(d: KoerperDarstellung): THREE.Mesh | null {
+    if (d.grob !== undefined) return d.grob;
+    const x = d.geteilt;
+    if (x.grobIndex === undefined) {
+      const ix = grobIndizes(d.netz.positionen, d.netz.indizes);
+      x.grobIndex = ix.length >= 3 && ix.length < d.netz.indizes.length / 2 ? new THREE.BufferAttribute(ix, 1) : null;
+    }
+    if (!x.grobIndex) return (d.grob = null);
+    const g = new THREE.BufferGeometry();
+    for (const n of ["position", "normal", "color"] as const) g.setAttribute(n, d.mesh.geometry.getAttribute(n));
+    g.setIndex(x.grobIndex);
+    g.boundingSphere = d.mesh.geometry.boundingSphere;
+    g.userData.geteilt = true;
+    const m = new THREE.Mesh(g, d.mesh.material);
+    m.raycast = () => {};
+    m.visible = false;
+    d.gruppe.add(m);
+    return (d.grob = m);
+  }
+  private kleinMitte = new THREE.Vector3();
+  private kleineAusblenden(an = true) {
+    let ohneNetz = 0, ohneKanten = 0, grob = 0;
+    const k = this.kamera;
+    const h = this.container.clientHeight || 1;
+    // px je mm: perspektivisch h / (2 · Abstand · tan(fov/2)), orthografisch h · zoom / (oben − unten)
+    const persp = k instanceof THREE.PerspectiveCamera ? h / (2 * Math.tan((k.fov * Math.PI) / 360)) : 0;
+    const ortho = k instanceof THREE.OrthographicCamera ? (h * k.zoom) / Math.max(1e-9, k.top - k.bottom) : 0;
+    const wenigeGewaehlt = this.hervorhebung.objekte.size <= KLEIN_AUSWAHL;
+    for (const [id, d] of this.objekte) {
+      if (d.art !== "koerper") continue;
+      let netz = true, kanten = d.kantenDa, klein = false;
+      const kugel = d.mesh.geometry.boundingSphere;
+      if (an && kugel && this.hover.objekt !== id && !this.hoverGanz.has(id)) {
+        const m = d.gruppe.matrix; // die Objektgruppe selbst liegt im Ursprung
+        const r = kugel.radius * m.getMaxScaleOnAxis();
+        const px = ortho ? r * ortho : (r * persp) / Math.max(1e-6, this.kleinMitte.copy(kugel.center).applyMatrix4(m).distanceTo(k.position));
+        const gewaehlt = wenigeGewaehlt && this.hervorhebung.objekte.has(id);
+        if (px < KLEIN_OHNE_NETZ_PX && !gewaehlt) netz = false;
+        if (px < KLEIN_OHNE_KANTEN_PX && !gewaehlt) kanten = false;
+        klein = px < GROB_PX && !gewaehlt && !d.huelle;
+      }
+      if (!netz) ohneNetz++;
+      if (d.kantenDa && !(kanten && netz)) ohneKanten++;
+      // Grobe Stufe statt des feinen Netzes (nur Anzeige – Treffer und Umriss nehmen das feine)
+      const g = netz && klein && d.grob !== null && d.netz.indizes.length >= 3 * GROB_AB ? this.grobVon(d) : null;
+      if (g) grob++;
+      d.mesh.visible = netz && !g;
+      if (d.grob) d.grob.visible = !!g;
+      d.kanten.visible = kanten && netz;
+    }
+    this.kleinStand = { ohneNetz, ohneKanten, grob };
   }
 
   private groesse() {
@@ -2275,8 +2458,20 @@ export class Ansicht2 {
     o.traverse((x) => {
       const m = x as THREE.Mesh;
       const geo = m.geometry as (THREE.BufferGeometry & { boundsTree?: unknown }) | undefined;
-      if (geo?.boundsTree) geo.disposeBoundsTree();
-      geo?.dispose();
+      if (geo?.userData.geteilt) {
+        // 1.1: gemeinsame Puffer gehören dem GeteiltesNetz (geteiltesFreigeben): Kantenlinien bleiben ganz, vom Körper-
+        // Netz geht nur der eigene Farbpuffer
+        if (!(geo instanceof LineSegmentsGeometry)) {
+          geo.boundsTree = undefined;
+          geo.deleteAttribute("position");
+          geo.deleteAttribute("normal");
+          geo.setIndex(null); // auch der grobe Index gehört dem GeteiltesNetz
+          geo.dispose(); // der eigene Farbpuffer (die grobe Stufe teilt ihn mit dem Netz des Körpers)
+        }
+      } else {
+        if (geo?.boundsTree) geo.disposeBoundsTree();
+        geo?.dispose();
+      }
       const mat = m.material as THREE.Material | THREE.Material[] | undefined;
       for (const x2 of Array.isArray(mat) ? mat : mat ? [mat] : []) {
         x2.dispose();

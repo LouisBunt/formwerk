@@ -1,0 +1,13 @@
+{
+  "notiz": "Quader 40 × 30 × 20, die vier oberen Kanten mit 2 mm gefast (bearbeiten.fase)",
+  "schritte": [
+    {"befehl": "koerper.quader", "parameter": {"ecke": [0, 0, 0], "groesse": [40, 30, 20]}, "als": "$q"},
+    {
+      "befehl": "bearbeiten.fase",
+      "parameter": {
+        "kanten": {"objekt": "$q", "art": "kante", "filter": {"typ": "linie", "z": 20}, "anzahl": 4},
+        "breite": 2
+      }
+    }
+  ]
+}

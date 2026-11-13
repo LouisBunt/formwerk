@@ -1,0 +1,15 @@
+{
+  "notiz": "Quader 20 × 10 × 5 ×2 skaliert (Platzierung mit Maßstab), dann die obere Vorderkante mit r 3 gerundet – der Radius gilt in Weltmaß",
+  "schritte": [
+    {"befehl": "koerper.quader", "parameter": {"ecke": [0, 0, 0], "groesse": [20, 10, 5]}, "als": "$q"},
+    {"befehl": "transform.skalieren", "parameter": {"faktor": 2}, "auswahl": {"objekte": ["$q"]}},
+    {"pruefe": {"objekt": "$q", "min": [-10, -5, 0], "max": [30, 15, 10]}},
+    {
+      "befehl": "bearbeiten.rundung",
+      "parameter": {
+        "kanten": {"objekt": "$q", "art": "kante", "filter": {"typ": "linie", "z": 10, "extrem": "vorne"}, "anzahl": 1},
+        "radius": 3
+      }
+    }
+  ]
+}

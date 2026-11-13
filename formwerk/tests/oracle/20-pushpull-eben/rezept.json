@@ -1,0 +1,14 @@
+{
+  "notiz": "Platte 40 × 30 × 10 mit M5-Durchgang; Oberseite per Push/Pull 5 mm höher – die Bohrung wächst mit (bearbeiten.versatz)",
+  "schritte": [
+    {"befehl": "koerper.quader", "parameter": {"ecke": [0, 0, 0], "groesse": [40, 30, 10]}, "als": "$p"},
+    {"befehl": "koerper.bohrung", "parameter": {"orte": [[20, 15, 10]], "groesse": "M5", "typ": "durchgang"}},
+    {
+      "befehl": "bearbeiten.versatz",
+      "parameter": {
+        "flaechen": {"objekt": "$p", "art": "flaeche", "filter": {"extrem": "oben"}, "anzahl": 1},
+        "abstand": 5
+      }
+    }
+  ]
+}

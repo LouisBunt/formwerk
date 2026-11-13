@@ -1,0 +1,14 @@
+{
+  "quelle": "analytisch",
+  "methode": "Nach dem Umwandeln ist die Bohrung ein echter Zylinder r (Achse und Radius per Ausgleich durch die Netzpunkte, die auf dem Kreis liegen): V = abc − πr²c, A = 2(ab + bc + ca) − 2πr² + 2πrc; Flächen 6 Ebenen + Zylinder",
+  "werte": {"a": 40, "b": 30, "c": 5, "r": 5},
+  "koerper": 1,
+  "volumen": "a*b*c - pi*r^2*c",
+  "flaeche": "2*(a*b + b*c + c*a) - 2*pi*r^2 + 2*pi*r*c",
+  "schwerpunkt": ["a/2", "b/2", "c/2"],
+  "huelle": {"min": [0, 0, 0], "max": ["a", "b", "c"]},
+  "flaechen": 7,
+  "form": {
+    "abziehen": [{"quader": ["a", "b", "c"]}, {"zylinder": {"r": "r", "h": "c + 2"}, "um": ["a/2", "b/2", -1]}]
+  }
+}

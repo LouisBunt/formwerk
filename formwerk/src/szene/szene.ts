@@ -60,6 +60,11 @@ export const leererZustand = (): Zustand => ({ szene: leereSzene(), auswahl: LEE
 let zaehler = 0;
 export const neueId = (praefix = "o") => `${praefix}${Date.now().toString(36)}${(zaehler++).toString(36)}`;
 
+// Braucht der Körper seine Basis (Shape vor Merkmalen bzw. Magnettaschen) in der Datei? Merkmale und die
+// Magnettaschen rechnen aus ihr neu; sonst ist sie bedeutungslos (flach() hat sie vergessen). Eine Stelle für die Szene
+// (app/projekt.ts) und den Verlauf im Projekt (verlauf-datei.ts) – der Verlauf schrieb sie für Magnettaschen nicht.
+export const brauchtBasis = (o: Extract<SzObjekt, { art: "koerper" }>): boolean => o.basisHandle !== undefined && (!!o.merkmale?.length || o.erzeuger?.art === "magnet");
+
 // ── Änderungen (geben immer eine neue Szene zurück) ─────────────────────────
 export function mitObjekt(s: Szene, o: SzObjekt): Szene {
   const objekte = new Map(s.objekte);

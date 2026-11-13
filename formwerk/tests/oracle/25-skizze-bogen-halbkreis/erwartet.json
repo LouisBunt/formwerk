@@ -1,0 +1,14 @@
+{
+  "quelle": "analytisch",
+  "methode": "Halbkreis r (y ≥ 0) um h hochgezogen: V = πr²h/2, A = πr² + 2rh + πrh, Schwerpunkt y = 4r/3π (Halbkreisfläche), z = h/2; Flächen Deckel, Boden, Ebene y = 0, Halbzylinder",
+  "werte": {"r": 20, "h": 10},
+  "koerper": 1,
+  "volumen": "pi*r^2*h/2",
+  "flaeche": "pi*r^2 + 2*r*h + pi*r*h",
+  "schwerpunkt": [0, "4*r/(3*pi)", "h/2"],
+  "huelle": {"min": ["-r", 0, 0], "max": ["r", "r", "h"]},
+  "flaechen": 4,
+  "form": {
+    "schneiden": [{"zylinder": {"r": "r", "h": "h"}}, {"quader": ["2*r + 2", "r + 1", "h + 2"], "um": ["-r - 1", 0, -1]}]
+  }
+}

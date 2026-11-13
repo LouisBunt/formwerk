@@ -203,7 +203,10 @@ await test("Allowlist: Protokoll 2 (druckerfrei, app.beenden, fenster.setzen; B 
   const e = ["live.lesen", "live.setzen", "live.auftrag", "live.freigeben", "live.uebergabe"];
   // F12 F: Rezepte (ändernd in der Schlange; lesen und regal frei)
   const f = ["rezept.anlegen", "rezept.aufnehmen", "rezept.beenden", "rezept.lesen", "rezept.setzen", "rezept.aendern", "rezept.loeschen", "rezept.ablegen", "rezept.regal"];
-  assert.deepEqual(Object.keys(METHODEN).sort(), [...v2, ...b, ...d, ...e, ...f, "verlauf.springen", "erzeuger.schema", "erzeuger.anlegen"].sort());
+  // 1.1: Kollisionen ganzer Szenen (lesend, frei)
+  const k11 = ["kollisionen.pruefen"];
+  assert.deepEqual(Object.keys(METHODEN).sort(), [...v2, ...b, ...d, ...e, ...f, ...k11, "verlauf.springen", "erzeuger.schema", "erzeuger.anlegen"].sort());
+  assert.deepEqual([METHODEN["kollisionen.pruefen"].ziel, METHODEN["kollisionen.pruefen"].schlange], ["renderer", false]);
   for (const m of e) assert.deepEqual([METHODEN[m].ziel, METHODEN[m].schlange], ["renderer", false], m);
   assert.deepEqual(f.map((m) => METHODEN[m].schlange), [true, true, true, false, true, true, true, true, false]);
   assert.ok(f.every((m) => METHODEN[m].ziel === "renderer"));

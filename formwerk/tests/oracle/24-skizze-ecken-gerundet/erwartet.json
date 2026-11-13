@@ -1,0 +1,19 @@
+{
+  "quelle": "analytisch",
+  "methode": "Rechteck a × b mit vier Eckrundungen R: Fläche ab − (4 − π)R², Umfang 2(a + b) − 8R + 2πR; um h hochgezogen: V = A₂h, A = 2A₂ + Umfang·h; symmetrisch; Flächen 2 + 4 Ebenen + 4 Viertelzylinder",
+  "werte": {"a": 40, "b": 30, "R": 5, "h": 6, "A2": "a*b - (4 - pi)*R^2", "U": "2*(a + b) - 8*R + 2*pi*R"},
+  "koerper": 1,
+  "volumen": "A2*h",
+  "flaeche": "2*A2 + U*h",
+  "schwerpunkt": ["a/2", "b/2", "h/2"],
+  "huelle": {"min": [0, 0, 0], "max": ["a", "b", "h"]},
+  "flaechen": 10,
+  "form": {
+    "huelle": [
+      {"zylinder": {"r": "R", "h": "h"}, "um": ["R", "R", 0]},
+      {"zylinder": {"r": "R", "h": "h"}, "um": ["R", "b-R", 0]},
+      {"zylinder": {"r": "R", "h": "h"}, "um": ["a-R", "R", 0]},
+      {"zylinder": {"r": "R", "h": "h"}, "um": ["a-R", "b-R", 0]}
+    ]
+  }
+}

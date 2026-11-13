@@ -1,0 +1,11 @@
+{
+  "notiz": "Quader 40 × 20 × 10 um 90° um Z gedreht (Platzierung), dann zwei M5-Durchgänge von oben in Weltpunkten",
+  "schritte": [
+    {"befehl": "koerper.quader", "parameter": {"ecke": [0, 0, 0], "groesse": [40, 20, 10]}, "als": "$q"},
+    {"befehl": "transform.drehen", "parameter": {"achse": "z", "winkel": 90}, "auswahl": {"objekte": ["$q"]}},
+    {
+      "befehl": "koerper.bohrung",
+      "parameter": {"orte": [[20, 10, 10], [20, 25, 10]], "groesse": "M5", "typ": "durchgang"}
+    }
+  ]
+}

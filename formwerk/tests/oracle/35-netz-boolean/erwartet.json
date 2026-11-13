@@ -1,0 +1,13 @@
+{
+  "quelle": "analytisch",
+  "methode": "Vereinigung zweier Würfel k, um k/2 versetzt = Quader 1,5k × k × k (nur Ebenen, also exakt auch als Netz): V = 1,5k³, A = 2(1,5k² + k² + 1,5k²)",
+  "werte": {"k": 10},
+  "koerper": 1,
+  "volumen": "1.5*k^3",
+  "flaeche": "2*(1.5*k^2 + k^2 + 1.5*k^2)",
+  "schwerpunkt": ["0.75*k", "k/2", "k/2"],
+  "huelle": {"min": [0, 0, 0], "max": ["1.5*k", "k", "k"]},
+  "vergleich": ["koerper", "volumen", "flaeche", "schwerpunkt", "huelle"],
+  "roundtrip": ["stl", "3mf"],
+  "form": {"vereinen": [{"quader": ["k", "k", "k"]}, {"quader": ["k", "k", "k"], "um": ["k/2", 0, 0]}]}
+}

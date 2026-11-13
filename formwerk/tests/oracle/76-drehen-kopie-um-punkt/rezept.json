@@ -1,0 +1,12 @@
+{
+  "notiz": "Quader 20 × 10 × 5 als Kopie um 180° um Z gedreht, Drehpunkt (25, 5, 0) – Original und Kopie liegen nebeneinander (x 0…20 und 30…50)",
+  "schritte": [
+    {"befehl": "koerper.quader", "parameter": {"ecke": [0, 0, 0], "groesse": [20, 10, 5]}, "als": "$q"},
+    {
+      "befehl": "transform.drehen",
+      "parameter": {"achse": "z", "winkel": 180, "punkt": [25, 5, 0], "kopie": true},
+      "auswahl": {"objekte": ["$q"]},
+      "als": "$k"
+    }
+  ]
+}

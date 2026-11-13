@@ -12,6 +12,7 @@ import type { SzObjekt } from "../szene/szene.ts";
 import { aehnlichkeit, type LochSystem, lochPunkt, lochSystem, richtungAnwenden, starrInvers, systemAbbilden } from "./bohrgeometrie.ts";
 import { anwenden, einheit, laenge, mal, minus, punkt as skalar } from "./mathe.ts";
 import { strahlTreffer } from "./strahl.ts";
+import { huelleMelden, infoFertig, lokaleHuelleFertig } from "../app/infos.ts";
 
 export type Koerper = Extract<SzObjekt, { art: "koerper" }>;
 type Kurve = Extract<SzObjekt, { art: "kurve" }>;
@@ -34,7 +35,9 @@ export interface KoerperDaten {
 }
 
 // Je Befehlslauf: Info und Netz eines Shapes nur einmal holen (Shapes sind unveränderlich, Schlüssel = Handle).
-// Das Netz nur für den Zielkörper – die Ortssuche über alle Körper braucht nur die Info.
+// Das Netz nur für den Zielkörper – die Ortssuche über alle Körper braucht nur die Info. 1.1: eine schon bekannte
+// Info (app/infos.ts) gilt mit, und `ausserhalb` sortiert ferne Körper über die gemerkte Hülle aus, ohne den Kern zu
+// fragen – sonst kostet eine Ortssuche in einer Baugruppe je Körper eine volle Info (2 500 Körper: 110 s).
 export class KoerperCache {
   private k: Kontext;
   private infos = new Map<number, Promise<Info>>();
@@ -52,7 +55,19 @@ export class KoerperCache {
     return d;
   }
   info(handle: number): Promise<Info> {
-    return this.merken(this.infos, handle, () => this.k.kern.anfrage("info", { handle }, { signal: this.k.signal }));
+    const da = infoFertig(handle);
+    if (da) return Promise.resolve(da);
+    return this.merken(this.infos, handle, async () => {
+      const i = await this.k.kern.anfrage("info", { handle }, { signal: this.k.signal });
+      huelleMelden(handle, i);
+      return i;
+    });
+  }
+  // Liegt pL (lokal) sicher außerhalb der Hülle (+ rand)? Ohne bekannte Hülle entscheidet die Info.
+  async ausserhalb(handle: number, pL: Vec3, rand: number): Promise<boolean> {
+    const b = lokaleHuelleFertig(handle) ?? (await this.info(handle));
+    const r = rand + ("toleranz" in b ? b.toleranz : 0);
+    return pL.some((x, i) => x < b.min[i] - r || x > b.max[i] + r);
   }
   async holen(handle: number): Promise<KoerperDaten> {
     const netz = this.merken(this.netze, handle, () => this.k.kern.anfrage("tessellieren", { handle, qualitaet: "anzeige" }, { signal: this.k.signal }));
@@ -120,9 +135,9 @@ export async function ortAusPunkt(k: Kontext, cache: KoerperCache, p: Punkt, zie
     }
     const s = aehnlichkeit(inv)!.s; // lokale Einheiten je mm
     const pL = anwenden(inv, p.p);
-    const info = await cache.info(o.handle);
     const rand = AUF_EBENE_MIT_TAG * s;
-    if (o !== getroffen && pL.some((x, i) => x < info.min[i] - rand || x > info.max[i] + rand)) continue; // weit weg
+    if (o !== getroffen && (await cache.ausserhalb(o.handle, pL, rand))) continue; // weit weg
+    const info = await cache.info(o.handle);
     let f: FlaechenInfo | undefined;
     const mitTag = o === getroffen && p.tag !== undefined ? info.flaechen.find((x) => x.tag === p.tag) : undefined;
     if (mitTag && (mitTag.typ !== "eben" || !mitTag.ebene)) return { grund: `Bohren geht in v1 nur in ebene Flächen – die angeklickte Fläche ist „${mitTag.typ}“` };
@@ -166,8 +181,8 @@ async function ortAmZentrum(k: Kontext, cache: KoerperCache, o: Koerper, p: Punk
   const s = aehnlichkeit(inv)!.s;
   const pL = anwenden(inv, p.p);
   const rand = AUF_EBENE_MIT_TAG * s;
+  if (await cache.ausserhalb(o.handle, pL, rand)) return null;
   const info = await cache.info(o.handle);
-  if (pL.some((x, i) => x < info.min[i] - rand || x > info.max[i] + rand)) return null;
   for (const kante of info.kanten) {
     const kreis = kante.kreis;
     if (!kreis || laenge(minus(kreis.mitte, pL)) > rand) continue;

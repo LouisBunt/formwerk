@@ -1,0 +1,12 @@
+{
+  "quelle": "analytisch",
+  "methode": "Quader a × b × c minus Innenraum (a − 2w)(b − 2w)(c − w) ab z = w (scharfe Innenecken); A = Boden + Außenseiten + Rand + Innenboden + Innenwände = 2ab + 2(a + b)c + 2(a + b − 4w)(c − w); Flächen 5 außen + Rand + 5 innen",
+  "werte": {"a": 50, "b": 40, "c": 30, "w": 2, "V0": "a*b*c", "Vi": "(a - 2*w)*(b - 2*w)*(c - w)"},
+  "koerper": 1,
+  "volumen": "V0 - Vi",
+  "flaeche": "2*a*b + 2*(a + b)*c + 2*(a + b - 4*w)*(c - w)",
+  "schwerpunkt": ["a/2", "b/2", "(V0*c/2 - Vi*(w + (c - w)/2))/(V0 - Vi)"],
+  "huelle": {"min": [0, 0, 0], "max": ["a", "b", "c"]},
+  "flaechen": 11,
+  "form": {"abziehen": [{"quader": ["a", "b", "c"]}, {"quader": ["a - 2*w", "b - 2*w", "c"], "um": ["w", "w", "w"]}]}
+}

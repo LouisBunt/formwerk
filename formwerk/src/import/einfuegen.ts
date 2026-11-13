@@ -14,7 +14,9 @@ import type { Handle, Info, Matrix4, Vec3 } from "../kern2/protokoll.ts";
 import { maengelMeldung, netzObjekt, netzVorbereiten } from "../netz/objekte.ts";
 import type { NetzBericht } from "../netz/typen.ts";
 import { mitObjekt, neueId, type SzObjekt, type Zustand } from "../szene/szene.ts";
-import { EINS, matMal, verschiebung, anwenden } from "../werkzeuge/mathe.ts";
+import { eckenTreu, gemeinsameHuelle } from "../werkzeuge/masse.ts";
+import { EINS, matMal, verschiebung, anwenden, invers, einheit, richtungAnwenden, plus, minus } from "../werkzeuge/mathe.ts";
+import { sicherFreigeben } from "../werkzeuge/werkzeugbau.ts";
 import { ablageVersatz, fehler, importName, importNamen, r6, zahl } from "./hilfen.ts";
 import { aufEbene, EBENEN, type EbenenWahl, type Kurve2D, kurvenBox, type P2 } from "./kurven.ts";
 import type { Gelesen } from "./lesen.ts";
@@ -70,9 +72,11 @@ export function vorschauMasse(g: Gelesen, o: ImportOptionen): { masse: number[];
   const mm = (w: number[]) => w.map((x) => zahl(x, x < 10 ? 2 : 1)).join(" × ") + " mm";
   switch (g.art) {
     case "koerper": {
-      const b = boxUmrechnen(huelle(g.teile.map((t) => t.info)), f, o.achse);
+      const b = boxUmrechnen(huelle(g.teile.map((t) => (t.lage ? boxUnter(t.info, t.lage) : t.info))), f, o.achse);
       const m = bild3(b);
-      return { masse: m, text: mm(m) };
+      // Schräg liegende Instanzen einer Baugruppe: ohne Kern nur die Obergrenze (gedrehte Ecken der lokalen Hülle)
+      const ungenau = g.teile.some((t) => t.lage && !eckenTreu(t.lage));
+      return { masse: m, text: `${ungenau ? "höchstens " : ""}${mm(m)}` };
     }
     case "netz": {
       const b = boxVereinen(g.teile.map(teilBox));
@@ -100,7 +104,7 @@ export function bildMasse(kopf: { breite: number; hoehe: number; pxJeMm: number 
 }
 
 interface Umfeld {
-  k: Pick<Kontext, "kern" | "zustand" | "uebernehmen" | "belegen" | "signal">;
+  k: Pick<Kontext, "kern" | "zustand" | "uebernehmen" | "belegen" | "freigeben" | "signal">;
   name: string; // Dateiname
   szene: Box | null; // Hülle der Szene vor dem Einfügen
   info: (h: Handle) => Promise<Info>;
@@ -113,46 +117,157 @@ function belegteNamen(z: Zustand) {
 }
 
 // ── Körper ────────────────────────────────────────────────────────────────────────────────────────────────
+// Welt-Hülle einer lokalen Box unter einer Matrix (die acht Ecken)
+function boxUnter(b: { min: Vec3; max: Vec3 }, m: Matrix4): Box {
+  const min: Vec3 = [Infinity, Infinity, Infinity], max: Vec3 = [-Infinity, -Infinity, -Infinity];
+  for (const x of [b.min[0], b.max[0]]) for (const y of [b.min[1], b.max[1]]) for (const z of [b.min[2], b.max[2]]) {
+    const w = anwenden(m, [x, y, z]);
+    for (let a = 0; a < 3; a++) (min[a] = Math.min(min[a], w[a])), (max[a] = Math.max(max[a], w[a]));
+  }
+  return { min, max };
+}
+
+// Genaue Hüllen der Teile in ihrer Lage (vor der Ablage). Instanzen einer Baugruppe teilen das Handle der ersten und
+// tragen eine eigene Lage – die gedrehten Ecken der lokalen Hülle sind dann nur eine Obergrenze (ein liegender,
+// gerollter Zylinder r 10 wäre ±14,1 statt ±10 breit): die Baugruppe schwebte über dem Bett und die gemeldeten min/max
+// stimmten nicht. Genau (einbacken + info) wird nur gerechnet, was die Gruppen-Hülle bestimmen kann (gemeinsameHuelle)
+// – und für die Meldung je Körper höchstens GENAU_MEHR weitere; der Rest bleibt null (min/max werden dann nicht
+// gemeldet statt falsch). Instanzen mit demselben Handle und derselben Drehung (60 gleich liegende Räder) teilen eine
+// Rechnung: die genaue Hülle hängt nur am Drehanteil, die Verschiebung kommt dazu (Gegenprüfung 1.1).
+const GENAU_MEHR = 48;
+async function teilHuellen(u: Umfeld, teile: readonly { handle: Handle; info: Info; lage?: Matrix4 }[]): Promise<{ gruppe: Box; exakt: (Box | null)[] }> {
+  const ueber = teile.map((t) => boxUnter(t.info, t.lage ?? EINS));
+  const exakt: (Box | null)[] = teile.map((t, i) => (!t.lage || eckenTreu(t.lage) ? ueber[i] : null));
+  if (!teile.length) return { gruppe: huelle([]), exakt };
+  // Hülle ohne Verschiebung je Handle und Drehanteil (auf 1e-9 gerundet – verfehlt höchstens den Treffer)
+  const gemerkt = new Map<string, Box>();
+  const schluessel = (i: number) => `${teile[i].handle}|${[0, 1, 2, 4, 5, 6, 8, 9, 10].map((n) => Math.round(teile[i].lage![n] * 1e9)).join(",")}`;
+  const ort = (i: number): Vec3 => [teile[i].lage![12], teile[i].lage![13], teile[i].lage![14]];
+  const ausGemerkt = (i: number): boolean => {
+    const b = gemerkt.get(schluessel(i));
+    if (b) exakt[i] = { min: plus(b.min, ort(i)), max: plus(b.max, ort(i)) };
+    return !!b;
+  };
+  let gerechnet = 0;
+  const genau = async (i: number) => {
+    if (ausGemerkt(i)) return;
+    u.fortschritt(`„${u.name}“: Hüllen gedrehter Teile messen (${++gerechnet}) …`);
+    const h = (await u.k.kern.anfrage("einbacken", { handle: teile[i].handle, matrix: teile[i].lage! }, { signal: u.k.signal })).handle;
+    u.k.belegen(h);
+    try {
+      const info = await u.k.kern.anfrage("info", { handle: h }, { signal: u.k.signal });
+      exakt[i] = { min: info.min, max: info.max };
+      gemerkt.set(schluessel(i), { min: minus(info.min, ort(i)), max: minus(info.max, ort(i)) });
+    } finally {
+      u.k.freigeben(h);
+      await sicherFreigeben(u.k.kern, [h]).catch(() => []);
+    }
+  };
+  let gruppe: Box | null = null;
+  while (!gruppe) {
+    const r = gemeinsameHuelle(teile.map((_, i) => (exakt[i] ? { exakt: exakt[i]! } : { ueber: ueber[i] })));
+    if ("huelle" in r) gruppe = r.huelle;
+    else for (const i of r.fehlt) await genau(i);
+    u.weiter();
+  }
+  // Für die Meldung: was schon gerechnet ist, kostet nichts; darüber hinaus höchstens GENAU_MEHR Kern-Rechnungen
+  const vorher = gerechnet;
+  for (let i = 0; i < teile.length; i++) if (!exakt[i] && !ausGemerkt(i) && gerechnet - vorher < GENAU_MEHR) await genau(i);
+  return { gruppe, exakt };
+}
+
 export async function koerperEinfuegen(u: Umfeld, g: Extract<Gelesen, { art: "koerper" }>, o: ImportOptionen): Promise<Eingefuegt> {
   const f = faktor(o, null);
   let teile = g.teile;
   const auflage = teile.flatMap((t) => t.info.flaechen).filter((f) => f.typ === "eben" && f.ebene).sort((a,b) => b.flaeche-a.flaeche)[0];
   if (f !== 1 || o.achse === "y" || o.achse === "flach") {
     const m = o.achse === "flach" && auflage?.ebene ? matMal(achsMatrix(f,"z"),flachDrehung(auflage.ebene.normale)) : achsMatrix(f, o.achse);
-    const neu: { handle: Handle; info: Info }[] = [];
-    for (const [i, t] of teile.entries()) {
-      u.fortschritt(`„${u.name}“: Körper ${i + 1} von ${teile.length} umrechnen …`);
-      const h = (await u.k.kern.anfrage("einbacken", { handle: t.handle, matrix: m }, { signal: u.k.signal })).handle;
+    // Gemeinsame Geometrie (Baugruppe, 1.1) einmal einbacken; die Lage der Instanzen geht mit: m · L · m⁻¹
+    const neu = new Map<Handle, { handle: Handle; info: Info }>();
+    const einzeln = [...new Set(teile.map((t) => t.handle))];
+    for (const [i, h0] of einzeln.entries()) {
+      u.fortschritt(`„${u.name}“: Körper ${i + 1} von ${einzeln.length} umrechnen …`);
+      const h = (await u.k.kern.anfrage("einbacken", { handle: h0, matrix: m }, { signal: u.k.signal })).handle;
       u.k.belegen(h);
-      neu.push({ handle: h, info: await u.info(h) });
+      neu.set(h0, { handle: h, info: await u.info(h) });
     }
     u.weiter();
-    teile = neu;
+    const mInv = invers(m);
+    teile = teile.map((t) => ({ ...t, ...neu.get(t.handle)!, ...(t.lage && { lage: matMal(matMal(m, t.lage), mInv) }) }));
   }
   const warnungen: string[] = [];
-  const ungueltig = teile.filter((t) => !t.info.gueltig).length;
+  const ungueltig = new Set(teile.filter((t) => !t.info.gueltig).map((t) => t.handle)).size;
   if (ungueltig) warnungen.push(`${ungueltig} Körper laut Prüfung fehlerhaft – vor dem Export prüfen`);
   // Der Import ist eine starre Einheit (Baugruppe bleibt, wie sie war)
-  const gruppe = huelle(teile.map((t) => t.info));
-  const platzierung = verschiebung(ablageVersatz(gruppe, u.szene, { ablage: o.ablage, aufsBett: o.aufsBett, abstand: STARTWERTE.ablage.abstand }));
+  const { gruppe, exakt } = await teilHuellen(u, teile);
+  const versatz = ablageVersatz(gruppe, u.szene, { ablage: o.ablage, aufsBett: o.aufsBett, abstand: STARTWERTE.ablage.abstand });
+  const ablage = verschiebung(versatz);
   const z = u.k.zustand();
-  const namen = importNamen(belegteNamen(z), importName(u.name), teile.length);
+  const belegt = belegteNamen(z);
+  const datei = importName(u.name);
+  // Namen: aus der Baugruppe (gleiche Namen durchnummeriert), sonst „Datei 1 … n“
+  const mitNamen = teile.some((t) => t.name);
+  const namen = mitNamen ? baugruppenNamen(belegt, teile.map((t) => t.name || datei)) : importNamen(belegt, datei, teile.length);
+  // Gruppen je Baugruppen-Instanz (Schlüssel aus baugruppe.ts), zugeklappt; die oberste trägt den Pfad
   let szene = z.szene;
+  const gruppen = new Map<string, string>(); // Knoten → Gruppen-Id
+  const neueGruppen: { id: string; name: string; eltern?: string; offen: boolean }[] = [];
+  for (const t of teile)
+    t.knoten?.forEach((kn, i) => {
+      if (gruppen.has(kn)) return;
+      const id = neueId("g");
+      gruppen.set(kn, id);
+      const eltern = i > 0 ? gruppen.get(t.knoten![i - 1]) : undefined;
+      neueGruppen.push({ id, name: (t.pfad?.[i] || datei).slice(0, 200), ...(eltern && { eltern }), offen: false });
+    });
+  if (neueGruppen.length) szene = { ...szene, gruppen: [...szene.gruppen, ...neueGruppen] };
   const koerper: ImportKoerper[] = [];
   for (const [i, t] of teile.entries()) {
-    const ob: Koerper = { id: neueId(), name: namen[i], art: "koerper", handle: t.handle, platzierung, sichtbar: true, gesperrt: false, druckbar: true, flaechenFarben: [] };
+    const platzierung = t.lage ? matMal(ablage, t.lage) : ablage;
+    const gruppenId = t.knoten?.length ? gruppen.get(t.knoten[t.knoten.length - 1]) : undefined;
+    const herkunft = { datei: u.name.slice(0, 260), ...(t.pfad?.length && { pfad: t.pfad.slice(0, 32).map((x) => x.slice(0, 200)) }) };
+    // Bezug (Teil einer Baugruppe, lesen.ts): ohne „Im Export“ – nicht im Slicer-Netz der Projektdatei und ohne Auswahl
+    // nicht im Export; was gedruckt werden soll, schaltet man ein
+    const ob: Koerper = { id: neueId(), name: namen[i], art: "koerper", handle: t.handle, platzierung, sichtbar: true, gesperrt: false, druckbar: !g.bezug, flaechenFarben: [], herkunft, ...(gruppenId && { gruppe: gruppenId }) };
     szene = mitObjekt(szene, ob);
-    koerper.push({ id: ob.id, name: ob.name, volumen: r6(t.info.volumen), min:anwenden(platzierung,t.info.min), max:anwenden(platzierung,t.info.max), lageHinweis:lageHinweis(t.info.flaechen.filter((f) => f.typ === "eben" && f.ebene).sort((a,b) => b.flaeche-a.flaeche)[0]?.ebene?.normale) });
+    // genaue Hülle in der Lage des Teils, um die Ablage verschoben (fehlt sie, melden wir keine)
+    const e = exakt[i];
+    const b = e && { min: e.min.map((x, a) => x + versatz[a]) as Vec3, max: e.max.map((x, a) => x + versatz[a]) as Vec3 };
+    // Auflage in Weltlage: die Info gehört dem gemeinsamen Handle (Lage der ersten Instanz), die Instanz dreht sie mit
+    const auflageLokal = t.info.flaechen.filter((f) => f.typ === "eben" && f.ebene).sort((a, b) => b.flaeche - a.flaeche)[0]?.ebene?.normale;
+    koerper.push({ id: ob.id, name: ob.name, volumen: r6(t.info.volumen), ...(b && { min: b.min, max: b.max }), lageHinweis: lageHinweis(auflageLokal && einheit(richtungAnwenden(platzierung, auflageLokal))) });
   }
   u.k.uebernehmen(`Import ${u.name}`, { szene, auswahl: { objekte: koerper.map((x) => x.id), teile: [] } });
   const volumen = koerper.reduce((s, x) => s + x.volumen, 0);
+  const geometrien = new Set(teile.map((t) => t.handle)).size;
+  const bau = [g.baugruppe && `${geometrien} verschiedene Teile, ${neueGruppen.length} ${neueGruppen.length === 1 ? "Baugruppe" : "Baugruppen"}`, g.bezug && "Bezug: „Im Export“ aus"].filter(Boolean).join("; ");
   return {
     koerper,
     objekte: koerper.map((x) => ({ ...x, art: "koerper" as const })),
-    text: `„${u.name}“ importiert – ${koerper.length} Körper, ${zahl(volumen)} mm³`,
+    text: `„${u.name}“ importiert – ${koerper.length} Körper${bau ? ` (${bau})` : ""}, ${zahl(volumen)} mm³`,
     warnungen,
     zeichnen: koerper.map((x, i) => ({ id: x.id, handle: teile[i].handle })),
   };
+}
+
+// Namen aus der Baugruppe: ein Name allein bleibt, mehrfache werden „Name 1 … n“ – an belegten vorbei
+function baugruppenNamen(belegt: readonly string[], wunsch: readonly string[]): string[] {
+  const anzahl = new Map<string, number>();
+  for (const w of wunsch) anzahl.set(w, (anzahl.get(w) ?? 0) + 1);
+  const vergeben = new Set(belegt);
+  const naechste = new Map<string, number>();
+  return wunsch.map((w0) => {
+    const w = w0.trim().slice(0, 180) || "Teil";
+    if (anzahl.get(w0) === 1 && !vergeben.has(w)) {
+      vergeben.add(w);
+      return w;
+    }
+    let n = naechste.get(w) ?? 1;
+    while (vergeben.has(`${w} ${n}`)) n++;
+    naechste.set(w, n + 1);
+    vergeben.add(`${w} ${n}`);
+    return `${w} ${n}`;
+  });
 }
 
 // ── Netze ─────────────────────────────────────────────────────────────────────────────────────────────────

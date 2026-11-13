@@ -156,8 +156,9 @@ test("Das Regal steht in allen vier Anordnungen und beiden Farbwelten: sichtbar,
 test("＋ holt ein weiteres Teil, ✎ öffnet das Panel mit den Feldern des Rezepts, ein neuer Wert spielt neu ab (Id bleibt)", async () => {
   const rid = (await d.rufen("rezept.lesen")).rezepte[0].id as string;
   await id(`rezept-neu-${rid}`).click();
-  await expect.poll(async () => (await szene()).objekte.length).toBe(2);
-  expect((await szene()).objekte.map((o) => o.name).sort()).toEqual(["Dose", "Dose 2"]);
+  // Das Rezept spielt seine Schritte in der Szene ab (Zwischenstand: „Dose“ und „aussen“, auch schon zwei Objekte) und
+  // benennt das Teil erst am Ende – unter Last sah die Zählung sonst den Zwischenstand
+  await expect.poll(async () => (await szene()).objekte.map((o) => o.name).sort()).toEqual(["Dose", "Dose 2"]);
   await id(`rezept-aendern-${rid}`).click();
   await expect(id("befehl-panel")).toBeVisible();
   await expect(id("feld-breite")).toHaveValue("30");

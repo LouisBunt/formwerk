@@ -238,7 +238,21 @@ function projektion(nb: NetzBvh, R: Rahmen): [number, number] {
   return [lo, hi];
 }
 
+export const armierungZaehler = { stationen: 0 }; // geschnittene Querschnitte – für Tests und Diagnose
+
+// Station über den Zwischenspeicher (ArmEinstellungen.stationen): Schlüssel Weltpunkt (1e-6 mm) und Richtung; `t`
+// gilt je Rahmen und wird angepasst (die übrigen Felder hängen nur von der Ebene ab: e1 folgt aus a).
+function stationAus(speicher: Map<string, unknown> | undefined, v: Vorbereitung, R: Rahmen, t: number, proj: readonly [number, number][]): Station {
+  if (!speicher) return stationSchneiden(v, R, t, proj);
+  const runden = (x: number, k: number) => Math.round(x * k);
+  const s = `${welt(R, t).map((x) => runden(x, 1e6)).join(",")}|${R.a.map((x) => runden(x, 1e9)).join(",")}`;
+  let st = speicher.get(s) as Station | undefined;
+  if (!st) speicher.set(s, (st = stationSchneiden(v, R, t, proj)));
+  return st.t === t ? st : { ...st, t };
+}
+
 function stationSchneiden(v: Vorbereitung, R: Rahmen, t: number, proj: readonly [number, number][]): Station {
+  armierungZaehler.stationen++;
   const ebene: Ebene = { ursprung: welt(R, t), normale: R.a, xRichtung: R.e1 };
   const haut: number[] = [];
   const kanten: Float64Array[] = [];
@@ -491,6 +505,10 @@ export interface ArmEinstellungen {
   zugabeStehend?: number;
   zugabeLiegend?: number;
   signal?: AbortSignal;
+  // Zwischenspeicher der Querschnitte (1.1, STL-Zerleger): gleiche Vorbereitung, gleiche Ebene (Weltpunkt auf der
+  // Achse, Richtung) → derselbe Schnitt. Zwei Pläne auf derselben Geraden über dasselbe Material treffen dieselben
+  // Stationen (Δ = L/400 ab Materialanfang) – der zweite schneidet das Netz dann nicht noch einmal.
+  stationen?: Map<string, unknown>;
 }
 
 export interface Befund {
@@ -745,7 +763,7 @@ export function armierungPlanen(v: Vorbereitung, e: ArmEinstellungen = {}): ArmP
     const p = minus(x, mal(a, punkt(x, a)));
     return laenge(p) > 1e-6 ? einheit(p) : null;
   };
-  const mitteStation = (i: number) => stationSchneiden(v, R, (Math.max(tIn[i], m0) + Math.min(tOut[i], m1)) / 2, proj);
+  const mitteStation = (i: number) => stationAus(e.stationen, v, R, (Math.max(tIn[i], m0) + Math.min(tOut[i], m1)) / 2, proj);
   const ersteTeile = aufAchse.map((x, i) => (x ? i : -1)).filter((i) => i >= 0).sort((p, q) => tIn[p] - tIn[q]);
   const anfangsTeil = ersteTeile[0], endTeil = [...ersteTeile].sort((p, q) => tOut[q] - tOut[p])[0];
   const teilProfil = (i: number): { oben: Vec3; u: Vec3; profil: ProfilArt } => {
@@ -805,7 +823,7 @@ export function armierungPlanen(v: Vorbereitung, e: ArmEinstellungen = {}): ArmP
     let t = m0 + (j + 0.5) * schritt;
     if (querfugen.some((q) => Math.abs(q.t - t) < 1e-3)) t += 0.05;
     const imSpalt = spalte.some(([g0, g1]) => t >= g0 - 1e-9 && t <= g1 + 1e-9);
-    const st = stationSchneiden(v, R, t, proj);
+    const st = stationAus(e.stationen, v, R, t, proj);
     const da = v.teile.map((_, i) => i).filter((i) => aufAchse[i] && iv.teil[i].some(([p, q]) => t >= p - 1e-9 && t <= q + 1e-9));
     if (imSpalt || !da.length || !istInnen(st, 0, 0)) {
       stationen.push({ t, wand: Infinity, rMax: Infinity, spalt: true });
@@ -856,8 +874,30 @@ export function armierungPlanen(v: Vorbereitung, e: ArmEinstellungen = {}): ArmP
   const tBis = (j: number) => (j === nSt - 1 ? m1 : stationen[j].t + schritt / 2);
   const durchbruchText = () =>
     wandSpitze ? `Durchbruch an der Tropfenspitze in „${v.teile[wandTeil].name}“ (Wand ${zahl(wandMin)} mm)` : `Durchbruch in „${v.teile[wandTeil]?.name ?? "?"}“ (Wand ${zahl(wandMin)} mm)`;
+  // Absatz hinter dem Lauf (Gegenprüfung 1.1, dieselbe Regel wie zerleger/stab.ts): Der Lauf reicht eine halbe Station
+  // über seine letzte gute Station hinaus, die Kegelspitze noch weiter – richtig, wo sich der Querschnitt allmählich
+  // verjüngt. Springt er aber (Block mit dünner Klinge dahinter), bräche das Kanalende still durch die Haut. Bleibt an
+  // einer Station innerhalb von Endwand + Kegel hinter dem Lauf weniger als die halbe Wand, gilt die letzte Station
+  // davor als Rand: Endwand und Kegel zählen ab dort, wie am Ende des Materials. Rückgabe: t dieses Rands.
+  const kegelH = kegelHoehe(mass.profil, r);
+  const absatz = (q: number, d: 1 | -1, halb: number): number | null => {
+    let letzte = q;
+    const weit = Math.max(endwand + kegelH, schritt) + 1e-9;
+    for (let i = q + d; i >= 0 && i < nSt && Math.abs(stationen[i].t - stationen[q].t) <= weit; i += d) {
+      if (!stationen[i].spalt && stationen[i].wand < halb) return stationen[letzte].t;
+      letzte = i;
+    }
+    return null;
+  };
+  let g0 = m0, g1 = m1; // Ränder, ab denen Endwand und Kegel zählen
   if (auto) {
-    const b = laengster(okBis(w)) ?? laengster(okBis(ARMIERUNG_START.wandMin));
+    const voll = laengster(okBis(w));
+    const b = voll ?? laengster(okBis(ARMIERUNG_START.wandMin));
+    if (b) {
+      const halb = (voll ? w : ARMIERUNG_START.wandMin) / 2;
+      g0 = absatz(b[0], -1, halb) ?? m0;
+      g1 = absatz(b[1], 1, halb) ?? m1;
+    }
     if (!b) {
       fehler.push(wandMin < 0 ? { text: durchbruchText(), ort: wandOrt ?? undefined, t: wandT ?? undefined } : { text: `Wand ${zahl(wandMin)} mm unter der Grenze ${zahl(ARMIERUNG_START.wandMin)} mm in „${v.teile[wandTeil].name}“`, ort: wandOrt ?? undefined, t: wandT ?? undefined });
       lauf = [m0, m1];
@@ -870,7 +910,6 @@ export function armierungPlanen(v: Vorbereitung, e: ArmEinstellungen = {}): ArmP
   }
 
   // Enden: Endwand (ab Kegelspitze), Austritt bei Endwand 0
-  const kegelH = kegelHoehe(mass.profil, r);
   const teilAn = (t: number) => ersteTeile.find((i) => iv.teil[i].some(([p, q]) => t >= p - 1e-6 && t <= q + 1e-6)) ?? (t < (m0 + m1) / 2 ? anfangsTeil : endTeil);
   const kegelAm = (ende: 0 | 1, t: number) => {
     if (!kegelAn || mass.profil === "tropfen") return false;
@@ -882,13 +921,13 @@ export function armierungPlanen(v: Vorbereitung, e: ArmEinstellungen = {}): ArmP
   if (auto) {
     if (endwand === 0 && lauf[0] <= m0 + schritt) (cs = m0 - UEBERSTAND), (austrittAnfang = true);
     else {
-      kegelAnfang = kegelAm(0, Math.max(lauf[0], m0 + endwand));
-      cs = Math.max(lauf[0], m0 + endwand + (kegelAnfang ? kegelH : 0));
+      kegelAnfang = kegelAm(0, Math.max(lauf[0], g0 + endwand));
+      cs = Math.max(lauf[0], g0 + endwand + (kegelAnfang ? kegelH : 0));
     }
     if (endwand === 0 && lauf[1] >= m1 - schritt) (ce = m1 + UEBERSTAND), (austrittEnde = true);
     else {
-      kegelEnde = kegelAm(1, Math.min(lauf[1], m1 - endwand));
-      ce = Math.min(lauf[1], m1 - endwand - (kegelEnde ? kegelH : 0));
+      kegelEnde = kegelAm(1, Math.min(lauf[1], g1 - endwand));
+      ce = Math.min(lauf[1], g1 - endwand - (kegelEnde ? kegelH : 0));
     }
   } else {
     [cs, ce] = lauf;

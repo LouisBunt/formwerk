@@ -1,0 +1,7 @@
+{
+  "notiz": "Quader 40 × 20 × 5 um −45° um Z gedreht (transform.drehen, Drehpunkt Hüllenmitte)",
+  "schritte": [
+    {"befehl": "koerper.quader", "parameter": {"ecke": [0, 0, 0], "groesse": [40, 20, 5]}, "als": "$q"},
+    {"befehl": "transform.drehen", "parameter": {"achse": "z", "winkel": -45}, "auswahl": {"objekte": ["$q"]}}
+  ]
+}

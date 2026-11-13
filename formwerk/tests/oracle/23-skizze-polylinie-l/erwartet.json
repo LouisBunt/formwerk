@@ -1,0 +1,12 @@
+{
+  "quelle": "analytisch",
+  "methode": "L aus den Rechtecken 60 × 8 und 8 × 32 (Schwerpunkt aus beiden), h hoch: V = A₂h, A = 2A₂ + Umfang·h; Flächen 2 + 6 Seiten",
+  "werte": {"A1": "60*8", "A2": "8*32", "Ap": "A1 + A2", "U": "60 + 8 + 52 + 32 + 8 + 40", "h": 20},
+  "koerper": 1,
+  "volumen": "Ap*h",
+  "flaeche": "2*Ap + U*h",
+  "schwerpunkt": ["(A1*30 + A2*4)/Ap", "(A1*4 + A2*24)/Ap", "h/2"],
+  "huelle": {"min": [0, 0, 0], "max": [60, 40, "h"]},
+  "flaechen": 8,
+  "form": {"prisma": {"punkte": [[0, 0], [60, 0], [60, 8], [8, 8], [8, 40], [0, 40]], "h": "h"}}
+}

@@ -16,6 +16,7 @@ import { leereSzene, mitObjekt, type SzObjekt } from "../src/szene/szene.ts";
 import { bohrungAnmelden } from "../src/werkzeuge/bohrung.ts";
 import { exportAnmelden } from "../src/werkzeuge/export.ts";
 import { grundwerkzeugeAnmelden } from "../src/werkzeuge/grundwerkzeuge.ts";
+import { kollisionAnmelden } from "../src/werkzeuge/kollision.ts";
 import { EINS } from "../src/werkzeuge/mathe.ts";
 
 katalogAnmelden();
@@ -110,7 +111,7 @@ test("kontextWerkzeuge: die 8 Auswahl-Lagen (alle Werkzeuge gebaut gedacht), hö
   assert.deepEqual(liste("leer"), ["kurven.rechteck", "kurven.kreis", "kurven.polylinie", "kurven.bogen", "ebene.versetzt", "messen.abstand"]); // F11 B4: Bogen
   assert.deepEqual(liste("koerper"), ["transform.verschieben", "transform.drehen", "transform.skalieren", "transform.spiegeln", "transform.muster", "koerper.bohrung", "bearbeiten.schale", "bearbeiten.ausschnitt", "transform.aufBett"]);
   assert.deepEqual(liste("koerper", true), ["erzeuger.bearbeiten", "transform.verschieben", "transform.drehen", "transform.skalieren", "transform.spiegeln", "transform.muster", "koerper.bohrung", "bearbeiten.schale", "bearbeiten.ausschnitt", "transform.aufBett"]);
-  assert.deepEqual(liste("mehrere"), ["koerper.vereinen", "koerper.abziehen", "koerper.schneiden", "transform.verschieben", "transform.drehen", "transform.spiegeln", "transform.muster", "transform.aufBett"]);
+  assert.deepEqual(liste("mehrere"), ["koerper.vereinen", "koerper.abziehen", "koerper.schneiden", "transform.verschieben", "transform.drehen", "transform.spiegeln", "transform.muster", "transform.aufBett", "messen.kollisionen"]);
   assert.deepEqual(liste("eben"), ["bearbeiten.versatz", "koerper.hochziehen", "koerper.bohrung", "bearbeiten.schale", "ebene.versetzt", "erzeuger.text", "druck.magnet", "messen.mass"]);
   assert.deepEqual(liste("rund"), ["bearbeiten.versatz", "messen.mass", "messen.abstand"]); // F11 B6/B3: Push/Pull und Körpermaß auch rund
   assert.deepEqual(liste("kante"), ["bearbeiten.rundung", "bearbeiten.fase", "ebene.winkel", "messen.mass", "druck.scharnier"]);
@@ -239,6 +240,8 @@ const BEKANNT: Record<string, RegExp> = {}; // (Export STL/STEP „s“ doppelt:
 grundwerkzeugeAnmelden();
 bohrungAnmelden();
 exportAnmelden();
+(await import("../src/werkzeuge/huellkoerper.ts")).huellkoerperAnmelden();
+kollisionAnmelden();
 kernSetzen({ anfrage: () => Promise.reject(Object.assign(new Error("Schein-Kern"), { code: "schein" })) } as KernV2);
 const koerper = (id: string, handle: number): SzObjekt => ({ id, name: id, art: "koerper", handle, platzierung: EINS, sichtbar: true, gesperrt: false, druckbar: true, flaechenFarben: [] });
 const szene = mitObjekt(mitObjekt(leereSzene(), koerper("ziel", 1)), koerper("werkzeug", 2));
@@ -262,7 +265,7 @@ for (const b of alleBefehle().filter((x) => x.ausfuehren)) {
     }
 }
 // Boolean (V/A/S), Export (3/S/S) und Bohrung (Gruppen) zeigen Optionen – fehlt einer, prüft der Test nichts mehr
-for (const id of ["koerper.boolean", "datei.exportieren", "koerper.bohrung"]) assert.ok(geprueft.includes(id), `${id} nicht bis zur Frage gekommen (geprüft: ${geprueft.join(", ")})`);
+for (const id of ["koerper.boolean", "datei.exportieren", "koerper.bohrung", "messen.kollisionen"]) assert.ok(geprueft.includes(id), `${id} nicht bis zur Frage gekommen (geprüft: ${geprueft.join(", ")})`);
 // Bohrung: jede Gruppen-Kombination (alle Typen, Gewindeart, Mutter mit, Tiefe) belegt ihre Tasten ohne Konflikt –
 // die Gruppen kommen und gehen mit dem Typ. Ohne Kern: Optionen wählen braucht keinen.
 {

@@ -34,6 +34,9 @@ const WACKLER = ['scripts/gehaeuse-test.ts', 'scripts/drehknopf-test.ts', 'scrip
 // Zusätze nur in der CI: text-test prüft sonst jede installierte Systemschrift (Korpus) – auf dem Runner sind das
 // andere Schriften als auf Louis' Rechner; der Rest des Tests läuft gleich.
 const CI_ZUSATZ = { 'scripts/text-test.ts': ['--ohne-korpus'] }
+// Zusätze in jedem test:ci-Lauf: die Referenzteile-Prüfung (Oracle) ohne OpenSCAD – die CI hat es nicht, und lokal hinge
+// das Ergebnis sonst davon ab, ob es installiert ist. Den nativen Kern lässt sie bei FORMWERK_OHNE_NATIV=1 selbst aus.
+const ZUSATZ = { 'scripts/oracle.ts': ['--ohne-openscad'] }
 
 function aufloesen(name, kette = []) {
   if (kette.includes(name)) throw new Error(`Zyklus in package.json: ${[...kette, name].join(' → ')}`)
@@ -61,9 +64,10 @@ for (const stufe of alle) {
 }
 
 function mitZusatz(stufe) {
-  if (!imCi) return stufe
-  for (const [datei, zusatz] of Object.entries(CI_ZUSATZ)) {
-    if (new RegExp(`^node (?:--[\\w-]+ )*${datei.replace(/[.]/g, '\\.')}(?: |$)`).test(stufe)) return `${stufe} ${zusatz.join(' ')}`
+  for (const tabelle of imCi ? [ZUSATZ, CI_ZUSATZ] : [ZUSATZ]) {
+    for (const [datei, zusatz] of Object.entries(tabelle)) {
+      if (new RegExp(`^node (?:--[\\w-]+ )*${datei.replace(/[.]/g, '\\.')}(?: |$)`).test(stufe)) return `${stufe} ${zusatz.join(' ')}`
+    }
   }
   return stufe
 }

@@ -65,6 +65,7 @@ bohrungAnmelden();
 (await import("../src/erzeuger/gridfinity/befehl.ts")).gridfinityAnmelden();
 (await import("../src/werkzeuge/ebenen.ts")).ebenenBefehleAnmelden();
 (await import("../src/zerleger/befehl.ts")).zerlegerAnmelden(); // 0.95 STL-Zerleger
+(await import("../src/werkzeuge/kollision.ts")).kollisionAnmelden(); // 1.1 Kollisionen prüfen
 (await import("../src/skizze/befehle.ts")).skizzenBefehleAnmelden(); // F11 B7: Skizzenbefehle fernfähig
 if (!(await (await import("../src/skizze/modell.ts")).loeserLaden())) throw new Error("Löser lädt nicht");
 regionenStarten();
@@ -73,6 +74,7 @@ methodenSzeneAnmelden();
 methodenBefehlAnmelden();
 (await import("../src/fern/methoden-stapel.ts")).methodenStapelAnmelden();
 (await import("../src/fern/methoden-messen.ts")).methodenMessenAnmelden();
+(await import("../src/fern/methoden-kollision.ts")).methodenKollisionAnmelden(); // 1.1
 (await import("../src/erzeuger/ablauf.ts")).erzeugerMethodenAnmelden();
 (await import("../src/erzeuger/rezept/befehl.ts")).rezeptErzeugerAnmelden();
 (await import("../src/fern/methoden-rezept.ts")).methodenRezeptAnmelden();
@@ -149,7 +151,7 @@ const quaderEinfuegen = async (name: string, ecke: [number, number, number], gro
 
 // Die Klassen der Werkzeuge nach F12 §A5 (die Tabelle der Spezifikation, hier festgehalten)
 const KLASSE: Record<string, keyof typeof KLASSEN_HINWEISE> = {
-  formwerk_status: "lesen", formwerk_hilfe: "lesen", formwerk_befehle: "lesen", formwerk_szene: "lesen", formwerk_objekt_info: "lesen", formwerk_teile_suchen: "lesen", formwerk_messen: "lesen", formwerk_bild: "lesen", formwerk_meldungen: "lesen", formwerk_warten: "lesen",
+  formwerk_status: "lesen", formwerk_hilfe: "lesen", formwerk_befehle: "lesen", formwerk_szene: "lesen", formwerk_objekt_info: "lesen", formwerk_teile_suchen: "lesen", formwerk_messen: "lesen", formwerk_kollisionen: "lesen", formwerk_bild: "lesen", formwerk_meldungen: "lesen", formwerk_warten: "lesen",
   formwerk_ansicht: "ansicht", formwerk_live: "ansicht", formwerk_auswahl: "auswahl",
   formwerk_befehl: "aendern", formwerk_befehl_antworten: "aendern", formwerk_stapel: "aendern", formwerk_objekt: "aendern", formwerk_erzeuger: "aendern", formwerk_rezept: "aendern", formwerk_verlauf: "aendern", formwerk_import: "aendern",
   formwerk_app: "datei", formwerk_projekt: "datei", formwerk_export: "datei",
@@ -159,7 +161,7 @@ const KLASSE: Record<string, keyof typeof KLASSEN_HINWEISE> = {
 // ══ A1: Werkzeuge, Annotationen, Größe, druckerfrei ══════════════════════════════════════════════════════
 
 await test("Werkzeuge nach §2.2: 25 geplant, die gebauten registriert (Methoden da), die ausstehenden ohne Methoden", async () => {
-  assert.equal(Object.keys(WERKZEUG_METHODEN).length, 25);
+  assert.equal(Object.keys(WERKZEUG_METHODEN).length, 26); // 25 nach §2.2, dazu 1.1 formwerk_kollisionen
   assert.deepEqual(Object.keys(KLASSE).sort(), Object.keys(WERKZEUG_METHODEN).sort());
   for (const [w, m] of Object.entries(WERKZEUG_METHODEN)) {
     if (AUSSTEHEND.has(w)) assert.ok(m.some((x) => !Object.hasOwn(METHODEN, x)), `${w}: Methoden sind da – Werkzeug bauen und aus AUSSTEHEND nehmen`);
@@ -184,8 +186,9 @@ await test("Werkzeuge nach §2.2: 25 geplant, die gebauten registriert (Methoden
   const anfaenge = tools.map((t) => (t.description ?? "").slice(0, 40));
   assert.equal(new Set(anfaenge).size, anfaenge.length, "zwei Werkzeuge mit gleicher Beschreibung");
   const groesse = JSON.stringify({ tools }).length;
-  // 22 KB bis D; E (formwerk_live, uebergeben, notiz) braucht ≈ 1 KB – F und H folgen: Grenze 24 KB, bis Louis sie festlegt
-  assert.ok(groesse <= 24 * KB, `tools/list ${groesse} Zeichen > 24 KB`);
+  // F12 §2.5: ≤ 22 KB für die 25 Werkzeuge aus §2.2 (1.1: Werkzeugtexte gekürzt, Einzelheiten in formwerk_hilfe); mit
+  // dem 26. (formwerk_kollisionen, 1.1) 23 KB, bis Louis die Grenze festlegt – Neues muss hineinpassen
+  assert.ok(groesse <= 23 * KB, `tools/list ${groesse} Zeichen > 23 KB`);
   assert.ok(ANLEITUNG.length <= 1536, `Anleitung ${ANLEITUNG.length} > 1,5 KB`);
   assert.equal(m.client.getInstructions(), ANLEITUNG);
   // druckerfrei: kein Text nennt Einmessen, Druck-Check, Düse oder Preset
@@ -239,6 +242,56 @@ await test("Budgets: 30 Objekte → szene ≤ 2 KB mit weiter; Seiten lückenlos
   assert.deepEqual(i2.weiter, { flaechen: 60 });
   assert.ok(!info.flaechen!.some((f) => i2.flaechen!.some((g) => g.tag === f.tag)), "zweite Seite: andere Flächen");
   await m.schliessen();
+});
+
+// Wie nach dem Import einer großen Baugruppe: viele Gruppen (eine je Unterbaugruppe), alle Teile gewählt. Der Kopf
+// (Auswahl, Gruppen) stand unbegrenzt auf jeder Seite: 1 Objekt je Aufruf, und über 8 KB machte kappen die Gruppen zu
+// Id-Texten – das Ausgabeschema lehnte die ganze Antwort ab („expected object, received string at gruppen[…]“).
+await test("Große Baugruppe (300 Gruppen, 600 gewählte Teile): formwerk_szene bleibt lesbar – Kopf gedeckelt, brauchbare Seiten, kappen hält das Schema", async () => {
+  await neueSzene();
+  const { koerper: h } = await k().anfrage("primitiv", { def: { art: "quader", ecke: [0, 0, 0], groesse: [4, 4, 4] } });
+  const objekte = new Map<string, SzObjekt>();
+  const gruppen = [{ id: "gKopf", name: "Kopf", offen: false }];
+  for (let g = 0; g < 299; g++) gruppen.push({ id: `gM${g}`, name: "Modul", offen: false, eltern: "gKopf" } as (typeof gruppen)[number]);
+  for (let i = 0; i < 600; i++) {
+    const id = `bt${i}`;
+    objekte.set(id, { id, name: `Teil ${i + 1}`, art: "koerper", handle: h, platzierung: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, (i % 30) * 5, Math.floor(i / 30) * 5, 0, 1], sichtbar: true, gesperrt: false, druckbar: false, flaechenFarben: [], gruppe: i < 2 ? "gKopf" : `gM${Math.floor(i / 2) - 1}` } as unknown as SzObjekt);
+  }
+  uebernehmen("Baugruppe", { szene: { ...zustand.peek().szene, objekte, gruppen }, auswahl: { objekte: [...objekte.keys()], teile: [] } });
+  const m = await mcp();
+  for (const args of [{}, { ab: 300 }, { arten: ["koerper"], max: 5 }]) {
+    const r = await m.rufen("formwerk_szene", args);
+    ok(r, `szene ${JSON.stringify(args)}`);
+    const sc = E.SzeneOderDelta.parse(r.structuredContent) as E.SzeneKurz;
+    assert.equal(sc.anzahl, 600);
+    assert.deepEqual([sc.auswahl?.objekte?.length, sc.auswahl?.anzahl], [20, 600], "Auswahl: die ersten 20 Ids + Anzahl");
+    assert.equal(sc.gruppenAnzahl, 300);
+    // nur die Gruppen der gezeigten Objekte samt Eltern – jede als Objekt mit eltern
+    const noetig = new Set(["gKopf", ...sc.objekte.map((o) => o.gruppe!)]);
+    assert.deepEqual(new Set(sc.gruppen!.map((g) => g.id)), noetig);
+    assert.ok(sc.gruppen!.every((g) => (g.id === "gKopf" ? g.eltern === undefined && g.anzahl === 2 : g.eltern === "gKopf" && g.anzahl === 2 && g.name === "Modul")));
+    if ("max" in args) assert.equal(sc.objekte.length, 5);
+    else {
+      assert.ok(sc.objekte.length >= 5, `nur ${sc.objekte.length} Objekte je Seite`);
+      assert.ok(JSON.stringify(sc).length <= 3 * KB, `szene ${JSON.stringify(sc).length} Zeichen`);
+      assert.equal(sc.weiter?.ab, ((args as { ab?: number }).ab ?? 0) + sc.objekte.length);
+    }
+  }
+  // große Seite: die Objektliste wird gekappt (weiter.ab), die Gruppen bleiben Objekte
+  const gross = await m.rufen("formwerk_szene", { max: 400 });
+  ok(gross, "szene max 400");
+  const g = E.SzeneOderDelta.parse(gross.structuredContent) as E.SzeneKurz & { gekuerzt?: string };
+  assert.ok(JSON.stringify(g).length <= 8 * KB);
+  assert.ok(g.objekte.length >= 15 && g.weiter?.ab === g.objekte.length, `${g.objekte.length} Objekte, weiter ${JSON.stringify(g.weiter)}`);
+  assert.ok(g.gruppen!.every((x) => typeof x === "object"));
+  await m.schliessen();
+  // kappen selbst: eine nicht blätterbare Liste mit Ids, die das Schema nicht als Id erlaubt, wird abgeschnitten
+  const roh = { stand: 1, objekte: [], anzahl: 0, gruppen: Array.from({ length: 300 }, (_, i) => ({ id: `g${i}`, name: "Modul", anzahl: 2 })) };
+  const c = kappen(roh, 4 * KB, 0, new Set(["objekte", "neu", "geaendert"])).wert as unknown as { gruppen: unknown[]; gekuerzt: string; weiter?: unknown };
+  assert.ok(JSON.stringify(c).length <= 4 * KB);
+  assert.ok(c.gruppen.length < 300 && c.gruppen.every((x) => typeof x === "object"));
+  assert.match(c.gekuerzt, /^gruppen: \d+ von 300$/);
+  assert.equal(c.weiter, undefined);
 });
 
 await test("Schnappschuss: ändert Louis die Szene, während die Kern-Infos laufen, nennt szene den Stand der gelieferten Objekte; lokal = lokales Volumen", async () => {
@@ -855,6 +908,26 @@ await test("formwerk_messen: Ø und Wand an einer Platte mit Bohrung (≤ 800 Ze
   const f = await m.rufen("formwerk_messen", { a: { objekt: "$a", art: "kante", filter: { rolle: "oben" } } });
   assert.match(textVon(f), /^Fehler params: /);
   assert.equal(textVon(f).split("\n").filter((z) => z.startsWith("→")).length, 1);
+  await m.schliessen();
+});
+
+await test("formwerk_kollisionen (1.1): Kollision und zu nah, schwerste zuerst, Kopfzeile, Schema gegen KollisionenKurz, Params-Fehler", async () => {
+  await neueSzene();
+  const m = await mcp();
+  // a, b 2 mm ineinander (Volumen 2·10·10 = 200), c 0,3 neben b
+  ok(await m.rufen("formwerk_stapel", { schritte: [{ befehl: "koerper.quader", antworten: ["@0,0,0", "10 10", "10"], als: "$a" }, { befehl: "koerper.quader", antworten: ["@8,0,0", "10 10", "10"], als: "$b" }, { befehl: "koerper.quader", antworten: ["@18.3,0,0", "10 10", "10"], als: "$c" }] }));
+  const d = await m.rufen("formwerk_kollisionen", { mindestabstand: 0.5 });
+  ok(d, "Kollisionen");
+  assert.ok(E.KollisionenKurz.safeParse(d.structuredContent).success, "Schema");
+  const sc = d.structuredContent as { kollisionen: number; nah: number; befunde: { art: string; volumen?: number; abstand: number; exakt?: true }[] };
+  assert.deepEqual([sc.kollisionen, sc.nah], [1, 1]);
+  assert.deepEqual(sc.befunde.map((b) => b.art), ["kollision", "nah"]);
+  assert.equal(sc.befunde[0]!.volumen, 200);
+  assert.equal(sc.befunde[1]!.abstand, 0.3);
+  assert.match(textVon(d).split("\n")[0]!, /^1 Kollision, 1 zu nah · 3 Teile, 2 nahe Paare · zuerst „Quader \d“ – „Quader \d“: 200 mm³ · Stand \d+$/);
+  assert.ok(JSON.stringify(d.structuredContent).length <= 2 * KB, `kollisionen ${JSON.stringify(d.structuredContent).length} > 2 KB`);
+  const f = await m.rufen("formwerk_kollisionen", { b: "rest" });
+  assert.match(textVon(f), /^Fehler params: [\s\S]*→ b: b gilt nur mit a/);
   await m.schliessen();
 });
 

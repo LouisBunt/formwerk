@@ -18,7 +18,7 @@ import { methodenSzeneAnmelden, objektGeometrie } from "../src/fern/methoden-sze
 import { type Ergebnis, type Methode, type StapelErgebnis, type Vec3 } from "../src/fern/protokoll.ts";
 import { ausfuehren, type FernKontext, fehlerBild } from "../src/fern/verteiler.ts";
 import type { KernV2 } from "../src/kern2/protokoll.ts";
-import { aendern, mitObjekt, ohneObjekte, type SzObjekt } from "../src/szene/szene.ts";
+import { aendern, leereSzene, mitObjekt, ohneObjekte, type SzObjekt } from "../src/szene/szene.ts";
 import { VERLAUF_DATEI, VERLAUF_GRENZEN } from "../src/szene/verlauf-datei.ts";
 import { Verlauf } from "../src/szene/verlauf.ts";
 import { grundwerkzeugeAnmelden } from "../src/werkzeuge/grundwerkzeuge.ts";
@@ -37,6 +37,7 @@ async function kernLaden(): Promise<KernV2> {
 const roh = await kernLaden();
 // Haken: beim nächsten Lesen eines Shapes (projektLesen) etwas auslösen – z. B. den Abbruch mitten im Lesen
 let beimLesen: (() => void) | null = null;
+let kernVerzoegerung = 0; // ms je Anfrage – wie der Worker-Kern der App (Antworten kommen nicht im selben Takt)
 kernSetzen({
   anfrage: (art, d, o) => {
     if (art === "lesen" && beimLesen) {
@@ -44,7 +45,7 @@ kernSetzen({
       beimLesen = null;
       f();
     }
-    return roh.anfrage(art, d, o);
+    return kernVerzoegerung ? new Promise((r) => setTimeout(r, kernVerzoegerung)).then(() => roh.anfrage(art, d, o)) : roh.anfrage(art, d, o);
   },
 } as KernV2);
 katalogAnmelden();
@@ -785,6 +786,44 @@ await test("projekt.zuletzt und projekt.wiederherstellen (Sicherung laden bzw. v
   const v = await rufen("projekt.wiederherstellen", { verwerfen: true });
   assert.deepEqual([v.wiederhergestellt, v.verworfen], [false, true]);
   assert.equal(wiederherstellung.peek(), null);
+});
+
+// Stabilitäts-Durchgang 1.1: „Zuletzt geöffnet“/„Wiederherstellen“ fragt „Ungespeichert?“, wenn Louis während des
+// Lesens etwas ändert. Solange die Nachfrage offen war, standen die gelesenen Handles in keinem Verlauf – das
+// Kern-Aufräumen gab sie frei, das geöffnete Projekt zeigte auf tote Shapes. Jetzt wird nach der Antwort neu gelesen.
+await test("projektOeffnenAus: Änderung während des Lesens → Nachfrage; nach „Verwerfen“ ist das Projekt heil (Volumen 30·20·5, speicherbar)", async () => {
+  const { gespeicherterZustand, nachfrage, projektOeffnenAus } = await import("../src/app/projekt.ts");
+  const koerper = (id: string, handle: number) => ({ id, name: id, art: "koerper", handle, platzierung: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], sichtbar: true, gesperrt: false, druckbar: true, flaechenFarben: [] }) as unknown as SzObjekt;
+  const quader = async (g: [number, number, number]) => (await k().anfrage("primitiv", { def: { art: "quader", ecke: [0, 0, 0], groesse: g } })).koerper;
+  const schlaf = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  laden(alsZustand(mitObjekt(leereSzene(), koerper("platte", await quader([30, 20, 5])))));
+  const datei = await projektSchreiben(zustand.peek());
+  // neue Sitzung: ein Würfel, gespeichert (die erste Nachfrage entfällt wie nach Strg+S)
+  laden(alsZustand(mitObjekt(leereSzene(), koerper("wuerfel", await quader([10, 10, 10])))));
+  gespeicherterZustand.value = zustand.peek();
+  await schlaf(200); // geplantes Aufräumen abwarten
+  const vorher = zustand.peek();
+  kernVerzoegerung = 20;
+  try {
+    // Louis verschiebt den Würfel, während der Kern das erste Shape liest
+    beimLesen = () => {
+      const o = zustand.peek().szene.objekte.get("wuerfel")!;
+      uebernehmen("Verschieben", { szene: mitObjekt(zustand.peek().szene, { ...o, platzierung: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 5, 0, 0, 1] } as SzObjekt), auswahl: zustand.peek().auswahl });
+    };
+    const oeffnen = projektOeffnenAus({ name: "Platte.3mf", pfad: "", daten: datei }, { vorher });
+    for (let i = 0; i < 300 && !nachfrage.peek(); i++) await schlaf(10);
+    assert.equal(nachfrage.peek()?.was, "Öffnen", "Nachfrage „Ungespeichert“");
+    await schlaf(250); // Louis überlegt – in der Zeit läuft das geplante Kern-Aufräumen
+    nachfrage.peek()!.antworten("verwerfen");
+    assert.equal(await oeffnen, 1);
+  } finally {
+    kernVerzoegerung = 0;
+    beimLesen = null;
+  }
+  const geladen = zustand.peek().szene.objekte.get("platte") as Extract<SzObjekt, { art: "koerper" }>;
+  assert.ok(Math.abs((await k().anfrage("info", { handle: geladen.handle })).volumen - 30 * 20 * 5) < 1e-6);
+  await projektSchreiben(zustand.peek()); // vorher: „Handle … ist unbekannt oder freigegeben“
+  gespeicherterZustand.value = zustand.peek();
 });
 
 console.log(`\n${n} Stapel-/Verlauf-Tests grün (Kern ${kernArt})`);
