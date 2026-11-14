@@ -17,7 +17,9 @@
 // 3. Querschnitte je Station (analyse/schnitt.ts) – Teilpolygone für „innen“, Haut-Strecken ohne Fugen (Stücke ≤ 1 mm
 //    einzeln geprüft). Freiraum(p) = ±Abstand zu den Haut-Strecken (+ in einem Teil). Keine Polygon-Vereinigung.
 // 4. Profil je Teil aus der Drucklage (offen Achteck · liegend Tropfen · stehend rund · wie Szene), Wand = Minimum des
-//    Freiraums über die Profilpunkte; Lauf, Enden (Endwand, Kegelende), größter Stab und Längentabelle (Bisektion).
+//    Freiraums über die Profilpunkte – an Längsfugen samt den Spitzen der Längsfase (r + f in der Fugenebene) und den
+//    Punkten, die der Aufrufer selbst abzieht (zusatzPunkte); Lauf, Enden (Endwand, Kegelende), größter Stab und
+//    Längentabelle (Bisektion).
 // 5. Teilfolge entlang der Achse über Strahlen (bvh.ts strahl), Querfugen/Längsfugen, Schutz („verlässt das
 //    Material“, „geschlossen“), Stab, Epoxid, Montagefolge, Werkzeuge je Teil.
 
@@ -144,12 +146,17 @@ export function profilFlaeche(art: ProfilArt, r: number, rinne?: Rinne | null): 
   return a + (rinne ? rinne.breite * rinne.tiefe : 0);
 }
 
+/** Breite der Längsfase am Rinnenmund: f, höchstens (√2 − 1)·r – die 45°-Linie muss den Kreis r schneiden. */
+export const laengsfaseBreite = (r: number, f: number = ARMIERUNG_START.fase) => Math.min(f, (Math.SQRT2 - 1) * r);
+
 /** Längsfase (F09 §10): Sechseck (0, ±(r+f)) und (±y_c, ±x_c) in (u, v) – u steht senkrecht auf der Fugenebene;
- *  (x_c, y_c) = Schnitt der 45°-Linie x = r + f − |y| mit dem Kreis r (r 4,25, f 0,8 → 4,15 / 0,90). */
-export function laengsfasePunkte(r: number, f: number): P2[] {
-  const c = r + Math.min(f, (Math.SQRT2 - 1) * r); // x + y = c, x² + y² = r² → y = (c − √(2r² − c²))/2 (c ≤ r√2)
+ *  (x_c, y_c) = Schnitt der 45°-Linie x = r + f − |y| mit dem Kreis r (r 4,25, f 0,8 → 4,15 / 0,90).
+ *  `seite` ±1: nur die Spitze bei v = ±(r+f) (Fünfeck – die andere Spitze fehlt, dort liegt keine Fuge). */
+export function laengsfasePunkte(r: number, f: number, seite: 0 | 1 | -1 = 0): P2[] {
+  const c = r + laengsfaseBreite(r, f); // x + y = c, x² + y² = r² → y = (c − √(2r² − c²))/2 (c ≤ r√2)
   const y = (c - Math.sqrt(Math.max(0, 2 * r * r - c * c))) / 2, x = c - y;
-  return [[0, c], [y, x], [y, -x], [0, -c], [-y, -x], [-y, x]];
+  const p: P2[] = [[0, c], [y, x], [y, -x], [0, -c], [-y, -x], [-y, x]];
+  return seite ? p.filter((_, i) => i !== (seite > 0 ? 3 : 0)) : p;
 }
 
 // ── Vorbereitung: Weltnetze, BVH, Fugen ──────────────────────────────────────────────────────────────────────
@@ -509,6 +516,10 @@ export interface ArmEinstellungen {
   // Achse, Richtung) → derselbe Schnitt. Zwei Pläne auf derselben Geraden über dasselbe Material treffen dieselben
   // Stationen (Δ = L/400 ab Materialanfang) – der zweite schneidet das Netz dann nicht noch einmal.
   stationen?: Map<string, unknown>;
+  // Punkte des Querschnitts, die der Aufrufer zusätzlich zum Profil abzieht (1.1.1, STL-Zerleger: die Rinne in einer
+  // Fugenebene mit ihrer Längsfase – die Fugen entstehen erst beim Zerlegen, der Planer sieht sie nicht): Weltrichtungen
+  // quer zur Achse, ab der Achse, zum Profilradius r. Sie zählen an jeder Station zur Wand und zum größten Stab (rMax).
+  zusatzPunkte?: (r: number) => Vec3[];
 }
 
 export interface Befund {
@@ -532,7 +543,7 @@ export type KanalStueck =
   | { form: "kanal"; profil: ProfilArt; r: number; von: number; bis: number }
   | { form: "rinne"; r: number; rinne: Rinne; von: number; bis: number }
   | { form: "kegel"; r1: number; r2: number; von: number; bis: number; rolle: "kegelende" | "fase" }
-  | { form: "laengsfase"; r: number; f: number; von: number; bis: number };
+  | { form: "laengsfase"; r: number; f: number; von: number; bis: number; seite?: 1 | -1 }; // seite: nur die Spitze bei ±v
 
 export interface TeilPlan {
   index: number;
@@ -816,7 +827,21 @@ export function armierungPlanen(v: Vorbereitung, e: ArmEinstellungen = {}): ArmP
   const nSt = Math.max(2, Math.ceil(L / dt));
   const schritt = L / nSt;
   const stationen: ArmPlan["stationen"] = [];
-  const profilBei = (i: number) => (sk: number) => profilPunkte(profile[i]!.profil, sk, rinnen[i]).map((q) => drehen2(q, inEbene(R, profile[i]!.u)));
+  // Längsfase (unten ein Kanalstück je Längsfuge): ihre Spitzen liegen bei r + f in der Fugenebene, also weiter außen
+  // als das Profil. Wo eine Längsfuge am Teil liegt, zählen sie zur Wand und zum größten Stab (Nachlese 1.1.1: die
+  // gemeldete Wand war dort bis f = 0,8 mm zu groß) – an allen Stationen der Fuge, auch wenn der Kanal später kürzer wird.
+  const laengsfaseAn = faseAn && (lage === "liegend" || lage === "offen");
+  const faseAm = (i: number, t: number) => laengsfaseAn && laengsfugen.some((f) => f.teile.includes(i) && t >= f.t0 - schritt / 2 && t <= f.t1 + schritt / 2);
+  const profilBei = (i: number, t: number) => {
+    const uE = inEbene(R, profile[i]!.u), mitFase = faseAm(i, t);
+    return (sk: number) => {
+      const p = profilPunkte(profile[i]!.profil, sk, rinnen[i]);
+      const c = sk + laengsfaseBreite(sk, fase);
+      if (mitFase) p.push([0, c], [0, -c]);
+      return p.map((q) => drehen2(q, uE));
+    };
+  };
+  const zusatzBei = e.zusatzPunkte ? (sk: number) => e.zusatzPunkte!(sk).map((q) => inEbene(R, q)) : null;
   const details: { ort: Vec3; teil: number; spitze: boolean }[] = []; // je Station: Ort der dünnsten Wand
   for (let j = 0; j < nSt; j++) {
     e.signal?.throwIfAborted();
@@ -833,13 +858,18 @@ export function armierungPlanen(v: Vorbereitung, e: ArmEinstellungen = {}): ArmP
     let wand = Infinity, ort: P2 = [0, 0], teil = -1, spitze = false;
     for (const i of da) {
       const pr = profile[i]!;
-      const pts = profilPunkte(pr.profil, r, rinnen[i]).map((q) => drehen2(q, inEbene(R, pr.u)));
+      const pts = profilBei(i, t)(r); // Profilpunkte zuerst (Tropfenspitze = Punkt 0), dann die Fasenspitzen
       for (let n = 0; n < pts.length; n++) {
         const f = freiraum(st, pts[n][0], pts[n][1]);
         if (f < wand) (wand = f), (ort = pts[n]), (teil = i), (spitze = pr.profil === "tropfen" && n === 0);
       }
     }
-    const rMax = rMaxStation(st, da.map(profilBei), w);
+    if (zusatzBei)
+      for (const q of zusatzBei(r)) {
+        const f = freiraum(st, q[0], q[1]);
+        if (f < wand) (wand = f), (ort = q), (teil = da[0]), (spitze = false);
+      }
+    const rMax = rMaxStation(st, [...da.map((i) => profilBei(i, t)), ...(zusatzBei ? [zusatzBei] : [])], w);
     stationen.push({ t, wand, rMax, spalt: false });
     details.push({ ort: welt(R, t, ort[0], ort[1]), teil, spitze });
   }
@@ -1027,7 +1057,7 @@ export function armierungPlanen(v: Vorbereitung, e: ArmEinstellungen = {}): ArmP
         if (!f.teile.includes(i)) continue;
         const f0 = Math.max(cs, f.t0, von), f1 = Math.min(ce, f.t1, bis);
         // Die 45°-Linie muss den Kreis schneiden: f ≤ (√2 − 1)·r (Review Fund 10)
-        const fl = Math.min(fase, (Math.SQRT2 - 1) * r);
+        const fl = laengsfaseBreite(r, fase);
         if (fl < fase) th.push(`Längsfase auf ${zahl(fl)} mm begrenzt (Stab klein)`);
         if (f1 > f0 && fl > 0) st.push({ form: "laengsfase", r, f: fl, von: f0, bis: f1 });
       }
@@ -1111,7 +1141,7 @@ export function stueckWerkzeug(x: KanalStueck, sys: LochSystem): Werkzeug {
     case "kegel":
       return { art: "kegel", basis: lochPunkt(sys, 0, 0, x.von), achse: sys.achse, radius1: x.r1 * k, radius2: x.r2 * k, hoehe, rolle: x.rolle === "fase" ? "fase" : "schaft" };
     case "laengsfase":
-      return prisma(laengsfasePunkte(x.r, x.f), "fase");
+      return prisma(laengsfasePunkte(x.r, x.f, x.seite ?? 0), "fase");
   }
 }
 
@@ -1126,7 +1156,7 @@ export function stueckVolumen(x: KanalStueck): number {
     case "kegel":
       return ((Math.PI * h) / 3) * (x.r1 * x.r1 + x.r1 * x.r2 + x.r2 * x.r2);
     case "laengsfase":
-      return vieleckFlaeche(laengsfasePunkte(x.r, x.f)) * h;
+      return vieleckFlaeche(laengsfasePunkte(x.r, x.f, x.seite ?? 0)) * h;
   }
 }
 export function vieleckFlaeche(p: readonly P2[]): number {

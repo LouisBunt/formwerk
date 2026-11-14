@@ -30,7 +30,7 @@
 // als Start, gemessen im Bild – bildPunkt), ein Klick ohne Zug deren Zahlenmodus; den Sektor zeichnet die Ansicht in der
 // Achsfarbe (drehSektor). Loslassen, Rechtsklick und ein Loslassen vor der ersten Frage gelten für jeden dieser Züge.
 
-import { batch, effect, signal } from "@preact/signals";
+import { batch, effect, signal, untracked } from "@preact/signals";
 import { useEffect, useState } from "preact/hooks";
 import * as THREE from "three";
 import { abbrechen, aktiv as aktiverBefehl, anforderung, type Antwort, antworten, type DoppelklickHook, getippt, type KontextHook, type LaufErgebnis, type Punkt, starten, type ZeigerMod } from "../../befehle/rahmen.ts";
@@ -67,7 +67,7 @@ import {
   vorschauPlatzierungen,
 } from "../hilfen.ts";
 import { regionen } from "../regionen.ts";
-import { auswahlModus, beiSchritt, k, kernBereit, uebernehmen, zustand } from "../zustand.ts";
+import { auswahlModus, beiSchritt, k, kernBereit, sucheOffen, uebernehmen, zustand } from "../zustand.ts";
 import { netzBefehleAnmelden } from "../../netz/befehle.ts";
 import { netzAnlegen, netzBerichtVon, netzBoolean, netzReparieren, netzSchneiden, type NetzObjekt } from "../../netz/objekte.ts";
 import { pruefen as netzPruefen } from "../../netz/netz.ts";
@@ -523,6 +523,11 @@ export function ansichtBinden2(a: Ansicht2): () => void {
       a.befehlAktiv = !!b;
       a.transformAktiv = !!b && b.id.startsWith("transform.");
       merkpunkteLeeren(); // Merkpunkte verfallen am Befehlsende (und gelten nie in den nächsten hinein)
+    }),
+    // Die Befehlssuche deckt die Ansicht zu: Die Maus gilt sofort als weg, nicht erst mit dem pointerleave des Browsers
+    // (im Zug bleibt alles stehen – der Zeiger ist dort eingefangen und meldet sich mit der nächsten Bewegung selbst)
+    effect(() => {
+      if (sucheOffen.value) untracked(() => void (a.zugGedrueckt || a.zeigerVergessen()));
     }),
     effect(() => a.fangLinienSetzen(fangHilfe.value.linien)),
     // Strich (Trimmen): endet seine Frage (Enter, anderer Befehl), verfällt er sofort – nie in die nächste Frage hinein

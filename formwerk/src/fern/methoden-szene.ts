@@ -19,7 +19,7 @@ import { z } from "zod";
 import { fangpunkteWelt } from "../app/ansicht/fang.ts";
 import { ebenenAktuell } from "../app/ebenen.ts";
 import { infoVon } from "../app/infos.ts";
-import { alsZustand, gespeicherterZustand, projektLesen, projektMeldung, projektName, projektPfad, projektSchreiben, wiederherstellung, wiederherstellungVerwerfen, zuletztListe } from "../app/projekt.ts";
+import { alsZustand, gespeicherterZustand, ohneBezugText, ohneBezugVon, projektLesen, projektMeldung, projektName, projektPfad, projektSchreiben, wiederherstellung, wiederherstellungVerwerfen, zuletztListe } from "../app/projekt.ts";
 import { type Region, regionen, regionenAktuell } from "../app/regionen.ts";
 import { fernClientMelden, k, kannVor, kannZurueck, kernBereit, laden, markeHolen, markeSetzen, mitHerkunft, neu, rueckgaengig, schrittName, stand, uebernehmen, verlaufEintraege, verlaufStand, zurueckspulen, wiederholen, zustand } from "../app/zustand.ts";
 import { referenzbilder } from "../import/referenzbild.ts";
@@ -682,7 +682,7 @@ export function meldungAufnehmen(art: Meldung["art"], quelle: Meldung["quelle"],
 // ── Projekt ──────────────────────────────────────────────────────────────────────────────────────────────
 
 const projektNameAus = (pfad: string) => pfad.split(/[\\/]/).pop()!.replace(/\.3mf$/i, "");
-let zumSpeichern: { marke: number; zustand: Zustand } | null = null; // _intern.projektDaten → projektGespeichert
+let zumSpeichern: { marke: number; zustand: Zustand; ohneBezug: string | null } | null = null; // _intern.projektDaten → projektGespeichert
 
 function ungespeichertPruefen(verwerfen: boolean | undefined) {
   if (ungespeichert() && verwerfen !== true) {
@@ -1392,8 +1392,9 @@ export function methodenSzeneAnmelden(o: SzeneOptionen = {}): void {
     const z = zustand.peek();
     const marke = stand.peek();
     const daten = await projektSchreiben(z);
-    zumSpeichern = { marke, zustand: z };
-    return { daten, name: projektName.peek(), pfad: projektPfad.peek(), objekte: z.szene.objekte.size, marke, sicherungen: speicherOptionen.sicherungen };
+    // Maße ohne Bezug stehen nicht in der Datei (projektSchreiben) – die Zahl der Objekte nennt, was geschrieben wird
+    zumSpeichern = { marke, zustand: z, ohneBezug: ohneBezugText(daten) };
+    return { daten, name: projektName.peek(), pfad: projektPfad.peek(), objekte: z.szene.objekte.size - ohneBezugVon(daten).length, marke, sicherungen: speicherOptionen.sicherungen };
   });
 
   internAnmelden("_intern.projektGespeichert", false, async (roh) => {
@@ -1402,9 +1403,12 @@ export function methodenSzeneAnmelden(o: SzeneOptionen = {}): void {
     projektPfad.value = pfad;
     projektName.value = projektNameAus(pfad);
     // Gespeichert ist der Zustand beim Schreiben – was seitdem dazukam, bleibt ungespeichert
+    const ohneBezug = zumSpeichern?.marke === marke ? zumSpeichern.ohneBezug : null;
     if (zumSpeichern?.marke === marke) gespeicherterZustand.value = zumSpeichern.zustand;
     zumSpeichern = null;
     meldungAufnehmen("info", "fern", `Gespeichert: ${pfad}`);
+    // wie Speichern von Hand: in die Meldungszeile (und damit ins Meldungs-Log, das die Fernsteuerung liest)
+    if (ohneBezug) meldung.value = { text: ohneBezug, art: "warnung" };
     return { projekt: projektBild() };
   });
 

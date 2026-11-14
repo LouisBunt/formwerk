@@ -20,12 +20,18 @@
 // 5. In Fugenebenen (Mittelebene, Längsfuge) bekommt die Rinne die Längsfase (F09 §10: Sechseck am Rinnenmund gegen
 //    den Elefantenfuß – die Hälften liegen auf der Schnittfläche), das Achteck richtet sich mit seinen Flächen nach der
 //    Fuge aus. Volumen je Fuge + 2·f² je mm (zwei Dreiecke über den Seitenflächen des Achtecks).
+// 6. Nachlese 1.1.1: Die Wand zur Haut rechnet den Querschnitt, der wirklich abgezogen wird – das nach der Fuge
+//    ausgerichtete Achteck und die Spitzen der Längsfase (r + f in der Fugenebene, vorher fehlten bis 0,8 mm). Der
+//    Planer bekommt sie als zusatzPunkte: sie zählen in Probe (rMax – ein zu großer Stab fällt weg wie sonst) und Kanal
+//    (gemeldete Wand). Eine Fasenspitze gibt es nur, wo die Fuge an ihrer Seite der Achse liegt: bei versetzten Fugen
+//    hat die Schicht über oder unter der Mittelebene die Längsfuge nicht – dort bleibt die Decke der Rinne ohne Kerbe
+//    (Werkzeug mit nur einer Spitze, Volumen f² je mm und Seite).
 // Probe, Achse und Kanal hängen nur vom Netz und ihren Eingaben ab und bleiben in `v.merker`.
 
 import type { Halbzeug } from "../daten/halbzeuge.ts";
 import { HALBZEUG_IDS, HALBZEUGE } from "../daten/halbzeuge.ts";
 import type { Vec3 } from "../kern2/protokoll.ts";
-import { achseVorschlagen, achteckUmkreis, ARMIERUNG_START, type ArmPlan, armierungPlanen, kanalMass, type KanalMass, LAENGS_GRENZE, laengsfasePunkte, sperrzone, stueckWerkzeug, zahl } from "../werkzeuge/armierung-plan.ts";
+import { achseVorschlagen, achteckUmkreis, ARMIERUNG_START, type ArmPlan, armierungPlanen, kanalMass, type KanalMass, LAENGS_GRENZE, laengsfaseBreite, laengsfasePunkte, sperrzone, stueckWerkzeug, zahl } from "../werkzeuge/armierung-plan.ts";
 import { lochSystem } from "../werkzeuge/bohrgeometrie.ts";
 import { einheit, kreuz, laenge, mal, minus, plus, punkt } from "../werkzeuge/mathe.ts";
 import type { Werkzeug } from "../werkzeuge/werkzeugbau.ts";
@@ -82,6 +88,61 @@ interface Probe {
   a: Vec3;
   plan: ArmPlan;
   stationen: Map<string, unknown>; // Querschnitte des Netzes (auch für den Kanal auf derselben Geraden)
+  schluessel: string; // Fugen samt Fasenseiten und Wand – daran hängt auch der Kanal
+  zusatz?: (r: number) => Vec3[]; // Querschnitt der Rinne für die Wand zur Haut (siehe rinnenPunkte)
+}
+
+const SEITE = 0.05; // mm neben der Achse: dort wird die Zelle gesucht, in der eine Fasenspitze liegt
+
+/** t-Bereiche in [von, bis] der Geraden p + t·a, in denen sie an der Fuge `g` liegt: in einer Zelle, deren obere Grenze
+ *  quer zu g.achse die Schnittebene bei g.lage ist (über ihr liegt dann die Nachbarzelle mit derselben Grenze). Wo eine
+ *  Zelle über die Lage hinwegreicht – bei versetzten Fugen die andere Schicht –, gibt es die Fuge nicht. */
+export function fugeBereiche(zellen: readonly Zelle[], g: Pick<StabFuge, "achse" | "lage">, p: Vec3, a: Vec3, von: number, bis: number): [number, number][] {
+  const eps = 1e-6, c = g.achse;
+  const stuecke: [number, number][] = [];
+  for (const z of zellen) {
+    if (!z.innen[c][1] || Math.abs(z.max[c] - g.lage) > eps) continue;
+    let t0 = von, t1 = bis;
+    for (let i = 0; i < 3 && t0 <= t1; i++) {
+      if (i === c) continue;
+      if (Math.abs(a[i]) < 1e-12) {
+        if (p[i] < z.min[i] - eps || p[i] > z.max[i] + eps) t1 = -Infinity;
+        continue;
+      }
+      const s0 = (z.min[i] - eps - p[i]) / a[i], s1 = (z.max[i] + eps - p[i]) / a[i];
+      t0 = Math.max(t0, Math.min(s0, s1));
+      t1 = Math.min(t1, Math.max(s0, s1));
+    }
+    if (t1 > t0) stuecke.push([t0, t1]);
+  }
+  stuecke.sort((x, y) => x[0] - y[0]);
+  const aus: [number, number][] = [];
+  for (const [t0, t1] of stuecke) {
+    const l = aus[aus.length - 1];
+    if (l && t0 <= l[1] + 1e-4) l[1] = Math.max(l[1], t1);
+    else aus.push([t0, t1]);
+  }
+  return aus;
+}
+
+// Seiten der Fasenspitzen einer Fuge: +vg und −vg (vg = a × Fugennormale, liegt in der Fugenebene quer zur Achse)
+const fasenSeiten = (a: Vec3, g: StabFuge): [Vec3, Vec3] => {
+  const vg = kreuz(a, einheitsVektor(g.achse));
+  return [vg, mal(vg, -1)];
+};
+
+/** Punkte des Querschnitts, den die Rinne in den Fugenebenen wirklich bekommt (Weltrichtungen quer zur Achse a): die
+ *  Ecken des Achtecks, mit den Flächen nach der ersten Fuge ausgerichtet, und je Fuge die Spitzen der Längsfase bei
+ *  r + f – nur an den Seiten, an denen die Fuge liegt (`seiten[i]`: +vg, −vg). Für die Wand zur Haut im Planer. */
+export function rinnenPunkte(r: number, a: Vec3, fugen: readonly StabFuge[], seiten: readonly (readonly [boolean, boolean])[]): Vec3[] {
+  const p = kanalQuerschnitt(r, a, einheitsVektor(fugen[0].achse), [], 0);
+  const c = r + laengsfaseBreite(r);
+  fugen.forEach((g, i) => {
+    fasenSeiten(a, g).forEach((x, k) => {
+      if (seiten[i][k]) p.push(mal(x, c));
+    });
+  });
+  return p;
 }
 
 // Richtung kanonisch: größte Komponente positiv (wie der Armierungs-Planer)
@@ -108,21 +169,24 @@ function achseHolen(v: ZerlegerVorbereitung, w: number, signal?: AbortSignal): {
   return ergebnis;
 }
 
-function probeRechnen(v: ZerlegerVorbereitung, ach: { punkt: Vec3; richtung: Vec3 }, fugen: readonly StabFuge[], w: number, signal?: AbortSignal): Probe | string {
-  const schluessel = `stab-probe|${fugen.map((f) => `${f.achse}@${f.lage}`).join(";") || "-"}|${w}`;
+function probeRechnen(v: ZerlegerVorbereitung, ach: { punkt: Vec3; richtung: Vec3 }, fugen: readonly StabFuge[], zellen: readonly Zelle[], w: number, signal?: AbortSignal): Probe | string {
+  // Gerade in den Fugenebenen (Lage und Richtung projiziert)
+  let P = ach.punkt, a = ach.richtung;
+  for (const f of fugen) {
+    const n = einheitsVektor(f.achse);
+    const inEbene = minus(a, mal(n, punkt(a, n)));
+    if (laenge(inEbene) < 0.5) return f.mittelebene ? "Die Stabachse steht quer zur Mittelebene – Stab ohne Mittelebene planen" : `Die Stabachse steht quer zu ${fugeText(f)}`;
+    a = kanonisch(einheit(inEbene));
+    P = [...P] as Vec3;
+    P[f.achse] = f.lage;
+  }
+  // Fasenspitzen: an welcher Seite der Achse liegt die Fuge irgendwo? (Der Kanal steht noch nicht fest – vorsichtig.)
+  const seiten = fugen.map((g) => fasenSeiten(a, g).map((x) => fugeBereiche(zellen, g, plus(P, mal(x, SEITE)), a, -Infinity, Infinity).length > 0) as [boolean, boolean]);
+  const schluessel = `stab-probe|${fugen.map((f, i) => `${f.achse}@${f.lage}:${seiten[i].map(Number).join("")}`).join(";") || "-"}|${w}`;
   const alt = v.merker.get(schluessel) as Probe | string | undefined;
   if (alt) return alt;
   let ergebnis: Probe | string;
   try {
-    let P = ach.punkt, a = ach.richtung;
-    for (const f of fugen) {
-      const n = einheitsVektor(f.achse);
-      const inEbene = minus(a, mal(n, punkt(a, n)));
-      if (laenge(inEbene) < 0.5) throw new Error(f.mittelebene ? "Die Stabachse steht quer zur Mittelebene – Stab ohne Mittelebene planen" : `Die Stabachse steht quer zu ${fugeText(f)}`);
-      a = kanonisch(einheit(inEbene));
-      P = [...P] as Vec3;
-      P[f.achse] = f.lage;
-    }
     stabZaehler.proben++;
     // Ausdehnung des Netzes entlang der Achse (Punkte projiziert)
     const p = v.netz.positionen;
@@ -135,8 +199,10 @@ function probeRechnen(v: ZerlegerVorbereitung, ach: { punkt: Vec3; richtung: Vec
     const P1 = plus(P, mal(a, t0 - STAB_START.probeVorlauf));
     const P2 = plus(P, mal(a, t1 + STAB_START.probeVorlauf));
     const stationen = stationenSpeicher(v);
-    const plan = armierungPlanen(v.vorb, { halbzeug: "cfk-8", lage: "offen", w, fase: false, rinne: false, kegelende: false, achse: { von: P1, bis: P2 }, signal, stationen });
-    ergebnis = plan.material[1] > plan.material[0] ? { P1, a, plan, stationen } : "Die Stabachse trifft das Netz nicht";
+    const richtung = a;
+    const zusatz = fugen.length ? (r: number) => rinnenPunkte(r, richtung, fugen, seiten) : undefined;
+    const plan = armierungPlanen(v.vorb, { halbzeug: "cfk-8", lage: "offen", w, fase: false, rinne: false, kegelende: false, achse: { von: P1, bis: P2 }, signal, stationen, zusatzPunkte: zusatz });
+    ergebnis = plan.material[1] > plan.material[0] ? { P1, a, plan, stationen, schluessel, zusatz } : "Die Stabachse trifft das Netz nicht";
   } catch (e) {
     if (signal?.aborted) throw e;
     ergebnis = e instanceof Error ? e.message : String(e);
@@ -220,10 +286,10 @@ function stabWaehlen(probe: Probe, wahl: string, w: number): { id: string; cs: n
 // Kanal auf der Geraden der Probe (ihre Querschnitte aus dem Zwischenspeicher)
 function kanalPlanen(v: ZerlegerVorbereitung, probe: Probe, id: string, cs: number, ce: number, w: number, signal?: AbortSignal): ArmPlan {
   const von = plus(probe.P1, mal(probe.a, cs)), bis = plus(probe.P1, mal(probe.a, ce));
-  const schluessel = `stab|${id}|${von.join(",")}|${bis.join(",")}|${w}`;
+  const schluessel = `stab|${id}|${von.join(",")}|${bis.join(",")}|${probe.schluessel}`; // mit Fugen: an ihnen hängen die Zusatzpunkte
   let plan = v.merker.get(schluessel) as ArmPlan | undefined;
   if (!plan) {
-    plan = armierungPlanen(v.vorb, { halbzeug: id, lage: "offen", w, fase: false, rinne: false, kegelende: false, achse: { von, bis }, signal, stationen: probe.stationen });
+    plan = armierungPlanen(v.vorb, { halbzeug: id, lage: "offen", w, fase: false, rinne: false, kegelende: false, achse: { von, bis }, signal, stationen: probe.stationen, zusatzPunkte: probe.zusatz });
     v.merker.set(schluessel, plan);
   }
   return plan;
@@ -302,12 +368,12 @@ export function stabPlanen(v: ZerlegerVorbereitung, o: { wahl: string; mittelebe
   if (!auto && !STAB_IDS.includes(o.wahl)) throw new Error(`Stab „${o.wahl}“ gibt es nicht (auto, ${STAB_IDS.join(", ")})`);
   const ach = achseHolen(v, o.w, o.signal);
   if (typeof ach === "string") return nichts(ach);
-  const fl = (r: number) => Math.min(ARMIERUNG_START.fase, (Math.SQRT2 - 1) * r); // Längsfase (wie armierungPlanen)
+  const fl = (r: number) => laengsfaseBreite(r); // Längsfase (wie armierungPlanen)
   let fugen: StabFuge[] = o.mittelebene ? [{ achse: o.mittelebene.achse, lage: o.mittelebene.lage, mittelebene: true }] : [];
   const gerueckt: string[] = []; // Hinweise: in welche Längsfuge der Stab kam und warum
   let id = "", plan: ArmPlan | null = null, walls: ReturnType<typeof laengsfugenWand> = [];
   for (let runde = 0; ; runde++) {
-    const probe = probeRechnen(v, ach, fugen, o.w, o.signal);
+    const probe = probeRechnen(v, ach, fugen, o.zellen, o.w, o.signal);
     if (typeof probe === "string") return nichts(`${probe}${gerueckt.length ? ` (${gerueckt.join("; ")})` : ""}`);
     const wahl = stabWaehlen(probe, o.wahl, o.w);
     if (typeof wahl === "string") return nichts(`${wahl}${gerueckt.length ? ` (${gerueckt.join("; ")})` : ""}`);
@@ -344,14 +410,22 @@ export function stabPlanen(v: ZerlegerVorbereitung, o: { wahl: string; mittelebe
     if (drin) fehler.push(`Stab: der Kanal liegt ganz in Zelle ${drin.index + 1} und wäre geschlossen – mehr Schnitte oder Mittelebene`);
   }
   // Werkzeuge: geschlossen wie geplant; in Fugenebenen das Achteck nach der (ersten) Fuge ausgerichtet und die Längsfase
+  // – je Fuge über die Stücke des Kanals, an denen sie liegt: beide Spitzen (Sechseck, 2·f² je mm) oder, wo die Schicht
+  // an einer Seite die Fuge nicht hat (versetzte Fugen), nur die Spitze der anderen Seite (f² je mm)
   const r = plan!.mass.r, f = fugen.length ? fl(r) : 0;
   let werkzeuge = teil.werkzeuge, volumen = plan!.werkzeugVolumen;
   if (fugen.length) {
     const O = plan!.achse.start, a = plan!.achse.richtung;
     const sys = (n: Vec3) => lochSystem(O, mal(a, -1), { oben: n });
     const kanal = teil.stuecke.find((x) => x.form === "kanal")!;
-    werkzeuge = [...teil.stuecke.map((x) => stueckWerkzeug(x, sys(einheitsVektor(fugen[0].achse)))), ...fugen.map((g) => stueckWerkzeug({ form: "laengsfase", r, f, von: kanal.von, bis: kanal.bis }, sys(einheitsVektor(g.achse))))];
-    volumen += fugen.length * 2 * f * f * (kanal.bis - kanal.von);
+    werkzeuge = teil.stuecke.map((x) => stueckWerkzeug(x, sys(einheitsVektor(fugen[0].achse))));
+    for (const g of fugen) {
+      const [plusSeite, minusSeite] = fasenSeiten(a, g).map((x) => fugeBereiche(o.zellen, g, plus(O, mal(x, SEITE)), a, kanal.von, kanal.bis));
+      for (const [t0, t1, seite] of fasenStuecke(plusSeite, minusSeite)) {
+        werkzeuge.push(stueckWerkzeug({ form: "laengsfase", r, f, von: t0, bis: t1, ...(seite ? { seite } : {}) }, sys(einheitsVektor(g.achse))));
+        volumen += (seite ? 1 : 2) * f * f * (t1 - t0);
+      }
+    }
   }
   const wand = Math.min(plan!.wand.min, ...walls.map((x) => x.wand));
   const zone = sperrzone(plan!)[0];
@@ -364,6 +438,24 @@ export function stabPlanen(v: ZerlegerVorbereitung, o: { wahl: string; mittelebe
   hinweise.push(...gerueckt.map((x) => `Stab ${x}`));
   hinweise.push(`Stab ${stab.halbzeug.name} × ${zahl(stab.laenge, 0)} mm (${stab.zuschnitt}) ${stabOrt(stab)}; Kanal Ø ${zahl(stab.mass.D, 2)} achteckig${f ? `, Längsfase ${zahl(f, 2)}` : ""}, Wand ≥ ${zahl(stab.wand, 1)} mm, Epoxid ≈ ${zahl(stab.epoxidMl, 1)} ml`);
   return { stab, fehler, warnungen, hinweise };
+}
+
+// Stücke der Längsfase aus den Bereichen der beiden Seiten (+vg, −vg): [von, bis, Seite] – 0 beide Spitzen, ±1 nur eine
+function fasenStuecke(plusSeite: readonly [number, number][], minusSeite: readonly [number, number][]): [number, number, 0 | 1 | -1][] {
+  const grenzen = [...new Set([...plusSeite, ...minusSeite].flat())].sort((x, y) => x - y);
+  const drin = (l: readonly [number, number][], t: number) => l.some(([t0, t1]) => t > t0 && t < t1);
+  const aus: [number, number, 0 | 1 | -1][] = [];
+  for (let i = 0; i + 1 < grenzen.length; i++) {
+    const t0 = grenzen[i], t1 = grenzen[i + 1];
+    if (t1 - t0 < 1e-6) continue;
+    const p = drin(plusSeite, (t0 + t1) / 2), m = drin(minusSeite, (t0 + t1) / 2);
+    if (!p && !m) continue;
+    const seite = p && m ? 0 : p ? 1 : -1;
+    const l = aus[aus.length - 1];
+    if (l && l[2] === seite && t0 - l[1] < 1e-6) l[1] = t1;
+    else aus.push([t0, t1, seite]);
+  }
+  return aus;
 }
 
 /** Wo der Stab liegt und wie er montiert wird (Hinweis, Info, Meldung). */

@@ -78,8 +78,9 @@ contextBridge.exposeInMainWorld("formwerk", {
 if (process.argv.includes("--formwerk-test")) contextBridge.exposeInMainWorld("formwerkTest", true);
 // Unsichtbare Fern-Instanz (F12 E1): niemand sieht den Zeiger – der Live-Modus bleibt aus
 if (process.argv.includes("--formwerk-unsichtbar")) contextBridge.exposeInMainWorld("formwerkUnsichtbar", true);
-// Windows-Paket: kein natives Addon → der Renderer startet sofort den WASM-Kern statt 8 s auf den Port zu warten
-if (process.platform === "win32") contextBridge.exposeInMainWorld("formwerkOhneNativ", true);
+// Kein natives Addon (Windows-Paket, Paket ohne Addon, CI, FORMWERK_OHNE_NATIV=1 – main.cjs meldet es als Argument)
+// → der Renderer startet sofort den WASM-Kern, statt 8 s auf den Port zu warten und das als Fehler zu melden
+if (process.platform === "win32" || process.argv.includes("--formwerk-ohne-nativ")) contextBridge.exposeInMainWorld("formwerkOhneNativ", true);
 
 // Ports lassen sich nicht durch contextBridge reichen. Nur die eigene Hauptseite darf sie anfordern.
 // Zwei Ports: der Kern (Geometrie, direkt zum utilityProcess) und die Fernsteuerung (zum Hauptprozess,

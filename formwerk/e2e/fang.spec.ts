@@ -95,6 +95,9 @@ test.beforeAll(async () => {
   await ruhig();
   expect((await szene()).objekte.some((o) => o.id === hilfe)).toBe(false);
   a = await quader(0, 0, 40, 20, 10);
+  // A ist nach dem Anlegen gewählt: Seine Maß-Etiketten können mitten über der Ansicht liegen und das Zeigen abfangen
+  await s.seite.keyboard.press("Escape");
+  await ruhig();
   b = await quader(30, 25, 20, 20, 5);
   await s.seite.keyboard.press("Control+a");
   await s.seite.keyboard.press("f");

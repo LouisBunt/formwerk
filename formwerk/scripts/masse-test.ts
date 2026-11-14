@@ -10,7 +10,8 @@
 //   7. Etikettenwahl: Kamera iso von vorn rechts → Breite an der Kante y = min, z = min
 //   node scripts/masse-test.ts [--kern=nativ]
 import assert from "node:assert/strict";
-import { k, kernSetzen, rueckgaengig, zustand } from "../src/app/zustand.ts";
+import { projektLesen } from "../src/app/projekt.ts";
+import { k, kernSetzen, rueckgaengig, uebernehmen, zustand } from "../src/app/zustand.ts";
 import { katalogAnmelden } from "../src/befehle/katalog.ts";
 import { meldung } from "../src/befehle/rahmen.ts";
 import { SKRIPTE, skriptAnmelden } from "../src/befehle/skript.ts";
@@ -242,6 +243,33 @@ await test("Neues Maß ≤ 0 → abgelehnt; Skript-Hilfe bearbeiten.mass mit den
   assert.ok(s && s.beispiele.length >= 4);
   void matMal;
   void ([0, 0, 0] as Vec3);
+});
+
+// 1.1.1: Maßobjekt, dessen Bezug es nicht mehr gibt (hier ein Flächen-Tag, den der Körper nicht trägt). Die Prüfung beim
+// Schreiben lehnte es ab – auch projekt.speichern der Fernsteuerung (_intern.projektDaten → _intern.projektGespeichert)
+// scheiterte. Jetzt bleibt es aus der Datei und steht als Warnung in der Meldungszeile.
+await test("Fern-Speichern mit einem Maß ohne Bezug: geht, zählt die geschriebenen Objekte, warnt in der Meldungszeile; die Szene behält das Maß – ohne es keine Warnung", async () => {
+  await neu();
+  const id = (await befehl("koerper.quader", ["@0,0,0", "40 20", "10"])).neu[0];
+  const vor = zustand.peek();
+  const mass = { id: "mWeg", name: "Breite alt", art: "mass", massArt: "abstand", wert: 40, ziele: [{ objekt: id, tag: 987654 }, { objekt: id, punkt: [0, 0, 0] }], position: [0, 0, 20], platzierung: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], sichtbar: true, gesperrt: false } as SzObjekt;
+  uebernehmen("Maß", { szene: { ...vor.szene, objekte: new Map([...vor.szene.objekte, ["mWeg", mass]]) }, auswahl: vor.auswahl });
+  type Daten = { daten: Uint8Array; objekte: number; marke: number };
+  const d = await rufen<Daten>("_intern.projektDaten", { params: {} }); // scheiterte: „mWeg: Tag 987654 gibt es an … nicht“
+  assert.equal(d.objekte, 1, "gezählt wird, was in der Datei steht");
+  assert.deepEqual([...(await projektLesen(d.daten, { verlauf: false })).objekte.keys()], [id]);
+  meldung.value = null;
+  await rufen("_intern.projektGespeichert", { pfad: "/tmp/formwerk-masse-test.3mf", marke: d.marke });
+  assert.deepEqual(meldung.peek(), { text: "1 Maß ohne Bezug wurde nicht gespeichert: „Breite alt“", art: "warnung" });
+  assert.ok(zustand.peek().szene.objekte.has("mWeg"), "die Szene im Programm bleibt");
+  assert.ok(rueckgaengig());
+  assert.ok(!zustand.peek().szene.objekte.has("mWeg"));
+  const d2 = await rufen<Daten>("_intern.projektDaten", { params: {} });
+  assert.equal(d2.objekte, 1);
+  meldung.value = null;
+  await rufen("_intern.projektGespeichert", { pfad: "/tmp/formwerk-masse-test.3mf", marke: d2.marke });
+  assert.equal(meldung.peek(), null);
+  await neu();
 });
 
 console.log(`\nAlle ${n} Maß-Tests bestanden (Kern: ${kernArt}).`);

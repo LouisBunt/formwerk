@@ -1024,6 +1024,100 @@ await test("Schalen, die sich durchdringen: Fehler statt überlappender Teile; b
   assert.ok(inWand.erg.fehler.some((f) => /Schalen, die sich durchdringen \(1[.,]?200 mm³ doppelt\)/.test(f)), inWand.erg.fehler.join(" | "));
 });
 
+// Liegt p im Netz? Strahl in schiefer Richtung, Parität der Treffer (unabhängig von Planer und Rechnung)
+function imNetz(n: NetzDaten, p: Vec3): boolean {
+  const d: Vec3 = [0.5773502691896258, 0.5773502691896257, 0.5773502691896259 + 1e-7];
+  const P = n.positionen, I = n.indizes;
+  let innen = false;
+  for (let t = 0; t < I.length; t += 3) {
+    const a = 3 * I[t], b = 3 * I[t + 1], c = 3 * I[t + 2];
+    const e1 = [P[b] - P[a], P[b + 1] - P[a + 1], P[b + 2] - P[a + 2]], e2 = [P[c] - P[a], P[c + 1] - P[a + 1], P[c + 2] - P[a + 2]];
+    const h = [d[1] * e2[2] - d[2] * e2[1], d[2] * e2[0] - d[0] * e2[2], d[0] * e2[1] - d[1] * e2[0]];
+    const det = e1[0] * h[0] + e1[1] * h[1] + e1[2] * h[2];
+    if (Math.abs(det) < 1e-14) continue;
+    const q = [p[0] - P[a], p[1] - P[a + 1], p[2] - P[a + 2]];
+    const u = (q[0] * h[0] + q[1] * h[1] + q[2] * h[2]) / det;
+    if (u < 0 || u > 1) continue;
+    const k = [q[1] * e1[2] - q[2] * e1[1], q[2] * e1[0] - q[0] * e1[2], q[0] * e1[1] - q[1] * e1[0]];
+    const w = (d[0] * k[0] + d[1] * k[1] + d[2] * k[2]) / det;
+    if (w < 0 || u + w > 1) continue;
+    if ((e2[0] * k[0] + e2[1] * k[1] + e2[2] * k[2]) / det > 0) innen = !innen;
+  }
+  return innen;
+}
+
+// Nachlese 1.1.1: Die gemeldete Stab-Wand zählte nur das Achteck, wie der Planer es am ungeteilten Netz ausrichtet. Die
+// Rinne bekommt aber die Längsfase (Spitzen bei r + f in der Fugenebene) und das Achteck richtet sich nach der Fuge –
+// die wirkliche Wand war bis 0,8 mm kleiner, ohne Warnung unter der Mindestwand. Und die Fase einer Längsfuge kerbte
+// bei versetzten Fugen auch die Schicht, die diese Fuge nicht hat.
+await test("Stab-Wand mit Längsfase: zu großer Stab fällt weg (Auto: der nächstkleinere), gemeldete Wand = Wand im Teil; Fase nur in der Schicht mit der Fuge", () => {
+  const f = ARMIERUNG_START.fase, r8 = rStehend(8), r4 = rStehend(4);
+  const kanalBei = (r: ReturnType<typeof zerlegen>, p: Vec3) => !r.erg.teile.some((t) => imNetz(t.netz, p));
+  // (a) Leiste 600 × 17 × 40, Mittelebene quer zu Z: CFK Ø10 (r 5,3) ließe am Rinnenmund 8,5 − 5,3 − 0,8 = 2,4 mm
+  const leiste = quader([0, -8.5, -20], [600, 8.5, 20]);
+  const zuGross = zerlegerPlanen(zerlegerVorbereiten(leiste), { mittelebene: 2, stab: "cfk-10", kanaele: "keine" });
+  assert.equal(zuGross.stab, null);
+  assert.ok(zuGross.ok && zuGross.warnungen.includes("Kein Stab: CFK-Stab Ø10 passt nirgends mit 3 mm Wand – kleineren Stab wählen"), zuGross.warnungen.join(" | "));
+  const a = zerlegen(leiste, { mittelebene: 2, stab: "auto", kanaele: "keine" });
+  const sa = a.plan.stab!;
+  assert.equal(sa.halbzeug.id, "cfk-8");
+  nahe(sa.wand, 8.5 - r8 - f, 0.01, "Wand an der Fasenspitze"); // 3,4
+  assert.ok(a.plan.hinweise.some((h) => /Längsfase 0,8, Wand ≥ 3,4 mm/.test(h)), a.plan.hinweise.join(" | "));
+  // im Teil nachgemessen: knapp über der Mittelebene ist bis zur Fasenspitze Kanal, dahinter Material
+  assert.ok(kanalBei(a, [300, 8.5 - sa.wand - 0.1, 0.03]) && !kanalBei(a, [300, 8.5 - sa.wand + 0.1, 0.03]), "Fasenspitze der Leiste");
+  pruefeAbnahme(a, RINNE(r8) * (sa.kanalBis[0] - sa.kanalVon[0]), "Leiste");
+  // (b) Platte 500 × 420 × 17, Mittelebene z = 8,5, versetzte Fugen: der Stab kommt zusätzlich in die Fuge y = 210 –
+  // die hat nur die untere Schicht (oben 105/315). Ihre Fase zeigt nach ±Z: unten 8,5 − 5,3 − 0,8 = 2,4 mm bei CFK Ø10
+  const platte = quader([0, 0, 0], [500, 420, 17]);
+  const pGross = zerlegerPlanen(zerlegerVorbereiten(platte), { mittelebene: "auto", stab: "cfk-10", kanaele: "keine" });
+  assert.equal(pGross.stab, null);
+  assert.ok(pGross.warnungen.some((w) => /^Kein Stab: CFK-Stab Ø10 passt nirgends mit 3 mm Wand – kleineren Stab wählen \(in die Fuge quer zu Y bei 210 gelegt/.test(w)), pGross.warnungen.join(" | "));
+  const b = zerlegen(platte, { mittelebene: "auto", stab: "auto", kanaele: "keine" });
+  const sb = b.plan.stab!;
+  assert.equal(sb.halbzeug.id, "cfk-8");
+  assert.deepEqual(b.plan.versetzt![1], [105, 315]);
+  assert.deepEqual(sb.fugen, [{ achse: 2, lage: 8.5, mittelebene: true }, { achse: 1, lage: 210, mittelebene: false }]);
+  nahe(sb.wand, 8.5 - r8 - f, 0.01, "Wand unter der Fasenspitze"); // 3,4 zur Unterseite; oben 8,5 − 4,3 = 4,2
+  // Werkzeuge: Sechseck in der Mittelebene, in der Fuge y = 210 nur die untere Spitze (Fünfeck) – Volumen 3·f² je mm
+  const fasen = sb.werkzeuge.filter((w) => w.art === "prisma" && w.rolle === "fase");
+  assert.deepEqual(fasen.map((w) => (w.art === "prisma" ? w.punkte.length : 0)), [6, 5]);
+  const lb = sb.kanalBis[0] - sb.kanalVon[0];
+  nahe(sb.volumen, (ACHTECK(r8) + 3 * f * f) * lb, 1e-6 * sb.volumen, "Volumen mit einseitiger Fase");
+  nahe(b.erg.bilanz.stabGemessen, sb.volumen, 1e-4 * sb.volumen, "Σ Rinnen der Platte");
+  pruefeAbnahme(b, (ACHTECK(r8) + 3 * f * f) * lb, "Platte mit einseitiger Fase");
+  // obere Schicht: Decke der Rinne bei M + 4,3 ohne Kerbe; untere: Fasenspitze bei M − 5,1
+  assert.ok(kanalBei(b, [250, 210.03, 8.5 + r8 - 0.1]) && !kanalBei(b, [250, 210.03, 8.5 + r8 + 0.1]), "Decke ohne Kerbe");
+  assert.ok(kanalBei(b, [250, 210.03, 8.5 - r8 - f + 0.1]) && !kanalBei(b, [250, 210.03, 8.5 - r8 - f - 0.1]), "Fasenspitze unten");
+  // (c) dieselbe Platte mit zwei Querleisten oben (Hülle bis z = 23, Mittelebene 11,5): über der Achse nur 5,5 mm.
+  // CFK Ø4 (r 2,3) lässt 3,2 mm – die Fase der Fuge y = 210 kerbte vorher auch die Decke (bis M + 3,1: 2,4 mm)
+  const leisten = quaderUnion([[[0, 0, 0], [500, 420, 17]], [[0, 0, 17], [6, 420, 23]], [[494, 0, 17], [500, 420, 23]]]);
+  const c = zerlegen(leisten, { mittelebene: "auto", stab: "auto", kanaele: "keine" });
+  const sc = c.plan.stab!;
+  assert.equal(sc.halbzeug.id, "cfk-4");
+  assert.deepEqual(sc.fugen, [{ achse: 2, lage: 11.5, mittelebene: true }, { achse: 1, lage: 210, mittelebene: false }]);
+  nahe(sc.wand, 17 - 11.5 - r4, 0.01, "Wand zur Oberseite"); // 3,2
+  assert.ok(kanalBei(c, [250, 210.03, 11.5 + r4 - 0.1]) && !kanalBei(c, [250, 210.03, 11.5 + r4 + 0.2]), "Decke ohne Kerbe (Wand wie gemeldet)");
+  assert.ok(kanalBei(c, [250, 210.03, 11.5 - r4 - f + 0.1]), "Fasenspitze unten");
+  nahe(sc.volumen, (ACHTECK(r4) + 3 * f * f) * (sc.kanalBis[0] - sc.kanalVon[0]), 1e-6 * sc.volumen, "Volumen");
+  nahe(c.erg.bilanz.stabGemessen, sc.volumen, 1e-4 * sc.volumen, "Σ Rinnen mit Querleisten");
+  assert.deepEqual(c.erg.fehler, []);
+  // (d) Linse 60 × 17 (Ellipse), 22,5° um X gedreht, Mittelebene quer zu Z: der Planer richtet sein Achteck nach dem
+  // Querschnitt aus (Wand 3,17), die Rinne steht aber nach der Mittelebene – eine Ecke zeigt zur Haut: 8,5 − 5,3/cos 22,5°
+  // = 2,76 mm bei CFK Ø10
+  const phi = Math.PI / 8;
+  const ellipse: [number, number][] = Array.from({ length: 96 }, (_, k) => {
+    const t = (2 * Math.PI * k) / 96, l = 30 * Math.cos(t), m = 8.5 * Math.sin(t);
+    return [l * Math.cos(phi) - m * Math.sin(phi), l * Math.sin(phi) + m * Math.cos(phi)];
+  });
+  const linse = loft(ellipse, [[0, 1], [600, 1]]);
+  const lGross = zerlegerPlanen(zerlegerVorbereiten(linse), { mittelebene: 2, stab: "cfk-10", kanaele: "keine" });
+  assert.equal(lGross.stab, null);
+  assert.ok(lGross.warnungen.some((w) => /^Kein Stab: CFK-Stab Ø10 passt nirgends mit 3 mm Wand/.test(w)), lGross.warnungen.join(" | "));
+  const d = zerlegerPlanen(zerlegerVorbereiten(linse), { mittelebene: 2, stab: "auto", kanaele: "keine" });
+  assert.equal(d.stab!.halbzeug.id, "cfk-8");
+  nahe(d.stab!.wand, 8.5 - r8 / Math.cos(phi), 0.02, "Wand an der Ecke des ausgerichteten Achtecks"); // 3,85
+});
+
 if (!schnell) await test("Leistung: Kugel mit ≈ 200 000 Dreiecken in vertretbarer Zeit", () => {
   const netz = kugel([0, 0, 200], 200, 448, 224);
   const dreiecke = netz.indizes.length / 3;

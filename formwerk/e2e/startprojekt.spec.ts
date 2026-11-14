@@ -42,6 +42,7 @@ test.afterAll(() => {
 });
 
 test("`formwerk teil.3mf`: das Projekt ist nach dem Start offen (Pfad mit Leerzeichen)", async () => {
+  test.skip(process.env.FORMWERK_OHNE_NATIV === "1", "die Projektdatei trägt BREP binär – das liest nur der native Kern (FORMWERK_OHNE_NATIV=1)");
   test.setTimeout(120_000);
   const d = neuerOrdner();
   const datei = join(d, "Mein Halter.3mf");
@@ -66,6 +67,7 @@ test("Ungültiges beim Start (fehlt) → Meldung, nichts geöffnet; ohne .3mf in
 });
 
 test("Läuft schon: zweiter Start mit Datei öffnet sie im vorhandenen Fenster – relativ zum Arbeitsordner, mit Nachfrage bei Ungespeichertem", async () => {
+  test.skip(process.env.FORMWERK_OHNE_NATIV === "1", "die Projektdatei trägt BREP binär – das liest nur der native Kern (FORMWERK_OHNE_NATIV=1)");
   test.setTimeout(180_000);
   const d = neuerOrdner();
   copyFileSync(daten("handyhalter.3mf"), join(d, "halter.3mf"));
@@ -109,6 +111,7 @@ test("Läuft schon: zweiter Start mit Datei öffnet sie im vorhandenen Fenster �
 });
 
 test("Fremde 3MF (kein Formwerk-Projekt) wird wie Datei → Importieren geholt – beim Start und vom zweiten Start mit Nachfrage", async () => {
+  test.skip(process.env.FORMWERK_OHNE_NATIV === "1", "die Projektdatei trägt BREP binär – das liest nur der native Kern (FORMWERK_OHNE_NATIV=1)");
   test.setTimeout(180_000);
   const d = neuerOrdner();
   const fremd = join(d, "aus dem Slicer.3mf");

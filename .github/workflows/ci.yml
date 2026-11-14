@@ -17,6 +17,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      e2e_specs:
+        description: 'Nur diese E2E-Specs laufen lassen (Pfade ab formwerk/, durch Leerzeichen getrennt); leer = alles'
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -33,6 +38,7 @@ env:
 jobs:
   bots:
     name: Bot-Tests
+    if: ${{ !inputs.e2e_specs }} # gezielter E2E-Lauf: nur der E2E-Job
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -47,6 +53,7 @@ jobs:
 
   pruefen:
     name: Typprüfung und Unit-Tests (WASM)
+    if: ${{ !inputs.e2e_specs }} # gezielter E2E-Lauf: nur der E2E-Job
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     defaults:
@@ -72,6 +79,7 @@ jobs:
 
   bauen:
     name: Build (vite)
+    if: ${{ !inputs.e2e_specs }} # gezielter E2E-Lauf: nur der E2E-Job
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     defaults:
@@ -124,7 +132,9 @@ jobs:
         working-directory: .
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: E2E (npm run e2e unter xvfb)
-        run: xvfb-run -a npm run e2e
+        env:
+          E2E_SPECS: ${{ inputs.e2e_specs }} # über die Umgebung, nicht in die Befehlszeile eingesetzt
+        run: xvfb-run -a npm run e2e -- $E2E_SPECS
       - name: Ergebnisse bei Fehlern hochladen (Traces)
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

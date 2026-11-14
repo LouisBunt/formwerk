@@ -108,16 +108,23 @@ function sitzungBelegen(nutzerDaten, protokoll) {
   return { ordner: basis, sperre: null };
 }
 
-module.exports = function kernprozess(vonUnsererSeite, protokoll) {
+// Pfad des nativen Addons – fehlt es (Paket ohne Addon, CI) oder ist es abgeschaltet (FORMWERK_OHNE_NATIV=1, so lässt
+// sich der WASM-Weg auch auf einem Rechner mit gebautem Addon prüfen), startet kein Kern-Host, und der Renderer nimmt
+// sofort den WASM-Kern (main.cjs reicht das als --formwerk-ohne-nativ an preload.cjs).
+const addonPfad = () => app.isPackaged
+  ? path.join(process.resourcesPath, 'native', 'formwerk_native.node')
+  : path.join(__dirname, '..', '..', 'native', 'build', 'Release', 'formwerk_native.node');
+const addonFehlt = () => !fs.existsSync(addonPfad());
+
+// optionen.ohneNativ: main.cjs hat FORMWERK_OHNE_NATIV=1 beim Laden gelesen
+module.exports = function kernprozess(vonUnsererSeite, protokoll, optionen = {}) {
   const belegung = sitzungBelegen(app.getPath('userData'), protokoll);
   const sitzung = belegung.ordner; // fest für die ganze Laufzeit: Kern-Neustarts lesen dasselbe Journal
   const gehoertMir = () => {
     const b = belegung.sperre && sperreLesen(belegung.sperre);
     return !!b && b.pid === ICH.pid && b.start === ICH.start;
   };
-  const addon = app.isPackaged
-    ? path.join(process.resourcesPath, 'native', 'formwerk_native.node')
-    : path.join(__dirname, '..', '..', 'native', 'build', 'Release', 'formwerk_native.node');
+  const addon = addonPfad();
   let kind, bereit = false, ende = false, empfaenger, timer, fehlerfolge = 0, gestartet = 0, generation = 0;
   const senden = (kanal, daten) => {
     if (empfaenger && !empfaenger.isDestroyed() && vonUnsererSeite(empfaenger.mainFrame)) empfaenger.send(kanal, daten);
@@ -131,7 +138,7 @@ module.exports = function kernprozess(vonUnsererSeite, protokoll) {
   function starten() {
     if (ende) return;
     // Windows-Paket (und jedes Paket ohne Addon): kein nativer Kern – der Renderer nimmt den WASM-Kern
-    if (!fs.existsSync(addon)) { protokoll('[kern]', 'kein natives Addon – WASM-Kern im Renderer'); return; }
+    if (optionen.ohneNativ || addonFehlt()) { protokoll('[kern]', 'kein natives Addon – WASM-Kern im Renderer'); return; }
     bereit = false; gestartet = Date.now();
     kind = utilityProcess.fork(path.join(__dirname, 'kernhost.mjs'), [addon, sitzung], { serviceName: 'Formwerk-Kern', stdio: 'pipe' });
     kind.stdout?.resume(); // OCCT-Ausgaben dürfen keine volle Pipe und damit einen Hänger erzeugen.
@@ -187,3 +194,4 @@ module.exports = function kernprozess(vonUnsererSeite, protokoll) {
   });
   starten();
 };
+module.exports.addonFehlt = addonFehlt;

@@ -123,6 +123,15 @@ test("Einstellungen (Strg+,) wirken sofort: Thema, Einheit/Fangschritt im Toolti
   await expect(id("einstellungen")).toHaveCount(0);
 });
 
+test("Esc schließt die Einstellungen auch ohne Fokus im Fenster", async () => {
+  await s.seite.keyboard.press("Control+,");
+  await expect(id("einstellungen")).toBeVisible();
+  await s.seite.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await expect.poll(() => s.seite.evaluate(() => document.activeElement === document.body)).toBe(true);
+  await s.seite.keyboard.press("Escape");
+  await expect(id("einstellungen")).toHaveCount(0);
+});
+
 test("Tastenkürzel umbelegen: Befehlssuche auf F7, Konflikt wird gemeldet, Menü zeigt die neue Taste", async () => {
   await s.seite.mouse.click(700, 500);
   await s.seite.keyboard.press("Control+,"); // Einstellungen → Tastenkürzel (F1 ist seit 1.0 das Hilfe-Fenster)

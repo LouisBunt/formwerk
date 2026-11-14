@@ -13,6 +13,7 @@ import { testSchnittstelleEinrichten } from "./testschnittstelle.ts";
 export function testAnmelden2() {
   testSchnittstelleEinrichten({
     kernBeschaeftigt: () => !kernBereit.peek() || offeneAnfragen() > 0 || zeichnet.peek() > 0 || regionenRechnen.peek() || !!aktiveAnsicht2()?.kameraBewegt,
+    bildStand: () => aktiveAnsicht2()?.bildStand ?? null,
     welt2bild: (p) => aktiveAnsicht2()?.projizieren(p) ?? null,
     anordnungSetzen: (id) => void (Object.hasOwn(ANORDNUNGEN, id) && anordnungSetzen(id as Anordnung)),
     schnittSetzen: (z) => void (schnitt.value = z === null ? { an: false, z: schnittBereich.peek()?.zMax ?? 0 } : schnittMitBereich({ an: true, z }, schnittBereich.peek())),

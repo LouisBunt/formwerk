@@ -357,6 +357,47 @@ if (!nurKern) {
     nahe(sperrzone(d)[0].radius, D_STEHEND / 2 + 0.8 + 0.5 + 3, 1e-9, "Sperrzone");
   });
 
+  // Nachlese 1.1.1: Die Längsfase (Sechseck am Rinnenmund) reicht in der Fugenebene bis r + f – die Wand zählte nur
+  // das Profil. Hälften 200 × 17 × 20, Achse in der Fuge z = 20 mittig (y = 8,5), CFK Ø10 offen: Achteck r 5,3 lässt
+  // 8,5 − 5,3 = 3,2 mm, die Fasenspitzen bei y = 8,5 ± 6,1 nur 2,4 mm (< Mindestwand 3, vorher ohne Warnung).
+  await test("Längsfase zählt zur Wand: Hälften 200×17×20, CFK Ø10 in der Fuge – Wand 2,4 statt 3,2, Warnung, größter Stab 8,8", () => {
+    const haelften = () => [teil("A", quader([0, 0, 0], [200, 17, 20])), teil("B", quader([0, 0, 20], [200, 17, 40]))];
+    const ach = { von: [0, 8.5, 20] as Vec3, bis: [200, 8.5, 20] as Vec3 };
+    const r = kanalMass(10, 0.2, "offen").r, f = ARMIERUNG_START.fase;
+    nahe(r, 5.3, 1e-12, "r");
+    const p = plan(haelften(), { halbzeug: "cfk-10", lage: "offen", rinne: false, achse: ach });
+    assert.ok(p.ok, fehlerText(p));
+    assert.equal(p.laengsfugen.length, 1);
+    assert.ok(p.teile.every((t) => t.stuecke.some((s) => s.form === "laengsfase")), "Längsfase in beiden Hälften");
+    nahe(p.wand.min, 8.5 - r - f, 0.02, "Wand an der Fasenspitze");
+    assert.match(warnText(p), /Wand 2,4 mm unter 3 mm/);
+    assert.ok(p.roteRinge.length > 0);
+    // größter Stab: r + f ≤ 8,5 − 3 → r = 4,7 → d = 9,4 − 0,2 − 0,4 = 8,8 (ohne die Fase wären es 10,4)
+    nahe(p.groessterStab.d, 2 * (8.5 - 3 - f) - 0.2 - 0.4, 0.02, "größter Stab mit Längsfase");
+    // die Spitze liegt wirklich dort: Freiraum 2,4 mm an (100; 8,5 + 6,1; 20), und die Längsfase reicht bis dahin
+    nahe(freiraumBei(armierungVorbereiten(haelften()), [100, 8.5 + r + f, 20], [1, 0, 0]), 8.5 - r - f, 1e-6, "Freiraum an der Spitze");
+    nahe(Math.max(...laengsfasePunkte(r, f).map((q) => q[1])), r + f, 1e-12, "Spitze des Sechsecks");
+    // ohne Fase wird keine Längsfase abgezogen – dann zählt nur das Achteck
+    const ohne = plan(haelften(), { halbzeug: "cfk-10", lage: "offen", rinne: false, fase: false, achse: ach });
+    nahe(ohne.wand.min, 8.5 - r, 0.02, "Wand ohne Längsfase");
+    assert.doesNotMatch(warnText(ohne), /Wand .* unter 3 mm/);
+    // liegend (Tropfen r 5,25): Spitze vom Schnitt weg ins Teil, die Fasenspitzen seitlich bei 8,5 ± 6,05
+    const l = plan(haelften(), { halbzeug: "cfk-10", lage: "liegend", achse: ach });
+    nahe(l.wand.min, 8.5 - kanalMass(10, 0.2, "liegend").r - f, 0.02, "Wand liegend");
+    // CFK Ø8 (r 4,3): 8,5 − 5,1 = 3,4 – reicht, keine Warnung; Auto-Achse nimmt dieselbe Gerade
+    const klein = plan(haelften(), { halbzeug: "cfk-8", lage: "offen", rinne: false, endwand: 0 });
+    assert.ok(klein.ok, fehlerText(klein));
+    nahe(klein.wand.min, 8.5 - 4.3 - f, 0.02, "Wand CFK Ø8");
+    assert.doesNotMatch(warnText(klein), /Wand .* unter 3 mm/);
+    // Zusatzpunkte (STL-Zerleger: Rinne im ungeteilten Netz): zählen wie Profilpunkte zu Wand und größtem Stab
+    const ganz = [teil("Q", quader([0, 0, 0], [200, 17, 40]))];
+    const z0 = plan(ganz, { halbzeug: "cfk-10", lage: "offen", rinne: false, fase: false, kegelende: false, achse: { von: [10, 8.5, 20], bis: [190, 8.5, 20] } });
+    nahe(z0.wand.min, 8.5 - r, 0.02, "ungeteilt ohne Zusatzpunkte");
+    const z1 = plan(ganz, { halbzeug: "cfk-10", lage: "offen", rinne: false, fase: false, kegelende: false, achse: { von: [10, 8.5, 20], bis: [190, 8.5, 20] }, zusatzPunkte: (x) => [[0, x + 0.8, 0], [0, -x - 0.8, 0]] });
+    nahe(z1.wand.min, 8.5 - r - 0.8, 0.02, "ungeteilt mit Zusatzpunkten");
+    assert.ok(z1.stationen.every((s) => Math.abs(s.rMax - (8.5 - 3 - 0.8)) < 0.01), "rMax mit Zusatzpunkten");
+  });
+
   await test("Leistung: 14 Teile, 1400 mm – Plan in vertretbarer Zeit", () => {
     const teile = Array.from({ length: 14 }, (_, i) => teil(`T${i + 1}`, quader([i * 100, 0, 0], [(i + 1) * 100, 40, 30])));
     const t0 = performance.now();

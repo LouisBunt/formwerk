@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { strFromU8, unzipSync } from "fflate";
 import {
-  BohrungVorgabenSchema, EINHEIT, EinstellungenSchema, einstellungenLesen, istListenJson, kanonischesJson, LISTEN_JSON_GRENZE, listenJson,
+  BohrungVorgabenSchema, EINHEIT, EinstellungenSchema, einstellungenLesen, istListenJson, kanonischesJson, LISTEN_JSON_GRENZE, listenJson, masseOhneBezug,
   PROJEKT_VERSION, ProjektFehler, projektPruefen, SKIZZEN_GRENZEN, skizzenModellFehler, VORGABEN_GRENZEN,
 } from "../src/daten/schema.ts";
 import { migrationsText, projektMigrieren } from "../src/daten/migration.ts";
@@ -337,6 +337,35 @@ test("2.1 Projekt: unbekannte Erzeuger-Version lädt und bleibt bitgleich", () =
   // Alte Erzeuger ohne Version: Standard 1 (hinten angehängt, der Rest bleibt in seiner Reihenfolge)
   const ohne = projektPruefen({ ...structuredClone(gut) });
   assert.deepEqual((ohne.objekte[0] as { erzeuger: object }).erzeuger, { art: "quader", parameter: { groesse: [10, 20, 30] }, version: 1 });
+});
+test("1.1.1 Maße ohne Bezug: masseOhneBezug nennt genau die Maße, die die Prüfung wegen ihres Bezugs ablehnt – ohne sie ist das Projekt gültig; andere Fehler bleiben", () => {
+  type Liste = Parameters<typeof masseOhneBezug>[0];
+  const mass = (id: string, ziele: unknown[], mehr: Record<string, unknown> = {}) => ({ id, name: id, art: "mass", massArt: "abstand", ziele, wert: 1, position: [0, 0, 0], ...mehr });
+  assert.deepEqual(masseOhneBezug(gut.objekte as unknown as Liste), [], "alle Bezüge da");
+  const p = structuredClone(gut) as unknown as { objekte: Record<string, unknown>[] };
+  p.objekte.push(
+    mass("mKette", [{ objekt: "mTag", punkt: [0, 0, 0] }, { objekt: "k1", punkt: [1, 0, 0] }]), // hängt an mTag (steht dahinter): fällt mit
+    mass("mTag", [{ objekt: "k1", tag: 99 }, { objekt: "k1", tag: 1 }]), // Tag 99 gibt es an k1 nicht
+    mass("mKante", [{ objekt: "k1", tag: 4 }, { objekt: "k1", tag: 1 }]), // Kante 4 gibt es
+    mass("mEbene", [{ objekt: "e1", tag: 1 }, { objekt: "k1", tag: 1 }]), // Ziel ist kein Körper (mehr)
+    mass("mFehlt", [{ objekt: "weg", punkt: [0, 0, 0] }, { objekt: "k1", punkt: [1, 0, 0] }]), // Ziel fehlt
+    mass("mPunkt", [{ objekt: "k1", punkt: [0, 0, 0], anker: { art: "ecke", kanten: [4, 77] } }, { objekt: "k1", punkt: [1, 0, 0] }]), // Anker-Tag weg: kein Fehler
+  );
+  for (const text of [/mTag: Tag 99 gibt es an k1 nicht/, /mEbene: Tag 1 gibt es an e1 nicht/, /mFehlt: Maß-Ziel weg fehlt/])
+    assert.throws(() => projektPruefen(structuredClone(p)), (e: Error) => e instanceof ProjektFehler && text.test(e.message), String(text));
+  // mKette lehnt die Prüfung erst ab, wenn mTag fehlt – darum sucht masseOhneBezug, bis nichts mehr dazukommt
+  assert.throws(() => projektPruefen({ ...p, objekte: p.objekte.filter((o) => !["mTag", "mEbene", "mFehlt"].includes(o.id as string)) }), /mKette: Maß-Ziel mTag fehlt/);
+  const ohne = masseOhneBezug(p.objekte as unknown as Liste).map((o) => o.id);
+  assert.deepEqual(ohne, ["mKette", "mTag", "mEbene", "mFehlt"]);
+  const bereinigt = { ...p, objekte: p.objekte.filter((o) => !ohne.includes(o.id as string)) };
+  assert.deepEqual(projektPruefen(bereinigt).objekte.map((o) => o.id), ["k1", "e1", "m1", "i1", "mKante", "mPunkt"]);
+  // Kein Bezugsfehler: bleibt stehen und bleibt ein Fehler
+  const selbst = { ...bereinigt, objekte: [...bereinigt.objekte, mass("mSelbst", [{ objekt: "mSelbst", punkt: [0, 0, 0] }, { objekt: "k1", punkt: [1, 0, 0] }])] };
+  assert.deepEqual(masseOhneBezug(selbst.objekte as unknown as Liste), []);
+  assert.throws(() => projektPruefen(selbst), /mSelbst: Maß zeigt auf sich selbst/);
+  const winkel = { ...bereinigt, objekte: [...bereinigt.objekte, mass("mWinkel", [{ objekt: "k1", tag: 1 }], { massArt: "winkel" })] };
+  assert.deepEqual(masseOhneBezug(winkel.objekte as unknown as Liste), []);
+  assert.throws(() => projektPruefen(winkel), /mWinkel: Winkel braucht zwei Flächen oder Kanten/);
 });
 test("2.1 Projekt: superRefine – Merkmale, basis, Einlagen, Netz", () => {
   type O = Record<string, unknown> & { merkmale: Record<string, unknown>[]; einlagen: Record<string, unknown>[] };

@@ -498,6 +498,8 @@ await test("instanzenListen: Sidecars im Socket-Ordner, Standard markiert, veral
 
 // ── Programm finden und starten ──────────────────────────────────────────────────────────────────────────
 const REPO = repoFinden(HIER) as string;
+// Die CI installiert ohne Electron-Binärdatei (ELECTRON_SKIP_BINARY_DOWNLOAD): der Entwicklungsstart meldet das dann
+const HAT_ELECTRON = fs.existsSync(path.join(REPO, "node_modules", "electron", "path.txt"));
 const leererBuild = neuerOrdner();
 fs.writeFileSync(path.join(leererBuild, "formwerk2.html"), "<!doctype html>");
 
@@ -510,13 +512,18 @@ await test("programmFinden: Repo, FORMWERK_APP (Datei, AppImage, Ordner), Paket,
   assert.ok(REPO && fs.existsSync(path.join(REPO, "electron", "main.cjs")));
   assert.equal(repoFinden(path.join(REPO, "src", "fern")), REPO);
   assert.equal(repoFinden(path.join(REPO, "dist-fern")), REPO);
-  const repo = programmFinden({ FORMWERK_DIST: leererBuild }, { modulOrdner: path.join(REPO, "src", "fern"), electron: undefined });
-  assert.equal(repo.art, "entwicklung");
-  assert.deepEqual(repo.args, [REPO]);
-  assert.match(repo.befehl, /node_modules\/electron\/dist\/electron$/);
-  assert.equal(programmFinden({ FORMWERK_APP: "entwicklung", FORMWERK_DIST: leererBuild }, { modulOrdner: HIER }).art, "entwicklung");
-  assert.equal(programmFinden({ FORMWERK_APP: REPO, FORMWERK_DIST: leererBuild }, { modulOrdner: "/" }).art, "entwicklung");
-  assert.throws(() => programmFinden({ FORMWERK_DIST: neuerOrdner() }, { modulOrdner: HIER }), (e: unknown) => e instanceof FernFehler && e.kuerzel === "start_fehlgeschlagen" && /npm run build/.test(e.message));
+  if (HAT_ELECTRON) {
+    const repo = programmFinden({ FORMWERK_DIST: leererBuild }, { modulOrdner: path.join(REPO, "src", "fern"), electron: undefined });
+    assert.equal(repo.art, "entwicklung");
+    assert.deepEqual(repo.args, [REPO]);
+    assert.match(repo.befehl, /node_modules\/electron\/dist\/electron$/);
+    assert.equal(programmFinden({ FORMWERK_APP: "entwicklung", FORMWERK_DIST: leererBuild }, { modulOrdner: HIER }).art, "entwicklung");
+    assert.equal(programmFinden({ FORMWERK_APP: REPO, FORMWERK_DIST: leererBuild }, { modulOrdner: "/" }).art, "entwicklung");
+    assert.throws(() => programmFinden({ FORMWERK_DIST: neuerOrdner() }, { modulOrdner: HIER }), (e: unknown) => e instanceof FernFehler && e.kuerzel === "start_fehlgeschlagen" && /npm run build/.test(e.message));
+  } else {
+    console.log("  (ohne Electron-Binärdatei: Entwicklungsstart nur als Fehlerfall geprüft)");
+    assert.throws(() => programmFinden({ FORMWERK_DIST: leererBuild }, { modulOrdner: path.join(REPO, "src", "fern"), electron: undefined }), (e: unknown) => e instanceof FernFehler && e.kuerzel === "start_fehlgeschlagen" && /Electron fehlt/.test(e.message));
+  }
   const o = neuerOrdner();
   const bin = ausfuehrbar(path.join(o, "formwerk-test"), "#!/bin/sh\n");
   assert.deepEqual(programmFinden({ FORMWERK_APP: bin }, { modulOrdner: "/" }), { befehl: bin, args: [], art: "angegeben" });
@@ -572,6 +579,8 @@ const endetSofort = (code: number) => ausfuehrbar(path.join(appOrdner, `exit-${c
 function testUmgebung(extra: Record<string, string>): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !k.startsWith("FORMWERK_")) env[k] = v;
+  // Die Test-App braucht keinen Bildschirm; ohne DISPLAY (CI ohne xvfb) verweigert formwerkVerbinden sonst den sichtbaren Start.
+  if (!env.DISPLAY && !env.WAYLAND_DISPLAY) env.DISPLAY = ":0";
   return { ...env, ELECTRON_RUN_AS_NODE: "1", ...extra };
 }
 const mitschrift = (datei: string) => JSON.parse(fs.readFileSync(datei, "utf8")) as { argv: string[]; env: Record<string, string>; pid: number };
@@ -602,6 +611,16 @@ await test("andocken: läuft keine → Formwerk sichtbar starten, auf bereit war
   assert.equal(prozessLebt(m.pid), true, "sichtbare App läuft weiter");
   process.kill(m.pid, "SIGTERM");
   await warten(200);
+});
+
+await test("ohne Bildschirm (kein DISPLAY/WAYLAND_DISPLAY): kein sichtbarer Start, Meldung nennt den unsichtbaren Weg", async () => {
+  const umgebung = testUmgebung({ XDG_RUNTIME_DIR: neuerOrdner(), FORMWERK_APP: APP });
+  delete umgebung.DISPLAY;
+  delete umgebung.WAYLAND_DISPLAY;
+  await assert.rejects(
+    formwerkVerbinden({ umgebung, client: "test", log: () => {} }),
+    (e: unknown) => e instanceof FernFehler && e.kuerzel === "start_fehlgeschlagen" && /unsichtbar/.test(e.message),
+  );
 });
 
 await test("unsichtbar: eigener Nutzerordner und Socket, Kennung, headless-Schalter; beenden räumt auf", async () => {
@@ -1353,12 +1372,17 @@ await test("CLI: lesbare und JSON-Ausgabe, Antworten, Pfade relativ zum cwd, Exi
   assert.equal(hilfe.code, 0);
   assert.match(hilfe.out, /formwerk-cli mcp|mcp {2,}MCP-Server/);
   const trocken = await cli(["--json", "starten", "--unsichtbar", "--trocken"], { env: { FORMWERK_DIST: leererBuild, FORMWERK_APP: "" } });
-  assert.equal(trocken.code, 0, trocken.err);
-  const tr = JSON.parse(trocken.out);
-  if (repoFinden(path.dirname(CLI)) === REPO) {
-    assert.equal(tr.art, "entwicklung");
-    assert.deepEqual(tr.args, [REPO, ...UNSICHTBAR_ARGS]);
-  } else assert.deepEqual(tr.args.slice(-UNSICHTBAR_ARGS.length), [...UNSICHTBAR_ARGS], "Bündel außerhalb des Repos: installiertes Programm");
+  if (!HAT_ELECTRON && repoFinden(path.dirname(CLI)) === REPO) {
+    assert.notEqual(trocken.code, 0, "ohne Electron-Binärdatei kein Entwicklungsstart");
+    assert.match(trocken.err + trocken.out, /Electron fehlt/);
+  } else {
+    assert.equal(trocken.code, 0, trocken.err);
+    const tr = JSON.parse(trocken.out);
+    if (repoFinden(path.dirname(CLI)) === REPO) {
+      assert.equal(tr.art, "entwicklung");
+      assert.deepEqual(tr.args, [REPO, ...UNSICHTBAR_ARGS]);
+    } else assert.deepEqual(tr.args.slice(-UNSICHTBAR_ARGS.length), [...UNSICHTBAR_ARGS], "Bündel außerhalb des Repos: installiertes Programm");
+  }
 });
 
 await test("CLI Strg-C: Aufruf wird abgebrochen ($/abbrechen), Exit 130 schon beim ersten Mal", async () => {

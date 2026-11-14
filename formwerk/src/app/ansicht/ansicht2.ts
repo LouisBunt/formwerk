@@ -288,6 +288,11 @@ export class Ansicht2 {
   onVerlassen?: () => void; // Maus verlässt die Ansicht
   ebene: Ebene = { ursprung: [0, 0, 0], normale: [0, 0, 1], xRichtung: [1, 0, 0] }; // für Treffer ins Leere
   kameraBewegt = false; // Kamerafahrt läuft (E2E wartet darauf, bevor es klickt)
+  private bildNr = 0; // fertig gezeichnete Bilder – Greifer, Kamerafahrt und Hover gelten erst ab dem nächsten Bild
+  // Welche Ansicht wie viele Bilder gezeichnet hat (untaetig der Testschnittstelle)
+  get bildStand(): { ansicht: number; bild: number } {
+    return { ansicht: this.ansichtNr, bild: this.bildNr };
+  }
   // Greifen und Verschieben (entwurf/greifen-anforderungen.md): im Körper-Modus ganzer Körper, Achsen-Pfeile am
   // gewählten Objekt. Gezogen wird im Befehlsrahmen (ziehen.ts): die Ansicht entscheidet nur, was ein Druck ist, und
   // liefert während einer Bewegung Punkte auf der Zugebene; angezeigt wird über Matrizen (anzeigeLagenSetzen).
@@ -1218,6 +1223,17 @@ export class Ansicht2 {
     if (this.letzterZeiger && this.druck?.phase !== "zug") this.letzteBewegung = this.letzterZeiger;
   }
 
+  // Die Maus ist nicht mehr über der Ansicht: stehenden Zeiger und Hover vergessen. Kommt vom Browser (pointerleave) und
+  // von der Befehlssuche (bindung2.ts): Die deckt die Ansicht zu, ihr pointerleave kommt aber erst mit dem nächsten
+  // Bild. Auf langsamen Rechnern war die Suche vorher wieder zu, der stehende Zeiger blieb – und wurde am Befehlsanfang
+  // neu bewertet, mitten in getippte Maße hinein (Quader in die falsche Richtung, 1.1.1).
+  zeigerVergessen() {
+    this.letzteBewegung = null;
+    this.letzterZeiger = null;
+    if (this.druck?.phase !== "zug") this.hoverSetzen({});
+    this.onVerlassen?.();
+  }
+
   // Bewegung: die stehende Maus im nächsten Bild neu auswerten (Umschalt/Strg gewechselt, neue Zugebene oder Achse)
   neuAuswerten() {
     if (this.letzterZeiger) this.letzteBewegung = this.letzterZeiger;
@@ -1973,12 +1989,7 @@ export class Ansicht2 {
       this.loslassen(e);
     });
     el.addEventListener("dblclick", (e) => this.onKlick?.(this.treffer(e), { umschalt: e.shiftKey, strg: e.ctrlKey || e.metaKey, doppelt: true }));
-    el.addEventListener("pointerleave", () => {
-      this.letzteBewegung = null;
-      this.letzterZeiger = null;
-      if (this.druck?.phase !== "zug") this.hoverSetzen({});
-      this.onVerlassen?.();
-    });
+    el.addEventListener("pointerleave", () => this.zeigerVergessen());
     // Abgebrochene Geste (Touch/Stift, Systemdialog) oder verlorener Capture: Zug verwerfen, kein Klick, kein Rechteck.
     // Nach einem normalen Loslassen ist der Druck schon weg (lostpointercapture kommt danach).
     const abbruch = (e: PointerEvent) => {
@@ -2256,6 +2267,7 @@ export class Ansicht2 {
     if (this.ansichtsWuerfel.animating) this.ansichtsWuerfel.update(dt);
     this.ansichtsWuerfel.render(r);
     bildGezeichnet(start, performance.now(), r.info.render);
+    this.bildNr++;
   }
 
   // Größen-Culling (1.1, Baugruppen): Körper, deren Hüllkugel im Bild kleiner ist als KLEIN_OHNE_NETZ_PX bzw.

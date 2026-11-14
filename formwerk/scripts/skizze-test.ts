@@ -1477,9 +1477,10 @@ await test("Review ecken: Zeitbudget misst p95 (§2) – seltene Spitzen fallen 
   const spitze = () => {
     if (i++ % 5 === 4) for (const t = performance.now(); performance.now() - t < 40; );
   };
-  assert.throws(() => zeitBudget("Spitzen p95", 10, spitze, { laeufe: 20, aufwaermen: 0, versuche: 1 }), /p95/);
+  // Budget 1 ms: die Spitzen von 40 ms liegen auch mit Lastfaktor und FORMWERK_ZEITFAKTOR (CI: zusammen ×6,6) darüber
+  assert.throws(() => zeitBudget("Spitzen p95", 1, spitze, { laeufe: 20, aufwaermen: 0, versuche: 1 }), /p95/);
   i = 0;
-  zeitBudget("Spitzen Median", 10, spitze, { laeufe: 20, aufwaermen: 0, versuche: 1, kennzahl: "median" });
+  zeitBudget("Spitzen Median", 1, spitze, { laeufe: 20, aufwaermen: 0, versuche: 1, kennzahl: "median" });
 });
 
 await test("K2 messen.abstand in der Skizze: Linie → Länge 40, zwei Linien → Winkel 90°; a legt das Skizzenmaß an (treibend, ein Schritt)", async () => {

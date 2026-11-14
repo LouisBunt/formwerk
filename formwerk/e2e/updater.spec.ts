@@ -79,7 +79,9 @@ test("Ordner einstellen + suchen: Hinweis „Formwerk 0.96 verfügbar – Neu: �
   await id("einst-update-suchen").click();
   await expect(id("update-hinweis")).toBeVisible();
   await expect(id("update-hinweis-text")).toHaveText("Formwerk 0.96 verfügbar – Neu: Auto-Updater mit SHA-256-Prüfung und Projektformat-Meldung");
-  await s.seite.keyboard.press("Escape"); // Einstellungen zu
+  // Einstellungen zu – ohne Fokus darin: „Nach Updates suchen“ war während der Suche gesperrt und hat ihn verloren
+  await s.seite.keyboard.press("Escape");
+  await expect(id("einstellungen")).toHaveCount(0);
   await id("update-hinweis-installieren").click();
   await expect(id("update-hinweis")).toHaveCount(0);
   const dialog = id("update-dialog");

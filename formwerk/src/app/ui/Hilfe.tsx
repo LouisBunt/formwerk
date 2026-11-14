@@ -125,8 +125,10 @@ export function HilfeFenster() {
     setSuche("");
   }, [ziel?.mal]);
   // … dann zum Eintrag rollen (sonst nach oben) und die Suche fokussieren
+  // (Der Effekt läuft verzögert. Ist die Hilfe bis dahin schon wieder zu oder woanders, nichts tun: sonst nähme er den
+  // Fokus, den hilfeSchliessen gerade zurückgegeben hat, mit ins verschwindende Fenster – er landete auf <body>.)
   useEffect(() => {
-    if (!ziel) return;
+    if (!ziel || hilfeOffen.peek()?.mal !== ziel.mal) return;
     const el = ziel.eintrag ? liste.current?.querySelector(`[data-eintrag="${ziel.eintrag.replace(/"/g, '\\"')}"]`) : null;
     if (el) el.scrollIntoView({ block: "center" });
     else if (liste.current) liste.current.scrollTop = 0;

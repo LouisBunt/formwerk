@@ -20,6 +20,9 @@ const DEV_URL = process.env.VITE_DEV_SERVER_URL;
 const TEST = process.env.FORMWERK_TEST === "1";
 // Unsichtbare Fern-Instanz (auf Wunsch von CLI/MCP gestartet): kein Fenster, keine Dialoge, eigener Nutzerordner
 const UNSICHTBAR = process.env.FORMWERK_UNSICHTBAR === "1";
+// Ohne nativen Kern: das Addon fehlt (Paket ohne Addon, CI) oder FORMWERK_OHNE_NATIV=1 (WASM-Weg lokal prüfen)
+const OHNE_NATIV = process.env.FORMWERK_OHNE_NATIV === "1";
+const ohneNativ = () => OHNE_NATIV || require("./kernprozess.cjs").addonFehlt();
 if ((TEST || UNSICHTBAR) && process.env.FORMWERK_NUTZERDATEN) app.setPath("userData", process.env.FORMWERK_NUTZERDATEN);
 // Die unsichtbare Instanz braucht beides eigen (protokoll.ts, „Instanzen“): ohne eigenen Ordner hinge sie an der
 // Sperre von Louis' Fenster (und holte es nach vorn), ohne eigenen Socket bände sie den Standard-Socket – andockende
@@ -112,7 +115,7 @@ function fensterOeffnen() {
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
-      additionalArguments: [...(TEST ? ["--formwerk-test"] : []), ...(UNSICHTBAR ? ["--formwerk-unsichtbar"] : [])],
+      additionalArguments: [...(TEST ? ["--formwerk-test"] : []), ...(UNSICHTBAR ? ["--formwerk-unsichtbar"] : []), ...(ohneNativ() ? ["--formwerk-ohne-nativ"] : [])],
       // Test: Software-WebGL ohne sichtbares Fenster muss trotzdem zeichnen. Fern: siehe FERN oben.
       backgroundThrottling: !(TEST || FERN),
     },
@@ -181,7 +184,7 @@ function nachVorn(_ereignis, argv = [], arbeitsordner = "") {
 const slicer = require("./slicer.cjs");
 
 function hochfahren() {
-  require("./kernprozess.cjs")(vonUnsererSeite, protokoll);
+  require("./kernprozess.cjs")(vonUnsererSeite, protokoll, { ohneNativ: ohneNativ() });
   // Fernsteuerung (Terminal/MCP): nach dem Kernprozess und vor dem Fenster, denn die Seite fordert ihren Port gleich
   // beim Laden an. Socket und Sidecar räumt sie beim Beenden selbst weg.
   const fern = FERN ? require("./fernsteuerung.cjs")({ fenster: () => fenster, vonUnsererSeite, protokoll, TEST, UNSICHTBAR, umgebung: UMGEBUNG }) : null;

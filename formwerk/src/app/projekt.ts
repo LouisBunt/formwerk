@@ -11,7 +11,7 @@
 import { signal } from "@preact/signals";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { migrationsText, projektMigrieren } from "../daten/migration.ts";
-import { type NetzRef, type Objekt, type Projekt, PROJEKT_VERSION, projektPruefen, type ShapeRef } from "../daten/schema.ts";
+import { masseOhneBezug, type NetzRef, type Objekt, type Projekt, PROJEKT_VERSION, projektPruefen, type ShapeRef } from "../daten/schema.ts";
 import { erzeugerDef } from "../erzeuger/registry.ts";
 import type { Handle } from "../kern2/protokoll.ts";
 import { brauchtBasis, LEERE_AUSWAHL, leereSzene, type NetzDaten, type Szene, type SzObjekt, type Zustand } from "../szene/szene.ts";
@@ -99,6 +99,26 @@ export function netzDekodieren(d: Uint8Array): NetzDaten {
   return { positionen, indizes };
 }
 
+// Maße ohne Bezug, die projektSchreiben für ein Paket weggelassen hat (unten) – wer das Paket schreibt, meldet sie
+const weggelassen = new WeakMap<Uint8Array, readonly { id: string; name: string }[]>();
+export const ohneBezugVon = (daten: Uint8Array): readonly { id: string; name: string }[] => weggelassen.get(daten) ?? [];
+// „2 Maße ohne Bezug wurden nicht gespeichert: „Maß 3“, „Maß 5““ (Namen, sonst Ids; gekürzt) – null: nichts fehlt
+export function ohneBezugText(daten: Uint8Array): string | null {
+  const liste = ohneBezugVon(daten);
+  if (!liste.length) return null;
+  const kurz = (t: string) => (t.length > 40 ? `${t.slice(0, 39)}…` : t);
+  const namen = liste.slice(0, 3).map((m) => `„${kurz(m.name.trim() || m.id)}“`).join(", ");
+  const rest = liste.length - 3;
+  return `${liste.length === 1 ? "1 Maß ohne Bezug wurde" : `${liste.length} Maße ohne Bezug wurden`} nicht gespeichert: ${namen}${rest > 0 ? ` und ${rest} ${rest === 1 ? "weiteres" : "weitere"}` : ""}`;
+}
+
+// Speichern von Hand (werkzeuge/datei.ts) hinterlegt hier, was es gemeldet hat, wenn Maße ohne Bezug nicht in der Datei
+// stehen (sonst null) – die Ungespeichert-Nachfrage (ungespeichertKlaeren) macht damit nicht sofort weiter
+let vonHandOhneBezug: string | null = null;
+export function vonHandOhneBezugMerken(text: string | null): void {
+  vonHandOhneBezug = text;
+}
+
 export async function projektSchreiben(z: Zustand = zustand.peek(), erstellt?: string): Promise<Uint8Array> {
   // F12 B3: der Verlauf gehört nur dazu, wenn z gerade der jetzige Zustand ist – vor dem ersten Warten festhalten
   const verlauf = einstellungen.peek().verlaufImProjekt ? verlaufZu(z) : null;
@@ -161,19 +181,31 @@ export async function projektSchreiben(z: Zustand = zustand.peek(), erstellt?: s
       objekte.push({ ...rest, shape } as Objekt);
     }
   }
+  // Maße ohne Bezug (ihr Ziel fehlt oder trägt den Tag nicht mehr – schema.ts masseOhneBezug, dieselbe Bedingung wie
+  // in der Prüfung unten) kommen nicht in die Datei: sonst ginge weder Speichern noch die automatische Sicherung, bis
+  // jemand das Maß von Hand löscht. Die Szene im Programm bleibt, wie sie ist (Rückgängig geht weiter); wer das Paket
+  // schreibt, meldet sie (ohneBezugText). Komponenten verlieren in der Datei die Verweise, sonst nichts.
+  const ohne = masseOhneBezug(objekte);
+  const weg = new Set(ohne.map((o) => o.id));
+  const komponenten = z.szene.komponenten.some((x) => x.objekte.some((id) => weg.has(id))) ? z.szene.komponenten.map((x) => ({ ...x, objekte: x.objekte.filter((id) => !weg.has(id)) })) : z.szene.komponenten;
   const jetzt = new Date().toISOString();
   const projekt: Projekt = {
     manifest: { format: "formwerk-projekt", version: PROJEKT_VERSION, app: APP, kern: `${status.kern} ${status.version}`, erstellt: erstellt ?? jetzt, geaendert: jetzt },
     einheit: "mm",
-    objekte,
+    objekte: weg.size ? objekte.filter((o) => !weg.has(o.id)) : objekte,
     gruppen: [...z.szene.gruppen],
-    komponenten: [...z.szene.komponenten],
+    komponenten: [...komponenten],
     variablen: [...z.szene.variablen],
     ...(z.szene.rezepte?.length && { rezepte: [...z.szene.rezepte] }),
   };
   projektPruefen(projekt); // nie etwas schreiben, das wir selbst nicht wieder lesen könnten
   // F12 B3: Verlauf im Projekt (szene/verlauf-datei.ts) – Shapes und Netze inhaltsadressiert bei denen der Szene
-  const verlaufDaten = verlauf && (await verlaufSchreiben(verlauf, { shapeRef, netzRef, dateien }));
+  // Die Nachbarschritte stehen als Unterschied zum jetzigen in der Datei – also zu dem, was oben wirklich geschrieben
+  // wird: ohne die weggelassenen Maße. Sonst fehlten sie nach dem Öffnen auch in den Schritten davor, in denen ihr Bezug
+  // noch da war. Die Schritte selbst bleiben, wie sie waren (der Verlauf wird beim Lesen je Objekt geprüft, nicht gegen
+  // die Bezüge) – wer dorthin zurückgeht und speichert, bekommt dieselbe Behandlung.
+  const geschrieben: Zustand = weg.size ? { ...z, szene: { ...z.szene, objekte: new Map([...z.szene.objekte].filter(([id]) => !weg.has(id))), komponenten } } : z;
+  const verlaufDaten = verlauf && (await verlaufSchreiben(weg.size ? { aktuell: verlauf.aktuell, eintraege: verlauf.eintraege.map((e, i) => (i === verlauf.aktuell ? { ...e, zustand: geschrieben } : e)) } : verlauf, { shapeRef, netzRef, dateien }));
   if (verlaufDaten) dateien[VERLAUF_DATEI] = verlaufDaten;
   // Das Netz-Modell liefert der Export als eigenes Zip (je Exporteinheit ein Objekt) – seine Teile übernehmen und um
   // unsere ergänzen
@@ -183,6 +215,7 @@ export async function projektSchreiben(z: Zustand = zustand.peek(), erstellt?: s
   if (bild) vorschaubildEintragen(basis, bild);
   const aus = zipSync({ ...basis, ...dateien, "Metadata/formwerk.json": strToU8(JSON.stringify(projekt, null, 1)) });
   projektDaten.add(aus); // plattform.speichern legt dafür Sicherungskopien an
+  if (ohne.length) weggelassen.set(aus, ohne.map((o) => ({ id: o.id, name: o.name })));
   return aus;
 }
 
@@ -454,8 +487,15 @@ export async function ungespeichertKlaeren(was: string): Promise<boolean> {
   });
   if (w === "abbrechen") return false;
   if (w === "verwerfen") return true;
+  vonHandOhneBezugMerken(null);
   await starten("datei.speichern");
-  return !ungespeichert.peek(); // Dialog abgebrochen oder Fehler → nicht weiter
+  if (ungespeichert.peek()) return false; // Dialog abgebrochen oder Fehler → nicht weiter
+  // Gespeichert, aber Maße ohne Bezug stehen nicht in der Datei: einmal anhalten. Sonst ginge das Fenster zu (Beenden,
+  // Update) oder die Szene wäre weg (Neu, Öffnen), bevor Louis die Warnung lesen kann – er verlöre die Maße still. Der
+  // Stand gilt als gespeichert; dasselbe noch einmal macht ohne Nachfrage weiter.
+  const ohne = vonHandOhneBezug;
+  if (ohne) meldung.value = { text: `${ohne} – „${was}“ angehalten, noch einmal wählen macht weiter`, art: "warnung" };
+  return !ohne;
 }
 
 // ── Autosave + Wiederherstellen nach Absturz ──
@@ -513,6 +553,7 @@ let autosaveSzene: unknown = null;
 let autosaveZeit = Date.now();
 let autosaveLaeuft = false;
 let autosaveFehler: unknown = null; // Szene, für die der Fehlschlag schon gemeldet ist
+let autosaveOhneBezug: unknown = null; // Szene, für die die weggelassenen Maße schon gemeldet sind
 export async function autosaveJetzt(): Promise<boolean> {
   if (autosaveLaeuft || !kernBereit.peek() || aktiv.peek() || !rahmenPlattform.sitzungMoeglich) return false;
   const z = zustand.peek();
@@ -521,8 +562,15 @@ export async function autosaveJetzt(): Promise<boolean> {
   autosaveLaeuft = true;
   try {
     const daten = await projektSchreiben(z);
-    await rahmenPlattform.sitzungSchreiben(daten, JSON.stringify(info));
+    // die Zahl fürs Startfenster nennt, was in der Sicherung steht – ohne die weggelassenen Maße ohne Bezug
+    await rahmenPlattform.sitzungSchreiben(daten, JSON.stringify({ ...info, objekte: info.objekte - ohneBezugVon(daten).length }));
     autosaveSzene = z.szene;
+    // Maße ohne Bezug stehen nicht in der Sicherung (projektSchreiben) – sichtbar melden, je Stand einmal
+    const ohne = ohneBezugText(daten);
+    if (ohne && autosaveOhneBezug !== z.szene) {
+      autosaveOhneBezug = z.szene;
+      meldung.value = { text: `Automatische Sicherung: ${ohne}`, art: "warnung" };
+    }
     // Inzwischen gespeichert oder ein anderes Projekt sauber geöffnet: dieser Autosave ist überholt
     if (!ungespeichert.peek() && !wiederherstellung.peek()) await rahmenPlattform.sitzungLoeschen();
     return true;

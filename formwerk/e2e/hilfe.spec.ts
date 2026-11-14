@@ -7,7 +7,7 @@ import { expect, test } from "@playwright/test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { appStarten, fw, type Sitzung } from "./app.ts";
+import { appStarten, fw, lagebericht, type Sitzung } from "./app.ts";
 
 test.describe.configure({ mode: "serial" });
 let s: Sitzung;
@@ -126,7 +126,41 @@ test("Schließen gibt den Fokus zurück: ?-Knopf → Hilfe → Esc → Fokus wie
   await expect(id("hilfe-suche")).toBeFocused();
   await s.seite.keyboard.press("Escape");
   await expect(id("hilfe-fenster")).toHaveCount(0);
-  await expect(knopf).toBeFocused();
+  await expect(knopf).toBeFocused().catch(async (e) => {
+    const knoepfe = await s.seite.evaluate(() => [...document.querySelectorAll<HTMLElement>('[data-testid="hilfe-knopf"]')].map((k) => `${k.closest("[class]")?.parentElement?.className ?? "?"}:${k.offsetParent !== null ? "sichtbar" : "versteckt"}`));
+    throw new Error(`Fokus nicht zurück – Knöpfe ${JSON.stringify(knoepfe)} – ${await lagebericht(s.seite)}`, { cause: e });
+  });
+});
+
+// 1.1.1: Der Fokus-Effekt des Hilfe-Fensters läuft verzögert (nach dem nächsten Bild). Kam Esc davor – in der CI lagen
+// 4 ms zwischen Öffnen und Esc –, lief er beim Schließen noch nach, nahm den eben zurückgegebenen Fokus ins verschwindende
+// Fenster mit, und der Fokus landete auf <body>. Hier ohne Zeitglück: Öffnen und Esc in einem Zug, ohne ein Bild dazwischen.
+test("Schließen gibt den Fokus auch dann zurück, wenn Esc kommt, bevor das Fenster ein Bild lang stand", async () => {
+  await mausWeg();
+  // ein anderer Abschnitt als beim Öffnen über den Knopf: das Öffnen zeichnet dann zweimal (wie in der CI)
+  await s.seite.keyboard.press("F1");
+  await id("hilfe-abschnitt-tasten").click();
+  await s.seite.keyboard.press("Escape");
+  await expect(id("hilfe-fenster")).toHaveCount(0);
+  const r = await s.seite.evaluate(async () => {
+    const knopf = [...document.querySelectorAll<HTMLElement>('[data-testid="hilfe-knopf"]')].find((k) => k.offsetParent !== null)!;
+    knopf.focus();
+    knopf.click();
+    // nur Mikroaufgaben abwarten (Preact zeichnet darin neu) – kein Bild, kein Timer: der Fokus-Effekt steht noch aus
+    let fenster: HTMLElement | null = null;
+    for (let i = 0; i < 200 && !fenster; i++) {
+      await Promise.resolve();
+      fenster = document.querySelector<HTMLElement>('[data-testid="hilfe-fenster"]');
+    }
+    if (!fenster) return { offen: false, zu: false, fokus: "" };
+    for (let i = 0; i < 20; i++) await Promise.resolve(); // zweites Zeichnen (Abschnitt gewechselt)
+    fenster = document.querySelector<HTMLElement>('[data-testid="hilfe-fenster"]')!;
+    fenster.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    await new Promise<void>((f) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(f, 50))));
+    const a = document.activeElement as HTMLElement | null;
+    return { offen: true, zu: !document.querySelector('[data-testid="hilfe-fenster"]'), fokus: a === knopf ? "knopf" : `${a?.tagName ?? "nichts"}${a?.dataset.testid ? `:${a.dataset.testid}` : ""}` };
+  });
+  expect(r, await lagebericht(s.seite)).toEqual({ offen: true, zu: true, fokus: "knopf" });
 });
 
 test("Kontext-Hilfe: F1 bei laufendem Werkzeug springt auf dessen Eintrag; Esc schließt nur die Hilfe, das Werkzeug läuft weiter", async () => {

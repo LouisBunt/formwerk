@@ -7,14 +7,14 @@
 import assert from "node:assert/strict";
 import { strFromU8, unzipSync } from "fflate";
 import { geschlossenheit, ueberhaenge } from "../src/analyse/netz.ts";
-import { projektLesen, projektSchreiben } from "../src/app/projekt.ts";
-import { k, kernSetzen, laden, rueckgaengig, wiederholen, zustand } from "../src/app/zustand.ts";
+import { alsZustand, autosaveJetzt, gespeicherterZustand, nachfrage, ohneBezugText, ohneBezugVon, projektLesen, projektName, projektPfad, projektSchreiben, ungespeichert, ungespeichertKlaeren } from "../src/app/projekt.ts";
+import { k, kernSetzen, laden, rueckgaengig, uebernehmen, wiederholen, zustand } from "../src/app/zustand.ts";
 import type { KernV2, Vec3 } from "../src/kern2/protokoll.ts";
 import { anzeigeNetz } from "../src/netz/anzeigenetz.ts";
 import { netzDienst } from "../src/netz/dienst.ts";
 import { manifoldLaden, manifoldMasse, netzBoolean as mfBoolean, netzEbenenSchnitt } from "../src/netz/manifold.ts";
 import { aufbereiten, laengenPruefen, maengelText, pruefen, transformieren, volumen } from "../src/netz/netz.ts";
-import { netzAnlegen, netzBerichtVon, netzBoolean, netzReparieren, netzSchneiden, type NetzObjekt } from "../src/netz/objekte.ts";
+import { netzAnlegen, netzBerichtVon, netzBoolean, netzObjekt, netzReparieren, netzSchneiden, type NetzObjekt } from "../src/netz/objekte.ts";
 import { reparieren } from "../src/netz/reparatur.ts";
 import { GRENZE_DREIECKE, NetzFehler } from "../src/netz/typen.ts";
 import { LEERE_AUSWAHL, leereSzene, type SzObjekt } from "../src/szene/szene.ts";
@@ -397,6 +397,72 @@ await test(`[${kernArt}] Netz-Boolean mit einem Körper als Ziel: seine Maße (F
   await projektSchreiben();
 });
 
+// 1.1.1: das Netz unter den beiden behobenen Auslösern (Netz-Boolean oben, Erzeuger-Neubau). Ein Maß, dessen Bezug es
+// nicht mehr gibt, ließ projektSchreiben an der eigenen Prüfung scheitern („Tag … gibt es an … nicht“) – weder Strg+S
+// noch die automatische Sicherung gingen. Jetzt bleibt es aus der Datei, die Szene bleibt, wie sie ist.
+const quaderKern = async (ecke: Vec3, groesse: Vec3) => (await k().anfrage("primitiv", { def: { art: "quader", ecke, groesse } })).koerper;
+const koerperObjekt = (id: string, handle: number) => ({ id, name: id, art: "koerper", handle, platzierung: verschiebung([0, 0, 0]), sichtbar: true, gesperrt: false, druckbar: true, flaechenFarben: [] }) as SzObjekt;
+const flaechenZ = async (h: number) => (await k().anfrage("info", { handle: h })).flaechen.filter((f) => f.typ === "eben" && Math.abs(f.ebene!.normale[2]) > 0.99).map((f) => f.tag);
+const massObjekt = (id: string, ziele: unknown[], mehr: Record<string, unknown> = {}) => ({ id, name: `Maß ${id}`, art: "mass", massArt: "abstand", wert: 10, ziele, position: [0, 0, 20], platzierung: verschiebung([0, 0, 0]), sichtbar: true, gesperrt: false, ...mehr }) as SzObjekt;
+
+await test(`[${kernArt}] Speichern mit Maßen ohne Bezug (Ziel kein Körper mehr, Tag weg, Ziel fehlt, Maß an so einem Maß): sie stehen nicht in der Datei, die Szene bleibt; nach dem Öffnen fehlen genau sie, Rückgängig bringt den Stand davor samt Maß; andere Fehler bleiben Fehler`, async () => {
+  leer();
+  const [ha, hc] = [await quaderKern([0, 0, 0], [20, 20, 10]), await quaderKern([50, 0, 0], [10, 10, 10])];
+  laden({ szene: { ...leereSzene(), objekte: new Map([["a", koerperObjekt("a", ha)], ["c", koerperObjekt("c", hc)]]) }, auswahl: LEERE_AUSWAHL });
+  const [a1, a2] = await flaechenZ(ha), [c1, c2] = await flaechenZ(hc);
+  // Stand „Maße“: beide Maße haben ihren Bezug – speichert ohne Hinweis
+  const s0 = zustand.peek().szene;
+  uebernehmen("Maße", { szene: { ...s0, objekte: new Map([...s0.objekte, ["mA", massObjekt("mA", [{ objekt: "a", tag: a1 }, { objekt: "a", tag: a2 }])], ["mC", massObjekt("mC", [{ objekt: "c", tag: c1 }, { objekt: "c", tag: c2 }])]]) }, auswahl: LEERE_AUSWAHL });
+  const s1 = zustand.peek().szene;
+  assert.equal(ohneBezugText(await projektSchreiben()), null);
+  // Stand „Umbau“: a ist (unter gleicher Id) ein Netz – mA verliert seine Flächen; dazu ein Maß an einem Tag, den es an
+  // c nicht gibt, eins an einem Objekt, das fehlt, und (vor mA in der Liste) eins, das an mA hängt. mC und das
+  // Punktmaß mPunkt haben ihren Bezug. Die Komponente nennt ein Maß ohne und eins mit Bezug.
+  const objekte = new Map<string, SzObjekt>([
+    ["mKette", massObjekt("mKette", [{ objekt: "mA", punkt: [0, 0, 0] }, { objekt: "c", punkt: [50, 0, 0] }])],
+    ["a", netzObjekt("a", welded(quaderSuppe([0, 0, 0], [20, 20, 10])), { id: "a" })],
+    ["c", s1.objekte.get("c")!],
+    ["mA", s1.objekte.get("mA")!],
+    ["mC", s1.objekte.get("mC")!],
+    ["mTag", massObjekt("mTag", [{ objekt: "c", tag: 987654 }, { objekt: "c", tag: c1 }])],
+    ["mFehlt", massObjekt("mFehlt", [{ objekt: "gibtsNicht", punkt: [0, 0, 0] }, { objekt: "c", punkt: [50, 0, 0] }])],
+    ["mPunkt", massObjekt("mPunkt", [{ objekt: "c", punkt: [50, 0, 0] }, { objekt: "c", punkt: [60, 0, 0] }])],
+  ]);
+  uebernehmen("Umbau", { szene: { ...s1, objekte, komponenten: [{ id: "k1", name: "K", objekte: ["c", "mTag", "mC"] }] }, auswahl: LEERE_AUSWAHL });
+  const jetzt = zustand.peek();
+  const daten = await projektSchreiben(); // scheiterte: „mA: Tag … gibt es an a nicht“
+  assert.equal(zustand.peek(), jetzt, "die Szene im Programm bleibt unverändert");
+  assert.deepEqual([...jetzt.szene.objekte.keys()], ["mKette", "a", "c", "mA", "mC", "mTag", "mFehlt", "mPunkt"]);
+  assert.deepEqual(ohneBezugVon(daten).map((m) => m.id), ["mKette", "mA", "mTag", "mFehlt"]);
+  assert.equal(ohneBezugText(daten), "4 Maße ohne Bezug wurden nicht gespeichert: „Maß mKette“, „Maß mA“, „Maß mTag“ und 1 weiteres");
+  // Geöffnet fehlen genau diese vier – Reihenfolge, die übrigen Maße und die Komponente (ohne den Verweis) sonst gleich
+  const wieder = await projektLesen(daten);
+  assert.deepEqual([...wieder.objekte.keys()], ["a", "c", "mC", "mPunkt"]);
+  assert.deepEqual([wieder.objekte.get("a")!.art, wieder.objekte.get("c")!.art], ["netz", "koerper"]);
+  assert.deepEqual(wieder.objekte.get("mC"), jetzt.szene.objekte.get("mC"));
+  assert.deepEqual(wieder.objekte.get("mPunkt"), jetzt.szene.objekte.get("mPunkt"));
+  assert.deepEqual(wieder.komponenten, [{ id: "k1", name: "K", objekte: ["c", "mC"] }]);
+  // Verlauf in der Datei: der Schritt davor ist der Stand „Maße“ – a wieder ein Körper, mA mit seinen Flächen (stand
+  // der Unterschied gegen die Szene im Programm statt gegen die geschriebene, fehlte mA hier still)
+  laden(alsZustand(wieder));
+  assert.ok(rueckgaengig(), "Verlauf aus der Datei");
+  const davor = zustand.peek().szene;
+  assert.deepEqual([...davor.objekte.keys()], ["a", "c", "mA", "mC"]);
+  assert.equal(davor.objekte.get("a")!.art, "koerper");
+  assert.deepEqual((davor.objekte.get("mA") as { ziele: unknown }).ziele, [{ objekt: "a", tag: a1 }, { objekt: "a", tag: a2 }]);
+  assert.deepEqual(davor.komponenten, []);
+  assert.equal(ohneBezugText(await projektSchreiben()), null, "der Stand davor speichert ohne Hinweis");
+  assert.ok(wiederholen());
+  assert.deepEqual([...zustand.peek().szene.objekte.keys()], ["a", "c", "mC", "mPunkt"]);
+  assert.equal(ohneBezugText(await projektSchreiben()), null);
+  // Alles andere lehnt die Prüfung weiter ab: ein Maß, das auf sich selbst zeigt; ein Radius mit zwei Zielen
+  const s2 = zustand.peek().szene;
+  laden({ szene: { ...s2, objekte: new Map([...s2.objekte, ["mSelbst", massObjekt("mSelbst", [{ objekt: "mSelbst", punkt: [0, 0, 0] }, { objekt: "c", punkt: [50, 0, 0] }])]]) }, auswahl: LEERE_AUSWAHL });
+  await assert.rejects(projektSchreiben(), /mSelbst: Maß zeigt auf sich selbst/);
+  laden({ szene: { ...s2, objekte: new Map([...s2.objekte, ["mRadius", massObjekt("mRadius", [{ objekt: "c", tag: c1 }, { objekt: "c", tag: c2 }], { massArt: "radius" })]]) }, auswahl: LEERE_AUSWAHL });
+  await assert.rejects(projektSchreiben(), /mRadius: radius braucht genau eine Fläche oder Kante/);
+});
+
 await test(`[${kernArt}] Netz schneiden an einem Netz, das allein in seiner Gruppe liegt: die Gruppe bleibt, beide Hälften liegen darin; Speichern/Laden geht`, async () => {
   leer();
   const id = await netzAnlegen("Würfel", quaderSuppe([0, 0, 0], [10, 10, 10]));
@@ -466,6 +532,79 @@ await test(`[${kernArt}] Export als Netz (STL): Normalen neu, Dreiecke wie im Ne
   const wieder = welded(suppe);
   assert.ok(pruefen(wieder).geschlossen);
   assert.ok(relativ(volumen(wieder), 6000) < 1e-6, `${volumen(wieder)}`); // positiv trotz Spiegelung
+});
+
+// Kommt zuletzt: meldet den Befehlskatalog an und stellt für die Dauer des Tests eine Desktop-Brücke hin (window.formwerk)
+await test(`[${kernArt}] Maße ohne Bezug melden: Speichern von Hand jedes Mal als Warnung hinter „Gespeichert: …“, die automatische Sicherung je Stand einmal (ihre Info zählt nur, was in der Sicherung steht); Speichern über die Ungespeichert-Nachfrage hält einmal an; ohne solche Maße bleibt es bei der Info und die Nachfrage macht weiter`, async () => {
+  (await import("../src/befehle/katalog.ts")).katalogAnmelden();
+  (await import("../src/werkzeuge/datei.ts")).dateiAnmelden();
+  const { meldung, starten } = await import("../src/befehle/rahmen.ts");
+  leer();
+  const hc = await quaderKern([0, 0, 0], [10, 10, 10]);
+  laden({ szene: { ...leereSzene(), objekte: new Map([["c", koerperObjekt("c", hc)]]) }, auswahl: LEERE_AUSWAHL });
+  const [c1, c2] = await flaechenZ(hc);
+  const s0 = zustand.peek().szene;
+  laden({ szene: { ...s0, objekte: new Map([...s0.objekte, ["mC", massObjekt("mC", [{ objekt: "c", tag: c1 }, { objekt: "c", tag: c2 }])], ["mWeg", massObjekt("mWeg", [{ objekt: "c", tag: 987654 }, { objekt: "c", tag: c1 }])]]) }, auswahl: LEERE_AUSWAHL });
+  const dateien: Uint8Array[] = [], sitzungen: Uint8Array[] = [], infos: { objekte: number }[] = [];
+  const w = globalThis as { window?: unknown };
+  w.window = { formwerk: { speichern: async (_vorschlag: string, daten: Uint8Array) => (dateien.push(daten), "/tmp/probe.3mf"), sitzungSchreiben: async (daten: Uint8Array, info: string) => void (sitzungen.push(daten), infos.push(JSON.parse(info))), sitzungLoeschen: async () => {} } };
+  const warnung = "1 Maß ohne Bezug wurde nicht gespeichert: „Maß mWeg“";
+  const ids = async (d: Uint8Array) => [...(await projektLesen(d, { verlauf: false })).objekte.keys()];
+  try {
+    // automatische Sicherung: geht (scheiterte bisher an jedem Versuch), meldet je Stand einmal
+    assert.equal(await autosaveJetzt(), true);
+    assert.deepEqual(meldung.peek(), { text: `Automatische Sicherung: ${warnung}`, art: "warnung" });
+    assert.deepEqual(await ids(sitzungen[0]!), ["c", "mC"]);
+    assert.equal(infos[0]!.objekte, 2, "die Info fürs Startfenster zählt das weggelassene Maß nicht mit");
+    meldung.value = null;
+    assert.equal(await autosaveJetzt(), true);
+    assert.equal(meldung.peek(), null, "derselbe Stand: nicht noch einmal");
+    const s1 = zustand.peek().szene;
+    uebernehmen("Umbenennen", { szene: { ...s1, objekte: new Map([...s1.objekte, ["c", { ...s1.objekte.get("c")!, name: "Klotz" }]]) }, auswahl: LEERE_AUSWAHL });
+    assert.equal(await autosaveJetzt(), true);
+    assert.deepEqual(meldung.peek(), { text: `Automatische Sicherung: ${warnung}`, art: "warnung" }, "neuer Stand: wieder");
+    // Speichern über die Ungespeichert-Nachfrage (Beenden, Neu, Öffnen, Update): gespeichert, aber es geht nicht sofort
+    // weiter – sonst wäre das Fenster zu, bevor die Warnung zu lesen ist. Beim zweiten Mal ohne Nachfrage weiter.
+    const klaeren = async (wahl: "speichern" | "verwerfen" | "abbrechen") => {
+      const p = ungespeichertKlaeren("Beenden");
+      assert.equal(nachfrage.peek()?.was, "Beenden");
+      nachfrage.peek()!.antworten(wahl);
+      return p;
+    };
+    assert.equal(ungespeichert.peek(), true);
+    assert.equal(await klaeren("speichern"), false, "Maß ohne Bezug: erst die Warnung zeigen");
+    assert.deepEqual(meldung.peek(), { text: `Gespeichert: /tmp/probe.3mf · ${warnung} – „Beenden“ angehalten, noch einmal wählen macht weiter`, art: "warnung" });
+    assert.deepEqual(await ids(dateien[0]!), ["c", "mC"]);
+    assert.equal(ungespeichert.peek(), false, "gespeichert ist der Stand trotzdem");
+    assert.equal(await ungespeichertKlaeren("Beenden"), true);
+    assert.equal(nachfrage.peek(), null, "nichts mehr zu verlieren: keine zweite Nachfrage");
+    // Speichern von Hand: jedes Mal; der Stand gilt als gespeichert, die Szene behält das Maß
+    for (let i = 0; i < 2; i++) {
+      assert.equal((await starten("datei.speichern")).status, "fertig");
+      assert.deepEqual(meldung.peek(), { text: `Gespeichert: /tmp/probe.3mf · ${warnung}`, art: "warnung" });
+    }
+    assert.equal(gespeicherterZustand.peek(), zustand.peek());
+    assert.ok(zustand.peek().szene.objekte.has("mWeg"));
+    assert.deepEqual(await ids(dateien[2]!), ["c", "mC"]);
+    // ohne das Maß: schlichte Info, die automatische Sicherung meldet nichts
+    const s2 = zustand.peek().szene;
+    uebernehmen("Maß löschen", { szene: { ...s2, objekte: new Map([...s2.objekte].filter(([id]) => id !== "mWeg")) }, auswahl: LEERE_AUSWAHL });
+    meldung.value = null;
+    assert.equal(await autosaveJetzt(), true);
+    assert.equal(meldung.peek(), null);
+    assert.equal(infos.at(-1)!.objekte, 2);
+    assert.equal(await klaeren("speichern"), true, "ohne Maß ohne Bezug geht es nach dem Speichern gleich weiter");
+    assert.deepEqual(meldung.peek(), { text: "Gespeichert: /tmp/probe.3mf", art: "info" });
+    assert.deepEqual(await ids(dateien.at(-1)!), ["c", "mC"]);
+    assert.equal((await starten("datei.speichern")).status, "fertig");
+    assert.deepEqual(meldung.peek(), { text: "Gespeichert: /tmp/probe.3mf", art: "info" });
+  } finally {
+    delete w.window;
+    projektPfad.value = null;
+    projektName.value = "Neues Projekt";
+    gespeicherterZustand.value = null;
+    meldung.value = null;
+  }
 });
 
 console.log(`\nAlle ${n} Netz-Tests bestanden (${kernArt}).`);

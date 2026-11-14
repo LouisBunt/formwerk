@@ -12,6 +12,7 @@ export type Punkt3 = [number, number, number];
 export interface TestAnbieter {
   szene(): unknown; // JSON-taugliche Momentaufnahme: Objekte, Volumen, Anzahlen, IDs
   kernBeschaeftigt(): boolean;
+  bildStand?(): { ansicht: number; bild: number } | null; // aktive Ansicht und ihr Zähler fertig gezeichneter Bilder (null: keine Ansicht) – für untaetig
   welt2bild(p: Punkt3): { x: number; y: number } | null; // Fensterkoordinaten (clientX/Y) oder null hinter der Kamera
   kamera?(): { position: Punkt3; ziel: Punkt3; fov: number; ortho: boolean } | null; // F13 A1
   anordnungSetzen?(id: string): void; // F14: Anordnung wählen (Werkstatt, Werkbank, Geführt, Klassisch)
@@ -37,7 +38,7 @@ declare global {
   interface Window {
     formwerkTest?: boolean;
     formwerkUnsichtbar?: boolean; // eigene unsichtbare Fern-Instanz (preload.cjs): kein Live-Modus, kein Zeiger
-    formwerkOhneNativ?: boolean; // Windows-Paket ohne natives Addon (preload.cjs)
+    formwerkOhneNativ?: boolean; // kein natives Addon oder FORMWERK_OHNE_NATIV=1 (preload.cjs)
     __fw?: TestSchnittstelle;
   }
 }
@@ -52,15 +53,32 @@ export function testSchnittstelleEinrichten(a: TestAnbieter) {
   window.__fw = {
     version: 1,
     szene: () => JSON.parse(JSON.stringify(a.szene())),
-    // Untätig = der Kern rechnet nicht und zwei Bilder lang hat sich daran nichts geändert
+    // Untätig = der Kern rechnet nicht, drei Prüfungen lang hat sich daran nichts geändert UND die Ansicht hat seither
+    // zwei Bilder fertig gezeichnet. Die Prüfung läuft über einen Zeitgeber, die Ansicht über Bilder: Greifer-Lage,
+    // Kamerafahrt (kameraBewegt) und Hover entstehen erst im nächsten Bild. Ohne die Bild-Bedingung kam `untaetig` auf
+    // langsamen Rechnern (CI, SwiftShader) zurück, bevor ein Bild lief – der Test las den Greifer vom Stand davor
+    // (1.1.1). Zeichnet die Ansicht nicht (keine Ansicht, verdecktes Fenster), genügen 2 s Ruhe.
     untaetig: (zeitlimitMs = 30_000) =>
       new Promise((erfuellen, ablehnen) => {
-        const ende = performance.now() + zeitlimitMs;
+        const beginn = performance.now();
+        const ende = beginn + zeitlimitMs;
         let ruhig = 0;
+        const ohneBild = Math.min(2000, zeitlimitMs / 2); // so lange Ruhe genügt, wenn die Ansicht nicht zeichnet
+        let ab = a.bildStand?.() ?? null; // Ansicht und Bildzähler beim Aufruf bzw. bei der letzten Unruhe
+        let seit = beginn;
         const pruefen = () => {
-          ruhig = a.kernBeschaeftigt() ? 0 : ruhig + 1;
-          if (ruhig >= 3) return erfuellen();
-          if (performance.now() > ende) return ablehnen(new Error(`Kern nach ${zeitlimitMs} ms noch beschäftigt`));
+          const jetzt = performance.now();
+          const nun = a.bildStand?.() ?? null;
+          const beschaeftigt = a.kernBeschaeftigt();
+          // neu zählen: der Kern rechnet, oder die Ansicht kam, ging oder ist eine andere (Anordnungswechsel)
+          if (beschaeftigt || nun?.ansicht !== ab?.ansicht) {
+            ab = nun;
+            seit = jetzt;
+          }
+          ruhig = beschaeftigt ? 0 : ruhig + 1;
+          const bilder = nun && ab ? nun.bild - ab.bild : null;
+          if (ruhig >= 3 && (bilder === null || bilder >= 2 || jetzt - seit > ohneBild)) return erfuellen();
+          if (jetzt > ende) return ablehnen(new Error(ruhig < 3 ? `Kern nach ${zeitlimitMs} ms noch beschäftigt` : `Ansicht hat nach ${zeitlimitMs} ms noch kein Bild gezeichnet`));
           setTimeout(pruefen, 16);
         };
         pruefen();

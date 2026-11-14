@@ -41,6 +41,12 @@ const neuerOrdner = (praefix = "formwerk-p5-") => { const o = mkdtempSync(join(t
 const lesen = (datei) => JSON.parse(readFileSync(datei, "utf8"));
 
 // ── Attrappe ──────────────────────────────────────────────────────────────────────────────────────
+// Ohne gebautes natives Addon (CI, test:ci) startet kernprozess.cjs keinen Kern-Host – die Sitzungs- und
+// Neustart-Prüfungen fänden dann keinen Fork. Die Attrappe lädt das Addon nie; hier gilt es als vorhanden.
+const fsModul = require("node:fs");
+const gibtEs = fsModul.existsSync;
+fsModul.existsSync = (p) => (typeof p === "string" && p.endsWith("formwerk_native.node")) || gibtEs(p);
+
 // lastMs: der nachgebaute Kern-Host braucht so lange zum Beenden (Last nachstellen)
 function attrappe({ nutzer, sperreFrei = true, lastMs = 0 }) {
   const aufrufe = [];
@@ -101,7 +107,8 @@ function attrappe({ nutzer, sperreFrei = true, lastMs = 0 }) {
 // main.cjs liest die Umgebung beim Laden – je Fall frisch laden
 async function mainStarten(env, optionen = {}) {
   const alt = { ...process.env };
-  for (const k of ["FORMWERK_TEST", "FORMWERK_NUTZERDATEN", "FORMWERK_UI", "FORMWERK_FERN", "VITE_DEV_SERVER_URL"]) delete process.env[k];
+  // FORMWERK_OHNE_NATIV (test:ci setzt es) schaltete hier den Kern-Host ab – die Attrappe braucht ihn
+  for (const k of ["FORMWERK_TEST", "FORMWERK_NUTZERDATEN", "FORMWERK_UI", "FORMWERK_FERN", "VITE_DEV_SERVER_URL", "FORMWERK_OHNE_NATIV"]) delete process.env[k];
   Object.assign(process.env, env);
   delete require.cache[MAIN];
   delete require.cache[KERN];

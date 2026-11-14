@@ -48,7 +48,7 @@ export const ZERLEGER_SKRIPT: SkriptHilfe = {
     "Loch-Ø = d + Zugabe der Lage + 2 × Klebespalt (Buche: 8,6 stehend rund / 8,5 liegend Tropfen) – Startwerte, nicht eingemessen; Platzhalter-Stäbe einer Armierung sind Sperrzonen",
     "Ø-Stufen: passt der gewählte Dübel nicht (Fläche zu schmal, Loch zu flach), nimmt die Fläche den nächstkleineren Stab aus dem Katalog (Buche Ø8 → Buche Ø6 → CFK Ø4 → CFK Ø3); passt keiner, bleibt sie ohne Dübel (Warnung). Löcher bis Ø 5 enden flach",
     "Mittelebene: jede Hälfte liegt in Drucklage mit der Schnittfläche auf dem Bett (ist eine ebene Außenseite größer, auf ihr), Passstifte auf den Überlappungen; versetzt = Schicht darüber an den Zellmitten geschnitten (Mauerwerksverband, Endstücke halb so lang)",
-    "Stab auto: größter CFK-Stab mit Wand ≥ 3 über mindestens die halbe Länge, Kanal achteckig mit 5 mm Endwand; mit Mittelebene als Rinne in ihr (Längsfase am Rinnenmund), sonst geschlossen durch die Querfugen – kommt ihm ein Schnitt parallel zur Achse näher als 3 mm Wand, liegt er als Rinne in dieser Fuge; der Kanal ist Sperrzone für die Dübel",
+    "Stab auto: größter CFK-Stab mit Wand ≥ 3 über mindestens die halbe Länge, Kanal achteckig mit 5 mm Endwand; mit Mittelebene als Rinne in ihr (Längsfase am Rinnenmund, sie zählt zur Wand), sonst geschlossen durch die Querfugen – kommt ihm ein Schnitt parallel zur Achse näher als 3 mm Wand, liegt er als Rinne in dieser Fuge; der Kanal ist Sperrzone für die Dübel",
     "Ø-Stufen-Hinweis nennt, woran der gewählte Ø scheiterte: zu schmal (auch neben dem Stabkanal), Loch zu flach, zu nah an einem anderen Dübel derselben Zelle",
   ],
   beispiele: [

@@ -56,6 +56,7 @@ test("Startseite ist Oberfläche 2.0 – auch mit FORMWERK_UI=1 (die 0.1 ist sei
 });
 
 test("zweiter Start mit demselben Nutzerordner: ein Fenster, Journal und Sitzung bleiben", async () => {
+  test.skip(process.env.FORMWERK_OHNE_NATIV === "1", "das Kern-Journal schreibt nur der native Kern (FORMWERK_OHNE_NATIV=1)");
   test.setTimeout(120_000);
   const o = neuerOrdner();
   const a = await starten(o);
@@ -97,6 +98,7 @@ test("zweiter Start mit demselben Nutzerordner: ein Fenster, Journal und Sitzung
 });
 
 test("Absturz des Hauptprozesses: der nächste Start übernimmt Sitzung samt Journal", async () => {
+  test.skip(process.env.FORMWERK_OHNE_NATIV === "1", "das Kern-Journal schreibt nur der native Kern (FORMWERK_OHNE_NATIV=1)");
   test.setTimeout(120_000);
   const o = neuerOrdner();
   const a = await starten(o);

@@ -66,6 +66,10 @@ async function waehlen(id: string) {
 
 let a: Obj, oben: Obj;
 
+// Die Tests bauen aufeinander auf: Scheitert einer, läuft beim zweiten Versuch (CI) die ganze Datei neu – nicht nur der
+// gescheiterte Test auf einer frischen, leeren App.
+test.describe.configure({ mode: "serial" });
+
 test.beforeAll(async () => {
   s = await appStarten();
   await ruhig();
@@ -227,6 +231,8 @@ test("Ebene mittig (Oberseite + rechte Seite gewählt) und im Winkel an der Vord
 test("Oberseite wegschneiden → Ebene verwaist (gestrichelt, Zustand), Undo folgt wieder, Redo verwaist", async () => {
   await s.seite.keyboard.press("Escape");
   const werkzeug = await quader(0, -5, 40, 30, 20);
+  // getippte Maße gehen nach +x/+y, egal wo die Maus steht (1.1.1: stehender Zeiger hinter der Befehlssuche)
+  expect(nahe(werkzeug.platzierung.slice(12, 14), [20, 10])).toBe(true);
   await waehlen(werkzeug.id);
   await s.seite.locator(".ansicht2-canvas").hover();
   await s.seite.keyboard.press("g");

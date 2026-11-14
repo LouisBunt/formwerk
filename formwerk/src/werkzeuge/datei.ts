@@ -3,7 +3,7 @@
 // je Datei ein Verlaufsschritt; früher nur STEP, G19a).
 
 import { aktiveAnsicht2 } from "../app/ansicht/bindung2.ts";
-import { alsZustand, gespeicherterZustand, projektLesen, projektMeldung, projektName, projektPfad, projektSchreiben } from "../app/projekt.ts";
+import { alsZustand, gespeicherterZustand, ohneBezugText, projektLesen, projektMeldung, projektName, projektPfad, projektSchreiben, vonHandOhneBezugMerken } from "../app/projekt.ts";
 import { laden, neu, zustand } from "../app/zustand.ts";
 import { meldung } from "../befehle/rahmen.ts";
 import { ausfuehrungSetzen, befehl, direktSetzen } from "../befehle/register.ts";
@@ -28,7 +28,11 @@ async function speichern(unter: boolean) {
     projektName.value = pfad.split(/[\\/]/).pop()!.replace(/\.3mf$/i, "");
   }
   gespeicherterZustand.value = z;
-  meldung.value = { text: pfad ? `Gespeichert: ${pfad}` : "Projekt heruntergeladen", art: "info" };
+  // Maße ohne Bezug stehen nicht in der Datei (projektSchreiben), in der Szene bleiben sie – jedes Mal als Warnung
+  const text = pfad ? `Gespeichert: ${pfad}` : "Projekt heruntergeladen";
+  const ohne = ohneBezugText(daten);
+  meldung.value = ohne ? { text: `${text} · ${ohne}`, art: "warnung" } : { text, art: "info" };
+  vonHandOhneBezugMerken(ohne && `${text} · ${ohne}`); // die Ungespeichert-Nachfrage hält damit einmal an (app/projekt.ts)
 }
 
 async function oeffnen() {

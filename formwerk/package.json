@@ -1,6 +1,6 @@
 {
   "name": "formwerk",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "private": true,
   "description": "Formwerk – CAD für den 3D-Druck (Electron + three.js + OpenCascade)",
   "license": "MIT OR Apache-2.0",

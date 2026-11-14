@@ -38,6 +38,28 @@ export async function appStarten(opts: { ordner?: string } = {}): Promise<Sitzun
 export const fw = <T>(seite: Page, f: (fw: TestSchnittstelle) => T | Promise<T>) =>
   seite.evaluate(`(${f.toString()})(window.__fw)`) as Promise<T>;
 
+// Lagebericht für Fehlermeldungen (CI): Auswahl, Befehl, Modus, Hover, Kamera, Fenster, Fokus – als eine Zeile JSON.
+// Gedacht für `expect(…, await lagebericht(seite))`, damit ein roter Lauf ohne Trace sagt, woran es lag.
+export async function lagebericht(seite: Page, punkte: Record<string, [number, number, number]> = {}): Promise<string> {
+  const r = await seite.evaluate((punkte) => {
+    const f = window.__fw!;
+    const z = f.szene() as unknown as Record<string, unknown> & { objekte: { id: string; art: string; sichtbar?: boolean }[] };
+    const c = document.querySelector(".ansicht2-canvas")?.getBoundingClientRect();
+    const a = document.activeElement;
+    return {
+      auswahl: z.auswahl, befehl: z.befehl, modus: z.modus, hinweis: z.hinweis, darstellung: z.darstellung, gizmo: z.gizmo, ansicht: z.ansicht,
+      objekte: z.objekte.map((o) => `${o.id}:${o.art}${o.sichtbar === false ? ":aus" : ""}`),
+      kamera: (f as unknown as { kamera?: () => unknown }).kamera?.() ?? null,
+      bild: Object.fromEntries(Object.entries(punkte).map(([k, p]) => [k, f.welt2bild(p)])),
+      canvas: c ? [c.x, c.y, c.width, c.height] : null,
+      fenster: [innerWidth, innerHeight, devicePixelRatio],
+      fokus: document.hasFocus(),
+      aktiv: a ? (a.outerHTML.length > 220 ? a.outerHTML.slice(0, 220) + "…" : a.outerHTML) : null,
+    };
+  }, punkte);
+  return JSON.stringify(r);
+}
+
 // Ältere Specs (vor F14) rechnen mit der Klassisch-Anordnung (Vorschlagsleiste, Seiten wie 0.8); seit 0.8.7 ist Werkstatt der Standard
 export async function klassisch(seite: Page): Promise<void> {
   await seite.evaluate(() => window.__fw!.anordnungSetzen("klassisch"));

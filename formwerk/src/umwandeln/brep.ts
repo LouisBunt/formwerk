@@ -416,12 +416,14 @@ export function brepBauen(an: UmwandelnAnalyse, o: { vorschau?: boolean } = {}):
     for (const d of ds)
       if (d.kanten.length < 3 && !d.kanten.some(([id]) => kanten[id].art === "kreis")) {
         // Weit vom Ursprung der Datei sind Float32-Punkte grob gerastert (bei 30 m etwa 0,004 mm): Facetten unter
-        // 50 × Rauschen gelten als hauchdünn (analyse.ts stueckeWachsen) und hängen sich an Nachbarn – feine Bohrungen
-        // fallen dann zusammen. Das ist kein Fehler des Netzes selbst; die Meldung sagt, woran es liegt.
+        // 50 × Rauschen gelten als hauchdünn (analyse.ts stueckeWachsen). Sind sie höher als die Toleranz, bilden sie
+        // seit 1.1.1 eigene Stücke (feine Bohrung bleibt Zylinder); schmalere hängen sich weiter an Nachbarn und
+        // können so eine Fläche zusammenfallen lassen. Das ist kein Fehler des Netzes selbst; die Meldung sagt, woran
+        // es liegt.
         const duenn = 50 * topo.rauschen;
         if (duenn >= 0.1) {
           const m = Math.round(topo.rauschen / 2.4e-7 / 1000);
-          throw new NetzFehler("unbekannt", `Umwandlung: eine Fläche fällt zu einer Linie zusammen – wahrscheinlich, weil das Netz weit draußen liegt: es liegt etwa ${m} m vom Ursprung seiner Datei – so weit draußen sind die Punkte zu grob gerastert für Facetten unter ${duenn.toLocaleString("de-DE", { maximumFractionDigits: 2 })} mm. In der Quelle an den Ursprung legen und neu importieren (Verschieben in Formwerk ändert die gespeicherten Punkte nicht)`, { reparierbar: false });
+          throw new NetzFehler("unbekannt", `Umwandlung: eine Fläche fällt zu einer Linie zusammen – wahrscheinlich, weil das Netz weit draußen liegt: es liegt etwa ${m} m vom Ursprung seiner Datei – so weit draußen sind die Punkte zu grob gerastert für Facetten, die schmaler sind als die Toleranz (${toleranz.toLocaleString("de-DE")} mm). Kleinere Toleranz versuchen oder in der Quelle an den Ursprung legen und neu importieren (Verschieben in Formwerk ändert die gespeicherten Punkte nicht)`, { reparierbar: false });
         }
         throw new NetzFehler("unbekannt", "Umwandlung: eine Fläche fällt zu einer Linie zusammen", { reparierbar: false });
       }

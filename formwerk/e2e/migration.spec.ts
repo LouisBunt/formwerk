@@ -9,6 +9,8 @@ import { readFileSync } from "node:fs";
 import { appStarten, fw, type Sitzung } from "./app.ts";
 
 test.describe.configure({ mode: "serial" });
+// zoo-zaribo.3mf (mit 0.8 und dem nativen Kern gespeichert) trägt BREP binär – das liest nur der native Kern
+test.skip(process.env.FORMWERK_OHNE_NATIV === "1", "nativer Kern nicht gebaut (FORMWERK_OHNE_NATIV=1)");
 let s: Sitzung;
 type Objekt = { id: string; art: string; name: string; handle: number | null; platzierung: number[] };
 type Szene = { objekte: Objekt[]; auswahl: { objekte: string[] }; befehl: string | null; hinweis: string | null; felder: { name: string; wert: number | string | null }[] };

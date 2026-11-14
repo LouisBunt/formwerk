@@ -6,7 +6,10 @@
 //    einziger Fächer – sonst NetzFehler „nicht-manifold“ (mit Hinweis auf „Netz reparieren“). Grenze: maxDreiecke.
 // 2. Ebene Flächenstücke durch Wachsen: Nachbar-Dreiecke mit Normalenwinkel ≤ EBEN_WINKEL (plus Rundungsrauschen der
 //    Float32-Punkte) und allen Ecken höchstens `toleranz` von der laufend angepassten Ebene. Hauchdünne Dreiecke
-//    (Höhe < 5 % der Toleranz) haben keine verlässliche Normale und gehen an den Nachbarn ihrer längsten Kante.
+//    (Höhe < 5 % der Toleranz oder < 50 × Punktraster) haben keine verlässliche Normale und gehen an den Nachbarn
+//    ihrer längsten Kante. 1.1.1: weit vom Datei-Ursprung ist das Raster grob (bei 30 m gelten Facetten unter 0,36 mm
+//    als hauchdünn) – Dreiecke, die höher sind als die Toleranz, hängen dann nur an, wo ihre Ecken in der Nachbar-Ebene
+//    liegen, und wachsen sonst unter sich zu eigenen Stücken (feine Bohrung: wieder ein Zylinder).
 // 3. Zylinder (wenn nicht „nur eben“): Flächenstücke, die über flache Knicke (≤ ZYL_KNICK) zusammenhängen und deren
 //    Normalen alle quer zu einer gemeinsamen Achse stehen (Achse = kleinster Eigenvektor von Σ A·n·nᵀ). Kreis per
 //    Ausgleich (algebraisch, dann geometrisch samt Achsrichtung, Levenberg–Marquardt); Stücke, deren Ecken mehr als
@@ -308,12 +311,17 @@ function stueckeWachsen(topo: Topologie, toleranz: number): { stueck: Int32Array
   const { P, T, A, H, zwilling } = topo;
   const nT = T.length / 3;
   const stueck = new Int32Array(nT).fill(-1);
-  // hauchdünn: Höhe unter 5 % der Toleranz (Normale unzuverlässig)
-  const flach = (t: number) => H[t] < Math.max(0.05 * toleranz, 50 * topo.rauschen) || A[t] === 0;
-  const reihe = [...Array(nT).keys()].filter((t) => !flach(t)).sort((a, b) => A[b] - A[a]);
+  // hauchdünn: Höhe unter 5 % der Toleranz oder unter 50 × Raster der Float32-Punkte (Normale unzuverlässig)
+  const duennAb = Math.max(0.05 * toleranz, 50 * topo.rauschen);
+  const flach = (t: number) => H[t] < duennAb || A[t] === 0;
+  // … davon „nur grob gerastert“: höher als die Toleranz, also kein Splitter – nur weit vom Datei-Ursprung (ab etwa
+  // 83 000 × Toleranz, bei 0,01 mm gut 0,8 m), wo das Raster die Normale schmaler Facetten verdirbt. Solche Dreiecke
+  // sind echte Fläche (Facetten einer feinen Bohrung): die Spitze liegt nicht mehr von selbst in der Toleranz der
+  // Nachbar-Ebene, darum hängen sie nur dort an, wo ihre Ecken passen, und bilden sonst eigene Stücke
+  const gerastert = (t: number) => H[t] >= toleranz && H[t] < duennAb && A[t] > 0;
   const stuecke: Stueck[] = [];
-  for (const s of reihe) {
-    if (stueck[s] >= 0) continue;
+  // Ein Stück ab dem Dreieck s über die Nachbarn wachsen lassen, die `darf` zulässt
+  const wachsen = (s: number, darf: (u: number) => boolean) => {
     const id = stuecke.length;
     const dreiecke = [s];
     stueck[s] = id;
@@ -325,7 +333,7 @@ function stueckeWachsen(topo: Topologie, toleranz: number): { stueck: Int32Array
       const t = dreiecke[q];
       for (let k = 0; k < 3; k++) {
         const u = dreieckVon(zwilling[3 * t + k]);
-        if (stueck[u] >= 0 || flach(u)) continue;
+        if (stueck[u] >= 0 || !darf(u)) continue;
         const nu = nrm(topo, u);
         const rausch = Math.atan(topo.rauschen * 4 / Math.max(H[u], 1e-30));
         if (dot(nu, n) < Math.cos(EBEN_WINKEL + rausch)) continue;
@@ -339,28 +347,54 @@ function stueckeWachsen(topo: Topologie, toleranz: number): { stueck: Int32Array
     }
     const e = ebeneAusDreiecken(topo, dreiecke);
     stuecke.push({ dreiecke, flaeche: as, normale: e.normale, abstand: e.abstand, punkte: e.punkte });
-  }
+  };
+  const fest = (u: number) => !flach(u);
+  const reihe = [...Array(nT).keys()].filter(fest).sort((a, b) => A[b] - A[a]);
+  for (const s of reihe) if (stueck[s] < 0) wachsen(s, fest);
   // Hauchdünne Dreiecke: an das Stück über ihrer längsten Kante – nur dort liegt die Spitze sicher nah (höchstens die
   // Höhe) an dessen Fläche. Ist dieser Nachbar selbst noch frei, in der nächsten Runde; am Ende über irgendeine Kante.
-  for (let runde = 0; runde < 40; runde++) {
-    let offen = 0, dazu = 0;
-    for (let t = 0; t < nT; t++) {
-      if (stueck[t] >= 0) continue;
-      let best = -1, bestL = -1;
-      for (let k = 0; k < 3; k++) {
-        const l = len(sub(punkt(P, T[3 * t + k]), punkt(P, T[3 * t + ((k + 1) % 3)])));
-        if (l > bestL) (bestL = l), (best = dreieckVon(zwilling[3 * t + k]));
+  // Grob gerasterte (Höhe über der Toleranz) nur an ein Nachbarstück, in dessen Ebene alle drei Ecken liegen (zuerst
+  // das über der längsten Kante, sonst gleich ein anderes passendes).
+  const passt = (t: number, u: number) => {
+    if (stueck[u] < 0) return false;
+    const st = stuecke[stueck[u]];
+    for (let k = 0; k < 3; k++) if (Math.abs(dot(st.normale, punkt(P, T[3 * t + k])) - st.abstand) > toleranz) return false;
+    return true;
+  };
+  const anhaengen = () => {
+    for (let runde = 0; runde < 40; runde++) {
+      let offen = 0, dazu = 0;
+      for (let t = 0; t < nT; t++) {
+        if (stueck[t] >= 0) continue;
+        let best = -1, bestL = -1;
+        for (let k = 0; k < 3; k++) {
+          const l = len(sub(punkt(P, T[3 * t + k]), punkt(P, T[3 * t + ((k + 1) % 3)])));
+          if (l > bestL) (bestL = l), (best = dreieckVon(zwilling[3 * t + k]));
+        }
+        const um = () => [0, 1, 2].map((k) => dreieckVon(zwilling[3 * t + k]));
+        const ziel = gerastert(t)
+          ? passt(t, best) ? best : um().find((u) => passt(t, u)) ?? -1
+          : stueck[best] >= 0 ? best : runde >= 30 ? um().find((u) => stueck[u] >= 0) ?? -1 : -1;
+        if (ziel < 0) {
+          offen++;
+          continue;
+        }
+        stueck[t] = stueck[ziel];
+        stuecke[stueck[ziel]].dreiecke.push(t);
+        dazu++;
       }
-      const ziel = stueck[best] >= 0 ? best : runde >= 30 ? [0, 1, 2].map((k) => dreieckVon(zwilling[3 * t + k])).find((u) => stueck[u] >= 0) ?? -1 : -1;
-      if (ziel < 0) {
-        offen++;
-        continue;
-      }
-      stueck[t] = stueck[ziel];
-      stuecke[stueck[ziel]].dreiecke.push(t);
-      dazu++;
+      if (!offen || (!dazu && runde >= 30)) break;
     }
-    if (!offen || (!dazu && runde >= 30)) break;
+  };
+  anhaengen();
+  // Grob gerasterte Dreiecke, die in keine Nachbar-Ebene passen (Facetten einer feinen Bohrung weit vom Ursprung):
+  // unter sich zu Stücken wachsen – dieselbe Prüfung wie oben (Winkel mit Rauschen, Ecken in der Toleranz der Ebene
+  // des Startdreiecks). So findet die Zylindersuche die Bohrung, statt dass ihre Facetten an den Deckflächen hingen
+  // und die Fläche beim Aufbau zu einer Linie zusammenfiel. Splitter dazwischen hängen sich danach an.
+  const rest = duennAb > toleranz ? [...Array(nT).keys()].filter((t) => stueck[t] < 0 && gerastert(t)).sort((a, b) => A[b] - A[a]) : [];
+  if (rest.length) {
+    for (const s of rest) if (stueck[s] < 0) wachsen(s, gerastert);
+    anhaengen();
   }
   for (let t = 0; t < nT; t++)
     if (stueck[t] < 0) {

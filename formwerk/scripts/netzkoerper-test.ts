@@ -448,13 +448,43 @@ await test("9i. Grenzwerte: Bolzen und Rohr mit genau 12 Segmenten → je ein ga
 });
 
 // Stabilitäts-Durchgang 1.1: ab etwa 30 m vom Datei-Ursprung endete die Umwandlung mit „eine Fläche fällt zu einer
-// Linie zusammen“ (Float32-Raster dort ≈ 0,004 mm, Facetten unter 0,36 mm gelten als hauchdünn). Bis 10 m geht es; darüber
-// sagt die Meldung jetzt, woran es liegt. Rohr Ø30/Ø6 × 5, 64 Segmente: V = π(15² − 3²)·5.
-await test("9j. Netz weit vom Datei-Ursprung: bei 10 m zwei Zylinder mit V = 1 080π, bei 30 m eine Meldung, die den Abstand nennt", async () => {
-  const nah = await netzZuKoerper(kern, rohr(15, 3, 5, 64, 0, [10_000, 5_000, 0]));
-  assert.deepEqual(typen(nah.infos[0]), { eben: 2, zylinder: 2 });
-  nahe(nah.infos[0].volumen, Math.PI * (15 ** 2 - 3 ** 2) * 5, 1e-5, "10 m"); // Punkte dort auf ≈ 0,001 mm gerastert
-  await assert.rejects(netzZuKoerper(kern, rohr(15, 3, 5, 64, 0, [30_000, 15_000, 0])), /liegt etwa 30 m vom Ursprung seiner Datei – .* zu grob gerastert für Facetten unter 0,36 mm/);
+// Linie zusammen“ (Float32-Raster dort ≈ 0,004 mm, Facetten unter 0,36 mm gelten als hauchdünn und hingen sich ohne
+// Prüfung an die Deckflächen). 1.1.1: Facetten, die höher sind als die Toleranz, bleiben eigene Stücke – die Bohrung
+// (Facetten 0,29 mm) ist auch bei 30 m und 100 m wieder ein Zylinder. Nur Facetten schmaler als die Toleranz gehen
+// weit draußen noch in den Nachbarn auf; die Meldung sagt dann, woran es liegt.
+// Rohr Ø30/Ø6 × 5, 64 Segmente: V = π(15² − 3²)·5; Punkte bei 10 m auf ≈ 0,001 mm gerastert, bei 30 m auf ≈ 0,002,
+// bei 100 m auf ≈ 0,008 – daher die wachsende Schranke fürs Volumen (Radien auf ± 0,0003 mm, gemessen 1e-5 und 7e-6).
+await test("9j. Netz weit vom Datei-Ursprung: bei 10 m, 30 m und 100 m zwei Zylinder r 3 und r 15 mit V = 1 080π, auch gedreht; Facetten unter der Toleranz → Meldung mit Abstand", async () => {
+  const soll = Math.PI * (15 ** 2 - 3 ** 2) * 5;
+  for (const [d, rel, rTol] of [[10_000, 1e-5, 2e-4], [30_000, 3e-5, 5e-4], [100_000, 5e-5, 1e-3]] as const) {
+    const netz = rohr(15, 3, 5, 64, 0, [d, d / 2, 0]);
+    const an = netzAnalysieren(netz);
+    einmal(an);
+    assert.deepEqual([an.zahlen.eben, an.zahlen.zylinder, an.zahlen.bohrungen, an.zahlen.facettiert], [2, 2, 1, 0], `${d / 1000} m: Analyse`);
+    const k = await netzZuKoerper(kern, netz);
+    assert.equal(k.bericht.rueckfall, undefined, `${d / 1000} m: kein Rückfall`);
+    assert.deepEqual(typen(k.infos[0]), { eben: 2, zylinder: 2 }, `${d / 1000} m`);
+    nahe(k.infos[0].volumen, soll, rel, `${d / 1000} m`);
+    const radien = k.infos[0].flaechen.filter((f) => f.typ === "zylinder").map((f) => f.achse!.radius).sort((a, b) => a - b);
+    assert.ok(Math.abs(radien[0] - 3) <= rTol && Math.abs(radien[1] - 15) <= rTol, `${d / 1000} m: Radien ${radien}`);
+  }
+  // schräg im Raum (30° um X, 17° um Z) bei 30 m: alle Koordinaten gerastert, die Facetten sind nicht mehr exakt eben
+  const c = Math.cos(Math.PI / 6), s = Math.sin(Math.PI / 6), cz = Math.cos((17 * Math.PI) / 180), sz = Math.sin((17 * Math.PI) / 180);
+  const gerade = rohr(15, 3, 5, 64), pos = new Float32Array(gerade.positionen.length);
+  for (let i = 0; i < pos.length; i += 3) {
+    const x = gerade.positionen[i], y = c * gerade.positionen[i + 1] - s * gerade.positionen[i + 2], z = s * gerade.positionen[i + 1] + c * gerade.positionen[i + 2];
+    [pos[i], pos[i + 1], pos[i + 2]] = [cz * x - sz * y + 30_000, sz * x + cz * y + 15_000, z + 10_000];
+  }
+  const schraeg = await netzZuKoerper(kern, aufbereiten(pos, gerade.indizes).netz);
+  assert.equal(schraeg.bericht.rueckfall, undefined);
+  assert.deepEqual(typen(schraeg.infos[0]), { eben: 2, zylinder: 2 }, "30 m, gedreht");
+  nahe(schraeg.infos[0].volumen, soll, 3e-5, "30 m, gedreht");
+  // Toleranz 0,3 über der Facettenbreite 0,29: am Ursprung zwei Zylinder, bei 30 m die Meldung (bekannte Grenze)
+  assert.deepEqual(typen((await netzZuKoerper(kern, gerade, { toleranz: 0.3 })).infos[0]), { eben: 2, zylinder: 2 });
+  await assert.rejects(
+    netzZuKoerper(kern, rohr(15, 3, 5, 64, 0, [30_000, 15_000, 0]), { toleranz: 0.3 }),
+    /liegt etwa 30 m vom Ursprung seiner Datei – .* zu grob gerastert für Facetten, die schmaler sind als die Toleranz \(0,3 mm\)\. Kleinere Toleranz versuchen/,
+  );
 });
 
 await test("9c. Kappe 0,8° geneigt (r 50, feines Netz) neben Platte mit Bohrung → nur dieser Zylinder facettiert, Bohrung bleibt, kein Rückfall", async () => {

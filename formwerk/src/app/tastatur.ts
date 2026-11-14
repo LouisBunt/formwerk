@@ -332,6 +332,13 @@ export function tasteGedrueckt(e: KeyboardEvent) {
     offeneListe.value = null;
     return;
   }
+  // 1.1.1: Dasselbe für die Einstellungen (nicht modal). Mit Fokus darin schließt das Fenster selbst (Einstellungen.tsx);
+  // der Fokus fällt aber heraus, sobald der gedrückte Knopf gesperrt wird („Nach Updates suchen“ während der Suche).
+  if (taste === "Escape" && einstellungenOffen.peek() !== null && !aktiv.peek()) {
+    e.preventDefault();
+    einstellungenOffen.value = null;
+    return;
+  }
   // 1.1: Das Hilfe-Fenster (nicht modal) schließt mit Esc auch ohne Fokus darin – solange kein Werkzeug läuft; sonst bricht
   // Esc zuerst das Werkzeug ab und die Hilfe bleibt daneben offen. Vor dem Aufheben der Auswahl und dem Skizzenmodus.
   if (taste === "Escape" && hilfeOffen.peek() && !aktiv.peek()) {

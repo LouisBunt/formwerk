@@ -762,6 +762,34 @@ export const Gruppe = z.object({ id: Id, name: z.string().max(200), eltern: Id.o
 export const Komponente = z.object({ id: Id, name: z.string().max(200), objekte: z.array(Id) });
 export const Variable = z.object({ name: z.string().regex(/^[A-Za-zÄÖÜäöüß_][\wÄÖÜäöüß]*$/), ausdruck: z.string().max(500) });
 
+// Maß-Ziel ohne Bezug: das Zielobjekt fehlt, oder es trägt den Flächen-/Kanten-Tag nicht (mehr) – auch, weil es kein
+// Körper mehr ist (Netz, Ebene …). null: der Bezug ist da; sonst der Text der Prüfung. Die EINE Stelle für diese
+// Bedingung: ProjektSchema lehnt damit ab, masseOhneBezug sucht damit, was Speichern weglassen darf.
+function massZielOhneBezug(z: { objekt: string; tag?: number }, objekte: ReadonlyMap<string, Objekt>): string | null {
+  const x = objekte.get(z.objekt);
+  if (!x) return `Maß-Ziel ${z.objekt} fehlt`;
+  if (z.tag === undefined) return null;
+  const da = "shape" in x && (x.shape.flaechenTags.includes(z.tag) || x.shape.kantenTags.includes(z.tag));
+  return da ? null : `Tag ${z.tag} gibt es an ${z.objekt} nicht`;
+}
+// Die Maße einer Objektliste, die ProjektSchema NUR wegen eines verlorenen Bezugs ablehnt (massZielOhneBezug) – genau
+// sie schreibt projektSchreiben (app/projekt.ts) nicht mit, damit Speichern immer geht. Wiederholt, bis nichts mehr
+// dazukommt: ein Maß an einem solchen Maß verliert sein Ziel mit. Ein Maß, das auf sich selbst zeigt, bleibt ein Fehler.
+export function masseOhneBezug(liste: readonly Objekt[]): Extract<Objekt, { art: "mass" }>[] {
+  const objekte = new Map(liste.map((o) => [o.id, o]));
+  const ohne = new Set<Objekt>();
+  for (let weiter = true; weiter; ) {
+    weiter = false;
+    for (const o of [...objekte.values()]) {
+      if (o.art !== "mass" || !Array.isArray(o.ziele) || !o.ziele.some((z) => z.objekt !== o.id && massZielOhneBezug(z, objekte))) continue;
+      objekte.delete(o.id);
+      ohne.add(o);
+      weiter = true;
+    }
+  }
+  return liste.filter((o): o is Extract<Objekt, { art: "mass" }> => ohne.has(o)); // in der Reihenfolge der Szene
+}
+
 // Format 3 (F13, 0.8.6): ohne Drucker – Projekt.drucker/material und die Profil-Schnappschüsse der Erzeuger entfallen.
 // Gelesen werden 2 und 3: daten/migration.ts hebt 2 vor dieser Prüfung auf 3; geschrieben wird nur 3. 0.8.x lehnt 3
 // mit „beschädigt oder zu neu“ ab.
@@ -803,10 +831,6 @@ export const ProjektSchema = z
     const objekte = new Map(p.objekte.map((o) => [o.id, o]));
     const gruppen = new Map(p.gruppen.map((g) => [g.id, g]));
     const komponenten = new Map(p.komponenten.map((k) => [k.id, k]));
-    const tagsVon = (id: string) => {
-      const o = objekte.get(id);
-      return o && "shape" in o ? { flaechen: new Set(o.shape.flaechenTags), alle: new Set([...o.shape.flaechenTags, ...o.shape.kantenTags]) } : null;
-    };
     for (const o of p.objekte) {
       if (o.gruppe && !gruppen.has(o.gruppe)) fehler(`${o.id}: Gruppe ${o.gruppe} fehlt`);
       if (o.art === "instanz" && !komponenten.has(o.komponente)) fehler(`${o.id}: Komponente ${o.komponente} fehlt`);
@@ -854,8 +878,10 @@ export const ProjektSchema = z
         if (o.massArt === "winkel" && o.wert > 360) fehler(`${o.id}: Winkel über 360°`);
         for (const z of o.ziele) {
           if (z.objekt === o.id) fehler(`${o.id}: Maß zeigt auf sich selbst`);
-          else if (!objekte.has(z.objekt)) fehler(`${o.id}: Maß-Ziel ${z.objekt} fehlt`);
-          else if (z.tag !== undefined && !tagsVon(z.objekt)?.alle.has(z.tag)) fehler(`${o.id}: Tag ${z.tag} gibt es an ${z.objekt} nicht`);
+          else {
+            const ohne = massZielOhneBezug(z, objekte);
+            if (ohne) fehler(`${o.id}: ${ohne}`);
+          }
           if (z.tag === undefined && z.punkt === undefined && o.massArt === "abstand" && n === 1) fehler(`${o.id}: Abstand ohne Bezug`);
         }
       }

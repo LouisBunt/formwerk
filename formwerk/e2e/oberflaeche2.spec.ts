@@ -4,7 +4,7 @@
 import { expect, test } from "@playwright/test";
 import { startZugabe } from "../src/daten/startwerte.ts";
 import { lochMasse } from "../src/daten/normteile.ts";
-import { appStarten, fw, type Sitzung } from "./app.ts";
+import { appStarten, fw, lagebericht, type Sitzung } from "./app.ts";
 
 let s: Sitzung;
 type Szene = {
@@ -127,7 +127,10 @@ test("Kanten-Modus: obere Kante anklicken, B „2 ⏎“ → gültiger gerundete
   await ruhig();
   // Mitte der vorderen oberen Kante (y = 0, z = 10) im Rechteck 0..40 × 0..20
   await klickWelt([20, 0, 10]);
-  await expect.poll(async () => (await szene()).auswahl.teile.length).toBe(1);
+  await expect.poll(async () => (await szene()).auswahl.teile.length).toBe(1).catch(async (e) => {
+    const ecken = { klick: [20, 0, 10], a: [0, 0, 10], b: [40, 0, 10], c: [40, 20, 10], d: [0, 20, 10], u: [0, 0, 0] } as Record<string, [number, number, number]>;
+    throw new Error(`Kante nicht gewählt – ${await lagebericht(s.seite, ecken)}`, { cause: e });
+  });
   await s.seite.keyboard.press("b");
   await expect.poll(async () => (await szene()).hinweis ?? "").toContain("Radius");
   await s.seite.keyboard.press("Control+a"); // Vorgabe im Feld ersetzen
