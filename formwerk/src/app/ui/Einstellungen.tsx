@@ -1,22 +1,23 @@
-// Einstellungsfenster (F0-4, Plan §11): eigenes, verschiebbares Fenster im Midnight-Stil – links die Bereiche, rechts
+// Einstellungsfenster: eigenes, verschiebbares Fenster im Midnight-Stil – links die Bereiche, rechts
 // die Optionen. Alles wirkt sofort (einstellungen.ts, zod-geprüft), „Zurücksetzen“ je Bereich.
 //   Allgemein            Einheit (Anzeige), Fangschritt, Autosave + Intervall, Sicherungskopien, Zuletzt-Liste, Startfenster,
 //                        Updates (0.96: Ordner, Suche beim Start, übersprungene Version)
-//   Aussehen & Bedienung Farbwelt (Schwarz & Lavendel, Violett, Hell, Zaribo, Voron), Akzentfarbe, 3D-Fläche, Speed-Lines, Anordnung
-//                        (F14: Werkstatt, Werkbank, Geführt, Klassisch – app/ui/leisten.ts), Maus-Navigation,
-//                        Fang (F11 §2: an/aus, Arten einzeln, Radius, Raster)
+//   Aussehen & Bedienung Farbwelt (Schwarz & Lavendel, Violett, Hell, Schwarz & Orange, Schwarz & Rot), Akzentfarbe,
+//                        3D-Fläche, Speed-Lines, Anordnung (Werkstatt, Werkbank, Geführt, Klassisch – app/ui/leisten.ts),
+//                        Maus-Navigation, Fang (an/aus, Arten einzeln, Radius, Raster)
 //   Tastenkürzel         frei belegen (Taste drücken), Konfliktprüfung, Zurücksetzen je Befehl und für alle
+//   Plugins              Plugin-Ordner, An/Aus, Entfernen, Installieren (app/ui/PluginRegal.tsx)
 // Esc schließt (bei Fokus im Fenster); Tasten im Fenster gehören dem Fenster (tastatur.ts: .rahmen-fenster).
 // Dazu themaAnwenden: setzt Thema, Akzent und 3D-Hintergrund als CSS-Variablen am Wurzelelement (stil/farbwelten.ts).
 
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { alleBefehle, befehl } from "../../befehle/register.ts";
-import { ausEreignis, type Belegung, type Ebene, type Konflikt, konflikteVon, STANDARD, tasteSetzen, tastenFuer, tasteUebernehmen, tasteZuruecksetzen, zuruecksetzenUebernehmen } from "../../befehle/tasten.ts";
+import { ausEreignis, type Belegung, type Ebene, type Konflikt, konflikteVon, standardBelegung, tasteSetzen, tastenFuer, tasteUebernehmen, tasteZuruecksetzen, zuruecksetzenUebernehmen } from "../../befehle/tasten.ts";
 import { EIGENE_WELTEN_MAX, type EigeneWelt, EinstellungenSchema, MAUS_PRESETS, SCHRIFT_GROESSE, type ThemaDaten, UI_SKALIERUNG, type WeltWahl, weltWahlVon } from "../../daten/schema.ts";
 import { plattform, updatePlattform } from "../../plattform.ts";
 import { SLICER_NAME, SLICER_STANDARD, SLICER_WAHL, type SlicerWahl } from "../../daten/slicer.ts";
-import { updateOrdner, updateOrdnerLaden, updateOrdnerWaehlen, updateSucht, updateSuchen } from "../update.ts";
+import { updateOrdner, updateOrdnerLaden, updateOrdnerWaehlen, updateOrdnerZuruecksetzen, updateSucht, updateSuchen } from "../update.ts";
 import { akzentTokens, FARBWELT, FARBWELT_LISTE, farbweltVariablen, mischen, schriftVariablen, weltVon, WELT_VARIABLEN } from "../../stil/farbwelten.ts";
 import { type Bereich, bereichZuruecksetzen, belegung, eigeneWeltAendern, eigeneWeltAnlegen, eigeneWeltLoeschen, einstellen, einstellungen, massText, systemDunkel, systemFolgen, systemWeltSetzen, tastenSetzen, thema, themaFach, themaSetzen, weltWaehlen } from "../../zustand/einstellungen.ts";
 import { FANG_ARTEN } from "../ansicht/fang.ts";
@@ -27,18 +28,20 @@ import { anordnungAktiv, anordnungSetzen } from "./anordnung.ts";
 import { ANORDNUNG_LISTE } from "./leisten.ts";
 import { AKTION_NAMEN } from "../hilfe/inhalt.ts";
 import { tourStarten } from "../hilfe/zustand.ts";
+import { PluginRegal } from "./PluginRegal.tsx";
 
 export const BEREICHE: readonly { id: Bereich; name: string; unter?: boolean }[] = [
   { id: "allgemein", name: "Allgemein" },
   { id: "aussehen", name: "Aussehen & Bedienung" },
   { id: "tasten", name: "Tastenkürzel", unter: true },
+  { id: "plugins", name: "Plugins" },
 ];
 
 // ── Farbwelt ───────────────────────────────────────────────────────────────────────────────────────────────────
 // mischen und akzentTokens wohnen in stil/farbwelten.ts (hier weiter erreichbar)
 export { akzentTokens, mischen };
 
-// Farbwelt ans Wurzelelement (F14): data-farbwelt und alle Variablen der Welt (stil/farbwelten.ts) als Inline-Stil –
+// Farbwelt ans Wurzelelement: data-farbwelt und alle Variablen der Welt (stil/farbwelten.ts) als Inline-Stil –
 // eigene Akzentfarbe und 3D-Fläche sind darin schon eingerechnet. Die 3D-Ansicht liest ihre Farben danach neu
 // (bindung2.ts reagiert auf einstellungen.oberflaeche).
 export function themaAnwenden(t: ThemaDaten, wurzel: HTMLElement = document.documentElement) {
@@ -226,7 +229,7 @@ function SlicerWahlZeilen() {
   );
 }
 
-// 0.96 Auto-Updater (app/update.ts): Ordner mit Versionsunterordnern, Suche beim Start, übersprungene Version
+// 0.96 Auto-Updater (app/update.ts): Ordner mit Versionsunterordnern (ohne Vorgabe), Suche beim Start, übersprungene Version
 function Updates() {
   const u = einstellungen.value.update;
   const o = updateOrdner.value;
@@ -235,16 +238,16 @@ function Updates() {
   return (
     <>
       <h4>Updates</h4>
-      <Zeile name="Update-Ordner" hilfe="Je Version ein Unterordner „Formwerk X“ mit formwerk-X-x86_64.pacman und SHA256SUMS. Ändern nur über den Ordner-Dialog">
-        <span class="e-text e-pfad" data-testid="einst-update-ordner" title={o?.ordner}>
-          {o?.ordner ?? "–"}
+      <Zeile name="Update-Ordner" hilfe="Je Version ein Unterordner „Formwerk X“ mit formwerk-X-x86_64.pacman und SHA256SUMS. Ändern nur über den Ordner-Dialog – ohne Ordner sucht Formwerk nicht">
+        <span class="e-text e-pfad" data-testid="einst-update-ordner" title={o?.ordner ?? undefined}>
+          {o ? (o.ordner ?? "Kein Ordner gewählt") : "–"}
         </span>
         <button type="button" class="e-klein" data-testid="einst-update-waehlen" disabled={!updatePlattform.moeglich} onClick={() => void updateOrdnerWaehlen()}>
           Ändern …
         </button>
-        {o && !o.standard && (
-          <button type="button" class="e-klein" data-testid="einst-update-standard" onClick={() => void updateOrdnerWaehlen(true)}>
-            Standard
+        {o?.ordner && (
+          <button type="button" class="e-klein" data-testid="einst-update-zuruecksetzen" title="Keinen Ordner mehr verwenden – dann sucht Formwerk nicht nach Updates" onClick={() => void updateOrdnerZuruecksetzen()}>
+            Zurücksetzen
           </button>
         )}
       </Zeile>
@@ -460,8 +463,8 @@ export interface TastenZeile {
 export function tastenZeilen(): TastenZeile[] {
   const zeilen = new Map<string, TastenZeile>();
   const name = (id: string) => befehl(id)?.name ?? AKTION_NAMEN[id] ?? id;
-  for (const s of STANDARD) if (s.ebene !== "befehl") zeilen.set(`${s.ebene}|${s.befehl}`, { befehl: s.befehl, ebene: s.ebene, name: name(s.befehl) });
-  const mitTaste = new Set(STANDARD.map((s) => s.befehl));
+  for (const s of standardBelegung()) if (s.ebene !== "befehl") zeilen.set(`${s.ebene}|${s.befehl}`, { befehl: s.befehl, ebene: s.ebene, name: name(s.befehl) });
+  const mitTaste = new Set(standardBelegung().map((s) => s.befehl));
   for (const b of alleBefehle()) if (!mitTaste.has(b.id) && !b.id.startsWith("test.")) zeilen.set(`ansicht|${b.id}`, { befehl: b.id, ebene: "ansicht", name: b.name });
   return [...zeilen.values()].sort((a, b) => (a.ebene === b.ebene ? a.name.localeCompare(b.name, "de") : a.ebene === "global" ? -1 : 1));
 }
@@ -579,7 +582,7 @@ function Tastenkuerzel() {
 }
 
 // ── Fenster ────────────────────────────────────────────────────────────────────────────────────────────────────
-const RESET_TEXT: Record<Bereich, string> = { allgemein: "Allgemein zurücksetzen", aussehen: "Aussehen zurücksetzen", tasten: "Alle Tastenkürzel zurücksetzen" };
+const RESET_TEXT: Record<Bereich, string | null> = { allgemein: "Allgemein zurücksetzen", aussehen: "Aussehen zurücksetzen", tasten: "Alle Tastenkürzel zurücksetzen", plugins: null };
 
 export function EinstellungenFenster() {
   const bereich = einstellungenOffen.value;
@@ -637,12 +640,14 @@ export function EinstellungenFenster() {
           ))}
         </nav>
         <section class="e-inhalt">
-          {bereich === "allgemein" ? <Allgemein /> : bereich === "aussehen" ? <Aussehen /> : <Tastenkuerzel />}
-          <div class="e-reset">
-            <button type="button" data-testid={`einst-reset-${bereich}`} onClick={() => bereichZuruecksetzen(bereich)}>
-              {RESET_TEXT[bereich]}
-            </button>
-          </div>
+          {bereich === "allgemein" ? <Allgemein /> : bereich === "aussehen" ? <Aussehen /> : bereich === "plugins" ? <PluginRegal /> : <Tastenkuerzel />}
+          {RESET_TEXT[bereich] && (
+            <div class="e-reset">
+              <button type="button" data-testid={`einst-reset-${bereich}`} onClick={() => bereichZuruecksetzen(bereich)}>
+                {RESET_TEXT[bereich]}
+              </button>
+            </div>
+          )}
         </section>
       </div>
     </div>

@@ -1,8 +1,8 @@
-// Achsen-Gizmo zum Verschieben (Louis' Anforderung, entwurf/greifen-anforderungen.md): Pfeile X rot, Y grün,
+// Achsen-Gizmo zum Verschieben: Pfeile X rot, Y grün,
 // Z blau und Ebenen-Griffe XY/XZ/YZ; immer sichtbar (ohne Tiefentest), konstante Bildschirmgröße.
 // Pfeile, die fast auf die Kamera zeigen, und Ebenen, die man von der Kante sieht, sind ausgeblendet und nicht
 // greifbar (zugmathe.ts). Reines three.js – das Ziehen selbst steuert ansicht2.ts.
-// F11 A3: Drehringe X/Y/Z (Torus r 0,62, Rohr 0,012, Greifbereich 0,07) in den Achsfarben – die vom Blick abgewandte
+// Drehringe X/Y/Z (Torus r 0,62, Rohr 0,012, Greifbereich 0,07) in den Achsfarben – die vom Blick abgewandte
 // Hälfte blass (25 %) und nicht greifbar, von vorn gesehen (Blick entlang der Achse) der ganze Ring; nie ganz
 // ausgeblendet. Dazu ein Würfel (Kante 0,1) auf der Raumdiagonale (0,62; 0,62; 0,62) zum gleichmäßigen Skalieren.
 // Pfeile und Ebenen-Griffe gehen beim Greifen vor (ein von der Kante gesehener Ring läge sonst über dem Pfeil).
@@ -92,7 +92,7 @@ export class Gizmo {
       this.halter.set(art, halter);
       this.gruppe.add(halter);
     }
-    // Drehringe (F11 A3): Halter mit lokaler Z = Ringachse, darin die drehende Gruppe mit Vorder- und Hinterhälfte
+    // Drehringe: Halter mit lokaler Z = Ringachse, darin die drehende Gruppe mit Vorder- und Hinterhälfte
     for (const art of ["rx", "ry", "rz"] as const) {
       const halter = new THREE.Group();
       if (art === "rx") halter.rotation.y = Math.PI / 2; // lokales Z → Welt-X
@@ -144,7 +144,7 @@ export class Gizmo {
   }
 
   // Konstante Bildschirmgröße: ~ 1/7 der Höhe der Ansicht; Griffe, die bei diesem Blick nicht greifbar sind, aus.
-  // Ortho (F13 A1): `halbeHoehe` = halbe sichtbare Höhe in mm, der Blick ist die Kamerarichtung (paralleler Strahl).
+  // Ortho: `halbeHoehe` = halbe sichtbare Höhe in mm, der Blick ist die Kamerarichtung (paralleler Strahl).
   groesseAnpassen(kamera: THREE.PerspectiveCamera | THREE.OrthographicCamera, halbeHoehe?: number) {
     if (!this.gruppe.visible) return;
     const ortho = halbeHoehe !== undefined;

@@ -1,4 +1,4 @@
-// Rechenkern des Greifens (entwurf/greifen-anforderungen.md) ohne DOM und WebGL – ansicht2.ts zieht damit, die
+// Rechenkern des Greifens ohne DOM und WebGL – ansicht2.ts zieht damit, die
 // Node-Tests (scripts/greifen-test.ts) prüfen ihn direkt:
 // - Rohwert unter dem Mauszeiger (Parameter entlang der Achse bzw. Punkt in der Zugebene),
 // - Versatz mit Präzision (Umschalt: 1/10 der Mausstrecke, 0,1-mm-Schritte) und Raster (Strg: frei),
@@ -57,7 +57,7 @@ export function feinAnker(letztRoh: THREE.Vector3, sichtbar: THREE.Vector3): Zug
   return { roh: letztRoh.clone(), wert: sichtbar.clone() };
 }
 
-// ── Winkel und Faktor (F11 A2/A3: Ebene im Winkel, Drehen, Skalieren) ────────────────────────────────────────────
+// ── Winkel und Faktor (Ebene im Winkel, Drehen, Skalieren) ────────────────────────────────────────────
 // Wie der Versatz, nur skalar: an dieser Mausstelle (Rohwert) galt dieser sichtbare Wert. Am Start der Rohwert und 0
 // (bzw. die Vorgabe), beim Wechsel von Umschalt die letzte Mausstelle mit dem sichtbaren Wert – ohne Sprung.
 export interface WinkelAnker {
@@ -95,7 +95,7 @@ export function zugText(d: THREE.Vector3, z: { art: string; achse?: THREE.Vector
 }
 
 // ── Zahl tippen während des Ziehens ──────────────────────────────────────────────────────────────────────
-// Pflicht aus greifen-anforderungen.md: „Während des Ziehens Zahl tippen = exakter Abstand entlang der gezogenen
+// Anforderung: „Während des Ziehens Zahl tippen = exakter Abstand entlang der gezogenen
 // Achse; Enter übernimmt, Esc bricht ab.“ Getipptes ersetzt die Maus (Blender): solange etwas dasteht, zählt nur
 // die Zahl, Mausbewegungen ändern nichts; Rücktaste bis leer gibt die Maus zurück. Bei Ebenen-Griff und freiem
 // Zug gehört die erste Zahl der ersten Achse der Ebene (XY → X, XZ → X, YZ → Y), Tab wechselt zur zweiten;

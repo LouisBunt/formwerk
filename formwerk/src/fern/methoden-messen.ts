@@ -1,9 +1,9 @@
-// Fern-Methode messen (F12 D3, Feldnamen und Semantik nach SolidCraft „measure items“, docs/mcp.md – MIT/Apache, siehe
-// NOTICE): ein Ziel allein (Fläche, Kante, Körper, Netzkörper), zwei Ziele (kürzester Abstand exakt aus dem Kern,
+// Fern-Methode messen (Feldnamen und Semantik nach SolidCraft „measure items“ in dessen docs/mcp.md – MIT/Apache,
+// siehe NOTICE): ein Ziel allein (Fläche, Kante, Körper, Netzkörper), zwei Ziele (kürzester Abstand exakt aus dem Kern,
 // Mitte–Mitte, Winkel, Kollision), die gemeinsame Masse zweier Körper (Kern-Boolean „schneiden“ ohne Szenen-Schritt)
 // und die Wandstärke (Strahl entgegen der Normalen durchs feine Netz, an ebenen Gegenflächen exakt nachgerechnet).
 // Lesend und frei: gerechnet wird mit Kopien (eingebacken bzw. geschnitten), die danach wieder frei werden – die Szene,
-// der Verlauf und Louis' Auswahl bleiben, wie sie sind. DOM-frei (Test: scripts/fern-messen-test.ts).
+// der Verlauf und die Auswahl des Nutzers bleiben, wie sie sind. DOM-frei (Test: scripts/fern-messen-test.ts).
 //
 // Welt-mm: Körper mit Platzierung werden für den Kern eingebacken (Kopie), Punkte und Strahlen im Netz lokal gerechnet
 // und zurückgerechnet. Der Schwerpunkt kommt aus dem feinen Netz (Tetraeder; bei gekrümmten Flächen auf die
@@ -23,7 +23,6 @@ import { weltHuelle } from "./methoden-objekt.ts";
 import { kernNoetig, objektRef, teileAufloesen } from "./methoden-szene.ts";
 import type { FlaechenBild, KantenBild, MessAuftrag, MessenBild, MessTeilBild, MessZiel, Params, Vec3 } from "./protokoll.ts";
 import { dreieckFlaeche, dreieckNormale, feinesNetz, naechstesDreieck, netzPruefungVon, schwerpunkt, strahlAustritt } from "./topologie.ts";
-import { abstandMitInnen, type KoerperKenntnis } from "../werkzeuge/innenabstand.ts";
 import { clientAnzeige, FernFehler, type FernKontext, methodeAnmelden } from "./verteiler.ts";
 
 type Koerper = Extract<SzObjekt, { art: "koerper" }>;
@@ -346,10 +345,8 @@ export async function messenRechnen(p: MessAuftrag, kx: FernKontext): Promise<Me
     } else {
       const za = await kernZiel(a, kopien);
       const zb = await kernZiel(b, kopien);
-      // innen = 0 auch für Körper als Compound (nach Push/Pull, Boolean …) – siehe werkzeuge/innenabstand.ts. Volumen und
-      // Welt-Hülle eines Körpers stehen schon im Teilbild: die Kopien in Weltlage brauchen dafür keine Kern-Info
-      const kenntnis = (bild: MessTeilBild): KoerperKenntnis | undefined => (bild.was === "koerper" && bild.min && bild.max && bild.volumen !== undefined ? { art: "koerper", volumen: bild.volumen, min: bild.min, max: bild.max } : undefined);
-      const m = await abstandMitInnen(k(), za, zb, { signal: kx.signal, koerper: { a: kenntnis(ergebnis.a), b: kenntnis(ergebnis.b!) } });
+      // innen = 0 auch für Körper als Compound (nach Push/Pull, Boolean …): das prüft der Kern selbst (1.2, messen.innen)
+      const m = await k().anfrage("messen", { a: za, b: zb }, { signal: kx.signal });
       ergebnis.abstand = { min: r6(m.abstand), von: v6(m.pa), nach: v6(m.pb), delta: v6(minus(m.pb, m.pa)) };
     }
     const ga = geo(a);
@@ -381,7 +378,7 @@ async function ueberlappung(a: Koerper, b: Koerper, kopien: Kopien, kx: FernKont
   const wa = await kopien.welt(a);
   const wb = await kopien.welt(b);
   // Berühren sich die Körper nur, liefern beide Kerne ein leeres Ergebnis (Volumen 0); ein Kernfehler oder Abbruch ist
-  // keine Messung und geht an den Client (Review D)
+  // keine Messung und geht an den Client
   const h = (await k().anfrage("boolean", { art: "schneiden", ziel: wa.handle, werkzeuge: [wb.handle] }, { signal: kx.signal })).koerper;
   kopien.merken(h);
   const i = await k().anfrage("info", { handle: h });
@@ -389,7 +386,7 @@ async function ueberlappung(a: Koerper, b: Koerper, kopien: Kopien, kx: FernKont
   return { volumen: r6(i.volumen), min: v6(i.min), max: v6(i.max) };
 }
 
-// ── Kurzform (gerundet wie alle Kurzformen, F12 §2.5) ────────────────────────────────────────────────────
+// ── Kurzform (gerundet wie alle Kurzformen) ────────────────────────────────────────────────────
 
 const RICHTUNGEN = new Set(["normale", "richtung", "delta_richtung"]);
 const FLAECHEN = new Set(["flaeche"]);
@@ -412,14 +409,14 @@ export function methodenMessenAnmelden(): void {
     const { detail, ...auftrag } = p;
     const r = await messenRechnen(auftrag, kx);
     const kurz = messenKurz(r) as MessenBild;
-    // Panel „Messen“ (Schluss-Review 1.1): auch formwerk_messen zeigt seinen Wert dort, mit dem Namen des Clients wie
+    // Panel „Messen“: auch formwerk_messen zeigt seinen Wert dort, mit dem Namen des Clients wie
     // der Befehl Messen per Fern (werkzeuge/messen.ts). Die Prüfschritte eines Stapels messen über messenRechnen ohne das.
     letzterMesswert.value = { text: messenWorte(kurz as unknown as Record<string, unknown>), quelle: "fern", client: clientAnzeige(kx.client.name) };
     return detail === "kurz" ? kurz : r;
   });
 }
 
-// Für die Prüf-Schritte des Stapels (B4 pruefe, D3): Ist gegen Soll
+// Für die Prüf-Schritte des Stapels (pruefe): Ist gegen Soll
 export function messWert(r: MessenBild, was: "abstand" | "mitte" | "winkel" | "wand" | "durchmesser"): number | undefined {
   switch (was) {
     case "abstand":

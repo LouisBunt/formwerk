@@ -1,4 +1,4 @@
-// Satz, Paar, Serie (Plan „Ideen 1–10“ §1.3 Nr. 12, §2.1 G1; Paket W1-6): Teile eines Erzeugers, die zusammengehören –
+// Satz, Paar, Serie: Teile eines Erzeugers, die zusammengehören –
 // Gehäuse (Boden + Deckel), Bajonett (Hals + Deckel), Drehknopf-Serie. Gespeichert als erzeuger.satz {id, rolle, partner}
 // plus eine Szenengruppe für den Outliner. Eine Serie darf sich ein Shape-Handle teilen (Shapes sind unveränderlich).
 // Beim Nachrechnen gilt: Mitglied ist, wer in `partner` steht UND noch einen Erzeuger derselben Art mit derselben Satz-Id
@@ -61,14 +61,14 @@ export function satzFelder(teile: readonly { id: string; rolle: string }[], satz
   return new Map(teile.map((t) => [t.id, { id: satzId, rolle: t.rolle, partner: teile.filter((x) => x.id !== t.id).map((x) => x.id) }]));
 }
 
-// Duplizier-Haken (rein; Einbau in S2/W2): `kopien` sind die neuen Objekte, `zuordnung` alt → neu. Wurden Partner mit
+// Duplizier-Haken (rein): `kopien` sind die neuen Objekte, `zuordnung` alt → neu. Wurden Partner mit
 // kopiert, bekommen die Kopien eines Satzes gemeinsam eine NEUE Satz-Id und zeigen aufeinander; eine Kopie ohne
 // mitkopierte Partner verliert den Satz (eigenständiges Teil) – sonst wäre der Satz des Originals mehrdeutig.
 export function nachDuplizieren(kopien: readonly SzObjekt[], zuordnung: ReadonlyMap<string, string>, neueSatzId: () => string = () => neueId("s")): SzObjekt[] {
   const neueIds = new Set(zuordnung.values());
   const satzNeu = new Map<string, string>(); // alte Satz-Id → neue
   return kopien.map((original) => {
-    // Eine Kopie erhält keine Verbindung zum Original-Inlay (F8 W10), auch bei gemeinsamer Auswahl.
+    // Eine Kopie erhält keine Verbindung zum Original-Inlay, auch bei gemeinsamer Auswahl.
     let k = original;
     if (k.art === "koerper") {
       if (k.erzeuger?.art === "inlay") {
@@ -86,7 +86,7 @@ export function nachDuplizieren(kopien: readonly SzObjekt[], zuordnung: Readonly
     const s = k.erzeuger.satz;
     const partner = s.partner.map((p) => zuordnung.get(p)).filter((p): p is string => p !== undefined && p !== k.id && neueIds.has(p));
     // Eine allein kopierte Satz-Kopie behält ihre Rolle: eigener Satz mit neuer Id ohne Partner. Sonst wird sie beim
-    // Bearbeiten zum Boden bzw. zu einem neuen Deckel (W2-4, D1: Einzelkopie).
+    // Bearbeiten zum Boden bzw. zu einem neuen Deckel (Einzelkopie).
     if (!partner.length) return { ...k, erzeuger: { ...k.erzeuger, satz: { ...s, id: neueSatzId(), partner: [] } } };
     let id = satzNeu.get(s.id);
     if (!id) satzNeu.set(s.id, (id = neueSatzId()));

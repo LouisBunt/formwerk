@@ -1,7 +1,12 @@
 // Vorschau-Takt für Befehle (Plasticity-Prinzip „die neueste Anfrage gewinnt“): Beim Ziehen an einem Griff
 // kommen Parameter schneller, als der Kern rechnen kann. Es läuft höchstens eine Berechnung; während sie
 // läuft, wird nur der jeweils neueste Parameter gemerkt, Zwischenstände fallen weg.
-// Scheitert eine Vorschau, bleibt die letzte gültige stehen (Fahrplan, Risiken: „zuletzt gültige Vorschau“).
+// Scheitert eine Vorschau, bleibt die letzte gültige stehen („zuletzt gültige Vorschau“).
+// Derselbe Parameter noch einmal rechnet nicht neu (beim Ziehen ist es im selben Rasterschritt viele Bilder lang
+// derselbe Wert) – weder während er gerechnet wird, noch wenn sein Ergebnis steht, noch wenn der Kern ihn eben als
+// nicht baubar abgelehnt hat. Verglichen wird mit Object.is: Zahlen und Texte nach Wert, Objekte nach Identität – wer
+// mit denselben Werten neu rechnen lassen will, gibt ein neues Objekt.
+import type { FehlerCode } from "../kern2/protokoll.ts";
 
 export interface VorschauErgebnis<E> {
   ergebnis: E | null; // letzte gültige Vorschau
@@ -11,10 +16,12 @@ export interface VorschauErgebnis<E> {
 
 export class Vorschau<P, E> {
   private laeuft = false;
+  private inArbeit: { p: P; generation: number } | null = null; // der Parameter, den der Kern gerade rechnet
   private wartend: { p: P } | null = null;
   private ergebnis: E | null = null;
   private ergebnisParameter: P | null = null; // zu welchem Parameter `ergebnis` gehört
   private fehler: Error | null = null;
+  private abgelehnt: { p: P } | null = null; // an diesem Parameter liegt `fehler` – der Kern kann ihn nicht bauen
   private generation = 0;
   private leerlauf: (() => void)[] = [];
   private rechnen: (p: P) => Promise<E>;
@@ -37,6 +44,14 @@ export class Vorschau<P, E> {
   }
 
   setze(p: P) {
+    const a = this.inArbeit;
+    // eine Rechnung, die verwerfen oder uebernehmen abgebrochen hat, zählt nicht mehr
+    const wirdGerechnet = a !== null && a.generation === this.generation && Object.is(a.p, p);
+    const stehtSchon = a === null && (this.passtZu(p) || (this.abgelehnt !== null && Object.is(this.abgelehnt.p, p)));
+    if (wirdGerechnet || stehtSchon) {
+      this.wartend = null; // die neueste gewinnt auch hier: ein älterer Parameter, der noch wartete, ist überholt
+      return;
+    }
     this.wartend = { p };
     if (!this.laeuft) void this.schleife();
   }
@@ -55,6 +70,7 @@ export class Vorschau<P, E> {
     this.ergebnis = null;
     this.ergebnisParameter = null;
     this.fehler = null;
+    this.abgelehnt = null;
   }
 
   // Ergebnis übernehmen (Bestätigen): gehört danach dem Aufrufer, wird hier nicht mehr freigegeben
@@ -72,8 +88,10 @@ export class Vorschau<P, E> {
       const { p } = this.wartend;
       this.wartend = null;
       const gen = this.generation;
+      this.inArbeit = { p, generation: gen };
       try {
         const e = await this.rechnen(p);
+        this.inArbeit = null;
         if (gen !== this.generation) {
           this.freigeben?.(e); // inzwischen abgebrochen
           continue;
@@ -82,9 +100,17 @@ export class Vorschau<P, E> {
         this.ergebnis = e;
         this.ergebnisParameter = p;
         this.fehler = null;
+        this.abgelehnt = null;
       } catch (f) {
+        this.inArbeit = null;
         if (gen !== this.generation) continue;
         this.fehler = f instanceof Error ? f : new Error(String(f));
+        // Nur was der Kern an der Geometrie oder der Eingabe ablehnt, scheitert beim nächsten Mal genauso. Alles andere
+        // (Kern unterbrochen, Abbruch, Handle fehlt) kann beim nächsten Versuch gelingen und wird wieder gerechnet.
+        // Am Code erkannt, nicht an der Klasse: der native Kern wirft seine Fehler ohne die Klasse aus dem Protokoll.
+        const code = (f as { code?: unknown } | null)?.code;
+        const endgueltig = code === ("geometrie_fehlgeschlagen" satisfies FehlerCode) || code === ("ungueltige_eingabe" satisfies FehlerCode);
+        this.abgelehnt = endgueltig ? { p } : null;
       }
       this.onAenderung?.(this.zustand);
     }

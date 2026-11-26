@@ -4,12 +4,12 @@ import { transformieren as netzTransformieren } from "../netz/netz.ts";
 // Fern-Methoden rund um Szene, Auswahl, Verlauf, Projekt, Export und Meldungen (Fern-MVP ohne befehl.* – das sind
 // die Fern-Befehle). DOM-frei: läuft in der Oberfläche und in Node-Tests gegen den WASM-Kern.
 // Abbilder sind reine Daten (protokoll.ts): keine Handles, Weltkoordinaten in mm, auf 1e-6 gerundet; die kurzen
-// Formen (F12 §2.5, ergebnisse.ts) baut kurzform.ts. Druckerfrei (v2): keine Bettmaße, keine Druckprüfung, keine Profile.
+// Formen (ergebnisse.ts) baut kurzform.ts. Druckerfrei (v2): keine Bettmaße, keine Druckprüfung, keine Profile.
 //
 // Vorrang des Nutzers: Läuft gerade ein Befehl, antworten Verlauf, Auswahl und Projekt mit „belegt“ – sonst bräche
 // z. B. rueckgaengig() den Befehl still ab (zustand.ts). Lesen, Kamera und Bild gehen immer.
 //
-// B (F12): szene.lesen mit Delta seit einem Stand (ereignisse.ts), Namensmuster, Gruppen und Referenzbildern;
+// Seit 0.8.7: szene.lesen mit Delta seit einem Stand (ereignisse.ts), Namensmuster, Gruppen und Referenzbildern;
 // Verlauf-Liste mit Quelle, Marken, Undo/Redo bis Stand oder Marke; ereignisse.warten; Projekt einfügen, zuletzt,
 // wiederherstellen; Export mit Umfang und einer Datei je Objekt. Direkte Änderungen der Fernsteuerung tragen ihren
 // Client im Verlauf (mitHerkunft).
@@ -19,7 +19,7 @@ import { z } from "zod";
 import { fangpunkteWelt } from "../app/ansicht/fang.ts";
 import { ebenenAktuell } from "../app/ebenen.ts";
 import { infoVon } from "../app/infos.ts";
-import { alsZustand, gespeicherterZustand, ohneBezugText, ohneBezugVon, projektLesen, projektMeldung, projektName, projektPfad, projektSchreiben, wiederherstellung, wiederherstellungVerwerfen, zuletztListe } from "../app/projekt.ts";
+import { alsZustand, gespeicherterZustand, nachEntscheidungen, neuereVersion, ohneBezugText, ohneBezugVon, projektGeneration, projektLesen, projektMeldung, projektName, projektPfad, projektSchreiben, wiederhergestelltSichern, wiederherstellung, wiederherstellungErledigen, zuletztListe } from "../app/projekt.ts";
 import { type Region, regionen, regionenAktuell } from "../app/regionen.ts";
 import { fernClientMelden, k, kannVor, kannZurueck, kernBereit, laden, markeHolen, markeSetzen, mitHerkunft, neu, rueckgaengig, schrittName, stand, uebernehmen, verlaufEintraege, verlaufStand, zurueckspulen, wiederholen, zustand } from "../app/zustand.ts";
 import { referenzbilder } from "../import/referenzbild.ts";
@@ -34,6 +34,7 @@ import { elementeAbfragen, elementPruefen, skizzenInfo } from "./skizzen.ts";
 import { anwenden, EINS, invers } from "../werkzeuge/mathe.ts";
 import { belegung } from "../zustand/einstellungen.ts";
 import { editierDistanz } from "./aliase.ts";
+import { felder, felderText } from "./schema-kurz.ts";
 import { anforderungBild } from "./antwort.ts";
 import { deltaSeit, ereignisMelden, ereignisseStarten, ereignisseWarten } from "./ereignisse.ts";
 import { liveLesen } from "./live.ts";
@@ -114,7 +115,7 @@ function kandidaten(ref: string): { id: string; name: string }[] {
 
 const nichtGefunden = (id: string) => {
   if (id.startsWith("region:")) return new FernFehler("nicht_gefunden", `Region „${id}“ gibt es nicht (mehr) – Regionen ändern sich mit ihren Kurven, szene.lesen zeigt die aktuellen`, { was: "region", id });
-  // Ein Gruppenname, wo Objekte gemeint sind (Gegenprüfung 1.1): sagen, dass es eine Gruppe ist, statt „gibt es nicht“
+  // Ein Gruppenname, wo Objekte gemeint sind: sagen, dass es eine Gruppe ist, statt „gibt es nicht“
   const gruppen = zustand.peek().szene.gruppen.filter((g) => g.id === id || g.name === id || g.name.toLowerCase() === id.toLowerCase());
   if (gruppen.length) {
     const wer = gruppen.length > 1 ? `heißen ${gruppen.length} Gruppen (${gruppen.slice(0, KANDIDATEN_MAX).map((g) => g.id).join(", ")})` : `ist eine Gruppe (${gruppen[0]!.id})`;
@@ -128,7 +129,7 @@ const nichtGefunden = (id: string) => {
   });
 };
 
-// Objekt über Id oder eindeutigen Namen (F12 §2.4): erst die Id, dann der Name genau, dann ohne Groß/klein. Mehrere
+// Objekt über Id oder eindeutigen Namen: erst die Id, dann der Name genau, dann ohne Groß/klein. Mehrere
 // gleichnamige → mehrdeutig mit den Kandidaten. Regionen gehen nur über ihre Id.
 export function objektRef(ref: string): SzObjekt {
   const objekte = zustand.peek().szene.objekte;
@@ -182,7 +183,7 @@ export function standPruefen(erwartet: number | undefined): void {
 }
 
 // Abbruch (Client, Frist) nach einer langen Rechnung: vor dem synchronen Übernehmen prüfen – sonst änderte ein schon
-// abgebrochener Aufruf die Szene doch noch (Review D)
+// abgebrochener Aufruf die Szene doch noch
 export function abbruchPruefen(kx: FernKontext): void {
   if (kx.signal.aborted) throw kx.signal.reason ?? new FernFehler("abgebrochen", "Aufruf abgebrochen", { durch: "client" });
 }
@@ -191,7 +192,7 @@ export function abbruchPruefen(kx: FernKontext): void {
 export function befehlFrei(was: string): void {
   const a = aktiv.peek();
   if (!a) return;
-  const hinweis = a.quelle === "nutzer" ? "Louis bedient gerade einen Befehl – warten oder nachfragen" : "Ein Fernbefehl ist offen – erst befehl.antworten oder befehl.abbrechen";
+  const hinweis = a.quelle === "nutzer" ? "Der Nutzer bedient gerade einen Befehl – warten oder nachfragen" : "Ein Fernbefehl ist offen – erst befehl.antworten oder befehl.abbrechen";
   throw new FernFehler("belegt", `„${a.name}“ läuft gerade – ${was} geht erst danach`, { befehl: { id: a.id, name: a.name, quelle: a.quelle }, hinweis });
 }
 
@@ -234,7 +235,7 @@ export function objektBild(o: SzObjekt): ObjektBild {
 }
 
 export const regionBild = (r: Region): RegionBild => ({ id: r.id, ebene: ebeneBild(r.ebene), kurven: [...r.kurven] });
-// Teile der Auswahl für die Fernsteuerung – seit F11 B7 auch Skizzenelemente (art „element“, tag = Nummer)
+// Teile der Auswahl für die Fernsteuerung – auch Skizzenelemente (art „element“, tag = Nummer)
 export const koerperTeile = (ts: readonly SzTeilauswahl[]): Teilauswahl[] => ts.map((t) => ({ objekt: t.objekt, art: t.art, tag: t.tag }));
 export const auswahlBild = (a: Auswahl): AuswahlBild => ({ objekte: [...a.objekte], teile: koerperTeile(a.teile).map((t) => ({ objekt: t.objekt, art: t.art, tag: t.tag })) });
 
@@ -279,7 +280,7 @@ export async function objektGeometrie(o: SzObjekt, koordinaten: "welt" | "lokal"
     return { art:"sonstige", volumen:Math.abs(p.volumen), flaeche:p.flaeche, min:p.min, max:p.max, gueltig:p.geschlossen, koerper:p.teile, flaechenAnzahl:0, kantenAnzahl:0 };
   }
   if (o.art === "skizze") {
-    // F11 B1: Hülle aus dem Modell (Welt); Flächen bilden erst die Regionen
+    // Hülle aus dem Modell (Welt); Flächen bilden erst die Regionen
     const h = weltHuelle(o, (e) => !e.hilfs);
     return h && { art: "kurve", volumen: 0, flaeche: 0, min: h.min, max: h.max, gueltig: true, koerper: 0, flaechenAnzahl: 0, kantenAnzahl: o.modell.elemente.filter((e) => !e.hilfs).length };
   }
@@ -321,7 +322,7 @@ export async function refsAufloesen(refs: readonly string[]): Promise<string[]> 
 
 export async function teilPruefen(t: Teilauswahl): Promise<void> {
   const o = objektHolen(t.objekt);
-  if (t.art === "element") return elementPruefen(o, t.tag); // F11 B7
+  if (t.art === "element") return elementPruefen(o, t.tag);
   const info = "handle" in o ? await infoVon(o.handle) : null;
   const liste = t.art === "flaeche" ? info?.flaechen : info?.kanten;
   if (!liste?.some((x) => x.tag === t.tag))
@@ -329,7 +330,7 @@ export async function teilPruefen(t: Teilauswahl): Promise<void> {
 }
 
 // ── Abfragen über Flächen und Kanten (teile.suchen, TeilBezug mit filter) ────────────────────────────────
-// D2 (F12 §2.4): dazu Rollen, Knick, Nachbarschaft und Löcher aus der Topologie (topologie.ts), Länge, Fläche,
+// dazu Rollen, Knick, Nachbarschaft und Löcher aus der Topologie (topologie.ts), Länge, Fläche,
 // Achse, das nächste Teil, nicht/oder und Sortierung. Je Teil gilt jede Angabe; oder vereinigt, nicht nimmt heraus
 // (beide über dieselbe Menge), danach wirken extrem, naechsteZu und sortieren – über alle Objekte zusammen.
 
@@ -525,7 +526,7 @@ function naechstes(art: "flaeche" | "kante", p: Vec3, liste: readonly Kandidat[]
 
 // Alle Treffer einer Abfrage, sortiert nach Objekt (Szenenreihenfolge) und Tag (bzw. nach sortieren); extrem, nächstes
 // und Sortierung wirken über alle Objekte zusammen
-// F11 B7: Skizzenelemente (Punkte, Linien, Kreise, Bögen) – aus dem Modell, ohne Kern
+// Skizzenelemente (Punkte, Linien, Kreise, Bögen) – aus dem Modell, ohne Kern
 function elementTreffer(ref: string | undefined, filter: TeilFilter = {}): { objekt: string; tag: number; treffer: TeilTreffer }[] {
   const probleme: { pfad: string; text: string }[] = [];
   filterPassend("element", filter, { addIssue: (i: { message?: string; path?: PropertyKey[] }) => probleme.push({ pfad: (i.path ?? ["filter"]).map(String).join("."), text: i.message ?? "passt nicht" }) } as unknown as z.RefinementCtx, ["filter"]);
@@ -625,7 +626,9 @@ function befehlBeschreibung(b: Befehl, mitSkript: boolean): BefehlBeschreibung {
     fern: skript?.fern !== false,
     ...(stattdessen && { stattdessen }),
     ...(mitSkript && skript && { skript }),
-  };
+    // Befehle mit „parameter“ (befehl.ausfuehren): die Felder als Kurztext – Name, Typ, Pflicht/Vorgabe, Grenzen
+    ...(mitSkript && b.parameterSchema && { felder: felderText(felder(z.toJSONSchema(b.parameterSchema, { io: "input", unrepresentable: "any" }))) }),
+  } as BefehlBeschreibung;
 }
 
 // Tastenwissen gehört in die App, nicht in die Hilfe für Agenten („Strg+Z“, „Taste B“, „(Umschalt+E)“)
@@ -646,6 +649,8 @@ function befehlEintrag(b: BefehlBeschreibung, detail: "liste" | "hilfe"): Befehl
   if (detail === "hilfe" && b.skript) {
     if (b.skript.vorher) e.vorher = ohneTasten(b.skript.vorher);
     e.ablauf = b.skript.ablauf.map(ohneTasten);
+    const fz = (b as BefehlBeschreibung & { felder?: string[] }).felder;
+    if (fz?.length) e.felder = fz;
     if (b.skript.hinweise?.length) e.hinweise = b.skript.hinweise.map(ohneTasten);
     e.beispiele = b.skript.beispiele.slice(0, 2).map((x) => ({
       ...(x.aufbau?.length && { aufbau: x.aufbau.map((a) => `${a.id} ${JSON.stringify(a.antworten)}`) }),
@@ -676,13 +681,16 @@ let meldungNr = Date.now();
 export function meldungAufnehmen(art: Meldung["art"], quelle: Meldung["quelle"], text: string): void {
   meldungen.push({ nr: ++meldungNr, zeit: new Date().toISOString(), art, quelle, text: String(text).slice(0, 2000) });
   if (meldungen.length > PARAM_GRENZEN.meldungenMax) meldungen.shift();
-  ereignisMelden("meldung", quelle === "fern" ? "fern" : "app", text); // B5: ereignisse.warten {arten: ["meldung"]}
+  ereignisMelden("meldung", quelle === "fern" ? "fern" : "app", text); // ereignisse.warten {arten: ["meldung"]}
 }
 
 // ── Projekt ──────────────────────────────────────────────────────────────────────────────────────────────
 
 const projektNameAus = (pfad: string) => pfad.split(/[\\/]/).pop()!.replace(/\.3mf$/i, "");
-let zumSpeichern: { marke: number; zustand: Zustand; ohneBezug: string | null } | null = null; // _intern.projektDaten → projektGespeichert
+// _intern.projektDaten → projektGespeichert. generation: welches Projekt geladen war, als das Serialisieren begann
+// (app/projekt.ts projektGeneration) – öffnet der Nutzer währenddessen oder während des Schreibens ein anderes, gilt
+// die Bestätigung nicht für dieses
+let zumSpeichern: { marke: number; zustand: Zustand; ohneBezug: string | null; generation: number } | null = null;
 
 function ungespeichertPruefen(verwerfen: boolean | undefined) {
   if (ungespeichert() && verwerfen !== true) {
@@ -711,7 +719,7 @@ async function kernBild(): Promise<KernBild | null> {
 // ── Szene kurz ───────────────────────────────────────────────────────────────────────────────────────────
 
 // Alles aus EINEM Schnappschuss: Stand, Projekt, Auswahl und Verlauf werden vor dem Warten auf die Kern-Infos gelesen
-// – ändert Louis inzwischen etwas, beschreibt die Antwort trotzdem genau den Stand, den sie nennt (erwarteterStand)
+// – ändert der Nutzer inzwischen etwas, beschreibt die Antwort trotzdem genau den Stand, den sie nennt (erwarteterStand)
 async function szeneKurz(p: Params<"szene.lesen">, objekte: SzObjekt[], rs: readonly Region[]): Promise<SzeneKurz> {
   const z = zustand.peek();
   const standJetzt = stand.peek();
@@ -738,14 +746,14 @@ async function szeneKurz(p: Params<"szene.lesen">, objekte: SzObjekt[], rs: read
       ...(gewaehlt.length > VORGABEN.szeneAuswahlMax && { anzahl: gewaehlt.length }),
       ...(teile.length && { teile }),
     };
-  // B1: Gruppen (Mitglieder tragen gruppe im Objekt; eltern = Hierarchie), Referenzbilder, Verlauf mit der Zahl der
+  // Gruppen (Mitglieder tragen gruppe im Objekt; eltern = Hierarchie), Referenzbilder, Verlauf mit der Zahl der
   // Schritte. Viele Gruppen: erst nach der Seite, nur die der gezeigten Objekte (unten)
   const mitglieder = new Map<string, number>();
   for (const o of z.szene.objekte.values()) if (o.gruppe !== undefined) mitglieder.set(o.gruppe, (mitglieder.get(o.gruppe) ?? 0) + 1);
   const gruppeBild = (g: Szene["gruppen"][number]) => ({ id: g.id, name: g.name, anzahl: mitglieder.get(g.id) ?? 0, ...(g.eltern !== undefined && { eltern: g.eltern }) });
   const vieleGruppen = z.szene.gruppen.length > VORGABEN.szeneGruppenMax;
   if (z.szene.gruppen.length && !vieleGruppen) ergebnis.gruppen = z.szene.gruppen.map(gruppeBild);
-  // F12 F: Rezepte des Projekts (Name, Maße, Teile) – die Parameter eines Teils stehen in objekt.info
+  // Rezepte des Projekts (Name, Maße, Teile) – die Parameter eines Teils stehen in objekt.info
   if (z.szene.rezepte?.length)
     ergebnis.rezepte = z.szene.rezepte.map((r) => ({
       id: r.id,
@@ -780,7 +788,7 @@ async function szeneKurz(p: Params<"szene.lesen">, objekte: SzObjekt[], rs: read
 }
 
 // ── objekt.info ──────────────────────────────────────────────────────────────────────────────────────────
-// D1: dazu Rollen, Merkmale, Nachbarflächen und Knick der Kanten, Löcher, Netzkörper aus dem Netz-Prüfdienst, Kurven
+// dazu Rollen, Merkmale, Nachbarflächen und Knick der Kanten, Löcher, Netzkörper aus dem Netz-Prüfdienst, Kurven
 // mit Länge, das Erzeuger-Schema und mehrere Objekte auf einmal (ids)
 
 type SeitenWahl = boolean | { max?: number; ab?: number; filter?: TeilFilter } | undefined;
@@ -873,7 +881,7 @@ async function objektInfoEins(o: SzObjekt, p: Params<"objekt.info">, kx: FernKon
   const kanten = ao ? await teilSeite("kante", ao, p.kanten, kurz) : null;
   const weiter = { ...(flaechen?.weiterAb !== undefined && { flaechen: flaechen.weiterAb }), ...(kanten?.weiterAb !== undefined && { kanten: kanten.weiterAb }) };
   const mehr = Object.keys(weiter).length > 0;
-  // F11 A1: Fangpunkte (Ecke, Mitte, Zentrum) wie in der Ansicht – damit Skripte exakte Punkte finden; D1: {art, max}
+  // Fangpunkte (Ecke, Mitte, Zentrum) wie in der Ansicht – damit Skripte exakte Punkte finden; {art, max} wählt aus
   const fw = fangpunkteWahl(p.fangpunkte, kurz);
   const mitFang = "handle" in o && (o.art === "koerper" || o.art === "kurve") && fw !== null;
   let fangpunkte = mitFang ? fangpunkteWelt(await k().anfrage("tessellieren", { handle: (o as { handle: number }).handle, qualitaet: "anzeige" }), koordinaten === "welt" ? o.platzierung : EINS) : undefined;
@@ -894,7 +902,7 @@ async function objektInfoEins(o: SzObjekt, p: Params<"objekt.info">, kx: FernKon
       if (fl) geometrie.flaechen = fl;
       if (ka) geometrie.kanten = ka;
     }
-    // F11 A2: eine Ebene mit Bezug in ihrer aktuell abgeleiteten Lage (wie beim Speichern) – nach einer Geometrie-
+    // eine Ebene mit Bezug in ihrer aktuell abgeleiteten Lage (wie beim Speichern) – nach einer Geometrie-
     // änderung, deren Kern-Info beim Übernehmen noch fehlte, trägt die Szene bis zum nächsten Schritt die vorige
     let objekt = objektBild(o);
     if (o.art === "ebene" && o.bezug && !o.verwaist) {
@@ -914,7 +922,7 @@ async function objektInfoEins(o: SzObjekt, p: Params<"objekt.info">, kx: FernKon
       ...(netz && { netz }),
       ...(kurve && { kurve }),
       ...(schema && { schema }),
-      ...(o.art === "skizze" && { skizze: await skizzenInfo(o, true, PARAM_GRENZEN.seiteMax) }), // F11 B7
+      ...(o.art === "skizze" && { skizze: await skizzenInfo(o, true, PARAM_GRENZEN.seiteMax) }),
     } as ObjektInfoBild;
   }
   const [okurz] = await objekteKurz([o]);
@@ -935,7 +943,7 @@ async function objektInfoEins(o: SzObjekt, p: Params<"objekt.info">, kx: FernKon
     if (!netz.dicht) ergebnis.hinweise = ["offen: kein Volumen – netz.reparieren schließt Lücken"];
   }
   if (kurve) Object.assign(ergebnis, { laenge: mm(kurve.laenge), geschlossen: kurve.geschlossen });
-  if (o.art === "skizze") ergebnis.skizze = await skizzenInfo(o, false); // F11 B7: Status, Elemente in Welt, Konflikte
+  if (o.art === "skizze") ergebnis.skizze = await skizzenInfo(o, false); // Status, Elemente in Welt, Konflikte
   if (o.art === "koerper" && o.rollenVerloren?.length) ergebnis.rollenVerloren = o.rollenVerloren;
   if (rollen.size) ergebnis.rollen = [...rollen.keys()];
   const e = erzeugerKurz(o, p.parameter === true);
@@ -955,7 +963,7 @@ async function objektInfoEins(o: SzObjekt, p: Params<"objekt.info">, kx: FernKon
 async function objektInfo(p: Params<"objekt.info">, kx: FernKontext): Promise<unknown> {
   const standJetzt = stand.peek(); // Stand der gelesenen Objekte (sie sind unveränderlich), nicht der nach dem Warten
   if (p.ids === undefined) return objektInfoEins(objektRef(p.id!), p, kx, standJetzt);
-  // D1: mehrere – erst alle Bezüge auflösen (ein unbekannter bricht vor jeder Rechnung ab)
+  // mehrere – erst alle Bezüge auflösen (ein unbekannter bricht vor jeder Rechnung ab)
   const objekte = [...new Map(p.ids.map((r) => objektRef(r)).map((o) => [o.id, o])).values()];
   const liste: (ObjektInfoBild | ObjektInfoKurz)[] = [];
   for (const o of objekte) liste.push(await objektInfoEins(o, p, kx, standJetzt));
@@ -989,16 +997,16 @@ async function teileSuchen(p: Params<"teile.suchen">, kx: FernKontext): Promise<
       ...(t.radius !== undefined && { radius: mm(t.radius) }),
       ...(t.laenge !== undefined && { laenge: mm(t.laenge) }),
       ...(t.flaeche !== undefined && { flaeche: mm2(t.flaeche) }),
-      ...(t.art && { art: t.art, refs: t.refs }), // K2: Bedingung/Maß einer Skizze
+      ...(t.art && { art: t.art, refs: t.refs }), // Bedingung/Maß einer Skizze
       ...(t.wert !== undefined && { wert: t.wert }),
       ...(t.getrieben && { getrieben: true as const }),
-      ...(t.vorschlag && { vorschlag: true as const }), // W6: nur vorgeschlagen
+      ...(t.vorschlag && { vorschlag: true as const }), // nur vorgeschlagen
     }));
   }
   return kurz;
 }
 
-// ── Projekt einfügen (B6) ────────────────────────────────────────────────────────────────────────────────
+// ── Projekt einfügen ────────────────────────────────────────────────────────────────────────────────
 
 // Alle Ids einer Szene, die Verweise tragen können: Objekte, Gruppen, Komponenten, Sätze, starre Einheiten, Merkmale,
 // Einlagen und ihre Paare
@@ -1048,7 +1056,7 @@ export function szenenEinfuegen(ziel: Szene, quelle: Szene): { szene: Szene; neu
     if (!da) variablen.push(v);
     else if (da.ausdruck !== v.ausdruck) warnungen.push(`Variable „${v.name}“ gibt es schon (${da.ausdruck}) – die eingefügte (${v.ausdruck}) bleibt draußen`);
   }
-  // F12 F5: Rezepte kommen mit (neue Id bei Kollision – die Rezept-Teile zeigen über erzeuger.parameter.rezept darauf –,
+  // Rezepte kommen mit (neue Id bei Kollision – die Rezept-Teile zeigen über erzeuger.parameter.rezept darauf –,
   // gleicher Name wird nummeriert, damit er eindeutig bleibt)
   const rezepte = [...(ziel.rezepte ?? [])];
   // Mehr als die Grenze ließe sich nicht mehr speichern (projektPruefen) – dann gar nicht erst einfügen
@@ -1077,7 +1085,7 @@ let angemeldet = false;
 export function methodenSzeneAnmelden(o: SzeneOptionen = {}): void {
   if (angemeldet) return;
   angemeldet = true;
-  // B: Schritte von Fernbefehlen tragen den Client, der gerade ändert; Ringpuffer und Ereignisse laufen mit
+  // Schritte von Fernbefehlen tragen den Client, der gerade ändert; Ringpuffer und Ereignisse laufen mit
   fernClientMelden(() => fernBelegt.peek()?.client);
   ereignisseStarten();
   effect(() => {
@@ -1086,7 +1094,7 @@ export function methodenSzeneAnmelden(o: SzeneOptionen = {}): void {
   });
 
   methodeAnmelden("szene.lesen", async (p) => {
-    // B1: nur was sich seit dem Stand geändert hat (Ringpuffer, ereignisse.ts) – zu alt: die normale Antwort + voll
+    // nur was sich seit dem Stand geändert hat (Ringpuffer, ereignisse.ts) – zu alt: die normale Antwort + voll
     if (p.seit !== undefined) {
       const d = deltaSeit(p.seit);
       const st = stand.peek();
@@ -1169,7 +1177,14 @@ export function methodenSzeneAnmelden(o: SzeneOptionen = {}): void {
       const ids = new Set(p.ids);
       liste = liste.filter((b) => ids.has(b.id));
     }
-    if (p.detail === "schema") return { befehle: liste.filter((b) => b.parameterSchema).map((b) => ({ id: b.id, name: b.name, zweck: b.beschreibung, rolle: b.typ, parameter: z.toJSONSchema(b.parameterSchema!, { io: "input", unrepresentable: "any" }) })) } as never;
+    if (p.detail === "schema") {
+      // Mit ids: die gewünschten Befehle, die kein Parameter-Schema haben (sie laufen über Antworten), werden genannt –
+      // sonst fehlen sie wortlos in der Liste. Zusätzliches Feld, die übrige Antwort bleibt wie sie war.
+      const ohneSchema = p.ids ? liste.filter((b) => !b.parameterSchema).map((b) => b.id) : [];
+      const mit = liste.filter((b) => b.parameterSchema);
+      // anzahl: das Ausgabeschema von formwerk_befehle (BefehleKurz) verlangt sie – ohne sie scheiterte detail „schema“ im MCP
+      return { befehle: mit.map((b) => ({ id: b.id, name: b.name, zweck: b.beschreibung, rolle: b.typ, parameter: z.toJSONSchema(b.parameterSchema!, { io: "input", unrepresentable: "any" }) })), anzahl: mit.length, ...(ohneSchema.length && { ohneSchema }) } as never;
+    }
     const detail = p.detail ?? "voll";
     const befehle = liste.map((b) => befehlBeschreibung(b, detail === "hilfe" || (detail === "voll" && p.skript !== false)));
     const gefiltert = p.nurFern ? befehle.filter((b) => b.fern && b.art !== "fehlt") : befehle;
@@ -1178,7 +1193,7 @@ export function methodenSzeneAnmelden(o: SzeneOptionen = {}): void {
   });
 
   // Objekt-Sperre (szene/sperre.ts): Fern-Verlaufswege dürfen keinen Stand herstellen, der Gesperrtes entfernt, bewegt oder
-  // entsperrt – Louis' eigenes Rückgängig (Strg+Z, Verlaufsleiste) bleibt frei
+  // entsperrt – das eigene Rückgängig des Nutzers (Strg+Z, Verlaufsleiste) bleibt frei
   const fernVerlaufSperre = (ziel: Szene | undefined) => {
     const f = ziel ? sperreVerletzung(zustand.peek().szene, ziel) : null;
     if (f) throw new FernFehler("verboten", f.message, { stattdessen: SPERRE_STATTDESSEN, gesperrt: [...f.namen] });
@@ -1201,7 +1216,7 @@ export function methodenSzeneAnmelden(o: SzeneOptionen = {}): void {
     methodeAnmelden(m, (p, kx) => {
       befehlFrei(was);
       standPruefen(p.erwarteterStand);
-      // B3 bis: Stand eines Eintrags (verlauf.liste) bzw. eine Marke – so viele Schritte, bis er der jetzige ist
+      // bis: Stand eines Eintrags (verlauf.liste) bzw. eine Marke – so viele Schritte, bis er der jetzige ist
       let soll = p.schritte ?? 1;
       if (p.bis !== undefined) {
         const { eintraege, aktuell } = verlaufEintraege();
@@ -1223,7 +1238,7 @@ export function methodenSzeneAnmelden(o: SzeneOptionen = {}): void {
     });
   }
 
-  // B3: der Verlauf als Liste (neueste zuerst) mit Quelle, Client, Zeit, Stand und den geänderten Objekten
+  // der Verlauf als Liste (neueste zuerst) mit Quelle, Client, Zeit, Stand und den geänderten Objekten
   methodeAnmelden("verlauf.liste", (p) => {
     const { eintraege, aktuell } = verlaufEintraege();
     const reihe = [...eintraege.keys()].reverse();
@@ -1248,7 +1263,7 @@ export function methodenSzeneAnmelden(o: SzeneOptionen = {}): void {
     return { schritte, aktuell, anzahl: eintraege.length, kannZurueck: kannZurueck.peek(), kannVor: kannVor.peek(), stand: stand.peek(), ...(mehr && { mehr: true as const, weiter: { ab: ab + teil.length } }) };
   });
 
-  // B3: Marke – hält die jetzige Stelle fest (verfällt nach 10 min); kostet nichts, Momentaufnahmen sind unveränderlich
+  // Marke – hält die jetzige Stelle fest (verfällt nach 10 min); kostet nichts, Momentaufnahmen sind unveränderlich
   methodeAnmelden("verlauf.marke", (p) => ({ marke: markeSetzen({ ...(p.name !== undefined && { name: p.name }), dauerMs: VORGABEN.markeMs }).id, stand: stand.peek() }));
 
   methodeAnmelden("verlauf.zuruecksetzen", (p, kx) => {
@@ -1256,11 +1271,11 @@ export function methodenSzeneAnmelden(o: SzeneOptionen = {}): void {
     const m = markeHolen(p.marke);
     if (!m) throw new FernFehler("nicht_gefunden", `Marke „${p.marke}“ gibt es nicht (mehr) – Marken verfallen nach 10 min und mit dem Projektwechsel`, { was: "marke", id: p.marke });
     const r = zurueckZurMarke(m, kx, p.auchNutzer === true);
-    if (!r.ok) throw new FernFehler("verboten", `Nicht zurückgesetzt: ${r.grund}`, { stattdessen: "Louis fragen – auchNutzer: true nur auf seinen ausdrücklichen Wunsch", ...(r.schritte.length && { schritte: r.schritte }) });
+    if (!r.ok) throw new FernFehler("verboten", `Nicht zurückgesetzt: ${r.grund}`, { stattdessen: "Den Nutzer fragen – auchNutzer: true nur auf seinen ausdrücklichen Wunsch", ...(r.schritte.length && { schritte: r.schritte }) });
     return { ...verlaufBild(), zurueckgesetzt: true as const };
   });
 
-  // B5: Long-Poll auf Ereignisse (lesend, frei)
+  // Long-Poll auf Ereignisse (lesend, frei)
   methodeAnmelden("ereignisse.warten", (p, kx) => ereignisseWarten(p, kx.signal));
 
   methodeAnmelden("projekt.neu", (p, kx) => {
@@ -1270,7 +1285,7 @@ export function methodenSzeneAnmelden(o: SzeneOptionen = {}): void {
     return { projekt: projektBild(), stand: stand.peek() };
   });
 
-  // B6: zuletzt geöffnete Projekte (≤ 10, neueste zuerst)
+  // zuletzt geöffnete Projekte (≤ 10, neueste zuerst)
   methodeAnmelden("projekt.zuletzt", (p) => ({
     projekte: zuletztListe
       .peek()
@@ -1278,37 +1293,63 @@ export function methodenSzeneAnmelden(o: SzeneOptionen = {}): void {
       .map((e) => ({ pfad: e.pfad, name: e.name ?? projektNameAus(e.pfad), zeit: e.zeit ?? "" })),
   }));
 
-  // B6: die Autosave-Sicherung des Startfensters zurückholen (oder mit verwerfen: true verwerfen)
+  // die Autosave-Sicherung des Startfensters zurückholen (oder mit verwerfen: true verwerfen). Die Entscheidung im
+  // Hauptprozess wird abgewartet: danach ist die nächste wartende schon angeboten (ein gleich folgender Aufruf findet
+  // sie), und scheitert sie, kommt das als Fehler zurück – die Sicherung wartet dann weiter (außer sie ist nicht mehr
+  // vorhanden). Wiederhergestellt ist der Stand dann trotzdem – und gesichert (app/projekt.ts wiederhergestelltSichern).
+  const entscheiden = async (wahl: "wiederherstellen" | "verwerfen", f: () => Promise<unknown>) => {
+    try {
+      await f();
+    } catch (e) {
+      const text = e instanceof Error ? e.message : String(e);
+      throw new FernFehler("befehl_fehler", wahl === "verwerfen" ? text : `Wiederhergestellt (noch nicht gespeichert), aber: ${text}`, { text, ...(wahl === "wiederherstellen" && { wiederhergestellt: true }) });
+    }
+  };
   methodeAnmelden("projekt.wiederherstellen", async (p, kx) => {
     befehlFrei("Wiederherstellen");
     const w = wiederherstellung.peek();
     if (!w) throw new FernFehler("nicht_gefunden", "Keine Sicherung zum Wiederherstellen – die letzte Sitzung endete sauber", { was: "sicherung" });
-    if (p.verwerfen === true) {
-      wiederherstellungVerwerfen();
-      return { wiederhergestellt: false, verworfen: true as const, projekt: projektBild(), objekte: zustand.peek().szene.objekte.size, stand: stand.peek() };
-    }
-    const offen = () => {
-      if (ungespeichert()) throw new FernFehler("ungespeichert", `„${projektName.peek()}“ hat ungespeicherte Änderungen – erst speichern (oder neu mit verwerfen), dann wiederherstellen`, { projekt: projektName.peek() });
-    };
-    offen();
-    await kernNoetig(kx);
-    let szene: Szene;
-    try {
-      szene = await projektLesen(w.daten);
-    } catch (e) {
-      if (e instanceof KernFehler) throw e;
-      throw new FernFehler("befehl_fehler", `Die Sicherung lässt sich nicht lesen: ${e instanceof Error ? e.message : String(e)}`, { text: e instanceof Error ? e.message : String(e) });
-    }
-    abbruchPruefen(kx);
-    befehlFrei("Wiederherstellen");
-    offen();
-    mitHerkunft(fernHerkunft(kx), () => laden(alsZustand(szene)));
-    projektPfad.value = w.info.pfad;
-    projektName.value = w.info.name;
-    gespeicherterZustand.value = null;
-    wiederherstellung.value = null;
-    meldungAufnehmen("info", "fern", `Wiederhergestellt: ${w.info.name} – ${szene.objekte.size} Objekte, noch nicht gespeichert`);
-    return { wiederhergestellt: true, projekt: projektBild(), objekte: szene.objekte.size, stand: stand.peek() };
+    // Nacheinander mit den Entscheidungen im Startfenster (app/projekt.ts nachEntscheidungen), vom Prüfen bis zur
+    // Antwort des Hauptprozesses: entschieden wird über genau die Sicherung, die beim Aufruf angeboten war – ist über
+    // sie inzwischen entschieden, ist das ein Fehler, nie eine andere Sicherung
+    return nachEntscheidungen(async () => {
+      const giltNoch = () => {
+        if (wiederherstellung.peek() !== w) throw new FernFehler("nicht_gefunden", `Die Sicherung „${w.info.name}“ ist nicht mehr vorhanden – über sie ist inzwischen entschieden`, { was: "sicherung" });
+      };
+      // Die Kette kann gewartet haben (eine Entscheidung im Startfenster mit offener Nachfrage): erst jetzt wird
+      // entschieden – nicht, wenn der Aufruf inzwischen abgebrochen ist oder ein Befehl läuft
+      abbruchPruefen(kx);
+      befehlFrei("Wiederherstellen");
+      giltNoch();
+      if (p.verwerfen === true) {
+        await entscheiden("verwerfen", () => wiederherstellungErledigen(w, "verwerfen"));
+        return { wiederhergestellt: false, verworfen: true as const, projekt: projektBild(), objekte: zustand.peek().szene.objekte.size, stand: stand.peek() };
+      }
+      const offen = () => {
+        if (ungespeichert()) throw new FernFehler("ungespeichert", `„${projektName.peek()}“ hat ungespeicherte Änderungen – erst speichern (oder neu mit verwerfen), dann wiederherstellen`, { projekt: projektName.peek() });
+      };
+      offen();
+      await kernNoetig(kx);
+      let szene: Szene;
+      try {
+        szene = await projektLesen(w.daten);
+      } catch (e) {
+        if (e instanceof KernFehler) throw e;
+        throw new FernFehler("befehl_fehler", `Die Sicherung lässt sich nicht lesen: ${e instanceof Error ? e.message : String(e)}`, { text: e instanceof Error ? e.message : String(e) });
+      }
+      abbruchPruefen(kx);
+      befehlFrei("Wiederherstellen");
+      offen();
+      giltNoch();
+      mitHerkunft(fernHerkunft(kx), () => laden(alsZustand(szene)));
+      projektPfad.value = w.info.pfad;
+      projektName.value = w.info.name;
+      gespeicherterZustand.value = null;
+      // Im Hauptprozess wird die Sicherung zum Autosave dieser Sitzung, dann geht das Angebot (app/projekt.ts, electron/sitzung.cjs)
+      await entscheiden("wiederherstellen", () => wiederhergestelltSichern(w));
+      meldungAufnehmen("info", "fern", `Wiederhergestellt: ${w.info.name} – ${szene.objekte.size} Objekte, noch nicht gespeichert`);
+      return { wiederhergestellt: true, projekt: projektBild(), objekte: szene.objekte.size, stand: stand.peek() };
+    });
   });
 
   // Methoden anderer Module: Namen auflösen, kurze Ausgabe (verteiler.ts bearbeitungAnmelden)
@@ -1316,7 +1357,7 @@ export function methodenSzeneAnmelden(o: SzeneOptionen = {}): void {
   bearbeitungAnmelden("erzeuger.setzen", {
     vor: (p: Params<"erzeuger.setzen">) => ({ ...p, id: objektId(p.id) }),
     nach: (r: Parameters<typeof erzeugerAusgabe>[0], p: Params<"erzeuger.setzen">) => erzeugerAusgabe(r, p.ausgabe, holen),
-    // B4: Probelauf – rechnen, kurz berichten, zurücksetzen
+    // Probelauf – rechnen, kurz berichten, zurücksetzen
     um: (lauf: () => Promise<unknown>, p: Params<"erzeuger.setzen">, kx: FernKontext) => (p.pruefen === true ? probelauf(kx, lauf) : lauf()),
   });
   bearbeitungAnmelden("_intern.dateiImport", {
@@ -1325,7 +1366,7 @@ export function methodenSzeneAnmelden(o: SzeneOptionen = {}): void {
 
   methodeAnmelden("meldungen.lesen", (p) => {
     const seit = p.seit ?? 0;
-    // D5 filter: fehler (Art), fern bzw. kern (Quelle)
+    // filter: fehler (Art), fern bzw. kern (Quelle)
     const passt = (m: Meldung) => (p.filter === undefined ? true : p.filter === "fehler" ? m.art === "fehler" : m.quelle === p.filter);
     const neuere = meldungen.filter((m) => m.nr > seit && passt(m));
     return { meldungen: neuere.slice(-(p.max ?? VORGABEN.meldungenMax)), letzte: meldungNr };
@@ -1389,32 +1430,47 @@ export function methodenSzeneAnmelden(o: SzeneOptionen = {}): void {
   internAnmelden("_intern.projektDaten", false, async (roh, kx) => {
     paramsGeprueft("projekt.speichern", intern(roh).params); // den Pfad hat der Transport schon geprüft
     await kernNoetig(kx);
+    // Der Stand, der geschrieben wird, und alles, was zu seinem Projekt gehört (Generation, Pfad, Name, Hinweis), in
+    // EINEM Zug vor dem Warten festhalten: öffnet der Nutzer während des Serialisierens ein anderes Projekt, gehen
+    // trotzdem die Bytes von A mit dem Pfad von A an den Hauptprozess – nie unter den Pfad von B
     const z = zustand.peek();
     const marke = stand.peek();
+    const ziel = { generation: projektGeneration(), name: projektName.peek(), pfad: projektPfad.peek(), neuer: neuereVersion.peek()?.text ?? null };
     const daten = await projektSchreiben(z);
     // Maße ohne Bezug stehen nicht in der Datei (projektSchreiben) – die Zahl der Objekte nennt, was geschrieben wird
-    zumSpeichern = { marke, zustand: z, ohneBezug: ohneBezugText(daten) };
-    return { daten, name: projektName.peek(), pfad: projektPfad.peek(), objekte: z.szene.objekte.size - ohneBezugVon(daten).length, marke, sicherungen: speicherOptionen.sicherungen };
+    zumSpeichern = { marke, zustand: z, ohneBezug: ohneBezugText(daten), generation: ziel.generation };
+    // neuer: das Projekt stammt aus einer neueren Formwerk-Version – der Hauptprozess ersetzt die eigene Datei dann nur
+    // mit ausdrücklichem ueberschreiben:true (electron/fernsteuerung.cjs)
+    return { daten, name: ziel.name, pfad: ziel.pfad, objekte: z.szene.objekte.size - ohneBezugVon(daten).length, marke, sicherungen: speicherOptionen.sicherungen, neuer: ziel.neuer };
   });
 
   internAnmelden("_intern.projektGespeichert", false, async (roh) => {
-    const { pfad, marke } = intern(roh);
+    const { pfad, marke, warnung } = intern(roh);
     if (typeof pfad !== "string" || !pfad || typeof marke !== "number") throw new FernFehler("params", "projektGespeichert braucht pfad und marke");
-    projektPfad.value = pfad;
-    projektName.value = projektNameAus(pfad);
-    // Gespeichert ist der Zustand beim Schreiben – was seitdem dazukam, bleibt ungespeichert
-    const ohneBezug = zumSpeichern?.marke === marke ? zumSpeichern.ohneBezug : null;
-    if (zumSpeichern?.marke === marke) gespeicherterZustand.value = zumSpeichern.zustand;
+    const auftrag = zumSpeichern?.marke === marke ? zumSpeichern : null;
     zumSpeichern = null;
+    // Nur, wenn noch dasselbe Projekt geladen ist: hat der Nutzer während des Schreibens ein anderes geöffnet (Neu,
+    // Zuletzt, Wiederherstellen), gehören Pfad, Name und Hinweis zu diesem und bleiben – sonst bekäme es den Pfad der
+    // eben geschriebenen Datei, und das nächste Speichern ersetzte sie ohne Rückfrage. Die Datei liegt trotzdem da.
+    if (auftrag && auftrag.generation === projektGeneration()) {
+      projektPfad.value = pfad;
+      projektName.value = projektNameAus(pfad);
+      neuereVersion.value = null; // die Datei stammt jetzt von dieser Version
+      // Gespeichert ist der Zustand beim Schreiben – was seitdem dazukam, bleibt ungespeichert
+      gespeicherterZustand.value = auftrag.zustand;
+    }
+    const ohneBezug = auftrag?.ohneBezug ?? null;
     meldungAufnehmen("info", "fern", `Gespeichert: ${pfad}`);
-    // wie Speichern von Hand: in die Meldungszeile (und damit ins Meldungs-Log, das die Fernsteuerung liest)
-    if (ohneBezug) meldung.value = { text: ohneBezug, art: "warnung" };
+    // wie Speichern von Hand: in die Meldungszeile (und damit ins Meldungs-Log, das die Fernsteuerung liest) – auch
+    // eine Sicherungskopie der bisherigen Datei, die sich nicht anlegen ließ (warnung vom Hauptprozess)
+    const warnungen = [ohneBezug, typeof warnung === "string" && warnung ? warnung : null].filter(Boolean).join(" · ");
+    if (warnungen) meldung.value = { text: warnungen, art: "warnung" };
     return { projekt: projektBild() };
   });
 
   internAnmelden("_intern.exportDaten", false, async (roh, kx) => {
     const p = paramsGeprueft("export.datei", intern(roh).params);
-    // Die Feinheit (normal/fein/sehr fein) baut F13 in den Export (D4) – bis dahin ehrlich ablehnen; die Fähigkeit
+    // Die Feinheit (normal/fein/sehr fein) kommt später in den Export – bis dahin ehrlich ablehnen; die Fähigkeit
     // „export.datei.feinheit“ meldet erst die App, die sie kann
     if (p.feinheit !== undefined) throw new FernFehler("nicht_gebaut", "Die Export-Feinheit kommt mit dem neuen Export – ohne feinheit exportieren (Vernetzung wie bisher)", { id: "export.feinheit" });
     const format = p.format ?? FORMAT_VON_ENDUNG[endungVon(p.pfad)];
@@ -1425,10 +1481,10 @@ export function methodenSzeneAnmelden(o: SzeneOptionen = {}): void {
     });
     await kernNoetig(kx);
     // Ohne ids wie die Oberfläche (umfang; Standard: Auswahl, sonst alle sichtbaren im Export – Körper UND Netzkörper,
-    // Inlays nur gewählt); mit ids genau diese – starre Einheiten kommen dazu (E1). flach: je Einheit flach gelegt
+    // Inlays nur gewählt); mit ids genau diese – starre Einheiten kommen dazu. flach: je Einheit flach gelegt
     // (bisher „Druckstellung“), sonst Szenenlage; feinheit: Vernetzung der Netzformate (Vorgabe fein). jeObjekt: je Einheit eine Datei (der Kleber legt sie neben pfad).
     const e = await exportErstellen(format, teile ?? null, { signal: kx.signal, flach: p.flach === true, ...(p.feinheit !== undefined && { feinheit: p.feinheit === "sehr fein" ? ("sehrFein" as const) : p.feinheit }), einheit: p.einheit, ...(p.umfang && { umfang: p.umfang }), ...(p.jeObjekt && { jeObjekt: true }) }).catch((f: unknown) => {
-      // nichts da bzw. nur Inlays sichtbar (der allgemeine Export lässt sie weg, F8) – wie „kein Körper“ melden
+      // nichts da bzw. nur Inlays sichtbar (der allgemeine Export lässt sie weg) – wie „kein Körper“ melden
       if (f instanceof Error && (f as { code?: string }).code === "ungueltige_eingabe") {
         // sichtbare Teile ohne „Im Export“ (Bezugsteile einer importierten Baugruppe) sind der häufigste Grund
         const aus = [...zustand.peek().szene.objekte.values()].filter((o) => (o.art === "koerper" || o.art === "netz") && o.sichtbar && o.druckbar === false).length;
@@ -1442,7 +1498,7 @@ export function methodenSzeneAnmelden(o: SzeneOptionen = {}): void {
     return { daten: e.daten, format, koerper: e.koerper, flach: e.flach, hinweise: e.hinweise, objekte, ...(p.jeObjekt && e.dateien.length > 1 && { dateien: e.dateien.map((d) => ({ name: d.name, daten: d.daten })) }) };
   });
 
-  // B6: Objekte eines Projekts samt Erzeugern als EIN Schritt einfügen – neue Ids bei Kollision
+  // Objekte eines Projekts samt Erzeugern als EIN Schritt einfügen – neue Ids bei Kollision
   internAnmelden("_intern.projektEinfuegen", true, async (roh, kx) => {
     const r = intern(roh);
     const p = paramsGeprueft("projekt.einfuegen", r.params);

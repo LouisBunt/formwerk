@@ -1,5 +1,4 @@
-// Merkmale und flach() (G12; Plan „Ideen 1–10“ §2.1 G12, §2.2 „Regel Erzeuger + Merkmale“, §1.3 Nr. 14; bohrung.md §7;
-// Paket W2-1).
+// Merkmale und flach() (Regel „Erzeuger + Merkmale“).
 //
 // flach(): Jede echte Geometrieänderung durch eine Direktbearbeitung – Boolean (Ziel), Hochziehen mit Auto-Boolean,
 // Rundung, Fase, Bohrung, Einbacken – macht den Körper flach: `erzeuger`, `merkmale` und `basis` fallen weg (ein
@@ -7,19 +6,19 @@
 // über die Historien der Operationen (tagsNachfuehren). Verschieben, Drehen und Skalieren ändern nur die Platzierung
 // und flachen nicht.
 //
-// Merkmale: nachrechenbare Direktänderungen (Inlay-Tasche F8, später „Bohrung bearbeiten“) mit der Invariante
+// Merkmale: nachrechenbare Direktänderungen (Inlay-Tasche, später „Bohrung bearbeiten“) mit der Invariante
 //   handle ≡ basis − ⋃ Werkzeuge(aller nicht verwaisten Merkmale).
-// Je Art liefert eine angemeldete MerkmalArt die Werkzeuge (G5-Daten, körperlokal) zu den Orten eines Merkmals. Auf
+// Je Art liefert eine angemeldete MerkmalArt die Werkzeuge (Werkzeugbau-Daten, körperlokal) zu den Orten eines Merkmals. Auf
 // Erzeuger-Körpern trägt ein Ort einen Bezugs-Anker {bezug, u, v, richtung, x} relativ zu einer Bezugsfläche des
 // Erzeugers (TeilErgebnis.bezuege: Rolle, Tag, Rahmen mit n = u × v nach außen). merkmaleNachrechnen wertet jeden Anker
 // im NEUEN Rahmen aus: die Bezugsrolle muss da sein, ihre Fläche eben mit der Rahmen-Normale (≤ 1e-6) und der Punkt
 // (u, v) auf ihr liegen (Abstand ≤ 1e-6 – „der Strahl trifft eine Fläche dieser Rolle“). Sonst wird das Merkmal
-// verwaist: deaktiviert erhalten – nicht abgezogen, seine Daten bleiben, die Eigenschaften (R2) bieten „neu platzieren
+// verwaist: deaktiviert erhalten – nicht abgezogen, seine Daten bleiben, die Eigenschaften bieten „neu platzieren
 // oder löschen“; es bleibt ein Schritt, Undo stellt her. Alle aktiven Merkmale gehen in EINEN Boolean (reine Abzüge mit
 // festen Werkzeugen sind vertauschbar). Merkmale auf flachen Körpern behalten ihre körperlokalen Orte.
 //
-// Einbau in den Generator-Ablauf: merkmaleUebernehmen umschließt uebernahmeBauen (erzeuger/ablauf.ts, Patch-Zeile des
-// Integrators) – erst die Merkmale auf das neue Erzeuger-Ergebnis, dann wie bisher übernehmen, dann basis und Merkmale
+// Einbau in den Generator-Ablauf: merkmaleUebernehmen umschließt uebernahmeBauen (erzeuger/ablauf.ts)
+// – erst die Merkmale auf das neue Erzeuger-Ergebnis, dann wie bisher übernehmen, dann basis und Merkmale
 // nachsetzen und ihre Partner nachführen (MerkmalArt.nachfuehren: Inlay-Einleger). merkmaleSperre ersetzt die
 // Pauschalsperre in erzeuger/registry.ts bearbeitbar.
 // Still verschwinden darf ein Merkmal beim Nachrechnen nie: passt es nach der Art-Regel nicht mehr (MerkmalArt.pruefen)
@@ -167,7 +166,7 @@ export function masseNachfuehren(s: Szene, id: string, historien: readonly Histo
   return { szene, hinweise };
 }
 
-// Direktbearbeitung eines Körpers in die Szene übernehmen: flach, dazu Maße und Konstruktionsebenen (F11 A2) auf seinen
+// Direktbearbeitung eines Körpers in die Szene übernehmen: flach, dazu Maße und Konstruktionsebenen auf seinen
 // Tags nachführen – eine Ebene, deren Fläche wegfällt, verwaist (die Lage friert der Haken in uebernehmen ein)
 export function geometrieErsetzen(s: Szene, id: string, neu: NeueGeometrie): { szene: Szene; hinweise: string[] } {
   const o = s.objekte.get(id);
@@ -204,7 +203,7 @@ export interface MerkmalArt {
   version?: number; // höchste Merkmal-Version, die diese Art nachrechnen kann (Standard 1)
   // Parameter einer älteren Merkmal-Version auf die aktuelle heben (beim Lesen eines 0.8-Projekts, daten/migration.ts)
   migrieren?(alt: Readonly<Record<string, unknown>>, von: number): Record<string, unknown>;
-  // Werkzeuge des Merkmals an seinen Orten (G5-Daten, körperlokal) – rein; Abzug geht in den gemeinsamen Boolean
+  // Werkzeuge des Merkmals an seinen Orten (Werkzeugbau-Daten, körperlokal) – rein; Abzug geht in den gemeinsamen Boolean
   werkzeuge(m: Merkmal, orte: readonly AufgeloesterOrt[]): Werkzeug[];
   // Nach einem Erzeuger-Neubau (neue basis): passt das Merkmal an seinen (neu ausgewerteten) Orten noch? Grund, wenn
   // nicht – dann verwaist –, sonst null. Inlay: die Tasche liegt samt Randabstand ganz auf ihrer Fläche.
@@ -218,11 +217,11 @@ export function merkmalArtAnmelden(a: MerkmalArt): void {
   if (arten.has(a.art)) throw new Error(`Merkmal-Art doppelt angemeldet: ${a.art}`);
   arten.set(a.art, a);
 }
-export const merkmalArtAbmelden = (art: string): void => void arten.delete(art); // Tests
+export const merkmalArtAbmelden = (art: string): void => void arten.delete(art); // Plugins beim Abmelden, Tests
 export const merkmalArt = (art: string): MerkmalArt | undefined => arten.get(art);
 
 // Kann diese Version die Merkmale des Körpers nachrechnen? Sonst bleibt sein Erzeuger gesperrt (statt sie still zu
-// verlieren). Für erzeuger/registry.ts bearbeitbar – ersetzt dort die Pauschalsperre aus W1.
+// verlieren). Für erzeuger/registry.ts bearbeitbar – ersetzt dort die frühere Pauschalsperre.
 export function merkmaleSperre(o: SzObjekt): { ok: false; sperre: "merkmale"; grund: string } | null {
   if (o.art !== "koerper") return null;
   for (const m of o.merkmale ?? []) {
@@ -281,9 +280,9 @@ export interface NachrechnenEingabe {
   bezuege?: readonly Bezug[];
   signal?: AbortSignal;
   belegen?: (h: Handle) => void; // jedes neue Handle (Werkzeuge ohne Cache, Ergebnis)
-  // Werkzeuge über den Teil-Cache (G5): eine Sitzung (der Aufrufer hält sie) oder ein Werkzeugbau – dann nimmt das
-  // Nachrechnen selbst eine Sitzung bis zum Ergebnis (ohne Sitzung wären fertige Werkzeuge schon verdrängbar,
-  // GPT-Fund W2-1). Ohne Cache entstehen sie frisch und gehen danach.
+  // Werkzeuge über den Teil-Cache: eine Sitzung (der Aufrufer hält sie) oder ein Werkzeugbau – dann nimmt das
+  // Nachrechnen selbst eine Sitzung bis zum Ergebnis (ohne Sitzung wären fertige Werkzeuge schon verdrängbar).
+  // Ohne Cache entstehen sie frisch und gehen danach.
   cache?: TeilCache | Werkzeugbau;
 }
 
@@ -426,13 +425,13 @@ export async function merkmaleNachrechnen(kern: KernV2, e: NachrechnenEingabe): 
     return { handle: r.koerper, merkmale, historie: r.historie, verwaist, hinweise };
   } finally {
     sitzung?.abgeben();
-    // Ohne Cache: Werkzeuge und Zwischenstände gehen nach der Eigentumsregel (§1.3 Nr. 15)
+    // Ohne Cache: Werkzeuge und Zwischenstände gehen nach der Eigentumsregel
     if (frisch.length || zwischen.length) void sicherFreigeben(kern, [...frisch, ...zwischen]).catch(() => {});
   }
 }
 
 // Invariante prüfen (Tests): handle ≡ basis − ⋃ Werkzeuge der aktiven Merkmale an ihren gespeicherten
-// Orten. Volumen gleich und die Schnittmenge so groß wie beide – Volumen allein bewiese nichts (§5.1). Im Befehl
+// Orten. Volumen gleich und die Schnittmenge so groß wie beide – Volumen allein bewiese nichts. Im Befehl
 // rufen und `belegen` (k.belegen) mitgeben: sonst kann das Kern-Aufräumen der Oberfläche die Zwischenstände zwischen
 // zwei Anfragen wegräumen. Was hier entsteht, geht am Ende nach der Eigentumsregel.
 export async function invariantePruefen(kern: KernV2, o: Koerper, opt: { belegen?: (h: Handle) => void; signal?: AbortSignal; tol?: number } = {}): Promise<{ ok: boolean; ist: number; soll: number; schnitt: number; grund?: string }> {
@@ -461,7 +460,7 @@ export async function invariantePruefen(kern: KernV2, o: Koerper, opt: { belegen
   }
 }
 
-// Ein Merkmal löschen (R2: „verwaist – neu platzieren oder löschen“). Verwaist: nur aus der Liste – es war nicht
+// Ein Merkmal löschen („verwaist – neu platzieren oder löschen“). Verwaist: nur aus der Liste – es war nicht
 // abgezogen, das Handle bleibt. Aktiv: aus basis mit den übrigen neu rechnen (Orte wie gespeichert); Flächenfarben auf
 // Flächen, die es danach nicht mehr gibt (die Lochwand), fallen weg. Bleibt keines, fällt basis weg. Liefert den neuen
 // Körper (für EINEN Schritt des Aufrufers).
@@ -486,7 +485,7 @@ export async function merkmalEntfernen(kern: KernV2, o: Koerper, id: string, opt
   return { ...r, handle, flaechenFarben: o.flaechenFarben.filter(([t]) => tags.has(t)), ...(neu && { merkmale: neu.merkmale, basisHandle: o.basisHandle }) };
 }
 
-// ── Einbau in den Generator-Ablauf (G1) ────────────────────────────────────────────────────────────────────
+// ── Einbau in den Generator-Ablauf ────────────────────────────────────────────────────────────────────
 
 // Teil ↔ vorhandenes Objekt, wie erzeuger/ablauf.ts teileZuordnen sie liefert (Zuordnung.teil/.objekt)
 export interface TeilZuordnung {

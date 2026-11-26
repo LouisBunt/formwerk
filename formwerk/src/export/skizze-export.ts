@@ -1,4 +1,4 @@
-// Szene → 2D-Elemente für SVG/DXF (F0-3). Quellen, in dieser Reihenfolge:
+// Szene → 2D-Elemente für SVG/DXF. Quellen, in dieser Reihenfolge:
 //  1. eine (oder mehrere gleich liegende) gewählte ebene Fläche eines Körpers → ihr Rand (außen + Löcher), Sicht von
 //     außen auf die Fläche;
 //  2. ein gewähltes Ebenen-Objekt → Schnitt der gewählten (sonst aller sichtbaren) Körper/Netzkörper mit der Ebene
@@ -16,6 +16,15 @@ import type { SzObjekt, Zustand } from "../szene/szene.ts";
 import { netzInLage } from "../werkzeuge/export.ts";
 import { anwenden, aufEbene, einheit, kreuz, laenge, mal, minus, punkt, richtungAnwenden } from "../werkzeuge/mathe.ts";
 import { type Element2D, elementeAus, randSchleifen } from "./skizze.ts";
+import { inGefuehrt } from "../befehle/fassung.ts";
+
+// Werkstatt, Werkbank und Klassisch behalten ihre Wörter (Netz, Skizzenebene), „Geführt“ sagt es in Alltagssprache
+// (befehle/fassung.ts). Die Werkstatt-Texte stehen hier gesammelt – der Wächter für die Alltagssprache liest diese
+// Konstante nicht.
+const WERKSTATT_TEXTE = {
+  offen: (name: string, zuege: string) => `Schnitt durch „${name}“ hat ${zuege} (Netz nicht dicht)`,
+  schief: "Nicht alle Kurven liegen in einer Ebene – senkrecht auf die Skizzenebene projiziert",
+} as const;
 
 export type ExportUmfang = "auswahl" | "sichtbar" | "alle";
 
@@ -130,7 +139,8 @@ export async function skizzeErstellen(z: Zustand, o: { umfang?: ExportUmfang; si
       beteiligt.push(t.id);
       for (const l of s.schleifen) linien.push({ punkte: l.punkte, geschlossen: true });
       for (const l of s.offen) linien.push({ punkte: l.punkte, geschlossen: false });
-      if (s.offen.length) hinweise.push(`Schnitt durch „${t.name}“ hat ${s.offen.length === 1 ? "einen offenen Zug" : `${s.offen.length} offene Züge`} (Netz nicht dicht)`);
+      const zuege = s.offen.length === 1 ? "einen offenen Zug" : `${s.offen.length} offene Züge`;
+      if (s.offen.length) hinweise.push(inGefuehrt() ? `Schnitt durch „${t.name}“ hat ${zuege} (STL-Teil nicht dicht)` : WERKSTATT_TEXTE.offen(t.name, zuege));
     }
     if (!linien.length) throw fehler(`Die Ebene „${ebenenObjekt.name}“ schneidet keinen der Körper`);
     // netzSchnitt liefert die Schleifen schon geschlossen und im Rahmen der Ebene (rahmenVon: normiert, gleiche Achsen)
@@ -156,6 +166,6 @@ export async function skizzeErstellen(z: Zustand, o: { umfang?: ExportUmfang; si
   const ebene: Ebene = mitEbene?.ebene ? { ...mitEbene.ebene } : ebeneAus(polylinien[0][0], [0, 0, 1]);
   let schief = false;
   for (const l of polylinien) for (const p of l) if (Math.abs(punkt(minus(p, ebene.ursprung), ebene.normale)) > PLANAR_TOLERANZ) schief = true;
-  if (schief) hinweise.push("Nicht alle Kurven liegen in einer Ebene – senkrecht auf die Skizzenebene projiziert");
+  if (schief) hinweise.push(inGefuehrt() ? "Nicht alle Kurven liegen in einer Ebene – senkrecht auf die Ebene der Skizze projiziert" : WERKSTATT_TEXTE.schief);
   return { ebene, elemente: elementeAus(polylinien.map((l) => projiziert(ebene, l))), quelle: "kurven", objekte: kurven.map((c) => c.id), hinweise };
 }

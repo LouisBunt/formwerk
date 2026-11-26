@@ -1,4 +1,4 @@
-// Bühne des Live-Modus (F12 E2) in Louis' Fenster: findet Knöpfe, Suche und Felder über die DOM-Anker
+// Bühne des Live-Modus im sichtbaren Fenster: findet Knöpfe, Suche und Felder über die DOM-Anker
 // (`data-befehl`, `data-befehl-suche`, `data-feld` – in jeder Anordnung), projiziert Welt-Punkte über die Ansicht und
 // spielt die Etappen des Vorspiels als Signale ab, die Zeiger.tsx zeichnet. Rein anzeigend: nichts hier startet einen
 // Befehl – das tut die Fern-Methode (nie doppelt).
@@ -36,7 +36,7 @@ const warten = (ms: number, signal: AbortSignal) =>
   });
 const naechstesBild = () => new Promise<void>((f) => requestAnimationFrame(() => f()));
 
-// Louis' Pause (Klick, Taste, Knopf) friert den Zeiger sofort ein – wo er mitten im Gleiten gerade ist. Die Etappe endet
+// Eine Pause des Nutzers (Klick, Taste, Knopf) friert den Zeiger sofort ein – wo er mitten im Gleiten gerade ist. Die Etappe endet
 // dann; der Haltepunkt danach wartet auf „Weiter“, und die nächste Etappe gleitet erst den Rest des Wegs.
 let unterbrochen: { nach: Punkt2; ms: number; text: string } | null = null;
 function einfrieren(): void {
@@ -65,7 +65,7 @@ const gleitenOderPause = (ms: number, signal: AbortSignal) =>
   });
 
 // Sichtbar = hat Fläche, liegt im Fenster, ist nicht versteckt (display/visibility/hidden) und nicht deaktiviert – einen
-// grauen Knopf könnte Louis selbst nicht drücken (dann zeigt das Vorspiel die Suche)
+// grauen Knopf könnte der Nutzer selbst nicht drücken (dann zeigt das Vorspiel die Suche)
 function sichtbarRechteck(el: Element): Rechteck | null {
   if (el.matches(":disabled") || el.closest("[aria-disabled='true'], fieldset:disabled")) return null;
   const r = el.getBoundingClientRect();

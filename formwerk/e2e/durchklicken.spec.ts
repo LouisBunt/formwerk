@@ -1,6 +1,6 @@
 // Durchklicken (Abnahme 0.8.7): je Anordnung × Farbwelt ein Bild mit Gehäuse-Szene, dazu Verlauf zurückspulen, Schnittregler,
 // Einstellungen umschalten und Rundung in jeder Anordnung. Bilder + bericht.json nach FORMWERK_BILDER (sonst ../.e2e-ergebnisse/bilder).
-//   npx vite build --outDir <scratch>/dist-f14 && FORMWERK_DIST=<scratch>/dist-f14 FORMWERK_BILDER=<ordner> npx playwright test -c e2e/playwright.config.ts e2e/durchklicken.spec.ts
+//   npx vite build --outDir /tmp/…/dist-x && FORMWERK_DIST=/tmp/…/dist-x FORMWERK_BILDER=<ordner> npx playwright test -c e2e/playwright.config.ts e2e/durchklicken.spec.ts
 import { expect, test } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { appStarten, fw, type Sitzung } from "./app.ts";
@@ -49,7 +49,10 @@ const anordnung = async (a: string) => {
 };
 async function bild(name: string) {
   await s.seite.mouse.move(5, 5);
-  await s.seite.waitForTimeout(250);
+  // Hover und Tooltip sind vor der Aufnahme weg: kein Hinweis mehr, laufende Übergänge zu Ende, Ansicht hat die Mausposition gezeichnet
+  await expect(id("tooltip")).toHaveCount(0);
+  await s.seite.evaluate(() => Promise.all(document.getAnimations().filter((a) => a instanceof CSSTransition).map((a) => a.finished.catch(() => {}))));
+  await ruhig();
   mkdirSync(ORDNER, { recursive: true });
   await s.seite.screenshot({ path: `${ORDNER}/${name}.png` });
   bericht.bilder.push(`${name}.png`);
@@ -167,7 +170,9 @@ test("Rundung in jeder Anordnung (Kante wählen, starten, Anwenden, Rückgängig
     await s.seite.keyboard.press("Escape");
     await s.seite.keyboard.press("Home");
     await ruhig();
-    await s.seite.keyboard.press("3");
+    // Kanten wählen: in „Geführt“ über den Knopf (dort schalten Zifferntasten ohne laufenden Befehl nichts um), sonst Taste 3
+    if (a === "gefuehrt") await s.seite.locator('[aria-label="Auswahl-Modus"]').getByRole("button", { name: "Kanten", exact: true }).click();
+    else await s.seite.keyboard.press("3");
     const p = (await s.seite.evaluate((p) => window.__fw!.welt2bild(p), [5, 0, 10] as [number, number, number]))!;
     await s.seite.mouse.move(p.x + 2, p.y + 2);
     await s.seite.mouse.move(p.x, p.y);
@@ -191,7 +196,7 @@ test("Rundung in jeder Anordnung (Kante wählen, starten, Anwenden, Rückgängig
 });
 async function befehlStartenMitAuswahl() {
   await s.seite.locator(".ansicht2-canvas").hover();
-  await s.seite.keyboard.press("Space");
+  await s.seite.keyboard.press("Control+k");
   await s.seite.keyboard.type("rundung");
   await s.seite.keyboard.press("Enter");
   await expect.poll(async () => (await szene()).befehl).toBe("bearbeiten.rundung");

@@ -1,7 +1,7 @@
 // STL → echter Körper (0.96, Befehl „netz.umwandeln“): einen geschlossenen Netzkörper in einen B-Rep-Körper mit
 // echten Ebenen und Zylindern umwandeln – danach gehen Push/Pull, Fasen, Rundungen, Bohrungen wie an jedem Körper.
 // Netz vorher wählen oder im Befehl anklicken. Leiste: Toleranz (mm), Erkennen (e: Ebenen + Zylinder · nur Ebenen).
-// Rechts: Dreiecks-Grenze. Vorschau (nur in Louis' Fenster): erkannte Flächen in den Hilfsfarben der Ansicht –
+// Rechts: Dreiecks-Grenze. Vorschau (nur im Fenster des Nutzers): erkannte Flächen in den Hilfsfarben der Ansicht –
 // eben = Vorschau (Akzent), zylindrisch, kegelig und gerundet (1.1) = Ziel, facettiert = Berührung; das Netz ist solange
 // ausgeblendet.
 // Enter: genau EIN Verlaufsschritt „<Name> in Körper umwandeln“ – Rückgängig bringt das Netz zurück.
@@ -19,6 +19,21 @@ import { vorgabenLesen, vorgabenMerken } from "../zustand/einstellungen.ts";
 import { DREIECKE_MAX, REGION_ARTEN, type RegionArt, TOLERANZ_MAX, TOLERANZ_MIN, UMWANDELN_START } from "./analyse.ts";
 import { anteilText, erkannt, flaechenText, koerperAusNetz, netzImWeltmass, netzZuKoerper, umwandelnAnalyse } from "./ablauf.ts";
 import type { UmwandelnErgebnis } from "./rechnen.ts";
+import { inGefuehrt } from "../befehle/fassung.ts";
+
+// Werkstatt, Werkbank und Klassisch behalten ihre Wörter („Netzkörper“), „Geführt“ sagt „STL-Teil“
+// (befehle/fassung.ts). Die Werkstatt-Texte stehen hier gesammelt – der Wächter für die Alltagssprache liest diese
+// Konstante nicht.
+const WERKSTATT_TEXTE = {
+  daneben: "Daneben – einen Netzkörper anklicken",
+  start: "Netzkörper anklicken (oder vorher wählen) – Enter wandelt ihn in einen Körper um",
+  gesperrt: (name: string) => `„${name}“ ist gesperrt – entsperren oder ein anderes Netz anklicken`,
+  anklicken: "Netzkörper anklicken",
+  reparieren: "Erst „Netz reparieren“ (Leertaste: reparieren), dann umwandeln",
+  waehlen: "Erst einen Netzkörper wählen",
+  volumen: (dv: string) => `Volumen ${dv} mm³ gegenüber dem Netz`,
+  zurueck: "Rückgängig bringt das Netz zurück",
+} as const;
 
 export const UMWANDELN_BEFEHL = "netz.umwandeln";
 type NetzObjekt = Extract<SzObjekt, { art: "netz" }>;
@@ -46,7 +61,7 @@ export async function umwandelnBefehl(k: Kontext) {
   let werte = k.quelle === "nutzer" || k.vorgaben === "zuletzt" ? werteAus(vorgabenLesen(UMWANDELN_BEFEHL)) : { ...VORGABE };
   const z0 = k.zustand();
   let id: string | null = z0.auswahl.objekte.find((x) => z0.szene.objekte.get(x)?.art === "netz") ?? null;
-  const zeigen = k.quelle === "nutzer"; // Vorschau-Körper nur in Louis' Fenster (Fern rechnet nur die Analyse)
+  const zeigen = k.quelle === "nutzer"; // Vorschau-Körper nur im Fenster des Nutzers (Fern rechnet nur die Analyse)
   let stand: { schluessel: string; ergebnis: UmwandelnErgebnis } | null = null;
   let fehler: string | null = null, fehlerReparierbar = false, fehlerSchluessel = "";
   let vorschau: Handle[] = [];
@@ -86,7 +101,7 @@ export async function umwandelnBefehl(k: Kontext) {
       case "punkt": {
         const o = a.punkt.objekt ? k.zustand().szene.objekte.get(a.punkt.objekt) : undefined;
         if (o?.art !== "netz") {
-          k.ablehnen(o?.art === "koerper" ? `„${o.name}“ ist schon ein Körper` : "Daneben – einen Netzkörper anklicken");
+          k.ablehnen(o?.art === "koerper" ? `„${o.name}“ ist schon ein Körper` : inGefuehrt() ? "Daneben – ein STL-Teil anklicken" : WERKSTATT_TEXTE.daneben);
           continue;
         }
         id = o.id;
@@ -208,11 +223,11 @@ export async function umwandelnBefehl(k: Kontext) {
     ];
     let hinweis: string;
     const b = stand?.ergebnis.bericht;
-    if (!o) hinweis = "Netzkörper anklicken (oder vorher wählen) – Enter wandelt ihn in einen Körper um";
-    else if (o.gesperrt) hinweis = `„${o.name}“ ist gesperrt – entsperren oder ein anderes Netz anklicken`;
+    if (!o) hinweis = inGefuehrt() ? "STL-Teil anklicken (oder vorher wählen) – Enter wandelt es in einen Körper um" : WERKSTATT_TEXTE.start;
+    else if (o.gesperrt) hinweis = inGefuehrt() ? `„${o.name}“ ist gesperrt – entsperren oder ein anderes STL-Teil anklicken` : WERKSTATT_TEXTE.gesperrt(o.name);
     else if (fehler) hinweis = `Umwandeln geht so nicht: ${fehler}`;
     else if (b) hinweis = `${prozent(erkannt(b))} erkannt (${anteilText(b)}) – Enter wandelt um`;
-    else hinweis = "Netzkörper anklicken";
+    else hinweis = inGefuehrt() ? "STL-Teil anklicken" : WERKSTATT_TEXTE.anklicken;
     return { hinweis, punkt: true, felder, fertigErlaubt: !!o && !!b && !o.gesperrt, gruppen, info: info(o) };
   }
 
@@ -223,7 +238,7 @@ export async function umwandelnBefehl(k: Kontext) {
       z.push({ name: "Fehler", wert: fehler });
       const nb = netzBerichtVon(o.id, k.zustand().szene);
       const m = nb && maengelMeldung(o.name, nb);
-      if (fehlerReparierbar) z.push({ name: "Hinweis", wert: m ?? "Erst „Netz reparieren“ (Leertaste: reparieren), dann umwandeln" });
+      if (fehlerReparierbar) z.push({ name: "Hinweis", wert: m ?? (inGefuehrt() ? "Erst das STL-Teil reparieren (Leertaste: reparieren), dann umwandeln" : WERKSTATT_TEXTE.reparieren) });
     }
     if (!b) {
       z.push({ name: "Toleranz", wert: `${zahl(werte.toleranz, 4)} mm (Startwert ${zahl(UMWANDELN_START.toleranz)})` });
@@ -251,12 +266,12 @@ export async function umwandelnBefehl(k: Kontext) {
   async function fertig(): Promise<boolean> {
     const z = k.zustand();
     const o = id ? z.szene.objekte.get(id) : undefined;
-    if (o?.art !== "netz") return (k.ablehnen("Erst einen Netzkörper wählen"), false);
+    if (o?.art !== "netz") return (k.ablehnen(inGefuehrt() ? "Erst ein STL-Teil wählen" : WERKSTATT_TEXTE.waehlen), false);
     if (o.gesperrt) return (k.ablehnen(`„${o.name}“ ist gesperrt – erst entsperren`), false);
     if (fehler || !stand) return (k.ablehnen(fehler ?? "Noch nicht gerechnet"), false);
     const welt = netzImWeltmass(o);
     if (typeof welt === "string") return (k.ablehnen(welt), false);
-    // Die Analyse gehört zu genau diesem Netz, Maßstab und diesen Werten (API-Review 1.1)
+    // Die Analyse gehört zu genau diesem Netz, Maßstab und diesen Werten
     if (stand.schluessel !== schluesselVon(o, welt)) return (await rechnen(), fertig());
     meldung.value = fortschrittMeldung = { text: `Umwandeln „${o.name}“ …`, art: "info", fluechtig: true };
     let r;
@@ -282,9 +297,9 @@ export async function umwandelnBefehl(k: Kontext) {
     const dv = r.infos.reduce((s, i) => s + i.volumen, 0) - b.volumenNetz;
     const teile = [
       `„${o.name}“ ist jetzt ein Körper – ${prozent(erkannt(b))} erkannt (${flaechenText(b)})`,
-      `Volumen ${dv >= 0 ? "+" : "−"}${zahl(Math.abs(dv), 3)} mm³ gegenüber dem Netz`,
+      inGefuehrt() ? `Volumen ${dv >= 0 ? "+" : "−"}${zahl(Math.abs(dv), 3)} mm³ gegenüber dem STL-Teil` : WERKSTATT_TEXTE.volumen(`${dv >= 0 ? "+" : "−"}${zahl(Math.abs(dv), 3)}`),
       b.rueckfall && `Rückfall ${b.nurEben ? "nur Ebenen" : "ohne ungenaue Rundungen"}: ${b.rueckfall}`,
-      "Rückgängig bringt das Netz zurück",
+      inGefuehrt() ? "Rückgängig bringt das STL-Teil zurück" : WERKSTATT_TEXTE.zurueck,
     ].filter(Boolean);
     meldung.value = { text: teile.join(" · "), art: b.rueckfall ? "warnung" : "info" };
     return true;

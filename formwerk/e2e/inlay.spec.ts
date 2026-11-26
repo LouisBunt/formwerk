@@ -1,8 +1,8 @@
-// F8: echter Befehl, echte Mehrteilvorschau, Seitenfelder, Übernahme/Undo und G1-Bearbeitung. Seit F13 (druckerfrei):
+// Steck-Inlays: echter Befehl, echte Mehrteilvorschau, Seitenfelder, Übernahme/Undo und Bearbeiten. Seit 0.8.6 (druckerfrei):
 // Fuge je Seite 0,15 (Sitz kleb), Tiefe 1 und Überstand wie eingegeben, ohne Drucker/Profile/Material, ohne Spielreihe.
 // Sollwerte analytisch: Kontur 20 × 10, Tasche außen um 0,075 versetzt (runde Ecken: A + U·r + πr²), Einleger innen um
 // 0,075 (eckig: (20 − 0,15)·(10 − 0,15)), Grundkörper 40 × 40 × 9,95 = 15 920.
-// FORMWERK_DIST=<privater Build> npx playwright test -c e2e/playwright.config.ts e2e/inlay.spec.ts
+// FORMWERK_DIST=<eigener Build> npx playwright test -c e2e/playwright.config.ts e2e/inlay.spec.ts
 import { expect, test } from "@playwright/test";
 import type { Ebene } from "../src/kern2/protokoll.ts";
 import { appStarten, fw, type Sitzung } from "./app.ts";
@@ -19,7 +19,7 @@ const szene = () => fw(s.seite, f => f.szene()) as Promise<Szene>;
 const ruhig = () => fw(s.seite, f => f.untaetig(60_000));
 const objekt = (id: string) => s.seite.evaluate(id => window.__fwBearbeiten!.objekt(id), id) as Promise<Koerper | null>;
 const volumen = (id: string) => s.seite.evaluate(id => window.__fwBearbeiten!.volumen(id), id);
-// hover({ force: true }): ein Maß-Etikett (F13 A5) kann mitten über der Leinwand liegen – es geht nur um den Tastaturfokus
+// hover({ force: true }): ein Maß-Etikett kann mitten über der Leinwand liegen – es geht nur um den Tastaturfokus
 const canvas = () => s.seite.locator(".ansicht2-canvas");
 const einleger = async () => {
   const os = await szene();
@@ -75,7 +75,7 @@ test("I: ausgewählte Region öffnet Inlay mit Seitenfeldern und echter Körperv
   await expect(s.seite.getByTestId("feld-Tiefe")).toBeVisible();
   // Sitz, Farbe und Spalt (Abschnitt „Passung“) – keine Drucker, Profile oder Materialien mehr
   const panel = s.seite.getByTestId("befehl-panel");
-  const klappe = s.seite.getByTestId("abschnitt-klappe-Passung"); // eingeklappt (F13 D1) – aufklappen zeigt Sitz und Spalt
+  const klappe = s.seite.getByTestId("abschnitt-klappe-Passung"); // eingeklappt – aufklappen zeigt Sitz und Spalt
   await expect(klappe).toHaveAttribute("aria-expanded", "false");
   await klappe.click();
   for (const text of [/Sitz/i, /Spalt je Seite/i, /Farbe/i, /Passung/i]) await expect(panel).toContainText(text);
@@ -136,6 +136,7 @@ test("Schnelle Parameteränderungen, dann Esc: keine späte Vorschau, keine Änd
   for (const wert of ["0,1", "0,3", "0,7"]) { await feld.fill(wert); await feld.press("Tab"); }
   await canvas().hover({ force: true }); await s.seite.keyboard.press("Escape");
   await expect.poll(async () => (await szene()).befehl).toBeNull();
+  // Zweck: „nach Esc kommt keine späte Vorschau mehr“. Die Vorschau ist um 300 ms entprellt, das Beobachtungsfenster muss länger sein, sonst käme eine verspätete erst nach der Prüfung
   await ruhig(); await s.seite.waitForTimeout(500); await ruhig();
   expect((await szene()).objekte).toEqual(vorher);
   expect((await szene()).ansicht?.vorschau.anzahl).toBe(0);
@@ -160,7 +161,7 @@ test("Unmittelbar nach dem Erzeugen: Umschalt+E ersetzt den letzten Schritt, ein
   expect(await fw(s.seite, f => f.fehler)).toEqual([]);
 });
 
-test("F13: keine Inlay-Spielreihe; Sitz klemm setzt die Fuge auf 0,1 (danach frei änderbar)", async () => {
+test("Keine Inlay-Spielreihe; Sitz klemm setzt die Fuge auf 0,1 (danach frei änderbar)", async () => {
   // eigener Aufbau mit Inlay: der Test davor nimmt seines mit Strg+Z zurück
   await s.beenden();
   s = await appStarten();

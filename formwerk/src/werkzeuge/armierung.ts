@@ -1,4 +1,4 @@
-// Armierung (F9 Stufe 2, Befehl „druck.armierung“): ein gemeinsamer Kanal für Stab, Rohr oder Gewindestange durch
+// Armierung (Befehl „druck.armierung“): ein gemeinsamer Kanal für Stab, Rohr oder Gewindestange durch
 // mehrere Teile – B-Rep-Körper und Netzkörper gemischt. Teile vorher wählen (oder im Befehl anklicken: ein Klick nimmt
 // ein Teil hinzu oder heraus), Formwerk legt sofort eine Auto-Achse; Stab (d), Drucklage (p), Achse (a: Auto · 2 Punkte),
 // Ø gemessen, Klebespalt, Mindestwand, Endwand in der Leiste, Fase (f), Luftrinne (l), Kegelende (k) rechts.
@@ -79,7 +79,7 @@ async function armierung(k: Kontext) {
   const stab = z0.auswahl.objekte.map((id) => z0.szene.objekte.get(id)).find(istStab);
   if (stab?.art === "koerper" && stab.erzeuger) werte = werteAus(werte, stab.erzeuger.parameter);
   let ids = z0.auswahl.objekte.filter((id) => istTeil(z0.szene.objekte.get(id)) && !istStab(z0.szene.objekte.get(id)));
-  // Gesperrte Teile der Startauswahl nicht bearbeiten (GPT-Review P2) – mit Hinweis an der ersten Frage
+  // Gesperrte Teile der Startauswahl nicht bearbeiten – mit Hinweis an der ersten Frage
   const gesperrt = ids.map((id) => z0.szene.objekte.get(id) as Teil).filter((o) => o.gesperrt);
   const gesperrtHinweis = gesperrt.length ? `Gesperrt, nicht dabei: ${gesperrt.map((o) => `„${o.name}“`).join(", ")}` : null;
   ids = ids.filter((id) => !gesperrt.some((o) => o.id === id));

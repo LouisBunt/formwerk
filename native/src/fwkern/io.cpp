@@ -15,12 +15,21 @@
 #include <IFSelect_ReturnStatus.hxx>
 #include <IGESControl_Reader.hxx>
 #include <IGESControl_Writer.hxx>
+#include <STEPCAFControl_Reader.hxx>
 #include <STEPControl_Reader.hxx>
 #include <STEPControl_Writer.hxx>
+#include <cstdlib>
 #include <StlAPI_Writer.hxx>
+#include <TDF_Label.hxx>
+#include <TDF_LabelSequence.hxx>
+#include <TDF_Tool.hxx>
+#include <TDataStd_Name.hxx>
+#include <TDocStd_Document.hxx>
 #include <TopExp.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Compound.hxx>
+#include <XCAFDoc_DocumentTool.hxx>
+#include <XCAFDoc_ShapeTool.hxx>
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
@@ -38,6 +47,99 @@ namespace fw {
 namespace {
 // STEP and IGES translators use OCCT's process-global Interface_Static configuration.
 std::mutex stepMutex;
+// --- STEP-Struktur (XCAF): Baugruppen-Baum einer STEP-Datei, je Solid eine Instanz ---
+// Namen gehen roh hinaus (Produkt- und Instanzname); was davon „generisch“ ist, entscheidet die Oberfläche.
+std::string labelName(const TDF_Label &label) {
+  Handle(TDataStd_Name) name;
+  if (!label.FindAttribute(TDataStd_Name::GetID(), name))
+    return "";
+  return TCollection_AsciiString(name->Get()).ToCString(); // UTF-8
+}
+std::string labelEntry(const TDF_Label &label) {
+  TCollection_AsciiString entry;
+  TDF_Tool::Entry(label, entry);
+  return entry.ToCString();
+}
+// spaltenweise wie Matrix4 im Protokoll
+Json matrixJson(const gp_Trsf &t) {
+  Json m = Json::array();
+  for (int column = 1; column <= 4; ++column) {
+    for (int row = 1; row <= 3; ++row)
+      m.push_back(t.Value(row, column));
+    m.push_back(column == 4 ? 1.0 : 0.0);
+  }
+  return m;
+}
+struct StepInstance {
+  TopoDS_Shape solid; // in Weltlage der Datei
+  std::string name;   // Produktname des Teils
+  Json path, nodes;   // Baugruppen darüber (oberste zuerst) und ihre eindeutigen Schlüssel
+};
+struct StepWalk {
+  Handle(XCAFDoc_ShapeTool) tool;
+  std::vector<StepInstance> instances;
+  bool assembly = false;
+  // label: Definition (kein Verweis); key: eindeutiger Schlüssel des Wegs bis hierher
+  void visit(const TDF_Label &label, const TopLoc_Location &here, const Json &path,
+             const Json &nodes, const std::string &key, int depth) {
+    if (depth > 64)
+      return;
+    if (!tool->IsAssembly(label)) {
+      const TopoDS_Shape shape = tool->GetShape(label);
+      if (shape.IsNull())
+        return;
+      const std::string name = labelName(label);
+      for (TopExp_Explorer solids(shape, TopAbs_SOLID); solids.More(); solids.Next())
+        instances.push_back({solids.Current().Moved(here), name, path, nodes});
+      return;
+    }
+    assembly = true;
+    TDF_LabelSequence components;
+    tool->GetComponents(label, components);
+    for (int i = 1; i <= components.Length(); ++i) {
+      const TDF_Label component = components.Value(i);
+      TDF_Label referred;
+      if (!tool->GetReferredShape(component, referred))
+        continue;
+      const TopLoc_Location placed = here * tool->GetLocation(component);
+      const std::string childKey = key + "/" + labelEntry(component);
+      if (!tool->IsAssembly(referred)) {
+        visit(referred, placed, path, nodes, childKey, depth + 1);
+        continue;
+      }
+      Json childPath = path, childNodes = nodes, level = Json::object();
+      level["name"] = labelName(referred);
+      level["instanz"] = labelName(component);
+      childPath.push_back(level);
+      childNodes.push_back(childKey);
+      visit(referred, placed, childPath, childNodes, childKey, depth + 1);
+    }
+  }
+  void roots() {
+    TDF_LabelSequence free;
+    tool->GetFreeShapes(free);
+    for (int i = 1; i <= free.Length(); ++i) {
+      TDF_Label root = free.Value(i);
+      TopLoc_Location here;
+      if (tool->IsReference(root)) {
+        const TDF_Label reference = root;
+        here = tool->GetLocation(reference);
+        if (!tool->GetReferredShape(reference, root))
+          continue;
+      }
+      const std::string key = labelEntry(root);
+      Json path = Json::array(), nodes = Json::array();
+      if (tool->IsAssembly(root)) {
+        Json top = Json::object();
+        top["name"] = labelName(root);
+        top["instanz"] = "";
+        path.push_back(top);
+        nodes.push_back(key);
+      }
+      visit(root, here, path, nodes, key, 0);
+    }
+  }
+};
 // Kennung im Dateikopf: BinTools schreibt „\nOpen CASCADE Topology V4, (c) …“, BRepTools (Text)
 // „CASCADE Topology V3, (c) …“ ohne „Open“, Draw-Dateien davor noch „DBRep_DrawableShape“.
 // -1 = keine Kennung (kein BREP), 0 = Text, 1 = binär.
@@ -259,7 +361,9 @@ Json binary(const std::string &data) {
 struct TempFile {
   std::string path;
   TempFile(const char *art = "stl") {
-    std::string name = std::string("/tmp/fwkern-") + art + "-XXXXXX";
+    // TMPDIR zuerst: Der abgeschottete Kern-Host darf nur in seinen eigenen Ordnern schreiben (kernhost.mjs)
+    const char *ordner = std::getenv("TMPDIR");
+    std::string name = std::string(ordner && *ordner ? ordner : "/tmp") + "/fwkern-" + art + "-XXXXXX";
     int fd = mkstemp(name.data());
     if (fd < 0)
       throw Error("geometrie_fehlgeschlagen",
@@ -367,6 +471,10 @@ Json Kernel::io(const std::string &art, const Json &data) {
       throw Error("ungueltige_eingabe", std::string("Die ") + name + "-Daten sind leer.");
     const std::string broken = std::string("Die Datei ist kein lesbares ") + name +
                                " oder beschädigt.";
+    // „struktur“ (nur STEP): Baugruppen-Baum mitliefern, gleiche Teile nur einmal als Handle
+    const bool wantStructure = format == "step" && data.contains("struktur") &&
+                               data.at("struktur").is_boolean() && data.at("struktur").get<bool>();
+    Handle(TDocStd_Document) document;
     Message_ProgressScope steps(progress(), name, 2);
     TopoDS_Shape combined;
     if (format == "brep") {
@@ -392,16 +500,39 @@ Json Kernel::io(const std::string &art, const Json &data) {
         throw Error("ungueltige_eingabe", broken);
     } else {
       std::lock_guard<std::mutex> lock(stepMutex);
-      if (format == "step") {
+      if (format == "step" && wantStructure) {
+        std::istringstream stream(input);
+        document = new TDocStd_Document("fwkern");
+        STEPCAFControl_Reader reader;
+        reader.SetNameMode(true);
+        reader.SetColorMode(false);
+        reader.SetLayerMode(false);
+        reader.SetPropsMode(false);
+        reader.SetGDTMode(false);
+        reader.SetMatMode(false);
+        reader.SetSHUOMode(false);
+        bool read = false;
+        try {
+          read = reader.ReadStream("fwkern.step", stream) == IFSelect_RetDone &&
+                 reader.Transfer(document, steps.Next()) && reader.Reader().NbShapes() >= 1;
+        } catch (const Standard_Failure &) {
+        }
+        if (read)
+          combined = reader.Reader().OneShape(); // für den flachen Weg (Datei ohne Baugruppe)
+        else
+          document.Nullify(); // XCAF scheitert: unten wie ohne „struktur“ lesen, damit keine Datei schlechter importiert
+      }
+      if (format == "step" && document.IsNull()) {
+        checkCancelled();
         std::istringstream stream(input);
         STEPControl_Reader reader;
         // Code wie bisher (und wie im WASM-Kern, der Lesen und Übertragen nicht trennt)
         if (reader.ReadStream("fwkern.step", stream) != IFSelect_RetDone ||
-            reader.TransferRoots(steps.Next()) < 1)
+            reader.TransferRoots(wantStructure ? Message_ProgressRange() : steps.Next()) < 1)
           throw Error("geometrie_fehlgeschlagen",
                       "Die STEP-Daten konnten nicht importiert werden.");
         combined = reader.OneShape();
-      } else {
+      } else if (format == "iges") {
         if (!igesComplete(input))
           throw Error("ungueltige_eingabe",
                       broken + " (unvollständig oder kein IGES im festen Format)");
@@ -415,7 +546,7 @@ Json Kernel::io(const std::string &art, const Json &data) {
                         "Die temporäre IGES-Datei konnte nicht geschrieben werden.");
         }
         IGESControl_Reader reader;
-        // Müll liest OpenCascade oft „erfolgreich“ als leeres Modell – beides heißt für Louis: kaputt
+        // Müll liest OpenCascade oft „erfolgreich“ als leeres Modell – beides heißt für den Nutzer: kaputt
         if (reader.ReadFile(temp.path.c_str()) != IFSelect_RetDone ||
             reader.TransferRoots(steps.Next()) < 1)
           throw Error("ungueltige_eingabe",
@@ -427,6 +558,85 @@ Json Kernel::io(const std::string &art, const Json &data) {
     if (combined.IsNull())
       throw Error("geometrie_fehlgeschlagen", std::string("Die ") + name +
                                                   "-Datei enthält keine Geometrie.");
+    if (!document.IsNull()) {
+      StepWalk walk;
+      walk.tool = XCAFDoc_DocumentTool::ShapeTool(document->Main());
+      walk.roots();
+      if (walk.assembly && !walk.instances.empty()) {
+        // Definition = dieselbe Geometrie (TShape + Orientierung). Geprüft und als Handle abgelegt wird jede nur
+        // einmal, in der Lage ihres ersten Vorkommens; weitere Vorkommen tragen „lage“ = Wᵢ · W₀⁻¹ dazu.
+        // Ein ungültiges Teil fällt allein heraus, statt die ganze Datei zu kippen.
+        struct Definition {
+          int index; // in koerper; −1 = beschädigt
+          gp_Trsf first;
+        };
+        std::map<std::pair<const TopoDS_TShape *, int>, Definition> definitions;
+        // Handles erst nach der Schleife anlegen: ein Abbruch mittendrin lässt so nichts im Kern liegen.
+        std::vector<TopoDS_Shape> parts;
+        Json instances = Json::array();
+        int broken = 0;
+        std::string firstError;
+        for (const auto &instance : walk.instances) {
+          checkCancelled();
+          const gp_Trsf world = instance.solid.Location().Transformation();
+          // gespiegelt oder skaliert: nie teilen (lage muss starr bleiben)
+          const bool shareable = !world.IsNegative() && std::abs(world.ScaleFactor() - 1) <= 1e-9;
+          const auto key = std::make_pair(instance.solid.TShape().get(),
+                                          static_cast<int>(instance.solid.Orientation()));
+          auto found = shareable ? definitions.find(key) : definitions.end();
+          Json lage;
+          int index;
+          if (found != definitions.end()) {
+            index = found->second.index;
+            lage = matrixJson(world.Multiplied(found->second.first.Inverted()));
+          } else {
+            index = -1;
+            try {
+              valid(instance.solid);
+              parts.push_back(instance.solid);
+              index = static_cast<int>(parts.size()) - 1;
+            } catch (const Error &error) {
+              if (error.code != "geometrie_fehlgeschlagen")
+                throw;
+              if (firstError.empty())
+                firstError = error.what();
+            } catch (const Standard_Failure &failure) {
+              if (firstError.empty() && failure.GetMessageString() && *failure.GetMessageString())
+                firstError = failure.GetMessageString();
+            }
+            if (shareable)
+              definitions.emplace(key, Definition{index, world});
+          }
+          if (index < 0) {
+            ++broken;
+            continue;
+          }
+          Json entry = Json::object();
+          entry["koerper"] = index;
+          entry["name"] = instance.name;
+          entry["pfad"] = instance.path;
+          entry["knoten"] = instance.nodes;
+          if (!lage.is_null())
+            entry["lage"] = lage;
+          instances.push_back(entry);
+        }
+        if (parts.empty())
+          throw Error("geometrie_fehlgeschlagen",
+                      firstError.empty() ? "OpenCascade hat keine gültige Geometrie erzeugt." : firstError);
+        Json handles = Json::array();
+        for (const auto &part : parts)
+          handles.push_back(add(part, {}, nullptr, false, true));
+        Json structure = Json::object(), result = Json::object();
+        structure["instanzen"] = instances;
+        if (broken)
+          structure["beschaedigt"] = broken;
+        result["koerper"] = handles;
+        result["struktur"] = structure;
+        return result;
+      }
+    }
+    // Die eine Prüfung des Imports: BRepCheck läuft über alle Teilformen, die Körper darin sind damit geprüft.
+    // Vorher lief sie dreimal (hier, je Teil und in add) – bei 50 000 Dreiecken der größte Teil der Zeit.
     valid(combined);
     std::vector<TopoDS_Shape> parts;
     TopTools_IndexedMapOfShape solids;
@@ -436,17 +646,20 @@ Json Kernel::io(const std::string &art, const Json &data) {
     if (parts.empty() && format == "iges") {
       TopTools_IndexedMapOfShape faces;
       TopExp::MapShapes(combined, TopAbs_FACE, faces);
-      if (!faces.IsEmpty())
+      if (!faces.IsEmpty()) {
         parts = sewSolids(combined, steps.Next());
+        // Genähte Körper hat sewSolids einzeln geprüft; der Rest (offene Schalen, lose Flächen) ist neu gebaut
+        // und noch ungeprüft. Alles prüfen, bevor ein Handle vergeben wird.
+        for (const auto &part : parts)
+          if (part.ShapeType() != TopAbs_SOLID)
+            valid(part);
+      }
     }
     if (parts.empty())
       parts.push_back(combined);
-    // Validate the complete import before allocating any handles.
-    for (const auto &part : parts)
-      valid(part);
     Json handles = Json::array();
     for (const auto &part : parts)
-      handles.push_back(add(part));
+      handles.push_back(add(part, {}, nullptr, false, true));
     return {{"koerper", handles}};
   }
   if (art == "exportieren") {

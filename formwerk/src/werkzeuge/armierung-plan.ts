@@ -1,15 +1,14 @@
-// Armierungs-Planer (F9 Armierung, entwurf/funktionen/F09-armierung-fuer-grossrequisiten-stabkanal.md §geometrie) –
-// rein, ohne Kern und ohne Oberfläche. Eingang sind Dreiecksnetze (B-Rep-Teile tesselliert, Netzkörper direkt) mit
+// Armierungs-Planer – rein, ohne Kern und ohne Oberfläche. Eingang sind Dreiecksnetze (B-Rep-Teile tesselliert, Netzkörper direkt) mit
 // ihrer Platzierung; heraus kommt ein Plan: Achse, Kanalmaß, Fugen, Wand je Station, Stab, Montagetext und je Teil die
-// Werkzeuge (werkzeugbau.ts-Daten in Welt). Der Befehl (armierung.ts) zieht sie ab; der STL-Zerleger (Plan §2) nutzt
+// Werkzeuge (werkzeugbau.ts-Daten in Welt). Der Befehl (armierung.ts) zieht sie ab; der STL-Zerleger nutzt
 // dieselben Funktionen als Bibliothek: armierungVorbereiten → achseVorschlagen / armierungPlanen → sperrzone.
 //
-// Formwerk ist druckerfrei (F13): Die früheren Profilwerte sind sichtbare Parameter mit Startwerten (ARMIERUNG_START,
+// Formwerk ist druckerfrei: Die früheren Profilwerte sind sichtbare Parameter mit Startwerten (ARMIERUNG_START,
 // aus daten/startwerte.ts hergeleitet). Kanal-Ø D = d + z_Lage + 2·s:
 //   stehend/offen z = zugabe.loch 0,2 (war: zugabe.bohrung) · liegend z = spiel.bohrungLiegend 0,1
 //   → Ø8, s 0,2: stehend/offen 8,60 · liegend 8,50 (früherer Profilwert 8,65/8,50 – Plausibilität ±0,05).
 //
-// Verfahren (Abweichungen von F09 im Kommentar der jeweiligen Funktion):
+// Verfahren (Besonderheiten im Kommentar der jeweiligen Funktion):
 // 1. Weltnetze + BVH je Teil (analyse/bvh.ts), Fugen einmal in 3D (analyse/fugen.ts).
 // 2. Achse: Auto = Hauptachse (Flächen-PCA) + Pole der Unzugänglichkeit je Station (geometrie/machbarkeit.ts
 //    polLabelMit mit Freiraum), gewichtete Ausgleichsgerade (Gewicht 1/ρ), 2 Iterationen; liegt über ≥ 50 % des Laufs
@@ -37,8 +36,8 @@ import type { Werkzeug } from "./werkzeugbau.ts";
 type P2 = [number, number];
 
 // ── Startwerte ───────────────────────────────────────────────────────────────────────────────────────────────
-// Feste Zahlen, mit denen die Felder beginnen (F13: „◇ Startwert“). Herleitung aus den 0,4er-Startwerten (Linie 0,45,
-// 2 Wände) wie die früheren Profilformeln in F09 §parameter.
+// Feste Zahlen, mit denen die Felder beginnen („◇ Startwert“). Herleitung aus den 0,4er-Startwerten (Linie 0,45,
+// 2 Wände) wie die früheren Profilformeln.
 export const ARMIERUNG_START = Object.freeze({
   zugabeStehend: STARTWERTE.zugabe.loch, // Ø 0,2 – Achse ∥ Druck-Z (stehend, offen) – war: zugabe.bohrung
   zugabeLiegend: STARTWERTE.spiel.bohrungLiegend, // Ø 0,1 – Achse waagrecht – war: zugabe.bohrungLiegend
@@ -97,7 +96,7 @@ export function profilVonLage(lage: Lage, achse?: Vec3): { profil: ProfilArt; zu
   return aZ < NEIGUNG_TROPFEN ? { profil: "tropfen", zugabeArt: "liegend" } : { profil: "rund", zugabeArt: "stehend" };
 }
 
-/** D = d + z_Lage + 2s (F09 §0). `zugaben` überschreibt die Startwerte (Felder). */
+/** D = d + z_Lage + 2s. `zugaben` überschreibt die Startwerte (Felder). */
 export function kanalMass(d: number, s: number, lage: Lage, o: { achse?: Vec3; zugabeStehend?: number; zugabeLiegend?: number } = {}): KanalMass {
   if (!(Number.isFinite(d) && d > 0)) throw new ArmierungFehler("Der Stab-Ø muss größer als 0 sein");
   if (!(Number.isFinite(s) && s >= 0)) throw new ArmierungFehler("Der Klebespalt darf nicht negativ sein");
@@ -149,7 +148,7 @@ export function profilFlaeche(art: ProfilArt, r: number, rinne?: Rinne | null): 
 /** Breite der Längsfase am Rinnenmund: f, höchstens (√2 − 1)·r – die 45°-Linie muss den Kreis r schneiden. */
 export const laengsfaseBreite = (r: number, f: number = ARMIERUNG_START.fase) => Math.min(f, (Math.SQRT2 - 1) * r);
 
-/** Längsfase (F09 §10): Sechseck (0, ±(r+f)) und (±y_c, ±x_c) in (u, v) – u steht senkrecht auf der Fugenebene;
+/** Längsfase: Sechseck (0, ±(r+f)) und (±y_c, ±x_c) in (u, v) – u steht senkrecht auf der Fugenebene;
  *  (x_c, y_c) = Schnitt der 45°-Linie x = r + f − |y| mit dem Kreis r (r 4,25, f 0,8 → 4,15 / 0,90).
  *  `seite` ±1: nur die Spitze bei v = ±(r+f) (Fünfeck – die andere Spitze fehlt, dort liegt keine Fuge). */
 export function laengsfasePunkte(r: number, f: number, seite: 0 | 1 | -1 = 0): P2[] {
@@ -198,7 +197,7 @@ export function armierungVorbereiten(teile: readonly ArmTeil[], o: { gMax?: numb
   const bvhs = teile.map((t) => netzBvh(t.netz, t.matrix));
   o.signal?.throwIfAborted();
   const fugen = fugenFinden(bvhs, { gMax, signal: o.signal });
-  // Offene Netze (Review Fund 6): Schnitte schließen Schleifen still, Strahlen finden keinen Austritt – nur warnen,
+  // Offene Netze: Schnitte schließen Schleifen still, Strahlen finden keinen Austritt – nur warnen,
   // der Netz-Kern lehnt beim Abziehen ohnehin ab
   const warnungen = bvhs.flatMap((nb, i) => {
     const o = offeneKanten(nb);
@@ -447,7 +446,7 @@ function laengsKandidaten(v: Vorbereitung, a: Vec3): LaengsKandidat[] {
   return v.fugen.flaechen.flatMap((f, i) => (Math.abs(punkt(f.normale, a)) < LAENGS_GRENZE ? [{ flaeche: i, punkt: f.punkt, normale: f.normale }] : []));
 }
 
-/** Auto-Achse (F09 §5): PCA, dann zweimal Pole je Station → gewichtete Gerade (1/ρ); Längsfuge über ≥ 50 % des Laufs
+/** Auto-Achse: PCA, dann zweimal Pole je Station → gewichtete Gerade (1/ρ); Längsfuge über ≥ 50 % des Laufs
  *  → Gerade in ihre Ebene. `r` und `w` bestimmen den vorläufigen Lauf (ρ ≥ R_Profil + w). */
 export function achseVorschlagen(v: Vorbereitung, o: { r?: number; w?: number; signal?: AbortSignal } = {}): { punkt: Vec3; richtung: Vec3; pole: { punkt: Vec3; rho: number }[]; fuge: number | null } {
   const r = o.r ?? 4.3, w = o.w ?? ARMIERUNG_START.wand;
@@ -597,7 +596,7 @@ export function halbzeugVon(e: Pick<ArmEinstellungen, "halbzeug" | "d">): Halbze
   return HALBZEUGE[id];
 }
 
-/** Stab-Zuschnitt (F09 §9): L_stab = L − 2k, kleinste passende Handelslänge oder Hinweis. */
+/** Stab-Zuschnitt: L_stab = L − 2k, kleinste passende Handelslänge oder Hinweis. */
 export function stabZuschnitt(L: number, h: Halbzeug, k: number): { laenge: number; handelslaenge: number | null; hinweis: string } {
   const laenge = L - 2 * k;
   const hl = handelslaenge(h, laenge);
@@ -651,7 +650,7 @@ function zusammen(iv: [number, number][]): [number, number][] {
 }
 
 // Größter Profil-Maßstab (r) an der Station, bei dem die Wand ≥ w bleibt (Bisektion); einheit = Profil mit r = 1
-// Profile je Teil: Profil r = s, die Luftrinne mit fester Tiefe (skaliert nicht mit, Review Fund 5)
+// Profile je Teil: Profil r = s, die Luftrinne mit fester Tiefe (skaliert nicht mit)
 function rMaxStation(st: Station, profile: ((s: number) => P2[])[], w: number): number {
   const wandBei = (s: number) => Math.min(...profile.map((pp) => Math.min(...pp(s).map(([x, y]) => freiraum(st, x, y)))));
   if (wandBei(1e-6) < w) return 0;
@@ -668,7 +667,7 @@ function rMaxStation(st: Station, profile: ((s: number) => P2[])[], w: number): 
 // Profil (u, v) → Ebenenkoordinaten der Station mit u-Richtung (cu, su)
 const drehen2 = ([pu, pv]: P2, [cu, su]: P2): P2 => [pu * cu - pv * su, pu * su + pv * cu];
 
-/** Der Plan (F09 §geometrie 5–14) – siehe Kopf. Wirft nur bei unsinnigen Eingaben; Fehler des Falls stehen in `fehler`. */
+/** Der Plan – siehe Kopf. Wirft nur bei unsinnigen Eingaben; Fehler des Falls stehen in `fehler`. */
 export function armierungPlanen(v: Vorbereitung, e: ArmEinstellungen = {}): ArmPlan {
   const halbzeug = halbzeugVon(e);
   const d = e.d ?? halbzeug.d;
@@ -743,7 +742,7 @@ export function armierungPlanen(v: Vorbereitung, e: ArmEinstellungen = {}): ArmP
   const laengsfugen: Laengsfuge[] = [];
   for (const f of v.fugen.flaechen) {
     const na = punkt(f.normale, a);
-    // |n·a| ≥ 0,26: quer (unter 0,7 auch – als schräge Fuge, Review Fund 2), darunter längs
+    // |n·a| ≥ 0,26: quer (unter 0,7 auch – als schräge Fuge), darunter längs
     if (Math.abs(na) >= LAENGS_GRENZE) {
       const t = punkt(minus(f.punkt, O), f.normale) / na;
       if (t < m0 - 1 || t > m1 + 1) continue;
@@ -873,7 +872,7 @@ export function armierungPlanen(v: Vorbereitung, e: ArmEinstellungen = {}): ArmP
     stationen.push({ t, wand, rMax, spalt: false });
     details.push({ ort: welt(R, t, ort[0], ort[1]), teil, spitze });
   }
-  // Dünnste Wand im Bereich [t0, t1] (Review Fund 1: bei 2 Punkten zählt nur der Kanal, nicht das ganze Material)
+  // Dünnste Wand im Bereich [t0, t1] (bei 2 Punkten zählt nur der Kanal, nicht das ganze Material)
   const duennste = (t0: number, t1: number) => {
     let j = -1;
     stationen.forEach((x, i) => {
@@ -904,7 +903,7 @@ export function armierungPlanen(v: Vorbereitung, e: ArmEinstellungen = {}): ArmP
   const tBis = (j: number) => (j === nSt - 1 ? m1 : stationen[j].t + schritt / 2);
   const durchbruchText = () =>
     wandSpitze ? `Durchbruch an der Tropfenspitze in „${v.teile[wandTeil].name}“ (Wand ${zahl(wandMin)} mm)` : `Durchbruch in „${v.teile[wandTeil]?.name ?? "?"}“ (Wand ${zahl(wandMin)} mm)`;
-  // Absatz hinter dem Lauf (Gegenprüfung 1.1, dieselbe Regel wie zerleger/stab.ts): Der Lauf reicht eine halbe Station
+  // Absatz hinter dem Lauf (dieselbe Regel wie zerleger/stab.ts): Der Lauf reicht eine halbe Station
   // über seine letzte gute Station hinaus, die Kegelspitze noch weiter – richtig, wo sich der Querschnitt allmählich
   // verjüngt. Springt er aber (Block mit dünner Klinge dahinter), bräche das Kanalende still durch die Haut. Bleibt an
   // einer Station innerhalb von Endwand + Kegel hinter dem Lauf weniger als die halbe Wand, gilt die letzte Station
@@ -967,7 +966,7 @@ export function armierungPlanen(v: Vorbereitung, e: ArmEinstellungen = {}): ArmP
     if (austrittEnde) ce += UEBERSTAND;
     kegelAnfang = !austrittAnfang && kegelAm(0, cs);
     kegelEnde = !austrittEnde && kegelAm(1, ce);
-    // Der Kegel darf nicht durch die Stirnfläche stoßen (Review Fund 3): sonst ohne Kegel, mit Hinweis
+    // Der Kegel darf nicht durch die Stirnfläche stoßen: sonst ohne Kegel, mit Hinweis
     if (kegelAnfang && cs - kegelH < m0 + ARMIERUNG_START.wandMin) (kegelAnfang = false), hinweise.push(`Kein Kegelende an P1 – zu nah am Rand (${zahl(cs - m0)} mm)`);
     if (kegelEnde && ce + kegelH > m1 - ARMIERUNG_START.wandMin) (kegelEnde = false), hinweise.push(`Kein Kegelende an P2 – zu nah am Rand (${zahl(m1 - ce)} mm)`);
   }
@@ -1056,7 +1055,7 @@ export function armierungPlanen(v: Vorbereitung, e: ArmEinstellungen = {}): ArmP
       for (const f of laengsfugen) {
         if (!f.teile.includes(i)) continue;
         const f0 = Math.max(cs, f.t0, von), f1 = Math.min(ce, f.t1, bis);
-        // Die 45°-Linie muss den Kreis schneiden: f ≤ (√2 − 1)·r (Review Fund 10)
+        // Die 45°-Linie muss den Kreis schneiden: f ≤ (√2 − 1)·r
         const fl = laengsfaseBreite(r, fase);
         if (fl < fase) th.push(`Längsfase auf ${zahl(fl)} mm begrenzt (Stab klein)`);
         if (f1 > f0 && fl > 0) st.push({ form: "laengsfase", r, f: fl, von: f0, bis: f1 });
@@ -1177,14 +1176,14 @@ export function sperrzone(plan: ArmPlan): { von: Vec3; bis: Vec3; radius: number
   if (!plan.teile.length) return [];
   const r = plan.mass.r;
   const aussen = plan.mass.profil === "achteck" ? achteckUmkreis(r) : plan.mass.profil === "tropfen" ? r * Math.SQRT2 : r;
-  // Rinne (r + Tiefe) und Fasen (r + f + Überstand) ragen weiter hinaus (Review Fund 8)
+  // Rinne (r + Tiefe) und Fasen (r + f + Überstand) ragen weiter hinaus
   const R = Math.max(aussen, r + ARMIERUNG_START.rinne, r + ARMIERUNG_START.fase + UEBERSTAND) + plan.w;
   const h = kegelHoehe(plan.mass.profil, plan.mass.r);
   const a = plan.achse.richtung;
   return [{ von: minus(plan.kanalVon, mal(a, h)), bis: plus(plan.kanalBis, mal(a, h)), radius: R }];
 }
 
-// ── Montagetext (F09 §14) ────────────────────────────────────────────────────────────────────────────────────
+// ── Montagetext ────────────────────────────────────────────────────────────────────────────────────
 export function montageText(plan: Pick<ArmPlan, "stab" | "epoxidMl" | "halbzeug" | "mass" | "teile">, o: { quer: boolean; laengs: boolean }): string[] {
   const z: string[] = [`Zuschnitt: ${plan.halbzeug.name} × ${zahl(plan.stab.laenge, 0)} mm (${plan.stab.hinweis}) · Epoxid ≈ ${zahl(plan.epoxidMl, 1)} ml`];
   if (o.laengs) {

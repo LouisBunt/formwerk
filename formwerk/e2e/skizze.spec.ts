@@ -1,4 +1,4 @@
-// Skizzen (F11 B1/B4/B5 Trimmen) in der echten App: Rechteck mit der Maus auf dem Boden → Skizze 1 im Skizzenmodus
+// Skizzen (Rechteck, Bogen, Trimmen) in der echten App: Rechteck mit der Maus auf dem Boden → Skizze 1 im Skizzenmodus
 // (Chip „Skizze 1 · 4 Freiheitsgrade · Fertig (Esc)“, Elemente vorn in --ansicht-skizze-frei), Esc verlässt, Doppelklick
 // auf ein Element öffnet wieder; Klick wählt ein Element, Entf löscht es samt Bedingung; eine Ecke ziehen (Löser) – die
 // Rechteckform bleibt, ein Schritt; Bogen (a): 3-Punkt per Klicks; Trimmen (x): Zeiger hebt das Teilstück in
@@ -68,7 +68,7 @@ test.afterAll(async () => {
 });
 
 let sk = "";
-test("B1 Rechteck → Skizze 1 im Skizzenmodus: Chip, Status, Elemente vorn in der Freiheitsgrad-Farbe; Esc verlässt", async () => {
+test("Rechteck → Skizze 1 im Skizzenmodus: Chip, Status, Elemente vorn in der Freiheitsgrad-Farbe; Esc verlässt", async () => {
   await befehl("rechteck", "kurven.rechteck");
   await tippen(0, 0);
   await tippen(40, 20);
@@ -100,7 +100,7 @@ test("B1 Rechteck → Skizze 1 im Skizzenmodus: Chip, Status, Elemente vorn in d
   await expect.poll(async () => (await darstellung(sk))?.aktiv).toBe(false);
 });
 
-test("B1 Doppelklick auf ein Element öffnet die Skizze; Klick wählt ein Element, Entf löscht es samt Bedingung", async () => {
+test("Doppelklick auf ein Element öffnet die Skizze; Klick wählt ein Element, Entf löscht es samt Bedingung", async () => {
   await s.seite.mouse.dblclick(...Object.values(await bild([20, 0, 0])) as [number, number]);
   await expect.poll(async () => (await szene()).skizze).toBe(sk);
   await expect(id("skizzen-chip")).toBeVisible();
@@ -116,7 +116,7 @@ test("B1 Doppelklick auf ein Element öffnet die Skizze; Klick wählt ein Elemen
   expect((await skizzen())[0].modell!.elemente.length).toBe(4);
 });
 
-test("B1 Ecke ziehen (Löser): das Rechteck bleibt rechtwinklig, ein Schritt „Skizze ziehen“", async () => {
+test("Ecke ziehen (Löser): das Rechteck bleibt rechtwinklig, ein Schritt „Skizze ziehen“", async () => {
   await expect.poll(async () => (await szene()).skizze).toBe(sk);
   const a = await bild([40, 20, 0]);
   const b = await bild([50, 30, 0]);
@@ -138,7 +138,7 @@ test("B1 Ecke ziehen (Löser): das Rechteck bleibt rechtwinklig, ein Schritt „
   expect([zurueck.u, zurueck.v]).toEqual([40, 20]);
 });
 
-test("B4 Bogen (a): 3-Punkt per Klicks → ein Bogen in derselben Skizze", async () => {
+test("Bogen (a): 3-Punkt per Klicks → ein Bogen in derselben Skizze", async () => {
   await s.seite.locator(".ansicht2-canvas").hover();
   await s.seite.keyboard.press("a");
   await expect.poll(async () => (await szene()).befehl).toBe("kurven.bogen");
@@ -155,7 +155,7 @@ test("B4 Bogen (a): 3-Punkt per Klicks → ein Bogen in derselben Skizze", async
   expect(Math.abs(m.v)).toBeLessThan(0.5);
 });
 
-test("B5 Trimmen (x): Hervorhebung in --ansicht-fehler, Klick schneidet am Schnittpunkt, Strg+Z im Befehl nimmt es zurück", async () => {
+test("Trimmen (x): Hervorhebung in --ansicht-fehler, Klick schneidet am Schnittpunkt, Strg+Z im Befehl nimmt es zurück", async () => {
   // Kreuz: eine Linie quer durch das Rechteck (u = 20, von v −10 bis 30)
   await befehl("polylinie", "kurven.polylinie");
   await tippen(20, -10);
@@ -209,11 +209,11 @@ test("Chip und Status in allen vier Anordnungen und in Lavendel (dunkel) und Hel
   expect(hex(await css("--ansicht-skizze-frei"))).toBe(0x7dd3fc);
 });
 
-// ══ Teil 2: B2 Bedingungen, B3 Maße, B5 Ecken (F11 §B8 Abnahme 1 und 4 an der Oberfläche) ══════════════════════
+// ══ Teil 2: Bedingungen, Maße, Ecken (Abnahme 0.9.0, Schritte 1 und 4 an der Oberfläche) ═══════════════════════
 type Mass = { n: number; art: string; wert: number; getrieben?: boolean; refs: number[] };
 const modellVon = async (sid: string) => (await szene()).objekte.find((o) => o.id === sid)!.modell as Modell & { masse: Mass[] };
 let platte = "";
-test("B2/B3 Halterplatte: Rechteck 60×40, fest + zwei Maße → voll bestimmt; b → Ecken R5 im Lauf; Symbole und Maßzahlen", async () => {
+test("Halterplatte: Rechteck 60×40, fest + zwei Maße → voll bestimmt; b → Ecken R5 im Lauf; Symbole und Maßzahlen", async () => {
   await s.seite.locator(".ansicht2-canvas").hover();
   await s.seite.keyboard.press("Escape");
   await s.seite.keyboard.press("Control+a");
@@ -264,7 +264,7 @@ test("B2/B3 Halterplatte: Rechteck 60×40, fest + zwei Maße → voll bestimmt; 
   await expect(id(`skizzenmass-${r.masse.find((x) => x.art === "radius")!.n}`)).toHaveText("R 5");
 });
 
-test("B3 Doppelklick auf die Maßzahl → Feld, 60 → 70: die Platte wird breiter (ein Schritt)", async () => {
+test("Doppelklick auf die Maßzahl → Feld, 60 → 70: die Platte wird breiter (ein Schritt)", async () => {
   const m = await modellVon(platte);
   const breite = m.masse.find((x) => x.wert === 60)!;
   await id(`skizzenmass-${breite.n}`).dblclick();
@@ -278,7 +278,7 @@ test("B3 Doppelklick auf die Maßzahl → Feld, 60 → 70: die Platte wird breit
   await expect(id("skizzen-chip-status")).toHaveText("voll bestimmt · 0 Freiheitsgrade");
 });
 
-test("B2 abgelehnt: „senkrecht“ auf die waagrechte untere Linie → Modell bleibt; B8.4 Symbol „gleich“ wählen, Entf → 1 Freiheitsgrad", async () => {
+test("Bedingung abgelehnt: „senkrecht“ auf die waagrechte untere Linie → Modell bleibt; Symbol „gleich“ wählen, Entf → 1 Freiheitsgrad", async () => {
   const vorher = JSON.stringify(await modellVon(platte));
   await befehl("bedingung", "skizze.bedingung");
   await s.seite.keyboard.press("v");
@@ -296,8 +296,8 @@ test("B2 abgelehnt: „senkrecht“ auf die waagrechte untere Linie → Modell b
   expect((await modellVon(platte)).bedingungen.some((b) => b.n === g.n)).toBe(false);
 });
 
-// ── Strang K1 (0.9.x) ──────────────────────────────────────────────────────────────────────────────────────────
-// Sperre an der Skizze setzen (im Befehlsrahmen) bzw. lösen – seit 1.0 entsperrt nur Louis ausdrücklich: das Schloss im Szenenbaum
+// ── Skizzen-Bedienung (0.9.2) ──────────────────────────────────────────────────────────────────────────────────
+// Sperre an der Skizze setzen (im Befehlsrahmen) bzw. lösen – seit 1.0 entsperrt nur der Nutzer ausdrücklich: das Schloss im Szenenbaum
 const sperren = async (sid: string, an: boolean): Promise<{ status: string }> => {
   if (!an) {
     await id(`outliner-${sid}`).hover();
@@ -311,7 +311,7 @@ const sperren = async (sid: string, an: boolean): Promise<{ status: string }> =>
   }), [sid, an] as const);
 };
 
-test("K1 Sperre: gesperrte Skizze offen – Trimmen, Ziehen und Maß ändern melden die Sperre, Auswählen geht", async () => {
+test("Sperre: gesperrte Skizze offen – Trimmen, Ziehen und Maß ändern melden die Sperre, Auswählen geht", async () => {
   expect((await sperren(platte, true)).status).toBe("fertig");
   await id(`outliner-${platte}`).dblclick();
   await expect(id("skizzen-chip")).toBeVisible();
@@ -340,7 +340,7 @@ test("K1 Sperre: gesperrte Skizze offen – Trimmen, Ziehen und Maß ändern mel
   expect((await sperren(platte, false)).status).toBe("fertig");
 });
 
-test("K1 Trimmen per Ziehen: Strich über drei Stäbe → Vorschau 3 Stücke, ein Schritt; Strg+Z im Befehl nimmt ihn zurück; Esc verwirft einen Strich", async () => {
+test("Trimmen per Ziehen: Strich über drei Stäbe → Vorschau 3 Stücke, ein Schritt; Strg+Z im Befehl nimmt ihn zurück; Esc verwirft einen Strich", async () => {
   await s.seite.locator(".ansicht2-canvas").hover();
   await s.seite.keyboard.press("Escape");
   await s.seite.keyboard.press("Control+a");
@@ -407,7 +407,7 @@ test("K1 Trimmen per Ziehen: Strich über drei Stäbe → Vorschau 3 Stücke, ei
   await ruhig();
 });
 
-test("K1 Hilfslinien-Schnitt: Merkpunkt (40,20) × Linie vom vorigen Punkt → waagrechtPunkte und senkrecht", async () => {
+test("Hilfslinien-Schnitt: Merkpunkt (40,20) × Linie vom vorigen Punkt → waagrechtPunkte und senkrecht", async () => {
   const sid = (await skizzen())[0].id;
   await befehl("polylinie", "kurven.polylinie");
   await tippen(50, -10);
@@ -415,9 +415,9 @@ test("K1 Hilfslinien-Schnitt: Merkpunkt (40,20) × Linie vom vorigen Punkt → w
   const ecke = await bild([40, 20, 0]);
   await zeigen(ecke);
   await expect.poll(async () => (await szene()).zeiger?.fang?.art ?? null).not.toBe(null);
-  await s.seite.waitForTimeout(400);
+  await s.seite.waitForTimeout(400); // Zweck: Verweilen – der Merkpunkt entsteht erst, wenn der Zeiger mindestens 250 ms auf der Ecke stand.
   await s.seite.mouse.move(ecke.x + 1, ecke.y);
-  await s.seite.waitForTimeout(50);
+  await ruhig();
   await s.seite.mouse.move(ecke.x, ecke.y + 1);
   // Schnitt der u-Linie vom Merkpunkt mit der v-Linie vom Startpunkt: Fang prüfen, dann klicken
   const ziel = await bild([50, 20, 0]);
@@ -436,7 +436,7 @@ test("K1 Hilfslinien-Schnitt: Merkpunkt (40,20) × Linie vom vorigen Punkt → w
   expect(an).toContainEqual(["waagrechtPunkte", [nr(40, 20), l.p[1]]]);
 });
 
-test("K1 Überfahren eines Bedingungssymbols: Beteiligte leuchten in --ansicht-hover, Tooltip nennt die Art; Maß mit Pfeilen in --ansicht-mass (Hell und Lavendel)", async () => {
+test("Überfahren eines Bedingungssymbols: Beteiligte leuchten in --ansicht-hover, Tooltip nennt die Art; Maß mit Pfeilen in --ansicht-mass (Hell und Lavendel)", async () => {
   const sid = (await skizzen())[0].id;
   // Maß an der unteren Linie (links vom ersten Stab), Zahl darunter
   await s.seite.locator(".ansicht2-canvas").hover();

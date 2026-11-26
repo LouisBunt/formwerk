@@ -1,4 +1,4 @@
-// Maßbild einer Skizzenbemaßung (F11 B3, Anzeige): Maßlinie, Maßhilfslinien und Pfeile in Ebenenkoordinaten – die
+// Maßbild einer Skizzenbemaßung (Anzeige): Maßlinie, Maßhilfslinien und Pfeile in Ebenenkoordinaten – die
 // Oberfläche (app/ui/Skizze.tsx) projiziert sie und zeichnet sie in --ansicht-mass, die Zahl steht an `lage`.
 //
 // - Länge, Abstand (zwei Punkte schräg, waagrecht abstandX, senkrecht abstandY, Punkt–Linie): Maßlinie durch die

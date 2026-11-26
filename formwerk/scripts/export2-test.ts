@@ -1,4 +1,4 @@
-// F0-3 (Plan „Ideen 1–10“ §11): Export aller Formate – 3MF, STL, OBJ, PLY, glTF, GLB, STEP, IGES, BREP, SVG, DXF.
+// Export aller Formate – 3MF, STL, OBJ, PLY, glTF, GLB, STEP, IGES, BREP, SVG, DXF.
 // Rundreise je Format: Export → Einlesen mit einem UNABHÄNGIGEN Leser (three.js OBJLoader/PLYLoader/GLTFLoader,
 // eigener STL-/3MF-/SVG-/DXF-Leser, Kern-Import für STEP/IGES/BREP) → Volumen und Maße gegen analytische Sollwerte.
 // Dazu: gespiegelter Körper → Normalen außen in jedem Netzformat, Einheiten, je Objekt eine Datei, Netzkörper,
@@ -267,7 +267,7 @@ await test("Formattabelle: 12 Formate, Endungen (.igs/.iges → iges, .brep/.brp
   assert.ok(formatInfo("3mf").flach && formatInfo("ply").flach && !formatInfo("glb").flach && !formatInfo("step").flach);
   assert.equal(dateiName("Deckel/oben: v2", "stl"), "Deckel_oben_ v2.stl");
   assert.deepEqual(eindeutigeNamen(["A.stl", "B.stl", "a.stl"]), ["A.stl", "B.stl", "a (2).stl"]);
-  // GPT-Fund 1: ein schon vorhandenes „Deckel (2)“ wird nicht doppelt vergeben; belegte Namen (erste Datei) zählen mit
+  // Ein schon vorhandenes „Deckel (2)“ wird nicht doppelt vergeben; belegte Namen (erste Datei) zählen mit
   const n3 = eindeutigeNamen(["Deckel.stl", "Deckel.stl", "Deckel (2).stl"]);
   assert.equal(new Set(n3.map((x) => x.toLowerCase())).size, 3, JSON.stringify(n3));
   assert.deepEqual(eindeutigeNamen(["A.stl", "B.stl"], ["b.STL"]), ["A.stl", "B (2).stl"]);
@@ -283,7 +283,7 @@ await test("Kreis erkennen: 24-Eck auf r 5 → Kreis (Mitte, r exakt); Achteck, 
   beule[3] = [beule[3][0] * 1.01, beule[3][1]];
   assert.equal(kreisErkennen(beule), null);
   assert.equal(kreisErkennen(ring(24, 5, 0, 0, 0, Math.PI)), null, "Halbkreis: Lücke 180°");
-  // GPT-Fund 3: ein Zwölfeck aus zwölf geraden Kanten bleibt ein Zwölfeck (alle Ecken auf dem Kreis!); dieselben Ecken
+  // Ein Zwölfeck aus zwölf geraden Kanten bleibt ein Zwölfeck (alle Ecken auf dem Kreis!); dieselben Ecken
   // als EINE gekrümmte Kante sind ein Kreis; aus einem Netz (Schnitt) erst ab KREIS_NETZ (≥ 48 Punkte, Lücke ≤ 10°)
   const zwoelf = ring(12, 5);
   const kanten = zwoelf.map((p, i) => [p, zwoelf[(i + 1) % 12]]);
@@ -329,7 +329,7 @@ await test("SVG/DXF-Schreiber: Rechteck 30 × 20 + Kreis r 4 – SVG viewBox in 
   istRechteck(d.polylinien[0].punkte, [[5, 5], [35, 5], [35, 25], [5, 25]]);
   assert.ok(d.polylinien[0].zu && nahe(d.kreise[0].c[0], 20, 1e-9) && nahe(d.kreise[0].c[1], 15, 1e-9) && nahe(d.kreise[0].r, 4, 1e-9));
   assert.equal(dxfLesen(dxfText(el, { faktor: 1 / 25.4, einheit: "zoll" })).insunits, 1);
-  // GPT-Fund 4: waagrechte Linie (Höhe 0) in m → gültige viewBox mit Höhe > 0, um die Linie zentriert
+  // Waagrechte Linie (Höhe 0) in m → gültige viewBox mit Höhe > 0, um die Linie zentriert
   const linie = svgLesen(svgText(elementeAus([[[0, 0], [10, 0]]]), { faktor: 0.001, einheit: "m" }));
   assert.ok(linie.viewBox[3] > 0 && linie.hoehe > 0, JSON.stringify(linie.viewBox));
   assert.ok(nahe(linie.viewBox[1] + linie.viewBox[3] / 2, 0, 1e-9) && nahe(linie.viewBox[2], 0.01, 1e-9));
@@ -461,7 +461,7 @@ await test("Offene große Bögen ±270°: DXF ARC, Bulge, SVG large-arc/sweep un
   assert.doesNotMatch(strFromU8(svgText(polygon)), / A |<circle/);
 });
 
-await test("Je Objekt speichern (GPT-Fund 2): erste Datei im Dialog auf „B.stl“ umbenannt → die zweite überschreibt sie nicht, sondern heißt „B (2).stl“ im selben Ordner", async () => {
+await test("Je Objekt speichern: erste Datei im Dialog auf „B.stl“ umbenannt → die zweite überschreibt sie nicht, sondern heißt „B (2).stl“ im selben Ordner", async () => {
   const aufrufe: [string, string | null][] = [];
   const w = globalThis as { window?: unknown };
   const alt = w.window;
@@ -744,6 +744,35 @@ await test(`[${kernArt}] SVG/DXF aus einem Ebenenschnitt: Ebene z = 5 gewählt �
   assert.deepEqual(e.koerper, ["Block"]);
   szene([koerper("Block", b.h), ebene("E20", 20)], { objekte: ["E20"], teile: [] });
   await assert.rejects(exportErstellen("svg"), /schneidet keinen der Körper/);
+});
+
+// Entscheidung zur Alltagssprache: Werkstatt, Werkbank und Klassisch behalten ihre Wörter, „Geführt“ sagt es im Alltag
+await test(`[${kernArt}] SVG/DXF-Hinweise: offener Schnitt durch einen Netzkörper, Kurven außerhalb einer Ebene – Werkstatt „Netz nicht dicht“ und „Skizzenebene“ wie bisher, „Geführt“ „STL-Teil nicht dicht“ und „Ebene der Skizze“`, async () => {
+  const { anordnungSetzen } = await import("../src/app/ui/anordnung.ts");
+  const { fachwoerterIn } = await import("../src/befehle/woerter.ts");
+  const ebene = { id: "E5", name: "E5", art: "ebene", ...basis, ebene: { ursprung: [0, 0, 5], normale: [0, 0, 1], xRichtung: [1, 0, 0] }, groesse: 50 } as SzObjekt;
+  const dreieck = { id: "n1", name: "Figur", art: "netz", netz: { positionen: new Float32Array([0, 0, 0, 10, 0, 0, 0, 0, 10]), indizes: new Uint32Array([0, 1, 2]) }, ...basis, druckbar: true } as unknown as SzObjekt;
+  const xy = { ursprung: [0, 0, 0] as Vec3, normale: [0, 0, 1] as Vec3, xRichtung: [1, 0, 0] as Vec3 };
+  const linie = async (id: string, z: number) => ({ id, name: id, art: "kurve", handle: (await k().anfrage("kurve", { def: { art: "linie", a: [0, 0, z], b: [10, 0, z] } })).kurve, ...basis, ebene: xy }) as SzObjekt;
+  const hinweise = async () => {
+    szene([dreieck, ebene], { objekte: ["E5"], teile: [] });
+    const schnitt = (await exportErstellen("svg")).hinweise;
+    szene([await linie("L0", 0), await linie("L3", 3)], { objekte: ["L0", "L3"], teile: [] });
+    return { schnitt, schief: (await exportErstellen("svg")).hinweise };
+  };
+  try {
+    anordnungSetzen("werkstatt");
+    const w = await hinweise();
+    assert.ok(w.schnitt.includes("Schnitt durch „Figur“ hat einen offenen Zug (Netz nicht dicht)"), w.schnitt.join("; "));
+    assert.ok(w.schief.includes("Nicht alle Kurven liegen in einer Ebene – senkrecht auf die Skizzenebene projiziert"), w.schief.join("; "));
+    anordnungSetzen("gefuehrt");
+    const g = await hinweise();
+    assert.ok(g.schnitt.includes("Schnitt durch „Figur“ hat einen offenen Zug (STL-Teil nicht dicht)"), g.schnitt.join("; "));
+    assert.ok(g.schief.includes("Nicht alle Kurven liegen in einer Ebene – senkrecht auf die Ebene der Skizze projiziert"), g.schief.join("; "));
+    assert.deepEqual(fachwoerterIn([...g.schnitt, ...g.schief].join(" ")), []);
+  } finally {
+    anordnungSetzen("werkstatt");
+  }
 });
 
 await test(`[${kernArt}] Umfang: „auswahl“ ohne Auswahl → Fehler; „alle“ nimmt auch versteckte Körper; „sichtbar“ nur sichtbare`, async () => {

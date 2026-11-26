@@ -1,9 +1,9 @@
-// Regler-Panel (G2b, Paket W1-7) in der echten App mit echten Tasten: ein Prüfbefehl mit Feldern aller Arten in Leiste
+// Regler-Panel in der echten App mit echten Tasten: ein Prüfbefehl mit Feldern aller Arten in Leiste
 // und Seite (Abschnitte, Herkunft, Gruppen mit den Tasten g/r/s), angemeldet über window.__fwBefehlAnmelden (nur im
-// Testmodus). Geprüft (Plan §4.2 W1-7, §5.1 „Tastatur“): „gross“ im Textfeld löst weder Befehl noch Gruppe aus;
+// Testmodus). Geprüft (Tastatur): „gross“ im Textfeld löst weder Befehl noch Gruppe aus;
 // Ziffern im Panel landen nicht im Zahlenfeld der Leiste; Enter/Tab/Esc im Panel; Regler, Schalter und Pfeiltasten;
 // eine Fern-Antwort bei offenem Panel wird sauber übernommen (Socket wie e2e/fern.spec.ts); Tasten-Konflikttest mit
-// allen Tasten der Belegung im Textfeld. Privater Build:
+// allen Tasten der Belegung im Textfeld. Mit eigenem Build:
 //   npx vite build --outDir /tmp/…/dist-x && FORMWERK_DIST=/tmp/…/dist-x npx playwright test -c e2e/playwright.config.ts e2e/panel.spec.ts
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
@@ -150,7 +150,7 @@ test.afterAll(async () => {
   if (ordner) rmSync(ordner, { recursive: true, force: true });
 });
 
-// Probe wie Louis starten: Leertaste, Suche, Enter
+// Probe wie von Hand starten: Leertaste, Suche, Enter
 async function probeStarten() {
   await expect.poll(async () => (await szene()).befehl).toBeNull();
   await seite.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
@@ -276,7 +276,7 @@ test("Esc verwirft erst das Getippte, dann bricht es ab; Enter ohne Änderung is
 });
 
 test("OK mit rotem Feld beendet nichts (Fokus springt hin); geänderter Leistentext geht mit OK hinaus", async () => {
-  // GPT-Fund 1: 500 > max 200, dann OK – vorher endete der Befehl still mit dem alten Wert
+  // 500 > max 200, dann OK – vorher endete der Befehl still mit dem alten Wert
   const n = (await log()).length;
   await insFeld("feld-breite");
   await seite.keyboard.type("500");
@@ -299,7 +299,7 @@ test("OK mit rotem Feld beendet nichts (Fokus springt hin); geänderter Leistent
   expect((await szene()).befehl).toBe("test.panel");
   await seite.keyboard.press("Escape");
   await expect(tid("feldzahl-wand")).toHaveValue("2");
-  // GPT-Fund 2: Leistentext ändern und gleich OK klicken – der Text kommt an, danach fertig
+  // Leistentext ändern und gleich OK klicken – der Text kommt an, danach fertig
   await insFeld("feld-beschriftung");
   await seite.keyboard.type("Klick");
   await seite.locator(".befehlsleiste .ok").click();
@@ -399,7 +399,7 @@ test("Tasten-Konflikttest: alle Tasten der Belegung im Textfeld des Panels löse
   await probeStarten();
   const n = (await log()).length;
   const vorher = await szene();
-  const tasten = [...new Set([...STANDARD.filter((b) => b.ebene !== "befehl").map((b) => b.taste), "x", "y", "z", "Umschalt+g", "Umschalt+r", "Umschalt+s"])].filter((t) => !OHNE.has(t));
+  const tasten = [...new Set([...STANDARD.filter((b) => b.ebene !== "befehl").map((b) => b.taste), "x", "y", "z", "i", "j", "k", "Umschalt+g", "Umschalt+r", "Umschalt+s"])].filter((t) => !OHNE.has(t));
   expect(tasten.length).toBeGreaterThan(30);
   await insFeld("feld-name");
   for (const t of tasten) {

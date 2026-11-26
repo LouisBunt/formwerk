@@ -1,4 +1,4 @@
-// Netzkörper für die Ansicht (G11b): Netzdaten der Szene → aufbereitetes Anzeige-Netz (im Netz-Worker, anzeigenetz.ts)
+// Netzkörper für die Ansicht: Netzdaten der Szene → aufbereitetes Anzeige-Netz (im Netz-Worker, anzeigenetz.ts)
 // in der Form, die Ansicht2.koerperSetzen kennt. Gemerkt je Netz (Identität der unveränderlichen Netzdaten): Undo,
 // Verschieben und Duplikate zeichnen ohne neue Rechnung.
 

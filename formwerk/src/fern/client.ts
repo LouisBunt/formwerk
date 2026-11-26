@@ -1,5 +1,5 @@
 // Fern-Client: spricht über den Unix-Socket mit einer laufenden Formwerk-Instanz (JSON-RPC 2.0, eine Nachricht je
-// Zeile), entwurf/kritik.md §4.9. Gemeinsame Grundlage von formwerk-cli und dem MCP-Server (mcp.ts); das Starten
+// Zeile; docs/fernsteuerung.md#protokoll). Gemeinsame Grundlage von formwerk-cli und dem MCP-Server (mcp.ts); das Starten
 // der App steht in starten.ts. Reines Node, keine Oberfläche: Typen und Schemas kommen aus protokoll.ts.
 //
 // - Instanz finden wie der Transport (electron/fern/server.cjs): FORMWERK_FERN_SOCKET, sonst
@@ -17,6 +17,7 @@ import os from "node:os";
 import path from "node:path";
 import { CLI_WEGE, fehlerText, groesse as groesseText, kopfzeile, masseText, objektText, type Wege, zahlText } from "./ausgabe.ts";
 import type { BefehlKurz, ObjektKurz } from "./ergebnisse.ts";
+import { befehleSchemaText, erzeugerSchemaText, type ErzeugerSchemaEintrag } from "./schema-kurz.ts";
 import {
   ABBRECHEN_METHODE,
   FEHLER,
@@ -67,7 +68,7 @@ export class FernFehler extends Error {
   get nummer(): number | null {
     return Object.hasOwn(FEHLER, this.kuerzel) ? FEHLER[this.kuerzel as FernFehlerCode] : null;
   }
-  // Drei Teile (F12 §A3): Kopf, genau ein nächster Schritt („→ …“), kompaktes JSON – Wege der CLI bzw. des MCP
+  // Drei Teile: Kopf, genau ein nächster Schritt („→ …“), kompaktes JSON – Wege der CLI bzw. des MCP
   text(w: Wege = CLI_WEGE): string {
     return fehlerText({ kuerzel: this.kuerzel, message: this.message, daten: this.daten }, w);
   }
@@ -97,7 +98,7 @@ export function fehlerAusAntwort(error: unknown): FernFehler {
 type Umgebung = Record<string, string | undefined>;
 
 // $XDG_RUNTIME_DIR – fehlt er (Codex reicht MCP-Servern nur eine Handvoll Variablen durch), dann
-// /run/user/<uid>, sofern das ein echter Ordner nur für uns ist. Die App hat ihn in Louis' Sitzung immer.
+// /run/user/<uid>, sofern das ein echter Ordner nur für uns ist. Die App hat ihn in der Sitzung des Nutzers immer.
 export function laufzeitOrdner(umgebung: Umgebung = process.env, wurzel = "/run/user"): string | null {
   const xdg = umgebung.XDG_RUNTIME_DIR;
   if (xdg && path.isAbsolute(xdg)) return xdg;
@@ -245,7 +246,7 @@ export interface AufrufOptionen {
   zeitlimitMs?: number; // → _meta.zeitlimitMs (gekappt bei maxZeitlimitMs)
   signal?: AbortSignal; // Abbruch → $/abbrechen
   pruefen?: boolean; // Params vorher mit zod prüfen (Standard true)
-  // F12 B5: $/fortschritt dieses Aufrufs (anteil 0…1 monoton, fehlt: nur Text)
+  // $/fortschritt dieses Aufrufs (anteil 0…1 monoton, fehlt: nur Text)
   onFortschritt?: (anteil: number | undefined, text: string) => void;
 }
 
@@ -326,15 +327,16 @@ export class FernClient {
   }
 
   // Spricht die App ein älteres Protokoll (v1: 0.8.x läuft noch), geht nur status – alles andere hätte andere
-  // Params und Ergebnisse. Kein Altmodus (F12 §A4).
+  // Params und Ergebnisse. Kein Altmodus.
   get veraltet(): boolean {
     return typeof this.hallo?.protokoll === "number" && this.hallo.protokoll < FERN_PROTOKOLL;
   }
   versionsFehler(installiert?: string): FernFehler {
     const h = this.hallo;
-    return new FernFehler("version", `Formwerk ${h.version} spricht Protokoll ${h.protokoll} – bitte neu starten${installiert ? ` (installiert ist ${installiert})` : ""}`, {
+    return new FernFehler("version", `Formwerk ${h.version} spricht Protokoll ${h.protokoll}, dieser Client Protokoll ${FERN_PROTOKOLL} – bitte App und Brücke auf denselben Stand bringen${installiert ? ` (installiert ist ${installiert})` : ""}`, {
       app: h.version,
       protokoll: h.protokoll,
+      erwartet: FERN_PROTOKOLL,
       hinweis: `Formwerk neu starten${installiert ? ` – dann läuft ${installiert}` : ""}`,
     });
   }
@@ -665,10 +667,10 @@ function kurzfassungRoh(methode: string, e: unknown): string[] {
     case "szene.lesen": {
       const z = [kopfzeile(methode, e)];
       if (typeof r.seit === "number" && Array.isArray(r.neu)) {
-        // mit seit (B1): die Änderungen und die Schritte dazwischen
+        // mit seit: die Änderungen und die Schritte dazwischen
         for (const [wort, liste] of [["neu", r.neu], ["geändert", r.geaendert]] as const) for (const o of liste as (ObjektBild | ObjektKurz)[]) z.push(`  ${wort}  ${objektZeile(o)}`);
         for (const id of (r.entfernt as string[]) ?? []) z.push(`  entfernt  ${id}`);
-        for (const x of (r.schritte as { stand: number; name: string; quelle: string; client?: string }[]) ?? []) z.push(`  Stand ${x.stand}: ${x.name} (${x.quelle === "nutzer" ? "Louis" : (x.client ?? "Fern")})`);
+        for (const x of (r.schritte as { stand: number; name: string; quelle: string; client?: string }[]) ?? []) z.push(`  Stand ${x.stand}: ${x.name} (${x.quelle === "nutzer" ? "Nutzer" : (x.client ?? "Fern")})`);
         return z;
       }
       const objekte = (r.objekte as (ObjektBild | ObjektKurz)[]) ?? [];
@@ -715,6 +717,12 @@ function kurzfassungRoh(methode: string, e: unknown): string[] {
     }
     case "befehle.liste": {
       const z = [kopfzeile(methode, e)];
+      // detail „schema“ (CLI --schema): Felder mit Typ, Pflicht/Vorgabe und Grenzen statt des JSON-Schemas
+      const sch = r.befehle as ({ id: string; parameter?: unknown } & Record<string, unknown>)[] | undefined;
+      if (Array.isArray(sch) && (sch.some((b) => "parameter" in b) || Array.isArray(r.ohneSchema))) {
+        z.push(...befehleSchemaText(sch.filter((b) => "parameter" in b), Array.isArray(r.ohneSchema) ? (r.ohneSchema as string[]) : []));
+        return z;
+      }
       if (r.gruppen) for (const [g, ids] of Object.entries(r.gruppen as Record<string, string[]>)) z.push(`  ${g}: ${ids.join(" ")}`);
       for (const b of (r.befehle as (Record<string, unknown> & { id: string; name: string })[]) ?? []) {
         if ("zweck" in b) {
@@ -723,6 +731,7 @@ function kurzfassungRoh(methode: string, e: unknown): string[] {
           for (const s of (b.ablauf as string[]) ?? []) z.push(`      · ${s}`);
           const bsp = (b.beispiele as { antworten: unknown[]; ergebnis: string }[] | undefined)?.[0];
           if (bsp) z.push(`      Beispiel: ${JSON.stringify(bsp.antworten)} → ${bsp.ergebnis}`);
+          if (Array.isArray(b.felder) && b.felder.length) z.push("      parameter (befehl … --parameter JSON):", ...(b.felder as string[]).map((f) => `      ${f}`));
           continue;
         }
         const v = b as unknown as Ergebnis<"befehle.liste">["befehle"][number];
@@ -733,8 +742,15 @@ function kurzfassungRoh(methode: string, e: unknown): string[] {
           const bsp = v.skript.beispiele[0];
           if (bsp) z.push(`      Beispiel: ${JSON.stringify(bsp.antworten)} → ${bsp.ergebnis}`);
         }
+        const fv = (b as { felder?: string[] }).felder;
+        if (Array.isArray(fv) && fv.length) z.push("      parameter (befehl … --parameter JSON):", ...fv.map((f) => `      ${f}`));
       }
       return z;
+    }
+    case "erzeuger.schema": {
+      // Felder mit Typ, Vorgabe und Grenzen statt des JSON-Schemas (CLI „erzeuger [art|id]“)
+      const l = (r.erzeuger as ErzeugerSchemaEintrag[] | undefined) ?? [];
+      return [`${l.length} Erzeuger: ${l.map((x) => x.art).join(", ")}`, ...l.flatMap((x) => erzeugerSchemaText(x))];
     }
     case "befehl.ausfuehren":
     case "befehl.antworten":
@@ -765,16 +781,16 @@ function kurzfassungRoh(methode: string, e: unknown): string[] {
       const m = e as Ergebnis<"meldungen.lesen">;
       return [kopfzeile(methode, e), ...m.meldungen.map((x) => `  ${x.nr} ${x.zeit} ${x.art === "fehler" ? "FEHLER" : "info"} [${x.quelle}] ${x.text}`)];
     }
-    // ── B ──
+    // ── Verlauf, Stapel, Ereignisse ──
     case "verlauf.liste": {
       const l = e as Ergebnis<"verlauf.liste">;
-      return [kopfzeile(methode, e), ...l.schritte.map((x) => `  ${x.index === l.aktuell ? "→" : " "} ${x.index} ${x.name}${x.quelle ? ` (${x.quelle === "nutzer" ? "Louis" : (x.client ?? "Fern")})` : ""}${x.stand !== undefined ? ` · Stand ${x.stand}` : ""}${x.teile ? ` · ${x.teile} Teilschritte` : ""}`), ...(l.mehr ? [`  … weiter mit --ab ${l.weiter?.ab}`] : [])];
+      return [kopfzeile(methode, e), ...l.schritte.map((x) => `  ${x.index === l.aktuell ? "→" : " "} ${x.index} ${x.name}${x.quelle ? ` (${x.quelle === "nutzer" ? "Nutzer" : (x.client ?? "Fern")})` : ""}${x.stand !== undefined ? ` · Stand ${x.stand}` : ""}${x.teile ? ` · ${x.teile} Teilschritte` : ""}`), ...(l.mehr ? [`  … weiter mit --ab ${l.weiter?.ab}`] : [])];
     }
     case "ereignisse.warten": {
       const w = e as Ergebnis<"ereignisse.warten">;
       return [kopfzeile(methode, e), ...w.ereignisse.map((x) => `  ${x.nr} ${x.art} [${x.wer}${x.client ? ` ${x.client}` : ""}] ${x.text ?? ""}${x.stand !== undefined ? ` · Stand ${x.stand}` : ""}`)];
     }
-    // ── D ──
+    // ── Messen und Meldungen ──
     case "messen": {
       const m = e as Ergebnis<"messen">;
       const ziel = (x: Ergebnis<"messen">["a"]) => `${x.was}${x.objekt ? ` ${x.objekt}` : ""}${x.tag !== undefined ? `:${x.tag}` : ""}${x.durchmesser !== undefined ? ` Ø ${zahl(x.durchmesser)}` : ""}${x.laenge !== undefined ? ` ${zahl(x.laenge)} mm` : ""}${x.volumen !== undefined ? ` ${zahl(x.volumen, 1)} mm³` : ""}${x.schwerpunkt ? ` Schwerpunkt ${x.schwerpunkt.map((v) => zahl(v)).join("; ")}` : ""}`;

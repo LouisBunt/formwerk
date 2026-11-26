@@ -1,10 +1,9 @@
-// F2 Eurorack-Panel v1 (Plan „Ideen 1–10“ §4.3 W2-5; entwurf/funktionen/F02 §12 E2E) in der echten App, nur mit Tasten:
+// Eurorack-Panel in der echten App, nur mit Tasten:
 // Grundablauf „euro“, 8 TE, Klinken und Poti per Tasten und Koordinaten, Enter legt EIN Panel „Eurorack-Panel 8 TE“ an.
 // Shift+E auf dem gewählten Panel ohne Änderung bleibt ohne Schritt; Strg+Z nimmt die Anlage als einen Schritt zurück,
 // Strg+Umschalt+Z stellt sie her. Eine Klinke in der Schienenzone wird mit Grund abgelehnt, Esc bricht ohne Reste ab.
 // Die Sollwerte (Volumen, Hülle, Druck-Check, 20 Neubauten) prüft scripts/eurorack-test.ts; hier geht es um Tasten.
-// Verlangt die Patch-Zeilen des Integrators (befehle/katalog.ts: druck.eurorack, app/start.tsx: eurorackAnmelden()).
-// Privater Build:
+// Mit eigenem Build:
 //   npx vite build --outDir /tmp/…/dist-eurorack && FORMWERK_DIST=/tmp/…/dist-eurorack npx playwright test -c e2e/playwright.config.ts e2e/eurorack.spec.ts
 import { expect, test } from "@playwright/test";
 import { appStarten, fw, type Sitzung } from "./app.ts";

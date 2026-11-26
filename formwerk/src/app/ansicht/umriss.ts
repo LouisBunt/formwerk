@@ -1,4 +1,4 @@
-// Umriss (Silhouette) für Hover und Auswahl (greifen-synthese.md §3.2, Gr7) – zwei Durchgänge, ohne EffectComposer
+// Umriss (Silhouette) für Hover und Auswahl – zwei Durchgänge, ohne EffectComposer
 // und OutlinePass:
 // 1. Maske: die überfahrenen bzw. gewählten Körper in ein eigenes Ziel (4× MSAA, Größe des Zeichenpuffers) – Hover
 //    rot, Auswahl grün, beides gelb. Die Körper bekommen dafür kurz ein Maskenmaterial und die Ebene EBENE_UMRISS;
@@ -138,7 +138,7 @@ export class Umriss {
     this.ziel.texture.name = "umriss-maske";
     // Die Tiefe braucht nur das Zeichnen der Maske (Überdeckung Hover/Auswahl); sie mit aufzulösen kostete bei
     // 1920 × 1080 rund 0,3 ms GPU – ohne: 0,32 ms (Körper mittelgroß) bis 0,65 ms (Körper füllt das Bild), gemessen
-    // 21.10.2026 auf Louis' RX 6700 XT (Electron, ANGLE/Vulkan) mit EXT_disjoint_timer_query
+    // mit EXT_disjoint_timer_query (Electron, ANGLE/Vulkan)
     this.ziel.resolveDepthBuffer = false;
     const maske = (farbe: number) => new THREE.MeshBasicMaterial({ color: farbe, side: THREE.DoubleSide, toneMapped: false });
     this.masken = { hover: maske(0xff0000), auswahl: maske(0x00ff00), beide: maske(0xffff00) };
@@ -268,7 +268,7 @@ export class Umriss {
     }
   }
 
-  // Schnitt (F14): die Maske schneidet wie das Modell, sonst stünde der Umriss um den weggeschnittenen Teil
+  // Schnitt: die Maske schneidet wie das Modell, sonst stünde der Umriss um den weggeschnittenen Teil
   ebeneSetzen(ebene: THREE.Plane | null) {
     const liste = ebene ? [ebene] : null;
     for (const m of Object.values(this.masken)) if (m.clippingPlanes !== liste) m.clippingPlanes = liste;

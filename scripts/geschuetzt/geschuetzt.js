@@ -35,7 +35,7 @@ function hinweis(dateien) {
     liste + mehr,
     '',
     'Der Skizzen-Löser, der native Kern (fwkern, C++/OCCT) und das Kern-Protokoll werden nur nach Absprache ' +
-      'geändert, weil beide Kerne (WASM und nativ) genau gleich rechnen müssen und Louis die Builds selbst prüft. ' +
+      'geändert, weil beide Kerne (WASM und nativ) genau gleich rechnen müssen und ein Maintainer die Builds selbst prüft. ' +
       'Bitte beschreibe kurz im PR oder im zugehörigen Issue, warum die Änderung nötig ist; ein Maintainer meldet sich. ' +
       'Siehe CONTRIBUTING.md, Abschnitt „Geschützte Bereiche“.',
     '',
@@ -67,6 +67,10 @@ async function ensureLabel({ github, context }) {
   }
 }
 
+// Kommentare des Workflows selbst (GITHUB_TOKEN)
+const BOT = 'github-actions[bot]';
+const vomBot = (c) => !!c.user && c.user.login === BOT && c.user.type === 'Bot';
+
 // pull_request_target (opened, reopened, synchronize): gibt für das Protokoll zurück, was geschah.
 async function handlePull({ github, context }) {
   const pull = context.payload.pull_request;
@@ -81,7 +85,9 @@ async function handlePull({ github, context }) {
   const dateien = [...new Set(geschuetzteDateien(pfade))];
   if (!dateien.length) return `#${pull.number}: kein geschützter Bereich`;
   const kommentare = await github.paginate(github.rest.issues.listComments, { ...context.repo, issue_number: pull.number, per_page: 100 });
-  if (kommentare.some((c) => String(c.body || '').startsWith(MARKE))) return `#${pull.number}: schon hingewiesen`;
+  // Nur der eigene Hinweis zählt: schriebe ein Fremder die Marke selbst in einen Kommentar und legte danach geschützte
+  // Dateien nach, blieben Label und Hinweis sonst aus
+  if (kommentare.some((c) => vomBot(c) && String(c.body || '').startsWith(MARKE))) return `#${pull.number}: schon hingewiesen`;
   await ensureLabel({ github, context });
   await github.rest.issues.addLabels({ ...context.repo, issue_number: pull.number, labels: [LABEL] });
   await github.rest.issues.createComment({ ...context.repo, issue_number: pull.number, body: hinweis(dateien) });

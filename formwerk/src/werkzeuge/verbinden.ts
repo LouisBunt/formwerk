@@ -1,9 +1,11 @@
-// Vereinen, Abziehen, Schneiden mit einem Klick (Gr5 = greifen-synthese §3.7 „G5“, aus transform.ts hierher verschoben,
-// dazu Schneiden; Plan „Ideen 1–10“ Paket W2-1). Keine Fragen: der erste gewählte Körper ist das Ziel, die übrigen sind
+// Vereinen, Abziehen, Schneiden mit einem Klick (aus transform.ts hierher verschoben, dazu Schneiden). Der erste gewählte Körper ist das Ziel, die übrigen sind
 // die Werkzeuge und entfallen. Das Ziel behält Id, Name, Gruppe und Farbe; das Ergebnis liegt in Weltlage (Platzierung
-// EINS), Flächenfarben folgen über einbacken + boolean, und das Ziel wird flach (§1.3 Nr. 14). Ein Verlaufsschritt.
+// EINS), Flächenfarben folgen über einbacken + boolean, und das Ziel wird flach. Ein Verlaufsschritt.
+// Abziehen fragt, wenn der Nutzer es bedient: fehlt ein Teil, kommt die Frage danach (Klick auf das Teil); bliebe nichts
+// übrig, bietet es „Tauschen“ an. Die Fernsteuerung bekommt unverändert Fehler statt Fragen.
 // Meldungen: Vereinen getrennter Körper → „berühren sich nicht – ein Objekt aus N Teilen“ (Hinweis); Schneiden ohne
-// Überlappung und Abziehen, das nichts übrig lässt → Fehler, nichts geändert.
+// Überlappung und Abziehen, das nichts übrig lässt → Fehler, nichts geändert (für den Nutzer fragt Abziehen statt
+// zu scheitern, s. o.).
 // Der Dialog-Boolean (koerper.boolean, Taste Q, grundwerkzeuge.ts) nutzt dieselben Bausteine.
 
 import { rollenLesen, rollenVereinen } from "../szene/rollen.ts";
@@ -98,13 +100,71 @@ function einKlick(art: BooleanArt) {
   };
 }
 
+const sichtbarerKoerper = (z: Szene, id: string | undefined): Koerper | undefined => {
+  const o = id ? z.objekte.get(id) : undefined;
+  return o?.art === "koerper" && o.sichtbar ? o : undefined;
+};
+
+// Abziehen für den Nutzer. Fern: genau der Weg von einKlick (Fehler, nichts geändert).
+async function abziehen(k: Kontext): Promise<void> {
+  if (k.quelle === "fern") return einKlick("abziehen")(k);
+  const gewaehlt = k.zustand().auswahl.objekte.filter((id) => k.zustand().szene.objekte.get(id)?.art === "koerper");
+  let ids: string[] = gewaehlt;
+  // Fehlende Teile erfragen: erst das Teil, von dem abgezogen wird, dann das, was weg soll. Die Frage bestimmt die Teile,
+  // die Auswahl wird nicht übernommen.
+  if (gewaehlt.length < 2) {
+    let ziel = sichtbarerKoerper(k.zustand().szene, gewaehlt[0]);
+    while (!ziel) {
+      const a = await k.frage({ punkt: true, felder: [], fertigErlaubt: false, hinweis: "Klick auf das Teil, von dem etwas abgezogen wird" });
+      if (a.art !== "punkt") continue;
+      ziel = sichtbarerKoerper(k.zustand().szene, a.punkt.objekt);
+      if (!ziel) k.ablehnen("Dort ist kein Teil – klick das Teil an, von dem etwas abgezogen wird");
+    }
+    let weg: Koerper | undefined;
+    while (!weg) {
+      const a = await k.frage({ punkt: true, felder: [], fertigErlaubt: false, hinweis: `Klick auf das Teil, das von „${ziel.name}“ abgezogen wird` });
+      if (a.art !== "punkt") continue;
+      if (a.punkt.objekt === ziel.id) k.ablehnen("Das ist das Teil, von dem abgezogen wird – klick ein anderes an");
+      else if (!(weg = sichtbarerKoerper(k.zustand().szene, a.punkt.objekt))) k.ablehnen("Dort ist kein Teil – klick das Teil an, das weg soll");
+    }
+    ids = [ziel.id, weg.id];
+  }
+  let w = booleanWahl(k.zustand().szene, ids, "abziehen");
+  let getauscht = false;
+  for (;;) {
+    const welt = await booleanWelt(k, w);
+    const r = await k.kern.anfrage("boolean", { art: "abziehen", ziel: welt.ziel.handle, werkzeuge: welt.werkzeuge }, { signal: k.signal });
+    k.belegen(r.koerper);
+    const i = await k.kern.anfrage("info", { handle: r.koerper }, { signal: k.signal });
+    if (i.volumen > 1e-9) {
+      const s = booleanSzene(k.zustand().szene, w, r, welt.ziel.historie);
+      uebernehmenMitHinweisen(k, schrittName("abziehen", w), { szene: s.szene, auswahl: { objekte: [w.ziel.id], teile: [] } }, s.hinweise);
+      return;
+    }
+    // Es bliebe nichts übrig: das leere Ergebnis wird nicht gebraucht; fragen, ob andersherum gemeint war
+    k.freigeben(r.koerper);
+    if (getauscht) k.ablehnen("Auch andersherum bleibt nichts übrig – Esc bricht ab");
+    const a = await k.frage({
+      punkt: false,
+      felder: [],
+      fertigErlaubt: false,
+      hinweis: `Abziehen ließe von „${w.ziel.name}“ nichts übrig – andersherum?`,
+      wahl: [{ wert: "tauschen", name: "Tauschen", taste: "t" }],
+    });
+    if (a.art === "wahl" && a.wert === "tauschen") {
+      w = { ziel: w.werkzeuge[0]!, werkzeuge: [w.ziel, ...w.werkzeuge.slice(1)] };
+      getauscht = true;
+    }
+  }
+}
+
 let angemeldet = false;
 // Aus transformAnmelden (transform.ts) – kein eigener Einzeiler in start.tsx nötig. „koerper.schneiden“ braucht den
-// Katalog-Eintrag (Patch-Zeile für den Integrator); fehlt er, bleibt Schneiden über den Dialog (Q) erreichbar.
+// Katalog-Eintrag (befehle/katalog.ts); fehlt er, bleibt Schneiden über den Dialog (Q) erreichbar.
 export function verbindenAnmelden(): void {
   if (angemeldet) return;
   angemeldet = true;
   ausfuehrungSetzen("koerper.vereinen", einKlick("vereinen"));
-  ausfuehrungSetzen("koerper.abziehen", einKlick("abziehen"));
+  ausfuehrungSetzen("koerper.abziehen", abziehen);
   if (befehl("koerper.schneiden")) ausfuehrungSetzen("koerper.schneiden", einKlick("schneiden"));
 }

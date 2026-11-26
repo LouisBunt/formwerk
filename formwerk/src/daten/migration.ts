@@ -1,20 +1,21 @@
-// Projektformat 2 → 3 (F13 §1.3, 0.8.6 „druckerfrei“): läuft beim Lesen, VOR projektPruefen, einmal je Datei – auch
+// Projektformat 2 → 3 (0.8.6 „druckerfrei“): läuft beim Lesen, VOR projektPruefen, einmal je Datei – auch
 // für Autosave und Wiederherstellen (alles geht durch app/projekt.ts projektLesen). Rein: arbeitet auf dem rohen JSON
 // und kennt die Erzeuger nur über `defVon` (Art → Version und migrieren), damit Tests ohne Szene auskommen.
 //
 // Schritte für ein Projekt mit manifest.version 2:
 //   1. Erzeuger bekannter Art mit älterer Version laufen durch def.migrieren(alt, von, { profil }) – `profil` ist der
 //      alte Schnappschuss „wie gebaut“ (nur lesend, ProfilAlt). Danach entfällt erzeuger.profil bei allen Erzeugern.
-//   2. Brim-Ohren (Objekte mit `druckhilfe`) werden gelöscht (Louis 27.10.: nicht als Körper behalten).
+//   2. Brim-Ohren (Objekte mit `druckhilfe`) werden gelöscht (nicht als Körper behalten).
 //   3. Probestücke werden flach: Erzeuger wellenprobe, scharnier-probe, inlay-probe, gehaeuse-probe, passprobe und
 //      die Bajonett-Rollen probe-hals/probe-ring. Name, Gruppe und Geometrie bleiben.
 //   4. Die Pseudo-Erzeuger zylinder/kugel v1 (nie bearbeitbar) entfallen – die Körper sind flach.
 //   5. drucker/material an Körpern und Netzen, Einlage.raster und Projekt.drucker/material entfallen.
 //   6. Bericht für die Meldung „Aus 0.8 übernommen: 3 Erzeuger umgestellt · 2 Brim-Ohren entfernt · 1 Probestück flach“.
 // Regel „Geometrie bleibt“: die Migration ändert nie ein BREP und nie eine Platzierung. migrieren() wählt die
-// Parameter so, dass ein Neurechnen dieselbe Geometrie ergibt (Tabelle je Erzeuger: F13 §D2).
+// Parameter so, dass ein Neurechnen dieselbe Geometrie ergibt (je Erzeuger in seiner Migration).
 
 import { z } from "zod";
+import { STARTWERTE } from "./startwerte.ts";
 
 // Der alte Profil-Schnappschuss eines Erzeugers (bis 0.8.x `erzeuger.profil`): Drucker × Material × Preset, „Druckzugaben
 // aus“ und ALLE Zahlen des Profils flach unter ihren Pfaden wie im früheren PROFIL_FELDER – z. B. „zugabe.bohrung“,
@@ -45,7 +46,7 @@ export const altWert = (k: MigrationsKontext | undefined, pfad: string, sonst: n
 export const altZugabe = (k: MigrationsKontext | undefined, name: string, sonst: number): number =>
   k?.profil?.zugabenAus ? 0 : altWert(k, `zugabe.${name}`, sonst);
 
-// „aus 0.8 übernommen“ (F13 §1.3): migrieren() friert Auto-Werte ein, die die neuen Regeln anders rechnen würden. Sie
+// „aus 0.8 übernommen“: migrieren() friert Auto-Werte ein, die die neuen Regeln anders rechnen würden. Sie
 // stehen als JSON {Parameter: Wert} im Parameter `uebernommen`; die Info nennt sie, solange der Wert noch derselbe ist.
 export const uebernommenJson = (werte: Readonly<Record<string, number>>): string => (Object.keys(werte).length ? JSON.stringify(werte) : "");
 export function uebernommenListe(text: unknown, p: Readonly<Record<string, unknown>>): [string, number][] {
@@ -61,7 +62,7 @@ export function uebernommenListe(text: unknown, p: Readonly<Record<string, unkno
 
 // ── Schichtraster der 0.8-Drucker (nur zum Einfrieren gerundeter Maße) ─────────────────────────────────────
 // 0.8 rundete Höhen auf das Raster des gewählten Schicht-Presets: Grenzen 0, e, e + s, e + 2s … Die Tabelle hält
-// Schicht s und erste Schicht e der Presets von damals (Slicer-Profilsätze 12./20.10.2026), damit migrieren() auch
+// Schicht s und erste Schicht e der Presets von 0.8, damit migrieren() auch
 // Erzeuger ohne vollständigen Schnappschuss (z. B. das Taschen-Preset eines Inlays) gleich rechnet.
 export interface AltRaster {
   schicht: number;
@@ -85,7 +86,7 @@ export function altRaster(k: MigrationsKontext | undefined): AltRaster | null {
   if (typeof s === "number" && s > 0 && typeof e === "number" && e > 0) return { schicht: s, erste: e };
   return k?.profil ? altPresetRaster(k.profil.drucker, k.profil.preset) : null;
 }
-// Der Standarddrucker von 0.8 (ohne Wahl in den Einstellungen): Zaribo 0,5 · PLA · Standard
+// Der Standarddrucker von 0.8 (ohne Wahl in den Einstellungen): Profil „zaribo-cht0.5“ · PLA · Standard
 export const ALT_STANDARD_DRUCKER = "zaribo-cht0.5";
 // Raster „wie gebaut“; ohne Schnappschuss das des 0.8-Standarddruckers (Erzeuger, die immer gerastert haben)
 export const altRasterOderStandard = (k: MigrationsKontext | undefined): AltRaster => altRaster(k) ?? altPresetRaster(ALT_STANDARD_DRUCKER)!;
@@ -93,7 +94,7 @@ export const altRasterOderStandard = (k: MigrationsKontext | undefined): AltRast
 // Inlay (0.8): k = passung.inlayK des Druckers je Seite und Teil, PETG + 0,0125 – die Fuge war k_Tasche + k_Inlay + g
 const ALT_INLAY_K: Readonly<Record<string, number>> = { "zaribo-cht0.5": 0.0625, "bear-cht1.0": 0.1125, "bear-0.4": 0.05, "generisch-0.4": 0.05 };
 export const altInlayK = (drucker: unknown, material: unknown): number => (ALT_INLAY_K[String(drucker)] ?? 0.05) + (material === "PETG" ? 0.0125 : 0);
-// Größte Schichthöhe der Presets eines Druckers (0.8: Mindestdicken des Gehäuses in Schichten, F5 §3)
+// Größte Schichthöhe der Presets eines Druckers (0.8: Mindestdicken des Gehäuses in Schichten)
 export function altSchichtMax(k: MigrationsKontext | undefined): number | null {
   const t = k?.profil && Object.hasOwn(ALT_PRESETS, k.profil.drucker) ? ALT_PRESETS[k.profil.drucker] : undefined;
   return t ? Math.max(...Object.values(t).map((r) => r[0])) : (altRaster(k)?.schicht ?? null);
@@ -152,7 +153,105 @@ export function migrationsText(b: MigrationsBericht): string | null {
 
 // Hebt ein rohes Projekt (geparstes formwerk.json) auf Format 3. Das Eingabeobjekt bleibt unverändert; Format 3 und
 // Fremdes (kein Objekt, unbekannte Version) kommen unverändert zurück – projektPruefen meldet dann den Fehler.
-// Merkmale (G12) mit älterer Version: Parameter heben (z. B. „inlay-tasche“ v1 mit Druckern → v2)
+// ── Alt-Migrationen von Erzeugern, die in Plugins umziehen (bleiben im Kern; docs/plugins.md#alte-arten) ──
+// Sie brauchen den Profil-Schnappschuss „wie gebaut“ (MigrationsKontext), den nur der Kern beim Öffnen hat, und laufen
+// auch ohne geladenes Plugin – projektMigrieren wendet sie vor der Definition an (der Schnappschuss fällt danach weg).
+
+// Gridfinity v1 → v2 (aus erzeuger/gridfinity/parameter.ts hierher): 0.8 rechnete die Druckanpassung
+// aus dem Profil „wie gebaut“: Lochzugabe, Mindestwand (2 Linien), Linie, Schicht und erste Schicht. Diese Maße frieren
+// als „fest“ ein (gleiche Geometrie beim Neurechnen); spec bleibt spec. Ohne Schnappschuss gilt die Tabelle
+// „druckfreundlich“. Die Feldnamen sind die der Gridfinity-Maße im Zell-Plugin (plugins/gridfinity/plugin.js
+// MASSE_FELDER, festeMasse) – dort und hier gleich halten.
+export const GRIDFINITY_MAGNETLOCH_VORGABE = 6.3 + STARTWERTE.zugabe.loch;
+export function gridfinityAltDruckanpassung(k: MigrationsKontext | undefined): Record<string, number> | null {
+  const r = altRaster(k);
+  if (!k?.profil || !r) return null;
+  const linie = altWert(k, "linienbreite", 0.45),
+    minWand = altWert(k, "minWand", 2 * linie);
+  const schicht = (x: number) => altSchichtGrenze(x, r, "oben");
+  const d = 6.3 + altZugabe(k, "bohrung", 0.2),
+    zb = schicht(Math.max(0.8, 2 * r.schicht));
+  return {
+    wand: Math.max(0.95, minWand), trennwand: Math.max(1, minWand), magnetDurchmesser: d, magnetTiefe: schicht(2.3),
+    magnetFase: Math.max(0, Math.floor((Math.min(0.4, 17.8 - 13 - d / 2 - linie) + 1e-9) * 20) / 20),
+    krone: linie, sockelversatz: linie > 0.8 ? 0.15 : 0.05, kachelFase: r.erste + 0.2, taschenboden: zb, plattenboden: schicht(zb + 2.3), leistenTiefe: 12, leistenWinkel: 45,
+  };
+}
+function gridfinityAnpassungMigrieren(alt: ParamRoh, k: MigrationsKontext | undefined): ParamRoh {
+  if (alt.anpassung === "spec") return { ...alt, magnetLoch: GRIDFINITY_MAGNETLOCH_VORGABE, masse: "" };
+  const m = gridfinityAltDruckanpassung(k);
+  return m ? { ...alt, anpassung: "fest", magnetLoch: m.magnetDurchmesser, masse: JSON.stringify(m) } : { ...alt, anpassung: "druckfreundlich", magnetLoch: GRIDFINITY_MAGNETLOCH_VORGABE, masse: "" };
+}
+export const gridfinityBehaelterMigrieren = (alt: ParamRoh, _von: number, k?: MigrationsKontext): ParamRoh => gridfinityAnpassungMigrieren(alt, k);
+// Grundplatte: „aufs Bett“ wird „kacheln“ mit dem größten Raster aufs alte Bett (Bettrand 5, Toleranz 0,5) –
+// Bett 250 × 210 → 5 × 4; dieselbe Kachelung wie in 0.8
+export function gridfinityPlattenMigrieren(alt: ParamRoh, _von: number, k?: MigrationsKontext): ParamRoh {
+  const n = (bett: number) => Math.min(100, Math.max(1, Math.floor((bett - 10 + 0.5) / 42 + 1e-9)));
+  const a = n(altWert(k, "bett.0", 250)),
+    b = n(altWert(k, "bett.1", 210));
+  return { ...gridfinityAnpassungMigrieren(alt, k), teilen: alt.teilen === "ganz" ? "ganz" : "kacheln", kachelX: Math.max(a, b), kachelY: Math.min(a, b) };
+}
+// Drehknopf v1 → v2 (aus erzeuger/drehknopf/parameter.ts hierher): zugabe ← zugabe.bohrung
+// „wie gebaut“ (Druckzugaben aus → 0); eine eingemessene Basis der Welle ergibt die Zugabe (Basis − Sitz). Raster an:
+// Höhe ← gerasterte Höhe (nächste Schichtgrenze), Kerbentiefe ← die alte Kerbe; Kopf unten mit Raster: Abstand zur
+// Buchse so, dass die alte Bohrtiefe bleibt. Ohne Raster: Kerbe = n Schichten. Der Rest (Deckel-Mindestdicke
+// 4 Schichten) prüft nur – Abweichungen ≤ 1 Schicht nennt die Info „aus 0.8 übernommen“ (Plugin: knopfInfo).
+// Sitz der Wellen und Tiefe der festen Taschen wie im Zell-Plugin (plugins/drehknopf/plugin.js WELLEN, KNOPF_TASCHEN)
+// – dort und hier gleich halten (scripts/migration-test.ts vergleicht).
+export const DREHKNOPF_WELLEN_SITZ: Readonly<Record<string, number>> = Object.freeze({ d6: 0, t18: -0.3, t24: -0.3, gemessen: 0 });
+export const DREHKNOPF_TASCHEN_TIEFE: Readonly<Record<string, number>> = Object.freeze({ rogan: 2.3, m7: 2.5 });
+export function drehknopfMigrieren(alt: ParamRoh, _von: number, k?: MigrationsKontext): ParamRoh {
+  const zahl = (x: unknown, sonst: number) => (typeof x === "number" && Number.isFinite(x) ? x : sonst);
+  const { messungen: messText, raster: rasterAn, ...rest } = alt;
+  const welle = typeof alt.welle === "string" && Object.hasOwn(DREHKNOPF_WELLEN_SITZ, alt.welle) ? alt.welle : "d6";
+  let zugabe = altZugabe(k, "bohrung", STARTWERTE.zugabe.loch);
+  // eingemessene Basis „wie gebaut“ (Liste {werte: {"drucker|material|welle:id": {wert}}})
+  try {
+    const m = typeof messText === "string" ? (JSON.parse(messText) as { werte?: Record<string, { wert?: unknown }> }).werte : undefined;
+    const e = m && k?.profil ? m[`${k.profil.drucker}|${k.profil.material}|welle:${welle}`] : undefined;
+    if (e && typeof e.wert === "number" && Number.isFinite(e.wert)) zugabe = Math.round((e.wert - DREHKNOPF_WELLEN_SITZ[welle]) * 1e9) / 1e9;
+  } catch {
+    /* ungültige Messliste: Profilzugabe */
+  }
+  const neu: ParamRoh = { ...rest, zugabe, kerbenTiefe: STARTWERTE.hoehe.knopfKerbe, uebernommen: "" };
+  const r: AltRaster | null = altRasterOderStandard(k);
+  if (!r) return neu;
+  const frei: Record<string, number> = {};
+  const lage = alt.lage === "fuss" || alt.lage === "kopf" ? alt.lage : alt.oben === "rund" ? "fuss" : "kopf";
+  const schichten = Math.max(2, Math.ceil(0.7 / r.schicht - 1e-9));
+  const naechste = (z: number) => {
+    const u = altSchichtGrenze(z, r, "unten"), o = altSchichtGrenze(z, r, "oben");
+    return z - u <= o - z ? u : o;
+  };
+  const h0 = zahl(alt.hoehe, 16);
+  const H = rasterAn === false ? h0 : naechste(h0);
+  if (Math.abs(H - h0) > 1e-9) neu.hoehe = frei.hoehe = H;
+  // alte Kerbe (werkzeuge/druckregeln.ts kerbenTiefe)
+  const kerbe = rasterAn === false ? Math.round(schichten * r.schicht * 1e9) / 1e9
+    : lage === "fuss" ? Math.round((H - altSchichtGrenze(Math.max(0, H - schichten * r.schicht), r, "unten")) * 1e9) / 1e9
+    : altSchichtGrenze(r.erste + (schichten - 1) * r.schicht, r, "oben");
+  neu.kerbenTiefe = kerbe;
+  if (Math.abs(kerbe - STARTWERTE.hoehe.knopfKerbe) > 1e-9) frei.kerbenTiefe = kerbe;
+  // Kopf unten mit Raster: Bohrtiefe T auf das Raster der Oberseite (T = H − Grenze oberhalb von H − T)
+  if (rasterAn !== false && lage === "kopf") {
+    const tasche = alt.tasche === "frei" ? zahl(alt.taschenTiefe, 0) : alt.tasche === "rogan" || alt.tasche === "m7" ? DREHKNOPF_TASCHEN_TIEFE[alt.tasche] : 0;
+    const T = zahl(alt.welleFrei, 10) - zahl(alt.abstand, 1) + tasche;
+    if (H >= T) {
+      const Tr = Math.round((H - altSchichtGrenze(H - T, r, "oben")) * 1e9) / 1e9;
+      if (Math.abs(Tr - T) > 1e-9) neu.abstand = frei.abstand = Math.round((zahl(alt.welleFrei, 10) + tasche - Tr) * 1e9) / 1e9;
+    }
+  }
+  if (Math.abs(zugabe - STARTWERTE.zugabe.loch) > 1e-9) frei.zugabe = zugabe;
+  neu.uebernommen = uebernommenJson(frei);
+  return neu;
+}
+export const ALT_MIGRATIONEN: Readonly<Record<string, Required<MigrationsDef>>> = Object.freeze({
+  "gridfinity-behaelter": { version: 2, migrieren: gridfinityBehaelterMigrieren },
+  "gridfinity-grundplatte": { version: 2, migrieren: gridfinityPlattenMigrieren },
+  drehknopf: { version: 2, migrieren: drehknopfMigrieren },
+});
+
+// Merkmale mit älterer Version: Parameter heben (z. B. „inlay-tasche“ v1 mit Druckern → v2)
 export interface MerkmalMigrationsDef {
   version?: number;
   migrieren?(alt: Readonly<Record<string, unknown>>, von: number): Record<string, unknown>;
@@ -210,9 +309,20 @@ export function projektMigrieren(roh: unknown, defVon: (art: string) => Migratio
       if (flach.has(o.id as string) || (PSEUDO_ERZEUGER.includes(e.art as string) && e.version === 1)) {
         delete o.erzeuger;
       } else {
-        // 1. Erzeuger umstellen
+        // 1. Erzeuger umstellen – erst die Alt-Migration des Kerns (auch ohne Plugin), dann die Definition
         const def = typeof e.art === "string" ? defVon(e.art) : undefined;
-        const von = typeof e.version === "number" ? e.version : 1;
+        let von = typeof e.version === "number" ? e.version : 1;
+        const alt = typeof e.art === "string" && Object.hasOwn(ALT_MIGRATIONEN, e.art) ? ALT_MIGRATIONEN[e.art] : undefined;
+        if (alt && von < alt.version && objekt(e.parameter)) {
+          try {
+            const profil = ProfilAltSchema.safeParse(e.profil);
+            e.parameter = alt.migrieren({ ...e.parameter }, von, { ...(profil.success && { profil: profil.data }), objekt: o, objektVon });
+            e.version = von = alt.version;
+            bericht.erzeuger++;
+          } catch (f) {
+            bericht.fehler.push(`${String(o.name ?? o.id)}: ${f instanceof Error ? f.message : String(f)}`);
+          }
+        }
         if (def && von < def.version && def.migrieren && objekt(e.parameter)) {
           try {
             const profil = ProfilAltSchema.safeParse(e.profil);

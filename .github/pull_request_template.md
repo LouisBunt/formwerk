@@ -3,7 +3,9 @@
 ## Änderung
 
 Worum geht es, in einfachen Worten: was es tut und für wen. Dann das Problem und das neue Verhalten.
-Issue: Behebt #
+Issue: Fixes #
+
+<!-- „Fixes“ bleibt englisch, auch in einem deutschen Text: Nur so schließt GitHub das Issue beim Merge. -->
 
 Ändert eine Vorgabe: nein
 
@@ -16,9 +18,15 @@ Taste, Einstellung, was ein Befehl normalerweise tut, was ein gespeichertes Proj
 Was hast du laufen lassen, mit welchem Ergebnis? Bei Geometrie Soll- und Istwerte (Volumen, Hülle).
 
 - [ ] `npm run typecheck`
-- [ ] `npm run test:ci` (oder die Tests des Bereichs: …)
-- [ ] `npm run e2e` bzw. die betroffene Spec, wenn sich Oberfläche oder Abläufe ändern
+- [ ] `npm run test:ci`, der ganze Lauf – Schlusszeile: …
+- [ ] die betroffene E2E-Spec (`npm run e2e -- e2e/<x>.spec.ts`), wenn sich Oberfläche oder Abläufe ändern – die ganze Reihe läuft in der CI
 - [ ] mit nativem Kern (`npm run test:alle`) – falls gebaut
+
+Schon ohne diese Änderung rot: keine
+
+<!-- Pflichtzeile. Grün sein muss alles außer Stufen, die auch ohne diese Änderung rot sind. Dann „keine“ ersetzen,
+je Stufe mit Name und Gegenprobe auf main (Befehl, Ergebnis), zum Beispiel:
+Schon ohne diese Änderung rot: installer-test – auf main mit `npm run test:ci -- --nur=installer` ebenso rot -->
 
 ## Screenshots oder Video (bei Sichtbarem)
 

@@ -1,4 +1,4 @@
-// 1.0 Feinschliff (Louis' Kleinkram-Liste): Objekt-Sperre (rein, im Rahmen, per Fern), Komma in Funktionen (zahlLesen,
+// 1.0 Feinschliff (Liste kleiner Wünsche): Objekt-Sperre (rein, im Rahmen, per Fern), Komma in Funktionen (zahlLesen,
 // kommaHinweis), „Im Slicer öffnen“ (Einstellung, Suche in electron/slicer.cjs). Node mit WASM-Kern und echtem Verteiler.
 //   node scripts/schliff-test.ts [--kern=nativ]
 import assert from "node:assert/strict";
@@ -9,7 +9,7 @@ import path from "node:path";
 import { regionenStarten } from "../src/app/regionen.ts";
 import { kernSetzen, laden, mitEntsperren, rueckgaengig, uebernehmen, zustand } from "../src/app/zustand.ts";
 import { katalogAnmelden } from "../src/befehle/katalog.ts";
-import { kommaHinweis, meldung, starten, zahlLesen } from "../src/befehle/rahmen.ts";
+import { kommaHinweis, meldung, starten, zahlenVerteilen, zahlLesen } from "../src/befehle/rahmen.ts";
 import { befehl } from "../src/befehle/register.ts";
 import { SKRIPTE } from "../src/befehle/skript.ts";
 import { einstellungenLesen } from "../src/daten/schema.ts";
@@ -112,6 +112,24 @@ await test("Sperre in der App: Entf und Verschieben melden die Sperre (nichts ge
   assert.ok(!zustand.peek().szene.objekte.has(a));
 });
 
+// Entscheidung zur Alltagssprache: Werkstatt, Werkbank und Klassisch behalten ihre Wörter, „Geführt“ sagt „STL-Teile“
+await test("Sperren ohne passende Auswahl: die Werkstatt sagt „Netzkörper“ wie bisher, „Geführt“ „STL-Teile“", async () => {
+  const { anordnungSetzen } = await import("../src/app/ui/anordnung.ts");
+  await rufen("projekt.neu", { verwerfen: true });
+  try {
+    anordnungSetzen("werkstatt");
+    meldung.value = null;
+    assert.equal(sperreUmschalten([]), null);
+    assert.equal(meldung.peek()?.text, "Sperren: erst Körper, Netzkörper, Kurven, Ebenen oder Skizzen wählen");
+    anordnungSetzen("gefuehrt");
+    meldung.value = null;
+    assert.equal(sperreUmschalten([]), null);
+    assert.equal(meldung.peek()?.text, "Sperren: erst Körper, STL-Teile, Kurven, Ebenen oder Skizzen wählen");
+  } finally {
+    anordnungSetzen("werkstatt");
+  }
+});
+
 await test("Sperre per Fern: Löschen, Verschieben, Stapel und objekt.aendern platzierung → verboten mit klarer Meldung; sperren geht, entsperren nicht", async () => {
   await rufen("projekt.neu", { verwerfen: true });
   const a = await quader("Halter");
@@ -120,14 +138,14 @@ await test("Sperre per Fern: Löschen, Verschieben, Stapel und objekt.aendern pl
   assert.equal(objekt(a).gesperrt, true);
   const e1 = await fehler("befehl.ausfuehren", { id: "bearbeiten.loeschen", auswahl: { objekte: [a] } }, "verboten");
   assert.match(e1.text, /„Halter“ ist gesperrt/);
-  assert.match(String(e1.daten.stattdessen), /Louis/);
+  assert.match(String(e1.daten.stattdessen), /Nutzer/);
   await fehler("befehl.ausfuehren", { id: "transform.verschieben", auswahl: { objekte: [a] }, antworten: ["10 0 0"] }, "verboten");
   await fehler("objekt.aendern", { ids: [a], platzierung: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 5, 0, 0, 1] }, "verboten");
   const st = await fehler("stapel.ausfuehren", { schritte: [{ befehl: "bearbeiten.loeschen", auswahl: { objekte: [b, a] } }] }, "stapel_fehler");
   assert.match(st.text, /gesperrt/);
   assert.ok(zustand.peek().szene.objekte.has(a) && zustand.peek().szene.objekte.has(b), "Stapel zurückgesetzt");
   const e2 = await fehler("objekt.aendern", { ids: [a], gesperrt: false }, "verboten");
-  assert.match(e2.text, /entsperren kann nur Louis/);
+  assert.match(e2.text, /entsperren kann nur der Nutzer/);
   assert.equal(objekt(a).gesperrt, true);
   // ein freies Objekt löscht Fern weiter
   await rufen("befehl.ausfuehren", { id: "bearbeiten.loeschen", auswahl: { objekte: [b] } });
@@ -137,10 +155,10 @@ await test("Sperre per Fern: Löschen, Verschieben, Stapel und objekt.aendern pl
   assert.match(String(SKRIPTE["objekt.sperren"]?.stattdessen), /objekt\.aendern/);
 });
 
-await test("1.0-Review: Fern-Verlauf (rückgängig, springen) hebt Louis' Sperre nicht auf und entfernt nichts Gesperrtes; Louis' eigenes Rückgängig darf es", async () => {
+await test("Fern-Verlauf (rückgängig, springen) hebt die Sperre des Nutzers nicht auf und entfernt nichts Gesperrtes; sein eigenes Rückgängig darf es", async () => {
   await rufen("projekt.neu", { verwerfen: true });
   const a = await quader("Block");
-  sperreUmschalten([a], true); // Louis sperrt
+  sperreUmschalten([a], true); // der Nutzer sperrt
   assert.equal(objekt(a).gesperrt, true);
   const e1 = await fehler("verlauf.rueckgaengig", { schritte: 1 }, "verboten");
   assert.match(e1.text, /„Block“ ist gesperrt – dieser Verlaufsschritt höbe die Sperre auf/);
@@ -154,12 +172,12 @@ await test("1.0-Review: Fern-Verlauf (rückgängig, springen) hebt Louis' Sperre
   const b = await quader("Frei", 40);
   assert.equal((await rufen("verlauf.rueckgaengig", { schritte: 1 })).ausgefuehrt, 1);
   assert.ok(!zustand.peek().szene.objekte.has(b));
-  // Louis' Strg+Z: erlaubt (wie bisher)
+  // Strg+Z des Nutzers: erlaubt (wie bisher)
   rueckgaengig();
-  assert.equal(objekt(a).gesperrt, false, "Louis' Rückgängig nimmt seine Sperre zurück");
+  assert.equal(objekt(a).gesperrt, false, "sein Rückgängig nimmt die Sperre zurück");
 });
 
-await test("1.0-Review: gesperrte Folgeebene wandert nicht mit ihrem Bezug – der Schritt am Bezug wird abgelehnt (Sperre auf dem nachgeführten Stand)", () => {
+await test("gesperrte Folgeebene wandert nicht mit ihrem Bezug – der Schritt am Bezug wird abgelehnt (Sperre auf dem nachgeführten Stand)", () => {
   const e = (z: number) => ({ ursprung: [0, 0, z], normale: [0, 0, 1], xRichtung: [1, 0, 0] });
   const basis = { id: "eb", name: "Bezugsebene", art: "ebene", platzierung: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], sichtbar: true, gesperrt: false, ebene: e(0) } as unknown as SzObjekt;
   const folge = { id: "ef", name: "Folgeebene", art: "ebene", platzierung: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], sichtbar: true, gesperrt: true, ebene: e(5), bezug: { art: "ebene", ziele: [{ objekt: "eb" }], versatz: 5 } } as unknown as SzObjekt;
@@ -176,6 +194,42 @@ await test("1.0-Review: gesperrte Folgeebene wandert nicht mit ihrem Bezug – d
 });
 
 // ── Komma in Funktionen ───────────────────────────────────────────────────────────────────────────────────
+// Tour und Hilfe sagen „Maße tippen („40 20“) und Enter“ – in der Leiste galt bisher je Feld
+// eine Zahl, „40 20“ im ersten Feld war ein Fehler. Mehrere Maße in einem Feld füllen jetzt dieses und die folgenden.
+await test("zahlenVerteilen: „40 20“, „40x20“, „40;20“ in einem Feld füllen dieses und die folgenden – was bisher eine Zahl war, bleibt eine", () => {
+  const ok = (texte: string[]) => {
+    const v = zahlenVerteilen(texte);
+    assert.ok(v.ok, `${JSON.stringify(texte)} abgelehnt`);
+    return v.texte.map((t) => (t === "" ? null : zahlLesen(t)));
+  };
+  const nein = (texte: string[]) => {
+    const v = zahlenVerteilen(texte);
+    assert.ok(!v.ok, `${JSON.stringify(texte)} angenommen`);
+    return v.feld;
+  };
+  // mehrere Maße in einem Feld
+  for (const t of ["40 20", "40x20", "40 x 20", "40X20", "40;20", "40; 20", "40  20", " 40 20 ", "40mm 20mm", "40 mm 20 mm", "4cm 2cm"]) assert.deepEqual(ok([t, ""]), [40, 20], t);
+  assert.deepEqual(ok(["40 20 10", "", ""]), [40, 20, 10]);
+  assert.deepEqual(ok(["40 20", "", ""]), [40, 20, null], "das dritte Feld bleibt leer (Vorgabe des Feldes)");
+  assert.deepEqual(ok(["40 20", "7", "5"]), [40, 20, 5], "die Reihe gilt – auch über ein schon gefülltes Feld");
+  assert.deepEqual(ok(["12", "40 20", ""]), [12, 40, 20], "ab dem Feld, in dem getippt wurde");
+  assert.deepEqual(ok(["40,5 20", ""]), [40.5, 20], "Dezimalkomma bleibt Dezimalkomma");
+  assert.deepEqual(ok(["max(1; 5) 20", ""]), [5, 20], "Trenner nur außerhalb von Klammern");
+  assert.deepEqual(ok(["2*3 20", ""]), [6, 20]);
+  assert.deepEqual(ok(["-5 -3", ""]).length, 2);
+  // was für sich schon eine Zahl oder Rechnung ist, bleibt ein Feld (wie bisher)
+  for (const [t, soll] of [["40", 40], ["40 + 20", 60], ["40 -5", 35], ["40×20", 800], ["40 * 20", 800], ["max(1; 5)", 5], ["2 cm", 20]] as [string, number][]) assert.deepEqual(ok([t, "9"]), [soll, 9], t);
+  assert.deepEqual(ok(["", ""]), [null, null]);
+  // zu viele Maße für die übrigen Felder, oder gar keine Zahl: dieses Feld ist falsch
+  assert.equal(nein(["40 20"]), 0, "ein Feld, zwei Maße");
+  assert.equal(nein(["40 20 10", ""]), 0);
+  assert.equal(nein(["12", "40 20"]), 1);
+  assert.equal(nein(["abc", ""]), 0);
+  assert.equal(nein(["40 x", ""]), 0);
+  assert.equal(nein(["40 20 quatsch", "", ""]), 0);
+  assert.equal(nein(["1", "2", "3 4"]), 2);
+});
+
 await test("zahlLesen: Dezimalkomma wie bisher, Funktionen wie in Rezepten – Komma trennt Argumente, mit „;“ ist es Dezimalkomma", () => {
   const fall: [string, number | null][] = [
     ["1,5", 1.5], ["40,5 + 2", 42.5], ["(1,5)", 1.5], ["2 cm", 20], ["150%", 1.5], ["-(-3)", 3],
@@ -215,7 +269,7 @@ await test("electron/slicer.cjs: OrcaSlicer zuerst (PATH, dann Flatpak, dann App
   assert.equal(s.finden("orca", { ...nie, appImageSuchen: () => "/home/x/Applications/OrcaSlicer.AppImage" }).befehl, "/home/x/Applications/OrcaSlicer.AppImage");
   assert.deepEqual(s.finden("orca", { ...nie, flatpakDa: (id: string) => id === "io.github.softfever.OrcaSlicer" }).args, ["run", "io.github.softfever.OrcaSlicer"]);
   assert.equal(s.finden("orca", nie), null);
-  // Flatpak schlägt ein loses AppImage (Release-Review: Programme aus beschreibbaren Ordnern nachrangig)
+  // Flatpak schlägt ein loses AppImage (Programme aus beschreibbaren Ordnern nachrangig)
   assert.equal(s.finden("orca", { ...nie, appImageSuchen: () => "/home/x/Applications/OrcaSlicer.AppImage", flatpakDa: () => true }).befehl, "flatpak");
   // which/flatpak mit Zeitlimit (hängt flatpak, blockiert der Hauptprozess nicht ewig)
   assert.ok(s.ZEITLIMIT_MS > 0 && s.ZEITLIMIT_MS <= 5000);

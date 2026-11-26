@@ -1,18 +1,18 @@
-// Skizzen-Modell ↔ Löser (F11 §B0): die einzige Stelle, die das Formwerk-Schema (daten/schema.ts SkizzenModell) und die
+// Skizzen-Modell ↔ Löser: die einzige Stelle, die das Formwerk-Schema (daten/schema.ts SkizzenModell) und die
 // Hülle des SolidCraft-Lösers (loeser/typen.ts) kennt. Nummern werden zu Löser-Ids – Punkte „p7“, Elemente „e3“,
 // Bedingungen „b2“, Maße „m1“ –, Koordinaten bleiben Ebenenkoordinaten (u, v in mm → x, y); Winkel speichert Formwerk in
 // Grad, der Löser rechnet in Radiant. Weicht die Hülle ab, ändert sich nur dieser Adapter.
 //
-// Abweichungen der Hülle (geprüft 3.11., F11 §B0), hier ausgeglichen:
-// - W2: „waagrecht“ + „senkrecht“ an derselben Linie meldet `loesen` nicht als Widerspruch – die Linie fällt auf Länge 0
+// Abweichungen der Hülle, hier ausgeglichen:
+// - „waagrecht“ + „senkrecht“ an derselben Linie meldet `loesen` nicht als Widerspruch – die Linie fällt auf Länge 0
 //   zusammen. `entartet` erkennt das (Linie/Radius ≈ 0, vorher nicht).
-// - W4: `ecke` meldet „nicht unterstützt“ → `ecke` liefert null, skizze/ecken.ts baut die Ecke selbst (mit Bedingungen).
+// - `ecke` meldet „nicht unterstützt“ → `ecke` liefert null, skizze/ecken.ts baut die Ecke selbst (mit Bedingungen).
 // - Grenzen: Der Löser rechnet synchron im Hauptfaden. Vor jedem Aufruf prüft `sperre` die Größe (Elemente +
 //   Bedingungen + Maße ≤ LOESER_GRENZEN.groesse) und ob ein Aufruf dieser Größe schon zu lange gedauert hat (> zeitMs) –
 //   dann kommt eine klare Meldung („Skizze zu groß für den Löser …“) statt eines hängenden Fensters.
-// - W6: `erkennen` liefert Vorschläge mit eigenen Ids; `vorschlaegeErkennen` übersetzt sie in Formwerk-Arten/-Nummern.
+// - `erkennen` liefert Vorschläge mit eigenen Ids; `vorschlaegeErkennen` übersetzt sie in Formwerk-Arten/-Nummern.
 //   Gespeichert als Bedingung mit `vorschlag: true` – zuLoeser lässt sie weg, bis sie bestätigt sind.
-// - W5: `versatz` rechnet einmal; `loesen` führt den Versatz nicht nach (refresh_offsets fehlt) und kennt
+// - `versatz` rechnet einmal; `loesen` führt den Versatz nicht nach (refresh_offsets fehlt) und kennt
 //   `versatzabstand` nur mit dem Löser-eigenen `_zustand`. Formwerk speichert die Kette am Maß „versatz“ (quellen, ziele,
 //   seite) und rechnet den Versatz nach jedem Lösen neu (versatzNachfuehren); die Ziele gelten im Löser als fest.
 
@@ -111,7 +111,7 @@ function massZuLoeser(m: SkMass, id: (n: number) => string): L.Mass | null {
 }
 
 // Formwerk-Modell → Löser-Modell. `mitBedingungen: false` gibt nur die Geometrie. Versatz-Maße gehen nicht an den Löser
-// (W5, siehe oben): ihre Ziele sind feste Punkte, versatzNachfuehren rechnet sie aus den Quellen.
+// (siehe oben): ihre Ziele sind feste Punkte, versatzNachfuehren rechnet sie aus den Quellen.
 export function zuLoeser(m: SkizzenModell, o: { mitBedingungen?: boolean; fest?: ReadonlySet<number> } = {}): L.Modell {
   const istPunkt = new Set(m.punkte.map((p) => p.n));
   const id = (n: number) => (istPunkt.has(n) ? punktId(n) : elementId(n));
@@ -126,7 +126,7 @@ export function zuLoeser(m: SkizzenModell, o: { mitBedingungen?: boolean; fest?:
   const bedingungen: L.Bedingung[] = [];
   if (o.mitBedingungen !== false) {
     for (const b of m.bedingungen) {
-      if (b.vorschlag) continue; // W6: unbestätigte Vorschläge wirken nicht
+      if (b.vorschlag) continue; // unbestätigte Vorschläge wirken nicht
       const x = bedingungZuLoeser(b, id);
       if (x) bedingungen.push(x);
     }
@@ -312,7 +312,18 @@ export function statusText(s: SkizzenStatus): string {
   return `${s.freiheitsgrade} Freiheitsgrad${s.freiheitsgrade === 1 ? "" : "e"}`;
 }
 
-// Ziehen (W3): Punkt `n` (oder Element) zum Ziel (u, v) mit geringster Bewegung, alle Bedingungen wirken; Versätze
+// Dieselbe Zeile in Alltagssprache („Geführt“): Fehlerfälle als Satz, sonst „noch beweglich“ oder „alles festgelegt“.
+// `statusText` bleibt für Werkstatt, Fern-Protokoll und Tests.
+export function statusTextAlltag(s: SkizzenStatus): string {
+  if (!s.geladen) return "Die Skizze lässt sich gerade nicht berechnen";
+  if (s.status === "leer") return "leer";
+  if (s.grenze) return "Die Skizze ist zu groß zum Berechnen";
+  if (s.status === "ueberbestimmt" || s.widerspruechlich.length) return "Maße widersprechen sich";
+  if (s.status === "fehler") return s.fehler ? `Fehler: ${s.fehler}` : "Fehler";
+  return s.freiheitsgrade === 0 ? "alles festgelegt" : "noch beweglich";
+}
+
+// Ziehen: Punkt `n` (oder Element) zum Ziel (u, v) mit geringster Bewegung, alle Bedingungen wirken; Versätze
 // folgen. null: Löser fehlt oder findet keine Lösung – dann bleibt das Modell.
 export function ziehen(m: SkizzenModell, n: number, ziel: readonly [number, number], o: { mitBedingungen?: boolean } = {}): SkizzenModell | null {
   if (!loeser) return null;
@@ -324,7 +335,7 @@ export function ziehen(m: SkizzenModell, n: number, ziel: readonly [number, numb
   return e.ok ? versatzNachfuehren(ausLoeser(m, e.modell)).modell : null;
 }
 
-// ── Lösen mit Befund (B2/B3) ───────────────────────────────────────────────────────────────────────────────────────
+// ── Lösen mit Befund ───────────────────────────────────────────────────────────────────────────────────────
 export interface Loesung {
   ok: boolean;
   modell: SkizzenModell; // gelöst (bei !ok das Eingangsmodell)
@@ -355,7 +366,7 @@ export function loesenUebernehmen(m: SkizzenModell): SkizzenModell | null {
   return e?.ok ? e.modell : null;
 }
 
-// Entartung (W2-Ausgleich): eine Linie oder ein Radius fällt in `nach` auf ≈ 0, war in `vor` aber nicht – der Löser
+// Entartung (Ausgleich, siehe oben): eine Linie oder ein Radius fällt in `nach` auf ≈ 0, war in `vor` aber nicht – der Löser
 // meldet so einen Widerspruch nicht. Liefert die betroffenen Elemente.
 export function entartet(vor: SkizzenModell, nach: SkizzenModell): number[] {
   const lage = (m: SkizzenModell) => new Map(m.punkte.map((p) => [p.n, p] as const));
@@ -377,7 +388,7 @@ export function entartet(vor: SkizzenModell, nach: SkizzenModell): number[] {
   return aus;
 }
 
-// ── Versatz (W5) ──────────────────────────────────────────────────────────────────────────────────────────────────
+// ── Versatz ──────────────────────────────────────────────────────────────────────────────────────────────────
 // Löser-Versatz einer Kette (Elementnummern in Reihenfolge) um den vorzeichenbehafteten Abstand. Die Ziele kommen als
 // neue Elemente; ihre Punkte werden geteilt, wo sie zusammenfallen. null: Löser fehlt
 export function versatzRechnen(m: SkizzenModell, kette: readonly number[], abstand: number): { formen: VersatzForm[] } | { fehler: string } | null {
@@ -475,7 +486,7 @@ export function versatzNachfuehren(m: SkizzenModell): { modell: SkizzenModell; f
   return { modell: akt };
 }
 
-// ── Ecke (W4) ─────────────────────────────────────────────────────────────────────────────────────────────────────
+// ── Ecke ─────────────────────────────────────────────────────────────────────────────────────────────────────
 // Rundung/Fase über den Löser. null: der Löser kann es (noch) nicht – skizze/ecken.ts baut die Ecke dann selbst.
 export function eckeLoeser(m: SkizzenModell, punkt: number, o: { radius: number } | { fase: number }): SkizzenModell | { fehler: string } | null {
   if (!loeser) return null;
@@ -485,11 +496,11 @@ export function eckeLoeser(m: SkizzenModell, punkt: number, o: { radius: number 
   const lm = loeser;
   const e = gemessen(l, () => lm.ecke(l, punktId(punkt), o));
   if (!e.ok) return /nicht unterstützt/.test(e.fehler?.meldung ?? "") ? null : { fehler: e.fehler?.meldung ?? "Ecke geht nicht" };
-  // Die Hülle liefert neue Elemente mit eigenen Ids; übernommen wird das erst, wenn sie es kann (siehe F11 §B0)
+  // Die Hülle liefert neue Elemente mit eigenen Ids; übernommen wird das erst, wenn sie es kann
   return null;
 }
 
-// ── Vorschläge (W6) ───────────────────────────────────────────────────────────────────────────────────────────────
+// ── Vorschläge ───────────────────────────────────────────────────────────────────────────────────────────────
 // Löser-`erkennen` (Standard 0,1 mm / 2°) → Formwerk-Bedingungen (Art, Nummern), nach Abweichung. null: Löser fehlt
 // oder die Skizze ist zu groß (erkennen vergleicht alle Punkt- und Linienpaare).
 // Punkte bzw. Elemente höchstens: erkennen vergleicht paarweise im Hauptfaden (2 000 Punkte ~1 s, 1 000 ~0,3 s)

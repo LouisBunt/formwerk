@@ -371,10 +371,10 @@ await test("Bericht: Tabelle je Fall × Kern, Abweichungen mit ist/soll, bekannt
   const k67 = { ...kern("ok"), vergleich: ohne.vergleich, mass: messung({ schwerpunkt: [24.05, 15, 10] }) };
   assert.match(berichtText(lauf(k67, { ...fall, erwartet: ohne })), /\| 01-quader \| analytisch \| ✓ \| – \| 0 \/ 0 \/ – \|/);
   // Bericht ohne --bericht: je Worktree ein eigener Ordner
-  const a = berichtPfad("/home/x/cad-baukasten-a/formwerk"), b = berichtPfad("/home/x/cad-baukasten-b/formwerk");
+  const a = berichtPfad("/home/x/formwerk-a/formwerk"), b = berichtPfad("/home/x/formwerk-b/formwerk");
   assert.notEqual(a, b);
-  assert.equal(a, berichtPfad("/home/x/cad-baukasten-a/formwerk"));
-  assert.match(a, /formwerk-oracle\/cad-baukasten-a-[0-9a-f]{8}\/BERICHT\.md$/);
+  assert.equal(a, berichtPfad("/home/x/formwerk-a/formwerk"));
+  assert.match(a, /formwerk-oracle\/formwerk-a-[0-9a-f]{8}\/BERICHT\.md$/);
 });
 
 // ══ Die Fälle im Repo ════════════════════════════════════════════════════════════════════════════════════

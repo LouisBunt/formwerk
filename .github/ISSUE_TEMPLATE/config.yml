@@ -1,8 +1,5 @@
 blank_issues_enabled: false
 contact_links:
-  - name: Fragen und Austausch (Discussions)
-    url: https://github.com/LouisBunt/formwerk/discussions
-    about: Fragen stellen und mit Nutzern und Mitwirkenden reden. / Questions and chat.
   - name: Sicherheitslücke melden
     url: https://github.com/LouisBunt/formwerk/security/advisories/new
     about: Bitte privat melden, nicht als öffentliches Issue (siehe SECURITY.md).

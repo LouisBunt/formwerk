@@ -1,4 +1,4 @@
-// Einführung (1.0, Hilfe-Strang): kurze Tour beim ersten Start und jederzeit über Hilfe, Menü oder Suche. Jeder Schritt
+// Einführung (1.0): kurze Tour beim ersten Start und jederzeit über Hilfe, Menü oder Suche. Jeder Schritt
 // hebt ein echtes Element hervor (app/hilfe/tour.ts: erstes sichtbares Ziel), der Rest ist abgedunkelt und nimmt keine
 // Klicks an. Tasten: Enter/→ weiter, ← zurück, Esc überspringen (tastatur.ts zählt die Tour als modal). Fertig oder
 // Überspringen speichert „nicht mehr zeigen“ (Einstellung `einfuehrung`).
@@ -14,9 +14,19 @@ import { tourBeenden, tourSchritt } from "../hilfe/zustand.ts";
 import { HilfeText } from "./Hilfe.tsx";
 import { tasteAnzeige } from "./ReglerPanel.tsx";
 
-// Erstes sichtbare Element der Ziele (im Fenster, mit Fläche, nicht versteckt). Liegt eins nur außer Sicht in einer
-// rollenden Spalte (Klassisch: Szene unter der langen Werkzeugliste), wird es hereingerollt.
-const imFenster = (r: DOMRect) => r.right > 0 && r.bottom > 0 && r.left < window.innerWidth && r.top < window.innerHeight;
+// Erstes sichtbare Element der Ziele: mit Fläche, nicht versteckt, und sein Mittelpunkt liegt im Fenster und gehört dort
+// wirklich zu ihm – nicht zu einer Leiste, die es verdeckt, und nicht zum Rand seiner rollenden Spalte. Tour, Übungskarte
+// und ihr Rahmen zählen dabei nicht als Verdeckung. Ist ein Ziel so nicht zu sehen, wird es in seine Spalte gerollt; geht
+// es auch dann nicht, gilt das nächste Ziel. Ohne Lagebestimmung des Browsers (Tests ohne Fenster) reicht das Fenster.
+const HINWEISE = ".tour, .uebung-karte, .uebung-rahmen";
+function imFenster(el: HTMLElement): boolean {
+  const r = el.getBoundingClientRect();
+  const x = r.left + r.width / 2, y = r.top + r.height / 2;
+  if (!(x >= 0 && y >= 0 && x < window.innerWidth && y < window.innerHeight)) return false;
+  if (typeof document.elementsFromPoint !== "function") return true;
+  const oben = document.elementsFromPoint(x, y).find((e) => !e.closest(HINWEISE));
+  return !!oben && (oben === el || el.contains(oben));
+}
 export function tourZiel(ziele: readonly string[]): HTMLElement | null {
   if (typeof document === "undefined") return null;
   for (const s of ziele) {
@@ -26,11 +36,11 @@ export function tourZiel(ziele: readonly string[]): HTMLElement | null {
       if (r.width < 2 || r.height < 2) return false;
       return !el.checkVisibility || el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
     });
-    const sichtbar = da.find((el) => imFenster(el.getBoundingClientRect()));
+    const sichtbar = da.find(imFenster);
     if (sichtbar) return sichtbar;
     for (const el of da) {
       el.scrollIntoView({ block: "nearest", inline: "nearest" });
-      if (imFenster(el.getBoundingClientRect())) return el;
+      if (imFenster(el)) return el;
     }
   }
   return null;

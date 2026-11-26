@@ -1,4 +1,4 @@
-// Wortmarke (F14 §2.5): Runde 2 zeigt das Logo-Bild plus den Schriftzug „FORMWERK“ als fertiges Vektorbild
+// Wortmarke: Schwarz & Lavendel zeigt das Logo-Bild plus den Schriftzug „FORMWERK“ als fertiges Vektorbild
 // (scripts/wortmarke-svg.py, aus einer frei lizenzierten Schrift – die Schriftdatei wird nicht mitgeliefert);
 // die übrigen Farbwelten zeigen wie bisher „◆ FORMWERK“. Titelleiste, Startfenster und „Über“ nutzen dieselbe Komponente.
 import { weltVon } from "../../stil/farbwelten.ts";

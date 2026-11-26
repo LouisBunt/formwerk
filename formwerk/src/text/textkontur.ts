@@ -1,4 +1,4 @@
-// Text → Kontur2D (Text zu Objekt, Plan „Ideen 1–10“ W3-3 und §9 Frage 14) – rein, ohne Kern und ohne DOM.
+// Text → Kontur2D (Text zu Objekt) – rein, ohne Kern und ohne DOM.
 // Satz mit fontkit (Kerning aus GPOS bzw. kern, Ligaturen, variable Schriften über getVariation), Umrisse je Glyph
 // als Pfadbefehle in Schrift-Einheiten (y nach oben). Daraus:
 // - Größe: `hoehe` ist die Versalhöhe in mm (OS/2 sCapHeight, sonst die Höhe von „H“, sonst 0,7 em) – ein „H“ ist

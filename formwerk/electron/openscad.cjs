@@ -1,4 +1,4 @@
-// OpenSCAD im Hauptprozess (F0-2): eine .scad-Datei mit dem installierten OpenSCAD nach STL (binär) rendern – mit
+// OpenSCAD im Hauptprozess: eine .scad-Datei mit dem installierten OpenSCAD nach STL (binär) rendern – mit
 // Zeitlimit, Fortschritt (Zeilen von stderr) und Abbruch. Erzeugt die Datei nur 2D-Geometrie, wird sie stattdessen als
 // SVG gerendert (dann Kurven). Rein Node (child_process), damit scripts/import2-test.ts sie ohne Electron prüfen kann.
 // Fehlt OpenSCAD: Fehler mit Code „openscad_fehlt“ und Installationshinweis.
@@ -36,7 +36,7 @@ function openscadFinden(umgebung = process.env) {
 
 const HINWEIS_FEHLT = process.platform === "win32"
   ? "OpenSCAD ist nicht installiert – von openscad.org installieren und Formwerk neu starten"
-  : "OpenSCAD ist nicht installiert – z. B. „sudo pacman -S openscad“ (Arch/CachyOS) bzw. „sudo apt install openscad“, dann erneut importieren";
+  : "OpenSCAD ist nicht installiert – z. B. „sudo pacman -S openscad“ (Arch und Ableger) bzw. „sudo apt install openscad“, dann erneut importieren";
 
 /**
  * Rendert eine .scad-Datei. auftrag: { pfad?: absoluter Pfad (dann wirken use/include relativ dazu) | text?: Inhalt,

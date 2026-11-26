@@ -1,18 +1,36 @@
 import { setOC } from "replicad";
 import opencascade from "replicad-opencascadejs";
 import wasmUrl from "replicad-opencascadejs/wasm?url";
-import { WasmKern } from "./wasmkern.ts";
+import { istAbsturz, WasmKern } from "./wasmkern.ts";
+import { selbsttest } from "./selbsttest.ts";
 import { type Anfrage, type Abbruch, type Antwort, KernFehler } from "../protokoll.ts";
 
 const ctx = self as unknown as { postMessage(a: Antwort): void; onmessage: ((e: MessageEvent<Anfrage | Abbruch>) => void) | null };
+// Bereit erst nach dem Selbsttest (selbsttest.ts) – auf einer eigenen Instanz, damit der Kern, der
+// danach rechnet, bei Handle 1 und Tag 1 beginnt. Scheitert Laden oder Selbsttest, endet jede Anfrage mit diesem Fehler.
 const bereit = (async () => {
   setOC(await opencascade({ locateFile: () => wasmUrl, print: () => {} }));
+  await selbsttest(new WasmKern());
   return new WasmKern();
 })();
-// K6: Speichergröße jeder Antwort beilegen (PortKern entscheidet damit über den Neustart, siehe protokoll.ts Antwort)
+// Speichergröße jeder Antwort beilegen (PortKern entscheidet damit über den Neustart, siehe protokoll.ts Antwort)
 const heap = () => bereit.then((k) => k.heap(), () => undefined);
+// Nach einem Absturz in OpenCascade (WASM-Trap, Stapelüberlauf) ist dessen Speicher unzuverlässig –
+// dieser Worker rechnet nicht mehr. Jede weitere Anfrage, auch eine, die schon wartet, endet mit kern_abgestuerzt und
+// details.beschaedigt; PortKern ersetzt den Worker (client.ts). Ebenso, wenn Laden oder Selbsttest scheiterten.
+let beschaedigt: string | null = null;
+const absturz = (e: unknown): KernFehler => {
+  if (e instanceof KernFehler) return e;
+  const text = istAbsturz(e) ? `Der Rechenkern ist abgestürzt (${e instanceof Error ? e.message : String(e)}) – sein Zustand ist nicht mehr verlässlich.` : String(e);
+  return new KernFehler({ code: "kern_abgestuerzt", text, details: { beschaedigt: true } });
+};
 const laufend = new Map<number, AbortController>();
 const fertig = new Map<number, [number, number]>();
+// Die zwei Takte um OpenCascade braucht nur, wer Handles erzeugt (ein später Abbruch verwirft sie). schreiben und status
+// erzeugen keine – eine späte Antwort auf eine abgebrochene Anfrage weist PortKern selbst ab. Ohne die zwei Timer-Runden
+// kostet der Abzug des Vorrats (client.ts) je Handle Millisekunden weniger: Timer im Worker warten mindestens 1 ms, im
+// Browser nach fünf geschachtelten Runden 4 ms (gemessen: 100 Körper +16,6 ms je Körper mit Takten, siehe wasm-ausfall-test).
+const OHNE_TAKT: ReadonlySet<string> = new Set(["schreiben", "status"]);
 let kette = Promise.resolve();
 ctx.onmessage = ({ data: a }) => {
   if ("abbrechen" in a) {
@@ -20,7 +38,8 @@ ctx.onmessage = ({ data: a }) => {
     const bereich = fertig.get(a.id);
     if (bereich) {
       fertig.delete(a.id);
-      kette = kette.then(async () => { (await bereit).verwerfenAb(...bereich); });
+      // Ein Trap beim Verwerfen darf die Kette nicht abreißen (sonst bekäme keine spätere Anfrage mehr eine Antwort)
+      kette = kette.then(async () => { if (beschaedigt === null) (await bereit).verwerfenAb(...bereich); }).catch((e) => { beschaedigt ??= absturz(e).message; });
     }
     return;
   }
@@ -29,12 +48,14 @@ ctx.onmessage = ({ data: a }) => {
   kette = kette.then(async () => {
     const beginn = performance.now();
     try {
+      if (beschaedigt !== null) throw new KernFehler({ code: "kern_abgestuerzt", text: beschaedigt, details: { beschaedigt: true } });
       const kern = await bereit;
       // Ein Event-Loop-Takt vor und nach synchronem OCCT: Abbruch kann das Ergebnis verwerfen.
-      await new Promise(r => setTimeout(r, 0));
+      const takt = !OHNE_TAKT.has(a.art);
+      if (takt) await new Promise(r => setTimeout(r, 0));
       const anfang = kern.checkpoint();
       const ergebnis = await kern.anfrage(a.art, a.daten, { signal: control.signal });
-      await new Promise(r => setTimeout(r, 0));
+      if (takt) await new Promise(r => setTimeout(r, 0));
       if (control.signal.aborted) {
         kern.verwerfenAb(anfang);
         throw new KernFehler({ code: "abgebrochen", text: "Die Anfrage wurde abgebrochen." });
@@ -44,8 +65,10 @@ ctx.onmessage = ({ data: a }) => {
       ctx.postMessage({ id: a.id, fortschritt: 1 });
       ctx.postMessage({ id: a.id, ok: true, ergebnis, ms: performance.now() - beginn, heap: kern.heap() });
     } catch (e) {
-      const f = e instanceof KernFehler ? e : new KernFehler({ code: "kern_abgestuerzt", text: String(e) });
-      ctx.postMessage({ id: a.id, ok: false, fehler: { code: f.code, text: f.message, details: f.details }, ms: performance.now() - beginn, heap: await heap() });
+      const f = absturz(e);
+      if (f.code === "kern_abgestuerzt") beschaedigt ??= f.message;
+      const details = f.code === "kern_abgestuerzt" ? { ...f.details, beschaedigt: true } : f.details;
+      ctx.postMessage({ id: a.id, ok: false, fehler: { code: f.code, text: f.message, details }, ms: performance.now() - beginn, heap: await heap() });
     } finally { laufend.delete(a.id); }
-  });
+  }).catch(() => { /* eine Antwort ließ sich nicht senden – die Kette läuft weiter */ });
 };

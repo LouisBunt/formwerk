@@ -1,8 +1,8 @@
-// Fangen (F11 A1) in der echten App mit echter Maus: Symbol und Tooltip am Zeiger für Ecke, Mitte und Kante, ein
+// Fangen in der echten App mit echter Maus: Symbol und Tooltip am Zeiger für Ecke, Mitte und Kante, ein
 // Rechteck von Körperecke zu Körperecke (Hülle exakt), ein Kreis auf den Schnitt zweier Diagonalkurven, Strg hält den
 // Fang an, die Ausrichtungslinie durch den Startpunkt einer Polylinie und ein Körper Ecke auf Ecke gezogen (Hülle exakt,
 // voll in 3D, ein Schritt, Undo/Redo). Die Logik prüft scripts/fang-test.ts; hier geht es um Ansicht, Maus und Befehle.
-//   npx vite build --outDir /tmp/…/dist-f11 && FORMWERK_DIST=/tmp/…/dist-f11 npx playwright test -c e2e/playwright.config.ts e2e/fang.spec.ts
+//   npx vite build --outDir /tmp/…/dist-x && FORMWERK_DIST=/tmp/…/dist-x npx playwright test -c e2e/playwright.config.ts e2e/fang.spec.ts
 import { expect, test } from "@playwright/test";
 import { appStarten, fw, type Sitzung, skizzenHuelle } from "./app.ts";
 
@@ -10,7 +10,7 @@ let s: Sitzung;
 type V3 = [number, number, number];
 type Modell = { punkte: { n: number; u: number; v: number }[]; elemente: { n: number; art: string; p: number[]; r?: number }[] };
 type Szene = { objekte: { id: string; art: string; name: string; handle: number | null; platzierung: number[]; ebene?: { ursprung: V3; normale: V3; xRichtung: V3 }; bezug?: unknown; modell?: Modell }[]; befehl: string | null; hinweis: string | null };
-// F11 B1: Zeichnungen sind Skizzen – das zuletzt gezeichnete Element der Boden-Skizze (ohne Bezug) bzw. ihre Hülle
+// Zeichnungen sind Skizzen – das zuletzt gezeichnete Element der Boden-Skizze (ohne Bezug) bzw. ihre Hülle
 async function letztesAufDemBoden() {
   const o = (await szene()).objekte.find((x) => x.art === "skizze" && !x.bezug)!;
   return skizzenHuelle({ ...o, modell: { ...o.modell!, elemente: [o.modell!.elemente.at(-1)!] } });
@@ -72,7 +72,7 @@ let a: Szene["objekte"][number], b: Szene["objekte"][number];
 test.beforeAll(async () => {
   s = await appStarten();
   await ruhig();
-  // Ohne Druckbett (F13 A1) zeigt die Startansicht nur die Umgebung des Ursprungs: ein Hilfsnetz aus zwei winzigen
+  // Ohne Druckbett zeigt die Startansicht nur die Umgebung des Ursprungs: ein Hilfsnetz aus zwei winzigen
   // Dreiecken an den Ecken (−10, −60) und (110, 50), „Alles zeigen“ – dann liegen die Endpunkte der Diagonalen (bis
   // x = 100, y = −50) im Bild, ohne dass ein Klick das Netz trifft; danach kommt es wieder weg
   const hilfe = await s.seite.evaluate(() => window.__fwNetz!.anlegen("Hilfe", new Float32Array([-10, -60, 0, -9, -60, 0, -10, -59, 0, 110, 50, 0, 109, 50, 0, 110, 49, 0])));
@@ -85,7 +85,7 @@ test.beforeAll(async () => {
   // erst die Diagonalen (solange die Ansicht noch die leere Szene zeigt), dann die Quader
   await strecke([60, -40, 0], [100, 0, 0]);
   await strecke([60, -10, 0], [100, -50, 0]);
-  // F11 B1: beide Diagonalen in derselben Skizze des Bodens
+  // Beide Diagonalen in derselben Skizze des Bodens
   const boden = (await szene()).objekte.filter((o) => o.art === "skizze");
   expect(boden).toHaveLength(1);
   expect(boden[0].modell!.elemente).toHaveLength(2);
@@ -142,7 +142,7 @@ test("Rechteck von Körperecke zu Körperecke: Hülle exakt (40,20,10)–(50,25,
   await s.seite.mouse.up();
   await ruhig();
   const r = (await szene()).objekte.at(-1)!;
-  expect(r.art).toBe("skizze"); // F11 B1: eigene Skizze auf der Oberseite von A (Bezug Fläche)
+  expect(r.art).toBe("skizze"); // eigene Skizze auf der Oberseite von A (Bezug Fläche)
   const h = skizzenHuelle(r);
   expect(nahe(h.min, [40, 20, 10]) && nahe(h.max, [50, 25, 10]), JSON.stringify(h)).toBe(true);
 });
@@ -197,7 +197,7 @@ test("Körper Ecke auf Ecke gezogen: Ecke (40,0,10) von A landet genau auf (50,2
   await expect(s.seite.getByTestId("zug-hud")).toContainText(`Ecke ‚${b.name}‘`);
   await s.seite.mouse.up();
   await ruhig();
-  // Verschiebung von A: Quader-Erzeuger (F13 A3) liegen im Rahmen ihrer Grundflächen-Mitte – A (40 × 20) bei (20, 10, 0)
+  // Verschiebung von A: Quader-Erzeuger liegen im Rahmen ihrer Grundflächen-Mitte – A (40 × 20) bei (20, 10, 0)
   const lage = async () => (await szene()).objekte.find((o) => o.id === a.id)!.platzierung.slice(12, 15).map((v, i) => v - [20, 10, 0][i] + 0);
   expect(nahe(await lage(), [10, 25, -5], 1e-9), JSON.stringify(await lage())).toBe(true);
   expect((await szene()).objekte.length).toBe(anzahl);

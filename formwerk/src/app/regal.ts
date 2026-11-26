@@ -1,4 +1,4 @@
-// Rezept-Regal der Oberfläche (F12 F5): der Preload liefert die Dateien im Nutzerordner (electron/rezepte-regal.cjs), die
+// Rezept-Regal der Oberfläche: der Preload liefert die Dateien im Nutzerordner (electron/rezepte-regal.cjs), die
 // Prüfung der Rezepte macht fern/methoden-rezept.ts (regalAus). Ohne Preload (reiner Browser) gibt es kein Regal.
 
 import { type RegalLeser, regalAus, regalSetzen } from "../fern/methoden-rezept.ts";

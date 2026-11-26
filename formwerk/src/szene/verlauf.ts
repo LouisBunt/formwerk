@@ -1,8 +1,8 @@
-// Snapshot-Undo (Fahrplan Abschnitt 2): jede Aktion legt eine Momentaufnahme {Szene, Auswahl} ab.
+// Snapshot-Undo: jede Aktion legt eine Momentaufnahme {Szene, Auswahl} ab.
 // Begrenzt nach Schritten UND nach Speicher (Bytes der Shapes und Netze, die nur noch das Undo festhält).
 // `lebendeHandles()` speist die Aufräum-Runde des Kerns (Markieren-und-Aufräumen je Epoche).
 //
-// F12 B3/B4, additiv: Jeder Eintrag weiß, wer ihn gemacht hat (Louis oder die Fernsteuerung, mit Client), wann, und
+// Additiv: Jeder Eintrag weiß, wer ihn gemacht hat (der Nutzer oder die Fernsteuerung, mit Client), wann, und
 // welchen Stand er hatte. Marken halten eine Stelle fest – Zustand, Undo- und Redo-Liste –, damit ein Stapel genau
 // dorthin zurück kann (zuruecksetzen) oder seine Schritte zu EINEM Eintrag zusammenfasst (zusammenfassen, die
 // Zwischenstände bleiben als `teil`). Eine offene Marke pinnt ihre Momentaufnahmen: lebendeHandles() zählt sie mit,
@@ -12,7 +12,7 @@ import type { Handle } from "../kern2/protokoll.ts";
 import { handlesVon, type NetzDaten, netzBytes, netzeVon, type Zustand } from "./szene.ts";
 
 export type SchrittQuelle = "nutzer" | "fern";
-// Wer einen Schritt gemacht hat: Louis in der Oberfläche oder ein Fern-Client („formwerk-mcp/claude-code“ …)
+// Wer einen Schritt gemacht hat: der Nutzer in der Oberfläche oder ein Fern-Client („formwerk-mcp/claude-code“ …)
 export interface Herkunft {
   quelle: SchrittQuelle;
   client?: string;
@@ -28,8 +28,8 @@ export interface Eintrag {
   zustand: Zustand;
   nurAuswahl: boolean;
   nr: number; // Nummer des Geometrie-Schritts auf dem Chip der Verlaufsleiste: 0 = Start, dann 1, 2 … Auswahl-Einträge tragen die
-  // Nummer des Schritts davor; bleibt beim Kürzen und beim Ersetzen (F14)
-  // F12, additiv (fehlen bei Einträgen ohne Angabe, z. B. „Start“)
+  // Nummer des Schritts davor; bleibt beim Kürzen und beim Ersetzen
+  // Additiv für die Fernsteuerung (fehlen bei Einträgen ohne Angabe, z. B. „Start“)
   quelle?: SchrittQuelle;
   client?: string;
   zeit?: number; // Date.now() beim Anlegen
@@ -38,7 +38,7 @@ export interface Eintrag {
 }
 export type SchrittMeta = Pick<Eintrag, "quelle" | "client" | "zeit" | "stand">;
 
-// Die Schritte für die Verlaufsleiste (F14 §4): alle Einträge von alt nach neu, der aktuelle steht an Index `jetzt`;
+// Die Schritte für die Verlaufsleiste: alle Einträge von alt nach neu, der aktuelle steht an Index `jetzt`;
 // `gekuerzt` zählt die ältesten Einträge, die das Kürzen schon verworfen hat
 export interface VerlaufSchritte {
   liste: { name: string; nurAuswahl: boolean; nr: number }[];
@@ -54,7 +54,7 @@ export interface Grenzen {
   // Netze (Netzkörper) zählen immer – ihre Größe steht fest
 }
 
-// Eine festgehaltene Stelle im Verlauf (F12 B3). `anker` ist der Eintrag, der beim Setzen aktuell war; die Listen
+// Eine festgehaltene Stelle im Verlauf. `anker` ist der Eintrag, der beim Setzen aktuell war; die Listen
 // sind Kopien – so stellt zuruecksetzen auch Redo wieder her, selbst wenn kuerzen() vorne inzwischen etwas abschnitt.
 export interface Marke {
   readonly id: string;
@@ -95,7 +95,7 @@ export class Verlauf {
     return v;
   }
 
-  // Chip-Nummern (F14) neu vergeben: Start 0, jeder Geometrie-Schritt +1, Auswahl-Einträge tragen die Nummer davor.
+  // Chip-Nummern neu vergeben: Start 0, jeder Geometrie-Schritt +1, Auswahl-Einträge tragen die Nummer davor.
   // Nach dem Laden aus der Projektdatei (die Einträge dort tragen keine Nummer) und nach dem Zusammenfassen.
   private nummerieren(basis?: number): void {
     const alle = [...this.zurueck, this.jetzt, ...[...this.vor].reverse()];
@@ -136,7 +136,7 @@ export class Verlauf {
 
   // Neue Aktion. Reine Auswahländerungen hintereinander werden zu einem Schritt zusammengefasst –
   // sonst bräuchte man nach zehn Klicks zehnmal Strg+Z, bis die Geometrie zurückgeht. Nie in den Anker einer offenen
-  // Marke hinein: der muss erhalten bleiben – und nur bei gleicher Herkunft: wählt die Fernsteuerung nach Louis, bleibt
+  // Marke hinein: der muss erhalten bleiben – und nur bei gleicher Herkunft: wählt die Fernsteuerung nach dem Nutzer, bleibt
   // sein Auswahl-Schritt seiner (sonst sähe ein Stapel ihn nicht und setzte über ihn hinweg zurück).
   ausfuehren(name: string, neu: Zustand, nurAuswahl = false, meta: SchrittMeta = {}) {
     if (neu === this.jetzt.zustand) return;
@@ -152,8 +152,8 @@ export class Verlauf {
     this.kuerzen();
   }
 
-  // Den aktuellen Schritt ersetzen statt einen neuen anzulegen (Gr2: Umschalt+D = Duplizieren + Verschieben als
-  // EIN Undo-Schritt, Nachjustieren; W2b-2: „Parameter ändern“ direkt nach einem Erzeuger ersetzt dessen Schritt wie
+  // Den aktuellen Schritt ersetzen statt einen neuen anzulegen (Umschalt+D = Duplizieren + Verschieben als
+  // EIN Undo-Schritt, Nachjustieren; „Parameter ändern“ direkt nach einem Erzeuger ersetzt dessen Schritt wie
   // Blenders „Adjust Last Operation“). Der Start wird nie ersetzt – vor dem ersten Schritt entsteht ein neuer; der
   // Anker einer offenen Marke ebenso wenig.
   ersetzen(name: string, neu: Zustand, meta: SchrittMeta = {}) {
@@ -165,13 +165,13 @@ export class Verlauf {
     this.kuerzen();
   }
 
-  // Alle Schritte für die Verlaufsleiste (F14): von alt nach neu, `jetzt` ist der Index des aktuellen Stands
+  // Alle Schritte für die Verlaufsleiste: von alt nach neu, `jetzt` ist der Index des aktuellen Stands
   schritte(): VerlaufSchritte {
     const liste = [...this.zurueck, this.jetzt, ...this.vor.slice().reverse()].map((e) => ({ name: e.name, nurAuswahl: e.nurAuswahl, nr: e.nr }));
     return { liste, jetzt: this.zurueck.length, gekuerzt: this.gekuerzt, epoche: this.epoche };
   }
 
-  // Zurückspulen (F14): springt in EINEM Zug zum Eintrag `index` von schritte().liste – wie so viele Rückgängig oder
+  // Zurückspulen: springt in EINEM Zug zum Eintrag `index` von schritte().liste – wie so viele Rückgängig oder
   // Wiederholen, aber mit einer einzigen Epoche. Ein Index außerhalb oder der aktuelle ist ein No-op (false).
   springen(index: number): boolean {
     const n = this.zurueck.length + 1 + this.vor.length;
@@ -202,7 +202,7 @@ export class Verlauf {
     return true;
   }
 
-  // ── Marken (F12 B3/B4) ─────────────────────────────────────────────────────────────────────────────────────
+  // ── Marken ─────────────────────────────────────────────────────────────────────────────────────
 
   // Hält die jetzige Stelle fest. dauerMs: verfällt danach (Fern verlauf.marke: 10 min); ohne bis markeLoesen.
   markeSetzen(o: { name?: string; dauerMs?: number } = {}): Marke {

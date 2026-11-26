@@ -11,7 +11,7 @@ import { appStarten, fw, lagebericht, type Sitzung } from "./app.ts";
 
 test.describe.configure({ mode: "serial" });
 let s: Sitzung;
-const ordner = mkdtempSync(join(tmpdir(), "formwerk-e2e-hilfe-"));
+let ordner: string; // Nutzerdaten über die Neustarts dieser Datei hinweg – angelegt erst in test.beforeAll, siehe dort
 const id = (t: string) => s.seite.getByTestId(t);
 const ruhig = () => fw(s.seite, (f) => f.untaetig());
 const szene = () => fw(s.seite, (f) => f.szene()) as Promise<{ befehl: string | null }>;
@@ -36,10 +36,15 @@ async function innerhalbFenster(sel: ReturnType<typeof id>) {
   expect(b.y + b.height).toBeLessThanOrEqual(v.height);
 }
 
-test.beforeAll(starten);
+// Der Ordner entsteht erst hier, nicht beim Laden der Datei: Playwright lädt sie auch im Hauptprozess, um die Tests
+// einzusammeln – ein dort angelegter Ordner bliebe nach jedem Lauf in /tmp liegen
+test.beforeAll(async () => {
+  ordner = mkdtempSync(join(tmpdir(), "formwerk-e2e-hilfe-"));
+  await starten();
+});
 test.afterAll(async () => {
   await s?.beenden();
-  rmSync(ordner, { recursive: true, force: true });
+  if (ordner) rmSync(ordner, { recursive: true, force: true });
 });
 
 test("Testmodus: keine Einführung beim Start; die leere Szene nennt die gebundenen Tasten", async () => {
@@ -61,7 +66,7 @@ test("Tooltip: kommt nach ~400 ms mit Name, Taste und Kurzbeschreibung aus dem K
   const knopf = id("band-koerper.hochziehen");
   await expect(knopf).toHaveAttribute("title", /Hochziehen/);
   await knopf.hover();
-  await s.seite.waitForTimeout(150);
+  await s.seite.waitForTimeout(150); // Zweck: Der Hinweis kommt verzögert – nach 150 ms (Verzögerung 400 ms) darf er noch nicht da sein.
   await expect(id("tooltip")).toHaveCount(0); // noch zu früh
   await expect(knopf).not.toHaveAttribute("title", /./); // solange die Maus darüber ist, ohne Browser-Blase
   const t = id("tooltip");
@@ -268,7 +273,7 @@ test("Nach dem Neustart kommt die Einführung nicht wieder; über die Hilfe star
   await s.beenden();
   await starten();
   expect(await s.seite.evaluate((k) => localStorage.getItem(k), TOUR_SCHALTER)).toBe("an"); // der Schalter des Tests gilt weiter …
-  await s.seite.waitForTimeout(500);
+  await ruhig();
   await expect(id("tour")).toHaveCount(0); // … aber sie ist schon gesehen
   await s.seite.mouse.click(700, 520);
   await s.seite.keyboard.press("F1");
@@ -318,7 +323,7 @@ test("Einführung in allen vier Anordnungen: jeder Schritt hebt ein sichtbares E
     await s.seite.evaluate((x) => window.__fw!.anordnungSetzen(x), a);
     await s.seite.locator(`.app2[data-anordnung="${a}"]`).waitFor();
     await s.seite.mouse.click(700, 520);
-    await s.seite.keyboard.press("Space");
+    await s.seite.keyboard.press("Control+k");
     await s.seite.keyboard.type("Einführung");
     await s.seite.keyboard.press("Enter");
     const tour = id("tour");

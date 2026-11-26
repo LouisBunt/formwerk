@@ -11,7 +11,7 @@
 //   7. Echtes STL (nur mit Umgebungsvariable FORMWERK_NETZKOERPER_STL=<pfad[:pfad…]>, Dateien nicht im Repo):
 //      gültig, Volumen in der Schranke, Erkennungsquote im Protokoll
 //   8. Befehl über Fern: Suche, ein Schritt, gleiche Id, Rückgängig bringt das Netz zurück, Fehler ohne Schritt
-//   9. Review-Funde: Hohlraum in verschachtelten Körpern, Teilzylinder mit Lücke < 45°, leicht geneigte Kappe, schräge
+//   9. Regressionen: Hohlraum in verschachtelten Körpern, Teilzylinder mit Lücke < 45°, leicht geneigte Kappe, schräge
 //      Achse weit vom Ursprung, erzwungener Rückfall, maxDreiecke NaN, Laufzeit bei ~50 000 Dreiecken (nur gemessen;
 //      Kern-Teil nur mit FORMWERK_NETZKOERPER_LAST=1)
 //  10. Kegel (1.1): Senkbohrung 90° Ø6/Ø12 → Kegel + Zylinder, V = 6 000 − 81π (Bohrung 18π + Stumpf 63π); Fase 45° × 1
@@ -295,7 +295,7 @@ await test("5. Kegelstumpf schräg angeschnitten → Kegel facettiert + Meldung;
 await test("6. Grenzen: offenes Netz → Reparatur-Hinweis; Dreiecks-Grenze nennt Startwert; Toleranz außerhalb → abgelehnt", async () => {
   const q = quaderNetz([10, 10, 10], 1);
   const offen = { positionen: q.positionen, indizes: q.indizes.slice(0, q.indizes.length - 3) };
-  assert.throws(() => netzAnalysieren(offen), (e: Error & { art?: string; reparierbar?: boolean }) => e.art === "nicht-manifold" && e.reparierbar === true && /nicht geschlossen.*Netz reparieren/.test(e.message));
+  assert.throws(() => netzAnalysieren(offen), (e: Error & { art?: string; reparierbar?: boolean }) => e.art === "nicht-manifold" && e.reparierbar === true && /nicht geschlossen.*„Netz reparieren“/.test(e.message));
   const fein = quaderNetz([10, 10, 10], 30); // 10 800 Dreiecke
   assert.throws(() => netzAnalysieren(fein, { maxDreiecke: 5000 }), (e: Error & { art?: string }) => e.art === "zu-gross" && /10\.800 Dreiecke.*höchstens 5\.000.*Startwert 50\.000/.test(e.message));
   assert.equal(UMWANDELN_START.maxDreiecke, 50_000);
@@ -304,7 +304,7 @@ await test("6. Grenzen: offenes Netz → Reparatur-Hinweis; Dreiecks-Grenze nenn
   // Nach innen gewendet (alle Dreiecke umgedreht)
   const ix = new Uint32Array(q.indizes);
   for (let t = 0; t < ix.length; t += 3) [ix[t + 1], ix[t + 2]] = [ix[t + 2], ix[t + 1]];
-  assert.throws(() => umwandelnRechnen({ positionen: q.positionen, indizes: ix }), /nach innen gewendet.*Netz reparieren/);
+  assert.throws(() => umwandelnRechnen({ positionen: q.positionen, indizes: ix }), /nach innen gewendet.*„Netz reparieren“/);
   // nur Ebenen: die Bohrung bleibt facettiert, gültig, Volumen = Netz (± Schranke)
   const p = await bool("abziehen", await quader([0, 0, 0], [40, 30, 5]), [await zylinder([20, 15, -1], 5, 7)]);
   const netz = await netzAusKern(p);
@@ -315,7 +315,45 @@ await test("6. Grenzen: offenes Netz → Reparatur-Hinweis; Dreiecks-Grenze nenn
   assert.ok(Math.abs(r.infos[0].volumen - netzVolumen(netz)) <= r.bericht.volumenToleranz);
 });
 
-// ── 9. Review-Funde (Regression) ────────────────────────────────────────────────────────────────────────────
+// Entscheidung zur Alltagssprache: Werkstatt, Werkbank und Klassisch behalten ihre Wörter, „Geführt“ sagt „STL-Teil“
+await test("6b. Meldungen der Umwandlung: die Werkstatt sagt „Netz“ wie bisher, „Geführt“ „STL-Teil“ – ohne Netz, Netzkörper, Kern und BRepCheck", async () => {
+  const { anordnungSetzen } = await import("../src/app/ui/anordnung.ts");
+  const q = quaderNetz([10, 10, 10], 1);
+  const ix = new Uint32Array(q.indizes);
+  for (let t = 0; t < ix.length; t += 3) [ix[t + 1], ix[t + 2]] = [ix[t + 2], ix[t + 1]];
+  const meldungen = () => {
+    const aus: string[] = [];
+    const fange = (f: () => unknown) => {
+      try {
+        f();
+      } catch (e) {
+        aus.push(e instanceof Error ? e.message : String(e));
+      }
+    };
+    fange(() => netzAnalysieren({ positionen: q.positionen, indizes: q.indizes.slice(0, q.indizes.length - 3) })); // offen
+    fange(() => netzAnalysieren({ positionen: q.positionen, indizes: new Uint32Array(0) })); // leer
+    fange(() => netzAnalysieren(quaderNetz([10, 10, 10], 30), { maxDreiecke: 5000 })); // zu viele Dreiecke
+    fange(() => umwandelnRechnen({ positionen: q.positionen, indizes: ix })); // nach innen gewendet
+    return aus;
+  };
+  try {
+    anordnungSetzen("werkstatt");
+    const w = meldungen();
+    assert.equal(w.length, 4, w.join(" | "));
+    assert.match(w[0], /^Das Netz ist nicht geschlossen \(.*\) – erst „Netz reparieren“, dann umwandeln$/);
+    assert.equal(w[1], "Das Netz hat keine Dreiecke");
+    assert.match(w[2], /^Das Netz hat 10\.800 Dreiecke – die Umwandlung nimmt höchstens 5\.000/);
+    assert.equal(w[3], "Das Netz ist nach innen gewendet (negatives Volumen) – erst „Netz reparieren“");
+    anordnungSetzen("gefuehrt");
+    const g = meldungen();
+    assert.equal(g.length, 4, g.join(" | "));
+    for (const t of g) assert.ok(!/Netz|Kern|BRepCheck|Volumenkörper/.test(t) && /STL-Teil/.test(t), `Fachwort in „${t}“`);
+  } finally {
+    anordnungSetzen("werkstatt");
+  }
+});
+
+// ── 9. Regressionen ─────────────────────────────────────────────────────────────────────────────────────────
 const zusammen = (...ns: NetzDaten[]): NetzDaten => {
   const pos: number[] = [], ix: number[] = [];
   for (const n of ns) {
@@ -487,6 +525,28 @@ await test("9j. Netz weit vom Datei-Ursprung: bei 10 m, 30 m und 100 m zwei Zyli
   );
 });
 
+// 1.2: um 100 m liegt das Float32-Raster (≈ 0,008 mm) in der Größe der Toleranz 0,01 – eine fein vernetzte, schräg
+// liegende Platte zerfiel in 7 Ebenen und 45 facettierte Dreiecke. Die Ebenen-Prüfung rechnet das Raster jetzt ein
+// (Toleranz + 2 × Rauschen). Platte 400 × 300 × 5, je Seite 40 × 40 Quadrate, 30° um X und 17° um Z gedreht.
+await test("9k. Große Platte bei 100 m, schräg und fein vernetzt (19 200 Dreiecke) → genau 6 Ebenen, V = 600 000", async () => {
+  const c = Math.cos(Math.PI / 6), s = Math.sin(Math.PI / 6), cz = Math.cos((17 * Math.PI) / 180), sz = Math.sin((17 * Math.PI) / 180);
+  const gerade = quaderNetz([400, 300, 5], 40);
+  for (const d of [[0, 0, 0], [100_000, 50_000, 30_000]] as const) {
+    const pos = new Float32Array(gerade.positionen.length);
+    for (let i = 0; i < pos.length; i += 3) {
+      const x = gerade.positionen[i], y = c * gerade.positionen[i + 1] - s * gerade.positionen[i + 2], z = s * gerade.positionen[i + 1] + c * gerade.positionen[i + 2];
+      [pos[i], pos[i + 1], pos[i + 2]] = [cz * x - sz * y + d[0], sz * x + cz * y + d[1], z + d[2]];
+    }
+    const netz = aufbereiten(pos, gerade.indizes).netz, wo = `${d[0] / 1000} m`;
+    const an = netzAnalysieren(netz);
+    assert.deepEqual([an.zahlen.eben, an.zahlen.zylinder, an.zahlen.facettiert], [6, 0, 0], `${wo}: Analyse`);
+    const k = await netzZuKoerper(kern, netz);
+    assert.equal(k.bericht.rueckfall, undefined, `${wo}: kein Rückfall`);
+    assert.deepEqual(typen(k.infos[0]), { eben: 6 }, wo);
+    nahe(k.infos[0].volumen, 600_000, d[0] ? 5e-5 : 1e-6, wo);
+  }
+});
+
 await test("9c. Kappe 0,8° geneigt (r 50, feines Netz) neben Platte mit Bohrung → nur dieser Zylinder facettiert, Bohrung bleibt, kein Rückfall", async () => {
   const aus: number[] = [], N = 600, tg = Math.tan(0.8 * (Math.PI / 180));
   const P = (i: number, oben: boolean) => {
@@ -564,7 +624,7 @@ await test("9f. Laufzeit: UV-Kugel mit 49 612 Dreiecken (Freiform, schlimmster F
 });
 
 await test("9g. Laufzeit der Kegelsuche auf glatter Freiform: Ellipsoid 20 × 12 × 8 mit 24 864 Dreiecken – Schritt „Kegel suchen“ unter 2 s (vorher 14 s)", async () => {
-  // Review-Fund: auf anisotrop gekrümmten Freiformen liegen die Normalen lange fast auf einem Kleinkreis – jede Saat
+  // Auf anisotrop gekrümmten Freiformen liegen die Normalen lange fast auf einem Kleinkreis – jede Saat
   // wuchs eine große Menge und glich sie bis zu zwölfmal aus, gescheitert zählte nur die Saat selbst als versucht
   const netz = ellipsoidNetz([20, 12, 8], 112, 112);
   if (loadavg()[0] > LAST_GRENZE) return void console.log(`   übersprungen (Load ${loadavg()[0].toFixed(1)} > ${LAST_GRENZE})`);
@@ -695,7 +755,7 @@ await test("10e. Fortschritt: Anteile steigen von 0 bis 1, Schritte Netz prüfen
   let n = 0;
   assert.throws(() => umwandelnRechnen(netz, { fortschritt: () => { if (++n === 3) throw new Error("Abgebrochen"); } }), /Abgebrochen/);
   assert.equal(n, 3);
-  // Drossel des Netz-Workers (Review-Fund: sie verschluckte Schrittwechsel): auch wenn alles in derselben Millisekunde
+  // Drossel des Netz-Workers (sie verschluckte Schrittwechsel): auch wenn alles in derselben Millisekunde
   // kommt, erscheint jeder Schritt in seiner Reihenfolge und das Ende; derselbe Schritt erst nach 100 ms wieder
   const gesendet: [number, string][] = [];
   let uhr = 0;
@@ -709,7 +769,7 @@ await test("10e. Fortschritt: Anteile steigen von 0 bis 1, Schritte Netz prüfen
 });
 
 await test("10f. Lange Bohrung, kleine Fase: Ø6 mit Fase 0,5 in 10-mm-Platte (V = 12 000 − 85,5π − 31,75π/6) und Senkbohrung Ø6/90° in 20-mm-Platte (V = 24 000 − 216π) → Zylinder + Kegel", async () => {
-  // Review-Fund: der gemeinsame Achspunkt (Flächenmittel) lag unterhalb der Kegelspitze, der Kegel bekam dort einen
+  // Der gemeinsame Achspunkt (Flächenmittel) lag unterhalb der Kegelspitze, der Kegel bekam dort einen
   // negativen Radius, die Achsen blieben getrennt und beide Flächen wurden facettiert
   const loch = await bool("abziehen", await quader([0, 0, 0], [40, 30, 10]), [await zylinder([13.7, 12.3, -1], 3, 12)]);
   const kl = (await kern.anfrage("info", { handle: loch })).kanten.filter((k) => k.typ === "kreis" && Math.abs(k.mitte[2] - 10) < 1e-6).map((k) => k.tag);
@@ -736,7 +796,7 @@ await test("10f. Lange Bohrung, kleine Fase: Ø6 mit Fase 0,5 in 10-mm-Platte (V
 
 await test("10g. Esc, während der Kern den Körper misst: netzZuKoerper endet sofort, die Handles gibt der Kern nach der laufenden Rechnung frei", async () => {
   // Kern-Attrappe, die wie der WASM-Worker und fwkern der Reihe nach rechnet; „info“ läuft, bis der Test sie freigibt.
-  // Review-Fund: der Abbruch wartete auf „freigeben“, das in der Kern-Reihe hinter der laufenden info steht
+  // Der Abbruch wartete auf „freigeben“, das in der Kern-Reihe hinter der laufenden info steht
   let kette: Promise<unknown> = Promise.resolve();
   let infoFrei = () => {};
   const infoSperre = new Promise<void>((r) => (infoFrei = r));
@@ -765,7 +825,7 @@ await test("10g. Esc, während der Kern den Körper misst: netzZuKoerper endet s
 });
 
 await test("10h. Schmale Fase bei größerer Toleranz: Welle r 5 × 20 mit Fase 0,5 bei 0,02 / 0,05 / 0,1 und Welle r 3 mit Fase 0,3 bei 0,1 → Zylinder + Kegel, V = 20πr² − 2π(r − c/3)·c²/2", async () => {
-  // Review-Fund: über einen Teil des Umfangs passt das schmale Kegelband auch auf einen schrägen Zylinder (Radius r/cos w);
+  // Über einen Teil des Umfangs passt das schmale Kegelband auch auf einen schrägen Zylinder (Radius r/cos w);
   // die Zylindersuche nahm es, der Kegel bekam ein Loch, und die Randprüfung verwarf danach alles. Volumen nach Pappus:
   // Fasen-Dreieck c²/2 mit Schwerpunkt r − c/3 von der Achse
   for (const [r, c, toleranzen] of [[5, 0.5, [0.02, 0.05, 0.1]], [3, 0.3, [0.1]]] as const) {
@@ -786,7 +846,7 @@ await test("10h. Schmale Fase bei größerer Toleranz: Welle r 5 × 20 mit Fase 
 });
 
 await test("10i. Koaxiale Kegel mit flachem Knick: 20° + 30° (Knick 10°), Stapel 26,6° + 45° + Zylinder, Kegelstumpf r 10 → 5 mit Fase 1 oben (Knick 29°) → jede Fläche ein Kegel", async () => {
-  // Review-Fund: das Sammeln wuchs über den Kreis-Knick in den Nachbarkegel, bevor die Achse bestimmt war; die gemischte
+  // Das Sammeln wuchs über den Kreis-Knick in den Nachbarkegel, bevor die Achse bestimmt war; die gemischte
   // Menge ließ sich nicht ausdünnen. Volumen je Stumpf π/3·h·(R² + Rr + r²); Fase am Stumpf (Abstand 1 auf beiden
   // Flächen): Dreieck 4/√89 mit Schwerpunkt (14 + 5/√89)/3 von der Achse, Fasenkegel atan((√89 + 5)/8)
   const stumpf = (h: number, R: number, r: number) => (Math.PI / 3) * h * (R * R + R * r + r * r);
@@ -812,7 +872,7 @@ await test("10i. Koaxiale Kegel mit flachem Knick: 20° + 30° (Knick 10°), Sta
 });
 
 await test("10j. Rundrechteck 40 × 30 × 5 (Ecken R4) mit Fase 1 an allen oberen Kanten → 4 Teilzylinder + 4 Teilkegel (je 90°), V = 5 626 + 229π/3", async () => {
-  // Review-Fund: die Kegel-Menge wuchs über die tangentialen Fasen-Ebenen durch alle vier Ecken (alle Normalen auf
+  // Die Kegel-Menge wuchs über die tangentialen Fasen-Ebenen durch alle vier Ecken (alle Normalen auf
   // demselben Kleinkreis); das Ausdünnen ließ von einer Ecke 66° übrig, ihr Rand lief neben der Mantellinie, und die
   // Eck-Zylinder fielen mit. Volumen: Rundrechteck (1 200 − 4·(16 − 4π))·5, Fase: Dreieck ½ längs 2·(32 + 22) = 108 mm
   // Geraden und an den Ecken Pappus mit Schwerpunkt 4 − ⅓ über einen Viertelkreis: 4·(π/2)·(11/3)·½

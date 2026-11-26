@@ -1,0 +1,21 @@
+/* Beschrifteter Würfel (Navigation.tsx): liegt fest im Fenster über der unteren rechten Ecke der Leinwand, die Drehung
+   setzt die Komponente als matrix3d. Seiten von vorne gesehen aufgebaut (x rechts, y unten, z zum Betrachter).
+   Nur Tokens – beide Farbwelten. */
+.nav-wuerfel { position: fixed; width: 64px; height: 64px; perspective: 360px; z-index: 8; pointer-events: none; }
+.nw-koerper { position: absolute; inset: 0; transform-style: preserve-3d; }
+.nw-seite {
+  position: absolute; inset: 0; width: 64px; height: 64px; margin: 0; padding: 0;
+  display: grid; place-items: center; box-sizing: border-box;
+  background: var(--surface-overlay-strong); border: 1px solid var(--border); border-radius: var(--r-6);
+  color: var(--text-soft); font: inherit; font-size: var(--text-8); font-weight: var(--weight-demi);
+  backface-visibility: hidden; cursor: pointer; pointer-events: auto; user-select: none;
+}
+.nw-seite:hover:not(:disabled) { color: var(--text); border-color: var(--accent-hi); }
+.nw-seite:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: -2px; }
+.nw-seite:disabled { cursor: default; }
+.nw-vorne { transform: translateZ(32px); }
+.nw-hinten { transform: rotateY(180deg) translateZ(32px); }
+.nw-rechts { transform: rotateY(90deg) translateZ(32px); }
+.nw-links { transform: rotateY(-90deg) translateZ(32px); }
+.nw-oben { transform: rotateX(90deg) translateZ(32px); }
+.nw-unten { transform: rotateX(-90deg) translateZ(32px); }

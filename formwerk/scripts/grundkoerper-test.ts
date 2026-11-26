@@ -1,16 +1,16 @@
-// Grundkörper parametrisch, Quader über die Mitte, Startpunkt-Z (F13 A3) – gegen den Kern, wie per Fern bedient
+// Grundkörper parametrisch, Quader über die Mitte, Startpunkt-Z – gegen den Kern, wie per Fern bedient
 // (befehl.ausfuehren mit Kurzschrift, erzeuger.setzen = Umschalt+E ohne Dialog). Sollwerte analytisch:
 //   1. bezug=mitte, @0,0,0, 40 20, 10 → Hülle (−20, −10, 0)–(20, 10, 10), V 8 000, Erzeuger „quader“
 //   2. Breite 60 (erzeuger.setzen bzw. Umschalt+E) → V 12 000, die Mitte bleibt (x −30 … 30)
 //   3. Zylinder r 5 h 10 auf der Oberseite eines Quaders (z = 10) → Achse +Z; Radius 7 → V = 490π
-//   4. leere Szene @0,0,4, 40 20, 10 → Z 4 … 14, Warnung „Zeichenebene auf Z = 4 angehoben“
+//   4. leere Szene @0,0,4, 40 20, 10 → Z 4 … 14, Warnung „Zeichenebene auf Z = 4 angehoben“ („Geführt“: „Zeichenfläche …“)
 //   5. Platte 100×100×4 (Oberseite z = 4), gleicher Aufruf → auf der Fläche, ohne Warnung
 //   6. Rechteck mit Mitte @10,10,0, 20 10 → Ecken (0, 5) … (20, 15)
 //   node scripts/grundkoerper-test.ts [--kern=nativ]
 import assert from "node:assert/strict";
 import { kernSetzen, zustand } from "../src/app/zustand.ts";
 import { katalogAnmelden } from "../src/befehle/katalog.ts";
-import { meldung, starten, naechsteAnforderung, antworten } from "../src/befehle/rahmen.ts";
+import { aktiv, anforderung, eingabeSatz, folgeFelder, leistenZahlen, meldung, starten, naechsteAnforderung, antworten, zahlenVerteilen } from "../src/befehle/rahmen.ts";
 import { skriptAnmelden, SKRIPTE } from "../src/befehle/skript.ts";
 import { erzeugerMethodenAnmelden } from "../src/erzeuger/ablauf.ts";
 import { bearbeitenAnmelden } from "../src/erzeuger/bearbeiten.ts";
@@ -22,7 +22,7 @@ import type { BefehlErgebnis } from "../src/fern/protokoll.ts";
 import { ausfuehren } from "../src/fern/verteiler.ts";
 import type { KernV2, Vec3 } from "../src/kern2/protokoll.ts";
 import type { SzObjekt } from "../src/szene/szene.ts";
-import { grundwerkzeugeAnmelden } from "../src/werkzeuge/grundwerkzeuge.ts";
+import { GEGENECKE_AUF_LINIE, GEGENECKE_DIESELBE, grundwerkzeugeAnmelden } from "../src/werkzeuge/grundwerkzeuge.ts";
 
 const kernArt = process.argv.find((a) => a.startsWith("--kern="))?.split("=")[1] ?? "wasm";
 async function kernLaden(): Promise<KernV2> {
@@ -68,7 +68,7 @@ const objekt = (id: string) => zustand.peek().szene.objekte.get(id) as Extract<S
 const geo = async (id: string) => (await objektGeometrie(zustand.peek().szene.objekte.get(id)!))!;
 const neu = async () => rufen("projekt.neu", { verwerfen: true });
 
-await test("Erzeuger quader v1 · zylinder v2 · kugel v2 angemeldet, mit Maß-Abbildung (A5) und Befehl", () => {
+await test("Erzeuger quader v1 · zylinder v2 · kugel v2 angemeldet, mit Maß-Abbildung (Maße am Objekt) und Befehl", () => {
   assert.equal(erzeugerDef("quader")?.version, 1);
   assert.equal(erzeugerDef("zylinder")?.version, 2);
   assert.equal(erzeugerDef("kugel")?.version, 2);
@@ -142,18 +142,27 @@ await test("3. Zylinder r 5 h 10 auf der Oberseite eines Quaders (Punkt z = 10, 
   naheVec(g.min, [-7, -7, 10]);
 });
 
-await test("4. Leere Szene: @0,0,4, „40 20“, „10“ → Z 4 … 14, Warnung „Zeichenebene auf Z = 4 angehoben“", async () => {
+await test("4. Leere Szene: @0,0,4, „40 20“, „10“ → Z 4 … 14, Warnung „Zeichenebene auf Z = 4 angehoben“ – in „Geführt“ „Zeichenfläche“", async () => {
   await neu();
   const r = await befehl("koerper.quader", ["@0,0,4", "40 20", "10"]);
   const g = await geo(r.neu[0]);
   naheVec(g.min, [0, 0, 4]);
   naheVec(g.max, [40, 20, 14]);
   assert.deepEqual(meldung.peek(), { text: "Zeichenebene auf Z = 4 angehoben", art: "warnung" });
-  assert.equal(r.meldung?.text, "Zeichenebene auf Z = 4 angehoben"); // per Fern als info (F12 stimmt „warnung“ ab)
+  assert.equal(r.meldung?.text, "Zeichenebene auf Z = 4 angehoben"); // per Fern als info (Fern-Protokoll 2 stuft „warnung“ ab)
   // Unter dem Boden: abgesenkt
   const u = await befehl("koerper.quader", ["@50,0,-3", "10 10", "3"]);
   naheVec((await geo(u.neu[0])).min, [50, 0, -3]);
   assert.equal(meldung.peek()?.text, "Zeichenebene auf Z = −3 abgesenkt");
+  // „Geführt“ sagt „Zeichenfläche“ (Entscheidung zur Alltagssprache: die Werkstatt behält ihr Wort)
+  const { anordnungSetzen } = await import("../src/app/ui/anordnung.ts");
+  try {
+    anordnungSetzen("gefuehrt");
+    await befehl("koerper.quader", ["@80,0,4", "10 10", "3"]);
+    assert.equal(meldung.peek()?.text, "Zeichenfläche auf Z = 4 angehoben");
+  } finally {
+    anordnungSetzen("werkstatt");
+  }
 });
 
 await test("5. Platte 100×100×4 (Oberseite z = 4), gleicher Aufruf → auf der Fläche (Z 4 … 14), ohne Warnung", async () => {
@@ -185,13 +194,98 @@ await test("6. Rechteck mit Mitte @10,10,0, „20 10“ → Ecken (0, 5) … (20
   naheVec(g.min, [0, 5, 0]);
   naheVec(g.max, [20, 15, 0]);
   assert.equal(r.regionen?.length, 1);
-  // Gegenecke als Punkt: (15, 12) → Spiegelpunkt (5, 8) – in einer neuen Szene (F11 B1: sonst ginge es in dieselbe
+  // Gegenecke als Punkt: (15, 12) → Spiegelpunkt (5, 8) – in einer neuen Szene (sonst ginge es in dieselbe
   // Skizze, die dann als „geändert“ zählt)
   await neu();
   const p = await befehl("kurven.rechteck", ["bezug=mitte", "@10,10,0", "@15,12,0"]);
   const h = await geo(p.neu[0]);
   naheVec(h.min, [5, 8, 0]);
   naheVec(h.max, [15, 12, 0]);
+});
+
+// Doppelklick auf den Boden: die zweite Ecke an derselben Stelle (oder auf der Linie durch die erste) gibt kein Rechteck –
+// sie zählt nicht, ein Satz sagt es, der Befehl fragt weiter nach der Gegenecke. Quader und Rechteck gleich. Nur der
+// Quader kündigt die Höhe als nächste Frage an („40 20 15“ in einem Feld).
+await test("Gegenecke an derselben Stelle (Doppelklick) bzw. auf der Linie: ein Satz, der Befehl fragt weiter – Quader und Rechteck; nur der Quader kündigt die Höhe an", async () => {
+  const klick = (p: Vec3) => ({ art: "punkt" as const, punkt: { p } });
+  for (const id of ["koerper.quader", "kurven.rechteck"]) {
+    await neu();
+    meldung.value = null;
+    const lauf = starten(id);
+    let f = (await naechsteAnforderung())!;
+    antworten(klick([0, 0, 0]));
+    f = (await naechsteAnforderung(f))!;
+    const hinweis = f.hinweis;
+    assert.deepEqual(folgeFelder(f), id === "koerper.quader" ? ["Höhe"] : [], `${id}: angekündigte Felder`);
+    antworten(klick([0, 0, 0]));
+    f = (await naechsteAnforderung(f))!;
+    assert.equal(aktiv.value?.id, id, `${id}: der Befehl läuft weiter`);
+    assert.equal(f.abgelehnt?.grund, GEGENECKE_DIESELBE);
+    assert.equal(f.hinweis, hinweis, "weiter die Gegenecke");
+    assert.equal(meldung.value, null, "keine Fehlermeldung");
+    antworten(klick([10, 0, 0]));
+    f = (await naechsteAnforderung(f))!;
+    assert.equal(f.abgelehnt?.grund, GEGENECKE_AUF_LINIE);
+    antworten(klick([40, 20, 0]));
+    if (id === "koerper.quader") {
+      f = (await naechsteAnforderung(f))!;
+      assert.equal(f.felder[0]?.name, "Höhe");
+      antworten({ art: "werte", werte: [15] });
+    }
+    const r = await lauf;
+    assert.equal(r.status, "fertig", `${id}: ${JSON.stringify(r)}`);
+    const o = [...zustand.peek().szene.objekte.values()].find((x) => x.art !== "ebene")!;
+    const g = await geo(o.id);
+    naheVec(g.min, [0, 0, 0]);
+    naheVec(g.max, [40, 20, id === "koerper.quader" ? 15 : 0]);
+  }
+  assert.equal(anforderung.value, null);
+});
+
+// Mehrere Maße in einem Zug („5 20“): Der Zylinder kündigt die Höhe nach dem Radius an und nimmt sie mit; wo nach der
+// Zahl nichts mehr kommt (Kreis, Kugel, Rechteck), sagt die Leiste in einem Satz, was hineingehört.
+await test("Zahlen in einem Zug: Zylinder „5 20“ → Radius und Höhe; Kreis, Kugel und Rechteck weisen Überzähliges mit einem Satz ab", async () => {
+  const klick = (p: Vec3) => ({ art: "punkt" as const, punkt: { p } });
+  const felderVon = async (id: string, ersterKlick: Vec3) => {
+    await neu();
+    const lauf = starten(id);
+    let f = (await naechsteAnforderung())!;
+    antworten(klick(ersterKlick));
+    f = (await naechsteAnforderung(f))!;
+    return { lauf, f };
+  };
+  // Zylinder: Radius, dann die Höhe als angekündigte nächste Frage
+  {
+    const { lauf, f } = await felderVon("koerper.zylinder", [0, 0, 0]);
+    assert.deepEqual(leistenZahlen(f).map((x) => x.name), ["Radius"]);
+    assert.deepEqual(folgeFelder(f), ["Höhe"]);
+    assert.deepEqual(zahlenVerteilen(["5 20"], { danach: folgeFelder(f).length }), { ok: true, texte: ["5"], rest: ["20"] });
+    antworten({ art: "werte", werte: [5] });
+    const g = (await naechsteAnforderung(f))!;
+    assert.equal(g.felder[0]?.name, "Höhe", "die nächste Frage hat genau das angekündigte Feld");
+    antworten({ art: "werte", werte: [20] });
+    assert.equal((await lauf).status, "fertig");
+    const o = [...zustand.peek().szene.objekte.values()].find((x) => x.art === "koerper")!;
+    naheVec((await geo(o.id)).max, [5, 5, 20]);
+  }
+  // ohne Folgefrage: Überzähliges wird abgewiesen, der Satz nennt das einzige Feld
+  for (const [id, klickPunkt, feld, satz] of [
+    ["koerper.kugel", [0, 0, 0], "Radius", "Zu viele Zahlen – hier gehört nur Radius hinein"],
+    ["kurven.kreis", [0, 0, 0], "Radius", "Zu viele Zahlen – hier gehört nur Radius hinein"],
+    ["kurven.rechteck", [0, 0, 0], "Breite", "Zu viele Zahlen – hier gehören nur Breite und Tiefe hinein"],
+  ] as const) {
+    const { lauf, f } = await felderVon(id, [...klickPunkt]);
+    const namen = leistenZahlen(f).map((x) => x.name);
+    assert.equal(namen[0], feld, `${id}: erstes Feld`);
+    assert.deepEqual(folgeFelder(f), [], `${id}: nichts angekündigt`);
+    const v = zahlenVerteilen(["5 20 7", ""].slice(0, namen.length), { danach: 0 });
+    assert.equal(v.ok, false, `${id}: „5 20 7“ passt nicht`);
+    if (!v.ok) assert.equal(eingabeSatz(v, namen, folgeFelder(f)), satz);
+    assert.equal(zahlenVerteilen(["5 20"].concat(namen.length > 1 ? [""] : []), { danach: 0 }).ok, namen.length > 1, `${id}: „5 20“ ${namen.length > 1 ? "füllt beide Felder" : "passt nicht"}`);
+    antworten({ art: "werte", werte: namen.length > 1 ? [40, 20] : [5] });
+    assert.equal((await lauf).status, "fertig", id);
+  }
+  assert.equal(anforderung.value, null);
 });
 
 await test("Quader mit Mitte und negativer Höhe → Hülle nach unten, Höhe positiv gespeichert, Rahmen gedreht", async () => {

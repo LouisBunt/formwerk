@@ -1,4 +1,4 @@
-// Export-Hinweise aus den Einlagen (F13 D4; früher Druckpause G14/F6a mit Slicer-XML): eingeschlossene Einlagen
+// Export-Hinweise aus den Einlagen (früher Druckpause mit Slicer-XML): eingeschlossene Einlagen
 // (Magnet, Mutter, Gewicht) brauchen eine Pause, Farbwechsel-Einlagen (Relief) einen Wechsel. Formwerk schreibt dafür
 // nichts mehr in die Datei – die Meldung nennt je Teil die Höhe, an der der Slicer anhalten soll:
 // „Platte: Pause bei Z 7,6 mm (Magnete einlegen)“. Gemessen ab der Unterkante der Einheit in Exportlage (flach gelegt

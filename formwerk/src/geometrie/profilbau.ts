@@ -1,4 +1,4 @@
-// Profilbau (Plan „Ideen 1–10“ §2.1 G9a): Kontur2D → Kern-Flächen → Körper, nur über vorhandene Anfragen des
+// Profilbau: Kontur2D → Kern-Flächen → Körper, nur über vorhandene Anfragen des
 // Protokolls v2 – beide Kerne (WASM und fwkern) rechnen also gleich.
 // Weg: je Ring eine geschlossene Polylinie auf der Ebene, EIN regionen-Aufruf für alle Ringe, dann genau die
 // Regionen wählen, die Material sind, und jede hochziehen.
@@ -9,13 +9,13 @@
 // Loch-Scheibe kann so groß sein wie ein anderes Teil).
 // Ohne Löcher und mit genau einer Region je Teil ist jede Region Material: dann entfällt `info` ganz. Jedes Teil
 // liefert mindestens eine Region, Zerfall und Taschen nur mehr.
-// WASM-Speicher (Plan §5.4; Allokator-genau je Lauf, 100 Läufe mit aufraeumen, 19.10.): Quadrat 110 KB,
+// WASM-Speicher (Allokator-genau je Lauf, 100 Läufe mit aufraeumen): Quadrat 110 KB,
 // Quadrat-Ring 186 KB; 10 Quadrate einzeln 304 KB, vereint 1022 KB; 10 Ringe mit Loch einzeln 975 KB, vereint
 // 2351 KB. Teuer ist das Vereinen (EIN Fuse über alle Teile, +0,7 bzw. +1,4 MB), nicht `info` (höchstens ~30 KB je
-// Region – BRepCheck einer ebenen Fläche). Vorschauen mit vielen Teilen (TX, F8 ab W3) darum mit
-// `vereinen: false` und der G4-Liste (§1.3 Nr. 5); der Standard „vereinen“ ist der Ein-Handle-Behelf bis W2.
-// Handles: Der Profilbau gibt nichts frei (kein K0, Plan §1.3 Nr. 15). Jedes neue Handle geht sofort an
-// `belegen` (im Befehl: k.belegen); was nicht Ergebnis ist, steht in `zwischen` – für sicherFreigeben (G5)
+// Region – BRepCheck einer ebenen Fläche). Vorschauen mit vielen Teilen (Text, Inlay) darum mit
+// `vereinen: false` und der Vorschau-Liste; der Standard „vereinen“ ist der frühere Ein-Handle-Behelf.
+// Handles: Der Profilbau gibt nichts frei. Jedes neue Handle geht sofort an
+// `belegen` (im Befehl: k.belegen); was nicht Ergebnis ist, steht in `zwischen` – für sicherFreigeben
 // oder das Aufräumen der Epoche.
 
 import { type BooleanArt, type Ebene, type Handle, KernFehler, type KernV2, type TagHistorie, type Vec3 } from "../kern2/protokoll.ts";
@@ -39,7 +39,7 @@ export interface HochziehOptionen extends ProfilOptionen {
   hoehe: number; // mm längs der Ebenennormale, negativ = dagegen
   boolean?: { art: BooleanArt; ziel: Handle }; // EIN Boolean mit allen Teilen als Werkzeugen
   vereinen?: boolean; // ohne boolean: alle Teile zu einem Handle vereinen (Standard), sonst je Teil ein Körper –
-  //                     Vorschauen ab W3 mit false (Fuse ist der größte Speicherposten, siehe Kopf)
+  //                     Vorschauen mit false (Fuse ist der größte Speicherposten, siehe Kopf)
 }
 export interface HochziehErgebnis {
   koerper: Handle[]; // mit boolean/vereinen genau einer

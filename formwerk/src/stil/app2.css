@@ -1,5 +1,5 @@
-/* Oberfläche 2.0 – Layout nach Fahrplan Abschnitt 3, Design-System „Midnight“ (tokens.css). */
-/* Farbwelten (F14): farbwelten.ts setzt ihre Variablen am :root (themaAnwenden, data-farbwelt) */
+/* Oberfläche 2.0 – Layout und Design-System „Midnight“ (tokens.css). */
+/* Farbwelten: farbwelten.ts setzt ihre Variablen am :root (themaAnwenden, data-farbwelt) */
 /* Fokus (1.0 Feinschliff): jede bedienbare Stelle zeigt einen Ring, sobald die Tastatur sie erreicht. :where hält die
    Regel ohne Gewicht – eigene Fokus-Regeln (Live-Leiste, Panel) gelten weiter. Eingabefelder ohne eigenen Rahmen zeigen
    den Fokus an ihrem Kasten (:focus-within). */
@@ -29,7 +29,7 @@ kbd { font-family: var(--font-mono); font-size: var(--text-7); color: var(--dim)
 .titel2 { grid-area: kopf; display: flex; align-items: center; gap: var(--space-9); padding: 0 0 0 var(--space-7); background: linear-gradient(var(--title-top), var(--title-bot)); border-bottom: 1px solid var(--border-2); -webkit-app-region: drag; user-select: none; }
 .titel2 .marke { font-family: var(--font-display); font-weight: 600; letter-spacing: var(--track-wordmark); color: var(--brand-ink); font-size: var(--text-9); }
 .titel2 .raute { color: var(--accent); }
-/* Wortmarke Runde 2 (F14 §2.5): Logo-Bild + Schriftzug als Vektorbild (scripts/wortmarke-svg.py) */
+/* Wortmarke der Farbwelt Schwarz & Lavendel: Logo-Bild + Schriftzug als Vektorbild (scripts/wortmarke-svg.py) */
 .wortmarke.graffiti { display: inline-flex; align-items: center; gap: 7px; }
 .wortmarke.graffiti .wm-logo { width: 22px; height: 22px; border-radius: var(--r-5); display: block; box-shadow: 0 0 0 1px var(--accent-border); }
 .wortmarke.graffiti .wm-schrift { display: block; height: 25px; width: auto; }
@@ -42,7 +42,7 @@ kbd { font-family: var(--font-mono); font-size: var(--text-7); color: var(--dim)
 .titel-mitte { flex: 1; text-align: center; color: var(--muted); font-size: var(--text-8); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .titel-mitte .version { font-family: var(--font-mono); font-size: var(--text-7); color: var(--faint); margin-left: var(--space-5); }
 
-/* ── App-Rahmen (F0-4): Menüleiste, Startfenster, Einstellungen, Dialoge ─────────────────────────────────── */
+/* ── App-Rahmen: Menüleiste, Startfenster, Einstellungen, Dialoge ─────────────────────────────────── */
 .titel2 { gap: var(--space-5); }
 .titel2 .marke { margin-right: var(--space-3); white-space: nowrap; }
 .menueleiste { display: flex; gap: 1px; -webkit-app-region: no-drag; }
@@ -86,6 +86,14 @@ button.gefahr:hover { border-color: var(--danger); color: #f87171; }
 .rahmen-dialog { background: var(--panel); border: 1px solid var(--border); border-radius: var(--r-10); color: var(--text-soft); box-shadow: 0 24px 60px rgba(0, 0, 0, .55); }
 .rahmen-dialog h3 { margin: 0 0 var(--space-3); color: var(--text); font-size: var(--text-10); font-weight: 600; }
 .rahmen-dialog.nachfrage, .rahmen-dialog.ueber { width: 440px; padding: 18px 20px; }
+/* Erstwahl der mitgelieferten Plugins */
+.rahmen-dialog.erstwahl { width: 480px; padding: 18px 20px; }
+.ew-liste { list-style: none; margin: var(--space-6) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-4); }
+.ew-liste label { display: grid; grid-template-columns: auto 1fr; column-gap: var(--space-4); align-items: baseline; cursor: pointer; }
+.ew-liste input[type="checkbox"] { accent-color: var(--accent-hi); }
+.ew-liste input[type="checkbox"]:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 2px; }
+.ew-name { font-weight: 600; }
+.ew-hilfe { grid-column: 2; color: var(--dim); font-size: var(--text-7); line-height: var(--leading-tight); }
 .rahmen-dialog p { margin: var(--space-2) 0; color: var(--muted); }
 .ueber .u-marke { font-family: var(--font-display); font-weight: 600; letter-spacing: var(--track-wordmark); color: var(--brand-ink); font-size: var(--text-14); }
 .ueber .raute { color: var(--accent); }
@@ -180,6 +188,12 @@ button.gefahr:hover { border-color: var(--danger); color: #f87171; }
 .e-muster.leer { display: grid; place-items: center; background: var(--card-alt); color: var(--accent-hi); font-size: var(--text-10); }
 .e-eigen { margin: var(--space-2) 0 var(--space-4); padding: 0 var(--space-5); border-left: 2px solid var(--accent-border); }
 .e-klein.warn { color: var(--danger); border-color: var(--danger); }
+.e-plugin .e-plugin-fehler { color: var(--danger); }
+.e-plugin-konsole { margin: 0 0 var(--space-4); padding: var(--space-3) var(--space-5); background: var(--card); border: 1px solid var(--border); border-radius: var(--r-6); max-height: 220px; overflow: auto; font-size: var(--text-7); color: var(--text-soft); }
+.e-plugin-neu { display: inline-flex; gap: var(--space-3); align-items: center; flex: 1; min-width: 0; }
+.e-k-eintrag { padding: var(--space-2) 0; border-bottom: 1px solid var(--border-2); overflow-wrap: anywhere; }
+.e-k-kopf { color: var(--dim); }
+.e-k-stapel { margin: var(--space-1) 0 0; font-family: var(--font-mono); font-size: var(--text-7); color: var(--muted); white-space: pre-wrap; }
 .e-wert input[type="color"] { width: 40px; height: 24px; padding: 0; border: 1px solid var(--border); border-radius: var(--r-5); background: var(--card); cursor: pointer; }
 .e-themen { display: grid; grid-template-columns: repeat(5, 1fr); gap: var(--space-4); margin-bottom: var(--space-3); }
 .e-vorschlaege { display: inline-flex; gap: 5px; margin-right: var(--space-4); vertical-align: middle; }
@@ -220,7 +234,7 @@ button.gefahr:hover { border-color: var(--danger); color: #f87171; }
 
 /* Befehlsleiste */
 .befehlsleiste { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-7); padding: var(--space-2) var(--space-7); background: var(--bar); border-bottom: 1px solid var(--border-2); min-width: 0; }
-/* Kontextleiste (F13 A2) einzeilig: bis zu 10 Werkzeuge dürfen die Leiste nicht umbrechen – sonst springt die Ansicht
+/* Kontextleiste einzeilig: bis zu 10 Werkzeuge dürfen die Leiste nicht umbrechen – sonst springt die Ansicht
    darunter, sobald ein Befehl startet (mitten im Zug am Drehring) */
 /* Rollbar ohne Balken: ein Balken (oder weggelassene Tastenkappen) änderte die Höhe gegenüber der Befehlsleiste – die 3D-Fläche
    spränge beim Befehlsstart (1.0: bei 1280 px reichen die Vorschläge in der Klassisch-Anordnung über den Rand, Umschalt+Rad rollt) */
@@ -237,11 +251,18 @@ button.gefahr:hover { border-color: var(--danger); color: #f87171; }
 /* Hinweis und darunter Zusatzinfo oder Ablehnung */
 .b-text { flex: 1 1 200px; min-width: 160px; display: flex; flex-direction: column; justify-content: center; gap: 1px; overflow: hidden; }
 .b-hinweis { color: var(--text-quiet); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* „Schritt 1 von 2“ über dem Hinweis (Befehle mit mehreren Schritten) */
+.b-schritt { color: var(--accent-hi); font-size: var(--text-8); font-weight: 600; white-space: nowrap; }
+/* „Mehr ▾“ / „Weniger ▴“: Gruppen und Felder mit `erweitert` in „Geführt“ (Leiste und rechte Spalte) */
+.mehr-knopf { align-self: flex-start; background: none; border: 1px solid var(--border-2); border-radius: var(--r-5); color: var(--text-quiet); font-size: var(--text-8); padding: 1px 8px; cursor: pointer; white-space: nowrap; }
+.mehr-knopf:hover { color: var(--text); border-color: var(--accent-border); }
+.befehl-panel > .mehr-knopf { margin: 0 var(--space-6) var(--space-5); }
 .b-info { font-family: var(--font-mono); font-size: var(--text-7); color: var(--meta); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .i-zeile + .i-zeile::before { content: "·"; color: var(--faint); margin: 0 var(--space-3); }
 .i-name { color: var(--dim); }
 .i-wert { color: var(--text-quiet); }
-.b-abgelehnt { color: #f87171; font-size: var(--text-8); font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Der Grund einer Ablehnung bricht um, statt abgeschnitten zu werden – der Rat steht meist am Ende; die Leiste wächst */
+.b-abgelehnt { color: #f87171; font-size: var(--text-8); font-weight: 600; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .befehlsleiste.abgelehnt { border-bottom-color: var(--danger); box-shadow: inset 0 0 0 1px rgba(239, 68, 68, .55); }
 /* Fernsteuerung bedient den Befehl: Leiste zeigt nur mit, Esc bricht ab */
 .b-fern { color: var(--accent-hi); background: var(--accent-bg); border: 1px solid var(--accent-border); border-radius: var(--r-10); padding: 1px 8px; font-size: var(--text-8); white-space: nowrap; cursor: help; }
@@ -258,7 +279,7 @@ button.gefahr:hover { border-color: var(--danger); color: #f87171; }
 .feld-einheit { color: var(--dim); font-size: var(--text-7); }
 .feld-startwert { color: var(--meta); font-size: var(--text-7); cursor: pointer; background: none; border: 0; padding: 0; }
 .feld-startwert:hover { color: var(--accent-hi); }
-/* Übrige Felder der Leiste (G2a): erstes Textfeld, Regler, Schalter, Datei – bewusst nicht .feld: tastatur.ts
+/* Übrige Felder der Leiste: erstes Textfeld, Regler, Schalter, Datei – bewusst nicht .feld: tastatur.ts
    liest .befehlsleiste .feld input als Zahlenfelder */
 .lfeld { display: flex; align-items: center; gap: 5px; background: var(--card); border: 1px solid var(--border); border-radius: var(--r-6); padding: var(--space-1) var(--space-3); }
 .lfeld:focus-within { border-color: var(--accent-hi); }
@@ -303,7 +324,7 @@ button.gefahr:hover { border-color: var(--danger); color: #f87171; }
 .w-titel { font-size: var(--text-7); letter-spacing: var(--track-label, 1px); color: var(--dim); padding: var(--space-6) var(--space-6) var(--space-3); }
 .w-titel .zahl { color: var(--meta); margin-left: var(--space-3); }
 .w-knoepfe { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; padding: 0 var(--space-4); }
-.w-knopf { display: flex; align-items: center; gap: var(--space-3); background: var(--card-alt); border: 1px solid transparent; border-radius: var(--r-6); padding: 5px 7px; cursor: pointer; text-align: left; color: var(--tool-label); min-width: 0; }
+.w-knopf { display: flex; align-items: center; gap: var(--space-3); background: var(--card-alt); border: 1px solid transparent; border-radius: var(--r-6); padding: 5px 0 5px 7px; cursor: pointer; text-align: left; color: var(--tool-label); min-width: 0; } /* rechts kein Rand: so passen auch Namen wie „Lampenschirm“ in die Zeile, ohne mitten im Wort umzubrechen */
 .w-knopf:hover { background: var(--raised); color: var(--text); }
 .w-knopf.an { background: var(--accent-bg); border-color: var(--accent-border); color: var(--text); }
 .w-knopf.bald { opacity: .45; }
@@ -338,13 +359,13 @@ button.gefahr:hover { border-color: var(--danger); color: #f87171; }
 .hud2 { position: absolute; background: var(--surface-overlay); border: 1px solid var(--border); border-radius: var(--r-9); padding: 5px; display: flex; gap: var(--space-2); z-index: 4; }
 .modi { top: 28px; left: 32px; }
 .ansichten2 { top: 28px; right: 12px; }
-/* Lineal (F13 A1): oben 18 px, links 22 px, Ecke „cm“; Marken aus lineal.ts (Lineal.tsx) */
-/* Maße am Objekt (F13 A5) */
+/* Lineal: oben 18 px, links 22 px, Ecke „cm“; Marken aus lineal.ts (Lineal.tsx) */
+/* Maße am Objekt */
 .masse { position: absolute; inset: 0; pointer-events: none; z-index: 7; }
 .masse-linien { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .masse-linien line { stroke: var(--ansicht-mass); stroke-width: 1; }
 .masse-linien circle { fill: var(--ansicht-mass); }
-.masse-linien .mass-pfeil { fill: var(--ansicht-mass); } /* F11 B3: Körpermaße */
+.masse-linien .mass-pfeil { fill: var(--ansicht-mass); } /* Körpermaße */
 .mass-etikett { position: absolute; transform: translate(-50%, -50%); pointer-events: auto; font-family: var(--font-mono); font-size: var(--text-8); padding: 1px 6px; border-radius: var(--r-5); background: var(--surface-overlay-strong); border: 1px solid var(--ansicht-mass); color: var(--text); cursor: pointer; white-space: nowrap; }
 .mass-etikett:disabled { cursor: default; opacity: .8; pointer-events: none; } /* nur Anzeige: Klicks gehen in die Ansicht */
 /* 1.1 Panel „Messen“ (MessenPanel.tsx) */
@@ -380,15 +401,15 @@ button.gefahr:hover { border-color: var(--danger); color: #f87171; }
 .chip.an { background: var(--accent-bg); border-color: var(--accent-border); color: var(--text); }
 .mass-hud { position: fixed; z-index: 20; pointer-events: none; display: flex; flex-direction: column; gap: 1px; background: var(--surface-overlay-strong); border: 1px solid var(--accent-border); border-radius: var(--r-6); padding: 4px 7px; font-family: var(--font-mono); font-size: var(--text-7); color: var(--text-quiet); }
 .mass-hud .fang { color: var(--accent-hi); }
-/* Namen der Konstruktionsebenen (F11 A2) an ihrer Ecke; verwaist kursiv mit Grund im Tooltip */
+/* Namen der Konstruktionsebenen an ihrer Ecke; verwaist kursiv mit Grund im Tooltip */
 .ebene-name { position: absolute; z-index: 5; pointer-events: none; font-family: var(--font-mono); font-size: var(--text-7); color: var(--ansicht-ebene, #2dd4bf); opacity: 0.85; white-space: nowrap; }
 .ebene-name.an { opacity: 1; font-weight: 600; }
 .ebene-name.verwaist { font-style: italic; opacity: 0.7; pointer-events: auto; cursor: help; }
-/* Fangsymbol im Bildschirmraum (F11 A1): 14 px am gefangenen Punkt, Merkpunkte als kleine Kreuze */
+/* Fangsymbol im Bildschirmraum: 14 px am gefangenen Punkt, Merkpunkte als kleine Kreuze */
 .fang-symbol { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 19; pointer-events: none; overflow: visible; }
 .fang-symbol path { fill: none; stroke: var(--ansicht-fang, var(--accent-hi)); stroke-width: 1.6; vector-effect: non-scaling-stroke; }
 .fang-symbol .merkpunkt { stroke-width: 1.2; opacity: 0.8; }
-/* Skizzenmodus (F11 B1): Chip oben mittig – Name, Freiheitsgrade, „Fertig (Esc)“ */
+/* Skizzenmodus: Chip oben mittig – Name, Freiheitsgrade, „Fertig (Esc)“ */
 .e-skizzenregeln { margin-top: var(--space-4); display: flex; flex-direction: column; gap: var(--space-2); font-size: var(--text-8); }
 .e-skizzenregeln .e-zeile { display: flex; justify-content: space-between; align-items: center; }
 .e-regeln { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-1); max-height: 180px; overflow: auto; }
@@ -398,13 +419,13 @@ button.gefahr:hover { border-color: var(--danger); color: #f87171; }
 .e-regeln li.vorschlag span { font-style: italic; }
 .e-regeln li.konflikt span { color: var(--ansicht-fehler); }
 .e-regeln .e-weg, .e-regeln .e-klein { font-size: var(--text-8); padding: 0 5px; border-radius: var(--r-4); border: 1px solid var(--border); background: transparent; color: var(--text); cursor: pointer; }
-/* F11 B2/B3: Symbole der Bedingungen und Maßzahlen der aktiven Skizze */
+/* Symbole der Bedingungen und Maßzahlen der aktiven Skizze */
 .skizzen-zeichen { position: absolute; inset: 0; pointer-events: none; z-index: 7; }
-.skizzen-zeichen .masse-linien .getrieben line { stroke-dasharray: 3 3; } /* F11 B3: getriebene Skizzenmaße gestrichelt */
+.skizzen-zeichen .masse-linien .getrieben line { stroke-dasharray: 3 3; } /* getriebene Skizzenmaße gestrichelt */
 .sk-symbol { position: absolute; transform: translate(-50%, -50%); pointer-events: auto; min-width: 13px; height: 13px; line-height: 13px; text-align: center; font-size: var(--text-8); border-radius: var(--r-3); background: var(--surface-overlay-strong); border: 1px solid var(--ansicht-skizze-frei); color: var(--text); cursor: pointer; user-select: none; }
 .sk-symbol.auto { opacity: .55; }
 .sk-symbol.vorschlag { opacity: .45; border-style: dashed; }
-.skizzen-zeichen.durch .sk-symbol, .skizzen-zeichen.durch .sk-mass { pointer-events: none; } /* K1: Punkte setzen geht vor */
+.skizzen-zeichen.durch .sk-symbol, .skizzen-zeichen.durch .sk-mass { pointer-events: none; } /* Punkte setzen geht vor */
 .sk-symbol.nur-hover { opacity: 0; }
 .sk-symbol:hover, .sk-symbol.gewaehlt { opacity: 1; border-color: var(--accent-hi); }
 .sk-symbol .sk-weg { position: absolute; left: 14px; top: -2px; font-size: var(--text-8); line-height: 12px; padding: 0 3px; border-radius: var(--r-3); border: 1px solid var(--ansicht-fehler); background: var(--surface-overlay-strong); color: var(--ansicht-fehler); cursor: pointer; }
@@ -422,6 +443,9 @@ button.gefahr:hover { border-color: var(--danger); color: #f87171; }
 .meldung2.warnung { border-color: var(--ansicht-beruehrung, #f59e0b); }
 .leer-start2 { position: absolute; inset: 0; display: flex; flex-direction: column; gap: var(--space-4); align-items: center; justify-content: center; color: var(--dim); font-size: var(--text-10); pointer-events: none; }
 .leer-start2 .klein { font-size: var(--text-8); }
+/* Geführt: der Hinweis bleibt zwischen Lineal und Rand und bricht zentriert um, statt über die Ansicht hinauszuragen */
+.app2[data-anordnung="gefuehrt"] .leer-start2 { padding: var(--lineal-oben, 0px) var(--space-9) 0 calc(var(--lineal-links, 0px) + var(--space-9)); text-align: center; text-wrap: balance; }
+.app2[data-anordnung="gefuehrt"] .leer-start2 .klein { max-width: 100%; }
 .auswahl-rechteck { position: absolute; border: 1px solid var(--accent-hi); background: rgba(168, 85, 247, .08); pointer-events: none; z-index: 6; }
 .auswahl-rechteck.kreuzend { border-style: dashed; background: rgba(91, 189, 122, .07); border-color: var(--ok); }
 .leistungs-hud { position: absolute; right: 14px; bottom: 140px; padding: var(--space-4) var(--space-5); border-radius: var(--r-7); background: var(--surface-overlay); border: 1px solid var(--border); font-family: var(--font-mono); font-size: var(--text-7); line-height: 1.6; color: var(--muted); pointer-events: none; z-index: 5; text-align: right; }
@@ -457,12 +481,12 @@ button.gefahr:hover { border-color: var(--danger); color: #f87171; }
 .badge { margin-left: var(--space-3); background: var(--danger); color: #fff; border-radius: var(--r-8); padding: 0 5px; font-size: var(--text-7); }
 .e-rueckfrage { flex-direction: column; gap: var(--space-2); }
 
-/* Rechte Spalte: Reiter „Befehl“ – Regler-Panel (G2b): Abschnitte mit Seitenfeldern und Seiten-Gruppen, Ablehnung,
-   vollständige Zusatzinfo des laufenden Befehls. Farben nur über Tokens (andockbar und themenfähig, UI1/UI2). */
+/* Rechte Spalte: Reiter „Befehl“ – Regler-Panel: Abschnitte mit Seitenfeldern und Seiten-Gruppen, Ablehnung,
+   vollständige Zusatzinfo des laufenden Befehls. Farben nur über Tokens (andockbar und themenfähig). */
 .p-abschnitt { display: flex; flex-direction: column; gap: var(--space-5); padding: 0 var(--space-6) var(--space-6); }
 .p-abschnitt + .p-abschnitt { border-top: 1px solid var(--border-2); padding-top: var(--space-5); }
 .p-abschnitt-titel { font-size: var(--text-7); letter-spacing: var(--track-label, 1px); color: var(--meta); text-transform: uppercase; }
-/* F13 D2: einklappbare Abschnitte (Passung, Zugaben) – Titel als Knopf ohne eigenen Rahmen */
+/* einklappbare Abschnitte (Passung, Zugaben) – Titel als Knopf ohne eigenen Rahmen */
 .p-abschnitt-titel.klappbar { background: none; border: 0; padding: 0; text-align: left; cursor: pointer; font: inherit; font-size: var(--text-7); }
 .p-abschnitt-titel.klappbar:hover, .p-abschnitt-titel.klappbar:focus-visible { color: var(--text); }
 .p-abschnitt.zu { gap: 0; }
@@ -525,8 +549,8 @@ button.gefahr:hover { border-color: var(--danger); color: #f87171; }
 /* getippter Abstand (Zahl während des Ziehens): ersetzt die Maus – deutlich als Eingabe erkennbar */
 .zug-hud.getippt { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent-border); }
 
-/* Bearbeiten (R2, erzeuger/bearbeiten.ts): Erzeuger-Zeile, Druckhilfe-Zustand und Merkmale in den Eigenschaften,
-   Marken im Outliner, gesperrte Vorschläge (Gr5: Abziehen/Schneiden mit einer Druckhilfe als Werkzeug) */
+/* Bearbeiten (erzeuger/bearbeiten.ts): Erzeuger-Zeile, Druckhilfe-Zustand und Merkmale in den Eigenschaften,
+   Marken im Outliner, gesperrte Vorschläge (Abziehen/Schneiden mit einer Druckhilfe als Werkzeug) */
 .e-abschnitt { display: flex; flex-direction: column; gap: 5px; margin: var(--space-5) var(--space-6) 0; padding: var(--space-4) var(--space-5); border: 1px solid var(--border); border-radius: var(--r-8); background: var(--card); font-size: var(--text-8); }
 .e-kopf { color: var(--text-soft); }
 .e-art { color: var(--dim); }
@@ -552,6 +576,6 @@ button.gefahr:hover { border-color: var(--danger); color: #f87171; }
 .o-marke.warn { color: var(--danger); font-weight: 600; }
 .o-marke.gesperrt { color: var(--faint); }
 .vorschlag:disabled { color: var(--faint); background: transparent; border-style: dashed; cursor: not-allowed; }
-/* Einstellungen → Fang: Fangarten als Haken nebeneinander (F11 §2) */
+/* Einstellungen → Fang: Fangarten als Haken nebeneinander */
 .e-haken-liste { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-6); }
 .e-haken { display: inline-flex; align-items: center; gap: var(--space-2); font-size: var(--text-7); color: var(--text-quiet); cursor: pointer; }

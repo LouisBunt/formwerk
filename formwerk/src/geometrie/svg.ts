@@ -1,13 +1,13 @@
-// SVG-Pfadtext lesen und schreiben (Plan „Ideen 1–10“ §2.1 G9b, Paket W2-3) – rein, ohne Kern und ohne DOM.
+// SVG-Pfadtext lesen und schreiben – rein, ohne Kern und ohne DOM.
 // Zwei Aufgaben:
 // 1. Speichern: Eine Kontur2D wird als Pfadtext „M x y L x y … Z“ mit höchstens 4 Nachkommastellen geschrieben
-//    (F8: die Inlay-Kontur K steht so im Merkmal, als ParamWert ≤ 64 KB). Konturen in Normalform liegen schon auf
+//    (die Inlay-Kontur K steht so im Merkmal, als ParamWert ≤ 64 KB). Konturen in Normalform liegen schon auf
 //    dem Raster PRAEZISION = 1e-4 – Schreiben und Lesen sind dann verlustfrei (Fläche, Ringzahl, jede Ecke gleich).
 // 2. Lesen: die vollständige Pfad-Grammatik von SVG 1.1/2 (M L H V C S Q T A Z, absolut und relativ, implizite
 //    Wiederholung, kompakte Zahlen wie „1.5.5“ oder „-.5e-1“, Bogen-Flags ohne Trenner wie „a1 1 0 00.5.5“).
 //    Kurven werden zu Sehnenzügen mit Abweichung ≤ toleranz – dieselbe Sehnentoleranz wie in kontur2d.ts. Nutzer:
-//    gespeicherte Konturen (F8), Schrift-Umrisse (TX: fontkit liefert Glyphen als Pfadtext, TrueType quadratisch,
-//    CFF kubisch), später SVG-Import (F8 v1.1, Fahrplan D). Das Dokument selbst (viewBox, Einheiten, transform,
+//    gespeicherte Konturen, Schrift-Umrisse (Text: fontkit liefert Glyphen als Pfadtext, TrueType quadratisch,
+//    CFF kubisch) und der SVG-Import. Das Dokument selbst (viewBox, Einheiten, transform,
 //    stroke) gehört zum Import, nicht hierher.
 // Koordinaten werden NICHT gespiegelt: Pfadtext ist hier nur die Schreibweise der Konturkoordinaten (u, v). Die
 // y-Achse nach unten aus SVG-Dateien kehrt erst der Dokument-Import um.

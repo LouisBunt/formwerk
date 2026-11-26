@@ -1,5 +1,5 @@
-// F7: tatsächliches ReglerPanel für S1/S2 und Stift ohne Electron. Seit F13 ohne Spielprobe und Einmessen; Passung,
-// axialer Spalt und Stiftloch-Zugabe sind Felder mit Startwert (Abschnitte „Passung“/„Zugaben“, eingeklappt).
+// Scharnier: tatsächliches ReglerPanel für S1/S2 und Stift ohne Electron. Seit 0.8.6 ohne Spielprobe und Einmessen;
+// Passung, axialer Spalt und Stiftloch-Zugabe sind Felder mit Startwert (Abschnitte „Passung“/„Zugaben“, eingeklappt).
 import assert from "node:assert/strict";
 import { render } from "preact-render-to-string";
 import type { Anforderung } from "../src/befehle/rahmen.ts";
@@ -13,7 +13,7 @@ const {fragenMitWerten}=await import("../src/erzeuger/ablauf.ts");
 const {einstellen}=await import("../src/zustand/einstellungen.ts");
 const {katalogAnmelden}=await import("../src/befehle/katalog.ts");
 const {befehl}=await import("../src/befehle/register.ts");
-const {STANDARD,nachschlagen}=await import("../src/befehle/tasten.ts");
+const {standardBelegung,nachschlagen}=await import("../src/befehle/tasten.ts");
 const quellen=[{id:"a",min:[-21,0,0],max:[-1,50,8],kante:{typ:"linie",a:[-1,0,8],b:[-1,50,8]}},{id:"b",min:[1,0,0],max:[21,50,8],kante:{typ:"linie",a:[1,0,8],b:[1,50,8]}}];
 const p={...SCHARNIER.vorgaben(),durchmesser:8,anzahl:5,laenge:40,quelle:JSON.stringify({version:1,situation:"S1",quellen,brep:["SSR-Grundteil","SSR-Klappe"]})};
 function html(f:Fragen|Omit<Anforderung,"beantworten">){const a:Anforderung={...f,hinweis:f.hinweis??"Scharnier",punkt:false,fertigErlaubt:true,beantworten:()=>{}};aktiv.value={id:"druck.scharnier",name:"Scharnier",quelle:"nutzer"};anforderung.value=a;letzteFrage.value=a;return render(<><Befehlsleiste/><ReglerPanel f={a}/></>);}
@@ -58,11 +58,11 @@ await test("Passung und Zugaben eingeklappt; aufgeklappt mit Startwerten (axial 
  assert.deepEqual(["axialMin","zugabe","wand","spalt"].map(id=>f.felder.find(x=>x.id===id)?.startwert),[.4,.2,.9,.3]);
  einstellen("abschnitteOffen",[]);
 });
-await test("Scharnier ausführbar, Spielprobe und Einmessen gibt es seit F13 nicht mehr; J startet das Scharnier",()=>{
+await test("Scharnier ausführbar, Spielprobe und Einmessen gibt es seit 0.8.6 nicht mehr; J startet das Scharnier",()=>{
  katalogAnmelden();scharnierAnmelden();
  assert.equal(typeof befehl("druck.scharnier")?.ausfuehren,"function");
  for(const id of ["druck.scharnierProbe","druck.scharnierEinmessen"])assert.equal(befehl(id),undefined,id);
- assert.equal(nachschlagen(STANDARD,"j",false),"druck.scharnier");
+ assert.equal(nachschlagen(standardBelegung(),"j",false),"druck.scharnier");
 });
 aktiv.value=null;anforderung.value=null;letzteFrage.value=null;
 console.log(`${n}/${n} Scharnier-SSR-Tests grün`);

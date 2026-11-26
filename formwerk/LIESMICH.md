@@ -1,19 +1,19 @@
 # Formwerk
 
-CAD für den 3D-Druck: Direktmodellieren wie Plasticity, mit freien Bausteinen – Electron + Preact + three.js, als
-Rechenkern OpenCascade (nativ als fwkern, sonst WASM) statt Parasolid. Formwerk kennt keinen Drucker: Maße gelten wie
+CAD für den 3D-Druck: Direktmodellieren mit freien Bausteinen – Electron + Preact + three.js, als
+Rechenkern OpenCascade (nativ als fwkern, sonst WASM). Formwerk kennt keinen Drucker: Maße gelten wie
 eingegeben, Passungen und Zugaben sind Felder mit Startwerten, und das Teil geht als 3MF, STL & Co. an den Slicer.
-Plan und Stand: `../fahrplan.md`, Funktionsbeschreibungen in `../entwurf/funktionen/`.
+Weitere Handbücher: [Plugins](../docs/plugins.md) und [Fernsteuerung: Terminal und MCP](../docs/fernsteuerung.md).
 
 ## Bedienung
 
 | Taste | Wirkung |
 |---|---|
-| Leertaste · Strg+K | Befehlssuche (deutsch/englisch: „hochziehen“, „fillet“, „countersink“ …) |
+| Leertaste · Strg+K | Befehlssuche (deutsch/englisch: „hochziehen“, „fillet“, „countersink“ …); in „Geführt“ nur Strg+K und das Suchfeld oben |
 | F1 · „?“ im Kopf | Hilfe – bei laufendem Werkzeug (oder über einem Werkzeug-Knopf) gleich dessen Eintrag (siehe „Neu in 1.0 – Hilfe“) |
 | 1 / 2 / 3 / 4 | Auswahl: Körper / Fläche / Kante / Kurve |
 | E · B · C · G | Hochziehen · Rundung · Fase · Verschieben (dann x/y/z sperrt die Achse) |
-| M · Umschalt+M | Messen · Maß am Körper anklicken und ändern (F11 B3) |
+| M · Umschalt+M | Messen · Maß am Körper anklicken und ändern |
 | R · S | Drehen · Skalieren (Wert tippen, x/y/z Achse, b Drehpunkt – siehe „Neu in 0.8.5“) |
 | L | Bohrung (Schrauben, Muttern, Einschmelzmuttern – siehe unten) |
 | P · D · F | Ausschnitt · Auswahl auf den Boden legen · Ansicht auf die Auswahl (siehe „Neu in 0.8.6“) |
@@ -32,6 +32,123 @@ Plan und Stand: `../fahrplan.md`, Funktionsbeschreibungen in `../entwurf/funktio
 | A · X (Skizze) | Bogen (a schaltet 3-Punkt / Mittelpunkt / tangential) · Trimmen (Schere, nur im Skizzenmodus) – siehe „Neu in 0.9 (Teil 1)“ |
 | Umschalt+M · B/C/O (Skizze) | Maß – in einer Skizze das Skizzenmaß, sonst das Körpermaß · im Skizzenmodus: Ecke runden / fasen, Kurvenversatz – siehe „Neu in 0.9 (Teil 2)“ |
 
+### Neu in 1.2 – Plugins
+
+- **Plugins:** Erzeuger kommen als Plugins. Unter Einstellungen → Plugins stehen die mitgelieferten und die eigenen
+  (Ordner `~/Formwerk/Plugins`, Pakete `.fwplugin`): an- und ausschalten, installieren, entfernen, „Neues Plugin“,
+  „Kopie zum Ändern“, „Teilen“. Speichern der `plugin.js` lädt den Code im laufenden Programm neu; Fehler stehen in der
+  Konsole des Plugins. Beim ersten Start sind alle mitgelieferten an; bringt ein Update neue, wählst du, welche an sind.
+  Jedes Plugin läuft abgeschottet in einer eigenen Zelle (kein Netz, keine Dateien).
+- **Mitgeliefert:** Vase, Gridfinity und Drehknopf (wie bisher, jetzt als Plugins – alte Projekte rechnen unverändert),
+  dazu neu:
+  - **Deko:** Schneeflocke, Stern, Christbaumschmuck mit Kappe (Vasenmodus), Lampenschirm und Windlicht mit Waben-,
+    Rauten-, Schlitz- oder Voronoi-Durchbrüchen, Übertopf mit Untersetzer – alles ohne Stützen druckbar.
+  - **Stapelboxen:** Stapelbox und Regalkiste (Stapelrand, Auflage- oder Schiebedeckel, Grifflöcher, Sichtöffnung,
+    Etikettfeld, Fächer; frei oder im Gridfinity-Innenraster) und der Fach-Teiler (Innenmaß eines Fachs → gleiche Boxen).
+  - **Lochwand:** Platten im Schlitzraster (passt zu IKEA SKÅDIS, keine Verbindung zu IKEA), als 38-mm-Vierkant- oder
+    1-Zoll-Lochwand und als Französische Leiste; Haken, Becher und Ablagen mit passender Aufnahme oder flacher Rückwand.
+- **Für Plugin-Autoren:** Typen in `plugins/formwerk.d.ts` – neu `normalisieren(p)` (Werte angleichen, z. B. Vorlagen)
+  und Zahlen mit `auswahl` (feste Werte als Wahl). Neue Parameter dürfen dazukommen: gespeicherte Teile bekommen den
+  Startwert.
+
+### Neu in 1.2 – Robust gegen Abstürze und Datenverlust
+
+- **Speichern übersteht Absturz und Stromausfall:** Projekte, Autosave und Sicherungen werden erst vollständig auf die
+  Platte geschrieben und dann in einem Zug ausgetauscht – eine halb geschriebene Datei gibt es nicht mehr. Schlägt eine
+  Sicherungskopie fehl, steht das sichtbar da. Eine wartende Wiederherstellung überschreibt der Autosave nicht.
+- **Die Berechnung fällt aus – du arbeitest weiter:** Stürzt die Berechnung ab oder hängt sie, sagt ein Band, was los
+  ist, und bietet je nach Lage Auswege an: „Neu starten“, „Letzte Sicherung öffnen“ oder „Mit eingebautem Rechner
+  weiterarbeiten“ (rechnet sie nur lange, gibt es „Neu starten“). Nach einem Neustart sind deine Teile wieder da.
+  Formwerk beendet dabei nie etwas von selbst. In der Befehlssuche: „Berechnung neu starten“. Startet die Berechnung
+  dreimal in Folge nicht, startet Formwerk sie nicht mehr von selbst; „Neu starten“ versucht es wieder.
+- **Beschädigte Sitzungsdaten:** Ein kaputter Eintrag kommt beiseite, der Rest wird wiederhergestellt.
+- **Absturz der Oberfläche:** Die Oberfläche lädt neu und nennt den Grund. Stürzt sie innerhalb einer Minute mehr als
+  dreimal ab, lädt Formwerk nicht noch einmal, sondern zeigt eine Fehlerseite mit Auswegen. Scheitert das Zeichnen,
+  erscheint eine Ersatzansicht mit „Notsicherung speichern“.
+- **Eingebaute Berechnung:** öffnet auch Projekte, die mit der schnellen Berechnung gespeichert wurden, und erholt sich
+  selbst von einem Ausfall.
+- **Verbinden, Abziehen, Schneiden – geprüftes Ergebnis:** Formwerk prüft jedes Ergebnis gegen die Ausgangskörper.
+  Hat ein Werkzeug nichts bewirkt, obwohl es den Körper schneidet, ging ein Körper verloren oder fehlt ein Stück, kommt
+  eine Fehlermeldung mit dem betroffenen Werkzeug statt eines falschen Teils. Die Prüfung findet nicht jeden denkbaren
+  Fehler: ein verlorener Teilschnitt eines sonst wirksamen Werkzeugs bleibt außerhalb der bekannten Gefahrenlagen
+  unbemerkt. Werkzeuge, die Formwerk selbst baut (Bohrungen, Taschen, Muster), bekommen fast achsparallele Richtungen
+  vorher angeglichen – dort lag die häufigste Ursache.
+- **Rundung und Fase lassen den Körper heil:** Passte eine Rundung oder Fase nicht, konnte der Ausgangskörper bisher
+  unbemerkt Schaden nehmen (falsches Volumen, eine verdrehte Fläche). Beide rechnen jetzt auf einer Kopie – wird die
+  Rundung abgelehnt, bleibt der Körper, wie er war.
+- **Abgeschotteter Rechenkern (Linux):** Der Kern, der fremde STEP-, BREP- und IGES-Dateien liest, startet keine
+  Programme, erreicht weder Netz noch andere Dienste, schreibt nur in seine eigenen Ordner und liest sonst nur System-
+  und Programmdateien. Eine präparierte Datei, die ihn zum Absturz bringt, kommt so nicht an deine Dokumente und nicht
+  an den Rest des Rechners.
+- **Beschädigte Projektdatei:** Lässt sich ein Körper nicht lesen, nennt die Meldung ihn („Shape … lässt sich nicht
+  lesen“), und die vorherige Szene bleibt stehen.
+- **Plugins brauchen weniger Speicher:** Die mitgelieferten Plugins teilen sich einen Prozess (rund 140 MB statt rund
+  600 MB). Eigene Plugins bleiben jedes für sich abgeschottet.
+- **Updates:** Formwerk sucht nur in einem Ordner, den du selbst gewählt hast (Einstellungen → Allgemein → Updates). Eine
+  Vorgabe gibt es nicht mehr.
+
+### Neu in 1.2 – Leichter anfangen
+
+- **Werkstatt bleibt, wie sie war:** Die Alltagssprache gilt nur auf dem Anfängerweg und in „Geführt“; Werkstatt,
+  Werkbank und Klassisch behalten ihre Fachwörter (etwa „Netzkörper“, „Kern startet …“).
+- **Hochziehen nur, wenn es geht:** In allen Anordnungen bietet Formwerk „Hochziehen“ erst an, wenn eine geschlossene
+  Zeichnung da ist – vorher führte der Befehl in eine Sackgasse.
+- **Erster Start:** Beim ersten Start fragt Formwerk „Ich bin neu“ oder „Ich kenne CAD“: neu = Anordnung Geführt, Maus
+  Einfach und die Übung „Dein erstes Teil“; CAD = Werkstatt wie gewohnt. Die mitgelieferten Plugins sind in beiden
+  Fällen an. Die Frage ersetzt dort die Einführung (weiter über Hilfe → Einführung); wer Formwerk schon benutzt, sieht
+  sie nicht.
+- **Übung „Dein erstes Teil“:** zeigt Schritt für Schritt Quader, Loch und Speichern für den Slicer und wartet auf
+  deine Klicks; startbar nach „Ich bin neu“ und in der Hilfe. Ein Klick, bevor die Berechnung bereit ist, geht nicht
+  verloren: Formwerk zeigt, dass es wartet, und startet den Befehl dann von selbst.
+- **Hilfe mit Schritten:** Bei 16 Werkzeugen zeigt die Hilfe Schritt für Schritt, wie es in „Geführt“ geht, mit einem
+  geprüften Beispiel.
+- **Loch:** Fläche anklicken, Durchmesser tippen, „Loch bohren“ – es geht durch bis zur Gegenseite. In „Geführt“ steht
+  es unter „Was möchtest du tun?“, in den anderen Anordnungen findet es die Suche. Seitliche Löcher
+  bekommen oben eine Spitze, damit sie ohne Stütze drucken. Für Schrauben mit Norm und Zugabe bleibt die Bohrung (L).
+  Ein Loch, das größer ist als das Teil, lehnt Formwerk schon beim Tippen des Durchmessers ab und nennt den Grund.
+- **Für den Slicer speichern:** In der Anordnung „Geführt“ legt der große Knopf eine 3MF-Datei mit allem Sichtbaren an;
+  die übrigen Einstellungen stehen unter „Mehr“. Werkstatt und Strg+E exportieren wie bisher.
+- **Nächster Schritt:** „Geführt“ schlägt vor, was als Nächstes sinnvoll ist – erstes Teil, Teil anklicken, Loch,
+  Speichern –, mit „Nicht jetzt“ zum Wegklicken.
+- **Maus „Einfach“:** Ziehen im Leeren dreht die Ansicht, die mittlere Taste schiebt; ein Auswahl-Rechteck gibt es mit
+  Umschalt oder Strg. Auf dem Touchpad drehen zwei Finger, die Zange zoomt. In „Geführt“ ersetzt ein Würfel mit
+  beschrifteten Seiten die Achsen-Kugeln. Die übrigen Maus-Presets bleiben, wie sie sind.
+- **Alltagssprache:** Auf dem Anfängerweg – Startfenster, Einführung, Übung, Hilfe für Einsteiger, Anordnung
+  „Geführt“ – steht in den Texten kein CAD-Fachwort mehr; einzige Ausnahme ist der Leitsatz unter der Wortmarke im
+  Startfenster. Die Namen der Werkzeuge, die klein unter dem Alltagsnamen stehen (etwa „Rundung“), bleiben.
+  Importierte Netze heißen in „Geführt“ „STL-Teil“ (auch in den Werkzeugen und Knöpfen dafür). Ein Teil, das seine Maße
+  kennt, heißt in der Teileliste von „Geführt“ nicht mehr „Erzeuger“, sondern zeigt „Maße“; die Hilfe erklärt, wie man
+  sie ändert und wozu die Buchstaben neben den Einstellungen in den Karten dienen. Hinweise auf die Befehlssuche nennen
+  die Taste, die in der Anordnung gilt: in „Geführt“ Strg+K, sonst Leertaste und Strg+K. Der Wächter `node
+  scripts/alltagssprache-test.ts` liest alle Texte dieses Wegs gegen die Wortliste `src/befehle/woerter.ts`.
+- **Start aus dem Quellbaum:** Passt der native Kern nicht zu den Quellen, zeigt Formwerk das als Meldung und unter
+  Hilfe → Über Formwerk an (im gepackten Programm gibt es das nicht).
+- **Abnahme als Test:** `e2e/anfaenger.spec.ts` geht vom frischen Start („Ich bin neu“) bis zur gespeicherten Box mit
+  Loch in zehn Klicks und prüft das Ergebnis dreifach: Körper in der Szene, geschriebene 3MF-Datei und die Texte auf
+  dem Bildschirm nach jedem Klick; `e2e/anleitungen.spec.ts` spielt alle 16 Anleitungen („So geht's in Geführt“) in der
+  Oberfläche Schritt für Schritt nach. Aufruf siehe „Starten“.
+- **Abziehen fragt:** Fehlt ein Teil, fragt Formwerk danach; bliebe nichts übrig, bietet es „Tauschen“ an (Taste T).
+  Das Kontextmenü zeigt die passenden Werkzeuge – in „Geführt“ oben, in den anderen Anordnungen unter den gewohnten
+  Einträgen –, bei zwei Teilen beide Richtungen des Abziehens.
+- **Befehle in Schritten:** Ein Befehl kann „Schritt 1 von 2“ anzeigen und seinem OK-Knopf einen eigenen Namen geben;
+  selten gebrauchte Einstellungen stehen in „Geführt“ hinter „Mehr“.
+
+### Neu in 1.2 – Nachlese
+
+- **Maße in einem Zug:** Mehrere Maße in einem Feld füllen dieses und die folgenden – „40 20“ oder „40x20“ und Enter
+  ergibt Breite 40 und Tiefe 20, wie im Terminal. Was für sich eine Rechnung ist („40 + 20“, „40×20“ = 800), bleibt eine.
+- **Gelochte Mäntel:** Ein Zylinder mit sehr vielen Löchern (etwa ein Windlicht mit 300 Durchbrüchen) erscheint rund
+  zehnmal schneller – in 2 bis 3 Sekunden statt in 20 bis 30.
+- **Kern-Bau:** Hilfe → Über Formwerk nennt den Bau des nativen Kerns („Bau …“) – hilfreich für Fehlerberichte.
+- **STL-Zerleger:** ein Netz aus Schalen, die sich durchdringen (zusammengesteckte STL-Modelle), wird vor dem Planen
+  selbst zu einem Körper vereint – statt des Fehlers „erst vereinen“ aus 1.1. Die Info-Zeile und die Schlussmeldung
+  nennen es als Hinweis mit dem doppelt gezählten Volumen; Dübel und Stab gehen danach auch durch die frühere
+  Überlappung. Schalen, die sich nur berühren oder getrennt liegen, und Hohlräume bleiben unverändert.
+- **STL → Körper:** große ebene Flächen weit vom Ursprung (Platte 400 × 300 bei 100 m) zerfallen nicht mehr in
+  mehrere Ebenen.
+- **Farbwelten:** die dunklen Welten mit orangem bzw. rotem Akzent heißen jetzt „Schwarz & Orange“ und „Schwarz & Rot“;
+  eine schon gewählte Welt bleibt gewählt.
+
 ### Neu in 1.1 – Große Baugruppen
 - **STEP-Baugruppen mit Struktur:** Formwerk liest Produkte, Baugruppen-Verweise samt Lage und die Einheit selbst aus dem
   STEP-Klartext (`src/import/step-struktur.ts`) und ordnet die Körper des Kerns zu (`src/import/baugruppe.ts`, geprüft an
@@ -42,7 +159,7 @@ Plan und Stand: `../fahrplan.md`, Funktionsbeschreibungen in `../entwurf/funktio
   0,05 mm – Fusion-Exporte liegen bis 0,01 mm daneben); liefert der Kern eine andere Reihenfolge, bekommt jede Instanz
   das passendste Teil (am wenigsten Ecken zu viel – ein Würfel bündig in seiner Tasche ist nicht die Platte).
 - **Baugruppen als Bezug:** importierte Körper tragen ihre Herkunft (Datei, Baugruppen-Pfad). Teile einer STEP-Baugruppe
-  kommen **ohne „Im Export“**: nicht im Slicer-Netz der Projektdatei (der Druckkopf sprengte dabei den Speicher) und
+  kommen **ohne „Im Export“**: nicht im Slicer-Netz der Projektdatei (große Baugruppen sprengten dabei den Speicher) und
   ohne Auswahl nicht im Export – was gedruckt werden soll, in den Eigenschaften einschalten (Fern: `objekt.aendern
   {imExport: true}`). Einzelteile und flache Mehrkörper-Dateien kommen wie in 1.0 mit „Im Export“.
 - **Flüssige Ansicht:** Körper mit demselben Netz teilen die Puffer der Grafik (freigegeben mit dem letzten Körper –
@@ -84,7 +201,7 @@ Plan und Stand: `../fahrplan.md`, Funktionsbeschreibungen in `../entwurf/funktio
 - **Fern:** `kollisionen.pruefen` · MCP `formwerk_kollisionen {a?, b?, mindestabstand?, toleranz?}` · CLI
   `formwerk-cli kollisionen [a…] [--gegen b,c|--gegen-rest] [--abstand 0,2] [--text]` – ein einzelnes a prüft wie die
   Oberfläche gegen den Rest, der Text-Bericht folgt `max`, sein Kopf zählt nur, was geprüft wurde.
-- **Nach den Reviews:** Blättern mit `ab` (Liste und Text zeigen dieselben Befunde, MCP nennt `weiter.ab`); ein Netz aus
+- **Nachgebessert:** Blättern mit `ab` (Liste und Text zeigen dieselben Befunde, MCP nennt `weiter.ab`); ein Netz aus
   mehreren getrennten Stücken, von denen eines ganz im anderen Körper steckt, ist eine Kollision; weit vom Ursprung
   entscheidet bei dünnen Überlappungen der Kern statt des Float32-Netzes; bleiben knappe Paare ohne Kern-Bestätigung
   (über 200, Kernfehler), sagt das die Zusammenfassung („n knappe Paare ohne Kern-Bestätigung“, Fern `unsicher`).
@@ -92,7 +209,7 @@ Plan und Stand: `../fahrplan.md`, Funktionsbeschreibungen in `../entwurf/funktio
   `npm run test:kollision` (WASM und nativ), `e2e/kollision.spec.ts`.
 
 ### Neu in 1.1 – STL-Zerleger: Ø-Stufen, Mittelebene, versetzte Fugen, Stab
-Für lange, flache Teile (Schwert, Platte) – wie beim Maw-Zweihänder von Hand gebaut, jetzt im Zerleger (Leertaste „zerleger“):
+Für lange, flache Teile (Klinge, Leiste, Platte) – jetzt im Zerleger (Leertaste „zerleger“):
 - **Ø-Stufen** (rechts unter Dübel, Vorgabe auto): ist eine Schnittfläche zu schmal für den gewählten Dübel (oder jedes
   Loch zu flach), nimmt sie den nächstkleineren Stab aus dem Halbzeug-Katalog – Buche Ø8 → Buche Ø6 → CFK Ø4 → CFK Ø3,
   gleicher Werkstoff zuerst. Passt auch der kleinste nicht, bleibt sie ohne Dübel (Warnung). Die Info zählt „Ø je
@@ -111,10 +228,10 @@ Für lange, flache Teile (Schwert, Platte) – wie beim Maw-Zweihänder von Hand
   liegt er in ihr (Rinne in beiden Hälften, beim Kleben einlegen), sonst geschlossen durch die Querfugen. Kommt ihm ein
   Schnitt parallel zur Achse näher als 3 mm Wand (z. B. das Auto-Raster mit gerader Zellenzahl quer zum Stab), liegt
   er als Rinne in dieser Längsfuge; geht das nicht, ist es ein Fehler. Rinnen bekommen am Mund die Längsfase 0,8 gegen
-  den Elefantenfuß (F09). Dübel halten Abstand – reicht der Platz neben dem Kanal nicht, sagt die Warnung das; die
+  den Elefantenfuß. Dübel halten Abstand – reicht der Platz neben dem Kanal nicht, sagt die Warnung das; die
   Bilanz rechnet den Kanal mit. Die Stab-Probe rechnet je Netz die Achse einmal und schneidet jede Gerade nur einmal
   (vorher etwa doppelt so lange), Eingaben ohne Wirkung auf den Plan (Ablage `l`) planen nicht neu.
-- Zweihänder 1400 × 60 × 12 (Rauten-Querschnitt), Bett 250 × 210: vorher 6 Teile hochkant (60 hoch) ohne Dübel; jetzt
+- Beispiel Klinge 1400 × 60 × 12 (Rauten-Querschnitt), Bett 250 × 210: vorher 6 Teile hochkant (60 hoch) ohne Dübel; jetzt
   ohne Mittelebene 6 Teile mit je einem CFK Ø3 in der Querfuge, mit Mittelebene + versetzt + Stab 13 flache Teile (6 hoch)
   und ein CFK-Stab Ø4 × 1253 mm in der Mittelebene. Per Fern: `"mittelebene=auto"`, `"fugen=versetzt"`, `"stab=auto"`,
   `"stufen=fest"` – in beliebiger Reihenfolge (Fugen, Dübel und Ø-Stufen stehen immer in der Leiste, grau, solange sie
@@ -144,7 +261,7 @@ Für lange, flache Teile (Schwert, Platte) – wie beim Maw-Zweihänder von Hand
   Prüfen und Messen nicht auf den Kern – dessen laufende Rechnung wird verworfen, die Handles gibt er danach frei.
 - **Rückfall in Stufen:** lehnt der Kern den Körper ab, wird zuerst ohne die ungenauen Rundungen gerechnet (Abweichung über
   ¼ der Toleranz), erst dann „nur Ebenen“ – genaue Bohrungen bleiben so auch bei großer Toleranz erhalten.
-- **Robuster (Review):** schmale Fasen werden auch bei Toleranz 0,02 … 0,1 Kegel (passt ein Kegel viel genauer, ist das
+- **Robuster:** schmale Fasen werden auch bei Toleranz 0,02 … 0,1 Kegel (passt ein Kegel viel genauer, ist das
   Band kein schräger Zylinder); zwei koaxiale Kegel mit flachem Knick (Kegelstumpf mit Fase, zweistufige Verjüngung)
   bleiben beide (gesammelt wird erst rundum, dann über den Knick); gefaste Rundecken behalten Teilkegel und Eck-Zylinder;
   lange Bohrungen mit kleiner Fase und Senkungen in dicken Platten bekommen ihre gemeinsame Achse auch dann, wenn der
@@ -152,7 +269,7 @@ Für lange, flache Teile (Schwert, Platte) – wie beim Maw-Zweihänder von Hand
 - **Schneller:** Ausgleich mit analytischer Ableitung, WASM-Kern prüft den Körper einmal statt dreimal, `info` rechnet Fläche
   und Schwerpunkt wie fwkern aus einem Integral, die Info des neuen Körpers wird nicht noch einmal geholt. Kugel mit
   49 612 Dreiecken (ohne Oberfläche, gleiche Last): WASM 22 s → 14 s, nativ 21 s → 19 s. Die Kegelsuche zählt eine
-  gescheiterte Menge ganz als versucht: Analyse auf glatten Freiformen mit ~50 000 Dreiecken (9.11., Last ~2,5) Kugel
+  gescheiterte Menge ganz als versucht: Analyse auf glatten Freiformen mit ~50 000 Dreiecken (Last ~2,5) Kugel
   4 s, Ellipsoid 15 s (vorher 49 s, 1.0: 38 s; davon Kegelsuche 0,7 s statt 33 s), Vase 12 s, Donut 5 s, Höhenfeld 3 s.
 - Logik: `src/umwandeln/kegel.ts`, `torus.ts`, `geometrie.ts` (Drehflächen, Ausgleich); Tests `npm run test:netzkoerper`
   (Abschnitte 9g, 10–13), `e2e/netzkoerper.spec.ts` (Senkbohrung, Esc an der 50 000-Dreiecke-Kugel in Analyse und Kern).
@@ -178,14 +295,14 @@ Für lange, flache Teile (Schwert, Platte) – wie beim Maw-Zweihänder von Hand
 - **Esc schließt die Hilfe** auch, wenn der Fokus woanders ist – solange kein Werkzeug läuft (sonst bricht Esc zuerst
   das Werkzeug ab).
 - **Innen = 0:** Ein Punkt, eine Fläche, eine Kante oder ein Körper innerhalb eines Körpers misst Abstand 0 – auch nach
-  Push/Pull, Boolean, Rundung oder Fase (der Kern meldete dort den Abstand zum Rand; Ursache und Umgehung in
-  `src/werkzeuge/innenabstand.ts`, ohne spürbare Mehrkosten). Betrifft `formwerk_messen` (Kollision, Überlappung) und
+  Push/Pull, Boolean, Rundung oder Fase (der Kern meldete dort den Abstand zum Rand; in 1.1 in TS umgangen, seit 1.2
+  rechnet es der Kern selbst – `messen` antwortet mit `innen: true`). Betrifft `formwerk_messen` (Kollision, Überlappung) und
   das Hochziehen aus einer Ebene mitten im Körper.
 - **Messen in der Skizze:** erst eine Körperecke, dann ein Skizzenpunkt misst wieder Punkt–Punkt.
 - **MCP:** Die Werkzeugliste (tools/list) ist kürzer (Texte gekürzt, Einzelheiten in `formwerk_hilfe`): die 25 Werkzeuge
   von 1.0 unter 22 KB, mit dem neuen `formwerk_kollisionen` 22,9 KB (Testgrenze vorläufig 23 KB).
-  `app.beenden` hält Stopp und Pause der Live-Leiste ein (seit 0.9.1, Test `fern-server-test` „Nacharbeit L1“).
-- Tests: Bauzeit-Grenzen (Gehäuse F5 Test 20, Drehknopf T4) messen die Rechenzeit statt der Wandzeit (Lastzuschlag
+  `app.beenden` hält Stopp und Pause der Live-Leiste ein (seit 0.9.1, geprüft in `npm run test:fern-server`).
+- Tests: Bauzeit-Grenzen (Gehäuse, Drehknopf) messen die Rechenzeit statt der Wandzeit (Lastzuschlag
   höchstens ×1,5, damit eine echte Verlangsamung auffällt), die Warte-Fristen in `greifen` zählen nur eigene Wartezeit –
   sie wackeln unter Last nicht mehr (`npm run test:zeitbudget`). Neu: `e2e/reste.spec.ts`.
 - WASM-Kern: Rundung und Fase lassen den Tag jeder nicht berührten Kante und Fläche stehen (wie der Desktop-Kern) –
@@ -209,7 +326,7 @@ Was sich sichtbar geändert hat (Fehlerbehebungen, je mit Regressionstest):
   `darstellung`, `formwerk_objekt_info` die `herkunft`; `formwerk_objekt {gruppe: Name}` meldet gleichnamige Gruppen
   als mehrdeutig; `formwerk_kollisionen` mit einem genannten ausgeblendeten Teil ist ein Fehler mit Hinweis auf
   `ausgeblendete: true` statt „Keine Kollision“; Fortschrittszeilen stehen nicht mehr im Meldungs-Log.
-- **Nach der Gegenprüfung:** auch die **Armierung** (Auto-Achse) endet mit Endwand und Kegel vor einem Absatz; ein
+- **Ebenfalls behoben:** auch die **Armierung** (Auto-Achse) endet mit Endwand und Kegel vor einem Absatz; ein
   loses Teil in einem geschlossenen Hohlraum gilt im Zerleger nicht mehr als „Schalen durchdringen sich“; gleich
   gedrehte Mehrfachteile teilen beim Import eine Hüllen-Rechnung (60 liegende Räder: eine statt 60); nennt ein
   Fern-Aufruf einen Gruppennamen, wo Objekte gemeint sind, sagt der Fehler „ist eine Gruppe“.
@@ -236,7 +353,7 @@ Was sich sichtbar geändert hat (Fehlerbehebungen, je mit Regressionstest):
 - **Export-Roundtrip:** STEP, BREP, STL und 3MF-Projekt speichern und wieder laden – Körperzahl, Volumen, Hülle und
   Flächen bleiben (STL mit Sehnen-Toleranz); die Netzfälle 35, 71 und 72 nur STL und 3MF, 46 nur 3MF, 60 ohne STL.
 - **Bericht** `tests/oracle/BERICHT.md` (letzter voller Lauf, `npm run oracle:bericht`), sonst im Temp-Ordner je
-  Worktree. Optionen `--nur=04,quader`, `--kern=wasm|nativ`, `--ohne-openscad`, `--ohne-roundtrip`, `--json=…`. Läuft
+  Arbeitskopie. Optionen `--nur=04,quader`, `--kern=wasm|nativ`, `--ohne-openscad`, `--ohne-roundtrip`, `--json=…`. Läuft
   in `test:alle`, in `test:ci` ohne OpenSCAD (mit `FORMWERK_OHNE_NATIV=1` nur WASM) und vor dem Bauen in
   `npm run release` (`--ohne-oracle` lässt es aus). Ein Absturz oder Hänger (Frist je Fall) macht genau diesen Fall
   rot, der Rest läuft weiter. Neuer Fall: `tests/oracle/README.md`.
@@ -262,7 +379,7 @@ Was sich sichtbar geändert hat (Fehlerbehebungen, je mit Regressionstest):
 - **Rechtsklick** auf ein Objekt (Szenenbaum, Ansicht) oder ein Rezept öffnet ein Kontextmenü: Parameter ändern, **Ins Regal
   legen** (Rezept-Teile), Sperren/Entsperren, Ein-/Ausblenden, Duplizieren, Löschen. Esc schließt, ↑/↓ und Enter bedienen es.
 - **Objekt-Sperre:** Schloss im Szenenbaum, Kontextmenü oder Befehl „Sperren/Entsperren“. Gesperrtes lässt sich weder löschen
-  noch verschieben, drehen oder skalieren – auch nicht per Fern/MCP (Fehler `verboten`). Fern darf sperren, entsperren nur Louis.
+  noch verschieben, drehen oder skalieren – auch nicht per Fern/MCP (Fehler `verboten`). Fern darf sperren, entsperren nur du.
 - **Aufnahme beenden:** solange Claude ein Rezept aufnimmt, steht „Aufnahme beenden“ in der Statusleiste und im Regal – „Als
   Rezept speichern“ (das zuletzt angelegte Objekt) oder „Verwerfen“.
 - **Rezept-Teil löschen** sagt, was verloren geht (die Werte), dass das Rezept bleibt und Strg+Z es zurückholt.
@@ -281,8 +398,8 @@ Was sich sichtbar geändert hat (Fehlerbehebungen, je mit Regressionstest):
 ### Neu in 0.96 – STL → echter Körper
 **In Körper umwandeln** (Leertaste „STL zu Körper“, „in Körper umwandeln“, „mesh to solid“; Kategorie Netz, auch in der
 Kontextleiste eines gewählten Netzes): ein geschlossener Netzkörper (STL, 3MF …) wird ein echter B-Rep-Körper – danach
-gehen Push/Pull, Fasen, Rundungen, Bohrungen und Körpermaße wie an jedem Körper (Plan `../entwurf/plan-ideen-1-10.md` §12
-„mesh.convert“, Idee nach SolidCraft).
+gehen Push/Pull, Fasen, Rundungen, Bohrungen und Körpermaße wie an jedem Körper (Idee nach
+SolidCraft, siehe `NOTICE`).
 - **Erkennung:** ebene Bereiche → **ebene Flächen** (Normalen ≤ 1°, alle Punkte höchstens die Toleranz von der Ebene);
   Bohrungen, Bolzen, Rundungen, Langloch-Enden → **echte Zylinder** (Achse und Radius per Ausgleich, mindestens ein
   Achtelkreis, Facetten-Knick ≤ 30° = ab 12 Facetten je Umlauf); der Rest bleibt **facettiert** (je Dreieck bzw. exakt
@@ -308,16 +425,16 @@ gehen Push/Pull, Fasen, Rundungen, Bohrungen und Körpermaße wie an jedem Körp
   (mit `FORMWERK_NETZKOERPER_STL=<pfad>` auch an echten STL), `e2e/netzkoerper.spec.ts`.
 
 ### Neu in 0.95 – Netz-Werkstatt
-Drei Werkzeuge für große Requisiten, Netze und Stempel (Recherche `../entwurf/recherche/2026-11-03-095-recherche.md`):
+Drei Werkzeuge für große Requisiten, Netze und Stempel:
 **Armierung** (Stabkanal durch mehrere Teile, Leertaste „armierung“), **Stempel-Maker** (Leertaste „Stempel“) und
 **STL-Zerleger** (Leertaste „zerleger“). Der Zerleger plant seine Dübel über den Planer der Armierung und hält Abstand
 zu deren Stabkanälen; seine Vorschau zeigt Schnittkonturen grün wie die Fugen der Armierung. Platzhalter-Stäbe der
 Armierung gehen **nie** in den Export – auch nicht ausdrücklich gewählt; der Export meldet dann „n Platzhalter nicht
 exportiert“. Einzelheiten in den drei Abschnitten:
 
-#### 0.95 – Armierung (Stabkanal, F9)
+#### 0.95 – Armierung (Stabkanal)
 Ein gemeinsamer Kanal für CFK-Stab, Alu-Rohr, Buchenstab oder Gewindestange durch mehrere Teile eines großen Requisits –
-Körper und Netzkörper (STL) gemischt (`entwurf/funktionen/F09-armierung-fuer-grossrequisiten-stabkanal.md`).
+Körper und Netzkörper (STL) gemischt.
 - **Aufruf:** Teile wählen (z. B. Strg+A), Leertaste „armierung“ (auch „stabkanal“, „cfk“, „rod“). Kein eigener Kurzbefehl.
   Ein Klick auf ein Teil nimmt es im Befehl hinzu oder heraus.
 - **Auto-Achse:** Formwerk legt sofort eine Achse (Hauptachse + Mitte der Querschnitte, zwei Runden; liegen zwei Hälften
@@ -354,13 +471,17 @@ Oberseite steht spiegelverkehrt, darum liest sich der **Abdruck** richtig (gespi
 - **Prüfung:** Striche unter **0,9 mm** (2 × Linienbreite 0,45 der Startwerte) sind „zu fein“ und fallen im Druck weg,
   unter 1,2 mm gelten sie als zart; Spalte unter 0,9 mm (auch zum Plattenrand) laufen vermutlich zu. Beide Grenzen sind
   Felder („Feinster Strich“, „Engster Spalt“). Die Info nennt Maße, Höhe und Befunde; gebaut wird trotzdem.
-- **Per Fern/MCP:** `befehl.ausfuehren {id: "erzeuger.stempel", antworten: ["quelle=bild", "bild=/pfad/logo.png", "griff=ohne", "50 2", "fertig"]}`,
-  Text mit `text=…` und `schrift=…`; später `erzeuger.setzen`. Beispiele in der Skript-Hilfe (`befehle.liste`).
+- **Per Fern/MCP:** `befehl.ausfuehren {id: "erzeuger.stempel", antworten: ["quelle=bild", "bild=testbild:schachbrett", "griff=ohne", "50 2", "fertig"]}`,
+  Text mit `text=…` und `schrift=…`; später `erzeuger.setzen`. Eigene Bilder und SVG-Dateien liest der Stempel per
+  Fern und in Rezepten nur, wenn du sie einmal selbst im Stempel gewählt hast (getippt oder „Wählen …“) – Formwerk
+  merkt sie sich auf diesem Rechner, nie im Projekt; sonst nennt die Ablehnung den vollen Pfad und den Weg dorthin. Das
+  Bild-Relief liest per Fern jedes Bild, darf aber in kein Rezept; den Stempel dürfen Rezepte enthalten, auch solche
+  aus fremden Dateien – darum der Unterschied. Beispiele in der Skript-Hilfe (`befehle.liste`).
 - Einzelheiten: `src/stempel/stempel.ts` (Logik, Sollwerte), Tests `npm run test:stempel`, `e2e/stempel.spec.ts`.
 
 #### 0.95 – STL-Zerleger
 Ein großes Netz (STL, 3MF … oder ein Körper) in Teile schneiden, die ins Bett passen – mit Dübellöchern an den
-Schnittflächen, die Teile gleich in Drucklage (Recherche `entwurf/recherche/2026-11-03-095-recherche.md` (c), Plan „SZ“).
+Schnittflächen, die Teile gleich in Drucklage.
 - **Aufruf:** Netzkörper wählen, Leertaste „zerleger“ (auch „zerlegen“, „split“, „zu groß“). Kein eigener Kurzbefehl;
   ein Klick auf ein anderes Netz nimmt dieses.
 - **Bettmaß** in der Leiste (Bett X/Y/Z, Startwert 250 × 210 × 210 – Formwerk ist druckerfrei, also ein sichtbarer
@@ -389,7 +510,7 @@ Schnittflächen, die Teile gleich in Drucklage (Recherche `entwurf/recherche/202
   `src/zerleger/ausfuehren.ts` (manifold im Netz-Worker), Test `npm run test:zerleger`.
 
 ### Neu in 0.9.2 – Skizzen-Rest
-**Skizze-Bedienung** (Strang K1):
+**Skizze-Bedienung:**
 - **Trimmen per Ziehen:** Im Trimmen (`X`) mit gedrückter Maus über mehrere Linien streichen – alle überstrichenen
   Stücke leuchten rot und fallen beim Loslassen in **einem** Schritt weg. Ein Klick löscht weiter ein Stück, **Esc**
   während des Ziehens verwirft nur den Strich.
@@ -405,10 +526,10 @@ Schnittflächen, die Teile gleich in Drucklage (Recherche `entwurf/recherche/202
   (z. B. „senkrecht“ und „waagrecht zu Punkt 3“), nicht nur eine.
 - **Klicks beim Zeichnen** gehen durch Symbole und Maßzahlen hindurch in die Ansicht. **Abziehen aus einer Ebene mitten
   im Körper** (Ebene mittig, dann Hochziehen) zieht jetzt auch nach Push/Pull ab, statt einen zweiten Körper anzulegen.
-- Die Abnahme B8.3 (zweite Skizze auf der Mittelebene, tangentialer Bogen, Trimmen, abziehen) läuft jetzt als E2E-Test
+- Schritt 3 der Abnahme 0.9.0 (zweite Skizze auf der Mittelebene, tangentialer Bogen, Trimmen, abziehen) läuft als E2E-Test
   in `e2e/abnahme-090.spec.ts` mit.
 
-**Ecken an Bögen, Vorschläge, Schutz** (Strang K3):
+**Ecken an Bögen, Vorschläge, Schutz:**
 - **Ecken an Bögen:** `B`/`C` runden bzw. fasen jetzt auch zwischen Linie und Bogen oder zwei Bögen – wie bisher mit
   Bedingungen (tangential, Radius-Maß), also parametrisch.
 - **Fase mit zwei Schenkeln:** Im Fasen-Befehl gibt es „Schenkel“ und „Schenkel 2“ (leer = gleich lang). Der Schenkel,
@@ -424,7 +545,7 @@ Schnittflächen, die Teile gleich in Drucklage (Recherche `entwurf/recherche/202
 - **Skalieren:** Eine freie Skizze bleibt beim Skalieren exakt; ungleichmäßig (nur per Fern) geht ohne Kreise/Bögen, sonst
   kommt eine klare Ablehnung.
 
-**Messen und Maße** (F11 §B3/B6, Strang K2):
+**Messen und Maße:**
 - **Messen (M) kann mehr:** Bohrung oder Bolzen anklicken → Ø und Radius; eine Kante → ihre Länge; zwei Flächen →
   Abstand oder Winkel; zwei Kanten → Winkel (oder Abstand, wenn parallel). Wie bisher: zwei Punkte (Ecke, Mitte …) →
   Abstand mit Δx/Δy/Δz. In einer offenen Skizze misst M Linien, Kreise und Winkel. **A = „als Maß behalten“**: aus
@@ -442,20 +563,20 @@ Schnittflächen, die Teile gleich in Drucklage (Recherche `entwurf/recherche/202
 
 ### Neu in 0.9.1 – Nacharbeit Live-Modus und Rezepte
 - **Stopp heißt Stopp:** Ein Stopp mitten in einem Stapel oder Rezept setzt zurück (nichts halb übernommen) und meldet
-  `gestoppt`; `app.beenden` hält einen Stopp ein, eine Pause lässt es warten. Esc bleibt „Louis übernimmt“.
+  `gestoppt`; `app.beenden` hält einen Stopp ein, eine Pause lässt es warten. Esc bleibt „du übernimmst“.
 - **Leiste:** Pause und Stopp sind auch zwischen zwei Aufrufen da; Rezepte stehen als ein Stapel mit „Schritt i/n“; zurückgesetzte
-  Schritte sind als solche markiert; das Vorspiel zeigt nie auf graue Knöpfe, ein Klick von Louis friert den Zeiger ein.
-- **Übergabe im Chat:** Louis' Wahl im Chat führt die App aus wie aus der Leiste (`live.uebergabe {wahl}`); eine zweite Übergabe
+  Schritte sind als solche markiert; das Vorspiel zeigt nie auf graue Knöpfe, ein Klick von dir friert den Zeiger ein.
+- **Übergabe im Chat:** Deine Wahl im Chat führt die App aus wie aus der Leiste (`live.uebergabe {wahl}`); eine zweite Übergabe
   beendet die erste sauber.
 - **Rezepte:** offene Aufnahme lässt sich nach einem Stopp verwerfen; Esc beim Abspielen, Regal-Ids, Listen, Verlauf und
   Abbilden von Auswahl/Maßen nachgebessert; die Probe in `rezept.beenden` vereint sich nicht mehr mit den eigenen Ergebnissen.
 - **Ausdrücke:** Fuzz-Prüfung (Unicode-Minus, Tiefe, lange Eingaben, reservierte Namen) – Fehler sind klare Meldungen statt „intern“.
-Offen (Entscheidungen für Louis): Rückfrage der App bei `live.freigeben`; Komma in Funktionen (`max(1,5)`); Rechtsklick „Ins Regal
-legen“; Knopf zum Beenden einer Aufnahme; Hinweis beim Löschen eines Rezept-Teils – alle in 1.0 umgesetzt.
+Offen geblieben, in 1.0 umgesetzt: Rückfrage der App bei `live.freigeben`; Komma in Funktionen (`max(1,5)`); Rechtsklick
+„Ins Regal legen“; Knopf zum Beenden einer Aufnahme; Hinweis beim Löschen eines Rezept-Teils.
 
 ### Neu in 0.9.0 – Skizzen
 Zeichnen heißt jetzt **Skizzieren**: Eine Skizze ist ein Bündel aus Elementen, Bedingungen und Maßen, und ein Löser
-(SolidCraft, siehe „Drittanbieter“) hält sie zusammen. Was du als Louis damit tun kannst:
+(SolidCraft, siehe „Drittanbieter“) hält sie zusammen. Was du damit tun kannst:
 - **Skizze anlegen:** Rechteck, Kreis, Polylinie oder Bogen auf dem Boden, einer Körperfläche oder einer Konstruktionsebene
   zeichnen – die Skizze öffnet sich automatisch (Chip oben mit Freiheitsgraden, **Esc** = fertig). Hochziehen verbraucht sie nicht.
 - **Bedingungen und Maße:** Beim Zeichnen entstehen waagrecht, senkrecht, deckungsgleich, tangential usw. von selbst;
@@ -469,10 +590,10 @@ Zeichnen heißt jetzt **Skizzieren**: Eine Skizze ist ein Bündel aus Elementen,
 - **Per Fern/MCP** sind Skizzenelemente, Bedingungen und Maße ansprechbar; die Abnahme (`e2e/abnahme-090.spec.ts`) spielt
   die Halterplatte komplett durch.
 Offen in 0.9.0: Ecken an Bögen, Körpermaß „zwei Punkte“, Maß für Radius/Länge/Winkel an Körperflächen
-und -kanten (`messen.abstand`); Einzelheiten unten und in `entwurf/funktionen/F11-praezision.md`.
+und -kanten (`messen.abstand`); Einzelheiten unten.
 
 ### Neu in 0.9 (Teil 1) – Skizzen
-Zeichnungen sind jetzt **Skizzen** (F11 Teil B, `../entwurf/funktionen/F11-praezision.md` §B1/B4/B5): Rechteck, Kreis,
+Zeichnungen sind jetzt **Skizzen**: Rechteck, Kreis,
 Polylinie und Bogen schreiben in die Skizze ihrer Ebene – auf dem Boden, auf einer Körperfläche oder einer
 Konstruktionsebene. Skizzen und freie Kurven derselben Ebene bilden die Regionen gemeinsam; Hochziehen verbraucht die
 Skizze nicht.
@@ -493,8 +614,8 @@ Skizze nicht.
 
 ### Neu in 0.9 (Teil 3) – Skizzen per Fern, ein Maß-Befehl, Abnahme
 - **Ein Befehl „Maß“ (Umschalt+M) für beides:** In einer offenen Skizze bemaßt er die Skizze, sonst den Körper (Abstand
-  zweier Flächen, Ø einer Bohrung). Beide Stränge (Skizze, Push/Pull) sind zusammengeführt.
-- **Skizzen über Fern/MCP (F11 B7):** Punkte, Elemente, Bedingungen und Maße einer Skizze haben Nummern. Als Teil:
+  zweier Flächen, Ø einer Bohrung).
+- **Skizzen über Fern/MCP:** Punkte, Elemente, Bedingungen und Maße einer Skizze haben Nummern. Als Teil:
   `{objekt: "Skizze 1", art: "element", tag: 5}` (auch `tags` oder `filter` mit `typ` linie/kreis/bogen/punkt,
   `extrem`, `naechsteZu` …); als Klick `@x,y,z|Skizze 1|5` oder `@mitte|Skizze 1|5`. `formwerk_objekt_info` einer
   Skizze nennt Status („voll bestimmt · 0 Freiheitsgrade“), Elemente in Weltkoordinaten und Konflikte;
@@ -502,13 +623,13 @@ Skizze nicht.
   (`{art, elemente}`, `{punkte, radius|fase}`, `{element, abstand, seite}`); ein Maß nimmt gewählte Teile und dann den
   Wert, ein gewähltes Maß bekommt einen neuen Wert; `bearbeiten.loeschen` löscht eine Bedingung über ihre Nummer.
   Hochziehen per Fern nimmt auch einen Punkt in der Fläche als Region.
-- **Abnahme 0.9 (F11 §B8) als Test:** `e2e/abnahme-090.spec.ts` spielt Louis' Abnahme in der App gegen den
+- **Abnahme 0.9 als Test:** `e2e/abnahme-090.spec.ts` spielt die Abnahme in der App gegen den
   Desktop-Kern durch (Halterplatte, Hochziehen, Ø 6,4 → 6,6, Dicke 5 → 6, zweite Skizze auf der Mittelebene seit 0.9.2,
   Bedingung löschen); `scripts/daten/praxis/6.json` die
   Halterplatte über den MCP in einem Stapel.
 
 ### Neu in 0.9 (Teil 2) – Bedingungen, Maße, Ecken, Versatz
-Der Löser (SolidCraft, siehe „Drittanbieter“) treibt jetzt die Skizze (F11 §B2/B3/B5):
+Der Löser (SolidCraft, siehe „Drittanbieter“) treibt jetzt die Skizze:
 - **Automatische Bedingungen** beim Zeichnen: auf einen Skizzenpunkt → deckungsgleich, auf die Mitte einer Linie →
   Mittelpunkt, auf eine Skizzenlinie/-kurve → Punkt auf Kurve, ins Zentrum eines Kreises/Bogens → deckungsgleich (ein
   neuer Kreis → konzentrisch), waagrechte/senkrechte Linien → waagrecht/senkrecht, an der Hilfslinie eines anderen
@@ -531,10 +652,10 @@ Der Löser (SolidCraft, siehe „Drittanbieter“) treibt jetzt die Skizze (F11 
   zwischen den (gedachten) Ecken – ein 60×40-Rechteck bleibt nach den Rundungen voll bestimmt.
 - **Kurvenversatz (O im Skizzenmodus):** Element einer Kette anklicken, Abstand tippen (Tab: außen/innen) oder die Seite
   mit der Maus zeigen. Der Versatz ist ein Maß und folgt der Kette.
-- Noch nicht drin: Ecken an Bögen (wartet auf den Löser, W4). Körpermaße, Push/Pull rund und Skizzen per Fern siehe
+- Noch nicht drin: Ecken an Bögen (wartet auf den Löser). Körpermaße, Push/Pull rund und Skizzen per Fern siehe
   die beiden Abschnitte darunter bzw. darüber.
 
-### Neu auf dem Weg zu 0.9 – Push/Pull rund und Körpermaße (F11 B3/B6)
+### Neu auf dem Weg zu 0.9 – Push/Pull rund und Körpermaße
 - **Wand ziehen auch rund (O):** Bohrungen und Bolzen anklicken, Abstand oder **„Ø neu“** tippen; + = Material dazu, eine
   Bohrung wird also kleiner („Bohrung Ø 6 → 5“). Der Wandpfeil steht an runden Flächen radial an der Zeigerstelle; ein
   Punktfang setzt den Radius bis zu ihm. Volle Zylinder gehen in beiden Kernen, Senkungen/Fasen als Nachbarn, Kegel und
@@ -553,37 +674,37 @@ und gehst mit ↶ „bis hier zurück“. Ein Klick oder eine Taste von dir paus
 **Rezepte:** Ein Teil kennt seine Schritte und Maße. Du änderst einen Wert im Panel (Umschalt+E), Formwerk spielt neu ab.
 Das Rezept-Regal in der rechten Spalte hebt Vorlagen auf.
 
-- **Live-Modus (F12 E, Details):** Arbeitet Claude in deinem Fenster, fährt ein violetter Zeiger „Claude“ zum Werkzeug (oder zur Suche),
+- **Live-Modus (Details):** Arbeitet Claude in deinem Fenster, fährt ein violetter Zeiger „Claude“ zum Werkzeug (oder zur Suche),
   zeigt die Teile und tippt die Zahlen in die Felder; unten/oben in der Ansicht steht die Leiste „Claude arbeitet: …“ mit
   Pause/Weiter, Stopp, Tempo (Lernen · Normal · Schnell · Sofort), Zeiger an/aus und der Liste der Schritte (↶ „bis hier zurück“ als
   neuer Verlaufsschritt, „Alles zurück“ am Ende). Ein Klick oder eine Taste von dir hält Claude an („Pausiert – du bist dran“), bis du „Weiter“
   drückst; Esc bricht ab. Aus der unsichtbaren Instanz übergibt Claude ein Teil: Die Leiste fragt „In meine Szene einfügen · Als eigenes
   Projekt öffnen · Später“. Einstellungen `live`, CLI `formwerk-cli live`, MCP `formwerk_live`; Tests `npm run test:live`, `e2e/live.spec.ts`.
-- **Rezepte (L7, Details):** ein Teil als gespeicherter Stapel mit benannten Maßen (`formwerk_rezept`, `formwerk-cli rezept`). Claude legt
-  es an oder nimmt es auf; Louis ändert die Werte im Panel (Umschalt+E) oder per MCP, Formwerk spielt die Schritte neu ab (Id,
+- **Rezepte (Details):** ein Teil als gespeicherter Stapel mit benannten Maßen (`formwerk_rezept`, `formwerk-cli rezept`). Claude legt
+  es an oder nimmt es auf; du änderst die Werte im Panel (Umschalt+E) oder per MCP, Formwerk spielt die Schritte neu ab (Id,
   Name, Farbe, Lage bleiben; Fehler setzen alles zurück). Das **Rezept-Regal** (rechte Spalte bzw. Karte, in allen Anordnungen) zeigt
   die Rezepte des Projekts und die Vorlagen im Nutzerordner (`<userData>/rezepte/`). Bearbeitet man ein Rezept-Teil direkt, fragt die
   Leiste, ob der Schritt ins Rezept gehört. Ausdrücke in Zahlen: `${breite+2*wand}`. Hilfe: `formwerk_hilfe {thema: "rezepte"}`.
 
-### Neu in 0.8.8 – MCP 2.0
+### Neu in 0.8.8 – Fern-Protokoll 2
 Die Fernsteuerung (MCP für Claude/Codex) kann jetzt Geometrie ohne Klicks.
 - **Neue Fern-Werkzeuge:** Befehle mit `parameter` in Welt-mm (Quader, Zylinder, Kugel, Kurven, Bohrung, Rundung/Fase,
   Verschieben/Drehen/Skalieren/Spiegeln mit Kopie, Muster, Schale, Ausschnitt), Erzeuger anlegen/lesen/setzen mit Schema,
   Topologie-Abfragen, Messen und Prüfbilder (Ortho, Kacheln, Schnitt).
-- **Verlauf fern:** Schrittfolge lesen und zu einem Schritt springen (mit Stand-Prüfung; Louis' Eingaben haben Vorrang).
+- **Verlauf fern:** Schrittfolge lesen und zu einem Schritt springen (mit Stand-Prüfung; deine Eingaben haben Vorrang).
 - **Rollen/Parameter:** stabile Flächennamen (z. B. `deckel-aussen`, `bohrung-1.wand`) überstehen Fase, Push/Pull,
   Boolean und Speichern; Fern-Läufe starten bei festen Standardwerten statt bei „zuletzt benutzt“.
 - **Lineal/Speed-Lines:** das Randlineal prüft die Mindestabstände auch in Perspektive und blendet sich bei zu enger
   Teilung aus; die Speed-Lines beginnen neben dem Linealrand.
 - **Kontrast:** gedämpfte Beschriftung ≥ 4,5:1 in allen Farbwelten. **Wortmarke** als Vektorbild (keine Schriftdatei).
 
-### Neu in 0.8.7 – Louis' Design
+### Neu in 0.8.7 – Design „Formwerk Richtungen“
 Testversion: die Oberfläche nach dem Design „Formwerk Richtungen“. **Einstellungen → Aussehen & Bedienung** wählt
-Anordnung und Farbwelt getrennt, ohne Neustart. Standard: **Werkstatt** in **Schwarz & Lavendel** (Runde 2).
+Anordnung und Farbwelt getrennt, ohne Neustart. Standard: **Werkstatt** in **Schwarz & Lavendel**.
 - **Anordnungen:** *Werkstatt* (Menüband mit Reitern, Szenenbaum links, Eigenschaften rechts, Verlauf unten) · *Werkbank*
   (Modell randlos, alles schwebt als Inseln, Werkzeugleiste mit ausklappbarer Gruppe) · *Geführt* (Werkzeuge in
   Alltagssprache, große Suche „Was möchtest du machen?“, Fertige Teile, Hinweise am Modell) · *Klassisch* (wie 0.8).
-- **Farbwelten:** Schwarz & Lavendel (neu, mit Speed-Lines und Graffiti-Logo), Violett, Hell, Zaribo, Voron; 3D-Fläche
+- **Farbwelten:** Schwarz & Lavendel (neu, mit Speed-Lines und Graffiti-Logo), Violett, Hell, Schwarz & Orange, Schwarz & Rot; 3D-Fläche
   und Akzent wählbar.
 - **Verlauf:** Marker ziehen oder Schritt anklicken = zurückspulen (wie Strg+Z bis dorthin); weiterarbeiten verwirft
   die späteren Schritte. Marker mit ←/→/Pos1/Ende.
@@ -619,7 +740,7 @@ Testversion auf dem Weg zu 0.9: Formwerk kennt keinen Drucker mehr – Maße gel
   0,4-mm-Düse (Loch +0,2, Spiel 0,2, Scharnier 0,3 …); „◇ Startwert“ setzt zurück. Gleicht der Slicer etwas schon aus
   (z. B. Lochkompensation), das Feld auf 0 stellen.
 - **Alte Projekte (0.8):** Erzeuger übernehmen die Werte von damals (die Geometrie bleibt; Formmaße eines anderen
-  Profils, etwa der CHT 1,0, stehen unter „aus 0.8 übernommen“), Haftohren werden gelöscht, Probestücke zu normalen
+  Profils, etwa für eine 1,0-mm-Düse, stehen unter „aus 0.8 übernommen“), Haftohren werden gelöscht, Probestücke zu normalen
   Körpern. Die Meldung zählt das. Gespeichert wird im Projektformat 3 – 0.8 öffnet es nicht mehr.
 - **Export:** Netzkörper gehen ohne Auswahl mit, offene Netze meldet er; Pausen und Farbwechsel stehen nur noch als
   Hinweis („Pause bei Z 7,6 mm“) in der Meldung. „Im Export“ in den Eigenschaften schaltet ein Teil aus.
@@ -680,17 +801,13 @@ zurück, Esc lässt nichts zurück.
   Hintergrund geprüft (Winkelbereich und Mindestspalt, rund eine halbe Sekunde). Der Spalt ist ein Feld (Startwert 0,3).
 - **Vase (Suche „Vase“):** Drehkörper aus Fuß, Bauch, Hals und Lippe (je ein Regler) plus Höhe und Ø, als Vollkörper für
   den Spiralvasenmodus im Slicer. Alle Regler auf 1 ergeben einen Zylinder.
-- **Review-Fixes:** Strg+S merkt sich den Stand vor dem Schreiben (ein Rückgängig während des Speicherns bleibt als
+- **Korrekturen:** Strg+S merkt sich den Stand vor dem Schreiben (ein Rückgängig während des Speicherns bleibt als
   ungespeichert sichtbar). Speichern per CLI/MCP legt jetzt auch die eingestellten Sicherungskopien an. Eine Inlay-Tasche
   im Gehäuse folgt dem Gehäuse, wenn sich dessen Maße ändern; findet sie keinen Halt mehr, meldet Formwerk sie als
   verwaist, statt sie still zu verlieren.
 - **OpenCascade im Paket:** Das Linux-Paket bringt die OpenCascade-Bibliotheken (libTK*) selbst mit. Der native Kern läuft
   damit auch ohne installiertes OpenCascade.
-- Noch offen: Probedrucke. Alle Passmaße sind Startwerte: Gridfinity-Platte 1×1 und Behälter 3×2×6u, Drehknopf am
-  Poti, Schild „FORMWERK“, Bajonett, Scharnier, eine Vase im Spiralvasenmodus. Die Magnettaschen folgen, sobald Magnete
-  da sind.
-- Mitgebaut von ChatGPT/Codex (Magnettaschen, Bajonett, Scharnier, Vase im Branch gpt-segmente), von Claude geprüft,
-  nachgebessert und eingebunden.
+- Alle Passmaße sind Startwerte – am besten mit einem Probedruck prüfen und bei Bedarf anpassen.
 
 ### Neu in 0.7.0
 - **Steck-Inlays (I):** Region auf einer waagerechten Fläche → Tasche als Merkmal + passender Einleger in eigener Farbe,
@@ -700,7 +817,6 @@ zurück, Esc lässt nichts zurück.
 - **SVG/DXF-Export mit echten Bögen** (DXF ARC/CIRCLE/Bulge, SVG-Bögen); „je Objekt“ überschreibt nichts mehr still.
 - **Import per MCP/CLI:** Werkzeug `formwerk_import`, `formwerk-cli import <pfad> [--einheit …]`.
 - Intern (noch ohne Befehl): Gridfinity-Geometrie, Drehknopf-Planer; Gehäuse-Test braucht < 1 GB.
-- Mitgebaut von ChatGPT/Codex (Branch gpt-segmente), von Claude geprüft und eingebunden.
 
 ### Neu in 0.6.0 – das Fundament
 
@@ -716,7 +832,7 @@ gängigen Formate.
   Absturz bietet es die Autosave-Sicherung an. Abschaltbar in den Einstellungen.
 - **Einstellungen** als eigenes Fenster (Datei → Einstellungen, Strg+,): **Allgemein** (Einheit der Anzeige,
   Fang- und Winkelschritt, Autosave und Intervall, Sicherungskopien beim Speichern, Länge der Zuletzt-Liste,
-  Startfenster) · **Aussehen & Bedienung** (Farbthema Midnight/Hell/Zaribo/Voron, Akzentfarbe, 3D-Hintergrund,
+  Startfenster) · **Aussehen & Bedienung** (Farbthema Midnight/Hell/Orange/Rot, Akzentfarbe, 3D-Hintergrund,
   Maus-Navigation) · **Tastenkürzel** (frei belegen mit Konfliktprüfung). Alles wirkt sofort.
 - **Netzkörper**: STL, OBJ, 3MF & Co. kommen als eigene Objektart „Netz“ in die Szene (Gizmo und Ziehen,
   Boolesche Verknüpfung, Reparieren, Schneiden, Export). Beim Import werden Punkte verschweißt und kaputte Stellen gemeldet
@@ -762,14 +878,14 @@ gängigen Formate.
   Einschmelzmutter oder zum Eindrehen, Öffnungen, Lüftung und Platinen-Säulen. Die Teile stehen in Drucklage, der Deckel
   umgedreht daneben. **Umschalt+E** (oder „Parameter ändern“) ändert die Maße später in einem Schritt; ein Undo stellt
   beide Teile wieder her. Das Spiel Deckel ↔ Boden ist ein Feld (Startwert 0,2 je Seite).
-- **Eurorack-Panel** (`Eurorack-Panel`): 3U-Frontplatte fürs Pult, Breite in TE, Klinken, Potis, LEDs und Schalter per
+- **Eurorack-Panel** (`Eurorack-Panel`): 3U-Frontplatte (Eurorack), Breite in TE, Klinken, Potis, LEDs und Schalter per
   Klick, Rippen, gleich in Drucklage.
 - **Bild-Relief** (`relief.bild`): Foto oder Testbild als Schwarz-Weiß- oder Lithophan-Relief, Export als 3MF und STL in
   Drucklage. Für zwei Farben nennt die Meldung die Wechselhöhe; Vorschau unten links in der Ansicht.
 - **Ziehen mit Vorschau**: Körper oder Gizmo-Griff ziehen zeigt eine Vorschau; Zahl tippen, **G** folgt der Maus,
   **Umschalt+D** dupliziert während des Ziehens, **c** macht eine Kopie.
 - **Alles** (Pos1, erstes Teil, nach dem Laden) behält die Blickrichtung statt auf 90° einzurasten.
-- **Bearbeiten** (R2): Erzeuger-Teile zeigen Name und Kurzfassung; verwaiste Merkmale lassen sich löschen.
+- **Bearbeiten:** Erzeuger-Teile zeigen Name und Kurzfassung; verwaiste Merkmale lassen sich löschen.
 
 ### Neu in 0.4.1
 
@@ -803,7 +919,7 @@ gängigen Formate.
 
 Normgerechte Löcher, deren Maße beim Druck passen sollen: Maß = Norm + Zugabe (Feld, Startwert +0,2 auf den Ø).
 
-- **Bedienung** (alles in der Befehlsleiste, wie Plasticity): `L`, ebene Fläche anklicken – beliebig viele Stellen,
+- **Bedienung** (alles in der Befehlsleiste): `L`, ebene Fläche anklicken – beliebig viele Stellen,
   alle im selben Körper; Klick auf ein gesetztes Loch oder `⌫` nimmt es weg. Zahl tippen = Sacklochtiefe. `Enter`
   bohrt alle Löcher als **einen** Rückgängig-Schritt („Bohrung 4× M3 Senkkopf“). Vorher ausgewählte Kreise werden
   zu Lochorten und verschwinden mit (Option „Kreise behalten“). Fang „Zentrum“ auf ein vorhandenes Loch setzt dort
@@ -841,16 +957,19 @@ Tests: `npm run test:alle` (enthält `typecheck`, den Kern-Vertrag direkt und ü
 
 ## Terminal & MCP (Fernsteuerung)
 
-Formwerk 2.0 lässt sich vom Terminal und von KI-Agenten (Claude Code, Codex) steuern – wie Blender per MCP, aber
+Das ausführliche Handbuch dazu ist [Fernsteuerung: Terminal und MCP](../docs/fernsteuerung.md); hier der Überblick.
+
+Formwerk lässt sich vom Terminal und von KI-Agenten (Claude Code, Codex) steuern – wie Blender per MCP, aber
 ohne Code-Ausführen: Jeder Befehl der Befehlssuche läuft über dieselben Fragen wie mit Maus und Tastatur, dazu
 Szene lesen, Flächen/Kanten finden, Rückgängig, Speichern, Export und Bilder der Ansicht. Die App öffnet dafür
-einen Unix-Socket nur für Louis (`$XDG_RUNTIME_DIR/formwerk/fern.sock`, Rechte 0600, kein Netzwerk-Port);
+einen Unix-Socket nur für dein Konto (`$XDG_RUNTIME_DIR/formwerk/fern.sock`, Rechte 0600, kein Netzwerk-Port);
 `FORMWERK_FERN=0` schaltet das ab.
 
-**Wo läuft es?** Standard ist **andocken**: Claude arbeitet in Louis' offenem Fenster, er sieht live zu, Esc bricht
-ab, und eigene Eingaben haben Vorrang. Läuft keins, startet Formwerk sichtbar und bleibt danach offen. Auf Wunsch
-**unsichtbar**: eine eigene Instanz ohne Fenster (eigener Nutzerordner, eigener Socket), die mit dem Aufrufer endet –
-Ungespeichertes ist dann weg. Sie beendet sich auch selbst, 10 s nachdem ihr letzter Client gegangen ist.
+**Wo läuft es?** Standard ist **andocken**: Claude arbeitet in deinem offenen Fenster, du siehst live zu, Esc bricht
+ab, und deine Eingaben haben Vorrang. Läuft keins, startet Formwerk sichtbar und bleibt danach offen. Auf Wunsch
+**unsichtbar**: eine eigene Instanz ohne Fenster (eigener Nutzerordner, eigener Socket), die mit dem Aufrufer endet.
+Ungespeichertes geht dabei verloren; nur der MCP-Server sichert es beim Ende seiner Sitzung unter
+`~/.local/state/formwerk/unsichtbar-sicherung/` (die letzten zehn). Sie beendet sich auch selbst, 10 s nachdem ihr letzter Client gegangen ist.
 
 ```bash
 # Repo (Node ≥ 23.6 führt TypeScript direkt aus)
@@ -865,17 +984,17 @@ ln -s /opt/Formwerk/resources/fern/formwerk-cli ~/.local/bin/formwerk-cli   # ei
 formwerk-cli befehle quader                          # Befehle mit Antwortfolge und Beispielen
 formwerk-cli befehl koerper.quader @0,0,0 "60 40" 5  # Quader 60 × 40 × 5 mm auf dem Boden
 formwerk-cli befehl koerper.quader --offen           # offen lassen, Antworten Zeile für Zeile (leer/Strg-D = Abbruch)
-formwerk-cli teile o1 kante --z 5 --auswaehlen       # obere Kanten wählen …
-formwerk-cli befehl bearbeiten.rundung 2             # … und 2 mm runden
+formwerk-cli teile o1 kante --z 5                    # obere Kanten finden (wählt nicht aus; nennt Tags und fertige Bezüge)
+formwerk-cli befehl bearbeiten.rundung 2 --teil o1:kante:7,9   # … und mit 2 mm runden
 formwerk-cli bild pruefen.png --ansicht raster       # iso/vorne/oben/rechts in einem Bild
 formwerk-cli export stl teil.stl                     # für den Slicer
 formwerk-cli import ~/teile/halter.step              # STEP einlesen: je Solid ein Körper rechts der Szene
 formwerk-cli undo                                    # Rückgängig
 formwerk-cli stapel halter.json                      # viele Schritte als EIN Verlaufsschritt (Fehler → alles zurück)
 formwerk-cli objekt Platte --ausrichten z=min,x=mitte,y=mitte   # auf die Grundebene, mittig
-formwerk-cli verlauf liste                           # Verlauf mit Quelle (Louis/Fern) und Stand
+formwerk-cli verlauf liste                           # Verlauf mit Quelle (du oder Fern) und Stand
 formwerk-cli szene --seit 1830                       # was sich seit Stand 1830 geändert hat – und wer
-formwerk-cli warten --arten stand --max 30           # bis Louis etwas ändert (statt pollen)
+formwerk-cli warten --arten stand --max 30           # bis du etwas änderst (statt pollen)
 formwerk-cli --json szene | jq '.objekte[].name'     # rohes Ergebnis
 formwerk-cli starten --unsichtbar                    # eigene Instanz bis Strg-C (Socket wird angezeigt)
 formwerk-cli liste                                   # laufende Instanzen (sichtbar/unsichtbar) mit Socket
@@ -884,13 +1003,13 @@ formwerk-cli hilfe                                   # alle Unterbefehle
 ```
 
 **Befehle per Fern** (`befehl.*`): `befehl.ausfuehren {id, antworten, auswahl?}` spielt die Antworten der Reihe nach
-in denselben Befehl, den Louis mit Maus und Tastatur bedient – alles oder nichts: passt eine Antwort nicht oder lehnt
+in denselben Befehl, den du mit Maus und Tastatur bedienst – alles oder nichts: passt eine Antwort nicht oder lehnt
 der Befehl sie ab (Lochort neben dem Körper), wird abgebrochen und nichts geändert. Mit `offenLassen` bleibt der
 Befehl an der offenen Frage stehen; `befehl.anforderung` liest sie (Felder, Gruppen mit Optionen, Info mit den
 fertigen Maßen), `befehl.antworten` geht weiter, `befehl.abbrechen` beendet ihn; nach der Frist (300 s) oder wenn die
-Verbindung geht, bricht er von selbst ab. Louis sieht in der Befehlsleiste „⌁ ferngesteuert von claude-code“,
-kann die Ansicht weiter drehen und bricht mit Esc ab; Tippen und Klicks beantworten den Fernbefehl nicht, und
-läuft schon ein Befehl von ihm, kommt `belegt`. Jeder Befehl bringt in `befehle.liste` seine Skript-Hilfe mit
+Verbindung geht, bricht er von selbst ab. Du siehst in der Befehlsleiste „⌁ ferngesteuert von claude-code“,
+kannst die Ansicht weiter drehen und brichst mit Esc ab; Tippen und Klicks beantworten den Fernbefehl nicht, und
+läuft schon ein Befehl von dir, kommt `belegt`. Jeder Befehl bringt in `befehle.liste` seine Skript-Hilfe mit
 (Ablauf, Hinweise, Beispiele) – jedes Beispiel läuft als Test (`npm run test:fern-befehle`).
 
 ```bash
@@ -903,17 +1022,17 @@ formwerk-cli befehle bohrung                                               # Abl
 formwerk-cli befehl koerper.bohrung --offen      # Zeile für Zeile; jede Antwort zeigt die Frage samt Maßen
 ```
 
-Die Bohrung merkt sich die letzte Wahl (auch Louis' Klicks) – darum Größe und Typ (und was sonst zählt) immer
+Die Bohrung merkt sich die letzte Wahl (auch deine Klicks) – darum Größe und Typ (und was sonst zählt) immer
 ausdrücklich setzen. Ein Ort daneben endet mit `antwort_passt_nicht` und dem Grund („Daneben – …“), nie mit einem
 still fehlenden Loch.
 
-**Stapel, Objekt, Verlauf, Ereignisse** (F12 B): `stapel.ausfuehren {schritte}` führt Befehle, Objekt-Änderungen,
+**Stapel, Objekt, Verlauf, Ereignisse:** `stapel.ausfuehren {schritte}` führt Befehle, Objekt-Änderungen,
 Erzeuger (anlegen/setzen) und Prüfungen (`pruefe {objekt, min, max, volumen}`) als **einen** Verlaufsschritt aus;
 `als: "$x"` vergibt Aliase für spätere Schritte (im MCP für die ganze Sitzung). Scheitert ein Schritt oder eine
-Prüfung, geht alles genau zurück (`stapel_fehler` mit Index, Ist und Soll) – nie über Louis' eigene Schritte hinweg.
+Prüfung, geht alles genau zurück (`stapel_fehler` mit Index, Ist und Soll) – nie über deine eigenen Schritte hinweg.
 `pruefen: true` ist ein Probelauf (auch an `befehl.ausfuehren` und `erzeuger.setzen`). `objekt.aendern` setzt Name,
 Sichtbarkeit, Sperre, Farbe, Gruppe, Platzierung, richtet aus und versetzt oder entfernt Merkmale. Der Verlauf kennt
-je Schritt Quelle (Louis oder Client), Zeit und Stand (`verlauf.liste`), Marken (`verlauf.marke`/`zuruecksetzen`)
+je Schritt Quelle (du oder Client), Zeit und Stand (`verlauf.liste`), Marken (`verlauf.marke`/`zuruecksetzen`)
 und `rueckgaengig {bis}`; die letzten 30 Schritte (≤ 64 MB) wandern beim Speichern mit ins Projekt
 (`Formwerk/verlauf.json`, Einstellung `verlaufImProjekt`). `ereignisse.warten` hält einen Aufruf, bis etwas geschieht
 (`szene.lesen {seit}` zeigt dann die Änderungen); lange Aufrufe melden Fortschritt (`$/fortschritt`, im MCP
@@ -927,11 +1046,11 @@ und endet mit ihr – darum gibt es in der CLI kein eigenes „antworten“, son
 hält und weitere Antworten von stdin liest (auch per Pipe). Exit-Codes: 0 ok · 1 Fehler der App · 2 Aufruf falsch ·
 3 keine App · 4 Zeitlimit · 130 mit Strg-C bzw. offen abgebrochen.
 
-**MCP einrichten** (`formwerk-cli mcp` ist der MCP-Server über stdio; MCP 2.0 nach
-`entwurf/funktionen/F12-mcp2.md`, Fern-Protokoll 2, druckerfrei). Werkzeuge: `formwerk_app` (verbinden/starten,
+**MCP einrichten** (`formwerk-cli mcp` ist der MCP-Server über stdio; Fern-Protokoll 3, druckerfrei; alle Werkzeuge in
+[MCP-Werkzeuge](../docs/fernsteuerung.md#mcp-werkzeuge)). Werkzeuge: `formwerk_app` (verbinden/starten,
 beenden, Fenster), `_status`, `_hilfe`, `_befehle`, `_szene`, `_objekt_info`, `_teile_suchen`, `_bild`,
 `_meldungen`, `_warten`, `_befehl`, `_befehl_antworten`, `_stapel`, `_objekt`, `_auswahl`, `_erzeuger`, `_verlauf`,
-`_projekt`, `_import`, `_export`, `_ansicht` – dazu Ressourcen (`formwerk://anleitung`, `…/hilfe/{thema}`, `…/befehle`, `…/befehl/{id}`, `…/szene`,
+`_projekt`, `_import`, `_export`, `_ansicht`, `_messen`, `_kollisionen`, `_rezept`, `_live` (zusammen 25) – dazu Ressourcen (`formwerk://anleitung`, `…/hilfe/{thema}`, `…/befehle`, `…/befehl/{id}`, `…/szene`,
 `…/objekt/{id}`) und Prompts (`bauen`, `aendern`, `vorfuehren`, `pruefen`). Antworten sind kurz (Zeile 1 für
 Menschen, dann JSON und structuredContent; Objekte mit Hülle und Volumen, Seiten statt langer Listen), Fehler kommen
 in drei Teilen mit genau einem nächsten Schritt. Lesende Werkzeuge verbinden nur, starten nie; die Werkzeugliste
@@ -955,7 +1074,7 @@ claude mcp add formwerk --scope user -- node <repo>/formwerk/scripts/formwerk-cl
 [mcp_servers.formwerk]
 command = "/opt/Formwerk/resources/fern/formwerk-cli"   # oder "node" mit args = [".../formwerk/scripts/formwerk-cli.ts", "mcp"]
 args = ["mcp"]
-# Codex gibt MCP-Servern nur HOME, PATH, USER, LANG … mit – ohne diese fände er Louis' Fenster nicht
+# Codex gibt MCP-Servern nur HOME, PATH, USER, LANG … mit – ohne diese fände er dein Fenster nicht
 # (Socket unter $XDG_RUNTIME_DIR) und könnte Formwerk nicht sichtbar starten:
 env_vars = ["XDG_RUNTIME_DIR", "WAYLAND_DISPLAY", "DISPLAY", "XAUTHORITY", "XDG_SESSION_TYPE", "XDG_STATE_HOME", "DBUS_SESSION_BUS_ADDRESS"]
 startup_timeout_sec = 60     # erster Start inkl. Geometriekern
@@ -972,7 +1091,7 @@ FORMWERK_START = "andocken"  # oder "unsichtbar" bzw. "nie" (nur verbinden)
 | `FORMWERK_FERN_SOCKET` | genau diesen Socket nutzen (CLI `--socket`); die App bindet dort, wenn sie so gestartet wird. Für `unsichtbar` muss er frei sein und darf nicht der Standard-Socket sein |
 | `FORMWERK_DIST` | anderer Build-Ordner beim Start aus dem Repo |
 
-Der MCP-Server trennt sich nach 60 s ohne Aufruf von Louis' Fenster (die App erlaubt 8 Verbindungen und zeigt
+Der MCP-Server trennt sich nach 60 s ohne Aufruf von deinem Fenster (die App erlaubt 8 Verbindungen und zeigt
 sonst dauerhaft „ferngesteuert“) und verbindet beim nächsten Aufruf neu; eine eigene unsichtbare Instanz bleibt
 verbunden. Deren Nutzerordner (`~/.local/state/formwerk/unsichtbar/`) räumt jeder unsichtbare Start auf, wenn der
 startende Client hart beendet wurde.
@@ -989,7 +1108,7 @@ Skript-Hilfen in `src/befehle/skript.ts`; Tests `npm run test:fern-server`, `tes
 
 ```bash
 npm run dev        # Desktop-Fenster mit Hot Reload
-npm run web        # nur im Browser (http://localhost:5173), Dateien per Download
+npm run web        # nur im Browser (http://localhost:5173), Dateien per Download, ohne Zell-Plugins (alle mitgelieferten)
 npm run start      # Build + Electron wie ausgeliefert
 npm run paket      # Linux: AppImage + pacman-Paket nach release/
 npm run paket:win  # Windows-Installer (NSIS, über Wine) nach release/
@@ -998,9 +1117,14 @@ npm run test:alle  # Typprüfung + alle Node-Tests (Vertrag, Worker, Befehle, We
 npm run e2e        # Build + Playwright gegen die echte Electron-App
 ```
 
+Einzelne Abnahmen laufen über Playwright, nach einer Änderung an `src/` vorher mit `node node_modules/vite/bin/vite.js build`:
+`node node_modules/@playwright/test/cli.js test -c e2e/playwright.config.ts e2e/anfaenger.spec.ts` (frischer Start bis zur
+gespeicherten Box mit Loch) und `… e2e/anleitungen.spec.ts` (alle 16 Anleitungen). Für den nativen Kern liegt der Pfad
+des Addons in `FW_ADDON_PATH`.
+
 ## Installieren
 
-Einfachster Weg (CachyOS/Arch, KDE oder GNOME): **`Formwerk-Setup-<version>.run`** – eine Datei, selbstentpackend.
+Einfachster Weg (Arch Linux und Ableger, KDE oder GNOME): **`Formwerk-Setup-<version>.run`** – eine Datei, selbstentpackend.
 
 ```bash
 sh Formwerk-Setup-<version>.run          # Dialoge (kdialog unter KDE, sonst zenity, ohne Bildschirm im Terminal)
@@ -1034,8 +1158,8 @@ formwerk-deinstallieren                  # bzw. Startmenü „Formwerk deinstall
   Rückfrage bzw. mit `--erzwingen`.
 - **Updates in der App** (Hilfe → Nach Updates suchen): bei „Für mich“ ersetzt Formwerk das AppImage selbst, ohne
   Passwort (siehe unten); bei pacman wie bisher über Polkit.
-- Bauen: **`npm run release -- --neu "…" [--ersetzt 0.96]`** (`scripts/release.mjs`) baut AppImage + pacman (in
-  Worktrees ohne `build:kern`, wenn `../native/build` ein Symlink ist), dann **`npm run setup`**
+- Bauen: **`npm run release -- --neu "…" [--ersetzt 0.96]`** (`scripts/release.mjs`) baut AppImage + pacman (ohne
+  `build:kern`, wenn `../native/build` ein Symlink ist), dann **`npm run setup`**
   (`scripts/setup-bauen.mjs`, Kopf `scripts/setup/formwerk-setup.sh` + tar-Nutzlast) und legt alles mit
   `SHA256SUMS` + `NEU.txt` im Archivordner ab (`--archiv <ordner>`, `--ohne-bau`, `--ohne-archiv`). Tests:
   `npm run test:installer` (temporäres HOME, Dialog- und pkexec-Attrappen; `-- --echt` zusätzlich mit dem gebauten
@@ -1073,17 +1197,18 @@ Fehler der Oberfläche landen in `~/.config/Formwerk/formwerk.log` (Hilfe → Pr
 ## Updates und Projektformat (0.96)
 
 **Auto-Updater** (`electron/updater.cjs`, Oberfläche `src/app/update.ts`, `src/app/ui/UpdateHinweis.tsx`):
-- **Quelle** ist ein Ordner mit je einem Unterordner pro Version, wie das Archiv
-  `~/Archiv/Software/Formwerk-Builds/Formwerk 0.96/` mit `formwerk-0.96-x86_64.pacman`, `Formwerk-0.96.AppImage`,
-  `installieren.sh`, **`SHA256SUMS`** und optional `NEU.txt`. Unter **Einstellungen → Allgemein → Updates** steht der
-  Ordner (Vorgabe genau dieser) mit **Ändern …** (nativer Ordner-Dialog) und „Standard“, dazu „Beim Start suchen“
-  (an/aus) und „Jetzt suchen“. Den Ordner hält nur der Hauptprozess (`~/.config/Formwerk/updater.json`) – die
-  Oberfläche kann ihm keinen Pfad unterschieben.
-- **Suchen:** beim Start still (nach ein paar Sekunden; nichts Neues oder ein Fehler zeigt nichts, Fehler landen im
-  Protokoll) und über **Hilfe → Nach Updates suchen …** bzw. die Befehlssuche („update“). Verglichen wird wie
-  0.9.2 < 0.95 < 0.95.1 < 0.96 < 1.0 (fehlende Stellen zählen als 0); die Version kommt aus dem Paketnamen, Ordner wie
-  „Formwerk 0.8.6 Raster-Fix“ zählen mit, Symlinks und Ordner ohne Paket nicht. Ist die laufende Version nicht
-  vergleichbar (Suffix wie „0.96.0-beta“), bietet Formwerk nichts an.
+- **Quelle** ist ein Ordner mit je einem Unterordner pro Version, etwa `Formwerk 0.96/` mit
+  `formwerk-0.96-x86_64.pacman`, `Formwerk-0.96.AppImage`, `installieren.sh`, **`SHA256SUMS`** und optional `NEU.txt`
+  (so legt ihn `npm run archiv` an, siehe unten). Eine Vorgabe gibt es nicht: unter **Einstellungen → Allgemein →
+  Updates** steht zunächst „Kein Ordner gewählt“ mit **Ändern …** (nativer Ordner-Dialog); ist einer gewählt, führt
+  **Zurücksetzen** wieder auf „kein Ordner“. Dazu „Beim Start suchen“ (an/aus) und „Jetzt suchen“. Den Ordner hält nur
+  der Hauptprozess (`~/.config/Formwerk/updater.json`) – die Oberfläche kann ihm keinen Pfad unterschieben.
+- **Suchen** nur mit gewähltem Ordner: ohne sucht Formwerk nicht, auch nicht beim Start, und **Nach Updates suchen**
+  meldet „Kein Update-Ordner gewählt“. Beim Start still (nach ein paar Sekunden; nichts Neues oder ein Fehler zeigt
+  nichts, Fehler landen im Protokoll), sonst über **Hilfe → Nach Updates suchen …** bzw. die Befehlssuche („update“).
+  Verglichen wird wie 0.9.2 < 0.95 < 0.95.1 < 0.96 < 1.0 (fehlende Stellen zählen als 0); die Version kommt aus dem
+  Paketnamen, Ordner wie „Formwerk 0.8.6 Raster-Fix“ zählen mit, Symlinks und Ordner ohne Paket nicht. Ist die laufende
+  Version nicht vergleichbar (Suffix wie „0.96.0-beta“), bietet Formwerk nichts an.
 - **Hinweis** unten rechts: „Formwerk X verfügbar – Neu: …“ (Text aus `NEU.txt`, sonst ab „Neu:“ aus dem Kopf von
   `installieren.sh`) mit **Installieren …**, **Überspringen** (beim Start kein Hinweis mehr für genau diese Version,
   zurücknehmbar in den Einstellungen) und **×** (später).
@@ -1100,12 +1225,13 @@ Fehler der Oberfläche landen in `~/.config/Formwerk/formwerk.log` (Hilfe → Pr
   (Passwortabfrage abgebrochen) und 127 (kein Polkit-Agent) werden getrennt gemeldet. Danach „Formwerk neu starten“
   (über das normale Schließen). Die Oberfläche nennt dem Hauptprozess nur Version und Ordnernamen; er sucht selbst noch
   einmal. Liegengebliebene Kopien (`update/paket-*`) räumt der nächste Start weg, außer pacman läuft gerade.
-- **Grenzen (bewusst):** `SHA256SUMS` liegt neben dem Paket und sichert Unversehrtheit, nicht Herkunft – keine
-  GPG-Signatur, weil die Quelle Louis' eigenes Archiv ist und kein fremder Server. Wer als Louis schreiben kann, kann
-  auch das Archiv selbst ändern (samt `SHA256SUMS`) – das hat dasselbe Vertrauen wie sein Konto. Bei „Für mich“ wird die
-  AppImage-Kopie nach dem Dialog und direkt vor dem Einsetzen noch einmal gehasht; dazwischen bleibt ein Fenster von
-  Millisekunden, in dem ein Programm des Nutzers die Datei im eigenen Ordner tauschen könnte – es könnte ebenso direkt
-  `Formwerk.AppImage` ersetzen, also kein Rechtegewinn.
+- **Grenzen (bewusst):** `SHA256SUMS` liegt neben dem Paket und sichert Unversehrtheit, nicht Herkunft – eine Signatur
+  (etwa GPG) prüft Formwerk nicht. Die Quelle ist ein Ordner, den der Nutzer selbst wählt, kein Server: wer dort
+  schreiben kann, kann auch `SHA256SUMS` neu schreiben. Ein Ordner, in den nur das eigene Konto schreibt, hat also
+  dasselbe Vertrauen wie dieses Konto; einer, in den auch andere schreiben dürfen, taugt nicht als Quelle. Bei „Für
+  mich“ wird die AppImage-Kopie nach dem Dialog und direkt vor dem Einsetzen noch einmal gehasht; dazwischen bleibt ein
+  Fenster von Millisekunden, in dem ein Programm des Nutzers die Datei im eigenen Ordner tauschen könnte – es könnte
+  ebenso direkt `Formwerk.AppImage` ersetzen, also kein Rechtegewinn.
 - Automatisch installiert wird die gepackte App unter `/opt/Formwerk` (pacman) und die **Installation „Für mich“**
   aus dem Setup (`~/.local/opt/Formwerk/Formwerk.AppImage` mit `installation.txt` daneben): dort ohne pkexec –
   `Formwerk-<v>.AppImage` aus dem Versionsordner neben das laufende kopieren und dabei gegen `SHA256SUMS` hashen
@@ -1115,15 +1241,18 @@ Fehler der Oberfläche landen in `~/.config/Formwerk/formwerk.log` (Hilfe → Pr
   Neustart über die AppImage-Datei – nur mit Schaltern, ohne ein Projekt aus der Befehlszeile.
   Halbe Kopien (`.Formwerk.AppImage.neu-*`) räumt der nächste Start weg. Anderes AppImage oder Entwicklungsstart:
   der Hinweis zeigt stattdessen **Ordner zeigen**.
-- Paketieren mit Prüfsummen: nach `npm run paket` legt **`npm run archiv -- --neu "…" --ersetzt 0.95`**
-  (`scripts/archiv-paket.mjs`) den Versionsordner im Archiv an – Paket, AppImage, `installieren.sh` (gewohntes Muster,
-  prüft selbst `sha256sum -c`), `NEU.txt`, `SHA256SUMS` – und prüft alles gegen. Optionen: `--ordner "Formwerk 0.96"`,
-  `--installieren eigenes.sh`, `--archiv <ordner>`, `--ueberschreiben`, `--hilfe`.
-- Tests: `npm run test:updater` (Versionen, Ordnerscan, SHA256SUMS, Abbrüche, Ausführer ohne Shell, IPC, Archiv-Skript;
-  nie echtes pkexec) und `e2e/updater.spec.ts` (Temp-Quellordner; im Testmodus ersetzt ein Test-Haken pkexec, die
-  Suche beim Start fasst Louis' Archiv im Testmodus nie an; Ordner-Dialog und Bestätigung sind dort Haken in
-  `app.formwerkUpdate`). Umgebung nur für Tests: `FORMWERK_TEST_UPDATE_CODE`
-  (Rückgabe des Test-Hakens), `FORMWERK_TEST_VERSION` (laufende Version vortäuschen).
+- Paketieren mit Prüfsummen: nach `npm run paket` legt **`npm run archiv -- --archiv <ordner> --neu "…" --ersetzt 0.95`**
+  (`scripts/archiv-paket.mjs`) den Versionsordner im Archivordner an – Paket, AppImage, `installieren.sh` (gewohntes
+  Muster, prüft selbst `sha256sum -c`), `NEU.txt`, `SHA256SUMS` – und prüft alles gegen. Den Archivordner gibt es nur
+  ausdrücklich: `--archiv <ordner>` oder die Umgebungsvariable `FORMWERK_ARCHIV` (der Schalter gewinnt). Ohne beides
+  legt das Skript nichts an, und `npm run release` lässt das Archivieren mit einer Meldung aus (wie `--ohne-archiv`).
+  Weitere Optionen: `--ordner "Formwerk 0.96"`, `--installieren eigenes.sh`, `--ueberschreiben`, `--hilfe`.
+- Tests: `npm run test:updater` (Versionen, Ordnerscan, SHA256SUMS, Abbrüche, Ausführer ohne Shell, IPC ohne Vorgabe
+  und mit Zurücksetzen, Archiv-Skript samt `--archiv`/`FORMWERK_ARCHIV`; nie echtes pkexec) und `e2e/updater.spec.ts`
+  (Temp-Quellordner und eigener Nutzerordner, ohne gewählten Ordner sucht also auch der Start nichts; im Testmodus
+  ersetzt ein Test-Haken pkexec, Ordner-Dialog und Bestätigung sind dort Haken in `app.formwerkUpdate`). Umgebung nur
+  für Tests: `FORMWERK_TEST_UPDATE_CODE` (Rückgabe des Test-Hakens), `FORMWERK_TEST_VERSION` (laufende Version
+  vortäuschen).
 
 **Projektformat** (`src/daten/projektformat.ts`): Formwerk schreibt Format 3 und liest 2 und 3 (2 wird beim Öffnen
 umgestellt). Eine Datei mit **höherer Formatnummer** wird nicht als „beschädigt“, sondern klar abgelehnt: „Dieses

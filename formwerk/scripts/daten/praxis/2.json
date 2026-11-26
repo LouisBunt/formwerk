@@ -1,6 +1,6 @@
 {
   "nr": "2",
-  "aufgabe": "Gehäuse innen 80×50×30, Schraubdeckel, USB-C links, „LOUIS“ 0,6 tief auf dem Deckel, speichern",
+  "aufgabe": "Gehäuse innen 80×50×30, Schraubdeckel, USB-C links, „FORMWERK“ 0,6 tief auf dem Deckel, speichern",
   "aufrufe": [
     {
       "werkzeug": "formwerk_stapel",
@@ -8,7 +8,7 @@
         "name": "Gehäuse",
         "schritte": [
           { "erzeuger": { "art": "gehaeuse", "parameter": { "breite": 80, "tiefe": 50, "hoehe": 30, "massbezug": "innen", "oeffnungen": "{\"liste\":[{\"typ\":\"rechteck\",\"seite\":\"links\",\"u\":0,\"v\":8,\"b\":12,\"h\":6.5}],\"v\":1}" }, "als": "$geh" } },
-          { "befehl": "erzeuger.text", "auswahl": { "teile": [{ "objekt": "$geh.deckel", "rolle": "deckel-aussen" }] }, "antworten": ["text=LOUIS", "art=graviert", "8 0.6", "fertig"] }
+          { "befehl": "erzeuger.text", "auswahl": { "teile": [{ "objekt": "$geh.deckel", "rolle": "deckel-aussen" }] }, "antworten": ["text=FORMWERK", "art=graviert", "8 0.6", "fertig"] }
         ]
       }
     },

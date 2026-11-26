@@ -1,13 +1,14 @@
-// Versionsabgleich MCP ⇄ App (F12 §A4, L8) – rein, ohne Verbindung: Welche Werkzeuge braucht welche Methoden, welche
+// Versionsabgleich MCP ⇄ App – rein, ohne Verbindung: Welche Werkzeuge braucht welche Methoden, welche
 // sind bei dieser App sichtbar, welcher Hinweis gehört dazu, und welche optionalen Params darf der MCP schicken
 // (hallo.faehigkeiten). Der MCP (mcp.ts) liest dafür das Sidecar beim Start und hallo nach jedem Verbinden.
 
 import { FERN_PROTOKOLL, FILTER_NEU, METHODEN, PRUEFBILD_SCHLUESSEL, type FernSidecar, type Hallo } from "./protokoll.ts";
 
-// Werkzeug → Methoden, die es zwingend braucht (F12 §2.2). Fehlt eine in der App, verschwindet das Werkzeug aus der
+// Werkzeug → Methoden, die es zwingend braucht. Fehlt eine in der App, verschwindet das Werkzeug aus der
 // Liste. Methoden, die nur einzelne Aktionen brauchen (formwerk_app beenden/fenster, formwerk_export als PNG), prüft
-// das Werkzeug beim Aufruf. Die Liste nennt alle 25 Werkzeuge der Spezifikation (dazu seit 1.1 formwerk_kollisionen); noch nicht gebaute stehen in
-// AUSSTEHEND (ihre Methoden fehlen auch in METHODEN – ein Test hält beides gleich).
+// das Werkzeug beim Aufruf. Die Liste nennt alle Werkzeuge, auch geplante (die gebauten: docs/fernsteuerung.md,
+// „MCP-Werkzeuge“); noch nicht gebaute stehen in AUSSTEHEND (ihre Methoden fehlen auch in METHODEN – ein Test hält
+// beides gleich).
 export const WERKZEUG_METHODEN: Readonly<Record<string, readonly string[]>> = Object.freeze({
   formwerk_app: [],
   formwerk_status: ["status"],
@@ -37,7 +38,7 @@ export const WERKZEUG_METHODEN: Readonly<Record<string, readonly string[]>> = Ob
   formwerk_live: ["live.lesen"],
 });
 
-// Kommt mit H (einstellungen); formwerk_live (E) und formwerk_rezept (F) gibt es
+// Steht noch aus: formwerk_einstellungen (kommt mit einstellungen.*); formwerk_live und formwerk_rezept gibt es schon
 export const AUSSTEHEND: ReadonlySet<string> = new Set(["formwerk_einstellungen"]);
 
 // Werkzeuge, die bei einer App mit Protokoll 1 noch arbeiten (alle anderen: Fehler „version“)
@@ -55,8 +56,8 @@ export interface FaehigkeitParam {
 const f = (methode: string, param: string, nurAusgabe = false, faehigkeit = `${methode}.${param}`, wenn?: (wert: unknown) => boolean): FaehigkeitParam => ({ methode, param, faehigkeit, nurAusgabe, ...(wenn && { wenn }) });
 // Schritte (Stapel, Rezept) mit einem Objekt-Schritt, der die Darstellung setzt (auch null = normal)
 const mitDarstellung = (v: unknown) => Array.isArray(v) && v.some((s) => !!s && typeof s === "object" && "objekt" in s && !!s.objekt && typeof s.objekt === "object" && "darstellung" in s.objekt);
-// B (0.8.7): alle ändern, was die App tut – bei einer älteren App bricht der MCP mit „version“ ab, bevor etwas
-// geschieht. feinheit meldet erst die App mit dem Export aus F13.
+// 0.8.7: alle ändern, was die App tut – bei einer älteren App bricht der MCP mit „version“ ab, bevor etwas
+// geschieht. feinheit meldet erst eine App, deren Export die Feinheit kennt.
 export const FAEHIGKEIT_PARAMS: readonly FaehigkeitParam[] = Object.freeze([
   f("szene.lesen", "seit"),
   f("szene.lesen", "name"),
@@ -83,23 +84,23 @@ export const FAEHIGKEIT_PARAMS: readonly FaehigkeitParam[] = Object.freeze([
   f("export.datei", "umfang"),
   f("export.datei", "jeObjekt"),
   f("export.datei", "feinheit"),
-  // D (0.8.7)
+  // 0.8.7, Lesen und Prüfbild
   f("objekt.info", "ids"),
   f("objekt.info", "schema"),
   f("objekt.info", "fangpunkte", false, "objekt.info.fangpunkte", (w) => typeof w === "object" && w !== null),
   ...PRUEFBILD_SCHLUESSEL.map((k) => f("ansicht.bild", k, false, "ansicht.bild.pruefbild")),
   f("meldungen.lesen", "filter"),
-  // E (0.8.8): Erklärung für die Schrittleiste – eine reine Anzeige-Option
+  // 0.8.8, Live-Modus: Erklärung für die Schrittleiste – eine reine Anzeige-Option
   f("befehl.ausfuehren", "notiz", true),
   f("erzeuger.setzen", "notiz", true),
   f("live.uebergabe", "wahl"),
   // 1.1: Hüllkörper zeigen – direkt, als Stapelschritt {objekt} und in den Schritten eines Rezepts (anlegen, ändern;
-  // rezept.setzen hat keine Schritte – Schluss-Review: dort stand der Eintrag wirkungslos, rezept.aendern fehlte)
+  // rezept.setzen hat keine Schritte – dort stand der Eintrag früher wirkungslos, rezept.aendern fehlte)
   f("objekt.aendern", "darstellung"),
   ...["stapel.ausfuehren", "rezept.anlegen", "rezept.aendern"].map((m) => f(m, "schritte", false, "objekt.aendern.darstellung", mitDarstellung)),
 ]);
 
-// Die Abfragen nach Topologie, Rollen … (D2) stecken in jedem TeilFilter und als {objekt, rolle} in jedem Teilbezug –
+// Die Abfragen nach Topologie, Rollen … stecken in jedem TeilFilter und als {objekt, rolle} in jedem Teilbezug –
 // in Auswahl, Befehl, Stapel, Messen, Bild. Nutzt ein Aufruf sie, braucht die App „teile.suchen.topologie“.
 export const FAEHIGKEIT_TOPOLOGIE = "teile.suchen.topologie";
 export function nutztTopologie(x: unknown, tiefe = 0): boolean {
@@ -114,7 +115,7 @@ export function nutztTopologie(x: unknown, tiefe = 0): boolean {
   return false;
 }
 
-// F11 B7: Skizzenelemente ({…, art: "element"}) in Teilbezügen, teile.suchen und Antworten – nur an Apps ab 0.9
+// Skizzenelemente ({…, art: "element"}) in Teilbezügen, teile.suchen und Antworten – nur an Apps ab 0.9
 export const FAEHIGKEIT_ELEMENTE = "teile.suchen.elemente";
 export function nutztElemente(x: unknown, tiefe = 0): boolean {
   if (tiefe > 12 || !x || typeof x !== "object") return false;
@@ -124,7 +125,7 @@ export function nutztElemente(x: unknown, tiefe = 0): boolean {
   return Object.values(o).some((v) => nutztElemente(v, tiefe + 1));
 }
 
-// K2: Bedingungen/Maße einer Skizze suchen (filter typ bedingung/mass, regel) und parameter für messen.mass bzw.
+// Bedingungen/Maße einer Skizze suchen (filter typ bedingung/mass, regel) und parameter für messen.mass bzw.
 // skizze.getrieben – nur an Apps ab 0.9.x
 export const FAEHIGKEIT_REGELN = "teile.suchen.regeln";
 const REGEL_BEFEHLE = new Set(["messen.mass", "skizze.getrieben"]);
@@ -182,7 +183,7 @@ export interface Abgleich {
 // Vergleicht hallo der App mit diesem MCP: fehlende Werkzeuge, App zu alt (Protokoll) oder neuer als der MCP
 export function abgleichen(hallo: Pick<Hallo, "version" | "protokoll" | "methoden">, mcpVersion: string, werkzeuge: readonly string[]): Abgleich {
   if (hallo.protokoll < FERN_PROTOKOLL) {
-    return { alt: true, fehlend: [], hinweis: `Formwerk ${hallo.version} spricht Protokoll ${hallo.protokoll} – bitte neu starten (installiert ist ${mcpVersion})` };
+    return { alt: true, fehlend: [], hinweis: `Formwerk ${hallo.version} spricht Fern-Protokoll ${hallo.protokoll}, diese Brücke ${FERN_PROTOKOLL} – App und Brücke auf denselben Stand bringen (Formwerk neu starten; installiert ist ${mcpVersion})` };
   }
   const da = sichtbar(werkzeuge, hallo.methoden);
   const fehlend = werkzeuge.filter((w) => !da.has(w));

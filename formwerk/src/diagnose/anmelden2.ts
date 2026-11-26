@@ -26,6 +26,7 @@ export function testAnmelden2() {
       const d = c.getImageData(Math.round(x), Math.round(y), 1, 1).data;
       return [d[0], d[1], d[2]];
     },
+    kameraSetzen: async (position, ziel) => void (await aktiveAnsicht2()?.kameraSetzen({ position, ziel })),
     kamera: () => {
       const a = aktiveAnsicht2();
       if (!a) return null;
@@ -35,20 +36,20 @@ export function testAnmelden2() {
     szene: () => {
       const z = zustand.peek();
       return {
-        // Ebenen (F11 A2): Lage, Bezug, verwaist; Kurven: ihre Ebene
+        // Ebenen: Lage, Bezug, verwaist; Kurven: ihre Ebene
         objekte: [...z.szene.objekte.values()].map((o) => ({
           id: o.id, art: o.art, name: o.name, handle: "handle" in o ? o.handle : null, platzierung: o.platzierung, sichtbar: o.sichtbar,
           ...((o.art === "ebene" || o.art === "kurve" || o.art === "skizze") && o.ebene && { ebene: o.ebene }),
           ...((o.art === "ebene" || o.art === "skizze") && { bezug: o.bezug ?? null, verwaist: !!o.verwaist }),
-          ...(o.art === "skizze" && { modell: o.modell }), // F11 B1
+          ...(o.art === "skizze" && { modell: o.modell }),
         })),
-        skizze: skizzeAktiv.peek(), // F11 B1: offene Skizze (Skizzenmodus)
+        skizze: skizzeAktiv.peek(), // offene Skizze (Skizzenmodus)
         skizzenStatus: aktiveSkizzeZeile.peek()?.status ?? null,
         auswahl: z.auswahl,
         regionen: regionen.peek().map((r) => ({ id: r.id, handle: r.handle })),
         befehl: aktiv.peek()?.id ?? null,
         hinweis: anforderung.peek()?.hinweis ?? null,
-        // Zeiger der offenen Frage: Punkt nach dem Fang und die Fangart samt Tooltip (Klicks mit Fang-Prüfung, K1)
+        // Zeiger der offenen Frage: Punkt nach dem Fang und die Fangart samt Tooltip (Klicks mit Fang-Prüfung)
         zeiger: zeiger.peek() ? { x: zeiger.peek()!.x, y: zeiger.peek()!.y, p: zeiger.peek()!.p, fang: zeiger.peek()!.fang ? { art: zeiger.peek()!.fang!.art, text: zeiger.peek()!.fang!.text } : null } : null,
         felder: anforderung.peek()?.felder.map((f) => ({ name: f.name, wert: f.wert ?? null })) ?? [],
         modus: auswahlModus.peek(),

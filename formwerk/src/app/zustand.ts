@@ -1,5 +1,5 @@
 // Zustand der Oberfläche 2.0: Verlauf (Snapshot-Undo) + Signals für Ansicht und Leisten.
-// Nach jeder Änderung räumt der Kern auf (Markieren-und-Aufräumen, Fahrplan Abschnitt 2) – gebündelt.
+// Nach jeder Änderung räumt der Kern auf (Markieren-und-Aufräumen) – gebündelt.
 
 import { batch, effect, signal } from "@preact/signals";
 import { abbrechen, aktiv, belegteHandles, meldung, rahmenEinrichten } from "../befehle/rahmen.ts";
@@ -38,7 +38,7 @@ export const zustand = signal<Zustand>(verlauf.zustand);
 export const kannZurueck = signal(false);
 export const kannVor = signal(false);
 export const schrittName = signal<{ zurueck: string | null; vor: string | null }>({ zurueck: null, vor: null });
-// Alle Schritte für die Verlaufsleiste der Werkstatt (F14 §4); `epoche` zählt jede Änderung des Verlaufs
+// Alle Schritte für die Verlaufsleiste der Werkstatt; `epoche` zählt jede Änderung des Verlaufs
 export const verlaufStand = signal<VerlaufSchritte>(verlauf.schritte());
 export const auswahlModus = signal<AuswahlModus>("koerper");
 export const sucheOffen = signal(false);
@@ -71,20 +71,54 @@ export function k(): KernV2 {
 
 // Bestätigte Shapes sichern (fwkern schreibt sie ins Sitzungs-Journal → nach einem Absturz unter denselben
 // Handles zurück). Jeder Zustand, der einmal aktuell war, wird gesichert – so funktioniert auch Undo danach.
+// `bestaetigt`: der Kern hat geantwortet, sie stehen im Journal. Ein Handle der Szene ohne Bestätigung kann nach einem
+// Neustart des nativen Hosts fehlen, ohne in dessen `verloren` zu stehen (app/berechnung.ts prüft es nach).
 const gesichert = new Set<Handle>();
+const bestaetigt = new Set<Handle>();
 function sichern() {
   if (!kern) return;
   const neu = handlesVon(verlauf.zustand.szene).filter((h) => !gesichert.has(h));
   if (!neu.length) return;
   for (const h of neu) gesichert.add(h);
-  kern.anfrage("sichern", { handles: neu }).catch(() => {
-    for (const h of neu) gesichert.delete(h);
-  });
+  kern.anfrage("sichern", { handles: neu }).then(
+    () => {
+      for (const h of neu) bestaetigt.add(h);
+    },
+    () => {
+      for (const h of neu) gesichert.delete(h);
+    },
+  );
 }
+export const unbestaetigt = (handles: Iterable<Handle>): Handle[] => [...handles].filter((h) => !bestaetigt.has(h));
 
-// ── Herkunft der Schritte und Schritt-Ereignisse (F12 B3/B5) ─────────────────────────────────────────────
+// ── Lage der Berechnung ──────────────────────────────────────────────────────────────────
+// Eine Quelle für das Band über der Ansicht, die Statusleiste und die Auswege (app/berechnung.ts speist sie: nativ aus
+// dem Zustand des Kern-Hosts, WASM aus den Ereignissen des PortKern, bei beiden aus der ältesten offenen Anfrage).
+//   bereit · startet (neu – Anfragen warten bzw. scheitern bis dahin; `seitMs`, sobald ein Neustart des nativen Hosts
+//   länger dauert als STARTET_LANGE_MS) · ausgefallen (startet nicht mehr von selbst) ·
+//   rechnet (die älteste offene Anfrage läuft seit `seitMs`, länger als RECHNET_LANGE_MS in berechnung.ts)
+export type BerechnungsLage =
+  | { art: "bereit" }
+  | { art: "startet"; seitMs?: number }
+  | { art: "ausgefallen"; grund?: string }
+  | { art: "rechnet"; seitMs: number };
+export const berechnung = signal<BerechnungsLage>({ art: "bereit" });
+// Welcher Kern rechnet (null: noch keiner) – das Band bietet „Mit eingebautem Rechner weiterarbeiten“ nur nativ an
+export const berechnungArt = signal<"nativ" | "wasm" | null>(null);
+// Was nach einem Neustart nicht zurückkam: die toten Handles des geladenen Projekts (Szene und Verlauf – Rückgängig
+// brächte sonst ein totes Handle still zurück). Das Band leitet daraus ab, welche Objekte der Szene jetzt betroffen sind
+// (app/berechnung.ts verlorenJetzt); gilt nur für die Projektgeneration, in der es geschah (projekt.ts
+// projektGeneration) – ein neu geöffnetes Projekt hat gesunde Shapes, auch unter denselben Objekt-Ids.
+export interface VerlorenMeldung {
+  generation: number;
+  handles: ReadonlySet<Handle>;
+  alle?: true; // das Journal des nativen Hosts war unlesbar: nichts kam zurück
+}
+export const verlorenGemeldet = signal<VerlorenMeldung | null>(null);
+
+// ── Herkunft der Schritte und Schritt-Ereignisse ─────────────────────────────────────────────
 // Wer einen Schritt macht: Befehle tragen ihre Quelle (Rahmen, unten bei rahmenEinrichten), die Fernsteuerung setzt
-// sie für ihre direkten Änderungen mit mitHerkunft (Auswahl, Objekt ändern, Verlauf …); alles andere ist Louis.
+// sie für ihre direkten Änderungen mit mitHerkunft (Auswahl, Objekt ändern, Verlauf …); alles andere ist der Nutzer.
 export type { Herkunft, Marke, SchrittQuelle };
 let herkunftJetzt: Herkunft | null = null;
 export function mitHerkunft<T>(h: Herkunft, f: () => T): T {
@@ -143,18 +177,18 @@ function spiegeln(e?: { art: SchrittEreignis["art"]; name: string } & Herkunft) 
   aufraeumenPlanen();
 }
 
-// Konstruktionsebenen nachführen (F11 A2): die Quelle (Kern-Info je Handle) und die zuletzt abgeleitete Lage liefert
+// Konstruktionsebenen nachführen: die Quelle (Kern-Info je Handle) und die zuletzt abgeleitete Lage liefert
 // app/ebenen.ts (ebenenStarten); ohne sie leiten Ebenen nur aus den Bezugsrahmen der Erzeuger ab
 let ebenenHilfe: NachfuehrHilfe | null = null;
 export const ebenenHilfeSetzen = (h: NachfuehrHilfe | null) => void (ebenenHilfe = h);
 
-// `ersetzen`: den aktuellen Verlaufsschritt ersetzen statt einen neuen anzulegen (Verlauf.ersetzen, Gr2) – der
+// `ersetzen`: den aktuellen Verlaufsschritt ersetzen statt einen neuen anzulegen (Verlauf.ersetzen) – der
 // Rahmen nutzt es nur für den letzten eigenen Schritt eines Laufs (Kontext.uebernehmen {ersetzen})
-// Jeder Schritt mit geänderter Szene: die Konstruktionsebenen folgen ihrem Bezug (F11 A2, szene/ebenen.ts) – neu
+// Jeder Schritt mit geänderter Szene: die Konstruktionsebenen folgen ihrem Bezug (szene/ebenen.ts) – neu
 // abgeleitet, Rolle des Erzeugers oder verwaist (eingefroren, Hinweis) – im selben Schritt, Undo stellt den Bezug wieder
 // her. Bezug ist der aktuelle Stand (auch bei `ersetzen`: auf ihm hat der Befehl aufgesetzt).
 // Objekt-Sperre (szene/sperre.ts): kein Schritt löscht oder bewegt ein gesperrtes Objekt (wirft GesperrtFehler, nichts
-// ändert sich); entsperrt wird nur innerhalb von mitEntsperren (Louis: Schloss, Kontextmenü, Befehl)
+// ändert sich); entsperrt wird nur innerhalb von mitEntsperren (der Nutzer: Schloss, Kontextmenü, Befehl)
 let entsperren = 0;
 export function mitEntsperren<T>(f: () => T): T {
   entsperren++;
@@ -164,7 +198,7 @@ export function mitEntsperren<T>(f: () => T): T {
     entsperren--;
   }
 }
-// Louis' ausdrückliches Zurück auf einen alten Stand („bis hier zurück“, „Alles zurück“ der Live-Leiste) ist wie Rückgängig:
+// Das ausdrückliche Zurück des Nutzers auf einen alten Stand („bis hier zurück“, „Alles zurück“ der Live-Leiste) ist wie Rückgängig:
 // es stellt den Stand samt seinen Sperren her, der Wächter prüft dann nicht
 let umgehen = 0;
 export function mitSperreUmgehen<T>(f: () => T): T {
@@ -200,7 +234,7 @@ export function rueckgaengig(): boolean {
   return true;
 }
 
-// Befehls-Undo für Befehle mit einem Schritt je Klick (F11 B5 Trimmen): den letzten Schritt zurücknehmen, ohne den
+// Befehls-Undo für Befehle mit einem Schritt je Klick (Trimmen): den letzten Schritt zurücknehmen, ohne den
 // laufenden Befehl abzubrechen. Der Befehl ruft es nur für einen eigenen Schritt auf.
 export function rueckgaengigImBefehl(): boolean {
   const name = verlauf.naechsterZurueck ?? "";
@@ -217,13 +251,13 @@ export function wiederholen(): boolean {
   return true;
 }
 
-// Zurückspulen (F14): in einem Zug zum Schritt `index` von verlaufStand.liste – wie Strg+Z, auch für einen laufenden
+// Zurückspulen: in einem Zug zum Schritt `index` von verlaufStand.liste – wie Strg+Z, auch für einen laufenden
 // Befehl (er wird abgebrochen, samt Vorschau). Weiterarbeiten danach verwirft die späteren Schritte (Verlauf.ausfuehren).
 // true, wenn der Stand wechselte.
 export function zurueckspulen(index: number): boolean {
   abbrechen();
   if (!verlauf.springen(index)) return false;
-  spiegeln({ art: "zuruecksetzen", name: "Zurückspulen", ...herkunft() }); // Ereignis wie die Marken-Rücksetzung (F12)
+  spiegeln({ art: "zuruecksetzen", name: "Zurückspulen", ...herkunft() }); // Ereignis wie die Marken-Rücksetzung
   return true;
 }
 
@@ -232,10 +266,10 @@ export function neu() {
 }
 
 // Neuer Anfang mit diesem Zustand (Projekt öffnen): Verlauf beginnt leer – oder mit dem Verlauf aus der Datei
-// (F12 B3, szene/verlauf-datei.ts), dessen jetziger Eintrag dann genau dieser Zustand ist
+// (szene/verlauf-datei.ts), dessen jetziger Eintrag dann genau dieser Zustand ist
 export function laden(z: Zustand) {
   abbrechen();
-  if (schnitt.peek().an) schnitt.value = { an: false, z: schnitt.peek().z }; // Schnittregler: Neu/Öffnen setzt zurück (F14)
+  if (schnitt.peek().an) schnitt.value = { an: false, z: schnitt.peek().z }; // Schnittregler: Neu/Öffnen setzt zurück
   const g = verlaufAusDatei(z.szene);
   if (g) {
     const eintraege = [...g.eintraege];
@@ -246,7 +280,7 @@ export function laden(z: Zustand) {
   spiegeln({ art: "laden", name: "Laden", ...herkunft() });
 }
 
-// ── Verlauf lesen, Marken (F12 B3/B4) ───────────────────────────────────────────────────────────────────
+// ── Verlauf lesen, Marken ───────────────────────────────────────────────────────────────────
 
 export const verlaufEintraege = (): { eintraege: readonly Eintrag[]; aktuell: number } => verlauf.eintraege();
 // Für den Verlauf im Projekt: nur, wenn z gerade der jetzige Zustand ist (sonst gehört der Verlauf nicht dazu)
@@ -254,7 +288,7 @@ export const verlaufZu = (z: Zustand): { eintraege: readonly Eintrag[]; aktuell:
 export const markeSetzen = (o: { name?: string; dauerMs?: number } = {}): Marke => verlauf.markeSetzen(o);
 export const markeHolen = (id: string): Marke | null => verlauf.marke(id) ?? null;
 export const markeLoesen = (m: Marke | string): void => verlauf.markeLoesen(m);
-// Einträge nach der Marke bis jetzt (null: Marke liegt nicht mehr auf dem Weg, z. B. Louis hat davor zurückgenommen)
+// Einträge nach der Marke bis jetzt (null: Marke liegt nicht mehr auf dem Weg, z. B. der Nutzer hat davor zurückgenommen)
 export const schritteSeitMarke = (m: Marke): readonly Eintrag[] | null => verlauf.seitMarke(m);
 // Genau zurück zur Marke (Zustand, Undo/Redo). Der Aufrufer stellt sicher, dass kein Befehl läuft.
 export function zurMarke(m: Marke): boolean {
@@ -300,11 +334,11 @@ effect(() => {
   if (!aktiv.value) aufraeumenPlanen();
 });
 
-// Schritte eines Befehls tragen seine Quelle (F12 B3): ein Fernbefehl mit dem Client, der ihn gerade bedient
+// Schritte eines Befehls tragen seine Quelle: ein Fernbefehl mit dem Client, der ihn gerade bedient
 const befehlsHerkunft = (): Herkunft => {
   if (aktiv.peek()?.quelle !== "fern") return { quelle: "nutzer" };
   const client = fernClient();
   return { quelle: "fern", ...(client !== undefined && { client }) };
 };
 rahmenEinrichten({ kern: k, zustand: () => verlauf.zustand, uebernehmen: (n, z, o) => mitHerkunft(befehlsHerkunft(), () => uebernehmen(n, z, false, o)) });
-eigentumEinrichten(() => verlauf.lebendeHandles(regionenHandles)); // Handle-Eigentum §1.3 Nr. 15 (G5 sicherFreigeben): Szene ∪ Verlauf ∪ Regionen, ohne Belegtes
+eigentumEinrichten(() => verlauf.lebendeHandles(regionenHandles)); // Handle-Eigentum (sicherFreigeben): Szene ∪ Verlauf ∪ Regionen, ohne Belegtes

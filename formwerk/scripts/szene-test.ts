@@ -1,10 +1,10 @@
 // Szene-DB + Snapshot-Undo + Projekt 2.1 mit echtem Kern: Undo/Redo, Identität, Aufräumen, Grenzen; Gruppen,
-// Verlauf.ersetzen, Matrizen (Gr2); basis/netz speichern und laden, alte Projekte (Fixtures 0.3.1/0.4.0).
+// Verlauf.ersetzen, Matrizen; basis/netz speichern und laden, alte Projekte (Fixtures 0.3.1/0.4.0).
 //   node scripts/szene-test.ts [--kern=nativ]
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
-import { EINHEIT } from "../src/daten/schema.ts";
+import { EINHEIT, projektPruefen, verworfeneFelder } from "../src/daten/schema.ts";
 import type { Handle, KernV2, Matrix4, Vec3 } from "../src/kern2/protokoll.ts";
 import {
   auswahlErweitern, gruppenMitglieder, handlesVon, leererZustand, leereSzene, mitObjekt, type NetzDaten, ohneObjekte, platzieren, type Szene, type SzObjekt, unterschied,
@@ -21,11 +21,13 @@ async function kernLaden(): Promise<KernV2> {
   return new (await import("../src/kern2/wasm/wasmkern.ts")).WasmKern();
 }
 const k = await kernLaden();
-// Projekt-Lesen/-Schreiben fragt den Kern über app/zustand (k()); die App-Aufräumrunde wird dabei nie ausgelöst
-// (kein laden/uebernehmen bis zum letzten Test) – sonst gäbe sie die Handles der lokalen Verläufe frei
+// Projekt-Lesen/-Schreiben fragt den Kern über app/zustand (k()); die App-Aufräumrunde wird erst in den letzten Tests
+// ausgelöst (laden) – sonst gäbe sie die Handles der lokalen Verläufe frei. Wer danach Körper außerhalb der Szene
+// anlegt, wartet ein geplantes Aufräumen erst ab (handleZahl)
 const app = await import("../src/app/zustand.ts");
+const { meldung } = await import("../src/befehle/rahmen.ts");
 app.kernSetzen(k);
-const { alsZustand, netzDekodieren, netzKodieren, projektLesen, projektSchreiben } = await import("../src/app/projekt.ts");
+const { alsZustand, netzDekodieren, netzKodieren, neuereVersion, projektLesen, projektMeldung, projektOeffnenAus, projektSchreiben } = await import("../src/app/projekt.ts");
 
 let n = 0;
 const test = async (name: string, f: () => Promise<void> | void) => {
@@ -109,13 +111,13 @@ await test("Grenzen: Schritte und Speicher", () => {
   assert.ok(nurUndo.length <= 3, `zu viel Undo-Speicher: ${nurUndo.length} Shapes`);
 });
 
-// ── Schema 2.1 / Gr2 (W1-2 S1) ─────────────────────────────────────────────────────────────────────────
+// ── Schema 2.1 / Matrizen ──────────────────────────────────────────────────────────────────────────────
 const netzObjekt = (id: string, netz: NetzDaten, mehr: Partial<SzObjekt> = {}): SzObjekt =>
   ({ id, name: id, art: "netz", netz, platzierung: EINHEIT, sichtbar: true, gesperrt: false, druckbar: true, ...mehr }) as SzObjekt;
 // Tetraeder 10 mm (V = 1000/6), Dreiecke nach außen
 const tetraeder = (): NetzDaten => ({ positionen: new Float32Array([0, 0, 0, 10, 0, 0, 0, 10, 0, 0, 0, 10]), indizes: new Uint32Array([0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3]) });
 
-await test("G12: basisHandle gehört zur Szene – Verlauf und Aufräumen halten ihn", async () => {
+await test("Merkmale: basisHandle gehört zur Szene – Verlauf und Aufräumen halten ihn", async () => {
   await k.anfrage("aufraeumen", { lebend: [] });
   const q = await quader(20);
   const loch = (await k.anfrage("primitiv", { def: { art: "zylinder", basis: [10, 10, -1], achse: [0, 0, 1], radius: 3, hoehe: 22 } })).koerper;
@@ -199,7 +201,7 @@ await test("Gruppen: leer gewordene fallen beim Löschen weg, Mitglieder samt Un
   const kreis: Szene = { ...mitObjekt(leereSzene(), koerper("x", 1, { gruppe: "k1" })), gruppen: [g("k1", "k2"), g("k2", "k1")] };
   assert.deepEqual(gruppenMitglieder(kreis, "k2"), ["x"]);
   assert.deepEqual(ohneObjekte(kreis, ["x"]).gruppen, []);
-  // Greifen-Stubs (G8 füllt sie in W5)
+  // Greifen-Stubs
   const ids = ["a", "b"];
   const erw = auswahlErweitern(s, ids);
   assert.deepEqual(erw, ids);
@@ -207,7 +209,7 @@ await test("Gruppen: leer gewordene fallen beim Löschen weg, Mitglieder samt Un
   assert.equal(verbundKarte(s).size, 0);
 });
 
-await test("mathe (Gr2, L2): Drehung, Skalierung, Inverse, Säubern – exakt", () => {
+await test("mathe: Drehung, Skalierung, Inverse, Säubern – exakt", () => {
   const z: Vec3 = [0, 0, 1];
   let m = EINS;
   for (let i = 0; i < 4; i++) m = matMal(drehung(z, 90), m);
@@ -233,7 +235,7 @@ await test("mathe (Gr2, L2): Drehung, Skalierung, Inverse, Säubern – exakt", 
   // Säubern: ungleichmäßige Skalierung bleibt, Spiegelung bleibt gespiegelt, Verschiebung wird nur gerundet
   const ungleich: Matrix4 = [2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.1 + 0.2, 0, 0, 1];
   assert.deepEqual(saeubern(ungleich), ungleich);
-  // GPT-Fund W1-2: kleine, deutlich ungleiche Achsen sind nicht „gleichmäßig“ (relativ zum eigenen Maßstab prüfen)
+  // Kleine, deutlich ungleiche Achsen sind nicht „gleichmäßig“ (relativ zum eigenen Maßstab prüfen)
   const klein: Matrix4 = [0.001, 0, 0, 0, 0, 0.0014, 0, 0, 0, 0, 0.001, 0, 0, 0, 0, 1];
   assert.deepEqual(saeubern(klein), klein);
   const kleinGedreht = matMal(drehung([1, 2, 3], 30), skalierung(0.001)).map((v, i) => (i === 0 ? v + 1e-17 : v));
@@ -269,6 +271,25 @@ await test(`istStarrOderGleichmaessig stimmt mit einbacken überein (${kernArt})
   }
 });
 
+// Nur der WASM-Kern merkt sich info je Shape (Shapes sind unveränderlich). Die Wächter der Verträge („Eingabekörper
+// bleibt unverändert“, Dauerlauf) fragen darum mit frisch – würde frisch das Gemerkte zurückgeben, sähen sie nie, dass eine
+// Anfrage ein Eingabe-Shape doch verändert hat. Hier wird der Körper hinter dem Merkzettel ausgetauscht.
+if (kernArt === "wasm")
+  await test("WASM-Kern: info mit frisch rechnet am Gemerkten vorbei, info ohne frisch liefert das Gemerkte – ein hinter dem Merkzettel veränderter Körper fällt nur frisch auf", async () => {
+    const a = await quader(10), b = await quader(20);
+    const eintraege = (k as unknown as { eintraege: Map<Handle, { form: unknown }> }).eintraege;
+    nah((await k.anfrage("info", { handle: a })).volumen, 1000, 1e-9, "gemerkt");
+    const eigene = eintraege.get(a)!.form;
+    eintraege.get(a)!.form = eintraege.get(b)!.form; // „a“ hat sich verändert, ohne dass der Merkzettel es weiß
+    try {
+      nah((await k.anfrage("info", { handle: a, frisch: true })).volumen, 8000, 1e-9, "frisch rechnet die Form neu");
+      nah((await k.anfrage("info", { handle: a })).volumen, 1000, 1e-9, "ohne frisch bleibt es beim Gemerkten");
+    } finally {
+      eintraege.get(a)!.form = eigene;
+    }
+    nah((await k.anfrage("info", { handle: a, frisch: true })).volumen, 1000, 1e-9, "wieder die eigene Form");
+  });
+
 // ── Projekt 2.1 mit echtem Kern ───────────────────────────────────────────────────────────────────────
 const zipJson = (d: Uint8Array) => JSON.parse(strFromU8(unzipSync(d)["Metadata/formwerk.json"]));
 const mitJson = (d: Uint8Array, f: (p: { objekte: Record<string, unknown>[] }) => void) => {
@@ -286,13 +307,14 @@ const ohneHash = (objekte: Record<string, unknown>[]) =>
 const V_HALTER = 6000 - (1 - Math.PI / 4) * 1.5 ** 2 * 100 + 8 * 1.5 ** 3 * (5 / 6 - Math.PI / 4);
 
 await test(`Alte Projekte (0.3.1 / 0.4.0) laden über die Migration (Format 2 → 3) und speichern gleich (${kernArt})`, async () => {
-  // WASM liest nur brep-text, fwkern beides
-  const fixtures = ["projekt-0.3.1", "projekt-0.4.0", ...(kernArt === "nativ" ? ["projekt-0.4.0-nativ"] : [])];
+  // Beide Kerne lesen brep-text und brep-bin (der WASM-Kern inzwischen auch brep-bin – vorher nur brep-text)
+  const fixtures = ["projekt-0.3.1", "projekt-0.4.0", "projekt-0.4.0-nativ"];
   for (const f of fixtures) {
     const datei = new Uint8Array(readFileSync(new URL(`./daten/${f}.3mf`, import.meta.url)));
     const alt = zipJson(datei);
     const szene = await projektLesen(datei);
-    // F13: wie in der Datei bis auf die Migration – ohne den Pseudo-Erzeuger zylinder v1, ohne drucker/material an Körpern
+    // druckerfrei: wie in der Datei bis auf die Migration – ohne den Pseudo-Erzeuger zylinder v1, ohne drucker/material
+    // an Körpern
     const erwartet = alt.objekte.map((o: Record<string, unknown> & { erzeuger?: { art: string } }) => {
       const x = structuredClone(o);
       if (x.erzeuger?.art === "zylinder") delete x.erzeuger;
@@ -316,6 +338,7 @@ await test(`Alte Projekte (0.3.1 / 0.4.0) laden über die Migration (Format 2 �
     const neu = zipJson(await projektSchreiben(alsZustand(szene)));
     assert.equal(ohneHash(neu.objekte), ohneHash(erwartet), `${f}: Objekte`);
     assert.equal(neu.manifest.version, 3, `${f}: geschrieben wird Format 3`);
+    assert.deepEqual(verworfeneFelder(neu, projektPruefen(neu)), [], `${f}: was diese Version schreibt, kennt sie auch (kein Hinweis „neuere Version“)`);
     assert.deepEqual([neu.gruppen, neu.komponenten, neu.variablen], [alt.gruppen, alt.komponenten, alt.variablen]);
   }
 });
@@ -339,6 +362,8 @@ await test(`Roundtrip 2.1: basis, Merkmal, Netz, Druckhilfe, unbekannter Erzeuge
   const teile = unzipSync(datei);
   const p = zipJson(datei);
   const dateienUnter = (pfad: string) => Object.keys(teile).filter((x) => x.startsWith(pfad));
+  // Dateien: was diese Version schreibt, kennt sie auch – beim Lesen streift das Schema kein Feld ab
+  assert.deepEqual(verworfeneFelder(p, projektPruefen(p)), []);
   assert.equal(dateienUnter("Formwerk/netze/").length, 1, "gleiches Netz nur einmal");
   assert.equal(dateienUnter("Formwerk/shapes/").length, 2, "q (Basis von g, Shape von h und o) nur einmal, dazu b");
   const g = p.objekte.find((o: { id: string }) => o.id === "g");
@@ -424,6 +449,187 @@ await test("App-Zustand: uebernehmen {ersetzen} ist ein Schritt", () => {
   assert.equal(app.zustand.value.szene.objekte.size, 0, "ein Undo nimmt beides");
   assert.ok(!app.kannZurueck.value);
 });
+
+// Der Kern der App-Zustände ist hier eine Attrappe, die jede Anfrage mitschreibt: so lässt sich prüfen, was zustand.ts
+// wann an den Kern schickt (Sichern, Aufräumen), ohne die Handles der anderen Tests zu berühren
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+async function mitAttrappe<T>(antwort: (art: string, daten: unknown) => Promise<unknown> | unknown, f: () => Promise<T>): Promise<T> {
+  await pause(80); // ein vom Test davor geplantes Aufräumen ist durch, bevor die Attrappe eintritt
+  app.kernSetzen({ anfrage: async (art: string, daten: unknown) => antwort(art, daten) } as unknown as KernV2);
+  try {
+    return await f();
+  } finally {
+    app.laden(leererZustand());
+    await pause(80); // das dabei geplante Aufräumen gehört noch der Attrappe
+    app.kernSetzen(k);
+  }
+}
+
+await test("App-Zustand: Aufräumen wartet auf jede offene Anfrage – das Handle einer noch laufenden Anfrage kennt der Verlauf noch nicht und darf nicht frei werden", async () => {
+  const log: string[] = [];
+  let gesehen: string[] = [];
+  await mitAttrappe(
+    async (art) => {
+      log.push(`${art}:start`);
+      if (art === "lesen") await pause(250);
+      log.push(`${art}:ende`);
+      return art === "lesen" ? { handle: 7 } : {};
+    },
+    async () => {
+      const lesen = app.k().anfrage("lesen", { daten: new Uint8Array(1), format: "brep-bin" } as never);
+      app.aufraeumenPlanen();
+      await lesen;
+      for (let i = 0; i < 100 && !log.includes("aufraeumen:ende"); i++) await pause(20);
+      gesehen = [...log]; // danach räumt mitAttrappe selbst noch einmal auf
+    },
+  );
+  assert.deepEqual(gesehen, ["lesen:start", "lesen:ende", "aufraeumen:start", "aufraeumen:ende"], "das Aufräumen lief, während „lesen“ noch offen war");
+});
+
+await test("App-Zustand: ein Schritt sichert alle neuen Handles, nicht nur das erste – und ein gescheitertes Sichern wird beim nächsten Schritt wiederholt (bis dahin gilt das Handle als unbestätigt)", async () => {
+  const gesendet: Handle[][] = [];
+  let platteVoll = true;
+  await mitAttrappe(
+    async (art, daten) => {
+      if (art !== "sichern") return {};
+      gesendet.push([...(daten as { handles: Handle[] }).handles].sort((a, b) => a - b));
+      if (platteVoll) throw new Error("Platte voll");
+      return { gesichert: gesendet.at(-1)!.length };
+    },
+    async () => {
+      app.laden(leererZustand());
+      app.uebernehmen("Zwei Körper", mit(mit(app.zustand.value, koerper("p", 9001)), koerper("q", 9002)));
+      await pause(30);
+      assert.deepEqual(gesendet, [[9001, 9002]], "beide neuen Handles gehen in einer Anfrage ans Sichern");
+      assert.deepEqual(app.unbestaetigt([9001, 9002]), [9001, 9002], "gescheitert: noch nicht bestätigt");
+      platteVoll = false;
+      app.uebernehmen("Dritter Körper", mit(app.zustand.value, koerper("r", 9003)));
+      await pause(30);
+      assert.deepEqual(gesendet.at(-1), [9001, 9002, 9003], "die gescheiterten Handles kommen mit dem nächsten Schritt noch einmal");
+      assert.deepEqual(app.unbestaetigt([9001, 9002, 9003]), [], "jetzt bestätigt");
+      const anzahl = gesendet.length;
+      app.uebernehmen("Verschoben", { ...app.zustand.value, szene: platzieren(app.zustand.value.szene, "r", [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 5, 0, 0, 1]) });
+      await pause(30);
+      assert.equal(gesendet.length, anzahl, "bestätigte Handles werden nicht noch einmal gesichert");
+    },
+  );
+});
+
+// Dateien: eine Datei mit Angaben, die diese Version nicht kennt (neuere Formwerk-Version, gleiches Format)
+await test(`Projekt aus einer neueren Formwerk-Version (${kernArt}): lädt alles Bekannte, der Hinweis nennt, was beim Speichern verloren ginge – ohne das Fremde löst dieselbe Datei nichts aus`, async () => {
+  let s = leereSzene();
+  s = mitObjekt(s, koerper("k", await quader(12), { name: "Klotz" }));
+  s = mitObjekt(s, netzObjekt("n", tetraeder()));
+  const datei = await projektSchreiben(alsZustand(s));
+  // von dieser Version geschrieben: nichts
+  const eigen = await projektLesen(datei);
+  app.laden(alsZustand(eigen));
+  assert.equal(neuereVersion.value, null);
+  assert.equal(projektMeldung(eigen), null);
+  // dieselbe Datei, wie eine neuere Version sie schriebe: Feld am Körper, Feld am Projekt, eigene Datei im Container
+  const teile = unzipSync(datei);
+  const p = zipJson(datei);
+  p.objekte[0].glanz = 0.5;
+  p.beleuchtung = { art: "studio" };
+  const z = await projektLesen(zipSync({ ...teile, "Metadata/formwerk.json": strToU8(JSON.stringify(p)), "Formwerk/extras.json": strToU8("{}") }));
+  assert.deepEqual([...z.objekte.keys()], ["k", "n"], "geladen wird trotzdem alles, was diese Version kennt");
+  nah(await volumen((z.objekte.get("k") as { handle: Handle }).handle), 12 ** 3, 1e-9, "Klotz");
+  assert.equal(neuereVersion.value, null, "erst das Laden setzt den Hinweis");
+  app.laden(alsZustand(z));
+  // In Node-Tests heißt diese Version „dev“ (nicht vergleichbar): der Hinweis nennt die Angaben ohne Versionsvergleich
+  const hinweis = "Dieses Projekt enthält 3 Angaben, die diese Formwerk-Version nicht kennt (objekte[0].glanz, beleuchtung, Formwerk/extras.json). Beim Speichern über die Datei gingen sie verloren. „Speichern unter …“ lässt das Original unverändert.";
+  assert.deepEqual(neuereVersion.value, { text: hinweis });
+  assert.equal(projektMeldung(z), hinweis);
+  assert.equal(projektMeldung(z), null, "die Meldung kommt einmal");
+  // Speichern schreibt nur, was diese Version kennt – darum die Rückfrage vor dem Überschreiben (app/projekt.ts)
+  const wieder = unzipSync(await projektSchreiben(app.zustand.peek()));
+  assert.deepEqual([zipJson(zipSync(wieder)).beleuchtung, zipJson(zipSync(wieder)).objekte[0].glanz, wieder["Formwerk/extras.json"]], [undefined, undefined, undefined]);
+  // ein anderes Projekt (Neu, Öffnen): der Hinweis ist weg
+  app.laden(leererZustand());
+  assert.equal(neuereVersion.value, null);
+});
+
+// Beschädigtes oder fehlendes Shape beim Öffnen: Meldung, Szene danach, Reste im Kern.
+// Zwei Körper: a wird zuerst gelesen (Handle im Kern), b ist der kaputte – so fiele ein Rest von a auf.
+const handleZahl = async () => {
+  let vorher = -1;
+  for (;;) {
+    const jetzt = (await k.anfrage("status", {})).handles;
+    if (jetzt === vorher) return jetzt;
+    vorher = jetzt;
+    await new Promise((r) => setTimeout(r, 120)); // ein geplantes Aufräumen (app/zustand) abwarten
+  }
+};
+const sha256Hex = async (d: Uint8Array) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", d as Uint8Array<ArrayBuffer>))].map((b) => b.toString(16).padStart(2, "0")).join("");
+// erwartetRot: das heutige Verhalten ist falsch; die Bedingungen des richtigen Verhaltens (Meldung nennt das Shape, keine
+// Reste) sind geschrieben und müssen noch scheitern – wird der Fall behoben, schlägt der Test an und die Marke fällt weg.
+type Shapeprobe = { name: string; erwartet: RegExp; erwartetRot?: string; aendern: (teile: Record<string, Uint8Array>, pfadB: string, p: { objekte: { shape: { hash: string } }[] }) => Promise<void> | void };
+const shapeproben: Shapeprobe[] = [
+  { name: "Bytes passen nicht zur Prüfsumme", erwartet: /^Shape [0-9a-f]{8} ist beschädigt \(Prüfsumme\)$/, aendern: (t, pf) => { t[pf] = t[pf].slice(); t[pf][t[pf].length >> 1] ^= 1; } },
+  { name: "Shape fehlt im Projekt", erwartet: /^Shape [0-9a-f]{8} fehlt im Projekt$/, aendern: (t, pf) => { delete t[pf]; } },
+  { name: "Shape ist leer", erwartet: /^Shape [0-9a-f]{8} ist beschädigt \(Prüfsumme\)$/, aendern: (t, pf) => { t[pf] = new Uint8Array(0); } },
+  {
+    name: "Kern kann die Bytes nicht lesen (Prüfsumme stimmt)",
+    erwartet: /^Shape [0-9a-f]{8} lässt sich nicht lesen \(beschädigt\)$/,
+    aendern: async (t, pf, p) => {
+      const muell = strToU8("das ist kein B-Rep, nur Text ".repeat(20));
+      const hash = await sha256Hex(muell);
+      delete t[pf];
+      t[`Formwerk/shapes/${hash}.brep`] = muell;
+      p.objekte[1].shape.hash = hash;
+    },
+  },
+];
+for (const probe of shapeproben) {
+  await test(`Öffnen mit kaputtem Shape (${kernArt}): ${probe.name} – Meldung, Szene bleibt, keine Reste im Kern`, async () => {
+    // Erst ein noch geplantes Aufräumen der App abwarten (der vorige Test lud eine Szene): es liefe sonst, während die
+    // beiden Körper hier außerhalb der Szene leben, und gäbe sie frei, bevor projektSchreiben sie liest
+    await handleZahl();
+    const z0 = mit(mit(leererZustand(), koerper("a", await quader(10))), koerper("b", await quader(12)));
+    const datei = await projektSchreiben(z0);
+    const pfadB = `Formwerk/shapes/${zipJson(datei).objekte[1].shape.hash}.brep`;
+    const teile = unzipSync(datei);
+    const p = zipJson(datei);
+    await probe.aendern(teile, pfadB, p);
+    teile["Metadata/formwerk.json"] = strToU8(JSON.stringify(p));
+    const kaputtDatei = zipSync(teile);
+
+    // Vorherige Szene: ein anderes Projekt, das schon offen ist
+    const vorherDatei = await projektSchreiben(mit(leererZustand(), koerper("alt", await quader(7))));
+    app.laden(alsZustand(await projektLesen(vorherDatei)));
+    const offenVorher = app.zustand.peek();
+    const meldungVorher = meldung.value;
+    const hinweisVorher = neuereVersion.value;
+    const handleVorher = await handleZahl();
+
+    let fehler: unknown;
+    await projektOeffnenAus({ name: "kaputt.3mf", pfad: "/tmp/kaputt.3mf", daten: kaputtDatei }).catch((f) => (fehler = f));
+    assert.ok(fehler instanceof Error, "das Öffnen scheitert mit einem Fehler");
+    assert.doesNotMatch(fehler.message, /undefined|\[object|at .*\.(ts|js):\d+/, "Meldung ohne Rohtext oder Stapel");
+    console.log(`    Meldung: ${fehler.message.split("\n")[0]}`);
+    if (!probe.erwartetRot) assert.match(fehler.message, probe.erwartet);
+
+    assert.equal(app.zustand.peek(), offenVorher, "die vorherige Szene bleibt unverändert offen");
+    assert.deepEqual([...app.zustand.peek().szene.objekte.keys()], ["alt"]);
+    assert.equal(meldung.value, meldungVorher, "nichts Halbes gemeldet");
+    assert.equal(neuereVersion.value, hinweisVorher);
+    nah(await volumen((app.zustand.peek().szene.objekte.get("alt") as { handle: Handle }).handle), 343, 1e-9, "das alte Shape lebt noch");
+    const handleDanach = await k.anfrage("status", {}).then((s) => s.handles);
+    const text = fehler.message;
+    const richtig = () => {
+      assert.match(text, /Shape [0-9a-f]{8} (ist beschädigt|fehlt im Projekt|lässt sich nicht lesen)/, "Meldung nennt das Shape und sagt, was damit ist");
+      assert.equal(handleDanach, handleVorher, `im Kern bleiben keine Reste (Handles ${handleVorher} → ${handleDanach})`);
+    };
+    if (!probe.erwartetRot) richtig();
+    else {
+      assert.throws(richtig, assert.AssertionError, `erwartet rot (${probe.erwartetRot}) – ist es jetzt grün, die Marke entfernen`);
+      console.log(`    ERWARTET ROT: ${probe.erwartetRot} (Handles ${handleVorher} → ${handleDanach})`);
+    }
+    // Der Rest ist kein Dauerschaden: das nächste Aufräumen gibt ihn frei
+    app.aufraeumenPlanen();
+    assert.equal(await handleZahl(), handleVorher, "nach dem nächsten Aufräumen ist der Kern wieder sauber");
+  });
+}
 
 console.log(`\nAlle ${n} Szene-Tests bestanden (${kernArt}).`);
 process.exit(0);

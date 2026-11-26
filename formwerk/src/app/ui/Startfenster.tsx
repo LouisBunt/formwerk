@@ -1,8 +1,9 @@
-// Startfenster (F0-4, Plan §11): beim Start und über Datei → Neu. Links Neu (leere Szene, Vorlagen) und Öffnen/
+// Startfenster: beim Start und über Datei → Neu. Links Neu (leere Szene, Vorlagen) und Öffnen/
 // Importieren, rechts zuletzt geöffnete Projekte mit Vorschaubild (aus dem Projekt-3MF, projekt.ts), oben – nach einem
 // Absturz – die Wiederherstellung des Autosaves. Esc oder Klick daneben: beim Start einfach schließen (die Szene ist
 // leer), über Datei → Neu eine leere Szene. Ändert sich die Szene oder startet ein Befehl (auch per Fern), geht es zu.
-// Dazu die Ungespeichert-Nachfrage (Neu, Öffnen, Beenden).
+// Dazu die Ungespeichert-Nachfrage (Neu, Öffnen, Beenden) und die Rückfrage vor dem Überschreiben eines Projekts aus
+// einer neueren Formwerk-Version.
 
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { meldung } from "../../befehle/rahmen.ts";
@@ -13,8 +14,8 @@ import { VERSION } from "../../version.ts";
 import { einstellen, einstellungen } from "../../zustand/einstellungen.ts";
 import { aktiveAnsicht2 } from "../ansicht/bindung2.ts";
 import {
-  nachfrage, type NachfrageWahl, OeffnenAbgebrochen, projektName, projektOeffnenAus, ungespeichertKlaeren, vorschaubilder, wiederherstellen, wiederherstellung, wiederherstellungVerwerfen,
-  zuletztEntfernen, zuletztListe,
+  nachfrage, type NachfrageWahl, OeffnenAbgebrochen, projektName, projektOeffnenAus, ueberschreibenFrage, type UeberschreibenWahl, ungespeichertKlaeren, vorschaubilder, wiederherstellen,
+  wiederherstellung, wiederherstellungVerwerfen, zuletztEntfernen, zuletztListe,
 } from "../projekt.ts";
 import { aktionAusfuehren, menueOffen, neuesProjekt, nutzerStarten, projektOeffnenFragen, startfensterOffen } from "../tastatur.ts";
 import { ausEreignis, nachschlagen } from "../../befehle/tasten.ts";
@@ -24,17 +25,17 @@ import { kuerzel } from "./Menue.tsx";
 import { Wortmarke } from "./Wortmarke.tsx";
 
 // Zuletzt geöffnetes Projekt öffnen (Startfenster, Datei → Zuletzt geöffnet). Fehlt die Datei, fliegt sie aus der Liste.
-// true: geöffnet; false: Louis hat abgebrochen oder die Datei ließ sich nicht öffnen (die Übergabe bleibt dann stehen)
+// true: geöffnet; false: der Nutzer hat abgebrochen oder die Datei ließ sich nicht öffnen (die Übergabe bleibt dann stehen)
 export async function zuletztOeffnen(e: ZuletztEintrag): Promise<boolean> {
   startfensterOffen.value = null;
   menueOffen.value = null;
   if (!(await ungespeichertKlaeren("Öffnen"))) return false;
-  const vorher = zustand.peek(); // ändert Louis während des Lesens etwas, fragt projektOeffnenAus noch einmal
+  const vorher = zustand.peek(); // ändert der Nutzer während des Lesens etwas, fragt projektOeffnenAus noch einmal
   try {
     const d = await rahmenPlattform.projektLesenPfad(e.pfad);
-    const n = await projektOeffnenAus(d, { vorher });
+    // Die Meldung setzt projektOeffnenAus: dahinter stehen Migration und der Hinweis auf eine neuere Formwerk-Version
+    await projektOeffnenAus(d, { vorher, text: (n) => `${d.name} geöffnet – ${n} Objekte` });
     setTimeout(() => aktiveAnsicht2()?.alles(), 300);
-    meldung.value = { text: `${d.name} geöffnet – ${n} Objekte`, art: "info" };
     return true;
   } catch (f) {
     if (f instanceof OeffnenAbgebrochen) return false;
@@ -103,10 +104,30 @@ function Wiederherstellen() {
   const w = wiederherstellung.value;
   if (!w) return null;
   const zeit = new Date(w.info.zeit);
+  const stand = Number.isNaN(zeit.getTime()) ? w.info.zeit : zeit.toLocaleString("de-DE");
   return (
     <div class="s-wieder" role="alert" data-testid="start-wiederherstellen">
       <span class="s-wieder-text">
-        <b>Die letzte Sitzung endete nicht sauber.</b> Autosave von „{w.info.name}“ · {w.info.objekte} Objekte · Stand {Number.isNaN(zeit.getTime()) ? w.info.zeit : zeit.toLocaleString("de-DE")}
+        {/* der eigene Autosave dieser Sitzung, beiseitegelegt beim Wiederherstellen einer anderen Sicherung */}
+        {w.beiseite ? (
+          <>
+            <b>Beim Wiederherstellen beiseitegelegt:</b> der vorige Stand von „{w.info.name}“ · {w.info.objekte} Objekte{stand && ` · Stand ${stand}`}
+          </>
+        ) : (
+          <>
+            <b>Die letzte Sitzung endete nicht sauber.</b> Autosave von „{w.info.name}“ · {w.info.objekte} Objekte{stand && ` · Stand ${stand}`}
+          </>
+        )}
+        {/* die Projektdatei wurde nach der Sicherung gespeichert: Wiederherstellen bringt einen älteren Stand */}
+        {w.dateiNeuer && w.info.pfad && (
+          <span data-testid="start-wieder-datei-neuer">
+            {" "}
+            · die Datei „{w.info.pfad.split(/[\\/]/).pop()}“ wurde danach noch einmal gespeichert ({new Date(w.dateiNeuer).toLocaleString("de-DE")}) – die Sicherung ist älter
+          </span>
+        )}
+        {/* info.json der Sicherung fehlte oder war unlesbar: sie bleibt und wird mit dem angeboten, was die Datei hergibt */}
+        {w.info.unvollstaendig && <span data-testid="start-wieder-unvollstaendig"> · unvollständig: die Angaben zur Sicherung fehlen, Name und Stand stammen aus der Datei</span>}
+        {!!w.weitere && <span data-testid="start-wieder-weitere"> · danach {w.weitere === 1 ? "wartet 1 weitere Sicherung" : `warten ${w.weitere} weitere Sicherungen`}</span>}
       </span>
       <button type="button" class="primaer" disabled={!kernBereit.value} onClick={() => void wiederherstellen().then((ja) => ja && (startfensterOffen.value = null)).catch((f) => (meldung.value = { text: `Wiederherstellen: ${f instanceof Error ? f.message : String(f)}`, art: "fehler" }))}>
         Wiederherstellen
@@ -125,7 +146,7 @@ export function Startfenster() {
     if (!art) return;
     erster.current?.focus();
     const taste = (e: KeyboardEvent) => {
-      if (nachfrage.peek()) return; // die Nachfrage liegt darüber und bedient ihre Tasten selbst
+      if (nachfrage.peek() || ueberschreibenFrage.peek()) return; // die Nachfrage liegt darüber und bedient ihre Tasten selbst
       if (e.key === "Escape") {
         e.preventDefault();
         e.stopPropagation();
@@ -177,7 +198,7 @@ export function Startfenster() {
                   class={`s-vorlage${i === 0 ? " erste" : ""}`}
                   data-testid={`start-vorlage-${v.id || "leer"}`}
                   disabled={fehlt || (v.id !== "" && !bereit)}
-                  title={fehlt ? "Diese Vorlage gibt es in dieser Version noch nicht" : v.text}
+                  title={fehlt ? "Diese Vorlage fehlt gerade – kommt sie aus einem Plugin, ist es aus oder nicht installiert (Datei → Plugins …)" : v.text}
                   onClick={() => void vorlageStarten(v)}
                 >
                   <span class="s-symbol">{v.symbol}</span>
@@ -241,8 +262,59 @@ export function Startfenster() {
   );
 }
 
-// Ungespeicherte Änderungen: Speichern (Enter) · Nicht speichern · Abbrechen (Esc)
+// Nachfragen des App-Rahmens: ungespeicherte Änderungen und – darüber – das Überschreiben eines Projekts aus einer
+// neueren Formwerk-Version (die zweite kann auf „Speichern“ der ersten folgen)
 export function NachfrageFenster() {
+  return (
+    <>
+      <UngespeichertFenster />
+      <UeberschreibenFenster />
+    </>
+  );
+}
+
+// Projekt aus einer neueren Formwerk-Version oder Datei neuer als der wiederhergestellte Stand: Speichern unter … (Enter) ·
+// Trotzdem überschreiben · Abbrechen (Esc)
+function UeberschreibenFenster() {
+  const f = ueberschreibenFrage.value;
+  const unter = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (!f) return;
+    unter.current?.focus();
+    const taste = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      f.antworten("abbrechen");
+    };
+    window.addEventListener("keydown", taste, true);
+    return () => window.removeEventListener("keydown", taste, true);
+  }, [f]);
+  if (!f) return null;
+  const w = (x: UeberschreibenWahl) => () => f.antworten(x);
+  return (
+    <div class="rahmen-hinter oben" onMouseDown={(e) => e.target === e.currentTarget && f.antworten("abbrechen")}>
+      <div class="rahmen-dialog nachfrage" role="alertdialog" aria-modal="true" aria-label="Datei überschreiben?" data-testid="ueberschreiben-frage">
+        <h3>„{projektName.value}“ überschreiben?</h3>
+        <p>{f.text}</p>
+        <div class="d-knoepfe">
+          <button type="button" onClick={w("abbrechen")} data-testid="ueberschreiben-abbrechen">
+            Abbrechen <kbd>Esc</kbd>
+          </button>
+          <button type="button" class="gefahr" onClick={w("ueberschreiben")} data-testid="ueberschreiben-trotzdem">
+            Trotzdem überschreiben
+          </button>
+          <button type="button" class="primaer" ref={unter} onClick={w("unter")} data-testid="ueberschreiben-unter">
+            Speichern unter …
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// Ungespeicherte Änderungen: Speichern (Enter) · Nicht speichern · Abbrechen (Esc)
+function UngespeichertFenster() {
   const n = nachfrage.value;
   const speichern = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {

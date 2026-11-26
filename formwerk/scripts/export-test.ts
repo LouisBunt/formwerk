@@ -1,4 +1,4 @@
-// Export schlicht (F13 D4; E1 im Plan „Ideen 1–10“ W2-2): Exporteinheiten (G13/G15), Flach legen, Feinheit,
+// Export schlicht: Exporteinheiten, Flach legen, Feinheit,
 // Geschlossenheit je Teil, Hinweise aus den Einlagen („Pause bei Z …“ statt Slicer-XML), Netzkörper ohne ids, Fern
 // export.datei, Export-Dialog. Rein (ohne Kern) und gegen den Kern (WASM und --kern=nativ). Sollwerte analytisch.
 //   node scripts/export-test.ts [--kern=nativ]
@@ -159,21 +159,22 @@ katalogAnmelden();
 (await import("../src/werkzeuge/transform.ts")).transformAnmelden();
 (await import("../src/werkzeuge/export.ts")).exportAnmelden();
 (await import("../src/werkzeuge/bohrung.ts")).bohrungAnmelden();
+(await import("../src/werkzeuge/loch.ts")).lochAnmelden();
 (await import("../src/erzeuger/magnet/befehl.ts")).magnetAnmelden();
 (await import("../src/erzeuger/bajonett/befehl.ts")).bajonettAnmelden();
 (await import("../src/erzeuger/scharnier/befehl.ts")).scharnierAnmelden();
-(await import("../src/erzeuger/vase/befehl.ts")).vaseAnmelden();
+await (await import("./zellen-plugin.ts")).zellenPluginLaden("vase"); // die Vase ist ein Zell-Plugin (plugins/vase)
 (await import("../src/stempel/befehl.ts")).stempelAnmelden();
 (await import("../src/erzeuger/inlay/befehl.ts")).inlayAnmelden();
 (await import("../src/erzeuger/gehaeuse/befehl.ts")).gehaeuseAnmelden();
 (await import("../src/relief/befehl.ts")).reliefAnmelden();
-(await import("../src/erzeuger/gridfinity/befehl.ts")).gridfinityAnmelden();
+await (await import("./zellen-plugin.ts")).zellenPluginLaden("gridfinity"); // Zell-Plugin (plugins/gridfinity)
 (await import("../src/werkzeuge/ausschnitt.ts")).ausschnittAnmelden();
-(await import("../src/werkzeuge/armierung.ts")).armierungAnmelden(); // F9
+(await import("../src/werkzeuge/armierung.ts")).armierungAnmelden(); // Armierung
 (await import("../src/werkzeuge/ebenen.ts")).ebenenBefehleAnmelden();
 (await import("../src/zerleger/befehl.ts")).zerlegerAnmelden(); // 0.95 STL-Zerleger
 (await import("../src/werkzeuge/kollision.ts")).kollisionAnmelden(); // 1.1 Kollisionen prüfen (Skript-Beispiele)
-(await import("../src/skizze/befehle.ts")).skizzenBefehleAnmelden(); // F11 B7: Skizzenbefehle (Skript-Beispiele)
+(await import("../src/skizze/befehle.ts")).skizzenBefehleAnmelden(); // Skizzenbefehle (Skript-Beispiele)
 if (!(await (await import("../src/skizze/modell.ts")).loeserLaden())) throw new Error("Löser lädt nicht");
 regionenStarten();
 (await import("../src/app/ebenen.ts")).ebenenStarten();
@@ -341,9 +342,9 @@ await test(`[${kernArt}] Feinheit: Zylinder r 10 h 10 – fein ≥ 72 Segmente, 
   console.log(`  Segmente/Abweichung: ${JSON.stringify(ergebnis)}`);
   assert.ok(ergebnis.normal.segmente >= 45, `normal: ${ergebnis.normal.segmente}`);
   if (alterKern) {
-    // nur ein nativer Kern, der vor F13 D4 gebaut wurde – WASM kennt die Feinheit immer
+    // nur ein nativer Kern, der vor 0.8.6 gebaut wurde – WASM kennt die Feinheit immer
     assert.equal(kernArt, "nativ", "WASM muss „fein“ kennen");
-    console.log("  Hinweis: nativer Kern ohne „fein“/„sehrFein“ (Build vor F13 D4) – Feinheit hier mit „normal“ vernetzt");
+    console.log("  Hinweis: nativer Kern ohne „fein“/„sehrFein“ (Build vor 0.8.6) – Feinheit hier mit „normal“ vernetzt");
     return;
   }
   assert.ok(ergebnis.fein.segmente >= 72 && ergebnis.fein.abweichung <= 0.01 + 1e-9, `fein: ${JSON.stringify(ergebnis.fein)}`);
@@ -451,7 +452,7 @@ await test(`[${kernArt}] Fern export.datei (Protokoll 2): flach statt druckstell
   try {
     const kontext = { methode: "test", signal: new AbortController().signal, client: { id: 1, name: "export-test", cwd: null }, zeitlimitMs: 0 };
     type Bild = { daten: Uint8Array; koerper: string[]; flach: boolean; hinweise: string[]; pausen?: unknown };
-    // Standard: Lage wie in der Szene – auch mit Einlagen (kein „auto“ mehr, F13 D4)
+    // Standard: Lage wie in der Szene – auch mit Einlagen (kein „auto“ mehr, seit 0.8.6)
     const r = (await ausfuehren("_intern.exportDaten", { params: { pfad: join(ordner, "k.3mf") } }, kontext)) as Bild;
     assert.deepEqual([r.koerper, r.flach], [["Kasten"], false]);
     assert.equal("pausen" in r, false, "v2: keine Pausen im Ergebnis");
@@ -512,7 +513,7 @@ await test(`[${kernArt}] Export-Dialog: Format f, Was w, Flach legen l, Feinheit
   assert.deepEqual(wahlLesen("3mf").wahl, { einheit: "mm", flach: false, feinheit: "fein", jeObjekt: false });
 });
 
-// F13 D4 Test 3: jedes Beispiel der Skript-Hilfen, das Körper baut oder ändert, exportiert dicht (0 offene Kanten,
+// Jedes Beispiel der Skript-Hilfen, das Körper baut oder ändert, exportiert dicht (0 offene Kanten,
 // Feinheit fein) und mit dem Volumen des Kerns (rel. ≤ 2e-3)
 async function beispielAusfuehren(id: string, b: SkriptBeispiel): Promise<BefehlErgebnis> {
   await rufen("projekt.neu", { verwerfen: true });
@@ -552,7 +553,7 @@ await test(`[${kernArt}] Alle Skript-Beispiele: jeder gebaute bzw. geänderte K�
       if (offen > 0 || Math.abs(vn - v) > 2e-3 * Math.abs(v)) bericht.push(`${id} #${nr + 1} „${einheit.name}“: ${offen} offene Kanten, V ${vn.toFixed(3)} statt ${v.toFixed(3)}`);
       geprueft += einheit.teile.length;
     }
-    if (e.warnungen.some((w) => /Vernetzung offen/.test(w))) bericht.push(`${id} #${nr + 1}: ${e.warnungen.join("; ")}`);
+    if (e.warnungen.some((w) => /Vernetzung offen|blieben Lücken/.test(w))) bericht.push(`${id} #${nr + 1}: ${e.warnungen.join("; ")}`);
   }
   console.log(`  ${geprueft} Körper aus ${alleBeispiele().length} Beispielen geprüft`);
   assert.ok(geprueft >= 20, `nur ${geprueft} Körper`);

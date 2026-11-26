@@ -1,4 +1,4 @@
-// Szene-DB (Fahrplan Abschnitt 2/A): unveränderliche Momentaufnahmen aus Objekten mit Platzierungsmatrix.
+// Szene-DB: unveränderliche Momentaufnahmen aus Objekten mit Platzierungsmatrix.
 // Jede Aktion erzeugt eine neue Szene; geänderte Objekte sind neue Objekt-Werte, unveränderte werden geteilt.
 // Darum ist Undo billig (Momentaufnahmen teilen fast alles) und die Ansicht findet Änderungen per Identität.
 //
@@ -17,7 +17,7 @@ export interface NetzDaten {
   readonly indizes: Uint32Array;
 }
 
-// In der Szene steht statt ShapeRef das Handle des Kerns (Körper: dazu basisHandle für `basis`, G12) und statt
+// In der Szene steht statt ShapeRef das Handle des Kerns (Körper: dazu basisHandle für `basis`) und statt
 // NetzRef das Netz selbst
 type MitHandle<T> = T extends { art: "koerper" }
   ? Omit<T, "shape" | "basis"> & { handle: Handle; basisHandle?: Handle }
@@ -34,14 +34,14 @@ export interface Szene {
   readonly gruppen: readonly z.infer<typeof Gruppe>[];
   readonly komponenten: readonly z.infer<typeof Komponente>[];
   readonly variablen: readonly z.infer<typeof Variable>[];
-  // F12 F1: Rezepte des Projekts (additiv; fehlt bei Szenen ohne Rezept – ein Rezept ändern ersetzt die ganze Liste)
+  // Rezepte des Projekts (additiv; fehlt bei Szenen ohne Rezept – ein Rezept ändern ersetzt die ganze Liste)
   readonly rezepte?: readonly Rezept[];
 }
 
 // Auswahl gehört zum Zustand (Plasticity: Auswahl ist rückgängig machbar)
 export interface Teilauswahl {
   objekt: string;
-  art: "flaeche" | "kante" | "element"; // element: Skizzen-Element/-Punkt (F11 B1), tag = Nummer
+  art: "flaeche" | "kante" | "element"; // element: Skizzen-Element/-Punkt, tag = Nummer
   tag: Tag;
 }
 export interface Auswahl {
@@ -81,7 +81,7 @@ export function ohneObjekte(s: Szene, ids: Iterable<string>): Szene {
   return { ...s, objekte, komponenten, gruppen: leerGewordeneOhne(s.gruppen, s.objekte.values(), objekte.values()) };
 }
 
-// ── Gruppen (minimal für Sätze, G1; Gruppen als Einheit kommen mit G8) ──────────
+// ── Gruppen (minimal für Sätze; Gruppen als Einheit kommen später) ──────────
 type SzGruppe = z.infer<typeof Gruppe>;
 
 // Gruppen, in deren Teilbaum (Gruppe + Untergruppen) mindestens ein Objekt liegt
@@ -128,7 +128,7 @@ export function gruppenMitglieder(s: Szene, gruppe: string): string[] {
   return [...s.objekte.values()].filter((o) => drin(o.gruppe)).map((o) => o.id);
 }
 
-// Greifen-Stubs (greifen-synthese.md §4, Gr2): Gruppen als Einheit füllt G8 (W5). Bis dahin erweitert
+// Greifen-Stubs: Gruppen als Einheit kommen später. Bis dahin erweitert
 // auswahlErweitern nichts, und verbundKarte kennt keine Verbünde (jedes Objekt steht für sich).
 export const auswahlErweitern = (_s: Szene, ids: readonly string[]): string[] => [...ids];
 export const verbundKarte = (_s: Szene): Map<string, string[]> => new Map();
@@ -142,9 +142,9 @@ export function aendern<T extends SzObjekt>(s: Szene, id: string, f: (o: T) => T
 export const platzieren = (s: Szene, id: string, platzierung: Matrix4) => aendern(s, id, (o) => ({ ...o, platzierung }));
 
 // ── Abfragen ───────────────────────────────────────────────────────────────
-// Alle Handles der Szene, auch die Basis-Shapes der Merkmale (G12) – so halten Verlauf, Kern-Aufräumen und das
+// Alle Handles der Szene, auch die Basis-Shapes der Merkmale – so halten Verlauf, Kern-Aufräumen und das
 // Absturz-Journal (sichern) sie, ohne davon zu wissen. Geteilte Handles können doppelt vorkommen.
-// Abgeleitete Handles ohne Platz im Objekt (F11 B1: Kern-Kurven der Skizzen, je Modell zwischengespeichert in
+// Abgeleitete Handles ohne Platz im Objekt (Kern-Kurven der Skizzen, je Modell zwischengespeichert in
 // skizze/kurven.ts) – das Modul meldet sie hier an, damit Verlauf und Aufräumen sie wie Objekt-Handles halten
 let abgeleitet: ((o: SzObjekt) => readonly Handle[]) | null = null;
 export const abgeleiteteHandlesSetzen = (f: ((o: SzObjekt) => readonly Handle[]) | null) => void (abgeleitet = f);

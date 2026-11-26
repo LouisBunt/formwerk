@@ -1,6 +1,6 @@
 # Referenzteile-Prüfung (Oracle)
 
-Erzeugt von `npm run test:oracle` (scripts/oracle.ts) am 09.11.26, 04:26 – Formwerk 1.0.0; Kerne: WASM (replicad-opencascadejs), nativ (7.9.3); OpenSCAD: 2021.01 (CGAL, $fn = 96).
+Erzeugt von `npm run test:oracle` (scripts/oracle.ts) am 09.11.26 – Formwerk 1.0.0; Kerne: WASM (replicad-opencascadejs), nativ (7.9.3); OpenSCAD: 2021.01 (CGAL, $fn = 96).
 
 Jeder Fall in [`tests/oracle/`](./) ist ein Teil in Formwerks eigenem Ablauf (`rezept.json`: Schritte wie `formwerk_stapel` bzw. ein Rezept für `rezept.anlegen`), headless über die echte Fern-Schicht abgespielt – in beiden Kernen. Verglichen werden Körperzahl, Volumen und Fläche (relativ, Standard 1e-6), Schwerpunkt und Hülle (absolut, Standard 0,01 mm) und die Flächenzahl, wo die Geometrie sie festlegt, mit den Sollwerten aus `erwartet.json` (Quelle „analytisch“: Formeln in „methode“, Zahlen als Formeln im Fall); „–“ heißt: ohne Sollwert, nicht verglichen. Die Kerne vergleichen sich untereinander über alle gemessenen Größen. Fälle mit Formbaum bekommen dazu den Formabgleich (beidseitiger Oberflächenabstand, abgetastet) zwischen Formwerks Export-Netz und einem Referenznetz aus dem Formbaum (manifold-3d) bzw. aus OpenSCAD und OpenSCAD selbst (CGAL, `teil.scad`) gegen die Sollwerte; alle Fälle mit Roundtrip den Export-Roundtrip STEP, BREP, STL und 3MF-Projekt (je Fall die genannten Formate).
 
@@ -88,7 +88,7 @@ Jeder Fall in [`tests/oracle/`](./) ist ein Teil in Formwerks eigenem Ablauf (`r
 
 ## Eingeschränkte Vergleiche je Kern
 
-- **59-pushpull-kugel (WASM):** erwartet einen Fehler mit „Desktop-Kern“ – Kern-Vertrag flaechenVersetzen: Kugeln, Kegel und Tori versetzt nur fwkern über BRepOffset_MakeOffset, der WASM-Adapter meldet nicht_unterstuetzt (kein eigener OCCT-WASM-Bau, F11 offene Frage 1)
+- **59-pushpull-kugel (WASM):** erwartet einen Fehler mit „Desktop-Kern“ – Kern-Vertrag flaechenVersetzen: Kugeln, Kegel und Tori versetzt nur fwkern über BRepOffset_MakeOffset, der WASM-Adapter meldet nicht_unterstuetzt (kein eigener OCCT-WASM-Bau)
 
 ## Methoden
 

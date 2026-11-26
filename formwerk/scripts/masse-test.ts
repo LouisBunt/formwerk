@@ -1,4 +1,4 @@
-// Maße am Objekt (F13 A5) – bearbeiten.mass gegen den Kern, wie per Fern bedient („breite=60“, „anker=min“, „fertig“)
+// Maße am Objekt – bearbeiten.mass gegen den Kern, wie per Fern bedient („breite=60“, „anker=min“, „fertig“)
 // bzw. wie das Etikett ({id, achse, wert, anker}). Sollwerte analytisch:
 //   1. Quader-Erzeuger 40×20×10 (0…40): Breite 60 → x −10…50, V 12 000; Alt (Anker min) → x 0…60; Höhe 15 → z 0…15
 //   2. Flache Platte 40×20×10 mit Bohrung Ø 6 mittig: Breite 50 → x −5…45, Bohrung bei x = 20, V = 10 000 − 90π;
@@ -17,7 +17,6 @@ import { meldung } from "../src/befehle/rahmen.ts";
 import { SKRIPTE, skriptAnmelden } from "../src/befehle/skript.ts";
 import { erzeugerMethodenAnmelden } from "../src/erzeuger/ablauf.ts";
 import { bearbeitenAnmelden } from "../src/erzeuger/bearbeiten.ts";
-import { gridfinityAnmelden } from "../src/erzeuger/gridfinity/befehl.ts";
 import { methodenBefehlAnmelden } from "../src/fern/methoden-befehl.ts";
 import { methodenSzeneAnmelden, objektGeometrie } from "../src/fern/methoden-szene.ts";
 import type { BefehlErgebnis } from "../src/fern/protokoll.ts";
@@ -30,6 +29,7 @@ import { grundwerkzeugeAnmelden } from "../src/werkzeuge/grundwerkzeuge.ts";
 import { achsTreu, ankerVerschiebung, eckenTreu, erzeugerParameter, etikettenKanten, wandVersatz } from "../src/werkzeuge/masse.ts";
 import { anwenden, drehung, matMal } from "../src/werkzeuge/mathe.ts";
 import { starten } from "../src/befehle/rahmen.ts";
+import { zellenPluginLaden } from "./zellen-plugin.ts";
 
 const kernArt = process.argv.find((a) => a.startsWith("--kern="))?.split("=")[1] ?? "wasm";
 async function kernLaden(): Promise<KernV2> {
@@ -42,7 +42,7 @@ kernSetzen(await kernLaden());
 katalogAnmelden();
 grundwerkzeugeAnmelden();
 bohrungAnmelden();
-gridfinityAnmelden();
+await zellenPluginLaden("gridfinity"); // Zell-Plugin (plugins/gridfinity)
 bearbeitenAnmelden();
 skriptAnmelden();
 methodenSzeneAnmelden();
@@ -183,7 +183,39 @@ await test("4. Netz-Würfel 20: Breite 30 → ×1,5, V 27 000 (immer gleichmäß
   const ps = Array.from({ length: q.length / 3 }, (_, i) => w(i));
   naheVec([0, 1, 2].map((j) => Math.min(...ps.map((p) => p[j]))), [-5, -5, 0]);
   naheVec([0, 1, 2].map((j) => Math.max(...ps.map((p) => p[j]))), [25, 25, 30]);
-  assert.match(meldung.peek()?.text ?? "", /gleichmäßig ×1,5/);
+  assert.match(meldung.peek()?.text ?? "", /^Netzkörper skaliert gleichmäßig ×1,5/);
+});
+
+// Entscheidung zur Alltagssprache: Werkstatt, Werkbank und Klassisch behalten ihre Wörter, „Geführt“ sagt „STL-Teil“
+await test("4b. Maße an etwas anderem als Körper oder Netzkörper: die Werkstatt sagt „Netzkörper“ wie bisher, „Geführt“ „STL-Teil“", async () => {
+  const { anordnungSetzen } = await import("../src/app/ui/anordnung.ts");
+  await neu();
+  const kurve = (await befehl("kurven.kreis", ["@0,0,0", "5"])).neu[0];
+  try {
+    anordnungSetzen("werkstatt");
+    await assert.rejects(befehl("bearbeiten.mass", ["breite=30"], [kurve]), /Maße gibt es für Körper und Netzkörper/);
+    await assert.rejects(befehl("bearbeiten.mass", ["breite=30"], []), /Genau ein Objekt wählen \(Körper oder Netzkörper\)/);
+    anordnungSetzen("gefuehrt");
+    await assert.rejects(befehl("bearbeiten.mass", ["breite=30"], [kurve]), /Maße gibt es für Körper und STL-Teile/);
+    await assert.rejects(befehl("bearbeiten.mass", ["breite=30"], []), /Genau ein Objekt wählen \(Körper oder STL-Teil\)/);
+  } finally {
+    anordnungSetzen("werkstatt");
+  }
+});
+
+await test("Anordnung „Geführt“: die Regel eines Teils mit Maßen heißt „Maße des Teils ändern“ – die Werkstatt behält „parametrisch (Erzeuger)“", async () => {
+  const { anordnungSetzen } = await import("../src/app/ui/anordnung.ts");
+  const { fachwoerterIn } = await import("../src/befehle/woerter.ts");
+  const { erzeugerRegel } = await import("../src/werkzeuge/masse.ts");
+  try {
+    anordnungSetzen("werkstatt");
+    assert.equal(erzeugerRegel(), "parametrisch (Erzeuger)");
+    anordnungSetzen("gefuehrt");
+    assert.equal(erzeugerRegel(), "Maße des Teils ändern");
+    assert.deepEqual(fachwoerterIn(erzeugerRegel()), []);
+  } finally {
+    anordnungSetzen("werkstatt");
+  }
 });
 
 await test("5. Gedrehter Quader (30° um Z): Regel 3 – gleichmäßig skaliert mit Hinweis „keine ebene Wand“", async () => {

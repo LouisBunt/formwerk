@@ -11,7 +11,8 @@ import os from "node:os";
 import path from "node:path";
 import { setTimeout as warten } from "node:timers/promises";
 import { ABBRUCH, FAEHIGKEITEN, FEHLER, FERN_PROTOKOLL, FernFehler, GRENZEN, METHODEN, fehlerAusAntwort, fehlerObjekt, methodeEintrag } from "../electron/fern/methoden.cjs";
-import { atomarSchreiben, dateiLesen, pfadPruefen } from "../electron/fern/pfade.cjs";
+import { atomarSchreiben, dateiLesen, dateiSchreiben, pfadPruefen } from "../electron/fern/pfade.cjs";
+import fernsteuerung from "../electron/fernsteuerung.cjs";
 import { fernServerStarten, sidecarZu, socketAusUmgebung, standardOrdner } from "../electron/fern/server.cjs";
 
 let n = 0;
@@ -167,7 +168,7 @@ async function starten(o = {}) {
 }
 
 // ── Vertrag ─────────────────────────────────────────────────────────────────────────────────────────────
-await test("Fehlercodes eindeutig, JSON-RPC-Nummern, Kürzel aus dem Bauplan vorhanden", () => {
+await test("Fehlercodes eindeutig, JSON-RPC-Nummern, alle Kürzel vorhanden", () => {
   const nummern = Object.values(FEHLER);
   assert.equal(new Set(nummern).size, nummern.length);
   assert.deepEqual([FEHLER.parse, FEHLER.anfrage, FEHLER.methode_unbekannt, FEHLER.params, FEHLER.intern], [-32700, -32600, -32601, -32602, -32603]);
@@ -184,8 +185,9 @@ await test("Fehlercodes eindeutig, JSON-RPC-Nummern, Kürzel aus dem Bauplan vor
   assert.equal(new FernFehler("gibtsnicht", "x").kuerzel, "intern");
   assert.equal(GRENZEN.zeileBytes, 64 * 1024 * 1024);
   assert.equal(GRENZEN.offenJeVerbindung, 32);
-  // Protokoll 2 (F12 §2.3): druckerfrei, neue Codes für Live, Stapel und Namen
-  assert.equal(FERN_PROTOKOLL, 2);
+  // Protokoll 3: druckerfrei, neutrale Namen auf der Leitung; Codes für Live, Stapel, Namen und abgewiesene Version
+  assert.equal(FERN_PROTOKOLL, 3);
+  assert.equal(FEHLER.version, -32025);
   assert.deepEqual([FEHLER.pausiert, FEHLER.gestoppt, FEHLER.stapel_fehler, FEHLER.mehrdeutig], [-32021, -32022, -32023, -32024]);
   assert.ok(Array.isArray(FAEHIGKEITEN) && Object.isFrozen(FAEHIGKEITEN));
   assert.deepEqual(ABBRUCH, { client: "client", zeitlimit: "zeitlimit" });
@@ -195,13 +197,14 @@ await test("Allowlist: Protokoll 2 (druckerfrei, app.beenden, fenster.setzen; B 
   const v2 = ["hallo", "status", "app.beenden", "fenster.setzen", "szene.lesen", "objekt.info", "teile.suchen", "auswahl.setzen", "befehle.liste", "befehl.ausfuehren", "befehl.antworten",
     "befehl.anforderung", "befehl.abbrechen", "verlauf.lesen", "verlauf.rueckgaengig", "verlauf.wiederholen", "projekt.neu", "projekt.oeffnen",
     "projekt.speichern", "export.datei", "datei.importieren", "ansicht.bild", "ansicht.kamera", "meldungen.lesen", "erzeuger.setzen"];
-  // F12 B: Objekt, Verlauf-Liste und Marken, Stapel, Ereignisse, Projekt einfügen/zuletzt/wiederherstellen
+  // Stapel und Verlauf: Objekt, Verlauf-Liste und Marken, Stapel, Ereignisse, Projekt einfügen/zuletzt/wiederherstellen
   const b = ["objekt.aendern", "verlauf.liste", "verlauf.marke", "verlauf.zuruecksetzen", "stapel.ausfuehren", "ereignisse.warten", "projekt.einfuegen", "projekt.zuletzt", "projekt.wiederherstellen"];
-  // F12 D: Messen (lesend, frei), Anzeige in Louis' Ansicht (Schlange), Logdatei (Hauptprozess, lesend)
+  // Lesen und Messen: Messen (lesend, frei), Anzeige im sichtbaren Fenster (Schlange), Logdatei (Hauptprozess, lesend)
   const d = ["messen", "ansicht.anzeige", "protokoll.lesen"];
-  // F12 E: Live-Modus – alle frei (nicht in der Schlange): sie wirken auf die Anzeige und müssen auch nach einem Stopp antworten
+  // Live-Modus – alle frei (nicht in der Schlange): sie wirken auf die Anzeige und müssen auch nach einem Stopp
+  // antworten
   const e = ["live.lesen", "live.setzen", "live.auftrag", "live.freigeben", "live.uebergabe"];
-  // F12 F: Rezepte (ändernd in der Schlange; lesen und regal frei)
+  // Rezepte (ändernd in der Schlange; lesen und regal frei)
   const f = ["rezept.anlegen", "rezept.aufnehmen", "rezept.beenden", "rezept.lesen", "rezept.setzen", "rezept.aendern", "rezept.loeschen", "rezept.ablegen", "rezept.regal"];
   // 1.1: Kollisionen ganzer Szenen (lesend, frei)
   const k11 = ["kollisionen.pruefen"];
@@ -210,7 +213,7 @@ await test("Allowlist: Protokoll 2 (druckerfrei, app.beenden, fenster.setzen; B 
   for (const m of e) assert.deepEqual([METHODEN[m].ziel, METHODEN[m].schlange], ["renderer", false], m);
   assert.deepEqual(f.map((m) => METHODEN[m].schlange), [true, true, true, false, true, true, true, true, false]);
   assert.ok(f.every((m) => METHODEN[m].ziel === "renderer"));
-  assert.ok(METHODEN["live.uebergabe"].zeitlimitMs > 120_000, "Frist über der Wartezeit auf Louis' Wahl");
+  assert.ok(METHODEN["live.uebergabe"].zeitlimitMs > 120_000, "Frist über der Wartezeit auf die Wahl des Nutzers");
   assert.deepEqual([METHODEN.messen.ziel, METHODEN.messen.schlange], ["renderer", false]);
   assert.deepEqual([METHODEN["ansicht.anzeige"].ziel, METHODEN["ansicht.anzeige"].schlange], ["renderer", true]);
   assert.deepEqual([METHODEN["protokoll.lesen"].ziel, METHODEN["protokoll.lesen"].schlange], ["main", false]);
@@ -483,7 +486,7 @@ await test("hallo und status: Protokoll, pid, Methoden, Clients, Ergänzungen oh
     statusDaten: async (k) => ({ projekt: { name: "Platte" }, gefragtVon: k.verbindung.client }),
   });
   const c = await Client.verbinden(server.socket);
-  const h = await c.ok("hallo", { client: "claude-code", version: "1.0.0", protokoll: 1, cwd: "/home/nutzer" });
+  const h = await c.ok("hallo", { client: "claude-code", version: "1.0.0", protokoll: FERN_PROTOKOLL, cwd: "/home/nutzer" });
   assert.equal(h.app, "formwerk");
   assert.equal(h.version, "9.9.9");
   assert.equal(h.protokoll, FERN_PROTOKOLL);
@@ -500,6 +503,25 @@ await test("hallo und status: Protokoll, pid, Methoden, Clients, Ergänzungen oh
   await c.fehler("hallo", { client: "böse\nzeile" }, FEHLER.params);
   await c.fehler("hallo", { cwd: "relativ/ordner" }, FEHLER.params);
   await c.fehler("hallo", { protokoll: "eins" }, FEHLER.params);
+  c.schliessen();
+  await server.schliessen();
+});
+
+await test("hallo: Client mit anderer Protokollnummer wird klar abgewiesen (beide Nummern, derselbe Stand), ohne Nummer bleibt erlaubt", async () => {
+  const { server } = await starten();
+  const c = await Client.verbinden(server.socket);
+  for (const fremd of [FERN_PROTOKOLL - 1, FERN_PROTOKOLL + 1]) {
+    const e = await c.fehler("hallo", { client: "alte-bruecke", protokoll: fremd }, FEHLER.version);
+    assert.equal(e.data.code, "version");
+    assert.match(e.message, new RegExp(`Protokoll ${fremd}\\b`), "Nummer des Clients");
+    assert.match(e.message, new RegExp(`Protokoll ${FERN_PROTOKOLL}\\b`), "Nummer der App");
+    assert.match(e.message, /denselben Stand/);
+    assert.deepEqual([e.data.protokoll, e.data.erwartet], [fremd, FERN_PROTOKOLL]);
+  }
+  const s0 = await c.ok("status");
+  assert.deepEqual(s0.clients, [{ id: 1, name: "unbekannt" }], "abgewiesenes hallo setzt den Namen nicht");
+  const h = await c.ok("hallo", { client: "ohne-nummer" });
+  assert.equal(h.protokoll, FERN_PROTOKOLL);
   c.schliessen();
   await server.schliessen();
 });
@@ -1250,6 +1272,69 @@ await test("pfade: Dateinamen bis zur Grenze von 255 Byte lassen sich auch atoma
   assert.equal(fs.readdirSync(d).length, 3, "keine Temp-Reste");
 });
 
+// Dateien: der Schreibweg der Fern-Methoden (projekt.speichern, export.datei, ansicht.bild) über atomar.cjs
+await test("pfade: dateiSchreiben – Schreibfehler als befehl_fehler mit Klartext, Ziel unversehrt, keine Temp-Reste; eine ersetzte Datei behält ihre Rechte; vorEinsetzen läuft erst nach vollständigem Schreiben", async () => {
+  const d = neuerOrdner();
+  const ziel = path.join(d, "teil.3mf");
+  await dateiSchreiben(ziel, "eins");
+  assert.equal(fs.readFileSync(ziel, "utf8"), "eins");
+  // privat bleibt privat (vorher bekam die ersetzte Datei wieder 0644)
+  fs.chmodSync(ziel, 0o600);
+  await dateiSchreiben(ziel, "zwei", { ueberschreiben: true });
+  assert.deepEqual([fs.readFileSync(ziel, "utf8"), rechte(ziel)], ["zwei", 0o600]);
+  // FernFehler gehen unverändert durch
+  await wirft(() => dateiSchreiben(ziel, "drei"), "datei_existiert");
+  // Voller Datenträger: in die neue Datei passt nur die Hälfte. Der Client bekommt Klartext, die Datei bleibt, und was
+  // vor dem Einsetzen laufen sollte (Sicherungskopien), läuft gar nicht erst
+  const echt = fs.promises.open;
+  let vorher = 0;
+  fs.promises.open = async (...a) => {
+    const h = await echt(...a);
+    if (!/\.formwerk-\d+-(?:[0-9a-f]{8}-[0-9a-f]{8}-\d+-)?[0-9a-f]{12}\.tmp$/.test(String(a[0]))) return h;
+    return { writeFile: async (x) => (await h.writeFile(Buffer.from(x).subarray(0, 2)), Promise.reject(Object.assign(new Error("ENOSPC: nachgestellt"), { code: "ENOSPC" }))), chmod: (m) => h.chmod(m), stat: () => h.stat(), sync: () => h.sync(), close: () => h.close() };
+  };
+  let voll;
+  try {
+    voll = await dateiSchreiben(ziel, "passt nicht mehr", { ueberschreiben: true, vorEinsetzen: async () => void vorher++ }).then(() => null, (e) => e);
+  } finally {
+    fs.promises.open = echt;
+  }
+  assert.ok(voll instanceof FernFehler);
+  assert.equal(voll.kuerzel, "befehl_fehler");
+  assert.equal(voll.message, "„teil.3mf“ wurde nicht gespeichert: kein Platz mehr auf dem Datenträger (ENOSPC). Die bisherige Datei ist unverändert.");
+  assert.deepEqual(voll.daten, { text: voll.message, pfad: ziel, fsCode: "ENOSPC" });
+  assert.deepEqual([fs.readFileSync(ziel, "utf8"), rechte(ziel), vorher], ["zwei", 0o600, 0]);
+  assert.deepEqual(fs.readdirSync(d), ["teil.3mf"], "keine Temp-Reste");
+  // vorEinsetzen: die neue Datei liegt vollständig bereit, das Ziel ist noch das alte
+  let gesehen = null;
+  await dateiSchreiben(ziel, "vier", { ueberschreiben: true, vorEinsetzen: async () => void (gesehen = fs.readFileSync(ziel, "utf8")) });
+  assert.deepEqual([gesehen, fs.readFileSync(ziel, "utf8")], ["zwei", "vier"]);
+  // Ordner ohne Schreibrecht
+  if (UID !== 0) {
+    fs.chmodSync(d, 0o500);
+    try {
+      const zu = await dateiSchreiben(ziel, "fünf", { ueberschreiben: true }).then(() => null, (e) => e);
+      assert.deepEqual([zu.kuerzel, zu.daten.fsCode, fs.readFileSync(ziel, "utf8")], ["befehl_fehler", "EACCES", "vier"]);
+      assert.match(zu.message, /keine Schreibrechte für den Ordner oder die Datei \(EACCES\)\. Die bisherige Datei ist unverändert\.$/);
+    } finally {
+      fs.chmodSync(d, 0o700);
+    }
+  }
+});
+
+await test("projekt.speichern: ein Projekt aus einer neueren Formwerk-Version ersetzt die eigene Datei nur mit ausdrücklichem ueberschreiben:true", () => {
+  const neuer = "Dieses Projekt stammt aus Formwerk 9.9, neuer als Formwerk 1.2.";
+  const sperre = fernsteuerung.neuereVersionSperre({ neuer, ueberschreiben: false, eigene: true, ziel: "/p/teil.3mf" });
+  assert.ok(sperre instanceof FernFehler);
+  assert.equal(sperre.kuerzel, "datei_existiert");
+  assert.equal(sperre.message, `/p/teil.3mf wird nicht ersetzt – ${neuer} Mit pfad unter einem anderen Namen speichern oder ueberschreiben:true.`);
+  assert.deepEqual(sperre.daten, { pfad: "/p/teil.3mf", grund: "neuere_version" });
+  // ausdrücklich überschreiben, eine andere (oder noch keine) Datei, ein Projekt dieser Version: keine Sperre
+  assert.equal(fernsteuerung.neuereVersionSperre({ neuer, ueberschreiben: true, eigene: true, ziel: "/p/teil.3mf" }), null);
+  assert.equal(fernsteuerung.neuereVersionSperre({ neuer, ueberschreiben: false, eigene: false, ziel: "/p/kopie.3mf" }), null);
+  for (const ohne of [null, undefined, "", 5]) assert.equal(fernsteuerung.neuereVersionSperre({ neuer: ohne, ueberschreiben: false, eigene: true, ziel: "/p/teil.3mf" }), null);
+});
+
 await test("Server prüft Pfade vor dem Ausführen: cwd aus hallo, Endung, Überschreiben, eigener Projektpfad, Sperren", async () => {
   const arbeit = neuerOrdner();
   const echt = fs.realpathSync(arbeit);
@@ -1299,10 +1384,10 @@ await test("Server prüft Pfade vor dem Ausführen: cwd aus hallo, Endung, Über
   await server.schliessen();
 });
 
-// ── Nacharbeit 0.9.1 L1: app.beenden hält Louis' Stopp ein ─────────────────────────────────────────────────
+// ── Regression aus 0.9.1: app.beenden hält den Stopp des Nutzers ein ───────────────────────────────────────────
 // electron/fernsteuerung.cjs gegen eine electron-Attrappe (wie hauptprozess-test.mjs) mit einer Oberfläche am Port, die
 // _intern.beendenFreigabe wie der Verteiler beantwortet (Stopp → gestoppt)
-await test("Nacharbeit L1: app.beenden fragt vorher _intern.beendenFreigabe – nach Louis' Stopp `gestoppt` und kein app.quit, auch mit verwerfen:true", async () => {
+await test("app.beenden fragt vorher _intern.beendenFreigabe – nach dem Stopp des Nutzers `gestoppt` und kein app.quit, auch mit verwerfen:true", async () => {
   const require = createRequire(import.meta.url);
   const ordner = neuerOrdner();
   const socket = path.join(ordner, "f.sock");
@@ -1313,7 +1398,7 @@ await test("Nacharbeit L1: app.beenden fragt vorher _intern.beendenFreigabe – 
   const antworten = (p1, m) => {
     if (m?.art !== "anfrage") return;
     gefragt.push(m.methode);
-    const daten = m.methode === "_intern.beendenFreigabe" && gestoppt ? { art: "fehler", nr: m.nr, kuerzel: "gestoppt", text: "Louis hat Claude gestoppt" } : { art: "ergebnis", nr: m.nr, ergebnis: m.methode === "_intern.status" ? { projekt: { name: "X", ungespeichert: true } } : {} };
+    const daten = m.methode === "_intern.beendenFreigabe" && gestoppt ? { art: "fehler", nr: m.nr, kuerzel: "gestoppt", text: "Claude wurde gestoppt" } : { art: "ergebnis", nr: m.nr, ergebnis: m.methode === "_intern.status" ? { projekt: { name: "X", ungespeichert: true } } : {} };
     setImmediate(() => p1.emit("message", { data: daten }));
   };
   class MessageChannelMain {
@@ -1351,13 +1436,141 @@ await test("Nacharbeit L1: app.beenden fragt vorher _intern.beendenFreigabe – 
   await warten(250);
   assert.equal(quit, 0, "nach dem Stopp beendet Formwerk nicht");
   assert.ok(!gefragt.includes("_intern.status"), "die Freigabe kommt vor allem anderen");
-  // Louis gibt frei: Ungespeichertes ohne verwerfen bleibt geschützt, mit verwerfen beendet es
+  // Der Nutzer gibt frei: Ungespeichertes ohne verwerfen bleibt geschützt, mit verwerfen beendet es
   gestoppt = false;
   assert.equal((await c.fehler("app.beenden", {})).data.code, "ungespeichert");
   assert.deepEqual(await c.ok("app.beenden", { verwerfen: true }), { beendet: true });
   await bis(() => quit === 1);
   c.schliessen();
   f.beenden();
+});
+
+// ── Dateien: Fernaufrufe durch die echte fernsteuerung.cjs ─────────────────────────────────────────────
+// electron/fernsteuerung.cjs gegen eine electron-Attrappe (wie oben) mit Socket und einer Oberfläche am Port, die die
+// _intern.*-Aufrufe mit `oberflaeche(methode, params)` beantwortet (Ergebnis zurück; wirft → Fehler mit kuerzel)
+async function fernMitOberflaeche(nutzer, oberflaeche) {
+  const require = createRequire(import.meta.url);
+  const socket = path.join(neuerOrdner(), "f.sock");
+  const gefragt = [];
+  const ipcMain = new EventEmitter();
+  class MessageChannelMain {
+    constructor() {
+      const p1 = new EventEmitter();
+      p1.start = () => {};
+      p1.close = () => {};
+      p1.postMessage = (m) => {
+        if (m?.art !== "anfrage") return;
+        gefragt.push(m.methode);
+        Promise.resolve()
+          .then(() => oberflaeche(m.methode, m.params))
+          .then(
+            (ergebnis) => p1.emit("message", { data: { art: "ergebnis", nr: m.nr, ergebnis: ergebnis ?? {} } }),
+            (e) => p1.emit("message", { data: { art: "fehler", nr: m.nr, kuerzel: e?.kuerzel ?? "intern", text: String(e?.message ?? e) } }),
+          );
+      };
+      this.port1 = p1;
+      this.port2 = {};
+    }
+  }
+  const electron = { app: { getPath: () => nutzer, quit() {}, on() {}, getVersion: () => "0.0.0-test" }, ipcMain, MessageChannelMain };
+  const laden = Module._load;
+  Module._load = function (anfrage, ...rest) {
+    return anfrage === "electron" ? electron : laden.call(this, anfrage, ...rest);
+  };
+  let f;
+  try {
+    const rahmen = {};
+    const wc = { mainFrame: rahmen, postMessage() {} };
+    const fenster = { webContents: wc, isDestroyed: () => false };
+    f = require("../electron/fernsteuerung.cjs")({ fenster: () => fenster, vonUnsererSeite: () => true, umgebung: { FORMWERK_FERN_SOCKET: socket }, TEST: true });
+    ipcMain.emit("fern-port-anfordern", { senderFrame: rahmen, sender: wc });
+  } finally {
+    Module._load = laden;
+  }
+  await bis(() => fs.existsSync(socket));
+  const c = await Client.verbinden(socket);
+  await c.ok("hallo", { client: "test" });
+  return {
+    c,
+    gefragt,
+    beenden() {
+      c.schliessen();
+      f.beenden();
+    },
+  };
+}
+
+await test("Fern (fernsteuerung.cjs): autosave/ und autosave-vorher/ im Nutzerordner sind für jeden Dateizugriff gesperrt – kein Export, kein Speichern, kein Bild und kein Öffnen ersetzt oder liest eine wartende Wiederherstellung am Entscheidungsweg vorbei", async () => {
+  const nutzer = neuerOrdner();
+  const wartend = path.join(nutzer, "autosave-vorher", "1", "projekt.3mf");
+  const laufend = path.join(nutzer, "autosave", "projekt.3mf");
+  for (const p of [wartend, laufend]) {
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    fs.writeFileSync(p, "Sicherung");
+  }
+  const fern = await fernMitOberflaeche(nutzer, (methode) => {
+    if (methode === "_intern.exportDaten") return { daten: new Uint8Array([1, 2, 3]), format: "3mf", koerper: 1 };
+    // der Projektpfad der Oberfläche läge (warum auch immer) in der Ablage
+    if (methode === "_intern.projektDaten") return { daten: new Uint8Array([4, 5, 6]), name: "projekt", pfad: laufend, objekte: 1, marke: 1, sicherungen: 0, neuer: null };
+    if (methode === "_intern.bild") return { png: new Uint8Array([7]), breite: 1, hoehe: 1, kamera: null };
+    return {};
+  });
+  try {
+    for (const ziel of [wartend, laufend]) {
+      const daneben = path.join(path.dirname(ziel), "neu.png");
+      await fern.c.fehler("export.datei", { pfad: ziel, format: "3mf", ueberschreiben: true }, FEHLER.pfad_unzulaessig);
+      await fern.c.fehler("projekt.speichern", { pfad: ziel, ueberschreiben: true }, FEHLER.pfad_unzulaessig);
+      await fern.c.fehler("projekt.oeffnen", { pfad: ziel }, FEHLER.pfad_unzulaessig);
+      await fern.c.fehler("datei.importieren", { pfad: ziel }, FEHLER.pfad_unzulaessig);
+      await fern.c.fehler("ansicht.bild", { pfad: daneben }, FEHLER.pfad_unzulaessig);
+      assert.equal(fs.readFileSync(ziel, "utf8"), "Sicherung", ziel);
+      assert.equal(fs.existsSync(daneben), false);
+    }
+    await fern.c.fehler("projekt.speichern", {}, FEHLER.pfad_unzulaessig);
+    assert.equal(fs.readFileSync(laufend, "utf8"), "Sicherung");
+    assert.deepEqual(fern.gefragt.filter((m) => ["_intern.exportDaten", "_intern.bild", "_intern.projektLaden", "_intern.dateiImport"].includes(m)), [], "die Oberfläche musste dafür nichts liefern");
+  } finally {
+    fern.beenden();
+  }
+});
+
+await test("Fern projekt.speichern (fernsteuerung.cjs) gegen die vorhandene Projektdatei eines Projekts aus einer neueren Formwerk-Version: ohne ueberschreiben:true datei_existiert (grund neuere_version), die Datei bleibt; unter anderem Namen oder ausdrücklich ersetzt geht es – die Bestätigung an die Oberfläche kommt spät und trägt die Marke", async () => {
+  const nutzer = neuerOrdner();
+  const arbeit = neuerOrdner();
+  const ziel = path.join(arbeit, "teil.3mf");
+  fs.writeFileSync(ziel, "von Formwerk 9.9");
+  const neuer = "Dieses Projekt stammt aus Formwerk 9.9, neuer als Formwerk 1.2. Beim Speichern über die Datei kann verloren gehen, was diese Version noch nicht kennt.";
+  const bestaetigt = [];
+  const fern = await fernMitOberflaeche(nutzer, async (methode, params) => {
+    if (methode === "_intern.projektDaten") return { daten: new Uint8Array([1, 2, 3]), name: "teil", pfad: ziel, objekte: 1, marke: 41, sicherungen: 0, neuer };
+    if (methode === "_intern.projektGespeichert") {
+      await warten(150); // die Oberfläche bestätigt spät – der Aufruf wartet darauf
+      bestaetigt.push(params);
+      return { projekt: { name: "teil" } };
+    }
+    return {};
+  });
+  try {
+    // auf den eigenen Projektpfad – ohne pfad und mit: beides nur mit ueberschreiben:true
+    for (const params of [{}, { pfad: ziel }]) {
+      const f = await fern.c.fehler("projekt.speichern", params, FEHLER.datei_existiert);
+      assert.equal(f.data.grund, "neuere_version", JSON.stringify(f));
+      assert.equal(f.message, `${ziel} wird nicht ersetzt – ${neuer} Mit pfad unter einem anderen Namen speichern oder ueberschreiben:true.`);
+      assert.equal(fs.readFileSync(ziel, "utf8"), "von Formwerk 9.9");
+    }
+    assert.deepEqual(bestaetigt, [], "nichts gespeichert, nichts bestätigt");
+    // unter anderem Namen: das Original bleibt
+    const kopie = path.join(arbeit, "kopie.3mf");
+    assert.equal((await fern.c.ok("projekt.speichern", { pfad: kopie })).pfad, kopie);
+    assert.deepEqual([[...fs.readFileSync(kopie)], fs.readFileSync(ziel, "utf8")], [[1, 2, 3], "von Formwerk 9.9"]);
+    assert.deepEqual(bestaetigt, [{ pfad: kopie, marke: 41 }]);
+    // ausdrücklich ersetzen
+    assert.equal((await fern.c.ok("projekt.speichern", { ueberschreiben: true })).pfad, ziel);
+    assert.deepEqual([...fs.readFileSync(ziel)], [1, 2, 3]);
+    assert.deepEqual(bestaetigt, [{ pfad: kopie, marke: 41 }, { pfad: ziel, marke: 41 }]);
+  } finally {
+    fern.beenden();
+  }
 });
 
 console.log(`\nAlle ${n} Fern-Server-Tests bestanden.`);

@@ -1,14 +1,58 @@
-// Rein; unabhängige analytische Orakel aus F03 / Gesamtplan §4.4 W3-6. Seit F13 (druckerfrei) mit den Startwerten:
+// Rein; unabhängige analytische Orakel für die Drehknopf-Fabrik. Seit 0.8.6 (druckerfrei) mit den Startwerten:
 // Lochzugabe 0,2, Rillentiefe 0,5, Zeigerbreite 0,9, Kerbe 0,8, Linie 0,45 (Wand 0,9); Höhen ohne Schichtraster.
+// Gegen das Zell-Plugin plugins/drehknopf: der Planer kommt als reine Funktion aus plugin.js
+// (eine Datei ohne Importe), die Volumen-Gegenprobe aus dem Kern (werkzeuge/drehprofil.ts) bleibt unabhängig davon.
 import assert from "node:assert/strict";
-import { KNOPF_VORLAGEN, WELLEN, type WellenId } from "../src/daten/wellen.ts";
-import { knopfPlan, lageMatrix, LINIE, MIN_WAND, PASSUNG_STUFE, rillenMasse, rzWand, SERIE_BREITE, streckenAbstand, ueberstand, type KnopfParameter } from "../src/werkzeuge/knopfplan.ts";
+import { STARTWERTE } from "../src/daten/startwerte.ts";
 import { pappusVolumen } from "../src/werkzeuge/drehprofil.ts";
+
+// Das Plugin als Modul – die Formen hier geben seinen reinen Funktionen Typen
+type WellenId = "d6" | "t18" | "t24" | "gemessen";
+type P2 = [number, number];
+type DrehProfil = { start: P2; segmente: ({ art: "linie"; nach: P2 } | { art: "bogen"; ueber: P2; nach: P2 })[] };
+interface KnopfParameter {
+  vorlage: "s" | "m" | "l" | "pedal"; durchmesser: number; hoehe: number; oben: "flach" | "fase" | "rund"; obenMass: number;
+  schuerze: "keine" | "fase"; schuerzeDurchmesser: number; schuerzeHoehe: number;
+  welle: WellenId; wellenDurchmesser: number; dFlaeche: number; dLaenge: number; wellenFase: number; welleFrei: number; abstand: number;
+  tasche: "keine" | "rogan" | "m7" | "frei"; taschenDurchmesser: number; taschenTiefe: number; passung: number; zugabe: number;
+  griff: "glatt" | "rippen"; rillenTiefe: number; rippen: number;
+  zeiger: "oben" | "schuerze" | "keiner"; zeigerwinkel: number; zeigerBreite: number; kerbenTiefe: number;
+  lage: "auto" | "fuss" | "kopf"; anzahl: number; serienAbstand: number;
+}
+type KnopfWerkzeug =
+  | { art: "bohrung"; profil: DrehProfil; schluessel: { profil: DrehProfil; halbBreite: number; winkel: number } | null }
+  | { art: "rille"; profil: DrehProfil; mitte: number; winkel: number }
+  | { art: "zeiger"; min: [number, number, number]; max: [number, number, number] };
+interface KnopfPlan {
+  gueltig: boolean; parameter: KnopfParameter; fehler: { feld: string; text: string }[]; warnungen: { feld: string; text: string }[]; info: { text: string; quelle: string }[];
+  basis: number; basisQuelle: string; lochDurchmesser: number; lochFlaeche: number; hoehe: number; lage: "fuss" | "kopf"; M_lage: number[];
+  bohrtiefe: number; dachansatz: number; spitze: number; deckel: number; deckelMin: number; abstand: number;
+  dMin: number; tMin: number; tMax: number; nMax: number; rillen: { radius: number; mitte: number; nut: number; steg: number } | null; rillenPhase: number;
+  kerbenTiefe: number; taschenwand: number; wand: number; kontur: DrehProfil; bohrprofil: DrehProfil; werkzeuge: KnopfWerkzeug[]; serienOrte: P2[]; huellvolumen: number;
+}
+const DK = (await import("../plugins/drehknopf/plugin.js" as string)) as {
+  WELLEN: Readonly<Record<WellenId, { durchmesser: number; quelle: string }>>;
+  KNOPF_VORLAGEN: Readonly<Record<string, { quelle: string }>>;
+  STARTWERTE: { zugabe: { loch: number }; spiel: { knopfStufe: number }; grenze: { wand: number }; hoehe: { knopfKerbe: number }; linie: { rille: number; zeigerBreite: number } };
+  knopfPlan(a: Partial<KnopfParameter>): KnopfPlan;
+  lageMatrix(lage: "fuss" | "kopf", h: number): number[];
+  rillenMasse(d: number, t: number, n: number): { radius: number; mitte: number; nut: number; steg: number };
+  rzWand(kontur: DrehProfil, werkzeuge: readonly DrehProfil[]): number;
+  streckenAbstand(a: P2, b: P2, c: P2, d: P2): number;
+  ueberstand(radial: number, kappen: readonly { z: number; radius: readonly [number, number] }[], naehte: readonly P2[]): { feld: string; text: string }[];
+  pappusVolumen(p: DrehProfil, winkel?: number): number;
+  LINIE: number; MIN_WAND: number; PASSUNG_STUFE: number; SERIE_BREITE: number;
+};
+const { KNOPF_VORLAGEN, WELLEN, knopfPlan, lageMatrix, LINIE, MIN_WAND, PASSUNG_STUFE, rillenMasse, rzWand, SERIE_BREITE, streckenAbstand, ueberstand } = DK;
 let tests = 0;
 const test = (name: string, f: () => void) => { f(); tests++; console.log(`✓ ${name}`); };
 const nah = (ist: number, soll: number, tol = 1e-8) => assert.ok(Math.abs(ist - soll) <= tol, `${ist} ≠ ${soll}`);
 const plan = (a: Partial<KnopfParameter> = {}) => knopfPlan(a);
-test("Katalog: Herkunft je Zeile, ohne „eingemessen“ (F13)", () => {
+test("Startwerte im Plugin = Startwerte des Kerns (Kopie, gleiche Pfade)", () => {
+  for (const [bereich, werte] of Object.entries(DK.STARTWERTE)) for (const [name, wert] of Object.entries(werte)) assert.equal(wert, (STARTWERTE as unknown as Record<string, Record<string, number>>)[bereich][name], `${bereich}.${name}`);
+  assert.deepEqual(Object.keys(DK.STARTWERTE).sort(), ["grenze", "hoehe", "linie", "spiel", "zugabe"]);
+});
+test("Katalog: Herkunft je Zeile, ohne „eingemessen“ (druckerfrei)", () => {
   assert.deepEqual(Object.keys(WELLEN), ["d6", "t18", "t24", "gemessen"]);
   for (const w of [...Object.values(WELLEN), ...Object.values(KNOPF_VORLAGEN)]) { assert.ok(!("eingemessen" in w)); assert.ok(w.quelle.length > 10); }
   nah(WELLEN.t24.durchmesser, 25.4 / 4);
@@ -71,6 +115,8 @@ test("Drucklage det +1, kein Spiegeln; manuell rund am Boden warnt", () => {
 test("Analytisches Drehkörpervolumen (Hülle ausdrücklich ohne Abzüge)", () => {
   const q = plan({ durchmesser: 15, hoehe: 16, schuerze: "keine", oben: "flach", griff: "glatt", zeiger: "keiner" });
   nah(pappusVolumen(q.kontur), Math.PI * 7.5 ** 2 * 16); assert.ok(q.info.some((i) => /ohne Abzüge/.test(i.text)));
+  // das Pappus-Volumen des Plugins (Hüll-Info) rechnet wie das des Kerns – auch mit Rundung oben
+  for (const a of [{}, { oben: "fase" }, { vorlage: "l" }, { obenMass: 0.6 }] as Partial<KnopfParameter>[]) { const k = knopfPlan(a).kontur; nah(DK.pappusVolumen(k), pappusVolumen(k), 1e-9); nah(knopfPlan(a).huellvolumen, pappusVolumen(k), 1e-9); }
 });
 test("Überstand radial/axial, exakte Passradien", () => {
   assert.equal(ueberstand(0.3, [{ z: 1, radius: [4, 7] }], [[6, 1.3]]).length, 0);
@@ -113,7 +159,7 @@ test("Wand genau am Grenzwert bleibt gültig, Rundung verfälscht gerade Strecke
   assert.ok(q.gueltig, JSON.stringify(q.fehler)); nah(q.wand, .9);
 });
 test("Vorlagen analytisch: S mit rundem Dach zu niedrig, flach druckbar; übrige gültig", () => {
-  // Widerspruch in F03: S H=11, aber T=9 + Wellenendradius=2,5 + Deckel=1,5 > H.
+  // Widerspruch in der Vorlage S: H=11, aber T=9 + Wellenendradius=2,5 + Deckel=1,5 > H.
   // Kein stilles Ändern der Vorlage oder der geforderten freien Wellenlänge.
   assert.ok(plan({ vorlage: "s" }).fehler.some((f) => f.feld === "hoehe"));
   assert.ok(plan({ vorlage: "s", oben: "flach" }).gueltig);

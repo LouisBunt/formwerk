@@ -1,10 +1,9 @@
-// Startwerte (F13 §1.2, Louis 27.10.: die 0,4er-Werte): feste Zahlen, mit denen ein Parameter neu beginnt. Formwerk
+// Startwerte (die 0,4er-Werte): feste Zahlen, mit denen ein Parameter neu beginnt. Formwerk
 // kennt seit 0.8.6 keinen Drucker mehr – was früher aus dem Druckerprofil kam, ist jetzt ein sichtbarer Parameter
 // (Spiel, Zugabe, Fase) mit diesem Startwert oder eine feste Grenze/Formregel. Felder zeigen den Startwert als
 // „◇ Startwert 0,2“ (Feld.startwert, befehle/rahmen.ts); „zuletzt benutzt“ (vorgabenLesen) geht vor.
 //
-// Quelle ist das frühere Profil „generisch 0,4 · PLA · Standard“ (in allen geometrischen Werten gleich „Bear 0,4 · PLA ·
-// Standard“): Düse 0,4, Schicht und erste Schicht 0,2, Linie 0,45. Jede Zahl nennt im Kommentar, was sie war
+// Quelle ist das frühere Profil „generisch 0,4 · PLA · Standard“: Düse 0,4, Schicht und erste Schicht 0,2, Linie 0,45. Jede Zahl nennt im Kommentar, was sie war
 // („war: …“, Pfade wie das frühere PROFIL_FELDER). Bezug wie dort: „Ø“ = auf den Durchmesser, „je Seite“ = jede Wand.
 // Rein, tief eingefroren; scripts/startwerte-test.ts hält die Tabelle als Schnappschuss fest.
 
@@ -73,7 +72,7 @@ export const STARTWERTE = einfrieren({
     exportAbstand: 10, // „Flach legen“ beim Export – war: Bettanordnung 10
     ausschnittLuecke: 15, // Ausschnitt-Stücke rechts neben der Szene – war: Passprobe 15
   },
-  // Bajonett (F6b): Bestandswerte der 0,4er (ohne probeZugabe – den Probering gibt es nicht mehr)
+  // Bajonett: Bestandswerte der 0,4er (ohne probeZugabe – den Probering gibt es nicht mehr)
   bajonett: {
     nasenTiefe: 1.5, // war: bajonett.nasenTiefe
     nasenHoehe: 3, // war: bajonett.nasenHoehe
@@ -93,7 +92,7 @@ export const STARTWERTE = einfrieren({
     winkelRaster: 5, // Grad – war: bajonett.winkelRaster
     vorschauRuhe: 300, // ms bis zum Kernbau – war: bajonett.vorschauRuhe
   },
-  // Scharnier (F7): Bestandswerte der 0,4er (ohne spielprobeSchritt – die Spielprobe gibt es nicht mehr)
+  // Scharnier: Bestandswerte der 0,4er (ohne spielprobeSchritt – die Spielprobe gibt es nicht mehr)
   scharnier: {
     durchmesser: 6, // Knöchel-Ø, wenn „0 = auto“ – war: scharnier.durchmesserVorgabe (0,4er)
     stift: 1.75, // Filamentstift-Ø – war: Wahl stift=1.75
@@ -103,7 +102,7 @@ export const STARTWERTE = einfrieren({
     versatzZugabe: 0.5, // Reserve neben der Schließhülle – war: scharnier.versatzZugabe
     einbindungMin: 1, // Mindest-Einbindung der Lasche – war: scharnier.einbindungMin
   },
-  // Magnettaschen (F6a): Spiel auf den Ø = Reserve der Art + Lochzugabe 0,2, Luft über dem Magneten bei offenen Taschen
+  // Magnettaschen: Spiel auf den Ø = Reserve der Art + Lochzugabe 0,2, Luft über dem Magneten bei offenen Taschen
   magnet: {
     spiel: {
       pressen: 0.2, // Ø – war: magnet.reserveDurchmesser.pressen 0 + zugabe.bohrung 0,2

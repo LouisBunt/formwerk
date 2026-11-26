@@ -1,4 +1,4 @@
-// Lineal oben und links (F13 A1): wie in Grafikprogrammen, mit cm-Zahlen, verfeinert sich mit dem Zoom. Rein, ohne
+// Lineal oben und links: wie in Grafikprogrammen, mit cm-Zahlen, verfeinert sich mit dem Zoom. Rein, ohne
 // three.js – die Ansicht gibt eine Projektion (Strahl je Bildpunkt, Bildpunkt je Weltpunkt), das Lineal bekommt je
 // Seite die Marken zurück (Lineal.tsx zeichnet sie).
 //
@@ -230,12 +230,12 @@ export function gleicherStand(a: LinealStand | null, b: LinealStand | null): boo
   return a.ebene.normale === b.ebene.normale && a.ebene.oben === b.ebene.oben && seite(a.oben, b.oben) && seite(a.links, b.links);
 }
 
-// Ortho (F13 A1): Frustumhöhe, die am Ziel denselben Maßstab hat wie die Perspektive im Abstand d
+// Ortho: Frustumhöhe, die am Ziel denselben Maßstab hat wie die Perspektive im Abstand d
 export const orthoHoehe = (d: number, fovGrad: number) => 2 * d * Math.tan((fovGrad * Math.PI) / 360);
 // Umgekehrt: Abstand, in dem die Perspektive die Höhe h am Ziel zeigt
 export const perspektivAbstand = (h: number, fovGrad: number) => h / (2 * Math.tan((fovGrad * Math.PI) / 360));
 
-// ── Teilung für die Prüfbilder (F12 D4): Abstand der Zahlen folgt der Reihe 1/2/5 · 10^k mm und hält mindestens `minPx`
+// ── Teilung für die Prüfbilder: Abstand der Zahlen folgt der Reihe 1/2/5 · 10^k mm und hält mindestens `minPx`
 // Pixel; Teilstriche zu 5 bzw. 10 je Schritt, sofern sie mindestens 5 px auseinander liegen. Rein, ohne three.js.
 
 export interface LinealTeilung {

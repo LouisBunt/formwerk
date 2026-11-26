@@ -1,16 +1,17 @@
-// Geführt (F14 §3.6, Design 2b): Werkzeuge in Alltagssprache, ein großes Suchfeld, „Fertige Teile“ und Hinweise direkt am
+// Geführt: Werkzeuge in Alltagssprache, ein großes Suchfeld, „Fertige Teile“ und Hinweise direkt am
 // Modell. Hier stehen die Elemente, die es nur in dieser Anordnung gibt (Kopf mit großer Suche, Nächster Schritt, „Was
 // möchtest du tun?“, Fertige Teile, Dein Teil, Hinweise, Pins, Status); Szenenbaum, Regler-Panel, Exportieren, Modus und
 // Ansichten sind die gemeinsamen Elemente. Die Hinweise (app/hinweise.ts) kommen aus vorhandenen Prüfungen ohne Drucker.
+// Texte dieser Datei tragen kein Fachwort (befehle/woerter.ts ist der Maßstab, scripts/alltagssprache-test.ts prüft es).
 
 import { SkizzenStatus } from "./Skizze.tsx";
 import { signal } from "@preact/signals";
-import { useEffect, useMemo, useState } from "preact/hooks";
-import { aktiv } from "../../befehle/rahmen.ts";
-import { alleBefehle } from "../../befehle/register.ts";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { aktiv, zuletzt } from "../../befehle/rahmen.ts";
+import { alleBefehle, type Befehl, befehl, beschreibungIn } from "../../befehle/register.ts";
 import { auswahlLage, kontextWerkzeuge } from "../../befehle/kontext.ts";
 import { erzeugerZeile, merkmalLoeschen, merkmalNeuPlatzieren, merkmalZeilen } from "../../erzeuger/bearbeiten.ts";
-import type { Vec3 } from "../../kern2/protokoll.ts";
+import type { Handle, Vec3 } from "../../kern2/protokoll.ts";
 import { netzBerichtVon } from "../../netz/objekte.ts";
 import { netzDienst } from "../../netz/dienst.ts";
 import type { NetzDaten, NetzPruefung } from "../../netz/typen.ts";
@@ -22,7 +23,11 @@ import { PRESET_NAMEN } from "../ansicht/navigation.ts";
 import { ebenenAnzeige } from "../ebenen.ts";
 import { kameraTakt } from "../hilfen.ts";
 import { type Hinweis, hinweiseSammeln, naechsterSchritt, pinsAuswahl, type Quellen } from "../hinweise.ts";
-import { infoGueltig, infoVon } from "../infos.ts";
+import { exportBeobachten, geschlossenFuer, geschlossenMerken, karteFuer, sichtbareTeile, szenenStand, vorschlagSchluessel, weggeklickt } from "../naechster.ts";
+import { regionen, regionenRechnen } from "../regionen.ts";
+import { exportGeschrieben } from "../../export/befehl.ts";
+import { infoFertig, infoGueltig, infoVon } from "../infos.ts";
+import { uebungStand } from "../hilfe/uebung.ts";
 import { projektName, ungespeichert } from "../projekt.ts";
 import { nutzerStarten } from "../tastatur.ts";
 import { hilfeOffen, hilfeSchliessen, hilfeZeigen } from "../hilfe/zustand.ts";
@@ -41,9 +46,19 @@ import { AlltagZeile } from "./werkzeugzeile.tsx";
 
 const FERN_SPERRE = "Gesperrt, solange ein Terminal-/MCP-Client einen Befehl bedient – erst Esc";
 const fern = () => aktiv.value?.quelle === "fern";
+// Beschreibung eines Befehls in Alltagssprache (befehle/alltag.ts), undefined ohne Befehl
+const beschreibungDa = (b: Befehl | undefined) => (b ? beschreibungIn(b, "gefuehrt") : undefined);
 
 // ── Hinweise: die echten Prüfungen als Quellen für hinweise.ts ────────────────────────────────────────────────────
 const netzPruefungen = new WeakMap<NetzDaten, NetzPruefung | null>(); // null = wird geprüft
+// Zahl der losen Stücke je Handle (Info.koerper): klein und länger gemerkt als die volle Info, wie die Gültigkeit
+const stueckeJeHandle = new Map<Handle, number>();
+const STUECKE_MAX = 200_000;
+function stueckeMerken(h: Handle, n: number) {
+  if (stueckeJeHandle.has(h)) return;
+  if (stueckeJeHandle.size >= STUECKE_MAX) stueckeJeHandle.delete(stueckeJeHandle.keys().next().value!);
+  stueckeJeHandle.set(h, n);
+}
 const netzTakt = signal(0); // zählt fertige Prüfungen – unabhängig vom Effekt der Komponente, damit ein Ergebnis nie ohne Render bleibt
 
 export function useHinweise(): Hinweis[] {
@@ -52,14 +67,15 @@ export function useHinweise(): Hinweis[] {
   const nTakt = netzTakt.value;
   const [takt, neu] = useState(0);
   const objekte = [...z.szene.objekte.values()];
-  // Schluss-Review 1.1: nur die Gültigkeit je Handle (infos.ts infoGueltig) – sie bleibt, auch wenn der Info-Speicher die
+  // nur die Gültigkeit je Handle (infos.ts infoGueltig) – sie bleibt, auch wenn der Info-Speicher die
   // volle Info verdrängt; sonst fragte eine große Szene ihre Infos im Kreis
   const ohneInfo = [...new Set(objekte.flatMap((o) => (o.art === "koerper" && infoGueltig(o.handle) === undefined ? [o.handle] : [])))];
   const ohneNetzBericht = objekte.flatMap((o) => (o.art === "netz" && !netzBerichtVon(o.id, z.szene) && !netzPruefungen.has(o.netz) ? [o] : []));
   useEffect(() => {
     if (!kernBereit.value) return;
     let aktuell = true;
-    if (ohneInfo.length) void Promise.all(ohneInfo.map((h) => infoVon(h).catch(() => null))).then(() => aktuell && neu((n) => n + 1));
+    if (ohneInfo.length)
+      void Promise.all(ohneInfo.map((h) => infoVon(h).then((i) => stueckeMerken(h, i.koerper), () => null))).then(() => aktuell && neu((n) => n + 1));
     for (const o of ohneNetzBericht) {
       netzPruefungen.set(o.netz, null);
       void netzDienst()
@@ -83,7 +99,9 @@ export function useHinweise(): Hinweis[] {
       },
       info: (h) => {
         const g = infoGueltig(h);
-        return g === undefined ? undefined : { gueltig: g };
+        const voll = infoFertig(h);
+        if (voll) stueckeMerken(h, voll.koerper);
+        return g === undefined ? undefined : { gueltig: g, stuecke: stueckeJeHandle.get(h) };
       },
       netz: (o) => netzBerichtVon(o.id, z.szene) ?? netzPruefungen.get(o.netz) ?? undefined,
       ebene: (id) => anzeige.get(id),
@@ -163,16 +181,82 @@ export function KopfGefuehrt() {
 }
 
 // ── Links: Nächster Schritt · Was möchtest du tun? · Fertige Teile ───────────────────────────────────────────────
+// Ein Doppelklick startet höchstens einmal: nach dem ersten Klick verschwindet die Karte und die Listen darunter rücken
+// hoch – der zweite Klick träfe sonst das Werkzeug, das erst jetzt unter dem Zeiger liegt. Der zweite Klick (und jeder
+// weitere) an derselben Stelle zählt darum nicht; ein einzelner Klick, auch kurz danach auf eine andere Stelle, wirkt wie immer.
+const nurEinKlick = (e: MouseEvent) => {
+  if (e.detail > 1) {
+    e.stopPropagation();
+    e.preventDefault();
+  }
+};
+
+// Rollt die rollenden Spalten um die Karte so weit, dass ihre Oberkante zu sehen ist (die Karte steht oben in der Spalte,
+// die Übung und das Hochscrollen der Liste rollen sie sonst aus dem Bild)
+const KARTE_LUFT = 8; // px über der Karte
+function karteZeigen(karte: HTMLElement | null) {
+  if (!karte || typeof getComputedStyle === "undefined") return;
+  for (let p = karte.parentElement; p; p = p.parentElement) {
+    if (p.scrollHeight <= p.clientHeight) continue;
+    const rollt = getComputedStyle(p).overflowY;
+    if (rollt !== "auto" && rollt !== "scroll") continue;
+    const k = karte.getBoundingClientRect();
+    const r = p.getBoundingClientRect();
+    if (k.top < r.top || k.bottom > r.bottom) p.scrollTop += k.top - r.top - KARTE_LUFT;
+  }
+}
+
 export function NaechsterSchritt() {
-  const h = naechsterSchritt(useHinweise());
-  if (!h) return null;
+  const hinweise = useHinweise();
+  const z = zustand.value;
+  const art = useFlaechenArt(z);
+  // Merkt sich den letzten wirklich geschriebenen Export (für „Fertig zum Drucken?“); läuft, solange Geführt gezeigt wird
+  useEffect(() => exportBeobachten(exportGeschrieben), []);
+  const wahl = auswahlLage(z, art);
+  const { vorhanden, sichtbar, zeichnungen, exportierbar } = sichtbareTeile(z.szene.objekte.values());
+  // Ebene Fläche am gewählten Teil: nur aus der schon vorhandenen Kern-Info (die Hinweise holen sie ohnehin) – ohne sie unbekannt
+  const gewaehltesTeil = wahl.koerper.length === 1 ? z.szene.objekte.get(wahl.koerper[0]) : undefined;
+  const info = gewaehltesTeil && "handle" in gewaehltesTeil ? infoFertig(gewaehltesTeil.handle) : undefined;
+  // Geschlossen: aus den gezeichneten Flächen, die die App ohnehin bestimmt – keine eigene Anfrage beim Zeichnen. Wann
+  // gefragt wird und was gilt, solange die Flächen neu bestimmt werden, sagt geschlossenFuer (app/naechster.ts)
+  const geschlossenAus = useMemo(geschlossenMerken, []);
+  const geschlossen = geschlossenFuer(geschlossenAus, z.szene.objekte.values(), { teile: sichtbar, zeichnungen }, { rechnet: regionenRechnen, flaechen: regionen });
+  const lage = { teile: sichtbar, zeichnungen, vorhanden, druckbar: exportierbar, stand: szenenStand(z.szene), ebeneFlaeche: info ? info.flaechen.some((f) => f.typ === "eben") : undefined, geschlossen, gewaehlt: wahl.lage, zuletzt: zuletzt.value, laeuft: !!aktiv.value, uebung: uebungStand.value !== null, gebaut: (id: string) => !!befehl(id)?.ausfuehren };
+  // Hinweise mit Knopf gehen vor; sonst der Vorschlag, wenn er nicht weggeklickt ist – während der Übung keins von beiden
+  const { hinweis: h, vorschlag } = karteFuer(naechsterSchritt(hinweise), lage);
+  const v = vorschlag && weggeklickt.value !== vorschlagSchluessel(vorschlag, lage) ? vorschlag : null;
+  // Erscheint die Karte oder wechselt sie die Art (nicht bei jeder Änderung der Szene – wer weiter unten arbeitet, behält
+  // seine Stelle), muss sie zu sehen sein – auch, wenn sie nach dem Ende der Übung wiederkommt (währenddessen gibt es keine).
+  const karte = useRef<HTMLDivElement>(null);
+  const kartenArt = h ? `hinweis:${h.id}` : v ? `vorschlag:${v.id}` : "";
+  useEffect(() => {
+    if (kartenArt) karteZeigen(karte.current);
+  }, [kartenArt]);
+  if (h)
+    return (
+      <div class="gf-schritt" data-testid="naechster-schritt" ref={karte} onClickCapture={nurEinKlick}>
+        <span class="gf-label akzent">NÄCHSTER SCHRITT</span>
+        <span class="gf-schritt-titel" data-testid="naechster-schritt-titel">{h.titel}</span>
+        <span class="gf-schritt-text">{h.text}</span>
+        <button class="knopf-primaer gf-schritt-knopf" data-testid="naechster-schritt-knopf" disabled={fern()} title={fern() ? FERN_SPERRE : undefined} onClick={() => hinweisBeheben(h)}>
+          {h.aktion!.name}
+        </button>
+      </div>
+    );
+  if (!v) return null;
+  const k = v.knopf;
   return (
-    <div class="gf-schritt" data-testid="naechster-schritt">
+    <div class="gf-schritt" data-testid="naechster-schritt" ref={karte} onClickCapture={nurEinKlick}>
       <span class="gf-label akzent">NÄCHSTER SCHRITT</span>
-      <span class="gf-schritt-titel" data-testid="naechster-schritt-titel">{h.titel}</span>
-      <span class="gf-schritt-text">{h.text}</span>
-      <button class="knopf-primaer gf-schritt-knopf" data-testid="naechster-schritt-knopf" disabled={fern()} title={fern() ? FERN_SPERRE : undefined} onClick={() => hinweisBeheben(h)}>
-        {h.aktion!.name}
+      <span class="gf-schritt-titel" data-testid="naechster-schritt-titel">{v.titel}</span>
+      <span class="gf-schritt-text">{v.text}</span>
+      {k && (
+        <button class="knopf-primaer gf-schritt-knopf" data-testid="naechster-schritt-knopf" data-vorschlag={k.befehl} data-tip-name={k.name} data-tip={beschreibungDa(befehl(k.befehl)) ?? v.text} disabled={fern()} title={fern() ? FERN_SPERRE : undefined} onClick={() => void nutzerStarten(k.befehl, k.parameter)}>
+          {k.name}
+        </button>
+      )}
+      <button class="gf-knopf" data-testid="naechster-schritt-weg" title="Diesen Vorschlag ausblenden, bis sich etwas ändert" onClick={() => (weggeklickt.value = vorschlagSchluessel(v, lage))}>
+        Nicht jetzt
       </button>
     </div>
   );
@@ -182,9 +266,9 @@ const TUN_MAX = 7;
 export function WasTun() {
   const z = zustand.value;
   const art = useFlaechenArt(z);
-  const liste = kontextWerkzeuge(auswahlLage(z, art), alleBefehle()).slice(0, TUN_MAX);
+  const liste = kontextWerkzeuge(auswahlLage(z, art), alleBefehle(), anordnungAktiv.value).slice(0, TUN_MAX);
   return (
-    <div class="gf-block" data-testid="was-tun">
+    <div class="gf-block" data-testid="was-tun" onClickCapture={nurEinKlick}>
       <span class="gf-label">WAS MÖCHTEST DU TUN?</span>
       <div class="gf-liste">
         {liste.map((b) => (
@@ -208,11 +292,11 @@ export function FertigeTeile() {
   const sichtbar = alle.slice(0, FERTIG_SICHTBAR);
   const rest = alle.length - sichtbar.length;
   return (
-    <div class="gf-block" data-testid="fertige-teile">
+    <div class="gf-block" data-testid="fertige-teile" onClickCapture={nurEinKlick}>
       <span class="gf-label">FERTIGE TEILE</span>
       <div class="gf-chips">
         {sichtbar.map((b) => (
-          <button key={b.id} class="gf-chip" data-testid={`fertig-${b.id}`} data-befehl={b.id} title={b.beschreibung} onClick={() => void nutzerStarten(b.id)}>
+          <button key={b.id} class="gf-chip" data-testid={`fertig-${b.id}`} data-befehl={b.id} title={beschreibungDa(b)} onClick={() => void nutzerStarten(b.id)}>
             {b.name}
           </button>
         ))}
@@ -243,8 +327,8 @@ export function DeinTeil() {
     name = `${teile} ${z.auswahl.teile[0].art === "kante" ? (teile === 1 ? "Kante" : "Kanten") : teile === 1 ? "Fläche" : "Flächen"}`;
     art = "gewählt";
   } else if (id) {
-    name = o?.name ?? "Region";
-    art = o ? ART_NAME[o.art] : "Region";
+    name = o?.name ?? "Gezeichnete Fläche"; // eine Region – so heißt sie nur in der Werkstatt (befehle/woerter.ts)
+    art = o ? ART_NAME[o.art] : "Fläche";
     masse = groesse;
   } else if (n > 1) {
     name = `${n} Teile`;

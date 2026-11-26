@@ -4,12 +4,13 @@
 // nie pkexec/pacman gestartet), IPC-Anmeldung mit nachgebautem ipcMain, Archiv-Skript (scripts/archiv-paket.mjs).
 // Alles in Temp-Ordnern. Läuft mit `npm run test:updater`.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { formatZuNeuText, neuereAppText, versionVergleichen as tsVergleichen } from "../src/daten/projektformat.ts";
 import { PROJEKT_VERSION, ProjektFehler, projektPruefen, einstellungenLesen } from "../src/daten/schema.ts";
 
@@ -17,7 +18,7 @@ const require = createRequire(import.meta.url);
 const u = require("../electron/updater.cjs");
 // Archiv-Skript (ESM ohne Typen): über einen Pfad in einer Variablen, damit tsc es als any nimmt
 const ARCHIV_SKRIPT = "./archiv-paket.mjs";
-const { archivAnlegen, installierenText } = await import(ARCHIV_SKRIPT);
+const { archivAnlegen, archivZiel, installierenText } = await import(ARCHIV_SKRIPT);
 
 let n = 0;
 const test = async (name: string, f: () => unknown) => (await f(), n++, console.log(`✓ ${name}`));
@@ -36,7 +37,7 @@ const temp = (name: string) => {
   return d;
 };
 
-// Versionsordner wie Louis' Archiv anlegen; summen: true = passend, string = Inhalt, false = keine Datei
+// Versionsordner wie in einem Update-Ordner anlegen; summen: true = passend, string = Inhalt, false = keine Datei
 function version(wurzel: string, ordner: string, o: { paket?: string | null; inhalt?: string; summen?: boolean | string; neu?: string; skript?: string; appimage?: boolean } = {}) {
   const d = join(wurzel, ordner);
   mkdirSync(d, { recursive: true });
@@ -56,7 +57,7 @@ const SKRIPT_092 = `#!/bin/sh
 # Installiert Formwerk 0.9.2 (ersetzt 0.9.0 bzw. 0.9.1). Ungespeichertes in Formwerk vorher sichern!
 # Neu: Skizzen-Rest – Trimmen per Ziehen, Ecken an Bögen, Fase mit zwei Schenkeln, Maße mit Pfeilen, Messen (M) für
 # Ø/Radius/Länge/Winkel mit „A = als Maß behalten“, Körpermaß zwischen zwei Punkten mit Vorschau, Vorschläge beim Übernehmen.
-# Enthält 0.9.1 (Nacharbeit Live-Modus und Rezepte). Projekte aus 0.9.x öffnen unverändert. OpenCascade liegt im Paket.
+# Enthält 0.9.1 (Feinschliff an Live-Modus und Rezepten). Projekte aus 0.9.x öffnen unverändert. OpenCascade liegt im Paket.
 cd "$(dirname "$0")" || exit 1
 pkill -f /opt/Formwerk/formwerk 2>/dev/null
 sudo pacman -U --noconfirm formwerk-0.9.2-x86_64.pacman && echo "Fertig"
@@ -169,15 +170,14 @@ try {
   });
   await test("Ordnerscan: ~/ wird aufgelöst; fehlender, relativer, leerer oder Datei-Pfad → klare Fehler", async () => {
     const heim = temp("heim");
-    version(join(heim, "Archiv"), "Formwerk 1.0", { summen: true });
-    assert.equal((await u.quelleScannen("~/Archiv", { heim })).eintraege[0].version, "1.0");
+    version(join(heim, "Updates"), "Formwerk 1.0", { summen: true });
+    assert.equal((await u.quelleScannen("~/Updates", { heim })).eintraege[0].version, "1.0");
     await wirft(() => u.quelleScannen(join(quelle, "gibt-es-nicht")), "ordner_fehlt", /gibt es nicht/);
-    await wirft(() => u.quelleScannen("Archiv/Software"), "ordner_ungueltig", /absoluten Pfad/);
+    await wirft(() => u.quelleScannen("Updates/Formwerk"), "ordner_ungueltig", /absoluten Pfad/);
     await wirft(() => u.quelleScannen(""), "ordner_ungueltig");
     await wirft(() => u.quelleScannen(join(quelle, "Formwerk 2.0")), "ordner_ungueltig", /kein Ordner/);
     await wirft(() => u.quelleScannen("/tmp/a\nb"), "ordner_ungueltig");
     await wirft(() => u.quelleScannen("~nutzer/x"), "ordner_ungueltig");
-    assert.equal(u.STANDARD_ORDNER, "~/Archiv/Software/Formwerk-Builds");
   });
 
   // ── Prüfen, Kopieren, Installieren ─────────────────────────────────────────────────────────────────────────
@@ -211,7 +211,7 @@ try {
     const { befehl, args, inhalt } = a.aufrufe[0];
     assert.equal(befehl, "/usr/bin/pkexec");
     assert.deepEqual(args, ["/bin/sh", "-c", u.ROOT_SKRIPT, "formwerk-update", args[4], sha(v096.inhalt), "/usr/bin/pacman"]);
-    assert.ok(args[4].startsWith(arbeit + "/paket-") && args[4].endsWith("/formwerk-0.96-x86_64.pacman"), args[4]); // die Kopie, nicht das Archiv
+    assert.ok(args[4].startsWith(arbeit + "/paket-") && args[4].endsWith("/formwerk-0.96-x86_64.pacman"), args[4]); // die Kopie, nicht die Datei im Update-Ordner
     assert.equal(inhalt, v096.inhalt);
     assert.deepEqual(readdirSync(arbeit), []); // Kopie danach weg
     assert.equal(a.abfragen.length, 1); // vorher die Paketangaben gelesen – an der Kopie, ohne root, mit LC_ALL=C
@@ -264,8 +264,8 @@ try {
     };
     await wirft(() => u.installieren(e, opts(temp("fehlt"), fehlt)), "pkexec_fehlt", /polkit/);
   });
-  // Das Root-Skript wirklich laufen lassen – als Louis statt root (pkexec-Attrappe führt /bin/sh aus), pacman ist eine
-  // Attrappe, die nur festhält, welche Datei sie bekam. Nie echtes pkexec/pacman.
+  // Das Root-Skript wirklich laufen lassen – als eigener Nutzer statt root (pkexec-Attrappe führt /bin/sh aus),
+  // pacman ist eine Attrappe, die nur festhält, welche Datei sie bekam. Nie echtes pkexec/pacman.
   const rootLauf = (o: { tauschen?: string; pacmanCode?: number } = {}) => {
     const d = temp("root");
     const log = join(d, "pacman.log");
@@ -608,30 +608,54 @@ exit 0
     return { handler, app, nutzer, protokoll, dialoge, h, haken: () => app.formwerkUpdate as { aufrufe: { befehl: string; args: string[]; hex: string; existiert: boolean }[]; dialoge: { message: string; detail: string }[]; neustarts: number; ordnerWahl: string | null; bestaetigung: boolean } };
   };
 
-  await test("IPC: Ordner kennt nur der Hauptprozess (Standard, Ordner-Dialog, zurück); Suche ohne Pfad vom Renderer; fremde Seite abgewiesen", async () => {
+  await test("IPC: Ordner kennt nur der Hauptprozess (keine Vorgabe, Ordner-Dialog, zurücksetzen); ohne Ordner keine Suche; Suche ohne Pfad vom Renderer; fremde Seite abgewiesen", async () => {
     const m = anmelden();
     assert.deepEqual([...m.handler.keys()].sort(), ["update-installieren", "update-neustart", "update-ordner-standard", "update-ordner-waehlen", "update-ordner-zeigen", "update-stand", "update-suchen"]);
     await assert.rejects(() => m.handler.get("update-suchen")!({ senderFrame: { url: "https://boese.example" } }), /fremder Seite/);
-    assert.deepEqual(await m.h("update-stand"), { ok: true, ordner: "~/Archiv/Software/Formwerk-Builds", standard: true });
-    // Ein Pfad als Argument wird ignoriert: gesucht wird im eingestellten Ordner
+    // Keine Vorgabe: ohne updater.json ist kein Ordner gewählt, und es wird nicht gesucht – auch nicht in einem Pfad,
+    // den der Renderer mitschickt
+    assert.deepEqual(await m.h("update-stand"), { ok: true, ordner: null });
     const r0 = await m.h("update-suchen", quelle);
-    assert.notEqual(r0.ordner, quelle);
+    assert.equal(r0.ok, false);
+    assert.equal(r0.code, "kein_ordner");
+    assert.match(String(r0.text), /^Kein Update-Ordner gewählt – unter Einstellungen → Allgemein → Updates/);
+    assert.equal(existsSync(join(m.nutzer, "updater.json")), false);
     // „Ordner-Dialog“ im Testmodus: Haken; abgebrochen ändert nichts
-    assert.equal((await m.h("update-ordner-waehlen")).abgebrochen, true);
+    assert.deepEqual(await m.h("update-ordner-waehlen"), { ok: true, ordner: null, abgebrochen: true });
     m.haken().ordnerWahl = join(quelle, "gibt-es-nicht");
     assert.equal((await m.h("update-ordner-waehlen")).code, "ordner_fehlt");
     m.haken().ordnerWahl = quelle;
-    assert.deepEqual(await m.h("update-ordner-waehlen"), { ok: true, ordner: quelle, standard: false });
+    assert.deepEqual(await m.h("update-ordner-waehlen"), { ok: true, ordner: quelle });
     assert.deepEqual(JSON.parse(readFileSync(join(m.nutzer, "updater.json"), "utf8")), { ordner: quelle });
     assert.equal((await m.h("update-suchen")).ordner, quelle);
-    assert.deepEqual(await m.h("update-ordner-standard"), { ok: true, ordner: "~/Archiv/Software/Formwerk-Builds", standard: true });
-    // Kaputte Konfiguration → Standard
+    // Ein Pfad als Argument wird ignoriert: gesucht wird im eingestellten Ordner
+    assert.equal((await m.h("update-suchen", temp("anderer"))).ordner, quelle);
+    // Zurücksetzen: kein Ordner mehr, keine Suche, und aus der letzten Suche wird nicht mehr installiert
+    assert.deepEqual(await m.h("update-ordner-standard"), { ok: true, ordner: null });
+    assert.deepEqual(JSON.parse(readFileSync(join(m.nutzer, "updater.json"), "utf8")), {});
+    assert.equal((await m.h("update-suchen")).code, "kein_ordner");
+    assert.equal((await m.h("update-installieren", "0.96", "Formwerk 0.96")).code, "nicht_gesucht");
+    // Ein gespeicherter Ordner gilt weiter, auch in der Form ~/…
+    writeFileSync(join(m.nutzer, "updater.json"), JSON.stringify({ ordner: "~/Formwerk-Updates" }));
+    assert.deepEqual(await m.h("update-stand"), { ok: true, ordner: "~/Formwerk-Updates" });
+    // Kaputte oder fehlende Konfiguration, leerer Eintrag → kein Ordner
     writeFileSync(join(m.nutzer, "updater.json"), "{kaputt");
-    assert.equal(u.ordnerLesen(join(m.nutzer, "updater.json")), "~/Archiv/Software/Formwerk-Builds");
+    assert.equal(u.ordnerLesen(join(m.nutzer, "updater.json")), null);
+    writeFileSync(join(m.nutzer, "updater.json"), JSON.stringify({ ordner: "  " }));
+    assert.equal(u.ordnerLesen(join(m.nutzer, "updater.json")), null);
+    assert.equal(u.ordnerLesen(join(m.nutzer, "gibt-es-nicht.json")), null);
     // Echter Ordner-Dialog (ohne Testmodus)
     const echt = anmelden({ TEST: false, ordnerDialog: quelle });
-    assert.deepEqual(await echt.h("update-ordner-waehlen"), { ok: true, ordner: quelle, standard: false });
+    assert.deepEqual(await echt.h("update-ordner-waehlen"), { ok: true, ordner: quelle });
   });
+  // Der Bestätigungsdialog behauptet nicht, die Prüfsumme beweise etwas über die Herkunft
+  const ehrlich = (detail: string) => {
+    assert.ok(!/stimmt mit SHA256SUMS überein/.test(detail), `der Dialog nennt die Prüfsumme eine Bestätigung: ${detail}`);
+    assert.match(detail, /unversehrt/);
+    assert.match(detail, /SHA256SUMS im selben Ordner/);
+    assert.match(detail, /nicht, woher sie stammt/);
+    assert.match(detail, /nur aus einem Ordner installieren, dem man vertraut/i);
+  };
   await test("IPC: Installieren nur nach Suche, nur Neueres, nur nach Bestätigung (Testmodus: Haken mit Version, Ordner, SHA-256)", async () => {
     const m = anmelden();
     m.haken().ordnerWahl = quelle;
@@ -655,6 +679,10 @@ exit 0
     assert.equal(k.dialoge.length, 2);
     assert.equal(k.dialoge[1].message, "Formwerk 0.96 installieren?");
     assert.ok(k.dialoge[1].detail.includes(join(quelle, "Formwerk 0.96")) && k.dialoge[1].detail.includes(sha(v096.inhalt)));
+    // Ehrlich über die Prüfung: die Liste im selben Ordner zeigt Unversehrtheit, keine Herkunft
+    ehrlich(k.dialoge[1].detail);
+    assert.match(k.dialoge[1].detail, /Rechten des Systems/);
+    assert.match(k.dialoge[1].detail, /Polkit/);
     assert.equal(k.aufrufe.length, 1);
     assert.equal(k.aufrufe[0].befehl, "/usr/bin/pkexec");
     assert.equal(k.aufrufe[0].hex, sha(v096.inhalt));
@@ -698,6 +726,8 @@ exit 0
     assert.match(d.detail, /AppImage Formwerk-0\.97\.AppImage/);
     assert.match(d.detail, /ohne Passwort/);
     assert.ok(!/Polkit/.test(d.detail));
+    ehrlich(d.detail);
+    assert.match(d.detail, /ausgeführt/, "das neue Programm läuft schon vor dem Ersetzen (Auspacken)");
     assert.equal(d.cancelId, 0);
     assert.equal(readFileSync(n.appimage, "utf8"), q.ai);
     assert.deepEqual(await m.h("update-neustart"), { ok: true });
@@ -737,7 +767,7 @@ exit 0
   });
 
   // ── Archiv-Skript ──────────────────────────────────────────────────────────────────────────────────────────
-  await test("Archiv-Skript: Versionsordner mit SHA256SUMS; der Updater findet und prüft ihn; sha256sum -c ist einverstanden", async () => {
+  await test("Archiv-Skript: Versionsordner mit SHA256SUMS; der Updater findet und prüft ihn; sha256sum -c ist einverstanden; Archivordner nur per --archiv/FORMWERK_ARCHIV", async () => {
     const release = temp("release");
     writeFileSync(join(release, "formwerk-0.96-x86_64.pacman"), "pacman-inhalt ".repeat(1000));
     writeFileSync(join(release, "Formwerk-0.96.AppImage"), "appimage-inhalt");
@@ -769,6 +799,24 @@ exit 0
     await assert.rejects(() => archivAnlegen({ version: "0.96; rm -rf", release, archiv }), /Ungültige Version/);
     await assert.rejects(() => archivAnlegen({ version: "0.96", release, archiv, ordner: "../weg" }), /Ordnername/);
     assert.ok(!existsSync(join(archiv, "Formwerk 0.97")));
+    // Archivordner nur ausdrücklich: --archiv vor FORMWERK_ARCHIV; ohne beides (oder leer) keiner – keine Vorgabe
+    assert.equal(archivZiel({ archiv: "/a" }, { FORMWERK_ARCHIV: "/b" }), "/a");
+    assert.equal(archivZiel({}, { FORMWERK_ARCHIV: "/b" }), "/b");
+    assert.equal(archivZiel({ archiv: " " }, { FORMWERK_ARCHIV: "/b" }), "/b");
+    assert.equal(archivZiel({}, {}), null);
+    assert.equal(archivZiel({}, { FORMWERK_ARCHIV: "" }), null);
+    await assert.rejects(() => archivAnlegen({ version: "0.96", release }), /Kein Archivordner/);
+    // Aufruf ohne beides: nichts angelegt, klare Meldung, Rückgabe 1; mit FORMWERK_ARCHIV legt er den Ordner an
+    const archivSkript = fileURLToPath(new URL(ARCHIV_SKRIPT, import.meta.url));
+    const umgebung = { ...process.env };
+    delete umgebung.FORMWERK_ARCHIV;
+    const ohne = spawnSync(process.execPath, [archivSkript, "--release", release, "--version", "0.96"], { encoding: "utf8", env: umgebung });
+    assert.equal(ohne.status, 1, ohne.stderr);
+    assert.match(ohne.stderr, /kein Archivordner – --archiv <ordner> angeben oder FORMWERK_ARCHIV setzen\. Nichts angelegt\./);
+    const archiv2 = temp("archiv2");
+    const mit = spawnSync(process.execPath, [archivSkript, "--release", release, "--version", "0.96"], { encoding: "utf8", env: { ...umgebung, FORMWERK_ARCHIV: archiv2 } });
+    assert.equal(mit.status, 0, mit.stderr);
+    assert.ok(existsSync(join(archiv2, "Formwerk 0.96", "SHA256SUMS")));
     // Text ohne „Neu“: kein Neu-Kopf, aber der Updater liest den Kopf
     assert.equal(u.neuTextAus({ skript: installierenText({ version: "1.0" }) }).startsWith("Installiert Formwerk 1.0."), true);
   });

@@ -1,6 +1,6 @@
-// Verlauf der Werkstatt (F14 B4): Chips je Geometrie-Schritt, Marker ziehen / Chip klicken = Zurückspulen, Weiterarbeiten
+// Verlauf der Werkstatt: Chips je Geometrie-Schritt, Marker ziehen / Chip klicken = Zurückspulen, Weiterarbeiten
 // verwirft den Rest, viele Schritte scrollen, ein laufender Befehl wird abgebrochen.
-//   npx vite build --outDir <scratch>/dist-f14 && FORMWERK_DIST=<scratch>/dist-f14 npx playwright test -c e2e/playwright.config.ts e2e/verlauf.spec.ts
+//   npx vite build --outDir /tmp/…/dist-x && FORMWERK_DIST=/tmp/…/dist-x npx playwright test -c e2e/playwright.config.ts e2e/verlauf.spec.ts
 import { expect, test } from "@playwright/test";
 import { appStarten, fw, type Sitzung } from "./app.ts";
 
@@ -49,12 +49,8 @@ async function ziehen(nach: number) {
   const x1 = await lueckeX(nach);
   await s.seite.mouse.move(x0, y);
   await s.seite.mouse.down();
-  const schritte = 8;
-  for (let i = 1; i <= schritte; i++) {
-    await s.seite.mouse.move(x0 + ((x1 - x0) * i) / schritte, y);
-    await s.seite.waitForTimeout(30);
-  }
-  await s.seite.waitForTimeout(80);
+  await s.seite.mouse.move(x1, y, { steps: 8 });
+  await ruhig();
   await s.seite.mouse.up();
 }
 

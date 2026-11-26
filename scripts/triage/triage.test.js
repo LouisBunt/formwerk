@@ -94,6 +94,8 @@ test('classifyPaths ordnet geänderte Dateien Bereichen zu', () => {
   assert.deepEqual(triage.classifyPaths(['formwerk/src/loeser/loeser.ts']), ['bereich:skizze']);
   assert.deepEqual(triage.classifyPaths(['formwerk/src/fern/mcp.ts', 'formwerk/electron/fern/methoden.cjs']), ['bereich:fern']);
   assert.deepEqual(triage.classifyPaths(['formwerk/electron/updater.cjs', 'formwerk/scripts/release.mjs']), ['bereich:paket']);
+  assert.deepEqual(triage.classifyPaths(['docs/plugins.md', 'skills/formwerk-plugins/SKILL.md']), ['bereich:infra']);
+  assert.deepEqual(triage.classifyPaths(['formwerk/plugins/vase/plugin.js']), ['bereich:erzeuger']);
   assert.deepEqual(triage.classifyPaths(['formwerk/package-lock.json']), []);
 });
 

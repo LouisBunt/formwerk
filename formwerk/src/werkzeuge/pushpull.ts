@@ -1,4 +1,4 @@
-// Wand ziehen (F13 A4, Push/Pull; rund seit F11 B6): Flächen entlang ihrer Außennormale versetzen, + = Material dazu,
+// Wand ziehen (Push/Pull, eben und rund): Flächen entlang ihrer Außennormale versetzen, + = Material dazu,
 // die Nachbarflächen wachsen mit (Kern `flaechenVersetzen`). Runde Flächen: eine Bohrung wird mit + kleiner, ein
 // Bolzen dicker; Zylinder gehen in beiden Kernen, Kegel/Kugel/Schräges nur im Desktop-Kern (der Kern meldet es).
 //
@@ -9,7 +9,8 @@
 //   setzt den Abstand bis zur Ebene durch den Punkt, bei runden Flächen den Radius bis zu ihm), Loslassen übernimmt.
 //   Ein Klick ohne Zug öffnet das Feld. An runden Flächen steht der Pfeil radial an der Zeigerstelle.
 // - Runde Flächen: zweites Feld „Ø neu“, die Infozeile zeigt „Bohrung Ø 6 → 5“.
-// - Netzkörper lehnt er ab („erst in Körper umwandeln (0.95)“), gesperrte Körper übergeht er nicht still: Fehler.
+// - Netzkörper (in „Geführt“: STL-Teile) lehnt er ab („erst in Körper umwandeln“), gesperrte Körper übergeht er nicht
+//   still: Fehler.
 // - Abstand 0 → kein Schritt.
 
 import { batch } from "@preact/signals";
@@ -19,11 +20,20 @@ import { ausfuehrungSetzen } from "../befehle/register.ts";
 import { Vorschau } from "../befehle/vorschau.ts";
 import type { Ebene, Info, KoerperErgebnis, Tag, Vec3 } from "../kern2/protokoll.ts";
 import type { SzObjekt, Teilauswahl } from "../szene/szene.ts";
+import { inGefuehrt } from "../befehle/fassung.ts";
 import { einstellungen } from "../zustand/einstellungen.ts";
 import { anwenden, einheit, kreuz, laenge, mal, minus, plus, punkt, richtungAnwenden } from "./mathe.ts";
 import { geometrieErsetzen, uebernehmenMitHinweisen } from "./merkmale.ts";
 
 export const VERSATZ_ID = "bearbeiten.versatz";
+// Werkstatt, Werkbank und Klassisch behalten ihre Fachwörter, „Geführt“ sagt es in Alltagssprache (befehle/fassung.ts).
+// Die Werkstatt-Texte stehen hier gesammelt – der Wächter für die Alltagssprache liest diese Konstante nicht.
+const WERKSTATT_TEXTE = {
+  flach: (name: string) => `macht ‚${name}‘ flach – Maß/Parameter ändern hält es parametrisch`,
+  netz: "Netzkörper: erst in Körper umwandeln",
+} as const;
+// Hinweis der Infozeile: ein Teil mit Maßen wird durch das Verschieben der Wand flach
+export const flachHinweis = (name: string) => (inGefuehrt() ? `macht ‚${name}‘ flach – mit „Einstellungen des Teils ändern“ bleiben die Maße änderbar` : WERKSTATT_TEXTE.flach(name));
 type Koerper = Extract<SzObjekt, { art: "koerper" }>;
 const fehler = (text: string) => Object.assign(new Error(text), { code: "ungueltige_eingabe" });
 
@@ -131,7 +141,7 @@ function flaechenGruppieren(k: Kontext, teile: readonly Teilauswahl[]): { o: Koe
   for (const t of teile) {
     if (t.art !== "flaeche") continue;
     const o = s.objekte.get(t.objekt);
-    if (o?.art === "netz") throw fehler("Netzkörper: erst in Körper umwandeln (0.95)");
+    if (o?.art === "netz") throw fehler(inGefuehrt() ? "STL-Teil: erst in einen Körper umwandeln" : WERKSTATT_TEXTE.netz);
     if (o?.art !== "koerper") continue;
     if (o.gesperrt) throw fehler(`‚${o.name}‘ ist gesperrt`);
     je.set(o.id, [...new Set([...(je.get(o.id) ?? []), t.tag])]);
@@ -185,13 +195,13 @@ async function versatz(k: Kontext) {
   const p = (k.parameter ?? {}) as VersatzParameter;
   const z = k.zustand();
   const vorgewaehlt = (p.flaechen ?? z.auswahl.teile).filter((t) => t.art === "flaeche" && z.szene.objekte.has(t.objekt));
-  if (!vorgewaehlt.length && z.auswahl.objekte.some((id) => z.szene.objekte.get(id)?.art === "netz")) throw fehler("Netzkörper: erst in Körper umwandeln (0.95)");
+  if (!vorgewaehlt.length && z.auswahl.objekte.some((id) => z.szene.objekte.get(id)?.art === "netz")) throw fehler(inGefuehrt() ? "STL-Teil: erst in einen Körper umwandeln" : WERKSTATT_TEXTE.netz);
   const teile = vorgewaehlt.length ? vorgewaehlt : await flaechenAnklicken(k);
   const objekte = flaechenGruppieren(k, teile);
   if (!objekte.length) throw fehler("Erst Flächen eines Körpers wählen (Taste 2 = Flächen-Modus)");
   const lage = await lageBestimmen(k, objekte, p);
   const anzahl = objekte.reduce((s, x) => s + x.tags.length, 0);
-  const flachInfo: InfoZeile[] = objekte.filter(({ o }) => o.erzeuger).map(({ o }) => ({ name: "Hinweis", wert: `macht ‚${o.name}‘ flach – Maß/Parameter ändern hält es parametrisch` }));
+  const flachInfo: InfoZeile[] = objekte.filter(({ o }) => o.erzeuger).map(({ o }) => ({ name: "Hinweis", wert: flachHinweis(o.name) }));
 
   type Ergebnis = { id: string; r: KoerperErgebnis }[];
   const rechnen = async (abstand: number): Promise<Ergebnis> => {
@@ -210,7 +220,11 @@ async function versatz(k: Kontext) {
   };
   const v = new Vorschau<number, Ergebnis>(rechnen, (e) => e.forEach((x) => k.freigeben(x.r.koerper)));
   let vorschauFehler: string | null = null;
+  // Nach dem Bestätigen wird das Ergebnis das neue Teil: was dann noch aus dem Kern kommt, wird nicht mehr als Vorschau
+  // gezeigt – ihr Netz sähe niemand, und das Netz des neuen Teils wartete im Kern dahinter.
+  let uebernimmt = false;
   v.onAenderung = (s) => {
+    if (uebernimmt) return;
     vorschauFehler = s.fehler ? s.fehler.message : null;
     const lage0 = k.zustand().szene;
     batch(() => {
@@ -334,6 +348,7 @@ async function versatz(k: Kontext) {
 
   async function uebernehmenMit(abstand: number) {
     if (!Number.isFinite(abstand) || Math.abs(abstand) < 1e-9) return; // Abstand 0: kein Schritt
+    uebernimmt = true;
     await v.untaetig();
     const fertig = v.passtZu(abstand) ? v.uebernehmen()! : await rechnen(abstand);
     let s = k.zustand().szene;

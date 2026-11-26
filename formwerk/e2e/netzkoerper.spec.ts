@@ -212,7 +212,7 @@ test("UV-Kugel mit 49 612 Dreiecken: Fortschritt in der Meldungszeile, Esc währ
 });
 
 test("UV-Kugel mit 49 612 Dreiecken: Esc, während der Kern den Körper misst, beendet den Befehl sofort ohne Schritt", async () => {
-  // Review-Fund: der Abbruch wartete auf „freigeben“, das in der Kern-Reihe hinter der laufenden info stand (9,5 s)
+  // Der Abbruch wartete auf „freigeben“, das in der Kern-Reihe hinter der laufenden info stand (9,5 s)
   test.skip(process.env.FORMWERK_OHNE_NATIV === "1", "mit WASM dauert das Prüfen der 31 616 Flächen Minuten");
   test.setTimeout(400_000);
   await c.aufruf("projekt.neu", { verwerfen: true });

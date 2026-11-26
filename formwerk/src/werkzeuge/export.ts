@@ -1,5 +1,4 @@
-// Export (Fahrplan Abschnitt A; E1 im Plan „Ideen 1–10“: G13/G15; F0-3 „Export aller Formate“, §11; F13 D4 „Export
-// schlicht“): Netze 3MF (je Exporteinheit ein Objekt), STL, OBJ, PLY, AMF, glTF/GLB; exakte Körper STEP, IGES, BREP
+// Export aller Formate (schlicht): Netze 3MF (je Exporteinheit ein Objekt), STL, OBJ, PLY, AMF, glTF/GLB; exakte Körper STEP, IGES, BREP
 // (über den Kern); 2D-Umrisse SVG/DXF (export/skizze-export.ts). Formattabelle in export/formate.ts, Schreiber in
 // export/netzformate.ts und export/skizze.ts, Dialog (Strg+E) in export/befehl.ts. Eine Pipeline für Oberfläche und
 // Fern (export.datei):
@@ -9,7 +8,7 @@
 //          → Ausgabe (eine Datei oder je Einheit eine) + Hinweise (Pause/Farbwechsel aus den Einlagen, Skalierung).
 // Exportiert werden die gewählten Teile, sonst alle sichtbaren mit „Im Export“ (Körper und Netzkörper). Gespiegelte
 // Platzierungen drehen die Dreieckswindung um, damit die Normalen nach außen zeigen; Normalen rechnen die Schreiber
-// immer neu (Blender 05 §1.3). STEP/IGES/BREP bleiben exakt (ohne Feinheit, ohne flach legen), glTF in Szenenlage.
+// immer neu (wie Blender). STEP/IGES/BREP bleiben exakt (ohne Feinheit, ohne flach legen), glTF in Szenenlage.
 
 import { geschlossenheit } from "../analyse/netz.ts";
 import { k, zustand } from "../app/zustand.ts";
@@ -26,12 +25,24 @@ import { type ExportUmfang, skizzeErstellen } from "../export/skizze-export.ts";
 import type { Handle, Matrix4, Qualitaet, Vec3 } from "../kern2/protokoll.ts";
 import type { Szene, SzObjekt } from "../szene/szene.ts";
 import { EINS, matMal } from "./mathe.ts";
+import { inGefuehrt } from "../befehle/fassung.ts";
+
+// Werkstatt, Werkbank und Klassisch behalten ihre Wörter (Netzkörper, B-Rep, Kern, Vernetzung), „Geführt“ sagt es in
+// Alltagssprache (befehle/fassung.ts). Die Werkstatt-Texte stehen hier gesammelt – der Wächter für die Alltagssprache
+// liest diese Konstante nicht.
+const WERKSTATT_TEXTE = {
+  netzkoerper: (name: string, format: string) => `„${name}“ ist ein Netzkörper – im ${format} nicht möglich (3MF, STL, OBJ, PLY, AMF oder glTF nehmen)`,
+  keinKoerper: (format: string) => `Kein Körper zum Exportieren (${format} kann nur B-Rep-Körper)`,
+  feinheit: (feinheit: string) => `Dieser Kern kennt die Feinheit „${feinheit}“ noch nicht (älterer Build) – mit „normal“ vernetzt`,
+  netzOffen: (name: string, kanten: string) => `„${name}“: ${kanten} – Netz reparieren`,
+  vernetzungOffen: (name: string) => `„${name}“: Vernetzung offen – Feinheit ändern`,
+} as const;
 
 export type { ExportFormat, Feinheit } from "../export/formate.ts";
 export type { ExportUmfang } from "../export/skizze-export.ts";
 type Teil = Extract<SzObjekt, { art: "koerper" | "netz" }>;
 
-export const EXPORT_ABSTAND = 10; // mm zwischen den Einheiten beim Flachlegen (F6a „Export-Abstand“, W2-2)
+export const EXPORT_ABSTAND = 10; // mm zwischen den Einheiten beim Flachlegen („Export-Abstand“)
 export const FEINHEIT_VORGABE: Feinheit = "fein";
 
 const istTeilArt = (o: SzObjekt | undefined): o is Teil => o?.art === "koerper" || o?.art === "netz";
@@ -97,7 +108,7 @@ export interface ExportOptionen {
   signal?: AbortSignal;
   belegen?: (h: Handle) => void; // Befehl: Zwischen-Handles belegen
   szene?: Szene; // Vorgabe: aktueller Zustand (ohne szene zählt die Auswahl)
-  // F0-3: was (ohne Vorgabe-Teile): "auswahl" (nur die Auswahl, leer → Fehler), "sichtbar" (alle sichtbaren mit
+  // was (ohne Vorgabe-Teile): "auswahl" (nur die Auswahl, leer → Fehler), "sichtbar" (alle sichtbaren mit
   // „Im Export“, Inlays nur gewählt), "alle" (alle Körper und Netzkörper, auch versteckte); Vorgabe: Auswahl, sonst sichtbar
   umfang?: ExportUmfang;
   einheit?: ExportEinheit; // Zahlen in der Datei (STL/OBJ/PLY/SVG/DXF); 3MF/STEP mm, glTF m – Vorgabe mm
@@ -138,7 +149,7 @@ const objekteVon = (szene: Szene, teile: readonly SzObjekt[] | null): ReadonlyMa
 
 const zahl = (v: number, s = 2) => v.toLocaleString("de-DE", { maximumFractionDigits: s });
 
-// Hat ein Teil Passungen oder Einlagen, die eine Skalierung ungültig macht? (§1.3 Nr. 14)
+// Hat ein Teil Passungen oder Einlagen, die eine Skalierung ungültig macht?
 export const hatPassungen = (o: SzObjekt): boolean => ("erzeuger" in o && !!o.erzeuger) || ("merkmale" in o && !!o.merkmale?.length) || ("einlagen" in o && !!o.einlagen?.length);
 
 export const NICHTS_ZU_EXPORTIEREN = "Nichts zu exportieren";
@@ -198,7 +209,7 @@ export async function exportErstellen(format: ExportFormat, teileVorgabe: readon
       for (const id of e.teile) {
         const t = teil(id);
         if (t.art !== "koerper") {
-          warnen(`„${t.name}“ ist ein Netzkörper – im ${info.name} nicht möglich (3MF, STL, OBJ, PLY, AMF oder glTF nehmen)`);
+          warnen(inGefuehrt() ? `„${t.name}“ ist ein STL-Teil – im ${info.name} nicht möglich (3MF, STL, OBJ, PLY, AMF oder glTF nehmen)` : WERKSTATT_TEXTE.netzkoerper(t.name, info.name));
           continue;
         }
         handles.push(t.handle);
@@ -206,7 +217,7 @@ export async function exportErstellen(format: ExportFormat, teileVorgabe: readon
         koerper.push(id);
       }
     }
-    if (!handles.length) throw fehlerEingabe(`Kein Körper zum Exportieren (${info.name} kann nur B-Rep-Körper)`);
+    if (!handles.length) throw fehlerEingabe(inGefuehrt() ? `Kein Körper zum Exportieren (${info.name} kann nur exakte Körper, keine STL-Teile)` : WERKSTATT_TEXTE.keinKoerper(info.name));
     const kernFormat = format as "step" | "iges" | "brep";
     const dateien: ExportDatei[] = [];
     if (o.jeObjekt && handles.length > 1)
@@ -220,7 +231,7 @@ export async function exportErstellen(format: ExportFormat, teileVorgabe: readon
 
   // Netze je Teil in Welt (B-Rep mit der Feinheit vernetzt), Geschlossenheit je Teil
   const feinheit = o.feinheit ?? FEINHEIT_VORGABE;
-  let ohneFeinheit = false; // älterer nativer Kern (vor F13 D4): kennt „fein“/„sehrFein“ nicht
+  let ohneFeinheit = false; // älterer nativer Kern (vor 0.8.6): kennt „fein“/„sehrFein“ nicht
   const vernetzen = async (handle: Handle) => {
     const anfrage = (qualitaet: Qualitaet) => k().anfrage("tessellieren", { handle, qualitaet }, { signal: o.signal });
     if (feinheit === "normal" || ohneFeinheit) return anfrage("export");
@@ -229,7 +240,7 @@ export async function exportErstellen(format: ExportFormat, teileVorgabe: readon
     } catch (f) {
       if ((f as { code?: string }).code !== "ungueltige_eingabe" || !/Netzqualität/.test((f as Error).message)) throw f;
       ohneFeinheit = true;
-      warnen(`Dieser Kern kennt die Feinheit „${FEINHEIT_NAMEN[feinheit]}“ noch nicht (älterer Build) – mit „normal“ vernetzt`);
+      warnen(inGefuehrt() ? `Diese Formwerk-Version kennt die Feinheit „${FEINHEIT_NAMEN[feinheit]}“ noch nicht – „normal“ genommen` : WERKSTATT_TEXTE.feinheit(FEINHEIT_NAMEN[feinheit]));
       return anfrage("export");
     }
   };
@@ -241,7 +252,13 @@ export async function exportErstellen(format: ExportFormat, teileVorgabe: readon
       const lokal = t.art === "netz" ? t.netz : await vernetzen(t.handle);
       const n = netzInLage(lokal.positionen, lokal.indizes, t.platzierung);
       const offen = geschlossenheit(n.positionen, n.indizes).offeneKanten;
-      if (offen > 0) warnen(t.art === "netz" ? `„${t.name}“: ${offen} offene ${offen === 1 ? "Kante" : "Kanten"} – Netz reparieren` : `„${t.name}“: Vernetzung offen – Feinheit ändern`);
+      const kanten = `${offen} offene ${offen === 1 ? "Kante" : "Kanten"}`;
+      if (offen > 0)
+        warnen(
+          inGefuehrt()
+            ? t.art === "netz" ? `„${t.name}“: ${kanten} – „STL-Teil reparieren“ schließt sie` : `„${t.name}“: beim Zerlegen in Dreiecke blieben Lücken – Feinheit ändern`
+            : t.art === "netz" ? WERKSTATT_TEXTE.netzOffen(t.name, kanten) : WERKSTATT_TEXTE.vernetzungOffen(t.name),
+        );
       stuecke.push(n);
     }
     welt.push(verketten(stuecke));
@@ -292,7 +309,7 @@ export async function exportErstellen(format: ExportFormat, teileVorgabe: readon
   return { daten: dateien[0].daten, dateien, einheit, format, koerper: plan.einheiten.flatMap((e) => e.teile), einheiten, flach, feinheit, hinweise: [...hinweise, ...warnungen], warnungen };
 }
 
-// Skalier-Warnung (§1.3 Nr. 14) je exportiertem Teil
+// Skalier-Warnung je exportiertem Teil
 function skalierHinweise(einheiten: readonly ExportEinheitPlan[], objekte: ReadonlyMap<string, SzObjekt>): string[] {
   const aus: string[] = [];
   for (const e of einheiten)
@@ -303,7 +320,7 @@ function skalierHinweise(einheiten: readonly ExportEinheitPlan[], objekte: Reado
   return aus;
 }
 
-// Slicer-Netz im Projekt (app/projekt.ts, F10 §8): alle sichtbaren Einheiten mit „Im Export“ in Szenenlage, ohne
+// Slicer-Netz im Projekt (app/projekt.ts): alle sichtbaren Einheiten mit „Im Export“ in Szenenlage, ohne
 // Inlays, Feinheit normal. Leere Szene → leeres Modell. 1.1: Teile einer importierten Baugruppe kommen ohne „Im Export“
 // (import/einfuegen.ts) – eine Baugruppe (Druckkopf: 2 500 Körper) einzeln zu vernetzen sprengte beim Speichern den
 // Speicher, und sie ist Bezug, kein Druckteil. Ein eingeschaltetes Teil gehört dazu wie jedes andere.

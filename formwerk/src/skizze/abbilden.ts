@@ -1,4 +1,4 @@
-// Freie Skizze unter einer Matrix (F11 B1: Verschieben, Drehen, Skalieren, Spiegeln einer Skizze ohne Bezug).
+// Freie Skizze unter einer Matrix (Verschieben, Drehen, Skalieren, Spiegeln einer Skizze ohne Bezug).
 //
 // Die neue Ebene kommt aus den Bildern der Ebenenachsen X = M·x und Y = M·v: Ursprung M·o, xRichtung X/|X|, Normale
 // ±(X × Y)/|X × Y| (Vorzeichen von det M – so bleibt die Spiegel-Konvention: Normale = M·n bei orthogonalem M). In diesen

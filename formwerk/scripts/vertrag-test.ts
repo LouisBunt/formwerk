@@ -3,14 +3,21 @@
 //   node scripts/vertrag-test.ts --kern=nativ → fwkern aus ../native/kern2/index.mjs
 //   … --ueber=port                          → derselbe Kern hinter PortKern wie im Renderer (WASM-Worker bzw.
 //                                              electron/kernhost.mjs im Worker), siehe vertrag-worker-test.ts
-// Das „Tor zum Umschalten“ (fahrplan.md, Track K) verlangt: beide Kerne grün, gleiche Zahlen.
+//   … --unveraendert                        → dazu nach jeder Anfrage prüfen, dass ihre Eingabekörper dieselben geblieben
+//                                              sind (Shapes sind unveränderlich) – auch wenn die Anfrage scheitert
+//   … --unveraendert=genau                  → dasselbe, dazu Zeichen für Zeichen an der frisch geschriebenen Form
+//                                              (siehe unveraendertWaechter)
+// Bedingung, bevor der Standardkern wechselt: beide Kerne grün, gleiche Zahlen.
 // Eigenes Addon (z. B. aus einem privaten Build-Ordner): FW_ADDON_PATH=/pfad/formwerk_native.node
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { geschlossenheit, ueberhaenge } from "../src/analyse/netz.ts";
-import type { Anfragen, Ebene, FlaechenInfo, Handle, Info, KernV2, KurvenDef, Tag, Vec3 } from "../src/kern2/protokoll.ts";
+import type { Anfragen, Ebene, Ergebnisse, FlaechenInfo, Handle, Info, KernV2, KurvenDef, Matrix4, Primitiv, Tag, TagHistorie, Vec3 } from "../src/kern2/protokoll.ts";
 import { KEGEL_MIN_STEIGUNG, KEGEL_NULL, KernFehler } from "../src/kern2/protokoll.ts";
+import { ANFRAGE_HANDLES, ERGEBNIS_HANDLES, handlesIn } from "../src/kern2/umschreiben.ts";
+import { brepAbdruck, brepNetz, brepUnterschied } from "./brepabdruck.ts";
+import { rohrPrismaSchnitt } from "./rohrschnitt.ts";
 
 const kernArt = process.argv.find((a) => a.startsWith("--kern="))?.split("=")[1] ?? "wasm";
 const ueberPort = process.argv.includes("--ueber=port");
@@ -36,10 +43,19 @@ async function wasmKernLaden(): Promise<KernV2> {
   return new WasmKern();
 }
 
+// Über den Port gestartete Kerne enden mit dem Lauf, auch wenn ein Test scheitert: erst beenden() löscht den Ordner, den der
+// native Kern-Host je Lauf im Temp-Verzeichnis anlegt (Sitzung, kern-repros)
+const laeufe: { beenden(): Promise<void> }[] = [];
+async function alleBeenden() {
+  for (const lauf of laeufe.splice(0)) await lauf.beenden();
+}
+
 async function kernLaden(): Promise<KernV2> {
   if (ueberPort) {
     const { portKernStarten } = await import("./vertrag-worker-test.ts");
-    return (await portKernStarten(kernArt === "nativ" ? "nativ" : "wasm")).kern;
+    const lauf = await portKernStarten(kernArt === "nativ" ? "nativ" : "wasm");
+    laeufe.push(lauf);
+    return lauf.kern;
   }
   if (kernArt === "nativ") {
     const pfad = new URL("../../native/kern2/index.mjs", import.meta.url).href;
@@ -49,12 +65,111 @@ async function kernLaden(): Promise<KernV2> {
   return wasmKernLaden();
 }
 
-const k = await kernLaden();
-// Kindprozess des Tests „Speicher je Kegel“ (siehe dort): nur messen, keine Suite
+// --unveraendert: eine Hülle um den Kern. Vor und nach jeder Anfrage der Abdruck jedes Eingabekörpers aus `info`
+// (Volumen, Oberfläche, Hülle, je Fläche Typ und Inhalt, je Kante Typ und Länge, auf 1e-6): er muss gleich bleiben, ob
+// die Anfrage gelingt oder scheitert. Gesammelt wird bis zum Ende, dann ist der Lauf rot.
+// Dieser Abdruck sieht, was sich an Maßen ändert. Er sieht nicht, was eine Operation an eine Teilform anhängt, ohne ihre
+// Maße zu ändern: eine weitere Kurve auf einer Fläche an einer Kante, eine größere Toleranz, ein anderer Ort. Genau das
+// tut OpenCascade aber mit Teilformen, die Eingabe und Ergebnis gemeinsam haben – die Eingabe wächst dann mit jedem
+// Aufruf, und mit ihr jede Datei, in die sie geschrieben wird.
+// --unveraendert=genau vergleicht darum zusätzlich die frisch geschriebene Form Zeichen für Zeichen (schreiben
+// „brep-text“ – das merkt sich kein Kern –, ohne Netz und Buchführungs-Kennzeichen, siehe brepabdruck.ts) und die Tags
+// in Kern-Reihenfolge. Geprüft werden die Eingaben der Anfrage und alle Formen, aus denen sie entstanden sind: eine
+// Region teilt sich Kanten mit ihren Kurven, ein Ergebnis Flächen mit seinem Ausgangskörper – wer eine gemeinsame
+// Teilform verändert, verändert alle, die sie tragen.
+// Am Ende nennt der Lauf auch, was er bewusst nicht wertet: Anfragen, nach denen nur Netz oder Kennzeichen anders sind.
+// Im nativen Kern offen und dort mit =genau rot: hochziehen aus einem Profil mit runder Kante, und jeder Boolean, bei dem
+// SimplifyResult zwei Flächen vereint (flaechenVersetzen an einer Fläche mit Bohrung) – die Kanten am Rand der vereinten
+// Fläche, die das Ergebnis mit einem Operanden teilt, bekommen eine Kurve auf der neuen Fläche. Der WASM-Kern legt in
+// beiden Fällen neu an, woran OpenCascade baut, und rechnet darauf.
+const unveraendertWahl = process.argv.find((a) => a === "--unveraendert" || a.startsWith("--unveraendert="));
+if (unveraendertWahl && !["--unveraendert", "--unveraendert=genau"].includes(unveraendertWahl)) {
+  console.error(`Unbekannte Angabe ${unveraendertWahl} – möglich sind --unveraendert und --unveraendert=genau`);
+  process.exit(2);
+}
+const UNVERAENDERT = unveraendertWahl !== undefined;
+const GENAU = unveraendertWahl === "--unveraendert=genau";
+const veraendert: string[] = [];
+const nurBeiwerk = new Map<string, number>(); // „tessellieren: Netz“ → Anzahl
+function unveraendertWaechter(kern: KernV2): KernV2 {
+  const roh = kern.anfrage.bind(kern) as (art: string, daten: unknown, o?: unknown) => Promise<unknown>;
+  const r6 = (x: number) => Math.round(x * 1e6) / 1e6 || 0;
+  // Die frisch geschriebene Form samt Tags; null: schon freigegeben
+  const form = async (h: Handle): Promise<{ text: string; tags: string } | null> => {
+    try {
+      const s = (await roh("schreiben", { handle: h, format: "brep-text" })) as Ergebnisse["schreiben"];
+      return { text: new TextDecoder().decode(s.daten), tags: JSON.stringify([s.flaechenTags, s.kantenTags]) };
+    } catch {
+      return null;
+    }
+  };
+  // Ergebnis → Eingaben der Anfrage, die es geliefert hat
+  const herkunft = new Map<Handle, Handle[]>();
+  const mitVorfahren = (hs: Handle[]): Handle[] => {
+    const alle = new Set(hs);
+    for (const h of alle) for (const v of herkunft.get(h) ?? []) alle.add(v);
+    return [...alle];
+  };
+  // Der WASM-Kern merkt sich info je Shape – der Wächter fragt mit frisch, sonst sähe er nie, dass sich ein Eingabe-Shape
+  // geändert hat
+  const abdruck = async (h: Handle): Promise<string | null> => {
+    try {
+      const i = (await roh("info", { handle: h, frisch: true })) as Info;
+      return `V ${r6(i.volumen)} A ${r6(i.flaeche)} H [${[...i.min, ...i.max].map(r6).join(" ")}] ${i.koerper} Körper · {${i.flaechen.map((f) => `${f.typ}:${r6(f.flaeche)}`).sort().join(" ")}} · {${i.kanten.map((e) => `${e.typ}:${r6(e.laenge)}`).sort().join(" ")}}`;
+    } catch {
+      return null; // kein Körper (Kurve, Profil) oder schon freigegeben
+    }
+  };
+  // Lesen, Freigeben und Aufräumen ändern keine Form; Sichern schreibt nur
+  const OHNE = new Set(["status", "info", "huelle", "primitiv", "kurve", "lesen", "importieren", "zaehler", "freigeben", "aufraeumen", "sichern"]);
+  (kern as { anfrage: unknown }).anfrage = async (art: string, daten: unknown, o?: unknown) => {
+    const pfade = (ANFRAGE_HANDLES as Record<string, readonly string[] | undefined>)[art];
+    if (OHNE.has(art) || !pfade) return roh(art, daten, o); // ohne Pfade: Anfragen nur für Tests
+    const hs = [...new Set(handlesIn(daten, pfade))];
+    const vorher = await Promise.all(hs.map(abdruck));
+    const genau = GENAU ? mitVorfahren(hs) : [];
+    const formVorher: ({ text: string; tags: string } | null)[] = [];
+    for (const h of genau) formVorher.push(await form(h));
+    try {
+      const ergebnis = await roh(art, daten, o);
+      if (GENAU) for (const neu of handlesIn(ergebnis, (ERGEBNIS_HANDLES as Record<string, readonly string[]>)[art] ?? [])) if (!hs.includes(neu)) herkunft.set(neu, hs);
+      return ergebnis;
+    } finally {
+      for (const [x, h] of hs.entries()) {
+        if (vorher[x] === null) continue;
+        const nachher = await abdruck(h);
+        if (nachher === null) veraendert.push(`${art} hat seinen Eingabekörper (Handle ${h}) unlesbar gemacht – vorher antwortete er\n    vorher  ${vorher[x]}`);
+        else if (nachher !== vorher[x]) veraendert.push(`${art} hat seinen Eingabekörper (Handle ${h}) verändert\n    vorher  ${vorher[x]}\n    nachher ${nachher}`);
+      }
+      for (const [x, h] of genau.entries()) {
+        const v = formVorher[x], n = v && (await form(h));
+        if (!v || !n) continue; // freigegeben – das meldet schon der Abdruck oben
+        const wer = hs.includes(h) ? `seine Eingabe (Handle ${h})` : `Handle ${h}, aus dem seine Eingabe entstanden ist,`;
+        if (n.tags !== v.tags) veraendert.push(`${art} hat die Tags an ${wer} verändert\n    vorher  ${v.tags}\n    nachher ${n.tags}`);
+        if (brepAbdruck(n.text) !== brepAbdruck(v.text)) veraendert.push(`${art} hat ${wer} in der geschriebenen Form verändert\n    ${brepUnterschied(brepAbdruck(v.text), brepAbdruck(n.text))}`);
+        else if (n.text !== v.text) {
+          const was = [brepNetz(n.text) !== brepNetz(v.text) && "Netz", brepAbdruck(n.text, true) !== brepAbdruck(v.text, true) && "Kennzeichen"].filter(Boolean).join(" und ");
+          nurBeiwerk.set(`${art}: ${was}`, (nurBeiwerk.get(`${art}: ${was}`) ?? 0) + 1);
+        }
+      }
+    }
+  };
+  return kern;
+}
+
+const k = UNVERAENDERT ? unveraendertWaechter(await kernLaden()) : await kernLaden();
+// Fall 322 der Volumenbilanz (Test „Prisma 0,002° durch die Rohrwand“); hier oben, weil auch die Speicher-Sonde ihn braucht
+const ROHR_322 = { ra: 68.74786030966789, ri: 66.41800571908243, h: 25.08147400803864 };
+const PRISMA_322 = {
+  punkte: [[-57.83238318387418, 33.183998331757934, 3.788701630408359], [-66.67638029705269, 0.15033459804889304, 3.788701630408359], [-66.67638675261303, 0.15031048555691484, 4.503801695334201], [-62.25438174046343, 16.667166464903413, 21.602333975983857], [-57.83238318387418, 33.183998331757934, 4.503801695334201]] as Vec3[],
+  richtung: [-0.965979511910888, 0.2586186044514249, 0] as Vec3,
+  hoehe: 5.7793650780804455,
+};
+// Kindprozess der Tests „Speicher je …“ (siehe dort): nur messen, keine Suite. Form: pfad:n[:modus]
 const sonde = process.argv.find((a) => a.startsWith("--speicher-sonde="))?.split("=")[1];
 if (sonde) {
-  const [pfad, n] = sonde.split(":");
-  console.log(JSON.stringify({ belegt: await speicherSonde(pfad, Number(n)) }));
+  const [pfad, n, modus] = sonde.split(":");
+  console.log(JSON.stringify(await speicherSonde(pfad, Number(n), (modus ?? "gc") as SondenModus)));
   process.exit(0);
 }
 // Kindprozess des Tests „Beenden mitten in einer Anfrage“: eine lange Anfrage läuft, der Prozess endet nach `ms` hart
@@ -71,11 +186,14 @@ const nahe = (a: number, b: number, rel = 1e-6) => Math.abs(a - b) <= Math.max(1
 let bestanden = 0;
 const zeiten: [string, number][] = [];
 async function test(name: string, f: () => Promise<void>) {
+  // Die Speichermessungen zählen jede Anfrage – die zusätzlichen des Wächters verfälschten sie
+  if (UNVERAENDERT && name.startsWith("Speicher")) return void console.log(`– ${name} (mit --unveraendert ausgelassen)`);
   const t0 = performance.now();
   try {
     await f();
   } catch (e) {
     console.error(`✗ ${name}`);
+    await alleBeenden(); // der Lauf endet hier
     throw e;
   }
   bestanden++;
@@ -220,6 +338,164 @@ await test("Hochziehen mit Auto-Boolean auf einen Körper", async () => {
   assert.ok(nahe(await volumen(loch.koerper), 12000 - 500));
 });
 
+// Die frisch geschriebene Form ohne Netz und Buchführungs-Kennzeichen (brepabdruck.ts). Schärfer als `abdruck` oben: der
+// kommt aus info – das merkt der WASM-Kern je Shape, und auch frisch gerechnet zeigt es nur Maße. Was eine Anfrage an
+// eine Teilform ihrer Eingabe anhängt, ohne deren Maße zu ändern, steht erst hier.
+const formText = async (h: Handle) => new TextDecoder().decode((await k.anfrage("schreiben", { handle: h, format: "brep-text" })).daten);
+const formAbdruck = async (h: Handle) => brepAbdruck(await formText(h));
+async function formGleich(h: Handle, vorher: string, wer: string) {
+  const nachher = await formAbdruck(h);
+  assert.ok(nachher === vorher, `${wer} ist nicht mehr dieselbe Form: ${brepUnterschied(vorher, nachher)}`);
+}
+
+await test("Abdruck der geschriebenen Form: Netz, unbenutzte Orte und Buchführungs-Kennzeichen zählen nicht – Toleranz, Kurve auf einer Fläche, Ort und Aufbau zählen", async () => {
+  const z = (await k.anfrage("primitiv", { def: { art: "zylinder", basis: [0, 0, 0], achse: [0, 0, 1], radius: 5, hoehe: 10 } })).koerper;
+  const roh = await formText(z), a = brepAbdruck(roh);
+  assert.notEqual(a, roh, "der Aufbau des BREP-Texts wurde nicht erkannt");
+  assert.equal(brepAbdruck("kein BREP"), "kein BREP", "Unbekanntes gilt unverändert als Abdruck");
+  const mit = (t: string, alt: RegExp, neu: string) => {
+    const aus = t.replace(alt, neu);
+    assert.notEqual(aus, t, `die Probe ${alt} greift an diesem Text nicht`);
+    return aus;
+  };
+  // Netz von Hand eingetragen: ein Polygon, ein Dreiecksnetz, an der ersten Kante und der ersten Fläche vermerkt – und
+  // das Netz, das der Kern nach dem Vernetzen an der Form lässt (WASM; der native vernetzt eine Kopie)
+  let netz = mit(roh, /^PolygonOnTriangulations 0$/m, "PolygonOnTriangulations 1\n2 1 2 \np 0.1 1 0 10 ");
+  netz = mit(netz, /^Triangulations 0$/m, "Triangulations 1\n3 1 1 0 0.1\n0 0 0 1 0 0 0 1 0 \n0 0 1 0 0 1 \n1 2 3 ");
+  netz = mit(netz, /^(Ed\n.*\n(?:[1-4] .*\n)+)0$/m, "$16  1 1 0\n0");
+  netz = mit(netz, /^(Fa\n.*\n)\n/m, "$12  1\n");
+  assert.equal(brepAbdruck(netz), a, "ein eingetragenes Netz ändert den Abdruck");
+  await k.anfrage("tessellieren", { handle: z, qualitaet: "vorschau" });
+  assert.equal(await formAbdruck(z), a, "das Netz aus tessellieren ändert den Abdruck");
+  // Orte: ein Eintrag der Tabelle, den nichts benutzt, zählt nicht – sitzt die Form an ihm, zählt er
+  const ort = mit(roh, /^Locations 0$/m, "Locations 1\n1\n 1 0 0 0 \n 0 1 0 0 \n 0 0 1 7 ");
+  assert.equal(brepAbdruck(ort), a, "ein unbenutzter Ort ändert den Abdruck");
+  assert.notEqual(brepAbdruck(mit(ort, /^\+1 0\s*$/m, "+1 1")), a, "ein anderer Ort der Form ändert den Abdruck nicht");
+  // Kennzeichen: frei, geändert und geprüft sind Buchführung, die übrigen vier beschreiben die Form
+  const [zeile] = /^[01]{7}$/m.exec(roh)!;
+  const kippen = (i: number) => roh.replace(/^[01]{7}$/m, zeile.slice(0, i) + (zeile[i] === "0" ? "1" : "0") + zeile.slice(i + 1));
+  for (const i of [0, 1, 2]) {
+    assert.equal(brepAbdruck(kippen(i)), a, `Kennzeichen ${i + 1} ändert den Abdruck`);
+    assert.notEqual(brepAbdruck(kippen(i), true), brepAbdruck(roh, true), `Kennzeichen ${i + 1} fehlt im Abdruck mit Kennzeichen`);
+  }
+  for (const i of [3, 4, 5, 6]) assert.notEqual(brepAbdruck(kippen(i)), a, `Kennzeichen ${i + 1} ändert den Abdruck nicht`);
+  // Was eine Operation an Teilformen anhängt oder verstellt
+  assert.notEqual(brepAbdruck(mit(roh, /^(Ed\n.*\n1 .*\n)/m, "$12  1 1 0 0 1\n")), a, "eine weitere Kurve auf einer Fläche ändert den Abdruck nicht");
+  assert.notEqual(brepAbdruck(mit(roh, /^(Ed\n) \S+/m, "$1 2e-07")), a, "eine andere Kantentoleranz ändert den Abdruck nicht");
+  assert.notEqual(brepAbdruck(mit(roh, /^(Ve\n)\S+$/m, "$12e-07")), a, "eine andere Eckentoleranz ändert den Abdruck nicht");
+});
+
+await test("Regionen lassen ihre Kurven unverändert, Zeichen für Zeichen und nach 20 Aufrufen (Rechteck, Kreis, Linie von Kante zu Kante)", async () => {
+  // Rechteck 40 × 20, durch die Linie x = 20 geteilt, links ein Kreis r 4: Kreisscheibe 16π, linke Hälfte ohne sie, rechte Hälfte
+  const kurven = [
+    await rechteck(0, 0, 40, 20),
+    (await k.anfrage("kurve", { def: { art: "kreis", mitte: [10, 10, 0], normale: [0, 0, 1], radius: 4 } })).kurve,
+    (await k.anfrage("kurve", { def: { art: "linie", a: [20, 0, 0], b: [20, 20, 0] } })).kurve,
+  ];
+  const vorher = await Promise.all(kurven.map(formAbdruck));
+  for (let i = 0; i < 20; i++) {
+    const { regionen } = await k.anfrage("regionen", { ebene: BETT, kurven });
+    const inhalte = (await Promise.all(regionen.map((h) => k.anfrage("info", { handle: h })))).map((x) => x.flaeche).sort((a, b) => a - b);
+    assert.equal(inhalte.length, 3, `Aufruf ${i + 1}: ${inhalte.length} Regionen statt 3`);
+    for (const [j, soll] of [16 * Math.PI, 400 - 16 * Math.PI, 400].entries()) assert.ok(nahe(inhalte[j], soll), `Aufruf ${i + 1}: Region ${j + 1} misst ${inhalte[j]} statt ${soll}`);
+    await k.anfrage("freigeben", { handles: regionen });
+  }
+  for (const [i, h] of kurven.entries()) await formGleich(h, vorher[i], `Kurve ${i + 1} nach 20-mal regionen`);
+});
+
+await test("Hochziehen lässt Region und Kurve unverändert, Zeichen für Zeichen und nach 20 Aufrufen; Boden, Bodenkante und Mantel behalten ihre Herkunft (Kreis r 10)", async () => {
+  const kurve = (await k.anfrage("kurve", { def: { art: "kreis", mitte: [0, 0, 0], normale: [0, 0, 1], radius: 10 } })).kurve;
+  const [region] = (await k.anfrage("regionen", { ebene: BETT, kurven: [kurve] })).regionen;
+  const ri = await k.anfrage("info", { handle: region });
+  const regionTag = ri.flaechen[0].tag, kantenTag = ri.kanten[0].tag;
+  const platte = await quader([-30, -30, -5], [60, 60, 5]);
+  const vorher = { region: await formAbdruck(region), kurve: await formAbdruck(kurve), platte: await formAbdruck(platte) };
+  for (let i = 0; i < 20; i++) {
+    const hoehe = 5 + i;
+    const r = await k.anfrage("hochziehen", { profil: region, hoehe });
+    const info = await k.anfrage("info", { handle: r.koerper });
+    assert.ok(nahe(info.volumen, 100 * Math.PI * hoehe), `Aufruf ${i + 1}: Volumen ${info.volumen} statt ${100 * Math.PI * hoehe}`);
+    const boden = info.flaechen.find((f) => f.ebene && f.ebene.normale[2] < -0.99), mantel = info.flaechen.find((f) => f.typ === "zylinder");
+    assert.equal(boden?.tag, regionTag, `Aufruf ${i + 1}: der Boden trägt nicht den Tag der Region`);
+    assert.deepEqual(new Map(r.historie.abbildung).get(regionTag), [regionTag], `Aufruf ${i + 1}: Abbildung der Region`);
+    assert.deepEqual(new Map(r.historie.abbildung).get(kantenTag), [kantenTag], `Aufruf ${i + 1}: Abbildung der Profilkante`);
+    const bodenkante = info.kanten.find((e) => e.tag === kantenTag);
+    assert.ok(bodenkante?.kreis && Math.abs(bodenkante.kreis.mitte[2]) < 1e-9, `Aufruf ${i + 1}: die Bodenkante trägt nicht den Tag der Profilkante`);
+    assert.deepEqual(new Map(r.historie.erzeugtAus).get(mantel!.tag), [kantenTag], `Aufruf ${i + 1}: der Mantel stammt nicht aus der Profilkante`);
+    await k.anfrage("freigeben", { handles: [r.koerper] });
+  }
+  // Auch mit Boolean: Zapfen auf die Platte, Loch hinein
+  for (const [hoehe, art, soll] of [[8, "vereinen", 18000 + 800 * Math.PI], [-5, "abziehen", 18000 - 500 * Math.PI]] as const) {
+    const r = await k.anfrage("hochziehen", { profil: region, hoehe, boolean: { art, ziel: platte } });
+    assert.ok(nahe(await volumen(r.koerper), soll), `${art}: Volumen`);
+    await k.anfrage("freigeben", { handles: [r.koerper] });
+  }
+  await formGleich(kurve, vorher.kurve, "Die Kurve unter der Region nach 22-mal hochziehen");
+  await formGleich(platte, vorher.platte, "Das Ziel des Booleans nach hochziehen");
+  await formGleich(region, vorher.region, "Die Region nach 22-mal hochziehen");
+});
+
+await test("Schale lässt den Körper unverändert, Zeichen für Zeichen – auch wenn sie scheitert (Quader mit Rundung r 1: Wand 3 abgelehnt, Wand 0,5 gelingt); die Wände behalten ihre Tags", async () => {
+  const q = await quader([0, 0, 0], [40, 40, 20]);
+  const kante = (await k.anfrage("info", { handle: q })).kanten.find((e) => Math.abs(e.a[2] - e.b[2]) > 1)!.tag;
+  const rund = (await k.anfrage("rundung", { koerper: q, kanten: [kante], radius: 1 })).koerper;
+  const vorInfo = await k.anfrage("info", { handle: rund });
+  const oben = vorInfo.flaechen.find((f) => f.ebene && f.ebene.normale[2] > 0.99)!.tag;
+  const vorher = await formAbdruck(rund);
+  // Die Wand ist dicker als die Rundung: OpenCascade bricht ab – und hat bis dahin an vier Kanten des Körpers gebaut
+  for (let i = 0; i < 3; i++) await wirft(k.anfrage("schale", { koerper: rund, offen: [oben], dicke: 3, richtung: "innen" }), "geometrie_fehlgeschlagen");
+  await formGleich(rund, vorher, "Der Körper nach dreimal abgelehnter Schale");
+  const r = await k.anfrage("schale", { koerper: rund, offen: [oben], dicke: 0.5, richtung: "innen" });
+  const info = await k.anfrage("info", { handle: r.koerper });
+  assert.ok(info.gueltig && info.volumen > 0 && info.volumen < vorInfo.volumen, `Schale: Volumen ${info.volumen} von ${vorInfo.volumen}`);
+  const abb = new Map(r.historie.abbildung);
+  for (const f of vorInfo.flaechen)
+    if (f.tag !== oben) {
+      assert.ok(abb.get(f.tag)?.includes(f.tag), `Wand ${f.tag} (${f.typ}) hat ihren Tag verloren: ${JSON.stringify(abb.get(f.tag))}`);
+      assert.equal(info.flaechen.find((x) => x.tag === f.tag)?.typ, f.typ, `Tag ${f.tag} sitzt auf einer anderen Fläche`);
+    }
+  await formGleich(rund, vorher, "Der Körper nach gelungener Schale");
+});
+
+await test("Boolean und flaechenVersetzen lassen ihre Operanden unverändert, Zeichen für Zeichen: Ring auf gelochter Platte vereint (die Bohrung wird eine Fläche und behält ihren Tag), Deckfläche einer gelochten Platte zehnmal versetzt", async () => {
+  // Platte 40 × 40 × 10 mit Bohrung r 5; darauf ein Ring r 12, h 2 mit derselben Bohrung. Vereint werden die beiden
+  // Bohrungsflächen zu einer – an der Kreiskante dazwischen hing OpenCascade dabei eine Kurve an den Operanden.
+  const zyl = async (basis: Vec3, radius: number, hoehe: number) => (await k.anfrage("primitiv", { def: { art: "zylinder", basis, achse: [0, 0, 1], radius, hoehe } })).koerper;
+  const platte = (await k.anfrage("boolean", { art: "abziehen", ziel: await quader([0, 0, 0], [40, 40, 10]), werkzeuge: [await zyl([20, 20, -5], 5, 20)] })).koerper;
+  const ring = (await k.anfrage("boolean", { art: "abziehen", ziel: await zyl([20, 20, 10], 12, 2), werkzeuge: [await zyl([20, 20, 5], 5, 20)] })).koerper;
+  const pi = await k.anfrage("info", { handle: platte });
+  const bohrung = pi.flaechen.find((f) => f.typ === "zylinder")!.tag;
+  const vorher = { platte: await formAbdruck(platte), ring: await formAbdruck(ring) };
+  const nachher = async (wann: string) => {
+    await formGleich(platte, vorher.platte, `Die Platte ${wann}`);
+    await formGleich(ring, vorher.ring, `Der Ring ${wann}`);
+  };
+  for (let i = 0; i < 3; i++) {
+    const r = await k.anfrage("boolean", { art: "vereinen", ziel: platte, werkzeuge: [ring] });
+    const info = await k.anfrage("info", { handle: r.koerper });
+    assert.ok(info.gueltig && nahe(info.volumen, 16000 - 12 * Math.PI), `Aufruf ${i + 1}: Volumen ${info.volumen} statt ${16000 - 12 * Math.PI}`);
+    const zs = info.flaechen.filter((f) => f.typ === "zylinder");
+    assert.equal(zs.length, 2, `Aufruf ${i + 1}: ${zs.length} Zylinderflächen statt Bohrung und Ringmantel`);
+    const durch = zs.find((f) => nahe(f.flaeche, 2 * Math.PI * 5 * 12));
+    assert.equal(durch?.tag, bohrung, `Aufruf ${i + 1}: die vereinte Bohrung trägt nicht den Tag der Bohrung der Platte`);
+    assert.ok(new Map(r.historie.abbildung).get(bohrung)?.includes(bohrung), `Aufruf ${i + 1}: Abbildung der Bohrung`);
+    // Flächen der Platte, die der Ring nicht berührt, stehen mit ihrem Tag im Ergebnis
+    for (const f of pi.flaechen.filter((x) => x.ebene && Math.abs(x.ebene.normale[2]) < 0.5)) assert.equal(info.flaechen.find((x) => x.tag === f.tag)?.typ, "eben", `Aufruf ${i + 1}: Seitenfläche ${f.tag} fehlt`);
+    await k.anfrage("freigeben", { handles: [r.koerper] });
+  }
+  await nachher("nach dreimal vereinen");
+  // Eine Zieh-Vorschau: dieselbe Deckfläche in zehn Schritten, jedes Ergebnis wieder frei
+  const oben = pi.flaechen.find((f) => f.ebene && f.ebene.normale[2] > 0.99)!.tag;
+  for (let i = 1; i <= 10; i++) {
+    const r = await k.anfrage("flaechenVersetzen", { koerper: platte, flaechen: [oben], abstand: i * 0.5 });
+    const info = await k.anfrage("info", { handle: r.koerper });
+    assert.ok(nahe(info.volumen, (1600 - 25 * Math.PI) * (10 + i * 0.5)), `Versatz ${i * 0.5}: Volumen ${info.volumen}`);
+    assert.deepEqual(info.flaechen.filter((f) => f.typ === "zylinder").map((f) => f.tag), [bohrung], `Versatz ${i * 0.5}: die Bohrung ist eine Fläche mit ihrem Tag`);
+    await k.anfrage("freigeben", { handles: [r.koerper] });
+  }
+  await nachher("nach zehnmal flaechenVersetzen");
+});
+
 async function senkrechteKante(h: Handle, x: number, y: number): Promise<Tag> {
   const i = await k.anfrage("info", { handle: h });
   const kante = i.kanten.find((e) => Math.abs(e.mitte[0] - x) < 1e-6 && Math.abs(e.mitte[1] - y) < 1e-6 && Math.abs(e.a[2] - e.b[2]) > 1);
@@ -239,6 +515,58 @@ await test("Rundung und Fase an getaggter Kante, Rundungsfläche stammt aus der 
   await wirft(k.anfrage("rundung", { koerper: q, kanten: [t], radius: 40 }), "geometrie_fehlgeschlagen");
   await wirft(k.anfrage("rundung", { koerper: q, kanten: [123456789], radius: 2 }), "nicht_gefunden");
   assert.equal(await abdruck(q), vorher, "Eingabe nach Rundung/Fase/Fehlschlag verändert");
+});
+
+await test("Abgelehnte Rundung meldet den Grund aus OpenCascade, nicht „[object …]“", async () => {
+  // An der Nahtkante einer Kugel wirft OpenCascade schon beim Hinzufügen der Kante eine Ausnahme. Im WASM-Build kommt
+  // sie als WebAssembly.Exception an; deren Text lautete früher „[object WebAssembly.Exception]“.
+  const kugel = (await k.anfrage("primitiv", { def: { art: "kugel", mitte: [0, 0, 0], radius: 10 } })).koerper;
+  const naht = (await k.anfrage("info", { handle: kugel })).kanten[0].tag;
+  await wirftText(k.anfrage("rundung", { koerper: kugel, kanten: [naht], radius: 2 }), "geometrie_fehlgeschlagen", /^(?!.*\[object ).*suitable edges/);
+});
+
+await test("Abgelehnte Fase und Rundung lassen ihren Körper unverändert (Kante neben der Naht einer Zylinderfläche)", async () => {
+  // Der Körper stammt aus einem Dauerlauf (scripts/dauerlauf.ts): zwei Volumenkörper mit Kugel-, Kegel- und
+  // Zylinderflächen. Fase und Rundung an seiner längsten geraden Kante ergeben keinen gültigen Körper – und ließen den
+  // Ausgangskörper verändert zurück: Volumen 465,758 → 331,717, eine Zylinderfläche mit negativem Inhalt. OpenCascade
+  // schreibt dabei in Teilformen der Eingabe; beide Kerne rechnen darum auf einer Kopie.
+  const daten = new Uint8Array(readFileSync(new URL("./daten/kern/naht-koerper.brep", import.meta.url)));
+  const tags = JSON.parse(readFileSync(new URL("./daten/kern/naht-koerper.tags.json", import.meta.url), "utf8")) as { flaechenTags: Tag[]; kantenTags: Tag[] };
+  const h = (await k.anfrage("lesen", { daten, format: "brep-bin", ...tags })).handle;
+  // mit frisch am gemerkten info des WASM-Kerns vorbei, sonst sähe der Vergleich eine Änderung nie
+  const abdruck = async () => {
+    const i = await k.anfrage("info", { handle: h, frisch: true });
+    return { volumen: i.volumen, flaechen: i.flaechen.map((f) => `${f.tag} ${f.typ} ${f.flaeche.toFixed(6)}`), kanten: i.kanten.map((e) => `${e.tag} ${e.typ} ${e.laenge.toFixed(6)}`) };
+  };
+  const vorher = await abdruck();
+  assert.ok(nahe(vorher.volumen, 465.7584, 1e-6), `Volumen ${vorher.volumen}`);
+  const kante = (await k.anfrage("info", { handle: h })).kanten.filter((e) => e.typ === "linie").sort((a, b) => b.laenge - a.laenge)[0];
+  assert.ok(nahe(kante.laenge, 4.499387, 1e-5), `längste gerade Kante ${kante.laenge}`);
+  await wirft(k.anfrage("fase", { koerper: h, kanten: [kante.tag], breite: 0.35 }), "geometrie_fehlgeschlagen");
+  assert.deepEqual(await abdruck(), vorher, "nach der abgelehnten Fase");
+  await wirft(k.anfrage("rundung", { koerper: h, kanten: [kante.tag], radius: 0.35 }), "geometrie_fehlgeschlagen");
+  assert.deepEqual(await abdruck(), vorher, "nach der abgelehnten Rundung");
+});
+
+// Derselbe Körper, verglichen am BREP statt an info: Eine Transformation ohne Geometriekopie wäre keine Kopie, nur eine
+// Lage (Einheitsmatrix) auf denselben Teilformen. Was OpenCascade beim Fasen hineinschreibt (Kurven auf Flächen, Flächen
+// der Fase), legt es unter dieser Lage ab – info des Körpers sieht davon nichts, sein BREP schon (gemessen: 346 → 362
+// Zeilen nach der abgelehnten Fase, 378 nach der Rundung, Volumen unverändert).
+await test("Abgelehnte Fase und Rundung schreiben nichts in die Teilformen ihres Körpers (BREP bleibt bytegleich)", async () => {
+  const daten = new Uint8Array(readFileSync(new URL("./daten/kern/naht-koerper.brep", import.meta.url)));
+  const tags = JSON.parse(readFileSync(new URL("./daten/kern/naht-koerper.tags.json", import.meta.url), "utf8")) as { flaechenTags: Tag[]; kantenTags: Tag[] };
+  const h = (await k.anfrage("lesen", { daten, format: "brep-bin", ...tags })).handle;
+  const brep = async () => new TextDecoder().decode((await k.anfrage("schreiben", { handle: h, format: "brep-text" })).daten);
+  const vorher = await brep();
+  const zeilen = (t: string) => t.split("\n").length;
+  const kante = (await k.anfrage("info", { handle: h })).kanten.filter((e) => e.typ === "linie").sort((a, b) => b.laenge - a.laenge)[0];
+  await wirft(k.anfrage("fase", { koerper: h, kanten: [kante.tag], breite: 0.35 }), "geometrie_fehlgeschlagen");
+  const nachFase = await brep();
+  assert.ok(nachFase === vorher, `nach der abgelehnten Fase hat das BREP des Körpers ${zeilen(nachFase)} statt ${zeilen(vorher)} Zeilen`);
+  await wirft(k.anfrage("rundung", { koerper: h, kanten: [kante.tag], radius: 0.35 }), "geometrie_fehlgeschlagen");
+  const nachRundung = await brep();
+  assert.ok(nachRundung === vorher, `nach der abgelehnten Rundung hat das BREP des Körpers ${zeilen(nachRundung)} statt ${zeilen(vorher)} Zeilen`);
+  await k.anfrage("freigeben", { handles: [h] });
 });
 
 await test("1.1 Rundung und Fase: nicht berührte Kanten und Flächen behalten ihre Tags (t → [t], im Ergebnis), die gerundete fällt weg", async () => {
@@ -292,6 +620,77 @@ await test("Einbacken: verschoben, neue Tags mit Abbildung; Kopie + Original ver
   const spiegel = await k.anfrage("einbacken", { handle: q, matrix: [-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] });
   const si = await k.anfrage("info", { handle: spiegel.handle });
   assert.ok(nahe(si.volumen, 1000) && si.gueltig && nahe(si.min[0], -10));
+});
+
+await test("Info frisch gerechnet ist dasselbe wie das (womöglich gemerkte) info – zweimal gefragt, mit und ohne frisch", async () => {
+  const q = await quader([0, 0, 0], [20, 20, 10]);
+  const kugel = (await k.anfrage("primitiv", { def: { art: "kugel", mitte: [10, 10, 10], radius: 6 } })).koerper;
+  const h = (await k.anfrage("boolean", { art: "vereinen", ziel: q, werkzeuge: [kugel] })).koerper;
+  const erstes = await k.anfrage("info", { handle: h });
+  assert.deepEqual(await k.anfrage("info", { handle: h }), erstes, "zweite Frage");
+  assert.deepEqual(await k.anfrage("info", { handle: h, frisch: true }), erstes, "frisch");
+  // ein gemerktes Ergebnis gehört dem Aufrufer nicht: es zu verändern, ändert die nächste Antwort nicht
+  erstes.flaechen.length = 0;
+  assert.ok((await k.anfrage("info", { handle: h })).flaechen.length > 0, "Antworten sind Kopien");
+});
+
+// Nur WASM: frisch rechnet auch die Gültigkeit neu (BRepCheck), ohne sie aus dem Merker je Shape zu lesen oder dort
+// abzulegen – gezählt werden die BRepCheck_Analyzer, die der Kern anlegt
+if (kernArt === "wasm" && !ueberPort)
+  await test("Info frisch prüft die Gültigkeit jedes Mal neu und merkt sie sich nicht (WASM: BRepCheck je Anfrage gezählt)", async () => {
+    const oc = await occ();
+    const q = await quader([0, 0, 0], [20, 20, 10]);
+    const kugel = (await k.anfrage("primitiv", { def: { art: "kugel", mitte: [10, 10, 10], radius: 6 } })).koerper;
+    const b = (await k.anfrage("boolean", { art: "vereinen", ziel: q, werkzeuge: [kugel] })).koerper;
+    // gelesen: noch nie geprüft (boolean prüft sein Ergebnis selbst)
+    const h = (await k.anfrage("lesen", await k.anfrage("schreiben", { handle: b, format: "brep-bin" }))).handle;
+    const echt = oc.BRepCheck_Analyzer;
+    let zahl = 0;
+    oc.BRepCheck_Analyzer = new Proxy(echt, { construct: (ziel, args) => (zahl++, Reflect.construct(ziel, args)) });
+    try {
+      assert.ok((await k.anfrage("info", { handle: h, frisch: true })).gueltig);
+      assert.ok((await k.anfrage("info", { handle: h, frisch: true })).gueltig);
+      assert.equal(zahl, 2, "frisch hat die gemerkte Gültigkeit übernommen");
+      assert.ok((await k.anfrage("info", { handle: h })).gueltig);
+      assert.equal(zahl, 3, "frisch hat die Gültigkeit gemerkt – info ohne frisch prüft nicht selbst");
+      await k.anfrage("info", { handle: h });
+      assert.equal(zahl, 3, "info ohne frisch prüft ein zweites Mal");
+      await k.anfrage("info", { handle: h, frisch: true });
+      assert.equal(zahl, 4, "frisch nach gemerkter Gültigkeit prüft nicht neu");
+    } finally {
+      oc.BRepCheck_Analyzer = echt;
+    }
+  });
+
+// Nur WASM: info an je Zyklus neu gelesenen Körpern (lesen → info → freigeben) – dort ist nichts gemerkt, jede Anfrage
+// rechnet alle Flächen und Kanten. Früher lief info über replicads Hüllen (geomType, length, startPoint, endPoint,
+// pointAt, measureVolume, measureArea, boundingBox): je Kante rund 450 Byte, je ebener Fläche rund 300 Byte Objekte ohne
+// Destruktor. Jetzt ein Adapter je Teilform, Punkte und Eigenschaften in Puffern, mit bitgleichen Werten; lesen nimmt
+// seine Explorer aus dem Vorrat (lesen allein 2 128 → 817). Byte je Zyklus (20 Zyklen), vorher → nachher: Körper B
+// 17 437 → 5 583, Lochplatte (150 Flächen, 444 Kanten) 499 803 → 181 876. Davon bleiben an der Lochplatte rund 53 KB in
+// BRepCheck, der Rest von info sind je Teilform die TopoDS-Kopie (16 Byte), je Fläche der Schwerpunkt (32) und je Kreis
+// und Zylinder dessen gp-Objekte (rund 230) – Rückgaben, für die es im WASM-Build keine Puffer-Variante gibt.
+if (kernArt === "wasm" && !ueberPort)
+  await test("Speicher je info an frisch gelesenen Körpern: Körper B und Lochplatte (144 Löcher) – je Fläche und Kante bleibt nur, was OpenCascade ohne Puffer zurückgibt (WASM-Heap)", async () => {
+    await speicherJeAufruf({ lesenInfo: 9000, lesenInfoPlatte: 270000 }, 20);
+  });
+
+await test("Exportieren lässt die Körper leben: nach BREP und nach STL mit zwei Körpern antworten ihre Handles weiter", async () => {
+  // Der WASM-Kern baute den Verbund mit einer Funktion, die die übergebenen Formen löscht – danach scheiterte jede
+  // Anfrage auf die exportierten Handles
+  const a = await quader([0, 0, 0], [10, 10, 10]);
+  const b = await quader([20, 0, 0], [5, 5, 5]);
+  for (const format of ["brep", "stl", "step"] as const) {
+    const e = await k.anfrage("exportieren", { format, handles: [a, b] });
+    assert.ok(e.daten.length > 100, `${format}: Daten`);
+    assert.ok(nahe((await k.anfrage("info", { handle: a, frisch: true })).volumen, 1000), `${format}: erster Körper antwortet`);
+    assert.ok(nahe((await k.anfrage("info", { handle: b, frisch: true })).volumen, 125), `${format}: zweiter Körper antwortet`);
+    const vereint = (await k.anfrage("boolean", { art: "vereinen", ziel: a, werkzeuge: [b] })).koerper;
+    assert.ok(nahe((await k.anfrage("info", { handle: vereint })).volumen, 1125), `${format}: mit beiden lässt sich weiterrechnen`);
+  }
+  // auch ein einzelner Körper als BREP (immer ein Verbund)
+  await k.anfrage("exportieren", { format: "brep", handles: [a] });
+  assert.ok(nahe((await k.anfrage("info", { handle: a, frisch: true })).volumen, 1000), "ein Körper als BREP");
 });
 
 await test("Info: Achse und Radius für Zylinder, Mittelpunkt für Kugel", async () => {
@@ -550,9 +949,125 @@ await test("Tessellierung: Bereiche decken alles ab, Netz geschlossen, Tags beka
   assert.ok(grob.toleranz > n.toleranz && grob.indizes.length <= n.indizes.length);
 });
 
-// Gutachten W0-6: fwkern lehnte einen Körper ab, sobald BRepMesh eine Fläche nicht vernetzte. Fixture: Ebene + 0,3-mm-
-// Verrundungsstreifen aus Louis' Pi-5-STEP (USB-Buchse; eine Kante läuft im UV-Raum über die Nachbarkante, nur die
-// Eckpunkt-Toleranz schließt den Rand). WASM lässt den Streifen aus, fwkern repariert ihn (ShapeFix) und vernetzt ihn.
+// Regression: fwkern lehnte einen Körper ab, sobald BRepMesh eine Fläche nicht vernetzte. Fixture
+// (synthetisch, scripts/daten/flaeche-ohne-netz.ts): Ebene + 0,3 mm breiter Zylinderstreifen, dessen eine Kante im
+// UV-Raum über die Nachbarkante läuft – nur die Eckpunkt-Toleranz schließt den Rand. WASM lässt den Streifen aus,
+// fwkern repariert ihn (ShapeFix) und vernetzt ihn.
+await test("Tessellierung eines gelochten Mantels (96 Löcher, in Sektoren vernetzt): dicht, ein Bereich je Fläche, Flächeninhalt wie info", async () => {
+  // Rohr Ø 100 × 60, Wand 2, vier Reihen radialer Löcher Ø 3. Ab 80 Innenrändern teilen beide Kerne die Mantelflächen
+  // nur zum Vernetzen in Sektoren – das Netz muss trotzdem zu den Flächen des Körpers passen und dicht sein.
+  const aussen = (await k.anfrage("primitiv", { def: { art: "zylinder", basis: [0, 0, 0], achse: [0, 0, 1], radius: 50, hoehe: 60 } })).koerper;
+  const innen = (await k.anfrage("primitiv", { def: { art: "zylinder", basis: [0, 0, -1], achse: [0, 0, 1], radius: 48, hoehe: 62 } })).koerper;
+  const rohr = (await k.anfrage("boolean", { art: "abziehen", ziel: aussen, werkzeuge: [innen] })).koerper;
+  const werkzeuge: Handle[] = [];
+  for (let r = 0; r < 4; r++)
+    for (let i = 0; i < 24; i++) {
+      const phi = (2 * Math.PI * (i + 0.5 * (r % 2))) / 24;
+      werkzeuge.push((await k.anfrage("primitiv", { def: { art: "zylinder", basis: [40 * Math.cos(phi), 40 * Math.sin(phi), 10 + r * 13], achse: [Math.cos(phi), Math.sin(phi), 0], radius: 1.5, hoehe: 20 } })).koerper);
+    }
+  const gelocht = (await k.anfrage("boolean", { art: "abziehen", ziel: rohr, werkzeuge })).koerper;
+  const info = await k.anfrage("info", { handle: gelocht });
+  assert.equal(info.flaechen.length, 100, "außen, innen, zwei Ringe, 96 Lochwände");
+  for (const qualitaet of ["anzeige", "export"] as const) {
+    const n = await k.anfrage("tessellieren", { handle: gelocht, qualitaet });
+    assert.deepEqual(n.flaechen.map((f) => f.tag).sort((a, b) => a - b), info.flaechen.map((f) => f.tag).sort((a, b) => a - b), `${qualitaet}: ein Bereich je Fläche`);
+    assert.deepEqual(n.kanten.map((e) => e.tag).sort((a, b) => a - b), info.kanten.map((e) => e.tag).sort((a, b) => a - b), `${qualitaet}: Kantenbild ohne Teilungskanten`);
+    assert.equal(n.flaechen.reduce((s, f) => s + f.anzahl, 0), n.indizes.length, `${qualitaet}: jedes Dreieck gehört zu einer Fläche`);
+    // Die Bereiche liegen lückenlos hintereinander und überlappen nicht
+    let ende = 0;
+    for (const f of [...n.flaechen].sort((a, b) => a.start - b.start)) {
+      assert.equal(f.start, ende, `${qualitaet}: Bereich der Fläche ${f.tag} beginnt bei ${f.start} statt ${ende}`);
+      assert.ok(f.anzahl > 0 && f.anzahl % 3 === 0, `${qualitaet}: Bereich der Fläche ${f.tag} hat ${f.anzahl} Indizes`);
+      ende += f.anzahl;
+    }
+    // Jeder Bereich gehört wirklich zu seiner Fläche: sein Flächeninhalt passt zu dem aus info (vertauschte Tags fielen
+    // auf – der Außenmantel ist rund hundertmal so groß wie eine Lochwand)
+    const inhalt = new Map(info.flaechen.map((f) => [f.tag, f.flaeche]));
+    for (const f of n.flaechen) {
+      let a = 0;
+      for (let t = f.start; t < f.start + f.anzahl; t += 3) {
+        const [p0, p1, p2] = [0, 1, 2].map((e) => [n.positionen[3 * n.indizes[t + e]], n.positionen[3 * n.indizes[t + e] + 1], n.positionen[3 * n.indizes[t + e] + 2]]);
+        const u = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]], w = [p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]];
+        a += 0.5 * Math.hypot(u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]);
+      }
+      const soll = inhalt.get(f.tag)!;
+      assert.ok(Math.abs(a / soll - 1) < 0.05, `${qualitaet}: Bereich der Fläche ${f.tag} hat ${a.toFixed(2)} mm² statt ${soll.toFixed(2)}`);
+    }
+    const g = geschlossenheit(n.positionen, n.indizes);
+    assert.deepEqual({ offen: g.offeneKanten, falsch: g.falschOrientiert, euler: g.euler }, { offen: 0, falsch: 0, euler: 2 - 2 * 97 }, `${qualitaet}: dicht, Geschlecht 97`);
+    let flaeche = 0;
+    const p = n.positionen, ix = n.indizes;
+    for (let t = 0; t < ix.length; t += 3) {
+      const [a, b, c] = [0, 1, 2].map((e) => [p[3 * ix[t + e]], p[3 * ix[t + e] + 1], p[3 * ix[t + e] + 2]]);
+      const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], w = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+      flaeche += 0.5 * Math.hypot(u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]);
+    }
+    assert.ok(Math.abs(flaeche / info.flaeche - 1) < 1e-3, `${qualitaet}: Netzfläche ${flaeche.toFixed(2)} gegen ${info.flaeche.toFixed(2)}`);
+  }
+});
+
+await test("Tessellierung einer Lochplatte (144 Löcher, in Kacheln vernetzt), auch schräg im Raum: dicht, ein Bereich je Fläche, Flächeninhalt und Normalen wie info, Kantenbild ganz", async () => {
+  // Platte 96 × 96 × 4 mit 12 × 12 Löchern Ø 4. Ab 120 Innenrändern teilt der WASM-Kern ebene Flächen nur zum Vernetzen
+  // in Kacheln (Ebenen senkrecht zur Fläche) – das Netz muss trotzdem zu den Flächen des Körpers passen und dicht sein,
+  // die Kanten im Kantenbild ganz bleiben (die Plattenränder laufen über die Schnittlinien).
+  const werkzeuge: Handle[] = [];
+  for (let j = 0; j < 12; j++)
+    for (let i = 0; i < 12; i++) werkzeuge.push((await k.anfrage("primitiv", { def: { art: "zylinder", basis: [4 + 8 * i, 4 + 8 * j, -1], achse: [0, 0, 1], radius: 2, hoehe: 6 } })).koerper);
+  const platte = (await k.anfrage("boolean", { art: "abziehen", ziel: await quader([0, 0, 0], [96, 96, 4]), werkzeuge })).koerper;
+  // um eine schiefe Achse gedreht und verschoben: die Kacheln folgen der Fläche, nicht den Weltachsen
+  const w = (31 * Math.PI) / 180, [ax, ay, az] = [1, 2, 3].map((v) => v / Math.hypot(1, 2, 3)), c = Math.cos(w), s = Math.sin(w), C = 1 - c;
+  const schraeg: Matrix4 = [c + ax * ax * C, ay * ax * C + az * s, az * ax * C - ay * s, 0, ax * ay * C - az * s, c + ay * ay * C, az * ay * C + ax * s, 0, ax * az * C + ay * s, ay * az * C - ax * s, c + az * az * C, 0, 7, -11, 13, 1];
+  const gedreht = (await k.anfrage("einbacken", { handle: platte, matrix: schraeg })).handle;
+  for (const [was, h] of [["achsparallel", platte], ["schräg", gedreht]] as const) {
+    const info = await k.anfrage("info", { handle: h });
+    assert.equal(info.flaechen.length, 150, `${was}: sechs Seiten, 144 Lochwände`);
+    for (const qualitaet of ["anzeige", "export"] as const) {
+      const n = await k.anfrage("tessellieren", { handle: h, qualitaet });
+      const wo = `${was}, ${qualitaet}`;
+      assert.deepEqual(n.flaechen.map((f) => f.tag).sort((a, b) => a - b), info.flaechen.map((f) => f.tag).sort((a, b) => a - b), `${wo}: ein Bereich je Fläche`);
+      assert.deepEqual(n.kanten.map((e) => e.tag).sort((a, b) => a - b), info.kanten.map((e) => e.tag).sort((a, b) => a - b), `${wo}: Kantenbild ohne Teilungskanten`);
+      let ende = 0;
+      for (const f of [...n.flaechen].sort((a, b) => a.start - b.start)) {
+        assert.equal(f.start, ende, `${wo}: Bereich der Fläche ${f.tag} beginnt bei ${f.start} statt ${ende}`);
+        assert.ok(f.anzahl > 0 && f.anzahl % 3 === 0, `${wo}: Bereich der Fläche ${f.tag} hat ${f.anzahl} Indizes`);
+        ende += f.anzahl;
+      }
+      assert.equal(ende, n.indizes.length, `${wo}: jedes Dreieck gehört zu einer Fläche`);
+      // Flächeninhalt je Bereich wie in info (ebene Flächen 0,5 %, Lochwände als Vielecke 2 %); jedes Dreieck einer ebenen
+      // Fläche liegt in ihr und zeigt nach außen wie sie
+      const fi = new Map(info.flaechen.map((f) => [f.tag, f]));
+      const p = n.positionen, ix = n.indizes;
+      for (const f of n.flaechen) {
+        const soll = fi.get(f.tag)!;
+        let a = 0;
+        for (let t = f.start; t < f.start + f.anzahl; t += 3) {
+          const [p0, p1, p2] = [0, 1, 2].map((e) => [p[3 * ix[t + e]], p[3 * ix[t + e] + 1], p[3 * ix[t + e] + 2]]);
+          const u = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]], v = [p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]];
+          const nv: Vec3 = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+          const l = Math.hypot(...nv);
+          a += l / 2;
+          if (soll.ebene && l > 1e-6) assert.ok(nv.reduce((x, y, i) => x + y * soll.ebene!.normale[i], 0) / l > 0.999, `${wo}: Dreieck der Fläche ${f.tag} liegt schief oder verkehrt herum`);
+        }
+        assert.ok(Math.abs(a / soll.flaeche - 1) < (soll.typ === "eben" ? 0.005 : 0.02), `${wo}: Bereich der Fläche ${f.tag} (${soll.typ}) hat ${a.toFixed(2)} mm² statt ${soll.flaeche.toFixed(2)}`);
+      }
+      const g = geschlossenheit(p, ix);
+      assert.deepEqual({ offen: g.offeneKanten, falsch: g.falschOrientiert, euler: g.euler }, { offen: 0, falsch: 0, euler: 2 - 2 * 144 }, `${wo}: dicht, Geschlecht 144`);
+      // Jede Kante ein Zug von Ende zu Ende mit ihrer Länge (eine geteilte, nicht wieder verkettete fiele auf); kürzer nur
+      // um die Sehnen: ein Kreisstück mit Radius r und Sehnenfehler d hat den Anteil sin(t)/t am Bogen, t = acos(1 − d/r)
+      const sehne = (r: number | undefined) => (r ? Math.sin(Math.acos(Math.max(-1, 1 - n.toleranz / r))) / Math.acos(Math.max(-1, 1 - n.toleranz / r)) || 1 : 0.995);
+      const ki = new Map(info.kanten.map((e) => [e.tag, e]));
+      for (const e of n.kanten) {
+        const soll = ki.get(e.tag)!, q = e.punkte, m = q.length - 3;
+        let l = 0;
+        for (let i = 3; i < q.length; i += 3) l += Math.hypot(q[i] - q[i - 3], q[i + 1] - q[i - 2], q[i + 2] - q[i - 1]);
+        const bei = (i: number, v: Vec3) => Math.hypot(q[i] - v[0], q[i + 1] - v[1], q[i + 2] - v[2]) < 1e-3;
+        assert.ok((bei(0, soll.a) && bei(m, soll.b)) || (bei(0, soll.b) && bei(m, soll.a)), `${wo}: Kante ${e.tag} (${soll.typ}) endet im Kantenbild nicht an ihren Ecken`);
+        assert.ok(l > soll.laenge * (sehne(soll.kreis?.radius) - 0.005) && l < soll.laenge * 1.005, `${wo}: Kante ${e.tag} (${soll.typ}) im Kantenbild ${l.toFixed(3)} mm statt ${soll.laenge.toFixed(3)}`);
+      }
+    }
+  }
+});
+
 await test("Tessellierung: Fläche ohne Dreiecksnetz wird ausgelassen oder repariert, der Rest gezeichnet", async () => {
   const daten = new Uint8Array(readFileSync(new URL("./daten/flaeche-ohne-netz.brep", import.meta.url)));
   const h = (await k.anfrage("lesen", { daten, format: "brep-text" })).handle;
@@ -595,6 +1110,70 @@ await test("Messen zwischen Körpern, Flächen und Punkten", async () => {
   assert.ok(nahe(p.abstand, 10));
 });
 
+await test("Messen: innen = 0 auch im Compound (Ergebnis von boolean, rundung, Push/Pull), Hohlraum bleibt außen", async () => {
+  // boolean liefert in beiden Kernen einen Compound mit einem Solid darin – BRepExtrema erkennt „innen“ nur am Solid
+  const platte = (await k.anfrage("boolean", { art: "vereinen", ziel: await quader([0, 0, 0], [20, 20, 6]), werkzeuge: [await quader([20, 0, 0], [20, 20, 6])] })).koerper;
+  const innen = (m: { abstand: number; pa: Vec3; pb: Vec3; innen?: true }, was: string) => {
+    assert.equal(m.abstand, 0, `${was}: Abstand ${m.abstand}`);
+    assert.equal(m.innen, true, `${was}: innen fehlt`);
+    assert.deepEqual(m.pa, m.pb, `${was}: pa ≠ pb`);
+  };
+  innen(await k.anfrage("messen", { a: { punkt: [10, 10, 3] }, b: { handle: platte } }), "Punkt");
+  innen(await k.anfrage("messen", { a: { handle: platte }, b: { punkt: [30, 4, 0.5] } }), "Punkt, andere Reihenfolge");
+  const klein = await quader([8, 8, 2], [2, 2, 2]);
+  innen(await k.anfrage("messen", { a: { handle: klein }, b: { handle: platte } }), "Körper");
+  innen(await k.anfrage("messen", { a: { handle: platte }, b: { handle: klein } }), "Körper, andere Reihenfolge");
+  const deck = (await k.anfrage("info", { handle: klein })).flaechen.find((f) => f.ebene && f.ebene.normale[2] > 0.9)!;
+  innen(await k.anfrage("messen", { a: { handle: klein, tag: deck.tag }, b: { handle: platte } }), "Fläche");
+  // Solid oben (Quader): der Kern meldet innen von selbst – gleiche Antwort
+  innen(await k.anfrage("messen", { a: { punkt: [1, 1, 1] }, b: { handle: await quader([0, 0, 0], [5, 5, 5]) } }), "Punkt im Solid");
+  // außen unverändert, ohne „innen“
+  const aussen = await k.anfrage("messen", { a: { punkt: [10, 10, 10] }, b: { handle: platte } });
+  assert.ok(nahe(aussen.abstand, 4), `außen ${aussen.abstand}`);
+  assert.equal(aussen.innen, undefined);
+  // eine Fläche des Compounds ist kein Körper: der Punkt innen misst zu ihr den echten Abstand
+  const boden = (await k.anfrage("info", { handle: platte })).flaechen.find((f) => f.ebene && f.ebene.normale[2] < -0.9)!;
+  const zurFlaeche = await k.anfrage("messen", { a: { punkt: [10, 10, 3] }, b: { handle: platte, tag: boden.tag } });
+  assert.ok(nahe(zurFlaeche.abstand, 3), `zur Bodenfläche ${zurFlaeche.abstand}`);
+  // Hohlkörper: ein Punkt im Hohlraum liegt außen (5 mm bis zur Innenwand), einer in der Wand innen
+  const hohl = (await k.anfrage("boolean", { art: "abziehen", ziel: await quader([0, 0, 0], [20, 20, 20]), werkzeuge: [await quader([5, 5, 5], [10, 10, 10])] })).koerper;
+  const imHohlraum = await k.anfrage("messen", { a: { punkt: [10, 10, 10] }, b: { handle: hohl } });
+  assert.ok(nahe(imHohlraum.abstand, 5), `Hohlraum ${imHohlraum.abstand}`);
+  assert.equal(imHohlraum.innen, undefined);
+  innen(await k.anfrage("messen", { a: { punkt: [2, 10, 10] }, b: { handle: hohl } }), "Punkt in der Wand");
+});
+
+await test("huelle: Achsen-Hülle eines Handles, auch unter einer Platzierung", async () => {
+  const q = await quader([1, 2, 3], [10, 20, 30]);
+  const gleich = (h: { min: Vec3; max: Vec3 }, min: Vec3, max: Vec3, was: string, tol = 1e-6) => {
+    for (let i = 0; i < 3; i++) {
+      assert.ok(Math.abs(h.min[i] - min[i]) <= tol, `${was}: min[${i}] = ${h.min[i]} statt ${min[i]}`);
+      assert.ok(Math.abs(h.max[i] - max[i]) <= tol, `${was}: max[${i}] = ${h.max[i]} statt ${max[i]}`);
+    }
+  };
+  const h = await k.anfrage("huelle", { handle: q });
+  gleich(h, [1, 2, 3], [11, 22, 33], "Quader");
+  const info = await k.anfrage("info", { handle: q });
+  gleich(h, info.min, info.max, "wie info");
+  // 90° um Z, dann +5 in X: x' = −y + 5, y' = x
+  gleich(await k.anfrage("huelle", { handle: q, matrix: [0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 5, 0, 0, 1] }), [-17, 1, 3], [3, 11, 33], "gedreht");
+  // 45° um Z: die Hülle des gedrehten Körpers, nicht die gedrehte Hülle
+  const c = Math.SQRT1_2;
+  gleich(await k.anfrage("huelle", { handle: await quader([0, 0, 0], [10, 10, 10]), matrix: [c, c, 0, 0, -c, c, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] }), [-10 * c, 0, 0], [10 * c, 20 * c, 10], "45°");
+  // gekrümmt: genau am Körper, nicht an Kontrollpunkten oder am Netz
+  const z = (await k.anfrage("primitiv", { def: { art: "zylinder", basis: [20, 20, 5], achse: [0, 0, 1], radius: 5, hoehe: 10 } })).koerper;
+  gleich(await k.anfrage("huelle", { handle: z }), [15, 15, 5], [25, 25, 15], "Zylinder", 1e-4);
+  gleich(await k.anfrage("huelle", { handle: z, matrix: [1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1] }), [15, -15, 15], [25, -5, 25], "Zylinder gekippt", 1e-4);
+  // das Handle selbst bleibt, wo es war
+  gleich(await k.anfrage("huelle", { handle: q }), [1, 2, 3], [11, 22, 33], "unverändert");
+  await wirft(k.anfrage("huelle", { handle: 123456789 as Handle }), "nicht_gefunden");
+  await wirft(k.anfrage("huelle", { handle: q, matrix: [2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] }), "ungueltige_eingabe");
+  // Eine ungültige Matrix bleibt ungültig, auch wenn die Hülle ohne Matrix schon bekannt ist (gemerkte Hüllen im
+  // WASM-Kern: „ohne Matrix“ hat einen eigenen Schlüssel, geprüft wird vor dem Nachschlagen)
+  for (const falsch of [[], [1, 0, 0, 0]]) await wirft(k.anfrage("huelle", { handle: q, matrix: falsch as never }), "ungueltige_eingabe");
+  await wirft(k.anfrage("huelle", { handle: q, matrix: [0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 5, 0, 0] as never }), "ungueltige_eingabe");
+});
+
 await test("Schreiben → Lesen, STEP und STL", async () => {
   const q = await quader([0, 0, 0], [10, 20, 30]);
   const s = await k.anfrage("schreiben", { handle: q });
@@ -610,7 +1189,72 @@ await test("Schreiben → Lesen, STEP und STL", async () => {
   assert.equal(stl.daten.length, 84 + 50 * dv.getUint32(80, true));
 });
 
-// F0-K: IGES und BREP. Sollwerte analytisch: Quader 10×20×30 = 6000, Würfel 5 = 125, verschoben um (7, 8, 9).
+// 1.2: STEP-Struktur aus dem Kern (fwkern/XCAF). Dieselbe Baugruppe wie in baugruppe-test.ts, Hüllen von Hand gerechnet:
+// Kopf = B bei (50,0,0), A im Ursprung, zweimal Modul (A um 90° um Z, B bei (0,30,0)) – verschoben und gekippt (z → +X).
+await test("importieren mit struktur: Baugruppe als Baum – ein Handle je Teil, Lage je Vorkommen; WASM und flache Dateien wie bisher", async () => {
+  const { baugruppeSchreiben } = await import("./step-baugruppe.ts");
+  const text = async (h: Handle) => new TextDecoder().decode((await k.anfrage("exportieren", { format: "step", handles: [h] })).daten);
+  const teile = { A: await text(await quader([0, 0, 0], [10, 20, 30])), B: await text(await quader([0, 0, 0], [4, 4, 4])) };
+  const modul = { name: "Modul", kinder: [{ teil: "A", ort: { p: [0, 0, 0], x: [0, 1, 0] } }, { teil: "B", ort: { p: [0, 30, 0] } }] };
+  const kopf = { name: "Kopf", kinder: [{ teil: "B", ort: { p: [50, 0, 0] } }, { teil: "A", ort: { p: [0, 0, 0] } }, { teil: modul, ort: { p: [100, 0, 0] } }, { teil: modul, ort: { p: [100, 100, 5], z: [1, 0, 0], x: [0, 1, 0] } }] };
+  const daten = new TextEncoder().encode(baugruppeSchreiben(teile, kopf as never));
+  const flach = await k.anfrage("importieren", { format: "step", daten });
+  assert.equal(flach.koerper.length, 6, "ohne struktur: sechs Körper");
+  assert.equal(flach.struktur, undefined);
+  const handles = async () => (await k.anfrage("status", {})).handles;
+  const vorher = await handles();
+  const r = await k.anfrage("importieren", { format: "step", daten, struktur: true });
+  if (kernArt !== "nativ") {
+    assert.equal(r.koerper.length, 6, "WASM übergeht struktur");
+    assert.equal(r.struktur, undefined);
+    return;
+  }
+  assert.equal(r.koerper.length, 2, "ein Handle je Teil");
+  assert.equal((await handles()) - vorher, 2);
+  const s = r.struktur!;
+  assert.equal(s.beschaedigt, undefined);
+  assert.deepEqual(s.instanzen.map((x) => x.name), ["B", "A", "A", "B", "A", "B"]);
+  assert.deepEqual(s.instanzen.map((x) => x.koerper), [0, 1, 1, 0, 1, 0]);
+  assert.deepEqual(s.instanzen.map((x) => x.pfad.map((p) => p.name)), [["Kopf"], ["Kopf"], ["Kopf", "Modul"], ["Kopf", "Modul"], ["Kopf", "Modul"], ["Kopf", "Modul"]]);
+  for (const x of s.instanzen) assert.equal(x.knoten.length, x.pfad.length);
+  assert.equal(new Set(s.instanzen.map((x) => x.knoten[0])).size, 1, "eine Wurzel");
+  assert.deepEqual(s.instanzen.map((x) => x.knoten[1] === s.instanzen[2].knoten[1]), [false, false, true, true, false, false], "zwei Modul-Instanzen, je eigener Knoten");
+  assert.equal(s.instanzen[4].knoten[1], s.instanzen[5].knoten[1]);
+  assert.deepEqual(s.instanzen.map((x) => x.lage === undefined), [true, true, false, false, false, false], "erstes Vorkommen ohne lage");
+  const soll: [Vec3, Vec3][] = [
+    [[50, 0, 0], [54, 4, 4]],
+    [[0, 0, 0], [10, 20, 30]],
+    [[80, 0, 0], [100, 10, 30]],
+    [[100, 30, 0], [104, 34, 4]],
+    [[100, 80, 5], [130, 100, 15]],
+    [[100, 100, 35], [104, 104, 39]],
+  ];
+  for (const [i, x] of s.instanzen.entries()) {
+    const h = await k.anfrage("huelle", { handle: r.koerper[x.koerper], ...(x.lage && { matrix: x.lage }) });
+    for (const j of [0, 1, 2]) assert.ok(Math.abs(h.min[j] - soll[i][0][j]) < 1e-6 && Math.abs(h.max[j] - soll[i][1][j]) < 1e-6, `Instanz ${i}: ${h.min} … ${h.max}`);
+  }
+  for (const h of r.koerper) {
+    const i = await k.anfrage("info", { handle: h });
+    assert.ok(i.gueltig && i.koerper === 1);
+  }
+  // Einzelteil: keine Baugruppe → Antwort wie ohne das Feld
+  const eins = await k.anfrage("importieren", { format: "step", daten: new TextEncoder().encode(teile.A), struktur: true });
+  assert.equal(eins.koerper.length, 1);
+  assert.equal(eins.struktur, undefined);
+  // Zwei Körper aus dem eigenen Export: OpenCascade schreibt sie als Baugruppe ohne brauchbare Namen – zwei Teile, jedes
+  // einmal, in seiner Lage (der Aufrufer filtert die Namen und behandelt die Datei dann wie eine flache)
+  const zwei = await k.anfrage("exportieren", { format: "step", handles: [await quader([0, 0, 0], [10, 20, 30]), await quader([50, 0, 0], [5, 5, 5])] });
+  const lose = await k.anfrage("importieren", { format: "step", daten: zwei.daten, struktur: true });
+  assert.equal(lose.koerper.length, 2);
+  assert.deepEqual(lose.struktur!.instanzen.map((x) => [x.koerper, x.lage]), [[0, undefined], [1, undefined]]);
+  assert.ok(lose.struktur!.instanzen.every((x) => /^open cascade step translator/i.test(x.name)), "Namen des Schreibers, keine eigenen");
+  const vol = await volumenListe(lose.koerper);
+  assert.ok(nahe(vol[0], 125) && nahe(vol[1], 6000), `Volumen ${vol}`);
+  // BREP kennt keine Struktur; kaputte Daten bleiben ein klarer Fehler
+  await wirft(k.anfrage("importieren", { format: "step", daten: new TextEncoder().encode("kein STEP"), struktur: true }), "geometrie_fehlgeschlagen");
+});
+
+// IGES und BREP. Sollwerte analytisch: Quader 10×20×30 = 6000, Würfel 5 = 125, verschoben um (7, 8, 9).
 const VERSCHIEBEN = (x: number, y: number, z: number) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, z, 1] as never;
 const anzahlHandles = async () => (await k.anfrage("status", {})).handles;
 const gleicheBytes = (a: Uint8Array, b: Uint8Array) => a.byteLength === b.byteLength && a.every((v, i) => v === b[i]);
@@ -768,9 +1412,290 @@ await test("Tags überleben Schreiben → Lesen (Projekt öffnen)", async () => 
   assert.ok(neu.flaechen.every((f) => f.tag > Math.max(...s.flaechenTags) + hoch), "neuer Tag kollidiert mit gelesenem");
 });
 
-// K6 (Plan §2.3): ein neuer WASM-Worker liest jedes Handle unter derselben Nummer und setzt die Zähler des alten fort.
-// Den Neustart selbst prüft scripts/k6-test.ts über PortKern; hier nur die beiden Bausteine im Kern. fwkern kennt
-// beide nicht (sein Host stellt aus dem Journal wieder her): lesen.handle wird ignoriert, zaehler abgelehnt.
+await test("Lesen lehnt Tags ab, die keine positiven ganzen Zahlen sind (0, negativ, gebrochen) oder jenseits des Zahlenbereichs liegen (ab 2^32 − 1, in beiden Kernen mit derselben Meldung), und hinterlässt nichts", async () => {
+  const q = await quader([0, 0, 0], [3, 2, 1]);
+  const s = await k.anfrage("schreiben", { handle: q });
+  const vorher = await k.anfrage("status", {});
+  // Anzahl und Eindeutigkeit stimmen, nur der eine Wert ist falsch – je einmal unter den Flächen und unter den Kanten
+  for (const falsch of [0, -3, 1.5]) {
+    await wirft(k.anfrage("lesen", { ...s, flaechenTags: [falsch, ...s.flaechenTags.slice(1)] }), "ungueltige_eingabe");
+    await wirft(k.anfrage("lesen", { ...s, kantenTags: [...s.kantenTags.slice(0, -1), falsch] }), "ungueltige_eingabe");
+  }
+  // Ab 2^32 − 1 vergibt kein Kern einen Tag: eine kaputte Datei, kein ausgeschöpfter Zahlenbereich
+  const ausserhalb = /^Tag außerhalb des unterstützten Zahlenbereichs\.$/;
+  for (const falsch of [2 ** 32 - 1, 2 ** 40]) {
+    await wirftText(k.anfrage("lesen", { ...s, flaechenTags: [falsch, ...s.flaechenTags.slice(1)] }), "ungueltige_eingabe", ausserhalb);
+    await wirftText(k.anfrage("lesen", { ...s, kantenTags: [...s.kantenTags.slice(0, -1), falsch] }), "ungueltige_eingabe", ausserhalb);
+  }
+  const nachher = await k.anfrage("status", {});
+  assert.equal(nachher.handles, vorher.handles, "abgelehntes lesen hat ein Handle hinterlassen");
+  assert.deepEqual(nachher.zaehler, vorher.zaehler, "abgelehntes lesen hat die Zähler verschoben"); // fwkern: ohne Zähler
+  const l = (await k.anfrage("lesen", s)).handle;
+  assert.ok(nahe(await volumen(l), 6), "mit gültigen Tags liest derselbe Körper");
+  await k.anfrage("freigeben", { handles: [q, l] });
+});
+
+// Am Ende des Tag-Zahlenbereichs sagen beide Kerne ab, statt überzulaufen – ein übergelaufener Zähler vergäbe Tags doppelt.
+// Nahe ans Ende kommt der Kern über ein Projekt, dessen Tags dort liegen (lesen setzt den Zähler hinter den höchsten); dafür
+// ein eigener Kern, denn danach entsteht in ihm kein neuer Körper mehr. Gezählt wird wie im nativen Kern vor dem Vergeben:
+// ein Tag je Fläche und Kante des neuen Körpers, auch wenn er die meisten erbt (Rundung). Der letzte Tag ist 2^32 − 3, der
+// letzte, den der native Kern beim Lesen annimmt – beide Kerne und der Weg über den Host sagen danach ab.
+const TAG_ENDE = 0xfffffffe; // höchster Stand des Tag-Zählers: der letzte vergebene Tag ist 2^32 − 3
+const AUFGEBRAUCHT = /^Die Nummern für Flächen und Kanten sind aufgebraucht – dieses Teil lässt sich nicht weiter bearbeiten\.$/;
+// Eigener Kern eines Tests, der den Bereich ausschöpft. Über den Port ein eigener Lauf: beenden() am Ende des Tests räumt ihn
+// ab, samt dem Ordner, den der native Kern-Host im Temp-Verzeichnis anlegt.
+async function eigenerKern(): Promise<{ kern: KernV2; beenden(): Promise<void> }> {
+  if (ueberPort) return (await import("./vertrag-worker-test.ts")).portKernStarten(kernArt === "nativ" ? "nativ" : "wasm");
+  return { kern: await kernLaden(), beenden: async () => {} };
+}
+// Setzt den Tag-Zähler so, dass danach genau `frei` Tags frei sind (der erste ist TAG_ENDE − frei): über einen gelesenen Würfel,
+// dessen Tags direkt davor liegen. Ergebnis: sein Handle.
+async function aufsEnde(kk: KernV2, frei: number): Promise<Handle> {
+  const q = (await kk.anfrage("primitiv", { def: { art: "quader", ecke: [10, 0, 0], groesse: [1, 1, 1] } })).koerper;
+  const s = await kk.anfrage("schreiben", { handle: q, format: "brep-bin" });
+  await kk.anfrage("freigeben", { handles: [q] });
+  const nf = s.flaechenTags.length;
+  const n = nf + s.kantenTags.length;
+  const oben = Array.from({ length: n }, (_, i) => TAG_ENDE - frei - n + i);
+  return (await kk.anfrage("lesen", { daten: s.daten, format: "brep-bin", flaechenTags: oben.slice(0, nf), kantenTags: oben.slice(nf) })).handle;
+}
+// Der Tag, den eine neue Linie bekommt (sie wird gleich wieder frei): so zeigt sich in beiden Kernen, wo der Tag-Zähler steht
+async function linienTag(kk: KernV2): Promise<Tag> {
+  const l = (await kk.anfrage("kurve", { def: { art: "linie", a: [0, 0, 0], b: [1, 0, 0] } })).kurve;
+  const [t] = (await kk.anfrage("schreiben", { handle: l, format: "brep-bin" })).kantenTags;
+  await kk.anfrage("freigeben", { handles: [l] });
+  return t;
+}
+await test("Ende des Tag-Zahlenbereichs (Projekt mit Tags knapp unter 2^32 gelesen): ein Würfel und eine Rundung, für deren Flächen und Kanten der Bereich nicht reicht, werden abgewiesen – in beiden Kernen mit derselben Meldung, kein Handle bleibt, kein Tag verbraucht; Linien bekommen die nächsten freien Tags bis zum letzten, danach die Absage; die gelesenen Tags bleiben", async () => {
+  const eigen = await eigenerKern();
+  try {
+    const kk = eigen.kern;
+    const q = (await kk.anfrage("primitiv", { def: { art: "quader", ecke: [0, 0, 0], groesse: [1, 1, 1] } })).koerper;
+    const s = await kk.anfrage("schreiben", { handle: q, format: "brep-bin" });
+    const nf = s.flaechenTags.length;
+    const n = nf + s.kantenTags.length;
+    const hoechster = 0xfffffff4; // danach passen noch 9 Tags (bis 2^32 − 3), ein Würfel braucht 18
+    const oben = Array.from({ length: n }, (_, i) => hoechster - n + 1 + i);
+    const g = (await kk.anfrage("lesen", { daten: s.daten, format: "brep-bin", flaechenTags: oben.slice(0, nf), kantenTags: oben.slice(nf) })).handle;
+    const i = await kk.anfrage("info", { handle: g });
+    const handles = (await kk.anfrage("status", {})).handles;
+    await wirftText(kk.anfrage("primitiv", { def: { art: "quader", ecke: [2, 0, 0], groesse: [1, 1, 1] } }), "geometrie_fehlgeschlagen", AUFGEBRAUCHT);
+    await wirftText(kk.anfrage("rundung", { koerper: g, kanten: [i.kanten[0].tag], radius: 0.1 }), "geometrie_fehlgeschlagen", AUFGEBRAUCHT);
+    assert.equal((await kk.anfrage("status", {})).handles, handles, "eine Absage hat ein Handle hinterlassen");
+    const linie = async () => (await kk.anfrage("schreiben", { handle: (await kk.anfrage("kurve", { def: { art: "linie", a: [0, 0, 0], b: [1, 0, 0] } })).kurve, format: "brep-bin" })).kantenTags;
+    for (let t = hoechster + 1; t <= 0xfffffffd; t++) assert.deepEqual(await linie(), [t], "eine Linie bekommt nicht den nächsten freien Tag");
+    const vorher = (await kk.anfrage("status", {})).handles;
+    await wirftText(kk.anfrage("kurve", { def: { art: "linie", a: [0, 0, 0], b: [1, 0, 0] } }), "geometrie_fehlgeschlagen", AUFGEBRAUCHT);
+    assert.equal((await kk.anfrage("status", {})).handles, vorher, "die letzte Absage hat ein Handle hinterlassen");
+    const nachher = await kk.anfrage("info", { handle: g });
+    assert.deepEqual([nachher.flaechen.map((f) => f.tag), nachher.kanten.map((e) => e.tag)], [oben.slice(0, nf), oben.slice(nf)], "die gelesenen Tags haben sich geändert");
+  } finally {
+    await eigen.beenden();
+  }
+});
+
+// Anfragen mit mehreren neuen Teilen am Ende des Tag-Zahlenbereichs: passt nur das erste noch, sagt die ganze Anfrage ab, und
+// kein Teil bleibt liegen – auch nicht das erste, das allein noch gepasst hätte. Der eingebaute Kern prüft den Bedarf aller
+// Teile, bevor er einen Tag vergibt. fwkern legt die Teile eines Imports nacheinander an und zählt bei regionen erst alle
+// Stücke des Teilers; bei einer Absage verwirft er alles, was in der Anfrage entstand, und setzt den Tag-Zähler auf den Stand
+// davor zurück. In beiden Kernen verbraucht eine abgesagte Anfrage also keinen Tag, beim Import wie bei Regionen. Reicht der
+// Bereich genau, nehmen beide an.
+await test("Ende des Tag-Zahlenbereichs bei Anfragen mit mehreren neuen Teilen (Regionen, BREP-Import zweier Zylinder): passt nur das erste noch, wird die ganze Anfrage abgewiesen – kein Handle bleibt, auch nicht das erste Teil, nichts im Rechner, kein Tag verbraucht (die nächste Linie bekommt den ersten freien); sind genau so viele Tags frei, wie beide Zylinder brauchen, nimmt der Import sie an", async () => {
+  const rechteckIn = async (kk: KernV2, x: number) => (await kk.anfrage("kurve", { def: { art: "polylinie", geschlossen: true, punkte: [[x, 0, 0], [x + 1, 0, 0], [x + 1, 1, 0], [x, 1, 0]] } })).kurve;
+  // BREP zweier Zylinder; die Zylinder selbst sind danach wieder frei
+  const zweiZylinder = async (kk: KernV2) => {
+    const zylinder = async (x: number) => (await kk.anfrage("primitiv", { def: { art: "zylinder", basis: [x, 0, 0], achse: [0, 0, 1], radius: 1, hoehe: 2 } })).koerper;
+    const zs = [await zylinder(0), await zylinder(5)];
+    const brep = (await kk.anfrage("exportieren", { format: "brep", handles: zs })).daten;
+    const z0 = await kk.anfrage("schreiben", { handle: zs[0], format: "brep-bin" });
+    await kk.anfrage("freigeben", { handles: zs });
+    return { brep, jeZylinder: z0.flaechenTags.length + z0.kantenTags.length };
+  };
+  const nichtsGeblieben = async (kk: KernV2, was: string, vorher: { handles: number; zaehler?: { handle: Handle; tag: Tag } }, lebend: Handle[]) => {
+    const nachher = await kk.anfrage("status", {});
+    assert.equal(nachher.handles, vorher.handles, `${was}: ein Teil ist als Handle geblieben`);
+    assert.deepEqual(nachher.zaehler, vorher.zaehler, `${was}: die Absage hat die Zähler verschoben`); // fwkern: ohne Zähler
+    assert.deepEqual(await kk.anfrage("aufraeumen", { lebend }), { freigegeben: 0, verbleibend: lebend.length }, `${was}: im Rechner ist etwas liegen geblieben`);
+  };
+  // 7 Tags frei: ein Bereich braucht im eingebauten Kern 5 (Fläche und vier Kanten), beide zusammen 10; fwkern zählt alle Stücke
+  // des Teilers, mehr als 7. Nach einer Linie sind 6 frei: ein Zylinder (3 Flächen, 3 Kanten) passt noch, zwei nicht.
+  {
+    const eigen = await eigenerKern();
+    try {
+      const kk = eigen.kern;
+      const kurven = [await rechteckIn(kk, 0), await rechteckIn(kk, 5)];
+      const { brep, jeZylinder } = await zweiZylinder(kk);
+      const lebend = [...kurven, await aufsEnde(kk, 7)];
+      const erster = TAG_ENDE - 7;
+      const vorRegionen = await kk.anfrage("status", {});
+      await wirftText(kk.anfrage("regionen", { ebene: BETT, kurven }), "geometrie_fehlgeschlagen", AUFGEBRAUCHT);
+      await nichtsGeblieben(kk, "regionen", vorRegionen, lebend);
+      assert.equal(await linienTag(kk), erster, "regionen: die Absage hat Tags verbraucht");
+      assert.ok(jeZylinder <= 6 && 2 * jeZylinder > 6, `ein Zylinder braucht ${jeZylinder} Tags`);
+      const vorImport = await kk.anfrage("status", {});
+      await wirftText(kk.anfrage("importieren", { format: "brep", daten: brep }), "geometrie_fehlgeschlagen", AUFGEBRAUCHT);
+      await nichtsGeblieben(kk, "importieren", vorImport, lebend);
+      assert.equal(await linienTag(kk), erster + 1, "importieren: die Absage hat Tags verbraucht");
+    } finally {
+      await eigen.beenden();
+    }
+  }
+  // Genau an der Grenze: mit 11 freien Tags, einem zu wenig für beide Zylinder, abgewiesen, ohne einen zu verbrauchen; mit 12
+  // angenommen – die Zylinder tragen die 12 letzten Tags (bis 2^32 − 3), danach weist eine Linie ab
+  for (const frei of [11, 12]) {
+    const eigen = await eigenerKern();
+    try {
+      const kk = eigen.kern;
+      const { brep, jeZylinder } = await zweiZylinder(kk);
+      assert.equal(jeZylinder, 6);
+      const lebend = [await aufsEnde(kk, frei)];
+      const vorher = await kk.anfrage("status", {});
+      if (frei < 12) {
+        await wirftText(kk.anfrage("importieren", { format: "brep", daten: brep }), "geometrie_fehlgeschlagen", AUFGEBRAUCHT);
+        await nichtsGeblieben(kk, "importieren mit einem Tag zu wenig", vorher, lebend);
+        assert.equal(await linienTag(kk), TAG_ENDE - frei, "importieren mit einem Tag zu wenig: die Absage hat Tags verbraucht");
+        continue;
+      }
+      const { koerper } = await kk.anfrage("importieren", { format: "brep", daten: brep });
+      assert.equal(koerper.length, 2, "der Import hat nicht beide Zylinder angelegt");
+      assert.equal((await kk.anfrage("status", {})).handles, vorher.handles + 2);
+      const tags: Tag[] = [];
+      for (const h of koerper) {
+        const i = await kk.anfrage("info", { handle: h });
+        tags.push(...i.flaechen.map((f) => f.tag), ...i.kanten.map((e) => e.tag));
+      }
+      assert.deepEqual(tags.sort((a, b) => a - b), Array.from({ length: 12 }, (_, i) => TAG_ENDE - 12 + i), "die Zylinder tragen nicht die letzten freien Tags");
+      await wirftText(kk.anfrage("kurve", { def: { art: "linie", a: [0, 0, 0], b: [1, 0, 0] } }), "geometrie_fehlgeschlagen", AUFGEBRAUCHT);
+    } finally {
+      await eigen.beenden();
+    }
+  }
+  // Eine Region bei genau 10 frei zählen die Kerne verschieden: der eingebaute braucht 5 Tags und nimmt an; fwkern zählt erst
+  // die Stücke des Teilers (2 Flächen, 8 Kanten – passt genau), vergibt ihnen Tags und sagt dann beim Bereich ab – die schon
+  // vergebenen Tags gehen dabei zurück
+  {
+    const eigen = await eigenerKern();
+    try {
+      const kk = eigen.kern;
+      const kurve = await rechteckIn(kk, 0);
+      const lebend = [kurve, await aufsEnde(kk, 10)];
+      const erster = TAG_ENDE - 10;
+      const vorher = await kk.anfrage("status", {});
+      const regionen = kk.anfrage("regionen", { ebene: BETT, kurven: [kurve] });
+      if (kernArt === "nativ") {
+        await wirftText(regionen, "geometrie_fehlgeschlagen", AUFGEBRAUCHT);
+        await nichtsGeblieben(kk, "eine Region", vorher, lebend);
+        assert.equal(await linienTag(kk), erster, "eine Region: die Absage hat Tags verbraucht");
+      } else {
+        const [region] = (await regionen).regionen;
+        const i = await kk.anfrage("info", { handle: region });
+        assert.deepEqual([...i.flaechen.map((f) => f.tag), ...i.kanten.map((e) => e.tag)].sort((a, b) => a - b), Array.from({ length: 5 }, (_, j) => erster + j));
+        assert.equal(await linienTag(kk), erster + 5);
+      }
+    } finally {
+      await eigen.beenden();
+    }
+  }
+});
+
+// Anfragen mit Zwischenständen am Ende des Tag-Zahlenbereichs: gezählt wird wie in fwkern das Ergebnis (ein Tag je Fläche und
+// Kante). Beim Hochziehen aus einer Kurve ist die Fläche nur Zwischenstand und bekommt keinen eigenen Tag – der fehlte sonst
+// am Ende dem Körper.
+await test("Ende des Tag-Zahlenbereichs beim Hochziehen aus einer Kurve: sind genau so viele Tags frei, wie der Körper braucht (6 Flächen und 12 Kanten), wird angenommen – die Kanten der Kurve bleiben, die übrigen 14 Tags sind die nächsten freien; ein größerer Körper wird vorher abgewiesen, ohne einen Tag zu verbrauchen", async () => {
+  const eigen = await eigenerKern();
+  try {
+    const kk = eigen.kern;
+    const kurve = async (punkte: Vec3[]) => (await kk.anfrage("kurve", { def: { art: "polylinie", geschlossen: true, punkte } })).kurve;
+    const viereck = await kurve([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]]);
+    const fuenfeck = await kurve([[3, 0, 0], [5, 0, 0], [5, 1, 0], [4, 2, 0], [3, 1, 0]]);
+    const kurvenKanten = (await kk.anfrage("info", { handle: viereck })).kanten.map((e) => e.tag);
+    await aufsEnde(kk, 18);
+    const vorher = (await kk.anfrage("status", {})).handles;
+    // Fünfeck: 7 Flächen und 15 Kanten, mehr als frei
+    await wirftText(kk.anfrage("hochziehen", { profil: fuenfeck, hoehe: 1 }), "geometrie_fehlgeschlagen", AUFGEBRAUCHT);
+    assert.equal((await kk.anfrage("status", {})).handles, vorher, "die Absage hat ein Handle hinterlassen");
+    const r = await kk.anfrage("hochziehen", { profil: viereck, hoehe: 1 });
+    const i = await kk.anfrage("info", { handle: r.koerper });
+    assert.ok(nahe(i.volumen, 1) && i.flaechen.length === 6 && i.kanten.length === 12, "kein Quader 1 × 1 × 1");
+    const kanten = i.kanten.map((e) => e.tag);
+    assert.ok(kurvenKanten.every((t) => kanten.includes(t)), "die Kanten der Kurve haben ihre Tags verloren");
+    const neu = [...i.flaechen.map((f) => f.tag), ...kanten.filter((t) => !kurvenKanten.includes(t))].sort((a, b) => a - b);
+    assert.deepEqual(neu, Array.from({ length: 14 }, (_, j) => TAG_ENDE - 18 + j), "die übrigen Tags sind nicht die nächsten freien");
+    assert.equal(await linienTag(kk), TAG_ENDE - 4);
+  } finally {
+    await eigen.beenden();
+  }
+});
+
+// lesen prüft, bevor es den Tag-Zähler setzt (wie fwkern, bei dem der Zählerstand bis zum Erfolg lokal bleibt): eine Absage am
+// Ende des Tag-Zahlenbereichs lässt ihn stehen – sonst entstünde danach kein neuer Körper mehr. Gesetzt wird er hinter den
+// höchsten gelesenen Tag, aber nie zurück (sonst kämen Tags doppelt vor); frische Tags einer fehlenden Art liegen dahinter.
+// Reicht der Bereich genau bis zum letzten Tag 2^32 − 3, wird angenommen. Die App schickt immer beide Tag-Arten, mit nur einer
+// kommt ein lesen nur über das Protokoll. Die Absage lautet in den Kernen verschieden (fwkern weist sie als Eingabe ab); beim
+// Öffnen eines Projekts gelten beide als beschädigte Daten. Ein eigener Kern, denn danach ist der Bereich erschöpft.
+await test("lesen am Ende des Tag-Zahlenbereichs: ohne Kanten-Tags, wenn frische nicht mehr in den Bereich passen, und mit allen Tags, wenn der höchste schon 2^32 − 2 ist, wird abgewiesen – kein Handle bleibt, der Tag-Zähler steht, wo er stand; Tags unter dem Zählerstand senken ihn nicht (frische liegen dahinter); reichen die Tags genau bis 2^32 − 3, wird angenommen, mit und ohne Kanten-Tags", async () => {
+  const eigen = await eigenerKern();
+  try {
+    const kk = eigen.kern;
+    const q = (await kk.anfrage("primitiv", { def: { art: "quader", ecke: [0, 0, 0], groesse: [1, 1, 1] } })).koerper;
+    const s = await kk.anfrage("schreiben", { handle: q, format: "brep-bin" });
+    const nf = s.flaechenTags.length;
+    const nk = s.kantenTags.length;
+    const n = nf + nk;
+    const reihe = (ab: number, anzahl: number) => Array.from({ length: anzahl }, (_, i) => ab + i);
+    const tagsVon = async (h: Handle) => {
+      const i = await kk.anfrage("info", { handle: h });
+      return [i.flaechen.map((f) => f.tag), i.kanten.map((e) => e.tag)];
+    };
+    const linie = () => kk.anfrage("kurve", { def: { art: "linie", a: [0, 0, 0], b: [1, 0, 0] } });
+    const absage: [KernFehler["code"], RegExp] = kernArt === "nativ" ? ["ungueltige_eingabe", /^Der Tag-Zahlenbereich ist ausgeschöpft\.$/] : ["geometrie_fehlgeschlagen", AUFGEBRAUCHT];
+    const t0 = await linienTag(kk);
+    const vorher = await kk.anfrage("status", {});
+    const faelle: [string, Anfragen["lesen"]][] = [
+      // Flächen-Tags bis 2^32 − 7, keine Kanten-Tags: für frische Kanten-Tags reicht der Bereich nicht mehr
+      ["ohne Kanten-Tags", { daten: s.daten, format: "brep-bin", flaechenTags: reihe(TAG_ENDE - 4 - nf, nf) }],
+      // alle Tags, der höchste 2^32 − 2: der Zähler stünde danach hinter dem Bereich
+      ["höchster Tag 2^32 − 2", { daten: s.daten, format: "brep-bin", flaechenTags: reihe(TAG_ENDE - n + 1, nf), kantenTags: reihe(TAG_ENDE - n + 1 + nf, nk) }],
+    ];
+    for (const [was, anfrage] of faelle) {
+      await wirftText(kk.anfrage("lesen", anfrage), ...absage);
+      const nachher = await kk.anfrage("status", {});
+      assert.equal(nachher.handles, vorher.handles, `${was}: ein Handle ist geblieben`);
+      assert.deepEqual(nachher.zaehler, vorher.zaehler, `${was}: die Absage hat die Zähler verschoben`); // fwkern: ohne Zähler
+    }
+    assert.equal(await linienTag(kk), t0 + 1, "eine Linie bekommt nicht den nächsten Tag");
+    // Tags unter dem Zählerstand (die eigenen des Würfels von eben): mit allen Tags gelesen bleibt der Zähler, wo er steht …
+    const alt = (await kk.anfrage("lesen", s)).handle;
+    assert.deepEqual(await tagsVon(alt), [s.flaechenTags, s.kantenTags]);
+    assert.equal(await linienTag(kk), t0 + 2, "lesen mit niedrigeren Tags hat den Zähler zurückgesetzt");
+    // … und ohne Kanten-Tags liegen die frischen hinter ihm, nicht hinter dem höchsten gelesenen Tag
+    const ohne = (await kk.anfrage("lesen", { daten: s.daten, format: "brep-bin", flaechenTags: s.flaechenTags })).handle;
+    const [fo, ko] = await tagsVon(ohne);
+    assert.deepEqual(fo, s.flaechenTags);
+    assert.deepEqual([...ko].sort((a, b) => a - b), reihe(t0 + 3, nk), "frische Kanten-Tags liegen nicht hinter dem Zählerstand");
+    const w = (await kk.anfrage("primitiv", { def: { art: "quader", ecke: [2, 0, 0], groesse: [1, 1, 1] } })).koerper;
+    assert.equal(Math.min(...(await tagsVon(w)).flat()), t0 + 3 + nk, "der Würfel bekommt nicht die nächsten Tags");
+    await kk.anfrage("freigeben", { handles: [q, alt, ohne, w] });
+    // Genau bis zum letzten Tag 2^32 − 3: erst ohne Kanten-Tags (der höchste Flächen-Tag 2^32 − 15, die frischen Kanten-Tags
+    // füllen den Bereich bis zum Ende), dann mit allen Tags, der höchste 2^32 − 3 – beides angenommen, danach weist eine Linie ab
+    const bisEnde = reihe(TAG_ENDE - nk - nf, nf);
+    const [f1, k1] = await tagsVon((await kk.anfrage("lesen", { daten: s.daten, format: "brep-bin", flaechenTags: bisEnde })).handle);
+    assert.deepEqual(f1, bisEnde);
+    assert.deepEqual([...k1].sort((a, b) => a - b), reihe(TAG_ENDE - nk, nk), "die frischen Kanten-Tags reichen nicht genau bis 2^32 − 3");
+    await wirftText(linie(), "geometrie_fehlgeschlagen", AUFGEBRAUCHT);
+    const alle = reihe(TAG_ENDE - n, n);
+    const g = (await kk.anfrage("lesen", { daten: s.daten, format: "brep-bin", flaechenTags: alle.slice(0, nf), kantenTags: alle.slice(nf) })).handle;
+    assert.deepEqual(await tagsVon(g), [alle.slice(0, nf), alle.slice(nf)]);
+    await wirftText(linie(), "geometrie_fehlgeschlagen", AUFGEBRAUCHT);
+  } finally {
+    await eigen.beenden();
+  }
+});
+
+// K6 (Wiederherstellungsvertrag): ein neuer WASM-Worker liest jedes Handle unter derselben Nummer und setzt die
+// Zähler des alten fort. Den Neustart selbst prüft scripts/k6-test.ts über PortKern; hier nur die beiden Bausteine im
+// Kern. fwkern kennt beide nicht (sein Host stellt aus dem Journal wieder her): lesen.handle wird ignoriert, zaehler
+// abgelehnt.
 await test("K6-Bausteine: lesen unter Wunschnummer, zaehler hebt und senkt nie, status meldet Heap und Zähler", async () => {
   const q = await quader([0, 0, 0], [3, 4, 5]);
   const s = await k.anfrage("schreiben", { handle: q });
@@ -820,7 +1745,7 @@ await test("K6-Bausteine: lesen unter Wunschnummer, zaehler hebt und senkt nie, 
 // Nur WASM: OpenCascade-Objekte ohne delete() bleiben für immer im WASM-Speicher. Griff-Vorschauen laufen mit
 // 60 Anfragen/s – ein Leck füllt den Speicher in Minuten. Geprüft wird der Adapter-Code (alle Wege ohne
 // BOPAlgo/BRepCheck). Bekannt und nicht behebbar: replicad-opencascadejs selbst verliert je Boolean ~180 KB und
-// je BRepCheck_Analyzer ~275 KB (gemessen 18.10.2026, scripts/sonden/leck-*.ts) – ein Grund für fwkern.
+// je BRepCheck_Analyzer ~275 KB (gemessen mit scripts/sonden/leck-*.ts) – ein Grund für fwkern.
 if (kernArt === "wasm" && !ueberPort) // misst den Heap im eigenen Prozess – hinter dem Port lebt er im Worker
   await test("Speicher-Budget des Adapters über 1000 Zyklen (WASM-Heap)", async () => {
     const { getOC } = await import("replicad");
@@ -859,59 +1784,260 @@ if (kernArt === "wasm" && !ueberPort) // misst den Heap im eigenen Prozess – h
     await jsAufraeumen();
     const zuwachs = (heap() - vorher) / 2 ** 20;
     console.log(`    Heap ${(vorher / 2 ** 20).toFixed(0)} MB → +${zuwachs.toFixed(0)} MB nach 1000 Zyklen${gc ? "" : " (ohne --expose-gc)"}`);
-    // Budget 100 KB/Zyklus: vor dem Review waren es ~780 KB (Builder, Listen, BRepCheck ohne delete). Ein Rest von
+    // Budget 100 KB/Zyklus: früher waren es ~780 KB (Builder, Listen, BRepCheck ohne delete). Ein Rest von
     // ~25–60 KB/Zyklus bleibt auch mit häufigem GC – Grundrauschen von replicad/OCCT-WASM (Sonden in scripts/sonden/).
     assert.ok(zuwachs < 100, `WASM-Heap wächst um ${zuwachs.toFixed(0)} MB – Leck im Adapter`);
   });
 
 // Nur WASM: Kosten je Kegel genau messen. buffer.byteLength taugt dafür nicht – Emscripten wächst in Stufen von
 // +20 % (höchstens +96 MB), Werte „je Aufruf“ daraus sind grob gerastert (3,3 / 9,8 / 12,8 KB …) und haben im
-// Review zu falschen Schlüssen geführt. Gemessen wird die Belegung des Allokators, und zwar je Pfad in zwei frischen
+// zu falschen Schlüssen geführt. Gemessen wird die Belegung des Allokators, und zwar je Pfad in zwei frischen
 // Kindprozessen (0 und N Aufrufe): in einem Prozess zweimal gemessen driftet der Wert schon ohne Aufrufe um MB,
 // weil das Abzählen selbst den Heap wachsen lässt und zerstückelt. Frische Prozesse laufen dagegen identisch.
-// Stand 18.10.2026 (10 000 Aufrufe je Pfad): Primitiv + aufräumen kostet beim Zylinder ~4,8 KB, beim Kegel
+// Gemessen (10 000 Aufrufe je Pfad): Primitiv + aufräumen kostet beim Zylinder ~4,8 KB, beim Kegel
 // ~10,3 KB, beim Quader ~10,8 KB; info auf einen festen Kegel ~5 KB wie beim Zylinder. Die ~5,5 KB Mehrkosten des
 // Kegels bleiben in OCCT (roh: Profil ~4,2 KB + MakeRevol ~4,7 KB gegen MakeCylinder ~3,5 KB) – mit und ohne
 // delete() gleich, also kein Leck im Adapter. Die Kindprozesse liefern bitgleiche Werte, die Grenzen liegen ~60 %
 // darüber: ein BRepCheck je Kegel (+~20 KB), ein Boolean (~180 KB) oder festgehaltene Hüllen fallen sofort auf.
-async function speicherSonde(pfad: string, n: number): Promise<number> {
+// Modus der Sonde: „gc“ räumt alle 100 Aufrufe auch den JS-Speicher auf (echter Zuwachs: was danach belegt bleibt);
+// „ohneGc“ ruft gc() nie selbst – belegt zählt dann auch, was nur auf den Speicherbereiniger wartet (Hüllen von replicad
+// und Embind-Objekte ohne delete(), die ihr C++-Gegenstück erst beim Finalisieren freigeben). So wächst der Heap in der
+// App, wo der Bereiniger selten läuft, weil der JS-Speicher klein bleibt. „heap“: wie ohneGc, ohne vorab aufzublasen –
+// liefert die Heap-Größe (status.heap), also auch das Wachstum durch Zerstückelung.
+type SondenModus = "gc" | "ohneGc" | "heap";
+async function speicherSonde(pfad: string, n: number, modus: SondenModus = "gc"): Promise<{ belegt: number; vorher: number; heap: number }> {
   const { getOC } = await import("replicad");
   const oc = getOC() as { wasmMemory: WebAssembly.Memory; ___libc_malloc?: (n: number) => number; ___libc_free?: (p: number) => void };
   const malloc = oc.___libc_malloc, free = oc.___libc_free, gc = (globalThis as { gc?: () => void }).gc;
   if (!malloc || !free || !gc) throw new Error("Sonde braucht --expose-gc und ___libc_malloc/___libc_free aus replicad-opencascadejs");
+  if (!["gc", "ohneGc", "heap"].includes(modus)) throw new Error(`Unbekannter Sonden-Modus ${modus}`);
   const kegelDef = { art: "kegel" as const, basis: [0, 0, 0] as Vec3, achse: [0, 0, 1] as Vec3, radius1: 3, radius2: 1.5, hoehe: 2 };
   const fest = (await k.anfrage("primitiv", { def: kegelDef })).koerper;
   await k.anfrage("info", { handle: fest }); // BRepCheck einmal vorab (je Handle gemerkt)
   const profil = (await k.anfrage("kurve", { def: { art: "polylinie", geschlossen: true, punkte: [[5, 0, 0], [10, 0, 0], [10, 0, 10], [5, 0, 10]] } })).kurve;
   const achse = { punkt: [0, 0, 0] as Vec3, richtung: [0, 0, 1] as Vec3 };
-  const pfade: Record<string, () => Promise<unknown>> = {
-    kegel: () => k.anfrage("primitiv", { def: kegelDef }),
-    spitze: () => k.anfrage("primitiv", { def: { ...kegelDef, radius2: 0 } }),
-    zylinder: () => k.anfrage("primitiv", { def: { art: "zylinder", basis: [0, 0, 0], achse: [0, 0, 1], radius: 2, hoehe: 5 } }),
-    info: () => k.anfrage("info", { handle: fest }),
-    drehen: () => k.anfrage("drehen", { profil, achse }), // voller Umlauf: Nachtrag der ebenen Ringe
-    drehenTeil: () => k.anfrage("drehen", { profil, achse, winkel: 90, start: 45 }), // Startwinkel: Eintrag umbauen
+  const lebend: Handle[] = [fest, profil];
+  const anlegen = <T extends Handle>(h: T) => (lebend.push(h), h);
+  // Körper B für die Anfragen an einen gewöhnlichen Körper: Quader 20³ vereint mit einer Kugel r 8 an seiner Ecke, minus
+  // ein Zylinder r 3 durch die Mitte (ebene, zylindrische und Kugelflächen, Kreise und Schnittkurven als Kanten)
+  const prim = async (def: Primitiv) => anlegen((await k.anfrage("primitiv", { def })).koerper);
+  const koerperB = async () => {
+    const v = anlegen((await k.anfrage("boolean", { art: "vereinen", ziel: await prim({ art: "quader", ecke: [0, 0, 0], groesse: [20, 20, 20] }), werkzeuge: [await prim({ art: "kugel", mitte: [20, 20, 20], radius: 8 })] })).koerper);
+    const z = await prim({ art: "zylinder", basis: [10, 10, -5], achse: [0, 0, 1], radius: 3, hoehe: 40 });
+    const b = anlegen((await k.anfrage("boolean", { art: "abziehen", ziel: v, werkzeuge: [z] })).koerper);
+    // senkrechte Kante bei x = 0, y = 0 – weit weg von Kugel und Bohrung
+    const kante = (await k.anfrage("info", { handle: b })).kanten.find((e) => Math.hypot(e.mitte[0], e.mitte[1], e.mitte[2] - 10) < 1e-6)?.tag;
+    if (!kante) throw new Error("Sonde: Kante bei (0, 0, 10) fehlt");
+    return { v, z, b, kante };
   };
-  const f = pfade[pfad];
-  if (!f || !(n >= 0)) throw new Error(`Unbekannte Sonde ${pfad}:${n}`);
+  // Ein Zyklus rechnet, prüft, dass er angenommen bzw. abgelehnt wurde, und gibt das Ergebnis frei
+  const angenommen = async (p: Promise<{ koerper: Handle } | { handle: Handle }>) => {
+    const e = await p;
+    await k.anfrage("freigeben", { handles: ["koerper" in e ? e.koerper : e.handle] });
+  };
+  const abgelehnt = async (p: Promise<unknown>) => {
+    const e = await p.then(() => null, (x: unknown) => x);
+    if (!(e instanceof KernFehler) || e.code !== "geometrie_fehlgeschlagen") throw new Error(`Sonde: abgelehnt erwartet, kam ${e instanceof Error ? e.message : "ein Ergebnis"}`);
+  };
+  const gelesenFragen = async (s: Anfragen["lesen"], frage: (h: Handle) => Promise<unknown>) => {
+    const { handle } = await k.anfrage("lesen", s);
+    await frage(handle);
+    await k.anfrage("freigeben", { handles: [handle] });
+  };
+  const gelochtesRohr = async () => {
+    const zyl = (r: number, z0: number, h: number) => prim({ art: "zylinder", basis: [0, 0, z0], achse: [0, 0, 1], radius: r, hoehe: h });
+    const rohr = anlegen((await k.anfrage("boolean", { art: "abziehen", ziel: await zyl(20, 0, 24), werkzeuge: [await zyl(18, -1, 26)] })).koerper);
+    const werkzeuge: Handle[] = [];
+    for (let reihe = 0; reihe < 2; reihe++)
+      for (let i = 0; i < 44; i++) {
+        const phi = (2 * Math.PI * (i + 0.5 * reihe)) / 44;
+        werkzeuge.push(await prim({ art: "zylinder", basis: [15 * Math.cos(phi), 15 * Math.sin(phi), 8 + reihe * 8], achse: [Math.cos(phi), Math.sin(phi), 0], radius: 0.8, hoehe: 10 }));
+      }
+    return anlegen((await k.anfrage("boolean", { art: "abziehen", ziel: rohr, werkzeuge })).koerper);
+  };
+  // Platte 48 × 48 × 2 mit 12 × 12 Löchern Ø 1,6: Ober- und Unterseite haben je 144 Ränder und werden zum Vernetzen in
+  // Kacheln geteilt
+  const gelochtePlatte = async () => {
+    const werkzeuge: Handle[] = [];
+    for (let j = 0; j < 12; j++) for (let i = 0; i < 12; i++) werkzeuge.push(await prim({ art: "zylinder", basis: [2 + 4 * i, 2 + 4 * j, -1], achse: [0, 0, 1], radius: 0.8, hoehe: 4 }));
+    return anlegen((await k.anfrage("boolean", { art: "abziehen", ziel: await prim({ art: "quader", ecke: [0, 0, 0], groesse: [48, 48, 2] }), werkzeuge })).koerper);
+  };
+  const DREH: Matrix4 = [0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 3, 4, 5, 1];
+  const pfade: Record<string, () => Promise<() => Promise<unknown>>> = {
+    kegel: async () => () => k.anfrage("primitiv", { def: kegelDef }),
+    spitze: async () => () => k.anfrage("primitiv", { def: { ...kegelDef, radius2: 0 } }),
+    zylinder: async () => () => k.anfrage("primitiv", { def: { art: "zylinder", basis: [0, 0, 0], achse: [0, 0, 1], radius: 2, hoehe: 5 } }),
+    info: async () => () => k.anfrage("info", { handle: fest }),
+    drehen: async () => () => k.anfrage("drehen", { profil, achse }), // voller Umlauf: Nachtrag der ebenen Ringe
+    drehenTeil: async () => () => k.anfrage("drehen", { profil, achse, winkel: 90, start: 45 }), // Startwinkel: Eintrag umbauen
+    // hochziehen: eine geschlossene Kurve (die Fläche entsteht je Aufruf) und eine Region mit runder Kante
+    hochziehen: async () => () => angenommen(k.anfrage("hochziehen", { profil, hoehe: 5 })),
+    hochziehenRegion: async () => {
+      const kreis = anlegen((await k.anfrage("kurve", { def: { art: "kreis", mitte: [0, 0, 0], normale: [0, 0, 1], radius: 10 } })).kurve);
+      const [region] = (await k.anfrage("regionen", { ebene: { ursprung: [0, 0, 0], normale: [0, 0, 1], xRichtung: [1, 0, 0] }, kurven: [kreis] })).regionen.map(anlegen);
+      return () => angenommen(k.anfrage("hochziehen", { profil: region, hoehe: 5 }));
+    },
+    // Große Körper (Test „Speicher an großen Körpern“). An kleinen fällt nicht auf, was mit der Zahl der Teilformen
+    // wächst: eine Kopie der Eingabe, die je Aufruf liegen bleibt, oder ein Ergebnis, das seine Teilformen nicht mehr mit
+    // dem Operanden teilt. Stern: 60 gerade Kanten, als Kurve und als Region mit rundem Loch (eine gekrümmte Kante).
+    ...Object.fromEntries((["hochziehenStern", "hochziehenSternLoch"] as const).map((name) => [name, async () => {
+      const punkte: Vec3[] = Array.from({ length: 60 }, (_, i) => { const r = i % 2 ? 10 : 6, phi = (2 * Math.PI * i) / 60; return [r * Math.cos(phi), r * Math.sin(phi), 0]; });
+      const stern = anlegen((await k.anfrage("kurve", { def: { art: "polylinie", geschlossen: true, punkte } })).kurve);
+      if (name === "hochziehenStern") return () => angenommen(k.anfrage("hochziehen", { profil: stern, hoehe: 5 }));
+      const kreis = anlegen((await k.anfrage("kurve", { def: { art: "kreis", mitte: [0, 0, 0], normale: [0, 0, 1], radius: 3 } })).kurve);
+      const regionen = (await k.anfrage("regionen", { ebene: { ursprung: [0, 0, 0], normale: [0, 0, 1], xRichtung: [1, 0, 0] }, kurven: [stern, kreis] })).regionen.map(anlegen);
+      const infos = await Promise.all(regionen.map((h) => k.anfrage("info", { handle: h })));
+      const mitLoch = regionen[infos.findIndex((x) => x.kanten.length === 61)];
+      return () => angenommen(k.anfrage("hochziehen", { profil: mitLoch, hoehe: 5 }));
+    }])),
+    // Platte 50 × 50 × 5 mit 5 × 5 Löchern Ø 3, oben offen, Wand 0,5
+    schalePlatte: async () => {
+      const werkzeuge: Handle[] = [];
+      for (let j = 0; j < 5; j++) for (let i = 0; i < 5; i++) werkzeuge.push(await prim({ art: "zylinder", basis: [5 + 10 * i, 5 + 10 * j, -1], achse: [0, 0, 1], radius: 1.5, hoehe: 7 }));
+      const p = anlegen((await k.anfrage("boolean", { art: "abziehen", ziel: await prim({ art: "quader", ecke: [0, 0, 0], groesse: [50, 50, 5] }), werkzeuge })).koerper);
+      const oben = (await k.anfrage("info", { handle: p })).flaechen.find((f) => f.ebene && f.ebene.normale[2] > 0.99)!.tag;
+      return () => angenommen(k.anfrage("schale", { koerper: p, offen: [oben], dicke: 0.5, richtung: "innen" }));
+    },
+    // Lochplatte (144 Löcher), jeweils freigegeben und lebend (jedes Ergebnis bleibt, wie ein Stand im Verlauf):
+    // – „Durchbruch“: ein Klotz zwischen vier Löchern hindurch; nichts zu vereinen
+    // – „Ecke“: ein Klotz an der Ecke schneidet das erste Loch an; dessen Mantel fällt am Saum in zwei Stücke, die wieder
+    //   eine Fläche werden
+    // – „Buendig“: ein Klotz bündig an der Seite; Deck-, Boden- und Vorderfläche werden mit seinen vereint – die Deckfläche
+    //   trägt alle 144 Lochränder
+    ...Object.fromEntries((["booleanPlatteDurchbruch", "booleanPlatteEcke", "booleanPlatteBuendig"] as const).flatMap((fall) => ["", "Lebend"].map((halten) => [fall + halten, async () => {
+      const p = await gelochtePlatte();
+      const q = await prim({ art: "quader", ...(fall === "booleanPlatteDurchbruch" ? { ecke: [3.2, 3.2, -1], groesse: [1.6, 1.6, 4] } : fall === "booleanPlatteEcke" ? { ecke: [-1, -1, -1], groesse: [3, 3, 4] } : { ecke: [-3, 0, 0], groesse: [3, 10, 2] }) });
+      const rechnen = () => k.anfrage("boolean", { art: fall === "booleanPlatteBuendig" ? "vereinen" : "abziehen", ziel: p, werkzeuge: [q] });
+      return halten ? async () => void anlegen((await rechnen()).koerper) : () => angenommen(rechnen());
+    }]))),
+    // schale: Quader 40 × 40 × 20 mit einer gerundeten Kante (r 1), oben offen – Wand 0,5 gelingt, Wand 3 scheitert
+    ...Object.fromEntries((["schaleJa", "schaleNein"] as const).map((name) => [name, async () => {
+      const q = await prim({ art: "quader", ecke: [0, 0, 0], groesse: [40, 40, 20] });
+      const kante = (await k.anfrage("info", { handle: q })).kanten.find((e) => Math.abs(e.a[2] - e.b[2]) > 1)!.tag;
+      const rund = anlegen((await k.anfrage("rundung", { koerper: q, kanten: [kante], radius: 1 })).koerper);
+      const oben = (await k.anfrage("info", { handle: rund })).flaechen.find((f) => f.ebene && f.ebene.normale[2] > 0.99)!.tag;
+      const schale = (dicke: number) => k.anfrage("schale", { koerper: rund, offen: [oben], dicke, richtung: "innen" });
+      return name === "schaleJa" ? () => angenommen(schale(0.5)) : () => abgelehnt(schale(3));
+    }])),
+    // lesende Anfragen an Körper B
+    infoB: async () => { const { b } = await koerperB(); return () => k.anfrage("info", { handle: b }); },
+    messenPunkt: async () => { const { b } = await koerperB(); return () => k.anfrage("messen", { a: { handle: b }, b: { punkt: [40, 40, 40] } }); },
+    // ein ganzer Körper gegen einen zweiten neben ihm: dazu die Prüfung „liegt einer im anderen“ (Eckpunkte gegen Körper)
+    messenKoerper: async () => { const { b } = await koerperB(); const q = await prim({ art: "quader", ecke: [35, -5, 0], groesse: [5, 5, 5] }); return () => k.anfrage("messen", { a: { handle: b }, b: { handle: q } }); },
+    // wechselnde Ziele: so viel kostet eine Messung, die noch nicht gemerkt ist
+    messenPunktNeu: async () => { const { b } = await koerperB(); let i = 0; return () => k.anfrage("messen", { a: { handle: b }, b: { punkt: [40 + (i++ % 997) * 1e-3, 40, 40] } }); },
+    messenKoerperNeu: async () => { const { b } = await koerperB(); const q = await prim({ art: "quader", ecke: [35, -5, 0], groesse: [5, 5, 5] }); let i = 0; return () => k.anfrage("messen", { a: { handle: b }, b: { handle: q, tag: undefined, nr: i++ } as never }); },
+    huelleMatrixNeu: async () => { const { b } = await koerperB(); let i = 0; return () => k.anfrage("huelle", { handle: b, matrix: [0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 3 + (i++ % 997) * 1e-3, 4, 5, 1] }); },
+    messenKante: async () => { const { b, kante } = await koerperB(); return () => k.anfrage("messen", { a: { handle: b, tag: kante }, b: { punkt: [-5, -5, 3] } }); },
+    huelle: async () => { const { b } = await koerperB(); return () => k.anfrage("huelle", { handle: b }); },
+    huelleMatrix: async () => { const { b } = await koerperB(); return () => k.anfrage("huelle", { handle: b, matrix: DREH }); },
+    tessVorschau: async () => { const { b } = await koerperB(); return () => k.anfrage("tessellieren", { handle: b, qualitaet: "vorschau" }); },
+    tessAnzeige: async () => { const { b } = await koerperB(); return () => k.anfrage("tessellieren", { handle: b, qualitaet: "anzeige" }); },
+    schreibenBin: async () => { const { b } = await koerperB(); return () => k.anfrage("schreiben", { handle: b, format: "brep-bin" }); },
+    schreibenText: async () => { const { b } = await koerperB(); return () => k.anfrage("schreiben", { handle: b, format: "brep-text" }); },
+    // ändernde Anfragen: rechnen und das Ergebnis freigeben
+    booleanJa: async () => { const { v, z } = await koerperB(); return () => angenommen(k.anfrage("boolean", { art: "abziehen", ziel: v, werkzeuge: [z] })); },
+    booleanNein: async () => {
+      // Fall 322: die Ergebnisprüfung lehnt ab (Schnittkante an der um 0,002° geneigten Seite nicht gefunden)
+      const zyl = (r: number, z0: number, h: number) => prim({ art: "zylinder", basis: [0, 0, z0], achse: [0, 0, 1], radius: r, hoehe: h });
+      const rohr = anlegen((await k.anfrage("boolean", { art: "abziehen", ziel: await zyl(ROHR_322.ra, 0, ROHR_322.h), werkzeuge: [await zyl(ROHR_322.ri, -1, ROHR_322.h + 2)] })).koerper);
+      const kurve = anlegen((await k.anfrage("kurve", { def: { art: "polylinie", punkte: PRISMA_322.punkte, geschlossen: true } })).kurve);
+      const w = anlegen((await k.anfrage("hochziehen", { profil: kurve, hoehe: PRISMA_322.hoehe, richtung: PRISMA_322.richtung })).koerper);
+      return () => abgelehnt(k.anfrage("boolean", { art: "abziehen", ziel: rohr, werkzeuge: [w] }));
+    },
+    rundungJa: async () => { const { b, kante } = await koerperB(); return () => angenommen(k.anfrage("rundung", { koerper: b, kanten: [kante], radius: 1 })); },
+    rundungNein: async () => { const { b, kante } = await koerperB(); return () => abgelehnt(k.anfrage("rundung", { koerper: b, kanten: [kante], radius: 30 })); },
+    faseJa: async () => { const { b, kante } = await koerperB(); return () => angenommen(k.anfrage("fase", { koerper: b, kanten: [kante], breite: 1 })); },
+    faseNein: async () => { const { b, kante } = await koerperB(); return () => abgelehnt(k.anfrage("fase", { koerper: b, kanten: [kante], breite: 30 })); },
+    einbacken: async () => { const { b } = await koerperB(); return () => angenommen(k.anfrage("einbacken", { handle: b, matrix: DREH })); },
+    lesenBin: async () => { const { b } = await koerperB(); const s = await k.anfrage("schreiben", { handle: b, format: "brep-bin" }); return () => angenommen(k.anfrage("lesen", s)); },
+    lesenText: async () => { const { b } = await koerperB(); const s = await k.anfrage("schreiben", { handle: b, format: "brep-text" }); return () => angenommen(k.anfrage("lesen", s)); },
+    // ungemerkte Wege: je Zyklus ein neu gelesener Körper B, eine lesende Anfrage darauf, freigeben – nichts davon darf
+    // nach dem Freigeben am Shape hängen bleiben (lesenBin allein ist die Vergleichsgröße)
+    lesenInfo: async () => { const { b } = await koerperB(); const s = await k.anfrage("schreiben", { handle: b, format: "brep-bin" }); return () => gelesenFragen(s, (h) => k.anfrage("info", { handle: h })); },
+    lesenTess: async () => { const { b } = await koerperB(); const s = await k.anfrage("schreiben", { handle: b, format: "brep-bin" }); return () => gelesenFragen(s, (h) => k.anfrage("tessellieren", { handle: h, qualitaet: "vorschau" })); },
+    // am Gemerkten vorbei, wie der Wächter von --unveraendert
+    infoFrisch: async () => { const { b } = await koerperB(); return () => k.anfrage("info", { handle: b, frisch: true }); },
+    // Rohr mit 88 radialen Löchern: die Mantelflächen werden bei jedem tessellieren in Sektoren geteilt (geteiltVernetzen);
+    // lesenSektoren rechnet Schnittebenen und Fangpunkte je Zyklus an einem neu gelesenen Körper und gibt ihn frei
+    tessSektoren: async () => { const h = await gelochtesRohr(); return () => k.anfrage("tessellieren", { handle: h, qualitaet: "vorschau" }); },
+    lesenSektoren: async () => { const s = await k.anfrage("schreiben", { handle: await gelochtesRohr(), format: "brep-bin" }); return () => gelesenFragen(s, (h) => k.anfrage("tessellieren", { handle: h, qualitaet: "vorschau" })); },
+    // Platte mit 144 Löchern: Ober- und Unterseite werden bei jedem tessellieren in Kacheln geteilt (die Schnittebenen
+    // sind gemerkt); lesenKacheln rechnet sie je Zyklus an einem neu gelesenen Körper und gibt ihn frei
+    tessKacheln: async () => { const h = await gelochtePlatte(); return () => k.anfrage("tessellieren", { handle: h, qualitaet: "vorschau" }); },
+    lesenKacheln: async () => { const s = await k.anfrage("schreiben", { handle: await gelochtePlatte(), format: "brep-bin" }); return () => gelesenFragen(s, (h) => k.anfrage("tessellieren", { handle: h, qualitaet: "vorschau" })); },
+    // Quader 10³, je Zyklus neu gelesen, mit einem bündigen Klotz vereint (ein Quader 15 × 10 × 10: das Vereinen läuft
+    // auf einer flachen Kopie, lokalVereinen), alles freigegeben. „Ort“: der Quader steht als verschobener Körper in der
+    // Datei (TopLoc_Location an der Wurzel, im Ergebnis an jeder Fläche, die er unverändert mitbringt) – „ohneOrt“ an
+    // derselben Stelle gebaut. Eine Location, die ohne Identity() gelöscht wird, hält ihre Ortskette für immer.
+    ...Object.fromEntries((["vereinenOrt", "vereinenOhneOrt"] as const).map((name) => [name, async () => {
+      const daten = await brepText((oc) => {
+        if (name === "vereinenOhneOrt") return new oc.BRepPrimAPI_MakeBox(new oc.gp_Pnt(1, 2, 3), 10, 10, 10).Shape();
+        const t = new oc.gp_Trsf();
+        t.SetTranslation(new oc.gp_Vec(1, 2, 3));
+        return new oc.BRepPrimAPI_MakeBox(10, 10, 10).Shape().Located(new oc.TopLoc_Location(t), false);
+      });
+      const klotz = await prim({ art: "quader", ecke: [11, 2, 3], groesse: [5, 10, 10] });
+      return async () => {
+        const { handle } = await k.anfrage("lesen", { daten, format: "brep-text" });
+        const r = await k.anfrage("boolean", { art: "vereinen", ziel: handle, werkzeuge: [klotz] });
+        await k.anfrage("freigeben", { handles: [r.koerper, handle] });
+      };
+    }])),
+    // info an einer je Zyklus neu gelesenen Lochplatte (150 Flächen, 444 Kanten)
+    lesenInfoPlatte: async () => { const s = await k.anfrage("schreiben", { handle: await gelochtePlatte(), format: "brep-bin" }); return () => gelesenFragen(s, (h) => k.anfrage("info", { handle: h })); },
+  };
+  const bauen = pfade[pfad];
+  if (!bauen || !(n >= 0)) throw new Error(`Unbekannte Sonde ${pfad}:${n}`);
+  const f = await bauen();
   const ruhe = async () => {
-    await k.anfrage("aufraeumen", { lebend: [fest, profil] });
-    gc();
-    await new Promise((r) => setTimeout(r, 0)); // FinalizationRegistry von replicad läuft danach
+    await k.anfrage("aufraeumen", { lebend });
+    if (modus !== "gc") return;
+    for (let i = 0; i < 3; i++) {
+      gc();
+      await new Promise((r) => setTimeout(r, 5)); // FinalizationRegistry von replicad läuft danach
+    }
   };
-  for (let i = 0; i < 300; i++) await f(); // einlaufen: Caches und kleine Löcher füllen
+  // einlaufen: Caches und kleine Löcher füllen (die teuren Anfragen an Körper B brauchen dafür weniger Aufrufe)
+  const einlauf = ["kegel", "spitze", "zylinder", "info", "drehen", "drehenTeil"].includes(pfad) ? 300 : ["tessSektoren", "lesenSektoren", "tessKacheln", "lesenKacheln", "lesenInfoPlatte", "schalePlatte"].includes(pfad) || pfad.startsWith("booleanPlatte") ? 5 : 50;
+  for (let i = 0; i < einlauf; i++) await f();
   await ruhe();
-  free(malloc(512 * 2 ** 20)); // Heap vorab aufblasen – während der Aufrufe wächst er dann nicht
+  // Belegt = Heap minus freier Rest. Der Rest wird abgezählt, während der Heap nicht wachsen kann (grow wirft, malloc
+  // liefert dann 0): Blöcke von 1 MB absteigend bis 16 Byte, so zählen auch die Lücken zwischen belegten Stücken; danach
+  // ist alles wieder frei. Mit Blöcken einer Größe blieben bis zu einige MB Lücken ungezählt, der Wert schwankte zwischen
+  // gleichen Läufen, und weil der Heap beim Abzählen wuchs, ließ sich in einem Prozess nur einmal zählen.
+  const groesse = (oc as { _malloc_usable_size?: (p: number) => number })._malloc_usable_size;
+  const zaehlen = (): number => {
+    const h = oc.wasmMemory.buffer.byteLength;
+    const speicher = oc.wasmMemory as WebAssembly.Memory & { grow: unknown };
+    speicher.grow = () => {
+      throw new RangeError("Sonde: der Heap wächst beim Abzählen nicht");
+    };
+    const bloecke: number[] = [];
+    let frei = 0;
+    try {
+      for (let s = 2 ** 20; s >= 16; s /= 2)
+        for (let p = malloc(s); p; p = malloc(s)) {
+          bloecke.push(p);
+          frei += groesse ? groesse(p) : s;
+        }
+    } finally {
+      delete (speicher as { grow?: unknown }).grow; // wieder die Methode von WebAssembly.Memory
+      for (const p of bloecke) free(p);
+    }
+    if (oc.wasmMemory.buffer.byteLength !== h) throw new Error("Sonde: der Heap ist beim Abzählen gewachsen");
+    return h - frei;
+  };
+  if (modus !== "heap") free(malloc(512 * 2 ** 20)); // Heap vorab aufblasen – während der Aufrufe wächst er dann nicht
+  const vorher = modus === "heap" ? 0 : zaehlen();
   for (let i = 0; i < n; i++) {
     await f();
     if (i % 100 === 99) await ruhe();
   }
   await ruhe();
-  // Belegt = Heap minus freier Rest; der Rest wird in 256-KB-Blöcken abgezählt, bis der Heap wachsen müsste
-  const BLOCK = 256 * 1024, h = oc.wasmMemory.buffer.byteLength;
-  let frei = 0;
-  while (malloc(BLOCK) && oc.wasmMemory.buffer.byteLength === h) frei += BLOCK;
-  return h - frei;
+  const h = oc.wasmMemory.buffer.byteLength;
+  if (modus === "heap") return { belegt: 0, vorher: 0, heap: h };
+  return { belegt: zaehlen(), vorher, heap: h };
 }
 
 if (kernArt === "wasm" && !ueberPort)
@@ -949,8 +2075,8 @@ await test("Aufräumen gibt nicht mehr gebrauchte Handles frei", async () => {
   assert.ok(nahe(await volumen(behalten), 1));
 });
 
-// Nur WASM, wie „Speicher je Kegel“: Stand 19.10.2026 (1000 Aufrufe je Pfad) kostet ein Teilumlauf (90° ab 45°) ~15 KB,
-// ein voller Umlauf ~16,6 KB. Bis zum Gutachten W0-2 waren es beim vollen Umlauf ~27,9 KB – ~15 KB davon BRepExtrema
+// Nur WASM, wie „Speicher je Kegel“: gemessen (1000 Aufrufe je Pfad) kostet ein Teilumlauf (90° ab 45°) ~15 KB,
+// ein voller Umlauf ~16,6 KB. Früher waren es beim vollen Umlauf ~27,9 KB – ~15 KB davon BRepExtrema
 // im Nachtrag der ebenen Ringe; der ordnet jetzt geometrisch zu. Die Grenzen liegen ~60 % darüber: BRepExtrema im
 // Nachtrag (+~15 KB), ein BRepCheck auf dem Polylinien-Profil (+~14 KB) oder dem Körper (+~275 KB), ein Boolean oder
 // ein Profil, das mit jedem Aufruf wächst, fallen sofort auf.
@@ -973,6 +2099,164 @@ if (kernArt === "wasm" && !ueberPort)
     console.log(`    je Aufruf: voller Umlauf ${kb.drehen.toFixed(1)} KB, 90° ab 45° ${kb.drehenTeil.toFixed(1)} KB`);
     assert.ok(kb.drehen < 27, `voller Umlauf kostet ${kb.drehen.toFixed(1)} KB je Aufruf (gemessen ~17 KB) – Leck im Drehpfad`);
     assert.ok(kb.drehenTeil < 24, `Teilumlauf kostet ${kb.drehenTeil.toFixed(1)} KB je Aufruf (gemessen ~15 KB) – Leck im Drehpfad`);
+  });
+
+// Nur WASM, wie „Speicher je Kegel“, aber in einem Kindprozess je Pfad: die Sonde zählt vor und nach den Aufrufen
+// (Zählen ohne Wachsen des Heaps, siehe speicherSonde – gleiche Werte wie zwei getrennte Prozesse). Ergebnis: Byte je Aufruf.
+// Höchstens vier Kinder gleichzeitig (je ~600 MB Adressraum, kaum belegt).
+async function speicherJeAufruf(pfade: Record<string, number>, n: number): Promise<Record<string, number>> {
+  const { execFile } = await import("node:child_process");
+  const { fileURLToPath } = await import("node:url");
+  const eins = (pfad: string) =>
+    new Promise<number>((ok, nein) =>
+      execFile(process.execPath, ["--expose-gc", fileURLToPath(import.meta.url), `--speicher-sonde=${pfad}:${n}`], { maxBuffer: 1 << 20 }, (err, aus) => {
+        if (err) return nein(err);
+        const r = JSON.parse(aus.trim().split("\n").pop()!) as { belegt: number; vorher: number };
+        ok((r.belegt - r.vorher) / n);
+      }),
+    );
+  const aus: Record<string, number> = {};
+  const offen = Object.keys(pfade);
+  await Promise.all(Array.from({ length: 4 }, async () => {
+    for (let p = offen.shift(); p; p = offen.shift()) aus[p] = await eins(p);
+  }));
+  const zuViel = Object.entries(pfade).filter(([p, grenze]) => !(aus[p] < grenze)).map(([p, grenze]) => `${p} ${aus[p].toFixed(0)} B (Grenze ${grenze} B)`);
+  console.log(`    je Aufruf (Byte): ${Object.keys(pfade).map((p) => `${p} ${aus[p].toFixed(0)}`).join(", ")}`);
+  assert.equal(zuViel.length, 0, `WASM-Heap wächst je Aufruf: ${zuViel.join("; ")}`);
+  return aus;
+}
+
+// Lesende Anfragen an einen Körper B (Quader ∪ Kugel − Zylinder) wachsen den Heap nicht: info, huelle, Fangpunkte und
+// brep-bin sind je Shape gemerkt, Messungen je Anfrage (wasmkern.ts, Eintrag.gemerkt, op_messen). Vorher (gemessen,
+// 200 Aufrufe, Byte je Aufruf): info 20 825, messen zum Punkt 10 670, zu einem Körper 18 039, zu einer Kante
+// 4 132, huelle 129, mit Matrix 1 057, tessellieren 14 126 (vorschau wie anzeige), schreiben brep-bin 16 368, brep-text 0 –
+// jede Rechnung legt Objekte an, deren Speicher dieser WASM-Build nie zurückgibt (siehe loesen in wasmkern.ts). Danach 0,
+// auch ohne gc() (Sonden-Modus ohneGc). Eine noch nicht gemerkte Messung (messen…Neu: das Ziel wechselt) kostet 1 728 Byte
+// zum Punkt und 4 790 zum Körper statt 10 670 bzw. 18 039: der Abstandsrechner wird wiederverwendet; der Rest sind Ecke,
+// Explorer und Punkte, deren Speicher der Build behält.
+if (kernArt === "wasm" && !ueberPort)
+  await test("Speicher je lesender Anfrage: info, messen, huelle, tessellieren, schreiben wachsen den WASM-Heap nicht", async () => {
+    const NULL = 64; // „kein Zuwachs“: weniger als 64 Byte je Aufruf (gemessen 0)
+    await speicherJeAufruf({
+      infoB: NULL, messenPunkt: NULL, messenKoerper: NULL, messenKante: NULL, huelle: NULL, huelleMatrix: NULL,
+      tessVorschau: NULL, tessAnzeige: NULL, schreibenBin: NULL, schreibenText: NULL,
+      messenPunktNeu: 3000, messenKoerperNeu: 7000,
+    }, 200);
+  });
+
+// Die ungemerkten Wege lesender Anfragen (die Messungen oben treffen nach dem Einlaufen nur noch Gemerktes). Je Zyklus
+// ein neu gelesener Körper B, eine Anfrage darauf, freigeben: was danach bleibt, hängt an keinem lebenden Körper mehr.
+// Gemessen (Byte je Zyklus, lesen allein 2 128): lesen → info 35 513 → 21 697, lesen → tessellieren 129 728 →
+// 18 562. Vorher hielten eigene Teilform-Hüllen (alsForm in info und den Fangpunkten; replicads Finalizer ruft nur
+// delete()) und der Adapter in BRepGProp_Face (Normale ebener Flächen, auch replicads normalAt) Flächen und Kanten des
+// freigegebenen Körpers fest, nach tessellieren über die Kanten auch das Netz. Ohne das Lösen der Hüllen allein: info
+// 29 719, tessellieren 129 728; mit BRepGProp_Face allein: info 34 298. Der Rest sind Objekte ohne Destruktor
+// (gp_*, GProp_GProps, Explorer) und ~2,5 KB, die BRepCheck behält.
+// info { frisch } auf einen lebenden Körper (Wächter von --unveraendert): 20 825 → 17 267 (die BRepCheck-Prüfung je
+// Anfrage ist jetzt dabei, BRepGProp_Face nicht mehr; mit ihm 23 063). Eine Hülle, die nur einen noch lebenden Körper
+// festhält, kostet hier nichts und ist so nicht zu sehen – das zeigen nur die Zyklen mit freigeben.
+// huelle mit wechselnder Matrix (nicht gemerkt): 729, unverändert; die Transformation ohne Kopie teilt alle Geometrie
+// mit dem lebenden Körper, eine liegengebliebene Form fiele hier nicht auf – wohl aber eine Kopie (copy = true: 15 839).
+// Zweiter Schritt: lesen → tessellieren 18 690 → 3 712. Die Fangpunkte liefen über replicads Kantenhülle (startPoint,
+// endPoint, pointAt, dazu Kreis und Achse): je Kante rund zehn Objekte ohne Destruktor. Jetzt ein Adapter je Kante und
+// die Punkte über D0 in einen Puffer, mit denselben Werten.
+if (kernArt === "wasm" && !ueberPort)
+  await test("Speicher je ungemerkter lesender Anfrage: lesen → info bzw. tessellieren → freigeben, info frisch, huelle mit neuer Matrix", async () => {
+    await speicherJeAufruf({ lesenInfo: 25000, lesenTess: 8000, infoFrisch: 20000, huelleMatrixNeu: 1500 }, 100);
+  });
+
+// Vernetzen in Sektoren (Zylindermantel mit 88 Löchern, jedes tessellieren teilt neu): gemessen (10 Aufrufe,
+// Byte je Aufruf) 1 184 496 → 103 146. Die Kopie des Splitters teilt sich ungeteilte Flächen und Kanten mit dem Körper;
+// vernetzt hielt jede Kante ein Polygon auf das Netz der neuen Teilstücke fest, solange der Körper lebt (ohne Clean der
+// Kopie: 1 184 491). Ohne builderAblegen für den Splitter (nur Clear): 174 474.
+// Danach: am lebenden Körper 40 598 → 5 696, an einem je Zyklus neu gelesenen Körper (lesenSektoren)
+// 1 009 082 → 24 453. Das Vernetzen selbst lässt nichts liegen, auch an einem neu gelesenen Körper (BRepMesh und
+// replicads Netzauszug, gemessen 0). Es lagen: der ganze Körper, festgehalten von der Argumentliste des Splitters (Append
+// gibt im WASM-Build eine Kopie des Elements zurück, siehe arrayZuListe), ein neuer Explorer je Fläche beim Zählen der
+// Ränder (639 Byte), die Fangpunkte und der Anfangspunkt jeder geteilten Kante über replicads Kantenhülle (Punkte,
+// Vektoren und Kopien der Kante ohne Destruktor; ihre Kurvenadapter gibt erst der Finalizer frei). Je Behebung allein
+// zurückgenommen: Argumentliste 814 808, Explorer 86 712, Fangpunkte 180 677, Kantenanfang 151 226 (am lebenden Körper
+// 40 598).
+if (kernArt === "wasm" && !ueberPort)
+  await test("Speicher je Vernetzen in Sektoren: tessellieren eines gelochten Zylindermantels wächst den WASM-Heap kaum", async () => {
+    await speicherJeAufruf({ tessSektoren: 15000, lesenSektoren: 50000 }, 10);
+  });
+// Vernetzen in Kacheln (Platte mit 144 Löchern, 10 Aufrufe, Byte je Aufruf), vorher → nachher: am lebenden Körper
+// 61 266 → 4 432, an einem je Zyklus neu gelesenen Körper (lesenKacheln) 659 837 → 80 253, aus denselben Gründen wie
+// beim Mantel. Je Behebung allein zurückgenommen: Argumentliste 364 298, Explorer 181 834, Fangpunkte 312 510,
+// Kantenanfang am lebenden Körper 61 275. Vom Rest sind 16 650 das Lesen selbst und rund 43 000 die Mittelpunkte der
+// 288 Kreiskanten (Kreis und Punkt aus dem Adapter wie in info, je rund 150 Byte ohne Destruktor).
+if (kernArt === "wasm" && !ueberPort)
+  await test("Speicher je Vernetzen in Kacheln: tessellieren einer Lochplatte wächst den WASM-Heap kaum", async () => {
+    await speicherJeAufruf({ tessKacheln: 15000, lesenKacheln: 120000 }, 10);
+  });
+
+// Ändernde Anfragen, je Zyklus rechnen und das Ergebnis freigeben. Ein TopoDS_Shape, eine Liste oder ein Explorer hält
+// ohne Nullify bzw. Clear/Init seine Shapes für immer (loesen in wasmkern.ts) – vorher blieb so jedes gelesene Shape
+// ganz liegen (gemessen, 100 Zyklen, Byte je Zyklus): lesen 12 379 (brep-bin) bzw. 16 633 (brep-text), danach
+// 2 128 (Speicher der Teilform-Hüllen und Explorer). boolean angenommen 8 544 → 5 856, abgelehnt 28 784 → 24 873
+// (zusätzlich ein zweiter Lauf des Builders auf zwei Punkten, builderAblegen). Von außen nicht freizugeben ist, was Builder
+// ohne Destruktor halten: rundung und fase angenommen 60 189 → 59 076 bzw. 59 668 → 58 820, abgelehnt 41 423 → 39 409
+// bzw. 41 590 → 39 281 (BRepFilletAPI_MakeFillet allein ~36 KB, dazu die Kopie des Körpers, die er hält), einbacken
+// 18 304 unverändert (BRepBuilderAPI_Transform hält die Kopie in seiner Karte). Die Grenzen dort sind Wächter gegen
+// weiteres Wachstum, keine Gegenprobe.
+// boolean, hochziehen und schale verändern ihre Eingaben nicht mehr (wasmkern.ts: boolesch, op_hochziehen, op_schale).
+// Byte je Aufruf, Stand 4e3eea9 → jetzt, mit dieser Sonde gemessen:
+// - boolean angenommen 4 546 → 2 658: nichts zu vereinen, also auf den Operanden selbst und ohne SimplifyResult; je
+//   Teilform der Eingaben eine Abfrage der Historie weniger. Abgelehnt (Fall 322) 23 562 → 26 453: dort wird der am
+//   Saum geteilte Rohrmantel wieder eine Fläche – das Vereinen läuft auf einer vollen Kopie des Ergebnisses, deren
+//   Hüllen bleiben liegen (16 Byte je Teilform und Vorkommen), und die Karten des Ergebnisses entstehen zweimal.
+// - hochziehen einer Rechteck-Kurve 5 462 → 5 382 (gerade Kanten: nichts kopiert), einer Kreis-Region 4 088 → 4 362
+//   (die gekrümmte Kante, ihr Draht und die Fläche sind neu; MakePrism hält sie mit dem Körper fest).
+// - schale angenommen 61 073 → 45 283, abgelehnt 51 984 → 17 592: gerechnet wird auf einer Kopie, dafür wird der
+//   Rechner danach geleert (schaleAblegen) und hält weder Kopie noch Zwischenstände.
+if (kernArt === "wasm" && !ueberPort)
+  await test("Speicher je ändernder Anfrage: rechnen und freigeben – lesen und boolean ohne liegengebliebene Shapes", async () => {
+    await speicherJeAufruf({
+      lesenBin: 3000, lesenText: 3000, booleanJa: 2900, booleanNein: 28000,
+      rundungJa: 75000, rundungNein: 50000, faseJa: 75000, faseNein: 50000, einbacken: 22000,
+      hochziehen: 5800, hochziehenRegion: 4700, schaleJa: 48500, schaleNein: 19000,
+    }, 100);
+  });
+
+// Locations im Vereinen (FlachKopie, inhaltGleich): TopLoc_Location erbt nicht von Standard_Transient, delete() ruft
+// also keinen Destruktor (siehe loesen in wasmkern.ts) – eine gelöschte Location hielte ihre Ortskette samt Datum
+// (gp_Trsf) für immer, auch nachdem der Körper freigegeben ist. Gemessen mit dieser Sonde (100 Zyklen, Byte je Zyklus):
+// ein verschobener Quader kostete 2 303 mehr als derselbe am Ort gebaut.
+if (kernArt === "wasm" && !ueberPort)
+  await test("Speicher je Vereinen eines verschobenen Körpers: Locations halten nach dem Freigeben nichts fest", async () => {
+    const aus = await speicherJeAufruf({ vereinenOrt: 20000, vereinenOhneOrt: 20000 }, 100);
+    const mehr = aus.vereinenOrt - aus.vereinenOhneOrt;
+    assert.ok(mehr < 600, `verschoben ${mehr.toFixed(0)} Byte je Zyklus mehr als am Ort gebaut (Grenze 600)`);
+  });
+
+// Dieselben Wege an großen Körpern, je Aufruf und je lebendem Ergebnis (jedes Ergebnis bleibt, wie ein Stand im
+// Verlauf – der hält bis zu 200). An den kleinen Körpern oben fällt nicht auf, was mit der Zahl der Teilformen wächst.
+// Byte je Aufruf, Stand 4e3eea9 → jetzt (20 Aufrufe):
+// - Lochplatte (150 Flächen, 444 Kanten) minus Klotz zwischen den Löchern, nichts zu vereinen: freigegeben
+//   71 518 → 70 528, lebend 95 677 → 94 660. Das Ergebnis teilt jede unberührte Teilform mit der Platte. (Auf einer
+//   Kopie aller Operanden gerechnet waren es 138 154 und 360 084 an der Ecke – jedes Ergebnis mit eigener Topologie.)
+// - Klotz an der Ecke, ein angeschnittener Lochmantel wird am Saum wieder eine Fläche: 71 345 → 173 022, lebend
+//   97 342 → 199 006. Vereint wird auf einer vollen Kopie des Ergebnisses (das Vereinen baut auch an Teilformen, die
+//   keine vereinte Fläche berühren – an Ecken, an der Polkante einer Kugel; auf dem Ergebnis selbst veränderte es so
+//   die Eingaben, Test „Vereinen an einer Kugel mit Polkante …“); danach wird, was es nicht angefasst hat, wieder die
+//   Teilform der Platte. Liegen bleiben die Hüllen der Kopie und des Rückbaus und die zweite Karte des Ergebnisses.
+//   (Alles auf einer Kopie der Operanden gerechnet: 153 246 und 375 176.)
+// - Klotz bündig an der Seite, Deck- und Bodenfläche mit allen 288 Lochrändern werden vereint: 72 170 → 185 463,
+//   lebend 95 507 → 208 791. Die vereinte Deckfläche behält die Ebene der Platte, die Lochränder ihre Kurven darauf –
+//   sie und die Lochmäntel werden wieder die der Platte (auf einer Kopie der Operanden: 153 056 und 375 699).
+// - hochziehen eines Sterns mit 60 geraden Kanten 62 654 → 61 675, mit rundem Loch 68 026 → 67 702; schale einer Platte
+//   mit 25 Löchern 262 564 → rund 192 300 bis 193 900.
+// Wo „rund“ steht, schwankt der Wert zwischen Läufen um bis zu 1,7 KB. Die Grenzen liegen 2,5 bis 5 % über den
+// Messwerten: eine Kopie, die liegen bleibt, oder ein Ergebnis, das nicht mehr teilt, kostet an diesen Körpern ein
+// Vielfaches davon.
+if (kernArt === "wasm" && !ueberPort)
+  await test("Speicher an großen Körpern: Boolean an der Lochplatte (144 Löcher) freigegeben und lebend, ohne und mit Vereinen; hochziehen eines Sterns mit 60 Kanten; schale einer Platte mit 25 Löchern", async () => {
+    await speicherJeAufruf({
+      booleanPlatteDurchbruch: 73500, booleanPlatteDurchbruchLebend: 98500, booleanPlatteEcke: 180000, booleanPlatteEckeLebend: 207000,
+      booleanPlatteBuendig: 193000, booleanPlatteBuendigLebend: 217000,
+      hochziehenStern: 64000, hochziehenSternLoch: 70500, schalePlatte: 200000,
+    }, 20);
   });
 
 // ── K0 freigeben ───────────────────────────────────────────────────────────
@@ -1234,8 +2518,8 @@ async function splineSoll(art: SplineArt, zug: number): Promise<{ pappus: number
 }
 
 await test("Drehen: Schleifen (Polylinie, Doppelecke, Rücklauf, Bogen) → ungueltige_eingabe bei 90° und 360°, kein Handle", async () => {
-  // Gutachten W0-2: die Schleife lieferte in WASM einen ungültigen Körper, nativ geometrie_fehlgeschlagen, bei 360° beide
-  // einen „gültigen“ Körper mit Volumen 0
+  // Regression: die Schleife lieferte in WASM einen ungültigen Körper, nativ geometrie_fehlgeschlagen, bei 360°
+  // beide einen „gültigen“ Körper mit Volumen 0
   const polylinie = async (punkte: Vec3[]) => (await k.anfrage("kurve", { def: { art: "polylinie", geschlossen: true, punkte } })).kurve;
   const profile: [string, Handle][] = [
     ["Schleife", await polylinie([[5, 0, 0], [10, 0, 10], [5, 0, 10], [10, 0, 0]])],
@@ -1261,14 +2545,14 @@ await test("Drehen: Schleifen (Polylinie, Doppelecke, Rücklauf, Bogen) → ungu
   // Gegenproben: eine Kerbe (zwei Ringe in derselben Höhe) ist keine Schleife – V = π·(15² − 5²)·10 − π·(12² − 10²)·5.
   const kerbe = await polylinie([[5, 0, 0], [10, 0, 0], [10, 0, 5], [12, 0, 5], [12, 0, 0], [15, 0, 0], [15, 0, 10], [5, 0, 10]]);
   assert.ok(nahe(await volumen((await drehen(kerbe)).koerper), 1780 * Math.PI));
-  // Zweitmeinung: an diesem Dreieck endet eine Kante bei x = 8,399999999999999, die nächste beginnt bei 8,4 – der
+  // An diesem Dreieck endet eine Kante bei x = 8,399999999999999, die nächste beginnt bei 8,4 – der
   // Vorzeichentest sah dort einen Schnitt. 90° nach Pappus: Fläche 36,85, x̄ = 9,9 → V = 2π·36,85·9,9 / 4.
   const dreieck = await polylinie([[7.9, 0, 7.6], [13.4, 0, 5.4], [8.4, 0, 20.8]]);
   assert.ok(nahe(await volumen((await drehen(dreieck, { winkel: 90 })).koerper), (Math.PI * 36.85 * 9.9) / 2));
 });
 
 await test("Drehen: B-Spline mit 20 001 Knoten (~180 000 Stützstellen) – kein Stapelüberlauf, Volumen nach Pappus", async () => {
-  // Zweitmeinung: Math.min(...stützstellen) warf ab ~1,3·10⁵ Werten RangeError → geometrie_fehlgeschlagen.
+  // Math.min(...stützstellen) warf ab ~1,3·10⁵ Werten RangeError → geometrie_fehlgeschlagen.
   // Alle Pole auf x = 3 → der Spline ist die Strecke x = 3; Profil 3…8 × 0…10, 90° → V = 2π·275 / 4.
   const profil = await brepLesen(await brepText((oc) => {
     const n = 20001;
@@ -1287,7 +2571,7 @@ await test("Drehen: B-Spline mit 20 001 Knoten (~180 000 Stützstellen) – kein
 });
 
 await test("Drehen: Achsnähe – bis 1e-7 auf der Achse, −5e-7 schneidet, +5e-7 ist eine Haarbohrung (beide Kerne gleich)", async () => {
-  // Gutachten W0-2: mit der alten Grenze 1e-6 scheiterten −1e-6…−1e-7 in beiden Kernen mit geometrie_fehlgeschlagen
+  // Regression: mit der alten Grenze 1e-6 scheiterten −1e-6…−1e-7 in beiden Kernen mit geometrie_fehlgeschlagen
   for (const winkel of [90, 360]) {
     for (const x0 of [-5e-7, -2e-7]) await wirft(drehen(await profilXZ(x0, 10), { winkel }), "ungueltige_eingabe");
     // [x0, Flächen bei 360°]: auf der Achse 3 (Deckel, Boden, Mantel), mit Haarbohrung 4; Teilumlauf je + 2 Seiten
@@ -1301,7 +2585,7 @@ await test("Drehen: Achsnähe – bis 1e-7 auf der Achse, −5e-7 schneidet, +5e
 });
 
 await test("Drehen: Ellipse und B-Spline – Achsschnitt zwischen Stützstellen erkannt, knapp diesseits gültig", async () => {
-  // Gutachten W0-2: Ellipsen und Splines wurden nur an 64 Stützstellen abgetastet; ein Schnitt dazwischen gab
+  // Regression: Ellipsen und Splines wurden nur an 64 Stützstellen abgetastet; ein Schnitt dazwischen gab
   // geometrie_fehlgeschlagen oder (WASM) einen ungültigen Körper. Jetzt: Ellipse exakt, B-Spline über Pole + Nachschärfen
   const schneiden: [string, Handle][] = [
     ["Ellipse 1e-5 über der Achse", await brepLesen(await brepText(ellipse(3 - 1e-5)))],
@@ -1347,8 +2631,8 @@ await test("Drehen: Ellipse und B-Spline – Achsschnitt zwischen Stützstellen 
 });
 
 await test("Drehen: Ringe ohne Abstandsrechnung zugeordnet – zwei Ringe in einer Höhe, Scheibe an der Achse", async () => {
-  // Gutachten W0-2: der Nachtrag der ebenen Ringe eines vollen Umlaufs ordnet über Ebene + radialen Bereich zu (statt
-  // BRepExtrema, ~15 KB WASM-Heap). Die Kerbe hat zwei Ringe bei z = 0 – nur der Radius unterscheidet sie.
+  // Regression: der Nachtrag der ebenen Ringe eines vollen Umlaufs ordnet über Ebene + radialen Bereich zu
+  // (statt BRepExtrema, ~15 KB WASM-Heap). Die Kerbe hat zwei Ringe bei z = 0 – nur der Radius unterscheidet sie.
   const pruefen = async (punkte: [number, number][], ringe: Record<string, number>) => {
     const profil = (await k.anfrage("kurve", { def: { art: "polylinie", geschlossen: true, punkte: punkte.map(([x, z]) => [x, 0, z] as Vec3) } })).kurve;
     const quelle = await k.anfrage("info", { handle: profil });
@@ -1387,6 +2671,233 @@ await test("Fuzzy (K2): Tasche bis 1e-6 vor der Rückwand geht durch (10 Fläche
     assert.ok(nahe(i.volumen, soll), `Wand ${wand}: Volumen ${i.volumen} statt ${soll}`);
   }
 });
+
+// ── Fast achsparallele Werkzeuge ─────────────────────────────────
+// Volumenbilanz Fall 322 (scripts/volumenbilanz-test.ts): Rohr (außen R 68,75, Wand 2,33, Höhe 25,08) und ein Prisma
+// radial durch die Wand; die 0,72 mm kurze Seite seines Profils ist um 0,002° aus der Senkrechten geneigt (Versatz
+// 2,5e-5 mm) – wie die Voronoi-Löcher des Deko-Lampenschirms (plugins/deko, senkrechtStellen). Beide Kerne fanden die
+// Schnittkurve dieser fast achsparallelen Seitenfläche mit den Zylindern nicht: abziehen ließ das Rohr unverändert,
+// schneiden war leer, vereinen verlor sogar das Rohr. Vertrag: das Volumen stimmt, sonst ein Fehler – nie still falsch.
+// Sollwerte unabhängig vom Kern über den Rand des Profils (scripts/rohrschnitt.ts); dieselbe Rechnung mit genau
+// senkrechter Seite ist die Gegenprobe der Formel.
+// ROHR_322 und PRISMA_322 stehen oben bei der Speicher-Sonde (sie braucht sie, bevor die Suite läuft)
+await test("Prisma 0,002° durch die Rohrwand (Volumenbilanz Fall 322): abziehen, schneiden, vereinen – Volumen stimmt, sonst Fehler, nie still falsch", async () => {
+  const zylinder = async (r: number, z0: number, h: number) => (await k.anfrage("primitiv", { def: { art: "zylinder", basis: [0, 0, z0], achse: [0, 0, 1], radius: r, hoehe: h } })).koerper;
+  const rohr = (await k.anfrage("boolean", { art: "abziehen", ziel: await zylinder(ROHR_322.ra, 0, ROHR_322.h), werkzeuge: [await zylinder(ROHR_322.ri, -1, ROHR_322.h + 2)] })).koerper;
+  const vRohr = Math.PI * (ROHR_322.ra ** 2 - ROHR_322.ri ** 2) * ROHR_322.h, vr = await volumen(rohr);
+  assert.ok(Number.isFinite(vr) && nahe(vr, vRohr), `Rohr ${vr}`);
+  const prisma = async (punkte: Vec3[]) => {
+    const kurve = (await k.anfrage("kurve", { def: { art: "polylinie", punkte, geschlossen: true } })).kurve;
+    return (await k.anfrage("hochziehen", { profil: kurve, hoehe: PRISMA_322.hoehe, richtung: PRISMA_322.richtung })).koerper;
+  };
+  // Nicht endliche Soll- oder Messwerte bestünden jeden Vergleich, den eine Ablehnung überspringt – sie sind ein Fehler.
+  // `stoeren` (nur die Selbstprobe unten) verfälscht die Sollwerte
+  const endlich = (was: string, wert: number) => assert.ok(Number.isFinite(wert), `${was} ${wert} ist nicht endlich`);
+  type Soll = ReturnType<typeof rohrPrismaSchnitt>;
+  const faelle = async (punkte: Vec3[], geneigt: boolean, stoeren?: (r: Soll) => Soll) => {
+    let r = rohrPrismaSchnitt(punkte, PRISMA_322.richtung, PRISMA_322.hoehe, ROHR_322.ra, ROHR_322.ri);
+    if (stoeren) r = stoeren(r);
+    const vPrisma = r.prisma;
+    endlich("Sollwert Prisma", vPrisma);
+    endlich("Sollwert Schnitt", r.schnitt);
+    const w = await prisma(punkte);
+    const vw = await volumen(w);
+    endlich("Volumen Prisma", vw);
+    assert.ok(nahe(vw, vPrisma), "Prisma");
+    const aus: string[] = [], falsch: string[] = [];
+    for (const [art, soll] of [["abziehen", vRohr - r.schnitt], ["schneiden", r.schnitt], ["vereinen", vRohr + vPrisma - r.schnitt]] as const) {
+      const e = await k.anfrage("boolean", { art, ziel: rohr, werkzeuge: [w] }).catch((x: unknown) => x as KernFehler);
+      if (e instanceof Error) {
+        assert.ok(geneigt, `${art}: ${e.message}`);
+        assert.equal(e.code, "geometrie_fehlgeschlagen", `${art}: ${e.code} – ${e.message}`);
+        assert.match(e.message, /Werkzeug 1 von 1|Körper/, `${art}: der Fehler nennt nicht, was fehlt – ${e.message}`);
+        aus.push(`${art} abgelehnt („${e.message}“)`);
+        continue;
+      }
+      const v = await volumen(e.koerper);
+      endlich(`${art}: Volumen`, v);
+      aus.push(`${art} ${v.toFixed(3)}`);
+      if (nahe(v, soll)) continue;
+      falsch.push(`${art}: Volumen ${v.toFixed(6)} statt ${soll.toFixed(6)}`);
+    }
+    assert.equal(falsch.length, 0, `still falsch – ${falsch.join("; ")} (Rohr ${vRohr.toFixed(6)}, Prisma ${vPrisma.toFixed(6)})`);
+    return aus.join(", ");
+  };
+  // Gegenprobe der Formel: die kurze Seite genau senkrecht – beide Kerne rechnen das richtig, ohne Ausnahme
+  const senkrecht = PRISMA_322.punkte.map((p) => [...p] as Vec3);
+  senkrecht[2] = [senkrecht[1][0], senkrecht[1][1], senkrecht[2][2]];
+  const s = await faelle(senkrecht, false);
+  const g = await faelle(PRISMA_322.punkte, true);
+  console.log(`    senkrecht: ${s}\n    0,002° geneigt: ${g}`);
+  // Selbstprobe: ein nicht endlicher Sollwert fällt auf, auch wenn alle drei Booleans des geneigten Falls ablehnen
+  await assert.rejects(faelle(PRISMA_322.punkte, true, (r) => ({ ...r, schnitt: Number.NaN })), /Sollwert Schnitt NaN ist nicht endlich/);
+});
+
+// ── Ergebnisprüfung an künstlich falschen Ergebnissen (nur WASM im selben Prozess) ─────────────────────
+// Über den Test-Einstieg ergebnisPruefen (wasmkern.ts) bekommt die Prüfung ein Ergebnis samt Historie, wie es OpenCascade
+// bei einer verlorenen Schnittkante liefern könnte, und muss es ablehnen; richtige Ergebnisse nimmt sie an. Messfehler und
+// Ausnahmen in der Prüfung werden eingeschleust (abstandZu ersetzt, nur WASM). Nativ prüft derselbe Test über den
+// Test-Einstieg pruefen_boolean (native/src/fwkern/geometry.cpp, nicht im Protokoll) die C++-Prüfung (spur.cpp).
+if (!ueberPort) {
+  type Art3 = "vereinen" | "abziehen" | "schneiden";
+  type Pruefbar = { ergebnisPruefen(art: Art3, ziel: Handle, werkzeuge: Handle[], ergebnis: Handle, historie: TagHistorie): KernFehler | null | Promise<KernFehler | null>; abstandZu?: unknown };
+  const pk: Pruefbar =
+    kernArt === "wasm"
+      ? (k as unknown as Pruefbar)
+      : {
+          async ergebnisPruefen(art, ziel, werkzeuge, ergebnis, historie) {
+            const r = (await k.anfrage("pruefen_boolean" as never, { art, ziel, werkzeuge, ergebnis, historie } as never)) as unknown as { befund: { code: KernFehler["code"]; text: string; details?: Record<string, unknown> } | null };
+            return r.befund ? new KernFehler(r.befund) : null;
+          },
+        };
+  const flaechenTags = async (h: Handle) => (await k.anfrage("info", { handle: h })).flaechen.map((f) => f.tag);
+  // Historie, in der `bleibt` unverändert im Ergebnis steht und `weg` spurlos verschwindet
+  const nurDas = async (bleibt: Handle[], weg: Handle[]): Promise<TagHistorie> => ({
+    abbildung: [...(await Promise.all(bleibt.map(flaechenTags))).flat().map((t): [Tag, Tag[]] => [t, [t]]), ...(await Promise.all(weg.map(flaechenTags))).flat().map((t): [Tag, Tag[]] => [t, []])],
+    erzeugtAus: [],
+  });
+  const prismaZ = async (x0: number, y0: number, x1: number, y1: number, z0: number, h: number) => (await k.anfrage("hochziehen", { profil: await rechteck(x0, y0, x1, y1, z0), hoehe: h, richtung: [0, 0, 1] })).koerper;
+  const abgelehnt = (f: KernFehler | null, wie: RegExp, was: string) => {
+    assert.ok(f, `${was}: still angenommen`);
+    assert.equal(f.code, "geometrie_fehlgeschlagen", `${was}: ${f.code}`);
+    assert.match(f.message, wie, `${was}: ${f.message}`);
+  };
+
+  await test("Ergebnisprüfung je Körper: Werkzeug aus zwei Durchbrüchen, im Ergebnis nur einer → abgelehnt (abziehen, schneiden); richtig gerechnet → angenommen", async () => {
+    const ziel = await quader([0, 0, 0], [30, 20, 10]);
+    const p1 = await prismaZ(5, 5, 8, 8, -1, 12), p2 = await prismaZ(20, 5, 23, 8, -1, 12);
+    const w = (await k.anfrage("boolean", { art: "vereinen", ziel: p1, werkzeuge: [p2] })).koerper;
+    assert.equal((await k.anfrage("info", { handle: w })).koerper, 2, "Werkzeug aus zwei Körpern");
+    // Voraussetzung: das Werkzeug trägt die Flächen-Tags beider Prismen (vereinen getrennter Körper ändert keine Fläche)
+    const tw = new Set(await flaechenTags(w));
+    for (const t of [...(await flaechenTags(p1)), ...(await flaechenTags(p2))]) assert.ok(tw.has(t), `Tag ${t} eines Prismas fehlt im Werkzeug`);
+    const richtig = await k.anfrage("boolean", { art: "abziehen", ziel, werkzeuge: [w] });
+    assert.ok(nahe(await volumen(richtig.koerper), 6000 - 2 * 3 * 3 * 10), "richtig: beide Durchbrüche");
+    assert.equal(await pk.ergebnisPruefen("abziehen", ziel, [w], richtig.koerper, richtig.historie), null, "richtiges Ergebnis abgelehnt");
+    // künstlich falsch: Ergebnis und Historie von ziel − p1 bzw. ziel ∩ p1, geprüft als Boolean mit dem ganzen Werkzeug
+    const halb = await k.anfrage("boolean", { art: "abziehen", ziel, werkzeuge: [p1] });
+    abgelehnt(await pk.ergebnisPruefen("abziehen", ziel, [w], halb.koerper, halb.historie), /Werkzeug 1 von 1 \(Teil [12] von 2\) hat nichts abgezogen/, "abziehen: nur ein Durchbruch");
+    const schnitt = await k.anfrage("boolean", { art: "schneiden", ziel, werkzeuge: [w] });
+    assert.ok(nahe(await volumen(schnitt.koerper), 2 * 3 * 3 * 10), "richtig: beide Stücke");
+    assert.equal(await pk.ergebnisPruefen("schneiden", ziel, [w], schnitt.koerper, schnitt.historie), null, "richtiger Schnitt abgelehnt");
+    const halbSchnitt = await k.anfrage("boolean", { art: "schneiden", ziel, werkzeuge: [p1] });
+    abgelehnt(await pk.ergebnisPruefen("schneiden", ziel, [w], halbSchnitt.koerper, halbSchnitt.historie), /Werkzeug 1 von 1 \(Teil [12] von 2\) fehlt im Schnitt/, "schneiden: nur ein Stück");
+  });
+
+  await test("Ergebnisprüfung je Körper: Ziel aus zwei Quadern, ein Steg durch beide – ein Teil unverändert (abziehen) bzw. verloren (vereinen) → abgelehnt; richtig gerechnet → angenommen", async () => {
+    const a1 = await quader([0, 0, 0], [10, 10, 10]), a2 = await quader([20, 0, 0], [10, 10, 10]);
+    const ziel = (await k.anfrage("boolean", { art: "vereinen", ziel: a1, werkzeuge: [a2] })).koerper;
+    assert.equal((await k.anfrage("info", { handle: ziel })).koerper, 2, "Ziel aus zwei Körpern");
+    const tz = new Set(await flaechenTags(ziel));
+    for (const t of [...(await flaechenTags(a1)), ...(await flaechenTags(a2))]) assert.ok(tz.has(t), `Tag ${t} eines Quaders fehlt im Ziel`);
+    const steg = await prismaZ(4, 4, 26, 6, -1, 12); // x 4 … 26: je 6 mm in beide Quader, dazwischen frei
+    const richtig = await k.anfrage("boolean", { art: "abziehen", ziel, werkzeuge: [steg] });
+    assert.ok(nahe(await volumen(richtig.koerper), 2000 - 2 * 6 * 2 * 10), "richtig: beide Quader genutet");
+    assert.equal(await pk.ergebnisPruefen("abziehen", ziel, [steg], richtig.koerper, richtig.historie), null, "richtiges Ergebnis abgelehnt");
+    // künstlich falsch: nur a1 genutet, a2 steht unverändert daneben (Historie: a1 und Steg wie in a1 − Steg, a2 bleibt)
+    const r1 = await k.anfrage("boolean", { art: "abziehen", ziel: a1, werkzeuge: [steg] });
+    const halb = (await k.anfrage("boolean", { art: "vereinen", ziel: r1.koerper, werkzeuge: [a2] })).koerper;
+    const halbHistorie: TagHistorie = { abbildung: [...r1.historie.abbildung, ...(await nurDas([a2], [])).abbildung], erzeugtAus: [] };
+    abgelehnt(await pk.ergebnisPruefen("abziehen", ziel, [steg], halb, halbHistorie), /Der Körper \(Teil [12] von 2\) ist nicht richtig abgezogen/, "abziehen: ein Quader unverändert");
+    const ganz = await k.anfrage("boolean", { art: "vereinen", ziel, werkzeuge: [steg] });
+    assert.ok(nahe(await volumen(ganz.koerper), 2000 + 22 * 2 * 12 - 2 * 6 * 2 * 10), "richtig: Quader und Steg vereinigt");
+    assert.equal(await pk.ergebnisPruefen("vereinen", ziel, [steg], ganz.koerper, ganz.historie), null, "richtig Vereinigtes abgelehnt");
+    // künstlich falsch: a2 fehlt im vereinigten Körper (Historie von a1 ∪ Steg, a2 ohne Bild)
+    const ohne = await k.anfrage("boolean", { art: "vereinen", ziel: a1, werkzeuge: [steg] });
+    const ohneHistorie: TagHistorie = { abbildung: [...ohne.historie.abbildung, ...(await nurDas([], [a2])).abbildung], erzeugtAus: [] };
+    abgelehnt(await pk.ergebnisPruefen("vereinen", ziel, [steg], ohne.koerper, ohneHistorie), /Der Körper \(Teil [12] von 2\) ist beim Vereinen verloren gegangen/, "vereinen: ein Quader verloren");
+  });
+
+  await test("Ergebnisprüfung tastet das Flächeninnere ab: zwei Kugeln r 1,5, Mitten (0,0,0) und (0,2,0) – Ziel unverändert als Ergebnis → abgelehnt; richtig gerechnet stimmt das Volumen", async () => {
+    const kugel = async (mitte: Vec3) => (await k.anfrage("primitiv", { def: { art: "kugel", mitte, radius: 1.5 } })).koerper;
+    const a = await kugel([0, 0, 0]), b = await kugel([0, 2, 0]);
+    // Linse zweier Kugeln (r, Abstand d): π (4r + d)(2r − d)² / 12; die Nähte beider Kugeln liegen ganz außerhalb der
+    // anderen, ihre Flächenschwerpunkte sind die Mitten – nur Punkte im Flächeninnern treffen die Überlappung
+    const linse = (Math.PI * (4 * 1.5 + 2) * (2 * 1.5 - 2) ** 2) / 12, vk = (4 / 3) * Math.PI * 1.5 ** 3;
+    for (const [art, soll] of [["abziehen", vk - linse], ["schneiden", linse], ["vereinen", 2 * vk - linse]] as const) {
+      const v = await volumen((await k.anfrage("boolean", { art, ziel: a, werkzeuge: [b] })).koerper);
+      assert.ok(nahe(v, soll, 1e-4), `${art}: ${v} statt ${soll}`);
+      abgelehnt(await pk.ergebnisPruefen(art, a, [b], a, await nurDas([a], [b])), /Formwerk hat die Schnittkante nicht/, `${art}: Ziel unverändert`);
+    }
+  });
+
+  await test("Ergebnisprüfung bei getrennten Körpern: vereinen ohne einen der beiden → abgelehnt; abziehen ohne Wirkung und leerer Schnitt → angenommen; abziehen ohne Ziel → abgelehnt", async () => {
+    const a = await quader([0, 0, 0], [10, 10, 10]), b = await quader([30, 0, 0], [5, 5, 5]);
+    const ver = await k.anfrage("boolean", { art: "vereinen", ziel: a, werkzeuge: [b] });
+    assert.equal((await k.anfrage("info", { handle: ver.koerper })).koerper, 2, "vereinen getrennter Körper: zwei Körper");
+    abgelehnt(await pk.ergebnisPruefen("vereinen", a, [b], a, await nurDas([a], [b])), /Werkzeug 1 von 1 fehlt im vereinigten Körper/, "vereinen ohne das Werkzeug");
+    abgelehnt(await pk.ergebnisPruefen("vereinen", a, [b], b, await nurDas([b], [a])), /Der Körper ist beim Vereinen verloren gegangen/, "vereinen ohne das Ziel");
+    const ab = await k.anfrage("boolean", { art: "abziehen", ziel: a, werkzeuge: [b] });
+    assert.ok(nahe(await volumen(ab.koerper), 1000), "abziehen eines getrennten Werkzeugs");
+    assert.equal(await pk.ergebnisPruefen("abziehen", a, [b], a, await nurDas([a], [b])), null, "abziehen eines getrennten Werkzeugs abgelehnt");
+    const leer = await k.anfrage("boolean", { art: "schneiden", ziel: a, werkzeuge: [b] });
+    assert.equal(await volumen(leer.koerper), 0, "Schnitt getrennter Körper ist leer");
+    assert.equal(await pk.ergebnisPruefen("schneiden", a, [b], leer.koerper, await nurDas([], [a, b])), null, "leerer Schnitt abgelehnt");
+    abgelehnt(await pk.ergebnisPruefen("abziehen", a, [b], leer.koerper, await nurDas([], [a, b])), /Der Körper ist beim Abziehen verloren gegangen/, "abziehen ohne Ziel");
+  });
+
+
+  await test("Ergebnisprüfung bei deckungsgleichen Operanden (Mengenprobe): Z = W gleiche Quader – vereinen und schneiden mit leerem Ergebnis, abziehen mit Ergebnis = Z → abgelehnt; richtig gerechnet → angenommen", async () => {
+    // jeder Randpunkt des einen ist Rand des anderen – nur Proben knapp innerhalb entscheiden
+    const a = await quader([0, 0, 0], [10, 10, 10]), b = await quader([0, 0, 0], [10, 10, 10]);
+    for (const [art, soll] of [["vereinen", 1000], ["schneiden", 1000], ["abziehen", 0]] as const) {
+      const r = await k.anfrage("boolean", { art, ziel: a, werkzeuge: [b] });
+      assert.ok(nahe(await volumen(r.koerper), soll), `${art}: Volumen`);
+      assert.equal(await pk.ergebnisPruefen(art, a, [b], r.koerper, r.historie), null, `${art}: richtiges Ergebnis abgelehnt`);
+    }
+    // künstlich falsch: ein leerer Körper (Schnitt zweier getrennter Quader) bzw. das Ziel selbst als Ergebnis
+    const leer = (await k.anfrage("boolean", { art: "schneiden", ziel: await quader([30, 0, 0], [1, 1, 1]), werkzeuge: [await quader([40, 0, 0], [1, 1, 1])] })).koerper;
+    abgelehnt(await pk.ergebnisPruefen("vereinen", a, [b], leer, await nurDas([], [a, b])), /Der Körper ist beim Vereinen verloren gegangen/, "vereinen: leer");
+    abgelehnt(await pk.ergebnisPruefen("schneiden", a, [b], leer, await nurDas([], [a, b])), /Der Körper fehlt im Schnitt, obwohl sich beide überlappen/, "schneiden: leer");
+    abgelehnt(await pk.ergebnisPruefen("abziehen", a, [b], a, await nurDas([a], [b])), /Der Körper ist nicht richtig abgezogen/, "abziehen: Ergebnis = Ziel");
+  });
+
+  await test("Ergebnisprüfung je Randhülle: hohler Quader (außen ±3, Innenraum ±2) als Ziel, voller Quader ±2,5 als Werkzeug – vereinen mit unverändertem Ziel → abgelehnt; richtig gerechnet → angenommen", async () => {
+    const hohl = (await k.anfrage("boolean", { art: "abziehen", ziel: await quader([-3, -3, -3], [6, 6, 6]), werkzeuge: [await quader([-2, -2, -2], [4, 4, 4])] })).koerper;
+    const ih = await k.anfrage("info", { handle: hohl });
+    assert.ok(nahe(ih.volumen, 216 - 64) && ih.koerper === 1, "hohler Quader: ein Körper mit Innenraum");
+    // Voraussetzung: die erste Kante liegt auf der Außenhülle – ein einziger Punkt für den ganzen Rand verfehlte die innere
+    assert.ok(Math.max(...ih.kanten[0].mitte.map(Math.abs)) > 2.9, "erste Kante nicht auf der Außenhülle");
+    const voll = await quader([-2.5, -2.5, -2.5], [5, 5, 5]); // Rand 0,5 vom Rand des Ziels: getrennt
+    for (const [art, soll] of [["vereinen", 216], ["schneiden", 125 - 64], ["abziehen", 216 - 125]] as const) {
+      const r = await k.anfrage("boolean", { art, ziel: hohl, werkzeuge: [voll] });
+      assert.ok(nahe(await volumen(r.koerper), soll), `${art}: Volumen`);
+      assert.equal(await pk.ergebnisPruefen(art, hohl, [voll], r.koerper, r.historie), null, `${art}: richtiges Ergebnis abgelehnt`);
+    }
+    // künstlich falsch: das Ziel unverändert, das Werkzeug ohne Spur – die Innenhülle liegt im Werkzeug, darf also nicht
+    // Rand bleiben; das Werkzeug liegt ganz im Material des Ziels
+    abgelehnt(await pk.ergebnisPruefen("vereinen", hohl, [voll], hohl, await nurDas([hohl], [voll])), /Der Körper ist nicht richtig vereinigt/, "vereinen: Ziel unverändert");
+  });
+
+  // Werkzeug ganz im Ziel: Ziel und Werkzeug stehen unverändert im Ergebnis – das prüft der genaue Weg mit Messungen
+  const hohlraum = async () => ({ a: await quader([0, 0, 0], [10, 10, 10]), b: await quader([3, 3, 3], [2, 2, 2]) });
+  if (kernArt === "wasm") await test("Ergebnisprüfung: eine fehlgeschlagene Messung lehnt ab („ließ sich nicht prüfen“), statt still anzunehmen; das Ergebnis wird freigegeben", async () => {
+    const { a, b } = await hohlraum();
+    assert.ok(nahe(await volumen((await k.anfrage("boolean", { art: "abziehen", ziel: a, werkzeuge: [b] })).koerper), 992), "ohne Messfehler");
+    const vorher = await anzahlHandles();
+    pk.abstandZu = () => null;
+    try {
+      await wirftText(k.anfrage("boolean", { art: "abziehen", ziel: a, werkzeuge: [b] }), "geometrie_fehlgeschlagen", /ließ sich nicht prüfen/);
+    } finally {
+      delete pk.abstandZu;
+    }
+    assert.equal(await anzahlHandles(), vorher, "Ergebnis nicht freigegeben");
+  });
+
+  if (kernArt === "wasm") await test("Ergebnisprüfung: wirft die Prüfung selbst, wird das Ergebnis freigegeben", async () => {
+    const { a, b } = await hohlraum();
+    const vorher = await anzahlHandles();
+    pk.abstandZu = () => {
+      throw new Error("Prüfung gestört (Test)");
+    };
+    try {
+      await wirftText(k.anfrage("boolean", { art: "abziehen", ziel: a, werkzeuge: [b] }), "geometrie_fehlgeschlagen", /Prüfung gestört/);
+    } finally {
+      delete pk.abstandZu;
+    }
+    assert.equal(await anzahlHandles(), vorher, "Ergebnis-Handle liegt nach der Ausnahme noch im Kern");
+  });
+}
 
 await test("Hochziehen mit Auto-Boolean hinterlässt kein Zwischen-Handle", async () => {
   const platte = await quader([-30, -20, 0], [60, 40, 5]);
@@ -1432,7 +2943,7 @@ if (kernArt === "nativ")
       },
       { name: "Torus 120°", bauen: async (kern) => (await kern.anfrage("kurve", { def: { art: "kreis", mitte: [20, 0, 0], normale: [0, 1, 0], radius: 3 } })).kurve, extra: { winkel: 120 }, soll: (2 * Math.PI ** 2 * 20 * 9) / 3 },
       // Ellipse und B-Spline aus denselben BREP-Bytes: so prüft der Fall drehen selbst. Über kurve „spline“ gilt die
-      // Gleichheit noch nicht – WASM approximiert dort, fwkern interpoliert (Ticket vor VA/G5 drehprofil, protokoll.ts).
+      // Gleichheit noch nicht – WASM approximiert dort, fwkern interpoliert (siehe drehen in protokoll.ts).
       { name: "Ellipse 90° ab 10°", bauen: aus(await brepText(ellipse(3 + 1e-3))), extra: { winkel: 90, start: 10 }, soll: (30 * Math.PI ** 2 * 3.001) / 4 },
       { name: "B-Spline nahe der Achse 360°", bauen: aus(await brepText(splineProfil("haeufung", -0.0076))), extra: {} },
       { name: "B-Spline 200° ab 30°", bauen: aus(await brepText(splineProfil("gleichmaessig", -0.5))), extra: { winkel: 200, start: 30 } },
@@ -1485,8 +2996,8 @@ await test("Szenario Wandhalter direkt modelliert: Volumen, ein Überhang, 45°-
   assert.equal(u2.flaechen, 0, "nach der Stütze darf nichts mehr überhängen");
 });
 
-// ── F13 A4: flaechenVersetzen (eben) ─────────────────────────────────────────────────────────────────────────────
-// Quader 20 × 20 × 10 mit Ecke im Ursprung. Sollwerte analytisch (F13 A4 Tests 1–4, F11 B6 Nr. 3).
+// ── flaechenVersetzen (eben) ─────────────────────────────────────────────────────────────────────────────────────
+// Quader 20 × 20 × 10 mit Ecke im Ursprung. Sollwerte analytisch.
 const flaecheBei = (i: Info, n: Vec3, d: number) =>
   i.flaechen.find((f) => f.ebene && f.ebene.normale.every((x, j) => Math.abs(x - n[j]) < 1e-9) && Math.abs(f.ebene.ursprung[0] * n[0] + f.ebene.ursprung[1] * n[1] + f.ebene.ursprung[2] * n[2] - d) < 1e-6)!;
 async function wirftText(p: Promise<unknown>, code: KernFehler["code"], text: RegExp) {
@@ -1549,8 +3060,8 @@ await test("flaechenVersetzen: Platte mit Bohrung Ø 6 – Oberseite +5 → 6 00
   assert.equal(zyl.achse!.bohrung, true, "Info: Bohrung");
 });
 
-// ── F11 B6: flaechenVersetzen rund ──────────────────────────────────────────────────────────────────────────────
-// Platte 20 × 20 × 10 mit Durchgangsbohrung Ø 6 mittig: V = 4 000 − 90π (F11 B6 Nr. 2)
+// ── flaechenVersetzen rund ──────────────────────────────────────────────────────────────────────────────────────
+// Platte 20 × 20 × 10 mit Durchgangsbohrung Ø 6 mittig: V = 4 000 − 90π
 async function lochPlatte(tiefe = 12, unten = -1) {
   const q = await quader([0, 0, 0], [20, 20, 10]);
   const loch = (await k.anfrage("primitiv", { def: { art: "zylinder", basis: [10, 10, unten], achse: [0, 0, 1], radius: 3, hoehe: tiefe } })).koerper;
@@ -1664,6 +3175,35 @@ await test("flaechenVersetzen: Tasche 10 × 10 × 4 – Boden +2 / −5, Boden +
   assert.deepEqual([iw2.min[0], iw2.max[0]], [-2.5, 22.5]);
 });
 
+await test("flaechenVersetzen nach Eck-Rundung (1.2): Boden +2 und Seite +2 – koplanare Wände vereint, 8 Flächen / 18 Kanten, alle Flächen-Tags bleiben", async () => {
+  // Quader 20 × 20 × 15, eine Kante mit r 3 gerundet; die versetzte Fläche hat dadurch einen Bogen im Umriss.
+  // Sollvolumen: gerundeter Körper + Umriss-Fläche × 2 (Umriss = Rechteck − Eckzwickel 9 − 9π/4).
+  const zwickel = 9 - (9 * Math.PI) / 4;
+  for (const [name, kanteWahl, n, d, vRund, umriss] of [
+    ["senkrechte Kante, Boden", (e: Info["kanten"][0]) => nahe(e.mitte[0], 20) && nahe(e.mitte[1], 0) && Math.abs(e.a[2] - e.b[2]) > 1, [0, 0, -1], 0, 6000 - 15 * zwickel, 400 - zwickel],
+    ["obere Kante, Seite −X", (e: Info["kanten"][0]) => nahe(e.mitte[1], 0) && nahe(e.mitte[2], 15) && Math.abs(e.a[0] - e.b[0]) > 1, [-1, 0, 0], 0, 6000 - 20 * zwickel, 300 - zwickel],
+  ] as const) {
+    const q = await quader([0, 0, 0], [20, 20, 15]);
+    const kante = (await k.anfrage("info", { handle: q })).kanten.find(kanteWahl)!;
+    const rund = (await k.anfrage("rundung", { koerper: q, kanten: [kante.tag], radius: 3 })).koerper;
+    const i0 = await k.anfrage("info", { handle: rund });
+    assert.ok(nahe(i0.volumen, vRund), `${name}: V gerundet ${i0.volumen}`);
+    assert.equal(i0.flaechen.length, 7, name);
+    const r = await k.anfrage("flaechenVersetzen", { koerper: rund, flaechen: [flaecheBei(i0, [...n] as Vec3, d).tag], abstand: 2 });
+    const i1 = await k.anfrage("info", { handle: r.koerper });
+    assert.ok(i1.gueltig, name);
+    assert.ok(nahe(i1.volumen, vRund + umriss * 2), `${name}: V ${i1.volumen}`);
+    assert.equal(i1.flaechen.length, 8, `${name}: Flächen ${i1.flaechen.map((f) => f.typ).join(",")}`);
+    assert.equal(i1.kanten.length, 18, `${name}: Kanten`);
+    assert.equal(i1.flaechen.filter((f) => f.typ === "zylinder").length, 2, `${name}: Rundung und ihr Stück im Zuwachs`);
+    const tags = new Set(i1.flaechen.map((f) => f.tag));
+    for (const f of i0.flaechen) {
+      assert.ok(tags.has(f.tag), `${name}: Fläche ${f.tag} (${f.typ}) behält ihren Tag`);
+      assert.deepEqual(r.historie.abbildung.find((a) => a[0] === f.tag)?.[1], [f.tag], `${name}: Abbildung ${f.tag}`);
+    }
+  }
+});
+
 await test("flaechenVersetzen: Fase an der Oberkante, Oberseite −1 → WASM nicht_unterstuetzt, nativ 3 590 (Fasenfläche wächst)", async () => {
   const q = await quader([0, 0, 0], [20, 20, 10]);
   const i0 = await k.anfrage("info", { handle: q });
@@ -1683,7 +3223,7 @@ await test("flaechenVersetzen: Fase an der Oberkante, Oberseite −1 → WASM ni
   assert.ok(nahe(i1.flaechen.find((x) => x.tag === oben.tag)!.mitte[2], 9), "Oberseite behält ihren Tag (z = 9)");
 });
 
-// ── F13 A7: schale ───────────────────────────────────────────────────────────────────────────────────────────────
+// ── schale ───────────────────────────────────────────────────────────────────────────────────────────────────────
 await test("schale: Quader 40 × 20 × 10 oben offen – 2 innen 3 392, außen 4 672; Zylinder r 10 h 20, 1 innen 461π; Fehler", async () => {
   const q = await quader([0, 0, 0], [40, 20, 10]);
   const vorher = await abdruck(q);
@@ -1717,6 +3257,169 @@ await test("schale: Quader 40 × 20 × 10 oben offen – 2 innen 3 392, außen 4
   assert.equal(await abdruck(q), vorher, "Eingabe verändert");
 });
 
+await test("Hochziehen aus einem gelesenen Draht mit Bogen: 20 Aufrufe lassen den Draht unverändert, Zeichen für Zeichen; Bodenkanten und Mantel behalten ihre Herkunft", async () => {
+  // Halbkreis r 5 über der Sehne von (−5, 0) nach (5, 0), in der Bett-Ebene; Inhalt 12,5π
+  const draht = await brepLesen(await brepText((oc) => {
+    const Q = (x: number, y: number) => new oc.gp_Pnt(x, y, 0);
+    return drahtAus(oc, [new oc.BRepBuilderAPI_MakeEdge(new oc.GC_MakeArcOfCircle(Q(-5, 0), Q(0, 5), Q(5, 0)).Value()).Edge(), new oc.BRepBuilderAPI_MakeEdge(Q(5, 0), Q(-5, 0)).Edge()]);
+  }));
+  const di = await k.anfrage("info", { handle: draht });
+  assert.equal(di.kanten.length, 2, "der Draht hat Bogen und Sehne");
+  const bogen = di.kanten.find((e) => e.typ === "kreis")!.tag, sehne = di.kanten.find((e) => e.typ === "linie")!.tag;
+  const vorher = await formAbdruck(draht);
+  for (let i = 0; i < 20; i++) {
+    const hoehe = 2 + i * 0.5;
+    const r = await k.anfrage("hochziehen", { profil: draht, hoehe });
+    const info = await k.anfrage("info", { handle: r.koerper });
+    assert.ok(info.gueltig && nahe(info.volumen, 12.5 * Math.PI * hoehe), `Aufruf ${i + 1}: Volumen ${info.volumen} statt ${12.5 * Math.PI * hoehe}`);
+    const abb = new Map(r.historie.abbildung), aus = new Map(r.historie.erzeugtAus);
+    // Die Kanten des Drahts sind die Bodenkanten und behalten ihre Tags
+    for (const [name, tag, typ] of [["Bogen", bogen, "kreis"], ["Sehne", sehne, "linie"]] as const) {
+      assert.deepEqual(abb.get(tag), [tag], `Aufruf ${i + 1}: Abbildung ${name}`);
+      const unten = info.kanten.find((e) => e.tag === tag);
+      assert.ok(unten && unten.typ === typ && Math.abs(unten.a[2]) < 1e-9 && Math.abs(unten.b[2]) < 1e-9, `Aufruf ${i + 1}: ${name} ist nicht die Bodenkante`);
+    }
+    // Der runde Mantel stammt aus dem Bogen, die ebene Wand aus der Sehne
+    const rund = info.flaechen.find((f) => f.typ === "zylinder"), wand = info.flaechen.find((f) => f.ebene && Math.abs(f.ebene.normale[2]) < 0.5);
+    assert.deepEqual(aus.get(rund!.tag), [bogen], `Aufruf ${i + 1}: der runde Mantel stammt nicht aus dem Bogen`);
+    assert.deepEqual(aus.get(wand!.tag), [sehne], `Aufruf ${i + 1}: die Wand stammt nicht aus der Sehne`);
+    await k.anfrage("freigeben", { handles: [r.koerper] });
+    // fwkern zieht am Draht selbst hoch: dort wächst der Bogen mit jedem Aufruf (siehe Test „Hochziehen lässt Region …“)
+    if (kernArt !== "nativ") await formGleich(draht, vorher, `Der Draht nach ${i + 1}-mal hochziehen`);
+  }
+});
+
+await test("Boolean vereint, was zu vereinen ist, und nur das: bündige Quader, gestapelte Zylinder, geteilte Kante; eine Bohrung lässt alle übrigen Flächen stehen", async () => {
+  const zyl = async (basis: Vec3, radius: number, hoehe: number) => (await k.anfrage("primitiv", { def: { art: "zylinder", basis, achse: [0, 0, 1], radius, hoehe } })).koerper;
+  const zahl = async (h: Handle) => { const i = await k.anfrage("info", { handle: h }); assert.ok(i.gueltig, "Ergebnis ungültig"); return { flaechen: i.flaechen.length, kanten: i.kanten.length, volumen: i.volumen, info: i }; };
+  // Zwei Quader nebeneinander, oben, unten, vorn und hinten bündig: ein Quader
+  const a = await quader([0, 0, 0], [10, 10, 10]), b = await quader([10, 0, 0], [5, 10, 10]);
+  const vor = { a: await formAbdruck(a), b: await formAbdruck(b) };
+  for (let i = 0; i < 2; i++) {
+    const ab = await zahl((await k.anfrage("boolean", { art: "vereinen", ziel: a, werkzeuge: [b] })).koerper);
+    assert.deepEqual([ab.flaechen, ab.kanten], [6, 12], `bündige Quader (Aufruf ${i + 1}): ${ab.flaechen} Flächen, ${ab.kanten} Kanten statt 6 und 12`);
+    assert.ok(nahe(ab.volumen, 1500), "bündige Quader: Volumen");
+  }
+  if (kernArt !== "nativ") {
+    await formGleich(a, vor.a, "Der erste Quader nach dem Vereinen");
+    await formGleich(b, vor.b, "Der zweite Quader nach dem Vereinen");
+  }
+  // Ein Quader, der nur oben und unten bündig ist: die Seiten bleiben getrennt, oben und unten wird je eine Fläche
+  const c = await zahl((await k.anfrage("boolean", { art: "vereinen", ziel: a, werkzeuge: [await quader([10, 2, 0], [5, 6, 10])] })).koerper);
+  assert.deepEqual([c.flaechen, c.kanten], [10, 24], `Quader mit schmalerem Anbau: ${c.flaechen} Flächen, ${c.kanten} Kanten statt 10 und 24`);
+  // Zylinder auf Zylinder, gleicher Radius: ein Mantel, zwei Deckel
+  const z1 = await zyl([0, 0, 0], 4, 5), z2 = await zyl([0, 0, 5], 4, 3);
+  const zz = await zahl((await k.anfrage("boolean", { art: "vereinen", ziel: z1, werkzeuge: [z2] })).koerper);
+  assert.equal(zz.flaechen, 3, `gestapelte Zylinder: ${zz.flaechen} Flächen statt 3`);
+  assert.equal(zz.info.flaechen.filter((f) => f.typ === "zylinder").length, 1, "gestapelte Zylinder: der Mantel ist eine Fläche");
+  assert.ok(nahe(zz.volumen, 128 * Math.PI), "gestapelte Zylinder: Volumen");
+  // Zylinder mit anderem Radius darauf: nichts zu vereinen
+  const zr = await zahl((await k.anfrage("boolean", { art: "vereinen", ziel: z1, werkzeuge: [await zyl([0, 0, 5], 2, 3)] })).koerper);
+  assert.equal(zr.flaechen, 5, `Zylinder mit Zapfen: ${zr.flaechen} Flächen statt 5`);
+  // Eine Stufe wieder auffüllen: die Deckfläche und die Seiten werden wieder je eine Fläche, ihre Kanten je eine Kante
+  const stufe = (await k.anfrage("boolean", { art: "abziehen", ziel: a, werkzeuge: [await quader([5, -1, 5], [6, 12, 6])] })).koerper;
+  assert.deepEqual([(await zahl(stufe)).flaechen, (await zahl(stufe)).kanten], [8, 18], "Stufe: 8 Flächen, 18 Kanten");
+  const voll = await zahl((await k.anfrage("boolean", { art: "vereinen", ziel: stufe, werkzeuge: [await quader([5, 0, 5], [5, 10, 5])] })).koerper);
+  assert.deepEqual([voll.flaechen, voll.kanten], [6, 12], `aufgefüllte Stufe: ${voll.flaechen} Flächen, ${voll.kanten} Kanten statt 6 und 12`);
+  assert.ok(nahe(voll.volumen, 1000), "aufgefüllte Stufe: Volumen");
+  // Bohrung durch den Quader: nichts zu vereinen – die vier Seiten stehen mit ihren Tags im Ergebnis, Deckel und Boden
+  // behalten ihre Tags, der Quader bleibt, wie er war
+  const ai = await k.anfrage("info", { handle: a });
+  const r = await k.anfrage("boolean", { art: "abziehen", ziel: a, werkzeuge: [await zyl([5, 5, -1], 2, 12)] });
+  const loch = await zahl(r.koerper);
+  assert.deepEqual([loch.flaechen, loch.kanten], [7, 15], `Bohrung: ${loch.flaechen} Flächen, ${loch.kanten} Kanten statt 7 und 15`);
+  for (const f of ai.flaechen) {
+    assert.deepEqual(new Map(r.historie.abbildung).get(f.tag), [f.tag], `Bohrung: Abbildung der Fläche ${f.tag}`);
+    assert.equal(loch.info.flaechen.find((x) => x.tag === f.tag)?.typ, "eben", `Bohrung: Fläche ${f.tag} fehlt im Ergebnis`);
+  }
+  for (const e of ai.kanten) assert.ok(loch.info.kanten.some((x) => x.tag === e.tag), `Bohrung: Kante ${e.tag} fehlt im Ergebnis`);
+  if (kernArt !== "nativ") await formGleich(a, vor.a, "Der Quader nach allen Booleans");
+  // Ein Klotz, der von außen nur ein Stück einer Kante berührt: abziehen ändert nichts, die geteilte Kante wird wieder eine
+  const kante = await zahl((await k.anfrage("boolean", { art: "abziehen", ziel: a, werkzeuge: [await quader([10, 10, 3], [2, 2, 3])] })).koerper);
+  assert.deepEqual([kante.flaechen, kante.kanten], [6, 12], `Klotz an einer Kante: ${kante.flaechen} Flächen, ${kante.kanten} Kanten statt 6 und 12`);
+  assert.ok(nahe(kante.volumen, 1000), "Klotz an einer Kante: Volumen");
+});
+
+// Vereinen in einem Ergebnis, das Teilformen mit seinen Eingaben teilt: OpenCascade baut dabei an mehr als den vereinten
+// Flächen (an der entarteten Polkante der Kugel, an Ecken der Nachbarn). Nichts davon darf eine Eingabe erreichen – sonst
+// werden die Kugel und jeder Stand, der ihre Polkante trägt, ungültig. Ablauf aus einer Rasterkette, ohne Zufall.
+await test("Vereinen an einer Kugel mit Polkante in geteilten Ständen: der Boolean gelingt, Kugel und Vorstände bleiben Zeichen für Zeichen gleich und gültig", async () => {
+  const zyl = async (basis: Vec3, achse: Vec3, radius: number, hoehe: number) => (await k.anfrage("primitiv", { def: { art: "zylinder", basis, achse, radius, hoehe } })).koerper;
+  const kugel = (await k.anfrage("primitiv", { def: { art: "kugel", mitte: [5, 0, 2.5], radius: 3 } })).koerper;
+  const b1 = (await k.anfrage("boolean", { art: "vereinen", ziel: await quader([-5, -5, 2.5], [10, 7.5, 2.5]), werkzeuge: [await zyl([0, 5, 5], [1, 0, 0], 2, 5), kugel] })).koerper;
+  const profil = await rechteck(-5, -5, 1.5, 7, 7);
+  const b2 = (await k.anfrage("hochziehen", { profil, hoehe: 2.5, boolean: { art: "abziehen", ziel: b1 } })).koerper;
+  const werkzeuge = [await quader([-2.5, -5, 5], [7.5, 7.5, 2.5]), await zyl([5, 5, 2.5], [0, 0, 1], 3, 5), await quader([-5, 0, 5], [10, 7.5, 5])];
+  const staende = { kugel, b1, b2 };
+  const vor = new Map<Handle, string>();
+  for (const h of Object.values(staende)) vor.set(h, await formAbdruck(h));
+  const r = await k.anfrage("boolean", { art: "vereinen", ziel: b2, werkzeuge });
+  const i = await k.anfrage("info", { handle: r.koerper, frisch: true });
+  assert.ok(i.gueltig, "Ergebnis ungültig");
+  assert.ok(nahe(i.volumen, 859.2451, 1e-6), `Volumen ${i.volumen} statt 859,2451`);
+  assert.equal(i.flaechen.length, 18, `${i.flaechen.length} Flächen statt 18`);
+  for (const [name, h] of Object.entries(staende)) {
+    await formGleich(h, vor.get(h)!, `${name} nach dem Vereinen`);
+    assert.ok((await k.anfrage("info", { handle: h, frisch: true })).gueltig, `${name} nach dem Vereinen ungültig`);
+  }
+  // Die Kugel lässt sich weiter vernetzen und abziehen
+  const netz = await k.anfrage("tessellieren", { handle: kugel, qualitaet: "vorschau" });
+  assert.ok(netz.indizes.length > 0, "Kugel ohne Netz");
+  const rest = (await k.anfrage("boolean", { art: "abziehen", ziel: kugel, werkzeuge: [await quader([4, -1, -1], [2, 2, 2])] })).koerper;
+  assert.ok(nahe(await volumen(rest), 107.5541, 1e-5), `Kugel − Klotz: Volumen ${await volumen(rest)} statt 107,5541`);
+});
+
+// Rückbau nach dem Vereinen (FlachKopie.zurueckbauen): ShapeFix_Edge::FixSameParameter – Teil von
+// ShapeUpgrade_UnifySameDomain – hebt die Toleranz der Ecken über ShapeFix_ShapeTolerance::SetTolerance, ohne ihr
+// Kennzeichen „geändert“ zu setzen. Der Rückbau darf solche Ecken nicht als unangefasst wieder durch die Vorlage
+// ersetzen. Nachgestellt mit ShapeFix_Wire::FixEdgeCurves (derselbe Weg): eine Strecke 1e-4 neben einem Zylindermantel,
+// die Kurve auf dem Mantel wird ergänzt, Kante und Ecken bekommen eine größere Toleranz – an der Kopie.
+if (kernArt === "wasm" && !ueberPort)
+  await test("Rückbau nach dem Vereinen: Ecken, deren Toleranz ein Rechner ohne Kennzeichen hebt, bleiben die der Kopie – die Vorlage bleibt, wie sie war", async () => {
+    const oc = await occ();
+    const { FlachKopie } = await import("../src/kern2/wasm/wasmkern.ts");
+    const T = oc.TopAbs_ShapeEnum;
+    const alle = (s: unknown, art: unknown): OC[] => {
+      const aus: OC[] = [];
+      for (const ex = new oc.TopExp_Explorer(s, art, T.TopAbs_SHAPE); ex.More(); ex.Next()) aus.push(ex.Current());
+      return aus;
+    };
+    const tol = (v: OC) => oc.BRep_Tool.Tolerance(oc.TopoDS.Vertex(v)) as number;
+    const zyl = new oc.BRepPrimAPI_MakeCylinder(5, 10, 2 * Math.PI).Shape();
+    const mantel = oc.TopoDS.Face(alle(zyl, T.TopAbs_FACE).find((f) => new oc.BRepAdaptor_Surface(oc.TopoDS.Face(f), true).GetType() === oc.GeomAbs_SurfaceType.GeomAbs_Cylinder));
+    const vorlage = new oc.BRepBuilderAPI_MakeWire(new oc.BRepBuilderAPI_MakeEdge(new oc.gp_Pnt(5 + 1e-4, 0, 2), new oc.gp_Pnt(5 + 1e-4, 0.5, 6)).Edge()).Wire();
+    const vorher = alle(vorlage, T.TopAbs_VERTEX).map(tol);
+    assert.deepEqual(vorher, [1e-7, 1e-7], "Ecken der Vorlage");
+    const kopie = new FlachKopie(oc);
+    kopie.aufnehmen(vorlage);
+    kopie.kennzeichenLoeschen();
+    const rechner = new oc.ShapeFix_Wire(oc.TopoDS.Wire(kopie.form(vorlage)), mantel, 1e-7);
+    assert.ok(rechner.FixEdgeCurves(), "FixEdgeCurves hat nichts getan");
+    const zurueck = kopie.zurueckbauen(rechner.Wire());
+    const kante = oc.BRep_Tool.Tolerance(oc.TopoDS.Edge(alle(zurueck, T.TopAbs_EDGE)[0])) as number;
+    assert.ok(kante > 1e-3, `Kantentoleranz ${kante}: der Rechner hat sie nicht gehoben`);
+    for (const v of alle(zurueck, T.TopAbs_VERTEX)) assert.ok(tol(v) >= kante, `Ecke mit Toleranz ${tol(v)} unter der ihrer Kante (${kante}) – die Vorlage statt der Kopie`);
+    assert.deepEqual(alle(vorlage, T.TopAbs_VERTEX).map(tol), vorher, "Die Vorlage hat sich verändert");
+    kopie.ende();
+  });
+
+// Zuordnung einer Kante, die nach dem Vereinen nicht mehr dasteht (lokalVereinen): „weggefallen“ nur mit
+// topologischem Nachweis – alle ihre Flächen sind in einer aufgegangen (dann war sie innere Kante) oder es gibt keine
+// neue Kante zwischen ihnen. Liegen die Bilder ihrer Flächen auf zwei Flächen, läuft sie in einer Kante zwischen diesen
+// weiter; findet die Suche ihre Mitte dort nicht (zusammengefügte Splinekanten, Abstand über 1e-5), ist das kein
+// Nachweis, sondern unsicher – sonst verlöre sie still ihren Tag.
+if (kernArt === "wasm" && !ueberPort)
+  await test("Kantenzuordnung nach dem Vereinen: ohne Treffer zwischen zwei Flächen unsicher, nicht weggefallen", async () => {
+    const { kanteZuordnen } = await import("../src/kern2/wasm/wasmkern.ts");
+    assert.equal(kanteZuordnen(2, 1, [7]), 7, "ein Treffer");
+    assert.equal(kanteZuordnen(2, 3, [5, 6]), "unsicher", "zwei Treffer");
+    assert.equal(kanteZuordnen(2, 1, null), "unsicher", "Mitte nicht zu rechnen");
+    assert.equal(kanteZuordnen(1, 0, []), 0, "innere Kante zweier vereinter Flächen, keine neue Kante dort");
+    assert.equal(kanteZuordnen(1, 1, []), 0, "innere Kante zweier vereinter Flächen, die Naht der neuen liegt woanders");
+    assert.equal(kanteZuordnen(2, 1, []), "unsicher", "zwischen zwei Flächen ohne Treffer");
+    assert.equal(kanteZuordnen(2, 0, []), "unsicher", "zwischen zwei Flächen ohne neue Kante");
+  });
+
 // Restpunkt 0.8: Endet der Prozess (process.exit am Testende, App-Ende), während eine native Anfrage noch rechnet, kommt
 // ihr Abschluss erst im Aufräumen der Worker-Umgebung, wo kein JS mehr laufen darf. Früher warf node-addon-api dort
 // Napi::Error ohne Fänger → std::terminate (Exit 134, npm meldet 1) – je nach Zeitpunkt, also nur gelegentlich.
@@ -1736,6 +3439,16 @@ if (kernArt === "nativ" && !ueberPort)
     }
   });
 
-console.log(`\nAlle ${bestanden} Vertrags-Tests bestanden (Kern: ${kernArt}${ueberPort ? " über PortKern" : ""}).`);
+await alleBeenden();
+if (nurBeiwerk.size) console.log(`\nNicht gewertet – nur Netz oder Kennzeichen einer Eingabe sind anders: ${[...nurBeiwerk].map(([was, n]) => `${was} ×${n}`).join(", ")}`);
+if (veraendert.length) {
+  // Dieselbe Anfrage am selben Handle (eine Vorschau, die ihr Profil mit jedem Aufruf wachsen lässt) steht einmal da
+  const gruppen = new Map<string, string[]>();
+  for (const m of new Set(veraendert)) gruppen.set(m.split("\n")[0], [...(gruppen.get(m.split("\n")[0]) ?? []), m]);
+  const zeilen = [...gruppen.values()].map((g) => (g.length === 1 ? g[0] : `${g[0]}\n    … und ${g.length - 1}-mal mehr, zuletzt\n${g[g.length - 1].split("\n").slice(1).join("\n")}`));
+  console.error(`\n✗ ${veraendert.length} Anfrage(n) haben einen Eingabekörper verändert (Kern: ${kernArt}):\n  ${zeilen.join("\n  ")}`);
+  process.exit(1);
+}
+console.log(`\nAlle ${bestanden} Vertrags-Tests bestanden (Kern: ${kernArt}${ueberPort ? " über PortKern" : ""}${UNVERAENDERT ? `, Eingaben unverändert${GENAU ? " – Zeichen für Zeichen" : ""}` : ""}).`);
 console.log(`Gesamtzeit ${zeiten.reduce((s, [, ms]) => s + ms, 0).toFixed(0)} ms`);
 process.exit(0);

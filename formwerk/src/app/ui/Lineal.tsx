@@ -1,4 +1,4 @@
-// Lineal oben (18 px) und links (22 px) über der Ansicht (F13 A1): Marken aus dem Signal `lineal` (die Ansicht
+// Lineal oben (18 px) und links (22 px) über der Ansicht: Marken aus dem Signal `lineal` (die Ansicht
 // rechnet sie in lineal.ts, nur bei Kamera- oder Größenänderung), Zahlen in cm, die Ecke zeigt „cm“. Der Zeiger
 // erscheint als Marke auf beiden Linealen. Ein- und ausblenden über Ansicht → Lineal (Einstellung linealZeigen).
 

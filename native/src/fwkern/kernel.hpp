@@ -19,8 +19,10 @@ using Json = nlohmann::json;
 using Id = uint32_t;
 struct Error : std::runtime_error {
   std::string code;
-  Error(std::string c, std::string m)
-      : std::runtime_error(m), code(std::move(c)) {}
+  // optional (protokoll.ts Fehler.details), z. B. welches Werkzeug eines Booleans scheiterte; null: keine
+  Json details;
+  Error(std::string c, std::string m, Json d = nullptr)
+      : std::runtime_error(m), code(std::move(c)), details(std::move(d)) {}
 };
 struct Entry {
   TopoDS_Shape shape;
@@ -45,8 +47,10 @@ public:
   Entry &get(Id id);
   const Entry &get(Id id) const;
   TopoDS_Shape tagged(Id handle, Id tag) const;
+  // checked: der Aufrufer hat die Form (oder eine Form, die sie enthält) schon mit BRepCheck geprüft –
+  // die Prüfung ist bei großen Körpern der teuerste Teil von add und wird dann nicht wiederholt.
   Id add(const TopoDS_Shape &shape, const std::vector<Source> &sources = {},
-         Json *history = nullptr, bool newLines = false);
+         Json *history = nullptr, bool newLines = false, bool checked = false);
   Json geometry(const std::string &art, const Json &data);
   Json inspect(const std::string &art, const Json &data);
   Json io(const std::string &art, const Json &data);
@@ -69,9 +73,16 @@ std::vector<Id> handleIds(const Json &v);
 Id tagId(const Json &v);
 std::vector<Id> tagIds(const Json &v);
 void valid(const TopoDS_Shape &s);
-// F11 B6: Zylinderfläche umschließt Luft (Bohrung) – die Außennormale (mit Orientierung) zeigt zur Achse (wie WASM)
+// Zylinderfläche umschließt Luft (Bohrung) – die Außennormale (mit Orientierung) zeigt zur Achse (wie WASM)
 bool cylinderHole(const TopoDS_Face &face);
 double tolerance(const TopoDS_Shape &s, const std::string &quality);
+// Ergebnisprüfung (spur.cpp): prüft das Ergebnis eines Booleans gegen seine Operanden und wirft Error
+// geometrie_fehlgeschlagen mit details {operand, werkzeug, werkzeuge}, wenn es erkennbar falsch ist (Werkzeug ohne
+// Wirkung, verlorener Körper, durchdringende Teile). historie bildet Eingangs- auf Ergebnisflächen ab (Modified).
+void booleanPruefen(const std::string &art, const TopoDS_Shape &ziel, const std::vector<TopoDS_Shape> &werkzeuge,
+                    BRepBuilderAPI_MakeShape &historie, const TopoDS_Shape &ergebnis,
+                    const std::function<void()> &abbruch, const Message_ProgressRange &bereich = {},
+                    const std::function<bool(const TopoDS_Shape &)> &steht = {});
 TopoDS_Shape meshCopy(const TopoDS_Shape &s, const std::string &quality,
                       double *tol = nullptr,
                       const Message_ProgressRange &range = {});

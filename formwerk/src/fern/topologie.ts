@@ -1,7 +1,7 @@
 import { rollenLesen } from "../szene/rollen.ts";
-// Topologie aus dem Netz (F12 §2.4, D2): welche Flächen an einer Kante liegen, wie stark sie dort knicken (konvex,
+// Topologie aus dem Netz: welche Flächen an einer Kante liegen, wie stark sie dort knicken (konvex,
 // konkav, glatt), welche Zylinder und Kegel Bohrungen sind – ohne neuen Kern-Vertrag, nur aus dem tessellierten Netz
-// („anzeige“, je Handle zwischengespeichert wie die Fangpunkte). Dazu Strahl und Abstände im Netz für messen (D3):
+// („anzeige“, je Handle zwischengespeichert wie die Fangpunkte). Dazu Strahl und Abstände im Netz für messen:
 // Wandstärke, das nächste Teil zu einem Punkt, der Schwerpunkt. DOM-frei (Test: scripts/fern-messen-test.ts).
 //
 // Regeln
@@ -11,7 +11,7 @@ import { rollenLesen } from "../szene/rollen.ts";
 // - Knick: Winkel der Flächennormalen an der Kantenmitte; Vorzeichen + (konvex), wenn die Normale der zweiten Fläche
 //   von der ersten weg zeigt, sonst − (konkav). Ab KNICK_GRAD zählt eine Kante als konvex bzw. konkav.
 // - Loch: ein Zylinder oder Kegel, dessen Außennormale zur Achse zeigt (Material außen herum).
-// - Rollen: die Bezugsflächen der Erzeuger (Bestand) und – sobald C2 sie speichert – die Rollen der Körper.
+// - Rollen: die Bezugsflächen der Erzeuger (Bestand) und die Rollen, die Befehle am Körper speichern.
 
 import { k } from "../app/zustand.ts";
 import type { Handle, Info, Netz, Tag, Vec3 } from "../kern2/protokoll.ts";
@@ -226,8 +226,8 @@ export const knickArt = (knick: number | null): "konvex" | "konkav" | "glatt" | 
 
 // ── Rollen ───────────────────────────────────────────────────────────────────────────────────────────────
 
-// Rolle → Flächen-Tags eines Körpers: die Bezugsflächen seines Erzeugers (z. B. „deckel-aussen“) und – additiv, sobald
-// C2 sie speichert – die Rollen der Befehle (Koerper.rollen). Gleiche Namen fassen die Tags zusammen.
+// Rolle → Flächen-Tags eines Körpers: die Bezugsflächen seines Erzeugers (z. B. „deckel-aussen“) und – additiv – die
+// Rollen der Befehle (Koerper.rollen). Gleiche Namen fassen die Tags zusammen.
 export function rollenVon(o: SzObjekt): Map<string, Tag[]> {
   return new Map(rollenLesen(o).map((r) => [r.name, r.tags]));
 }

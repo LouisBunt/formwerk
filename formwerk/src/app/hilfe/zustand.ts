@@ -1,4 +1,4 @@
-// Zustand von Hilfe-Fenster, Tooltip-Kontext und Einführung (1.0, Hilfe-Strang) – ohne Oberfläche, damit Tastatur, Menü,
+// Zustand von Hilfe-Fenster, Tooltip-Kontext und Einführung (1.0) – ohne Oberfläche, damit Tastatur, Menü,
 // Suche und Test dieselben Wege nehmen.
 //   F1 (befehle/tasten.ts „hilfe.zeigen“, Ebene global): öffnet die Hilfe. Läuft ein Werkzeug, springt sie auf dessen
 //   Eintrag; sonst auf das Werkzeug unter dem Mauszeiger (Tooltip sichtbar); sonst „Erste Schritte“.
@@ -15,6 +15,7 @@ export interface HilfeZiel {
   abschnitt: AbschnittId;
   eintrag: string | null; // Id des Eintrags, auf den das Fenster springt (befehl:<id> …)
   mal: number; // zählt hoch: dasselbe Ziel noch einmal springt erneut hin
+  suche?: string; // mit diesem Suchtext öffnen (sonst leer)
 }
 export const hilfeOffen = signal<HilfeZiel | null>(null);
 let mal = 0;
@@ -26,10 +27,10 @@ export const tippBefehl = signal<string | null>(null);
 let fokusVorher: HTMLElement | null = null;
 const fokussierbar = (x: unknown): x is HTMLElement => !!x && typeof (x as HTMLElement).focus === "function" && typeof (x as HTMLElement).closest === "function";
 
-export function hilfeZeigen(ziel: { befehl?: string | null; abschnitt?: AbschnittId } = {}) {
+export function hilfeZeigen(ziel: { befehl?: string | null; abschnitt?: AbschnittId; suche?: string } = {}) {
   if (!hilfeOffen.peek() && typeof document !== "undefined") fokusVorher = fokussierbar(document.activeElement) ? document.activeElement : null;
   const id = ziel.befehl && befehl(ziel.befehl) && !befehl(ziel.befehl)!.intern ? ziel.befehl : null;
-  hilfeOffen.value = { abschnitt: id ? "werkzeuge" : (ziel.abschnitt ?? hilfeOffen.peek()?.abschnitt ?? "erste-schritte"), eintrag: id ? `befehl:${id}` : null, mal: ++mal };
+  hilfeOffen.value = { abschnitt: id ? "werkzeuge" : (ziel.abschnitt ?? hilfeOffen.peek()?.abschnitt ?? "erste-schritte"), eintrag: id ? `befehl:${id}` : null, mal: ++mal, ...(ziel.suche && { suche: ziel.suche }) };
 }
 // F1: Kontext aus dem laufenden Werkzeug, sonst aus dem Tooltip
 export function hilfeKontext() {
@@ -76,8 +77,19 @@ export function einfuehrungBeimStart(test: boolean): boolean {
   }
 }
 
-// Ausführungen für die Befehlssuche („Hilfe“, „Einführung“) – Taste und Menü gehen über tastatur.ts AKTIONEN
-export function hilfeAnmelden() {
+// ── Willkommen ──────────────────────────────────────────────────────────────────────────────────────────────────
+// Willkommensschritt beim allerersten Start (ui/Willkommen.tsx): ersetzt Einführung, Erstwahl und Startfenster.
+export const willkommenOffen = signal(false);
+// Beim Start zeigen? Nur, solange die Einstellung an ist (frischer Nutzerordner). Testmodus: nur mit dem Schalter
+// (FORMWERK_WILLKOMMEN=1) – sonst stünde er jedem E2E-Test im Weg (wie Einführung und Erstwahl).
+export function willkommenBeimStart(test: boolean, schalter: boolean): boolean {
+  return einstellungen.peek().willkommen && (!test || schalter);
+}
+
+// Ausführungen für die Befehlssuche („Hilfe“, „Einführung“, „Plugins“) – Taste und Menü gehen über tastatur.ts AKTIONEN.
+// `pluginsZeigen` reicht start.tsx herein (Einstellungen → Plugins), damit dieses Modul tastatur.ts nicht braucht.
+export function hilfeAnmelden(pluginsZeigen?: () => void) {
   if (befehl("hilfe.zeigen")) direktSetzen("hilfe.zeigen", hilfeKontext);
   if (befehl("hilfe.einfuehrung")) direktSetzen("hilfe.einfuehrung", () => tourStarten());
+  if (pluginsZeigen && befehl("app.plugins")) direktSetzen("app.plugins", pluginsZeigen);
 }

@@ -1,7 +1,7 @@
-// F8 Regionskontur: Linien und Kreisbögen aus exakten Kern-Kanten, sonst Exportnetz.
-import type { Ebene, Handle, KernV2, Vec3 } from "../kern2/protokoll.ts";
-import { ausRingen, bogen3, kreis, teil, vereinigen, type Kontur2D, type P2, type Ring } from "../geometrie/kontur2d.ts";
-import { aufEbene } from "./mathe.ts";
+// Inlay: Regionskontur: Linien und Kreisbögen aus exakten Kern-Kanten, sonst Exportnetz.
+import type { Ebene, Handle, KernV2, Vec3 } from "../api/kern.ts";
+import { ausRingen, bogen3, type Kontur2D, kreis, type P2, type Ring, teil, vereinigen } from "../api/geometrie.ts";
+import { aufEbene } from "../api/mathe.ts";
 
 export async function regionKontur(kern: KernV2, handle: Handle, ebene: Ebene, transform: (p: Vec3) => Vec3 = (p) => p, signal?: AbortSignal): Promise<Kontur2D> {
   const info = await kern.anfrage("info", { handle }, { signal });

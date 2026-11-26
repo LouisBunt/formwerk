@@ -1,4 +1,4 @@
-// Schnittregler (F14 §5): das Modell bei der Höhe Z (mm) aufschneiden und von innen ansehen. Nur eine Ansicht – nie im
+// Schnittregler: das Modell bei der Höhe Z (mm) aufschneiden und von innen ansehen. Nur eine Ansicht – nie im
 // Export, im Projekt, im Vorschaubild oder im Fern-Bild. Hier steht der Zustand (Sitzung, nicht gespeichert) und alles
 // Rechnerische rein: Bereich aus den Hüllen, Klemmen, Rasten, Regler-Lage, Texte, Treffer-Filter, Schließprüfung für
 // Netze. Das Zeichnen (Clipping-Ebene, Stencil-Deckel) macht schnittkappe.ts in der Ansicht.

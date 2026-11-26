@@ -1,9 +1,11 @@
-// Ziehen und Ablegen aufs Fenster (F0-2): Dateien (auch mehrere) aus dem Dateimanager fallen lassen → Import mit dem
+// Ziehen und Ablegen aufs Fenster: Dateien (auch mehrere) aus dem Dateimanager fallen lassen → Import mit dem
 // kurzen Dialog je Datei. Während des Ziehens zeigt ein Hinweis über dem Fenster, dass Loslassen importiert. Ohne diese
 // Behandlung öffnete Electron die Datei als Seite im Fenster – darum wird jedes Datei-Ziehen abgefangen.
+// Plugin-Pakete (.fwplugin) werden nicht importiert, sondern installiert (Rückfrage im Hauptprozess, plugins/regal.ts).
 
 import { aktiv, meldung } from "../befehle/rahmen.ts";
 import { importPlattform } from "../plattform.ts";
+import { PAKET_ENDUNG, paketInstallieren } from "../plugins/regal.ts";
 import { BEFEHL, dateienImportieren } from "./ablauf.ts";
 import type { ImportDatei } from "./lesen.ts";
 
@@ -22,7 +24,7 @@ function hinweisZeigen(an: boolean) {
   el = document.createElement("div");
   el.id = "fw-ablegen";
   el.className = "fw-ablegen";
-  el.textContent = "Loslassen zum Importieren – STEP, IGES, BREP, STL, OBJ, 3MF, PLY, glTF, AMF, FBX, SVG, DXF, Bilder, OpenSCAD";
+  el.textContent = "Loslassen zum Importieren – STEP, IGES, BREP, STL, OBJ, 3MF, PLY, glTF, AMF, FBX, SVG, DXF, Bilder, OpenSCAD · Plugins (.fwplugin) werden installiert";
   Object.assign(el.style, {
     position: "fixed",
     inset: "12px",
@@ -42,11 +44,14 @@ function hinweisZeigen(an: boolean) {
   document.body.appendChild(el);
 }
 
+type PfadVon = (datei: File) => string;
+const pfadAusBruecke: PfadVon = (f) => importPlattform.pfadVon(f);
+
 // Abgelegte Dateien lesen (Pfad aus der Desktop-Brücke, sonst "")
-export async function abgelegteLesen(dateien: readonly File[]): Promise<(ImportDatei | { name: string; pfad: string; fehler: string })[]> {
+export async function abgelegteLesen(dateien: readonly File[], pfadVon: PfadVon = pfadAusBruecke): Promise<(ImportDatei | { name: string; pfad: string; fehler: string })[]> {
   return Promise.all(
     dateien.slice(0, MAX_DATEIEN).map(async (f) => {
-      const pfad = importPlattform.pfadVon(f);
+      const pfad = pfadVon(f);
       if (f.size > MAX_BYTES) return { name: f.name, pfad, fehler: `größer als ${MAX_BYTES / 1024 / 1024} MB` };
       try {
         return { name: f.name, pfad, daten: new Uint8Array(await f.arrayBuffer()) };
@@ -57,11 +62,23 @@ export async function abgelegteLesen(dateien: readonly File[]): Promise<(ImportD
   );
 }
 
-export async function ablegen(dateien: readonly File[]): Promise<void> {
-  if (!dateien.length) return;
+// pfadVon: woher der Pfad einer Datei kommt (Desktop-Brücke; der Testmodus gibt eigene Pfade vor, src/werkzeuge/datei.ts)
+export async function ablegen(alle: readonly File[], pfadVon: PfadVon = pfadAusBruecke): Promise<void> {
+  if (!alle.length) return;
+  // Auch für Plugin-Pakete: ein neues Plugin ersetzte sonst womöglich das, dessen Befehl gerade läuft
   const a = aktiv.peek();
   if (a) {
     meldung.value = { text: a.id === BEFEHL ? "Ein Import läuft noch – danach erneut ablegen" : `„${a.name}“ läuft noch – erst beenden (Enter oder Esc), dann ablegen`, art: "fehler" };
+    return;
+  }
+  const pakete = alle.filter((f) => f.name.toLowerCase().endsWith(PAKET_ENDUNG));
+  for (const p of pakete) await paketInstallieren(pfadVon(p));
+  const dateien = alle.filter((f) => !pakete.includes(f));
+  if (!dateien.length) return;
+  // Rückfrage und Laden der Pakete dauern: läuft inzwischen ein Befehl, sagen statt still nichts zu importieren
+  const b = pakete.length ? aktiv.peek() : null;
+  if (b) {
+    meldung.value = { text: `„${b.name}“ läuft noch – die übrigen Dateien danach erneut ablegen`, art: "fehler" };
     return;
   }
   // Startfenster schließen: der Import gehört in die Szene dahinter
@@ -71,7 +88,7 @@ export async function ablegen(dateien: readonly File[]): Promise<void> {
   } catch {
     /* ohne Rahmen (alte Oberfläche) gibt es kein Startfenster */
   }
-  const gelesen = await abgelegteLesen(dateien);
+  const gelesen = await abgelegteLesen(dateien, pfadVon);
   if (dateien.length > MAX_DATEIEN) meldung.value = { text: `Nur die ersten ${MAX_DATEIEN} Dateien werden importiert`, art: "info" };
   try {
     await dateienImportieren(gelesen, { quelle: "nutzer", dialog: true });

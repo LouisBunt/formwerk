@@ -1,8 +1,8 @@
-// Greifen, Verschieben (entwurf/greifen-anforderungen.md): Übernehmen eines Zugs aus der Ansicht (Gizmo-Pfeile, Körper
-// ziehen) als EIN Verlaufsschritt, dazu Auf den Boden legen. Vereinen/Abziehen/Schneiden mit einem Klick stehen seit W2-1
-// (Gr5) in verbinden.ts und werden hier mit angemeldet.
+// Greifen, Verschieben: Übernehmen eines Zugs aus der Ansicht (Gizmo-Pfeile, Körper
+// ziehen) als EIN Verlaufsschritt, dazu Auf den Boden legen. Vereinen/Abziehen/Schneiden mit einem Klick stehen
+//  in verbinden.ts und werden hier mit angemeldet.
 //
-// F11 A3 – Drehen (R, Drehring) und Skalieren (S, Würfel) als Mausfolge-Befehle wie G (greifen-synthese §3.11):
+// Drehen (R, Drehring) und Skalieren (S, Würfel) als Mausfolge-Befehle wie G:
 // - transform.drehen: Drehpunkt = Mitte der Welt-Hülle (b wählt einen anderen per Fang), Achse = Ring bzw. Z (x/y/z
 //   wechselt). Winkel = Bildwinkel des Zeigers um den projizierten Drehpunkt seit dem Start, fortlaufend (auch über
 //   360°), Vorzeichen sign(Achse · Blick) – die Drehung folgt sichtbar der Maus. Raster winkelRaster (15°), Umschalt
@@ -14,7 +14,7 @@
 // - transform.skalieren: nur gleichmäßig, Bezug = Mitte der Unterseite (Boden bleibt), b wählt einen anderen. Faktor =
 //   Bildabstand zum Bezug relativ zum Start, Raster 0,05, fein 0,01, Strg frei; Felder Faktor (auch „150%“) und
 //   Breite/Tiefe/Höhe der Hülle (ein getipptes Maß ergibt neu/alt). f ≤ 0,001 → abgelehnt, f = 1 → kein Schritt.
-//   Erzeuger sind danach gesperrt (G1), Ebenen mit Bezug folgen.
+//   Erzeuger sind danach gesperrt, Ebenen mit Bezug folgen.
 // Vorschau nur über Matrizen (vorschauBewegung), ein Schritt („Drehen Z +90°“, „Skalieren ×2“), Esc ohne Reste.
 
 import { batch } from "@preact/signals";
@@ -113,7 +113,7 @@ async function aufBett(k: Kontext) {
   k.uebernehmen("Auf den Boden legen", { szene: s, auswahl: k.zustand().auswahl });
 }
 
-// ── Drehen und Skalieren (F11 A3) ───────────────────────────────────────────────────────────────────────────────
+// ── Drehen und Skalieren ───────────────────────────────────────────────────────────────────────────────
 
 export const DREHEN_ID = "transform.drehen";
 export const SKALIEREN_ID = "transform.skalieren";
@@ -181,7 +181,7 @@ export async function weltHuelle(k: Kontext, ids: readonly string[], m: Matrix4 
       for (let i = 0; i + 2 < q.length; i += 3) dazu(anwenden(w, [q[i], q[i + 1], q[i + 2]]));
     } else if (o.art === "ebene") dazu(anwenden(m, o.ebene.ursprung));
     else if (o.art === "skizze") {
-      // F11 B1: exakt aus dem Modell, in der Lage nach m (wie matrixAnwenden; abgelehnt: nur die Ebene mitgedreht)
+      // exakt aus dem Modell, in der Lage nach m (wie matrixAnwenden; abgelehnt: nur die Ebene mitgedreht)
       const r = o.bezug ? null : skizzeAbbilden(o.ebene, o.modell, m);
       const h = skizzenHuelle(r && !("fehler" in r) ? r : { ebene: ebeneMal(m, o.ebene), modell: o.modell });
       if (h) (dazu(h.min), dazu(h.max));
@@ -211,7 +211,7 @@ const ebeneMal = (m: Matrix4, e: Ebene): Ebene => ({ ursprung: anwenden(m, e.urs
 async function anwendenAuf(k: Kontext, ids: readonly string[], m: Matrix4): Promise<Szene> {
   return matrixAnwenden(k, k.zustand().szene, ids, m);
 }
-// dasselbe auf einer gegebenen Szene (Spiegeln/Muster wenden es auf frische Kopien an, F13 A7)
+// dasselbe auf einer gegebenen Szene (Spiegeln/Muster wenden es auf frische Kopien an)
 export async function matrixAnwenden(k: Pick<Kontext, "kern" | "signal">, s0: Szene, ids: readonly string[], m: Matrix4): Promise<Szene> {
   let s = s0;
   for (const id of ids) {
@@ -592,9 +592,9 @@ let angemeldet = false;
 export function transformAnmelden() {
   if (angemeldet) return;
   angemeldet = true;
-  anordnenAnmelden(); // F13 A7: Spiegeln, Muster
-  verbindenAnmelden(); // koerper.vereinen/abziehen/schneiden (Gr5)
+  anordnenAnmelden(); // Spiegeln, Muster
+  verbindenAnmelden(); // koerper.vereinen/abziehen/schneiden
   ausfuehrungSetzen("transform.aufBett", aufBett);
-  ausfuehrungSetzen(DREHEN_ID, drehen); // F11 A3
+  ausfuehrungSetzen(DREHEN_ID, drehen);
   ausfuehrungSetzen(SKALIEREN_ID, skalieren);
 }

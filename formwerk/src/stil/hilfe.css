@@ -47,6 +47,11 @@
 .h-unter { color: var(--dim); font-size: var(--text-7); }
 .h-text { margin: 2px 0 0; color: var(--text-soft); font-size: var(--text-8); line-height: var(--leading-body); }
 .h-ohne-taste { color: var(--text-quiet); }
+.h-anleitung { margin-top: 4px; padding: 6px 8px; background: var(--card-alt); border: 1px solid var(--border-2); border-radius: var(--r-5); }
+.h-anleitung-titel { color: var(--text); font-size: var(--text-8); font-weight: var(--weight-demi); }
+.h-schritte { margin: 4px 0 0; padding-left: 20px; color: var(--text-soft); font-size: var(--text-8); line-height: var(--leading-body); }
+.h-schritte li { margin: 2px 0; }
+.h-beispiel { margin: 4px 0 0; color: var(--dim); font-size: var(--text-8); }
 .h-aktionen { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
 .h-klein { background: var(--raised); border: 1px solid var(--border); border-radius: var(--r-5); padding: 2px 9px; color: var(--text-soft); font: inherit; font-size: var(--text-8); cursor: pointer; }
 .h-klein:hover { color: var(--text); border-color: var(--border-focus); }

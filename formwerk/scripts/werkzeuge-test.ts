@@ -1,4 +1,4 @@
-// Abnahme Abschnitt A auf Logikebene (ohne Oberfläche): die Befehle werden wie vom Nutzer bedient –
+// Abnahme der Grundwerkzeuge auf Logikebene (ohne Oberfläche): die Befehle werden wie vom Nutzer bedient –
 // Klicks und getippte Zahlen beantworten die Anforderungen des Rahmens. Läuft gegen WASM oder fwkern.
 //   node scripts/werkzeuge-test.ts [--kern=nativ]
 import assert from "node:assert/strict";
@@ -69,7 +69,7 @@ const objekte = () => [...zustand.value.szene.objekte.values()];
 const koerper = () => objekte().filter((o): o is Extract<SzObjekt, { art: "koerper" }> => o.art === "koerper");
 async function weltBox(o: Extract<SzObjekt, { art: "koerper" }>) {
   const i = await k().anfrage("info", { handle: o.handle });
-  // Alle acht Ecken der lokalen Hülle: Grundkörper (F13 A3) liegen im Rahmen ihrer Zeichenebene, nach unten gedreht
+  // Alle acht Ecken der lokalen Hülle: Grundkörper liegen im Rahmen ihrer Zeichenebene, nach unten gedreht
   // vertauschen sich min und max
   const ecken = Array.from({ length: 8 }, (_, e) => anwenden(o.platzierung, [e & 1 ? i.max[0] : i.min[0], e & 2 ? i.max[1] : i.min[1], e & 4 ? i.max[2] : i.min[2]]));
   const min = [0, 1, 2].map((a) => Math.min(...ecken.map((p) => p[a]))) as Vec3;
@@ -132,7 +132,7 @@ await test("4× Rückgängig → leer, 4× Wiederholen → identisch", async () 
   assert.equal(zustand.value, vorUndo, "Wiederholen ergibt nicht denselben Zustand");
 });
 
-// Kreise einer Skizze (F11 B1: Kreise sind Skizzenelemente)
+// Kreise einer Skizze (Kreise sind Skizzenelemente)
 const skizzenKreise = (id: string) => {
   const o = zustand.value.szene.objekte.get(id);
   return o?.art === "skizze" ? o.modell.elemente.filter((e) => e.art === "kreis").length : -1;
@@ -148,7 +148,7 @@ await test("Auto-Boolean: Rechteck auf der Oberseite, +5 vereint, −3 zieht ab"
   const oben = (await k().anfrage("info", { handle: platte.handle })).flaechen.find((f) => f.ebene && f.ebene.normale[2] > 0.99)!;
   // Klick auf die Oberseite: das Rechteck entsteht dort (Ebene der Fläche), nicht auf dem Bett
   await bedienen("kurven.rechteck", klick([10, 10, 5], { objekt: platte.id, tag: oben.tag }), tippen(10, 10));
-  // F11 B1: das Rechteck ist eine Skizze auf der Oberseite (Bezug Fläche)
+  // das Rechteck ist eine Skizze auf der Oberseite (Bezug Fläche)
   const kurve = objekte().find((o) => o.art === "skizze") as Extract<SzObjekt, { art: "skizze" }>;
   assert.ok(nahe(kurve.ebene.ursprung[2], 5), "Rechteck nicht auf der Oberseite");
   assert.equal(kurve.bezug?.art, "flaeche");
@@ -197,8 +197,8 @@ await test("Abbrechen mitten im Befehl: keine Änderung, alles aufgeräumt, Kern
 await test("Fehler landen als Meldung, nicht als Absturz", async () => {
   uebernehmen("Auswahl", { ...zustand.value, auswahl: { objekte: [], teile: [] } }, true);
   await starten("bearbeiten.rundung");
-  assert.match(meldung.value?.text ?? "", /Kanten auswählen/);
-  // Noch nicht gebaut: eine nur hier angemeldete Id ohne Ausführung (seit F11 A3 ist transform.drehen gebaut)
+  assert.match(meldung.value?.text ?? "", /Erst Kanten auswählen/); // Werkstatt-Wortlaut (ohne Einstellungen gilt die Werkstatt)
+  // Noch nicht gebaut: eine nur hier angemeldete Id ohne Ausführung (transform.drehen ist inzwischen gebaut)
   befehlAnmelden({ id: "test.spaeter", name: "Später", suchbegriffe: [], gruppe: "bearbeiten", typ: "werkzeug", kategorie: "bearbeiten", symbol: "·", beschreibung: "Test" });
   await starten("test.spaeter");
   assert.match(meldung.value?.text ?? "", /späteren Schritt/);
@@ -211,7 +211,7 @@ await test("Polylinie: Dreieck geschlossen → Region; offen mit Enter → keine
   assert.equal(rs.length, 1);
   assert.ok(nahe((await k().anfrage("info", { handle: rs[0].handle })).flaeche, 300));
   await bedienen("kurven.polylinie", klick([50, 0, 0]), klick([60, 0, 0]), tippen(5), { art: "fertig" });
-  assert.equal(objekte().length, 1, "F11 B1: beide in derselben Skizze");
+  assert.equal(objekte().length, 1, "beide in derselben Skizze");
   const sk = objekte()[0];
   assert.equal(sk.art === "skizze" && sk.modell.elemente.length, 5);
   assert.equal((await regionenAktuell()).length, 1, "offene Linie bildet keine neue Region");
@@ -248,7 +248,7 @@ await test("Messen: Abstand zweier Punkte als Meldung", async () => {
     antworten(klick(p));
     await warteAuf(() => anforderung.value !== f || !aktiv.value, "weiter");
   }
-  // seit K2 (F11 B3) bleibt das Ergebnis stehen (a / Klick / Enter) – Enter beendet
+  // inzwischen bleibt das Ergebnis stehen (a / Klick / Enter) – Enter beendet
   const ergebnis = await warteAuf(() => anforderung.value, "Ergebnis");
   assert.match(ergebnis.hinweis, /^Abstand 5 mm/);
   antworten({ art: "fertig" });
@@ -269,7 +269,7 @@ await test("Export: 3MF mit einem Objekt je Körper, STL und STEP", async () => 
   assert.ok(new TextDecoder().decode((await exportDaten("step")).slice(0, 12)).startsWith("ISO-10303-21"));
 });
 
-await test("Review: drei schnelle Starts → nur der letzte läuft, Abbruch beendet alle", async () => {
+await test("drei schnelle Starts → nur der letzte läuft, Abbruch beendet alle", async () => {
   const a = starten("kurven.rechteck");
   const b = starten("kurven.kreis");
   const c = starten("koerper.kugel");
@@ -282,7 +282,7 @@ await test("Review: drei schnelle Starts → nur der letzte läuft, Abbruch been
   assert.equal(anforderung.value, null);
 });
 
-await test("Review: Regionen-Handles überleben schnelle Kurvenänderungen und Aufräumen", async () => {
+await test("Regionen-Handles überleben schnelle Kurvenänderungen und Aufräumen", async () => {
   await bedienen("datei.neu");
   for (let i = 0; i < 6; i++) await Promise.all([bedienen("kurven.rechteck", klick([i * 15, 0, 0]), tippen(10, 10)), schlaf(i)]);
   await schlaf(100);
@@ -335,7 +335,8 @@ await test("Greifen: Zug übernehmen (1 Schritt), Vereinen und Abziehen per Ein-
   const vorZug = zustand.value;
   assert.equal(await verschiebenUebernehmen([b.id], [5, -2.5, 0]), true);
   const b2 = koerper().find((o) => o.id === b.id)!;
-  // Quader-Erzeuger (F13 A3): Platzierung = Rahmen an der Grundflächen-Mitte (20, 20, 0) – der Zug verschiebt sie um (5, −2,5, 0)
+  // Quader-Erzeuger: Platzierung = Rahmen an der Grundflächen-Mitte (20, 20, 0) – der Zug verschiebt sie um
+  // (5, −2,5, 0)
   assert.deepEqual([b.platzierung[12], b.platzierung[13], b.platzierung[14]], [20, 20, 0]);
   assert.deepEqual([b2.platzierung[12], b2.platzierung[13], b2.platzierung[14]], [25, 17.5, 0]);
   rueckgaengig();
@@ -359,7 +360,7 @@ await test("Greifen: Zug übernehmen (1 Schritt), Vereinen und Abziehen per Ein-
   uebernehmen("Auswahl", { ...zustand.value, auswahl: { objekte: [c.id], teile: [] } }, true);
   await bedienen("transform.aufBett");
   assert.ok(nahe((await weltBox(koerper()[0])).min[2], 0));
-  // Skizzen (F11 B1) wandern mit ihrer Ebene, die Region mit
+  // Skizzen wandern mit ihrer Ebene, die Region mit
   await bedienen("kurven.rechteck", klick([30, 0, 0]), tippen(10, 10));
   const kurve = objekte().find((o) => o.art === "skizze")!;
   await verschiebenUebernehmen([kurve.id], [0, 20, 0]);
@@ -367,8 +368,8 @@ await test("Greifen: Zug übernehmen (1 Schritt), Vereinen und Abziehen per Ein-
   assert.ok(nahe((await k().anfrage("info", { handle: rs[0].handle })).min[1], 20), "Region nicht mitverschoben");
 });
 
-// ── Bohrungs-Assistent (kritik.md §6, alle 7 Testvorgaben + Abnahme P10) ──────────────────────────────────
-// Maße immer aus lochMasse(…, Zaribo 0,5 PLA), nie fest kodiert; vor jedem Test die Standard-Vorgaben.
+// ── Bohrungs-Assistent (alle 7 Testvorgaben und die Abnahme) ──────────────────────────────────────────────
+// Maße immer aus lochMasse(…, Startzugaben), nie fest kodiert; vor jedem Test die Standard-Vorgaben.
 {
   (await import("../src/werkzeuge/bohrung.ts")).bohrungAnmelden();
   const { einstellen, einstellungen } = await import("../src/zustand/einstellungen.ts");
@@ -383,7 +384,7 @@ await test("Greifen: Zug übernehmen (1 Schritt), Vereinen und Abziehen per Ein-
   type Koerper = Extract<SzObjekt, { art: "koerper" }>;
 
   const STANDARD = BohrungVorgabenSchema.parse({});
-  const ZUGABE = startZugabe(); // F13: Startwerte (0,4er), kein Druckerprofil mehr
+  const ZUGABE = startZugabe(); // druckerfrei: Startwerte (0,4er), kein Druckerprofil mehr
   const standard = () => {
     einstellen("bohrung", STANDARD);
   };
@@ -465,7 +466,7 @@ await test("Greifen: Zug übernehmen (1 Schritt), Vereinen und Abziehen per Ein-
     assert.ok(zeile(gesehen.at(-1)!, "Hinweis").some((h) => /Opferschicht/.test(h)), "Hinweis Opferschicht fehlt");
     // Strahl von unten durch die Lochmitte: Senkungsgrund (Eintritt), Schicht, Austritt in den Schaft – kein Durchgang
     const netz = await k().anfrage("tessellieren", { handle: b.handle, qualitaet: "anzeige" });
-    // Das Netz ist lokal (Quader-Erzeuger, F13 A3: Rahmen an der Grundflächen-Mitte) – Strahl in dessen Lage
+    // Das Netz ist lokal (Quader-Erzeuger: Rahmen an der Grundflächen-Mitte) – Strahl in dessen Lage
     const h = strahlTreffer(netz, anwenden(invers(b.platzierung), [20, 20, -1]), [0, 0, 1]);
     assert.equal(h.length, 2, `Treffer ${JSON.stringify(h.map((x) => [x.t, x.austritt]))}`);
     assert.ok(!h[0].austritt && nahe(h[0].t, 1 + tk, 1e-3) && h[1].austritt && nahe(h[1].t, 1 + tk + s, 1e-3));
@@ -504,7 +505,7 @@ await test("Greifen: Zug übernehmen (1 Schritt), Vereinen und Abziehen per Ein-
     const pl = await platte();
     const RX90 = [1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 5, 0, 0, 1]; // lokal Z → Welt −Y, lokal Y → Welt Z; +5 in X
     const gedreht = platzieren(pl.p, RX90);
-    // Mitte der Oberseite lokal (0, 0, 10) (Quader-Erzeuger, F13 A3: Grundflächen-Mitte im Ursprung) → Welt (5, −10, 0);
+    // Mitte der Oberseite lokal (0, 0, 10) (Quader-Erzeuger: Grundflächen-Mitte im Ursprung) → Welt (5, −10, 0);
     // waagerechte Achse → Tropfen automatisch
     await bedienen("koerper.bohrung", klick([5, -10, 0], { objekt: gedreht.id, tag: pl.oben.tag }), fertig);
     const [b] = koerper();
@@ -651,7 +652,7 @@ await test("Greifen: Zug übernehmen (1 Schritt), Vereinen und Abziehen per Ein-
     return await warteAuf(() => anforderung.value !== f && anforderung.value, "nächste Frage");
   };
 
-  // Gutachten P10 Fund 1+2: Senkung auf das Deckel-Loch einer geschlossenen Kiste. Der Zeiger liegt beim Fang
+  // Senkung auf das Deckel-Loch einer geschlossenen Kiste. Der Zeiger liegt beim Fang
   // „Zentrum“ IM Loch: getroffen sind Bett, Lochwand oder Kreiskante – jede Variante muss den Ort finden, und
   // „durch Wand“ heißt der 2-mm-Deckel, nicht der Boden darunter.
   await test("Bohrung: Senkung nachträglich im Hohlkörper – jede Treffervariante, Boden bleibt heil", async () => {
@@ -722,7 +723,7 @@ await test("Greifen: Zug übernehmen (1 Schritt), Vereinen und Abziehen per Ein-
     assert.equal((await lauf).status, "abgebrochen");
   });
 
-  // Gutachten P10 Fund 3: Eine abgelehnte Tiefe bleibt nicht stehen; Meldung und Prüfung nennen dieselbe Grenze
+  // Eine abgelehnte Tiefe bleibt nicht stehen; Meldung und Prüfung nennen dieselbe Grenze
   await test("Bohrung: zu kurze Tiefe für den Einsatz → abgelehnt, Zustand unverändert, Grenze = Einsatzlänge", async () => {
     const m = masse("einschmelz", "M4");
     const { laenge, d, tiefe: te } = m.einsatz!;
@@ -749,7 +750,7 @@ await test("Greifen: Zug übernehmen (1 Schritt), Vereinen und Abziehen per Ein-
     assert.ok(nahe(await volumen(koerper()[0]), 16000 - kegelstumpf(re + fa, re, fa) - Math.PI * re * re * (t - fa)));
   });
 
-  // Gutachten P10 Fund 4: Die Kegelsenkung läuft vor der Fläche nur 0,1 mm weiter (bohrung.md §2.1) – eine Rippe
+  // Die Kegelsenkung läuft vor der Fläche nur 0,1 mm weiter – eine Rippe
   // 0,3 mm neben dem Senkungsrand bleibt unberührt (mit 0,5 mm Überstand fräste der Kegel eine Kerbe hinein)
   await test("Bohrung: Senkung neben einer Rippe – keine Kerbe vor der Fläche", async () => {
     standard();
@@ -773,7 +774,7 @@ await test("Greifen: Zug übernehmen (1 Schritt), Vereinen und Abziehen per Ein-
     assert.equal(i1.flaechen.filter((f) => f.typ === "kegel").length, i0.flaechen.filter((f) => f.typ === "kegel").length + 1, "nur die eine Senkung");
   });
 
-  // Gutachten P10 Fund 5: Getippte, nicht bestätigte Tiefe übersteht den nächsten Klick (die Vorschau zeigte sie
+  // Getippte, nicht bestätigte Tiefe übersteht den nächsten Klick (die Vorschau zeigte sie
   // schon); der Hinweis wechselt mit der Lochzahl nicht (er setzte das Feld zurück); der Platzhalter sagt, was ein
   // leeres Feld + Enter bohrt
   await test("Bohrung: getippte Tiefe gilt beim Weiterklicken, Platzhalter nach Zustand", async () => {
@@ -813,7 +814,7 @@ await test("Greifen: Zug übernehmen (1 Schritt), Vereinen und Abziehen per Ein-
   await test("Bohrung: Kreise als Orte – Mittelpunkte, Kreise im selben Schritt weg; „Kreise behalten“", async () => {
     const pl = await platte();
     for (const [x, y] of [[10, 10], [30, 25]]) await bedienen("kurven.kreis", klick([x, y, 10], { objekt: pl.p.id, tag: pl.oben.tag }), tippen(2));
-    // F11 B1: beide Kreise liegen in derselben Skizze der Oberseite; gewählt wird die Skizze
+    // beide Kreise liegen in derselben Skizze der Oberseite; gewählt wird die Skizze
     const kreise = objekte().filter((o) => o.art === "skizze").map((o) => o.id);
     assert.equal(kreise.length, 1);
     assert.equal(skizzenKreise(kreise[0]), 2);
@@ -833,7 +834,7 @@ await test("Greifen: Zug übernehmen (1 Schritt), Vereinen und Abziehen per Ein-
     assert.equal(zustand.value, vorher, "Kreise und Körper in einem Schritt zurück");
     await bedienen("koerper.bohrung", wahl("kreise", "behalten"), fertig);
     assert.equal(skizzenKreise(kreise[0]), 2, "„Kreise behalten“ hat sie entfernt");
-    // Review ui (F11 Nachtrag K1, Sperre): aus einer gesperrten Skizze wird gebohrt, ihre Kreise bleiben
+    // Sperre: aus einer gesperrten Skizze wird gebohrt, ihre Kreise bleiben
     rueckgaengig();
     const sk = zustand.value.szene.objekte.get(kreise[0])!;
     uebernehmen("Sperren", { ...zustand.value, szene: mitObjekt(zustand.value.szene, { ...sk, gesperrt: true }) });
@@ -878,7 +879,7 @@ await test("Greifen: Zug übernehmen (1 Schritt), Vereinen und Abziehen per Ein-
     assert.notEqual(meldung.value?.art, "fehler");
   });
 
-  // F13 D2: Was das Druckerprofil lieferte, sind Felder im Abschnitt „Zugaben“ (Startwerte 0,4er, gemerkt in den
+  // druckerfrei: Was das Druckerprofil lieferte, sind Felder im Abschnitt „Zugaben“ (Startwerte 0,4er, gemerkt in den
   // Bohrungs-Vorgaben); „Zugaben aus (Normmaß)“ bohrt die Normtabelle (ISO 273 mittel M3 = 3,4)
   await test("Bohrung: Zugaben als Felder – Loch 0,4 gilt sofort und bleibt gemerkt; ungültig abgelehnt; „Zugaben aus“ = Normmaß", async () => {
     let pl = await platte();
@@ -921,7 +922,7 @@ await test("Greifen: Zug übernehmen (1 Schritt), Vereinen und Abziehen per Ein-
     return { b, V: i.volumen, ort: klick([20, 20, 20], { objekt: b.id, tag: deckel.tag }) };
   }
 
-  // Gutachten P10 Runde 2 Fund 1: „Durch alles“ quert im Hohlkörper zwei Wände – jede Tasche muss in IHRE Wand
+  // „Durch alles“ quert im Hohlkörper zwei Wände – jede Tasche muss in IHRE Wand
   // passen (vorher nur gegen die ganze Achse geprüft: Kopf, Mutter und Einsatz brachen still in den Hohlraum durch)
   await test("Bohrung: „Durch alles“ im Hohlkörper – Taschen tiefer als ihre Wand abgelehnt, Durchgang durch beide Wände", async () => {
     const ki = await kiste(2);
@@ -1022,14 +1023,14 @@ await test("Greifen: Zug übernehmen (1 Schritt), Vereinen und Abziehen per Ein-
     assert.ok(nahe(await volumen(koerper()[0]), 16000 - Math.PI * zk * zk * zt - Math.PI * zs * zs * (10 - zt - tm - s) - (Math.sqrt(3) / 2) * sw * sw * tm));
   });
 
-  // Gutachten P10 Runde 2 Fund 3: konzentrische Kreise sind ein Ort (verschwinden aber alle); Gründe mehrerer
+  // konzentrische Kreise sind ein Ort (verschwinden aber alle); Gründe mehrerer
   // Kreise kommen zusammen an
   await test("Bohrung: konzentrische Kreise = ein Loch, alle Kreise weg; Gründe mehrerer Kreise gesammelt", async () => {
     const pl = await platte();
     for (const r of [2, 4]) await bedienen("kurven.kreis", klick([20, 20, 10], { objekt: pl.p.id, tag: pl.oben.tag }), tippen(r));
     await bedienen("kurven.kreis", klick([10, 10, 10], { objekt: pl.p.id, tag: pl.oben.tag }), tippen(2));
     for (const x of [60, 70]) await bedienen("kurven.kreis", klick([x, 60, 0]), tippen(2)); // auf dem Bett neben der Platte
-    // F11 B1: zwei Skizzen – Oberseite (3 Kreise) und Bett (2 Kreise)
+    // zwei Skizzen – Oberseite (3 Kreise) und Bett (2 Kreise)
     const skizzen = objekte().filter((o): o is Extract<SzObjekt, { art: "skizze" }> => o.art === "skizze");
     assert.deepEqual(skizzen.map((o) => o.modell.elemente.length), [3, 2]);
     const kreise = skizzen.flatMap((o) => o.modell.elemente.map((e) => ({ name: `${o.name} · Kreis ${e.n}`, skizze: o.id })));
@@ -1046,7 +1047,7 @@ await test("Greifen: Zug übernehmen (1 Schritt), Vereinen und Abziehen per Ein-
     assert.equal(skizzenKreise(skizzen[1].id), 2);
   });
 
-  // Gutachten P10 Runde 2 Fund 5: Ein Skript-Punkt auf einem gesetzten Loch nimmt es nicht still weg
+  // Ein Skript-Punkt auf einem gesetzten Loch nimmt es nicht still weg
   await test("Bohrung: per Fernsteuerung entfernt ein Punkt auf einem gesetzten Loch nichts – Ablehnung, „zurueck“ geht", async () => {
     const pl = await platte();
     const ort = (x: number) => klick([x, 10, 10], { objekt: pl.p.id, tag: pl.oben.tag });

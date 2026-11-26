@@ -6,7 +6,13 @@ const wurzel = fileURLToPath(new URL('../..', import.meta.url))
 const manifest = resolve(wurzel, 'drittanbieter/Cargo.toml')
 const ausgabe = resolve(wurzel, 'formwerk/src/loeser/wasm')
 const rust = process.env.HOME ? resolve(process.env.HOME, '.cargo/bin') : ''
-const env = { ...process.env, PATH: `${rust}:${process.env.PATH ?? ''}` }
+// Keine Pfade des Bau-Rechners im WASM (Panic-Meldungen nennen ihre Quelldatei): Cargo-Ordner und Repo-Wurzel werden
+// auf neutrale Namen abgebildet. Gilt ab dem nächsten Bau – das versionierte WASM entstand noch ohne.
+const cargoHeim = process.env.CARGO_HOME ?? (process.env.HOME ? resolve(process.env.HOME, '.cargo') : '')
+const RUSTFLAGS = [process.env.RUSTFLAGS, cargoHeim && `--remap-path-prefix=${cargoHeim}=/cargo`, `--remap-path-prefix=${wurzel.replace(/\/$/, '')}=/formwerk`]
+  .filter(Boolean)
+  .join(' ')
+const env = { ...process.env, PATH: `${rust}:${process.env.PATH ?? ''}`, RUSTFLAGS }
 
 function ausfuehren(programm, argumente) {
   const ergebnis = spawnSync(programm, argumente, { cwd: wurzel, env, stdio: 'inherit' })

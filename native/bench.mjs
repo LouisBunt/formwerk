@@ -6,7 +6,14 @@ import { cpus, platform, arch } from 'node:os';
 import initOC from 'replicad-opencascadejs';
 import { setOC, makeBox, makeCylinder, deserializeShape, measureVolume } from 'replicad';
 
+import { pruefen, STANDARD_ADDON } from './kern2/kennung.mjs';
+
 const require = createRequire(import.meta.url);
+// index.cjs lädt immer build/Release – nur messen, wenn dieser Bau zu den Quellen passt
+{
+  const passt = pruefen(STANDARD_ADDON);
+  if (!passt.ok) throw new Error(passt.text);
+}
 const native = require('./index.cjs');
 const oc = await initOC();
 setOC(oc);

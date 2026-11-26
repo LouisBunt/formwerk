@@ -1,4 +1,4 @@
-// Worker-Vertragssuite (Plan W0-2, §2.3): der Kern hinter PortKern auf demselben Weg wie im Renderer.
+// Worker-Vertragssuite: der Kern hinter PortKern auf demselben Weg wie im Renderer.
 //   node scripts/vertrag-worker-test.ts               → src/kern2/wasm/wasm.worker.ts in einem Worker (Web/Windows)
 //   node scripts/vertrag-worker-test.ts --kern=nativ  → electron/kernhost.mjs mit fwkern in einem Worker (Desktop)
 // Geprüft wird, was erst über den Port auftritt: Abbruch, späte Antworten (auch auf freigegebene Handles),
@@ -30,6 +30,11 @@ type Rolle = { art: "wasm" } | { art: "nativ"; addon: string; ordner: string; ho
 const HIER = fileURLToPath(import.meta.url);
 const ADDON = process.env.FW_ADDON_PATH ?? fileURLToPath(new URL("../../native/build/Release/formwerk_native.node", import.meta.url));
 const KERNHOST = process.env.FW_KERNHOST ?? fileURLToPath(new URL("../electron/kernhost.mjs", import.meta.url));
+// Der Kern-Host lädt das Addon direkt: nur eins, das aus den Quellen dieses Baums gebaut ist (native/kern2/kennung.mjs)
+if (isMainThread && process.argv.includes("--kern=nativ")) {
+  const passt = (await import(new URL("../../native/kern2/kennung.mjs", import.meta.url).href)).pruefen(ADDON) as { ok: boolean; text?: string };
+  if (!passt.ok) throw new Error(passt.text);
+}
 
 // ── Im Worker ────────────────────────────────────────────────────────────────────────────────────────────────
 if (!isMainThread && workerData?.formwerkVertrag) await imWorker(workerData.formwerkVertrag as Rolle, workerData.port as MessagePort | undefined);
@@ -76,6 +81,8 @@ export interface PortKernLauf {
   kern: PortKern;
   worker: Worker;
   port: MessagePort; // Renderer-Seite des Kanals (PortKern hängt daran oder an einem Halter davor)
+  /** Nur nativ: was der Kern-Host beim Start meldet (kernhost.mjs – wiederhergestellte und verlorene Handles). */
+  bereit?: { wiederhergestellt?: number; verloren?: number[]; journalVerloren?: boolean };
   beenden(): Promise<void>;
 }
 
@@ -94,16 +101,17 @@ export function wasmEndpunkt(): KernEndpunkt & MessagePort {
 export async function portKernStarten(art: KernArt, o: { ordner?: string; endpunkt?: (p: MessagePort) => KernEndpunkt; neustart?: NeustartOptionen } = {}): Promise<PortKernLauf> {
   const { port1, port2 } = new MessageChannel();
   let worker: Worker;
-  let eigenerOrdner: string | undefined;
+  let eigenerBasis: string | undefined; // Basisordner des Laufs: darin die Sitzung, daneben kern-repros
+  let bereit: PortKernLauf["bereit"];
   if (art === "wasm") {
     worker = new Worker(HIER, { workerData: { formwerkVertrag: { art } satisfies Rolle, port: port2 }, transferList: [port2] });
     if (o.neustart) Object.assign(port1, { terminate: () => void worker.terminate() });
   } else {
-    const ordner = o.ordner ?? (eigenerOrdner = mkdtempSync(join(tmpdir(), "fw-vertrag-")));
+    const ordner = o.ordner ?? join(eigenerBasis = mkdtempSync(join(tmpdir(), "fw-vertrag-")), "sitzung");
     worker = new Worker(HIER, { workerData: { formwerkVertrag: { art, addon: ADDON, ordner, host: KERNHOST } satisfies Rolle } });
-    await new Promise<void>((ok, nein) => {
+    bereit = await new Promise<PortKernLauf["bereit"]>((ok, nein) => {
       worker.once("error", nein);
-      worker.on("message", (m: { bereit?: boolean }) => { if (m?.bereit) ok(); });
+      worker.on("message", (m: { bereit?: boolean }) => { if (m?.bereit) ok(m as PortKernLauf["bereit"]); });
     });
     worker.postMessage({ port: port2 }, [port2]);
   }
@@ -111,11 +119,11 @@ export async function portKernStarten(art: KernArt, o: { ordner?: string; endpun
   const kern = new PortKern(o.endpunkt ? o.endpunkt(port1) : (port1 as unknown as KernEndpunkt), { neustart: o.neustart });
   await kern.anfrage("status", {}); // erst zurückkehren, wenn der Kern rechnet (WASM lädt ~1 s)
   return {
-    kern, worker, port: port1,
+    kern, worker, port: port1, ...(bereit && { bereit }),
     async beenden() {
       kern.ausgefallen();
       await worker.terminate();
-      if (eigenerOrdner) rmSync(eigenerOrdner, { recursive: true, force: true });
+      if (eigenerBasis) rmSync(eigenerBasis, { recursive: true, force: true });
     },
   };
 }
@@ -149,6 +157,14 @@ export class Halter implements KernEndpunkt {
   freilassen() {
     this.halten = false;
     for (const a of this.puffer.splice(0)) this.zustellen(a);
+  }
+  // Nur bis zur ersten fertigen Antwort zustellen (Zwischenstände davor mit), der Rest bleibt gehalten
+  einen() {
+    while (this.puffer.length) {
+      const a = this.puffer.shift()!;
+      this.zustellen(a);
+      if ("ok" in a) return;
+    }
   }
   // PortKern erkennt den Ausfall am close-Ereignis des Ports
   addEventListener(typ: string, f: () => void) { this.port.addEventListener(typ, f); }
@@ -338,9 +354,35 @@ async function suite() {
     await k.anfrage("freigeben", { handles: [q] });
   });
 
+  // Die Oberfläche zeigt damit, wie lange eine Rechnung schon läuft (ein Hänger ist von einer
+  // langen Rechnung nicht zu unterscheiden) – derselbe PortKern vor jedem Kern
+  await test("laufendSeit: Beginn der ältesten offenen Anfrage, null ohne offene – für jeden Kern hinter PortKern", async () => {
+    assert.equal(k.laufendSeit, null);
+    h.halten = true;
+    const t0 = performance.now();
+    const a = k.anfrage("primitiv", quaderDef());
+    const seitA = k.laufendSeit;
+    assert.ok(seitA !== null && seitA >= t0 && seitA <= performance.now(), `laufendSeit ${seitA}`);
+    await new Promise((r) => setTimeout(r, 5));
+    const tb = performance.now();
+    const b = k.anfrage("status", {});
+    const idB = h.letzteId;
+    assert.equal(k.laufendSeit, seitA, "eine spätere Anfrage verschiebt den Beginn");
+    await bis(() => h.puffer.some((x) => x.id === idB && "ok" in x)); // beide fertig, die Antworten hängen noch
+    h.einen(); // erst die Antwort auf a
+    const seitB = k.laufendSeit;
+    assert.ok(seitB !== null && seitB >= tb && seitB > seitA, `nach der ersten Antwort: ${seitB}`);
+    h.freilassen();
+    assert.equal(k.laufendSeit, null);
+    await k.anfrage("freigeben", { handles: [(await a).koerper] });
+    await b;
+    assert.equal(k.laufendSeit, null);
+  });
+
   if (kernArt === "nativ")
     await test("Absturz-Journal: gesichert + freigegeben kehrt nach einem Neustart nicht zurück, nur gesichert schon", async () => {
-      const ordner = mkdtempSync(join(tmpdir(), "fw-journal-"));
+      const basis = mkdtempSync(join(tmpdir(), "fw-journal-")); // Sitzung darin, kern-repros daneben – nicht im Temp-Ordner
+      const ordner = join(basis, "sitzung");
       try {
         const erst = await portKernStarten("nativ", { ordner });
         const bleibt = (await erst.kern.anfrage("primitiv", quaderDef(2))).koerper;
@@ -361,16 +403,17 @@ async function suite() {
           await zweit.beenden();
         }
       } finally {
-        rmSync(ordner, { recursive: true, force: true });
+        rmSync(basis, { recursive: true, force: true });
       }
     });
 
-  // Gutachten W0-2: der Host durchsuchte den Sitzungsordner (readdirSync im Nachrichtenfaden) bei jeder Freigabe, auch
-  // für verdrängte Vorschauen, die nie gesichert sind. Beweis über eine verwaiste Shape-Datei: erst eine Freigabe, die
-  // das Journal ändert, darf sie abräumen. Dazu: unbekannte Anfragen reicht der Host nicht mehr durch.
+  // Regression: der Host durchsuchte den Sitzungsordner (readdirSync im Nachrichtenfaden) bei jeder Freigabe,
+  // auch für verdrängte Vorschauen, die nie gesichert sind. Beweis über eine verwaiste Shape-Datei: erst eine Freigabe,
+  // die das Journal ändert, darf sie abräumen. Dazu: unbekannte Anfragen reicht der Host nicht mehr durch.
   if (kernArt === "nativ")
     await test("Host: Freigabe ungesicherter Vorschauen lässt den Sitzungsordner in Ruhe, gesicherte räumt ihn auf", async () => {
-      const ordner = mkdtempSync(join(tmpdir(), "fw-freigeben-"));
+      const basis = mkdtempSync(join(tmpdir(), "fw-freigeben-")); // Sitzung darin, kern-repros daneben – nicht im Temp-Ordner
+      const ordner = join(basis, "sitzung");
       try {
         const lauf2 = await portKernStarten("nativ", { ordner });
         try {
@@ -395,7 +438,7 @@ async function suite() {
           await lauf2.beenden();
         }
       } finally {
-        rmSync(ordner, { recursive: true, force: true });
+        rmSync(basis, { recursive: true, force: true });
       }
     });
 

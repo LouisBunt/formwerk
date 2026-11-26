@@ -1,8 +1,8 @@
-// Push/Pull rund und Körpermaße (F11 B3/B6) in der echten App, in allen vier Anordnungen (F14):
+// Push/Pull rund und Körpermaße in der echten App, in allen vier Anordnungen:
 //   1. Zylinder r 10 h 10 (Suche „zylinder“), Umschalt+M, Mantel anklicken, Enter → Feld „Durchmesser“ mit 20;
 //      „24⏎“ → Hülle x −12 … 12, ein Maß-Objekt, Etikett „Ø 24 mm“.
 //   2. Etikett anklicken, „30⏎“ → x −15 … 15; Strg+Z → wieder 24 (ein Schritt aus Geometrie und Maß).
-//   K2: Symbol ⌀ im Szenenbaum; m am Mantel → „Durchmesser Ø 24 mm · Radius R 12 mm“, a legt ein Maß an, Strg+Z.
+//   Maße: Symbol ⌀ im Szenenbaum; m am Mantel → „Durchmesser Ø 24 mm · Radius R 12 mm“, a legt ein Maß an, Strg+Z.
 //   3. Körper wählen, den Mantel vorne überfahren → Wandpfeil radial (zeigt nach −Y); 2 mm nach außen ziehen →
 //      Ø 28 (x −14 … 14).
 // Die Geometrie prüfen scripts/pushpull-test.ts und vertrag-test.ts (beide Kerne); hier geht es um Taste, Klicks,
@@ -39,7 +39,7 @@ async function tippen(...werte: (number | string)[]) {
 }
 async function befehlSuchen(wort: string, id: string) {
   await canvas().hover({ position: { x: 30, y: 30 } });
-  await s.seite.keyboard.press("Space");
+  await s.seite.keyboard.press("Control+k");
   await s.seite.keyboard.type(wort);
   await s.seite.keyboard.press("Enter");
   await expect.poll(async () => (await szene()).befehl).toBe(id);
@@ -90,7 +90,7 @@ for (const anordnung of ["werkstatt", "werkbank", "gefuehrt", "klassisch"]) {
     expect(m).toHaveLength(1);
     const etikett = s.seite.getByTestId(`koerpermass-${m[0].id}`);
     await expect(etikett).toHaveText("Ø 24 mm");
-    // K2: eigenes Symbol im Szenenbaum (Ø) – Werkbank zeigt anfangs keinen Szenenbaum, die anderen drei müssen es
+    // Eigenes Symbol im Szenenbaum (Ø) – Werkbank zeigt anfangs keinen Szenenbaum, die anderen drei müssen es
     if (anordnung !== "werkbank") await expect(s.seite.getByTestId(`symbol-${m[0].id}`).first()).toHaveText("⌀");
     // 2. Etikett anklicken, 30⏎ → Ø 30; Strg+Z → 24
     await etikett.click();
@@ -106,7 +106,7 @@ for (const anordnung of ["werkstatt", "werkbank", "gefuehrt", "klassisch"]) {
     await ruhig();
     expect(nahe(await breite(), [-12, 12])).toBe(true);
     await expect(etikett).toHaveText("Ø 24 mm");
-    // K2: Messen (m) am Mantel → Ø und Radius, a legt ein zweites Maß an
+    // Messen (m) am Mantel → Ø und Radius, a legt ein zweites Maß an
     await s.seite.keyboard.press("m");
     await expect.poll(async () => (await szene()).befehl).toBe("messen.abstand");
     const mantel = await bild([0, -12, 5]);

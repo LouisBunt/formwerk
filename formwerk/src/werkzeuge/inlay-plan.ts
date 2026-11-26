@@ -1,11 +1,8 @@
-// F8: reiner Inlay-Plan. Seit F13 (0.8.6, druckerfrei): die Fuge je Seite ist ein Parameter (Sitz klemm/kleb/lose
+// reiner Inlay-Plan. Seit 0.8.6 (druckerfrei): die Fuge je Seite ist ein Parameter (Sitz klemm/kleb/lose
 // setzt 0,1/0,15/0,25, danach frei änderbar), Tiefe und Überstand gelten wie eingegeben (kein Schichtraster), die
 // Machbarkeit prüft mit festen Grenzen (Steg 0,4 · Spalt 0,4 · Wand 0,9), Restboden 0,6.
-import { altInlayK } from "../daten/migration.ts";
-import { STARTWERTE } from "../daten/startwerte.ts";
-import { abziehen, flaeche, grenzen, normalisieren, schneiden, splitterEntfernen, vereinfachen, versetzen, type Kontur2D } from "../geometrie/kontur2d.ts";
-import { FESTE_GRENZEN, machbarkeit, mindestFaktor, polLabel, type MachbarkeitErgebnis } from "../geometrie/machbarkeit.ts";
-import { svgLesen, svgSchreiben } from "../geometrie/svg.ts";
+import { altInlayK, STARTWERTE } from "../api/daten.ts";
+import { abziehen, FESTE_GRENZEN, flaeche, grenzen, type Kontur2D, machbarkeit, type MachbarkeitErgebnis, mindestFaktor, normalisieren, polLabel, schneiden, splitterEntfernen, svgLesen, svgSchreiben, vereinfachen, versetzen } from "../api/geometrie.ts";
 
 export type InlaySitz = "klemm" | "kleb" | "lose";
 // Fuge je Seite je Sitz (Startwert = frühere 0,4er-Werte 2·k + g mit k 0,05 und g 0 / 0,05 / 0,15)
@@ -50,7 +47,7 @@ export interface InlayPlan {
   stegPruefung: MachbarkeitErgebnis;
 }
 
-// Feine Rundungen sind für die analytische Bilanz absichtlich genauer als die maximale F8-Bogentoleranz.
+// Feine Rundungen sind für die analytische Bilanz absichtlich genauer als die maximale Bogentoleranz des Inlays.
 const versatz = (k: Kontur2D, d: number) => vereinfachen(versetzen(k, d, { toleranz: 0.0001 }), 0.0001);
 // Tasche samt Randabstand ganz auf der Fläche? Beim Anlegen (inlayPlan) und nach einer Erzeuger-Änderung (Merkmal-Prüfung)
 export const taschePasst = (tasche: Kontur2D, auf: Kontur2D, randabstand: number): boolean => flaeche(abziehen(versatz(tasche, randabstand), auf)) <= 1e-3;
@@ -94,7 +91,7 @@ export function inlayPlan(e: InlayParameter): InlayPlan {
   return { kontur, konturSvg: svgSchreiben(kontur), tasche, inlay, spalt, tiefe, tiefeModell, bodenZ, hoehe, delta, unten, machbar: fehler.length === 0, fehler, warnungen, mindestFaktor: faktor, inlayPruefung, stegPruefung };
 }
 
-// ── Migration v1 → v2 (F13 §D2) ──────────────────────────────────────────────────────────────────────────────
+// ── Migration v1 → v2 ──────────────────────────────────────────────────────────────────────────────
 // 0.8 rechnete die Fuge aus den Profilen von Tasche und Inlay: k_T + k_I + g (k = passung.inlayK des Druckers, PETG
 // + 0,0125; g = 0 / 0,05 / 0,15 je Sitz) und rastete Tiefe und Inlayhöhe auf das Schichtraster. Die wirksamen Werte
 // stehen am Merkmal (tiefeModell, hoehe) und werden zu Tiefe und Überstand; „Inlay-Drucker auto“ zählt wie die Tasche.

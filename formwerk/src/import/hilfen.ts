@@ -1,4 +1,4 @@
-// Gemeinsame Bausteine des Imports (aus werkzeuge/datei.ts herausgezogen, W0-6/G19a, erweitert für F0-2): Namen,
+// Gemeinsame Bausteine des Imports (aus werkzeuge/datei.ts herausgezogen, erweitert für den Import aller Formate): Namen,
 // Kopfprüfungen der Kern-Formate, Szenen-Hülle (Körper UND Netzkörper), Ablage, Einpassen nach dem Zeichnen, Abbruch.
 
 import { aktiveAnsicht2, zeichnet } from "../app/ansicht/bindung2.ts";
@@ -86,7 +86,7 @@ export function netzBox(n: NetzDaten): Box | null {
 }
 
 // Hülle aller Objekte mit Shape (Körper, Flächen, Kurven) und aller Netzkörper in Weltkoordinaten. `info` liest aus dem
-// Cache je Handle (infoVon): die volle Info neu für jedes Szenenobjekt kostete in Louis' Pi-5-Szene (56 Körper) je Import
+// Cache je Handle (infoVon): die volle Info neu für jedes Szenenobjekt kostete in einer Szene mit 56 Körpern je Import
 // ~2 s und auf WASM +36 MB Heap – Shapes sind unveränderlich, einmal rechnen reicht. 1.1: eine gemerkte Hülle
 // (app/infos.ts, auch aus dem gezeichneten Netz) reicht ebenso – ohne Kern-Anfrage.
 export async function szenenBox(objekte: Iterable<SzObjekt>, info: (h: Handle) => Promise<Pick<Info, "min" | "max">>): Promise<Box | null> {
@@ -122,7 +122,7 @@ type Ansicht = NonNullable<ReturnType<typeof aktiveAnsicht2>>;
 
 // Neue Objekte werden erst tesselliert, dann gezeichnet: einpassen, sobald alle zu sehen sind. Dauert das länger als
 // `frueh` (große Datei, WASM-Worker auf Windows), schon einmal auf das Gezeichnete einpassen und weiter warten – am
-// Ende noch einmal, außer Louis hat die Kamera inzwischen bewegt (Endstand der Kamera ≠ nach dem frühen Einpassen).
+// Ende noch einmal, außer der Nutzer hat die Kamera inzwischen bewegt (Endstand der Kamera ≠ nach dem frühen Einpassen).
 // Zeiten nur für Tests veränderbar (import-test.ts).
 export const einpassenZeiten = { takt: 50, frueh: 10_000, hoechstens: 10 * 60_000 };
 export function nachZeichnen(name: string, neu: readonly { id: string; handle: Handle }[]) {
@@ -148,7 +148,7 @@ export function nachZeichnen(name: string, neu: readonly { id: string; handle: H
 }
 
 // Alles vernetzt, aber importierte Körper fehlen in der Ansicht: der Kern konnte sie nicht vernetzen (fwkern lehnte früher
-// einen Körper ab, sobald eine Fläche kein Dreiecksnetz bekam – Louis' USB-Buchsen). Ohne Meldung blieben sie unsichtbar.
+// einen Körper ab, sobald eine Fläche kein Dreiecksnetz bekam – etwa bei USB-Buchsen aus STEP). Ohne Meldung blieben sie unsichtbar.
 // Gezählt wird nur, was noch unverändert und sichtbar in der Szene liegt.
 function fehlendeMelden(name: string, neu: readonly { id: string; handle: Handle }[], a: Ansicht) {
   const objekte = zustand.peek().szene.objekte;

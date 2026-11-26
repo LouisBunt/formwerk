@@ -53,7 +53,7 @@ export interface UeberhangErgebnis {
 }
 
 // Überhang: Dreieck zeigt steiler nach unten als der Grenzwinkel erlaubt (Winkel zur Senkrechten).
-// Ausgenommen: was auf dem Boden aufliegt (Schwerpunkt weniger als `bettAbstand` über `bodenZ`, W2b-1), und hauchdünne
+// Ausgenommen: was auf dem Boden aufliegt (Schwerpunkt weniger als `bettAbstand` über `bodenZ`), und hauchdünne
 // Streifen (< 1,5 mm), die der Drucker überbrückt.
 export function ueberhaenge(
   vertices: ArrayLike<number>,

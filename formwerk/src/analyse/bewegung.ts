@@ -1,5 +1,5 @@
-// F7: vollständige Netze, exakter kleinster Spalt (früher „Druckabstand“) und Kollisionsproben mit Δφ ≤ g/(4rmax).
-// 0,95·g ist ausschließlich die Druckstellungs-Regel (§3.10). Bei der Bewegung (§3.11)
+// vollständige Netze, exakter kleinster Spalt (früher „Druckabstand“) und Kollisionsproben mit Δφ ≤ g/(4rmax).
+// 0,95·g ist ausschließlich die Druckstellungs-Regel. Bei der Bewegung
 // zählt physischer Kontakt, sonst würde eine auf 180° schließende Platte zu früh stoppen.
 // Die diskreten Proben behaupten keine kontinuierliche Abstandsgarantie.
 import { DoubleSide, Line3, Matrix4 as ThreeMatrix, Ray, Vector3 } from "three";
@@ -58,7 +58,7 @@ function dreiecke(nb: NetzBvh): ExtendedTriangle[] { return Array.from({ length:
 
 // Drehinvarianten je Dreieck und je BVH-Knoten: Abstand zur Drehachse r und Lage entlang der Achse a ändern sich
 // beim Drehen um genau diese Achse nicht. Je Dreieck vier Intervalle in der Meridianebene (a, r): r, a, r + a und
-// r − a (die 45°-Richtungen trennen Kegelzapfen und Aufnahme, F7 §3.5). Liegt eines bei zwei Dreiecken getrennt,
+// r − a (die 45°-Richtungen trennen Kegelzapfen und Aufnahme). Liegt eines bei zwei Dreiecken getrennt,
 // können sich diese in keinem Winkel berühren. rMin ist exakt (Abstand Achse–Dreieck in der Ebene senkrecht zur
 // Achse), Maxima liegen in Ecken (r ist konvex). Für r ± a gilt im Inneren r ≥ Σλ·r_k − Durchhang mit
 // Durchhang = max_k(|q_k| − w·q_k) für einen Einheitsvektor w (hier Richtung des Schwerpunkts), also liegen alle

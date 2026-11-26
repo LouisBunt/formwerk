@@ -1,4 +1,4 @@
-// Rezepte (F12 F, L7): ein gespeicherter, parametrierter Stapel. Anlegen, Ändern und Neu-Abspielen laufen über den
+// Rezepte: ein gespeicherter, parametrierter Stapel. Anlegen, Ändern und Neu-Abspielen laufen über den
 // Stapel mit Rollback (methoden-stapel.ts, Optionen aliasNamen/nach/herkunft) – kein zweiter Motor. DOM-frei (Test:
 // scripts/rezept-test.ts).
 //
@@ -25,7 +25,7 @@ import { type Auswahl, auswahlBereinigen, mitObjekt, neueId, ohneObjekte, type S
 import { invers, matMal } from "../werkzeuge/mathe.ts";
 import { lesbarPruefen, RezeptFehler, rezeptPruefen, schritteAuswerten, werteBilden } from "../rezepte/auswerten.ts";
 import type { BefehlKurz } from "./ergebnisse.ts";
-import { fernHerkunft, zurueckZurMarke } from "./marken.ts";
+import { ablaufAbmelden, ablaufAnmelden, ablaufBeenden, ablaufBeginnen, fernHerkunft, zurueckZurMarke } from "./marken.ts";
 import { type BefehlLauf, befehlAusgabe, laufEnde, offenerLaufVon, rezeptAntwortenHaken, rezeptBefehlHaken } from "./methoden-befehl.ts";
 import { type Aliase, stapelAusfuehren } from "./methoden-stapel.ts";
 import { auswahlBild, befehlFrei, kernNoetig, objektBild, objektRef, standPruefen } from "./methoden-szene.ts";
@@ -90,7 +90,7 @@ export interface Auftrag {
   liste?: readonly Rezept[]; // ersetzt die Rezepte des Projekts im selben Schritt (anlegen, aendern)
   pruefen?: boolean;
   herkunft?: { quelle: "nutzer" } | { quelle: "fern"; client: string };
-  louis?: boolean; // Louis' eigenes Abspielen (Panel, Direktbearbeitung): Zurücksetzen auch über seine Schritte
+  vomNutzer?: boolean; // eigenes Abspielen des Nutzers (Panel, Direktbearbeitung): Zurücksetzen auch über seine Schritte
   warnungen?: string[];
   ausblenden?: ReadonlySet<string>; // nur mit pruefen: während der Probe ausgeblendet (StapelOptionen.ausblenden)
 }
@@ -112,8 +112,8 @@ export interface AbbildenEin {
   werte: Readonly<Record<string, number>>;
   ziel?: readonly (string | undefined)[]; // vorhandene Objekte je Ergebnis (Neu-Abspielen); fehlt: neu anlegen
   liste?: readonly Rezept[];
-  nurDiese?: ReadonlySet<string>; // Aufnahme: nur diese neuen Objekte sind Zwischenobjekte (Louis' eigene bleiben)
-  fremdGeprueft?: boolean; // die Aufnahme hat schon bei jedem Aufruf geprüft, was er anfasste (Louis darf nebenbei arbeiten)
+  nurDiese?: ReadonlySet<string>; // Aufnahme: nur diese neuen Objekte sind Zwischenobjekte (die eigenen des Nutzers bleiben)
+  fremdGeprueft?: boolean; // die Aufnahme hat schon bei jedem Aufruf geprüft, was er anfasste (der Nutzer darf nebenbei arbeiten)
 }
 export interface Abgebildet {
   zustand: { szene: Szene; auswahl: Auswahl };
@@ -268,7 +268,7 @@ export async function abspielen(a: Auftrag, kx: FernKontext): Promise<Abgespielt
   const ergebnis = (await stapelAusfuehren(
     { schritte, name: a.name, ...(a.pruefen && { pruefen: true }), ausgabe: "kurz", beiFehler: "zuruecksetzen" },
     kx,
-    { aliasNamen: true, rezept: true, nach, herkunft, ...(a.louis && { auchNutzerZurueck: true }), ...(a.ausblenden && { ausblenden: a.ausblenden }) },
+    { aliasNamen: true, rezept: true, nach, herkunft, ...(a.vomNutzer && { auchNutzerZurueck: true }), ...(a.ausblenden && { ausblenden: a.ausblenden }) },
   )) as Abgespielt["ergebnis"];
   return { ergebnis, ids: abgebildet!.ids, rezept: abgebildet!.rezept, warnungen: [...(a.warnungen ?? []), ...abgebildet!.warnungen] };
 }
@@ -325,7 +325,7 @@ function antwort(aktion: string, a: Abgespielt, extra: Record<string, unknown> =
   };
 }
 
-export async function rezeptAnlegenFern(p: Params<"rezept.anlegen">, kx: FernKontext, regal?: RegalLeser, louis = false): Promise<RezeptBild> {
+export async function rezeptAnlegenFern(p: Params<"rezept.anlegen">, kx: FernKontext, regal?: RegalLeser, vomNutzer = false): Promise<RezeptBild> {
   standPruefen(p.erwarteterStand);
   befehlFrei("rezept.anlegen");
   await kernNoetig(kx);
@@ -364,7 +364,7 @@ export async function rezeptAnlegenFern(p: Params<"rezept.anlegen">, kx: FernKon
       liste = [...rezepteVon(szene), rezept];
     }
     const neuesRezept = p.aus === undefined || liste !== undefined;
-    const r = await abspielen({ rezept, werte, name: `Rezept ‚${rezept.name}‘`, ...(liste && { liste }), ...(p.pruefen && { pruefen: true }), warnungen, ...(louis && { louis: true, herkunft: { quelle: "nutzer" as const } }) }, kx);
+    const r = await abspielen({ rezept, werte, name: `Rezept ‚${rezept.name}‘`, ...(liste && { liste }), ...(p.pruefen && { pruefen: true }), warnungen, ...(vomNutzer && { vomNutzer: true, herkunft: { quelle: "nutzer" as const } }) }, kx);
     return antwort("anlegen", r, { werte: kurzWerte(werte), neuesRezept });
   });
 }
@@ -407,13 +407,13 @@ export interface SetzenAuftrag {
   neu: Record<string, number>; // vollständige neue Werte
   pruefen?: boolean;
   herkunft?: Auftrag["herkunft"];
-  louis?: boolean;
+  vomNutzer?: boolean;
 }
 export async function setzenAbspielen(a: SetzenAuftrag, kx: FernKontext): Promise<RezeptBild> {
   const alt = werteVon(a.teil, a.rezept);
   const text = aenderungsText(alt, a.neu);
   if (!text) return { ok: true, aktion: "setzen", rezept: { id: a.rezept.id, name: a.rezept.name }, unveraendert: true, objekte: [], stand: zustandStand() };
-  const r = await abspielen({ rezept: a.rezept, werte: a.neu, ziele: a.instanz.ziele, name: `Rezept ‚${a.rezept.name}‘: ${text}`, ...(a.pruefen && { pruefen: true }), ...(a.herkunft && { herkunft: a.herkunft }), ...(a.louis && { louis: true }) }, kx);
+  const r = await abspielen({ rezept: a.rezept, werte: a.neu, ziele: a.instanz.ziele, name: `Rezept ‚${a.rezept.name}‘: ${text}`, ...(a.pruefen && { pruefen: true }), ...(a.herkunft && { herkunft: a.herkunft }), ...(a.vomNutzer && { vomNutzer: true }) }, kx);
   return antwort("setzen", r, { werte: kurzWerte(a.neu), geaendert: text });
 }
 
@@ -437,7 +437,7 @@ export async function rezeptSetzenFern(p: Params<"rezept.setzen">, kx: FernKonte
 
 // Eine neue Fassung des Rezepts auf alle seine Teile abspielen (jedes behält seine Werte, soweit der Parameter noch da
 // ist): EIN Verlaufsschritt; scheitert ein Teil, bleibt alles beim Alten – auch das alte Rezept.
-export async function fassungErsetzen(alt: Rezept, neu: Rezept, kx: FernKontext, o: { name: string; pruefen?: boolean; louis?: boolean; herkunft?: Auftrag["herkunft"]; warnungen?: string[] }): Promise<Abgespielt> {
+export async function fassungErsetzen(alt: Rezept, neu: Rezept, kx: FernKontext, o: { name: string; pruefen?: boolean; vomNutzer?: boolean; herkunft?: Auftrag["herkunft"]; warnungen?: string[] }): Promise<Abgespielt> {
   const szene = zustand.peek().szene;
   const inst = instanzen(szene, alt);
   const liste = rezepteVon(szene).map((r) => (r.id === alt.id ? neu : r));
@@ -446,7 +446,7 @@ export async function fassungErsetzen(alt: Rezept, neu: Rezept, kx: FernKontext,
     const probe = werteBilden(neu, {});
     return probeOderListe(neu, liste, probe, o.name, o.pruefen, kx);
   }
-  const m = markeVorAendern(o.herkunft, !!o.louis);
+  const m = markeVorAendern(kx, o.herkunft, !!o.vomNutzer);
   try {
     let letzte: Abgespielt | null = null;
     const werteJe = inst.map((i) => {
@@ -458,7 +458,7 @@ export async function fassungErsetzen(alt: Rezept, neu: Rezept, kx: FernKontext,
     for (const [k, i] of inst.entries()) {
       const bearb = bearbeitbar(i.objekte[0], "rezept");
       if (!bearb.ok) throw new FernFehler("verboten", bearb.grund);
-      letzte = await abspielen({ rezept: neu, werte: werteJe[k]!, ziele: i.ziele, name: o.name, liste, warnungen, ...(o.pruefen && { pruefen: true }), ...(o.herkunft && { herkunft: o.herkunft }), ...(o.louis && { louis: true }) }, kx);
+      letzte = await abspielen({ rezept: neu, werte: werteJe[k]!, ziele: i.ziele, name: o.name, liste, warnungen, ...(o.pruefen && { pruefen: true }), ...(o.herkunft && { herkunft: o.herkunft }), ...(o.vomNutzer && { vomNutzer: true }) }, kx);
     }
     m.fertig(!!o.pruefen);
     return letzte!;
@@ -497,20 +497,21 @@ export async function rezeptAendernFern(p: Params<"rezept.aendern">, kx: FernKon
 }
 
 // Mehrere Teile nacheinander abspielen = mehrere Schritte; die Marke fasst sie zu einem zusammen und setzt bei einem
-// Fehler alles zurück (die Stapel davor sind schon fertig)
-// louis: Louis spielt selbst ab (Panel, „Ja“) – seine Schritte seit der Marke sind dieser Lauf, nicht Arbeit dazwischen
-function markeVorAendern(herkunft: Auftrag["herkunft"] = { quelle: "fern", client: "Rezept" }, louis = false) {
-  const marke = markeSetzen({ name: "Rezept ändern" });
+// Fehler alles zurück (die Stapel davor sind schon fertig). Ein Ablauf (marken.ts): zwischen zwei Teilen ist das erste schon
+// neu, das zweite noch alt – diesen Stand sichert der Autosave nicht.
+// vomNutzer: der Nutzer spielt selbst ab (Panel, „Ja“) – seine Schritte seit der Marke sind dieser Lauf, nicht Arbeit dazwischen
+function markeVorAendern(kx: FernKontext, herkunft: Auftrag["herkunft"] = { quelle: "fern", client: "Rezept" }, vomNutzer = false) {
+  const marke = ablaufBeginnen("Rezept ändern", { kx, auchNutzer: vomNutzer });
   return {
     fertig(probelauf: boolean) {
       const seit = schritteSeitMarke(marke);
-      if (!probelauf && seit && seit.length > 1 && (louis || !seit.some((e) => e.quelle === "nutzer"))) mitHerkunft(herkunft ?? { quelle: "fern", client: "Rezept" }, () => markeZusammenfassen(marke, seit[seit.length - 1]!.name));
-      markeLoesen(marke);
+      if (!probelauf && seit && seit.length > 1 && (vomNutzer || !seit.some((e) => e.quelle === "nutzer"))) mitHerkunft(herkunft ?? { quelle: "fern", client: "Rezept" }, () => markeZusammenfassen(marke, seit[seit.length - 1]!.name));
+      ablaufBeenden(marke);
     },
     // Ein späteres Exemplar scheiterte: auch die schon abgespielten (und die neue Fassung im ersten) zurücknehmen
     fehler(): { ok: true } | { ok: false; grund: string } {
-      const r = schritteSeitMarke(marke)?.length ? zurueckZurMarke(marke, { client: { id: 0, name: "Rezept", cwd: null } } as FernKontext, louis) : ({ ok: true } as const);
-      markeLoesen(marke);
+      const r = schritteSeitMarke(marke)?.length ? zurueckZurMarke(marke, { client: { id: 0, name: "Rezept", cwd: null } } as FernKontext, vomNutzer) : ({ ok: true } as const);
+      ablaufBeenden(marke);
       return r;
     },
   };
@@ -588,7 +589,7 @@ export async function rezeptLesenFern(p: Params<"rezept.lesen">): Promise<Rezept
   });
 }
 
-// ── Direkt bearbeitet (Aw6) ──────────────────────────────────────────────────────────────────────────────
+// ── Direkt bearbeitet ──────────────────────────────────────────────────────────────────────────────
 
 // Rezept-Teile, die `vorher` hatten und `jetzt` flach sind (Direktbearbeitung ohne Befehl-Erzeuger)
 export function rezeptGeflacht(vorher: Szene, jetzt: Szene): Koerper[] {
@@ -667,9 +668,9 @@ export async function schrittVorbereiten(a: SchrittAnhaengen): Promise<Vorbereit
   return { alt: rezept, neu, name: `Rezept ‚${rezept.name}‘: + ${befehlName}`, warnungen };
 }
 
-export async function schrittAnhaengen(a: SchrittAnhaengen, kx: FernKontext, o: { louis?: boolean; herkunft?: Auftrag["herkunft"] } = {}): Promise<Abgespielt> {
+export async function schrittAnhaengen(a: SchrittAnhaengen, kx: FernKontext, o: { vomNutzer?: boolean; herkunft?: Auftrag["herkunft"] } = {}): Promise<Abgespielt> {
   const v = await schrittVorbereiten(a);
-  return fassungErsetzen(v.alt, v.neu, kx, { name: v.name, warnungen: v.warnungen, ...(o.louis && { louis: true }), ...(o.herkunft && { herkunft: o.herkunft }) });
+  return fassungErsetzen(v.alt, v.neu, kx, { name: v.name, warnungen: v.warnungen, ...(o.vomNutzer && { vomNutzer: true }), ...(o.herkunft && { herkunft: o.herkunft }) });
 }
 
 // Der Haken um befehl.ausfuehren (methoden-befehl.ts)
@@ -723,8 +724,11 @@ async function befehlMitRezept(p: Params<"befehl.ausfuehren">, kx: FernKontext, 
       return (await befehlAusgabe(voll, p.ausgabe, null)) as BefehlErgebnis;
     }
   }
-  // Normal ausführen; wird dabei ein Rezept-Teil flach, entscheidet rezept: loesen – sonst zurück und verboten
+  // Normal ausführen; wird dabei ein Rezept-Teil flach, entscheidet rezept: loesen – sonst zurück und verboten. Bis dieser
+  // Aufruf zu Ende ist, ein Ablauf (marken.ts); bleibt der Befehl offen, behält die Marke ihre Frist, und erst der Aufruf, der
+  // ihn beendet, kann wieder zurücksetzen (antwortenMitRezept) – dazwischen arbeitet der Nutzer frei
   const m = markeSetzen({ name: `${p.id} (Rezept-Prüfung)`, ...(p.offenLassen === true && { dauerMs: 6 * 3600 * 1000 }) });
+  ablaufAnmelden(m, { kx });
   let bleibt = false;
   try {
     const r = await lauf(p, kx);
@@ -752,6 +756,7 @@ async function befehlMitRezept(p: Params<"befehl.ausfuehren">, kx: FernKontext, 
     throw new FernFehler("verboten", `${VERBOTEN_TEXT(flach[0]!, rez ?? ({ name: "?" } as Rezept))}${z.ok ? " – nichts geändert" : ` – ACHTUNG: nicht zurückgesetzt (${z.grund})`}`, { zurueckgesetzt: z.ok, rezept: "uebernehmen|loesen" });
   } finally {
     if (!bleibt) markeLoesen(m);
+    ablaufAbmelden(m);
   }
 }
 
@@ -782,26 +787,32 @@ async function antwortenMitRezept(p: Params<"befehl.antworten">, kx: FernKontext
     offenVergessen(kx.client.id); // nichts zu prüfen
     return lauf(p, kx);
   }
-  let r: BefehlErgebnis;
-  antwortetGerade.add(kx.client.id);
+  // Endet der Lauf mit diesem Aufruf, setzt er womöglich zurück: bis der Aufruf zu Ende ist, ein Ablauf (marken.ts)
+  ablaufAnmelden(o.marke, { kx });
   try {
-    r = await lauf(p, kx);
-  } catch (e) {
-    offenAufraeumen(kx.client.id, true); // eine abgelehnte Antwort lässt den Lauf offen; endete er, ist die Marke frei
-    throw e;
+    let r: BefehlErgebnis;
+    antwortetGerade.add(kx.client.id);
+    try {
+      r = await lauf(p, kx);
+    } catch (e) {
+      offenAufraeumen(kx.client.id, true); // eine abgelehnte Antwort lässt den Lauf offen; endete er, ist die Marke frei
+      throw e;
+    } finally {
+      antwortetGerade.delete(kx.client.id);
+    }
+    if (r.status === "wartet") return r;
+    offeneLaeufe.delete(kx.client.id);
+    try {
+      const flach = rezeptGeflacht(o.szene0, zustand.peek().szene);
+      if (!flach.length) return r;
+      const z = zurueckZurMarke(o.marke, kx);
+      const rez = rezepteVon(o.szene0).find((x) => x.id === rezeptIdVon(flach[0]!));
+      throw new FernFehler("verboten", `${VERBOTEN_TEXT(flach[0]!, rez ?? ({ name: "?" } as Rezept))} – mit offenLassen nur "loesen" (schon in befehl.ausfuehren)${z.ok ? " – nichts geändert" : ` – ACHTUNG: nicht zurückgesetzt (${z.grund})`}`, { zurueckgesetzt: z.ok, rezept: "loesen" });
+    } finally {
+      markeLoesen(o.marke);
+    }
   } finally {
-    antwortetGerade.delete(kx.client.id);
-  }
-  if (r.status === "wartet") return r;
-  offeneLaeufe.delete(kx.client.id);
-  try {
-    const flach = rezeptGeflacht(o.szene0, zustand.peek().szene);
-    if (!flach.length) return r;
-    const z = zurueckZurMarke(o.marke, kx);
-    const rez = rezepteVon(o.szene0).find((x) => x.id === rezeptIdVon(flach[0]!));
-    throw new FernFehler("verboten", `${VERBOTEN_TEXT(flach[0]!, rez ?? ({ name: "?" } as Rezept))} – mit offenLassen nur "loesen" (schon in befehl.ausfuehren)${z.ok ? " – nichts geändert" : ` – ACHTUNG: nicht zurückgesetzt (${z.grund})`}`, { zurueckgesetzt: z.ok, rezept: "loesen" });
-  } finally {
-    markeLoesen(o.marke);
+    ablaufAbmelden(o.marke);
   }
 }
 
@@ -894,16 +905,16 @@ let regalLeser: RegalLeser | undefined;
 export const regalSetzen = (r: RegalLeser | undefined): void => void (regalLeser = r);
 export const regalHolen = (): RegalLeser | undefined => regalLeser;
 
-// ── Louis' Weg (Panel, Umschalt+E) ───────────────────────────────────────────────────────────────────────
+// ── Weg des Nutzers (Panel, Umschalt+E) ──────────────────────────────────────────────────────────────────
 // Das Abspielen startet eigene Befehle und läuft darum NACH dem Panel-Befehl. Scheitert es, merkt sich die Oberfläche die
 // versuchten Werte und den Grund und öffnet das Panel neu – der Grund steht dann am Feld.
 const versuche = new Map<string, { werte: Record<string, number>; fehler: string }>();
 export const rezeptVersuch = (id: string) => versuche.get(id);
 export const rezeptVersuchLoeschen = (id: string): void => void versuche.delete(id);
-export const louisKontext = (): FernKontext => ({ methode: "rezept.setzen", signal: new AbortController().signal, client: { id: 0, name: "Louis", cwd: null }, zeitlimitMs: 0 });
+export const nutzerKontext = (): FernKontext => ({ methode: "rezept.setzen", signal: new AbortController().signal, client: { id: 0, name: "Nutzer", cwd: null }, zeitlimitMs: 0 });
 
-export async function rezeptSetzenLouis(id: string, werte: Record<string, number>): Promise<void> {
-  const kx = louisKontext();
+export async function rezeptSetzenNutzer(id: string, werte: Record<string, number>): Promise<void> {
+  const kx = nutzerKontext();
   try {
     const z = zustand.peek();
     const o = z.szene.objekte.get(id);
@@ -912,7 +923,7 @@ export async function rezeptSetzenLouis(id: string, werte: Record<string, number
     befehlFrei("Rezept neu abspielen");
     await kernNoetig(kx);
     const neu = werteBilden(rezept, werte, werteVon(o, rezept));
-    const r = await setzenAbspielen({ teil: o, rezept, instanz, neu, herkunft: { quelle: "nutzer" }, louis: true }, kx);
+    const r = await setzenAbspielen({ teil: o, rezept, instanz, neu, herkunft: { quelle: "nutzer" }, vomNutzer: true }, kx);
     if (typeof r.geaendert === "string") meldung.value = { text: `Rezept ‚${rezept.name}‘: ${r.geaendert}`, art: "info" };
   } catch (e) {
     const f = fehlerBild(alsFernFehler(e));

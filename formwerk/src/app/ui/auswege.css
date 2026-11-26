@@ -1,0 +1,24 @@
+/* Auswege: das Band „Berechnung“ über der Ansicht (BerechnungsBand.tsx) und die
+   Ersatzansicht der Fehlergrenze (Fehlergrenze.tsx). Nur Tokens – beide Farbwelten. */
+
+/* Band: oben mittig über der Ansicht, über Inseln (4) und Meldung (30) */
+.berechnung-band { position: absolute; top: calc(var(--space-6) + var(--lineal-oben, 0px)); left: 50%; transform: translateX(-50%); z-index: 31; display: flex; flex-direction: column; gap: var(--space-3); width: max-content; max-width: min(760px, calc(100% - 24px)); }
+.bb-zeile { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-6); padding: var(--space-4) var(--space-6); border-radius: var(--r-8); background: var(--surface-overlay-strong); border: 1px solid var(--border); color: var(--text); font-size: var(--text-9); line-height: var(--leading-body); }
+.bb-zeile.ausgefallen { border-color: var(--danger); }
+.bb-zeile.rechnet, .bb-zeile.verloren { border-color: var(--ansicht-beruehrung, var(--accent-hi)); }
+.bb-zeile.startet { color: var(--text-soft); }
+.bb-text { flex: 1 1 280px; min-width: 0; }
+.bb-knoepfe { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+.bb-knoepfe button { background: var(--raised); border: 1px solid var(--border); border-radius: var(--r-7); padding: var(--space-2) var(--space-6); color: var(--text); cursor: pointer; font: inherit; }
+.bb-knoepfe button:hover { background: var(--raised-2, var(--raised)); }
+.bb-knoepfe button:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 1px; }
+
+/* Fehlergrenze: ersetzt die ganze Oberfläche, bis neu geladen wird */
+.fehlergrenze { position: fixed; inset: 0; display: grid; place-items: center; background: var(--app); color: var(--text); font-family: var(--font-ui); -webkit-app-region: drag; }
+.fg-karte { max-width: 560px; padding: var(--space-10); border: 1px solid var(--border); border-radius: var(--r-10); background: var(--card); }
+.fg-karte h1 { margin: 0 0 var(--space-6); font-size: var(--text-14); font-weight: var(--weight-demi); }
+.fg-karte p { margin: 0 0 var(--space-5); color: var(--text-soft); line-height: var(--leading-body); }
+.fg-knoepfe { display: flex; flex-wrap: wrap; gap: var(--space-4); margin-top: var(--space-8); -webkit-app-region: no-drag; }
+.fg-knoepfe button { background: var(--raised); border: 1px solid var(--border); border-radius: var(--r-7); padding: var(--space-3) var(--space-7); color: var(--text); cursor: pointer; font: inherit; }
+.fg-knoepfe button:disabled { color: var(--faint); cursor: default; }
+.fg-stand { margin-top: var(--space-6); font-size: var(--text-9); color: var(--text-quiet); }

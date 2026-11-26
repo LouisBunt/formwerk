@@ -1,6 +1,6 @@
-// Fang (greifen-synthese §3.4, §4 „fang.ts“; Plan W2-6; F11 A1 „Fangen“): Punkte zu Klicks und Zügen.
+// Fang: Punkte zu Klicks und Zügen.
 //
-// Stufen (F11 A1 „Arten, Reihenfolge, Radien“) – es gewinnt die erste Stufe mit einem Treffer, innerhalb einer Stufe der
+// Stufen (Arten, Reihenfolge, Radien) – es gewinnt die erste Stufe mit einem Treffer, innerhalb einer Stufe der
 // kleinste Bildschirmabstand plus Rang · 0,5 px (wie bisher); gleich weit (± 0,5 px, gleicher Rang) gewinnt der
 // kameranähere Kandidat (die obere statt der deckungsgleich projizierten unteren Kante):
 //   1. Ecke · Zentrum · Mitte (Netz-Fangpunkte) und Schnitt (Kante × Kante), Radius `fangRadius` (12 px)
@@ -702,7 +702,7 @@ export function punktMitFang(a: FangAnsicht, t: FangTreffer, f: FangFrage | null
   return basis;
 }
 
-// Greifpunkt (F11 A1 „Fangen beim Ziehen“): ein eigener, SICHTBARER Fangpunkt der Stufe 1 der gegriffenen Objekte im
+// Greifpunkt (Fangen beim Ziehen): ein eigener, SICHTBARER Fangpunkt der Stufe 1 der gegriffenen Objekte im
 // Radius um die Druckstelle – Ecke greifen, auf Ecke ziehen. Verdeckt sind Punkte hinter dem Körper selbst (die
 // gegriffene Fläche ausgenommen). null: keiner (dann gilt der Treffer).
 export function greifpunkt(a: FangAnsicht, bildschirm: { x: number; y: number }, ids: readonly string[], mod?: ZeigerMod, flaeche?: { objekt: string; tag: number }): Vec3 | null {
@@ -726,7 +726,7 @@ export function greifpunkt(a: FangAnsicht, bildschirm: { x: number; y: number },
   return null;
 }
 
-// Fangpunkte eines Netzes in Welt (Fern objekt.info, F11 A1 „Fern/MCP“): Ecke, Mitte, Zentrum mit Tag
+// Fangpunkte eines Netzes in Welt (Fern objekt.info): Ecke, Mitte, Zentrum mit Tag
 export function fangpunkteWelt(n: Pick<Netz, "fangpunkte">, m: Matrix4): { art: string; p: Vec3; tag: Tag }[] {
   return n.fangpunkte.map((f) => ({ art: NAMEN[f.art] ?? f.art, p: anwenden(m, f.p).map((v) => Math.round(v * 1e6) / 1e6 + 0) as Vec3, tag: f.tag }));
 }

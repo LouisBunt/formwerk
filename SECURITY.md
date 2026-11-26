@@ -32,6 +32,11 @@ zum Beispiel:
 - eine Webseite oder ein anderer Rechner erreicht oder steuert Formwerk (die Fernsteuerung ist ein Unix-Socket nur für
   dich, Rechte 0600, ohne Netzwerk-Port)
 - der Renderer kommt aus seiner Sandbox (Electron: contextIsolation, sandbox, kein Node im Renderer)
+- der Rechenkern kommt aus seiner Abschottung (Linux: no_new_privs, seccomp, Landlock – er startet keine Programme,
+  erreicht weder Netz noch lokale Dienste, schreibt nur in seine Sitzung, seine Berichte und seinen Temp-Ordner und
+  liest sonst nur System- und Programmdateien, von anderen Prozessen nichts). Bekannte Grenze: Über die
+  io_uring-Ringe, die libuv schon vor dem Abschotten öffnet, sind UDP-Pakete und erweiterte Attribute noch möglich, auf
+  Kerneln mit Landlock unter ABI 4 auch TCP und unter ABI 9 das Verbinden mit lokalen Unix-Sockets
 - ein Update, das Setup oder ein Paket lässt sich unterwegs verändern (der Updater prüft gegen `SHA256SUMS`), oder
   das Setup bzw. der Updater lässt sich zu Root-Rechten missbrauchen (`pkexec`)
 - ein Agent kommt über MCP an einer Abfrage vorbei, die versprochen hat, erst zu fragen

@@ -1,6 +1,7 @@
-// Skizzen (F11 Teil B, entwurf/funktionen/F11-praezision.md §B1, §B4, §B5 Trimmen) ohne Oberfläche, gegen WASM oder
-// fwkern. Sollwerte analytisch:
-// B1 1. Rechteck (0,0)–(40,20) auf dem Bett → eine Skizze, 4 Punkte, 4 Linien, 4 automatische Bedingungen; Region
+// Skizzen ohne Oberfläche, gegen WASM oder fwkern. Die Tests sind gegliedert: Skizze und Rechteck, Bedingungen,
+// Maße, Bögen, Trimmen, Ecken und Versatz, Abnahme; dazu die Bedienung: Sperre, Trimmen per
+// Ziehen und Maßbild, Messen und Behalten, Ecken an Bögen und Versatz. Sollwerte analytisch:
+// Skizze und Rechteck: 1. Rechteck (0,0)–(40,20) auf dem Bett → eine Skizze, 4 Punkte, 4 Linien, 4 automatische Bedingungen; Region
 //       800 mm², hochgezogen 10 → 8 000 mm³; Status 4 Freiheitsgrade (Löser)
 //    2. zweites, getrenntes Rechteck in derselben Ebene → dieselbe Skizze (geändert), 2 Regionen
 //    3. Skizze auf der Oberseite eines Quaders, Quader um (5,0,0) verschoben → Elemente in Weltlage +5 in x, Modell
@@ -8,9 +9,9 @@
 //    4. Speichern/Laden → Modell bitgleich, Regionen gleich
 //    5. skizze.uebernehmen einer freien Dreiecks-Polylinie → 3 Linien, 3 Punkte, gleiche Region
 //    6. letztes Element löschen → Skizze weg, Undo stellt sie her
-// B4 3-Punkt (0,0),(20,0),(10,10) → m (10,0), r 10 · Mittelpunkt m (0,0), a (10,0), 90° → b (0,10), Länge 5π ·
+// Bögen: 3-Punkt (0,0),(20,0),(10,10) → m (10,0), r 10 · Mittelpunkt m (0,0), a (10,0), 90° → b (0,10), Länge 5π ·
 //    tangential an (0,0)–(10,0), Ende (20,10) → m (10,10), r 10 · Polylinie mit a: Region 100 + 25π, hochgezogen 1
-// B5 Kreuz (0,0)–(20,20) × (0,20)–(20,0), obere Hälfte trimmen → Endpunkt (10,10) exakt · Kreis r 10 × Linie, obere
+// Trimmen: Kreuz (0,0)–(20,20) × (0,20)–(20,0), obere Hälfte trimmen → Endpunkt (10,10) exakt · Kreis r 10 × Linie, obere
 //    Hälfte → Bogen (−10,0) → (10,0) über (0,−10) · Linie ohne Schnitt → gelöscht · je Klick ein Schritt, Strg+Z im Befehl
 //   node scripts/skizze-test.ts [--kern=nativ] [--nur=Muster]
 import assert from "node:assert/strict";
@@ -26,7 +27,8 @@ import { leereSzene, mitObjekt, ohneObjekte, type SzObjekt } from "../src/szene/
 import { EINS } from "../src/werkzeuge/mathe.ts";
 import { grundwerkzeugeAnmelden } from "../src/werkzeuge/grundwerkzeuge.ts";
 import { skizzenBefehleAnmelden } from "../src/skizze/befehle.ts";
-import { loeserLaden, skizzenStatus, statusText } from "../src/skizze/modell.ts";
+import { warteFrist, warteRuhig } from "./zeitbudget.ts";
+import { loeserLaden, skizzenStatus, statusText, statusTextAlltag } from "../src/skizze/modell.ts";
 import { bedingungAnlegen, getriebenUmschalten, istwert, massAendern, massAnlegen, regelnLoeschen } from "../src/skizze/bedingungen.ts";
 import { eckeFasen, eckeRunden, versatzAnlegen } from "../src/skizze/ecken.ts";
 import { massVorschlag, type Teil } from "../src/skizze/werkzeuge.ts";
@@ -56,7 +58,7 @@ ebenenStarten();
 let anzahl = 0;
 // --nur=<Muster> bzw. NUR=<Text>: nur passende Tests (zum Eingrenzen; die Abnahme läuft ohne)
 const nur = process.argv.find((a) => a.startsWith("--nur="))?.slice(6);
-const nurText = process.env.NUR; // NUR=K1 node scripts/skizze-test.ts: nur Tests, deren Name es enthält
+const nurText = process.env.NUR; // NUR=Trimmen node scripts/skizze-test.ts: nur Tests, deren Name es enthält
 const test = async (name: string, f: () => Promise<void>) => {
   if (nur && !new RegExp(nur).test(name)) return;
   if (nurText && !name.includes(nurText)) return;
@@ -67,11 +69,11 @@ const test = async (name: string, f: () => Promise<void>) => {
 };
 const schlaf = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 async function warteAuf<T>(f: () => T | null | undefined | false, was: string, ms = 20000): Promise<T> {
-  const ende = Date.now() + ms;
+  const frist = warteFrist(ms); // zählt nur eigene Wartezeit: unter Last verlängert sie sich (zeitbudget.ts)
   for (;;) {
     const v = f();
     if (v) return v;
-    if (Date.now() > ende) throw new Error(`Zeitüberschreitung: ${was} (Meldung: ${meldung.value?.text ?? "–"}, aktiv: ${aktiv.value?.id ?? "–"})`);
+    if (frist.abgelaufen()) throw new Error(`Zeitüberschreitung: ${was} (Meldung: ${meldung.value?.text ?? "–"}, aktiv: ${aktiv.value?.id ?? "–"})`);
     await schlaf(2);
   }
 }
@@ -108,10 +110,8 @@ function massVorschlagArgs(o: SkizzenObjekt, a: number, b: number, lage: G.P2): 
 // Der (einzige) Körper nach einem Boolean – die Id kann wechseln
 const skizzePlatte = (_id: string) => neueste("koerper");
 const nahe = (ist: number, soll: number, tol = 1e-6, was = "") => assert.ok(Math.abs(ist - soll) <= tol, `${was} ${ist} statt ${soll}`);
-async function ruhe() {
-  await schlaf(20);
-  await warteAuf(() => offeneAnfragen() === 0 && !aktiv.value, "Ruhe");
-}
+// Ruhe: keine offene Kernanfrage und kein laufender Befehl, 20 ms lang ohne Unterbrechung (zählt nur eigene Wartezeit)
+const ruhe = () => warteRuhig(() => offeneAnfragen() === 0 && !aktiv.value, 20, "Ruhe");
 async function neueSzene() {
   laden(alsZustand(leereSzene()));
   skizzeAktiv.value = null;
@@ -132,8 +132,8 @@ async function hochziehen(r: Region, h: number) {
   return neueste("koerper");
 }
 
-// ══ B1 ══════════════════════════════════════════════════════════════════════════════════════════════════════════
-await test("B1.1 Rechteck (0,0)–(40,20) → Skizze 4/4/4, Region 800, hochgezogen 10 → 8000, 4 Freiheitsgrade", async () => {
+// ══ Skizze und Rechteck ══════════════════════════════════════════════════════════════════════════════════════════════════════════
+await test("Rechteck (0,0)–(40,20) → Skizze 4/4/4, Region 800, hochgezogen 10 → 8000, 4 Freiheitsgrade", async () => {
   await neueSzene();
   await bedienen("kurven.rechteck", {}, klick([0, 0, 0]), klick([40, 20, 0]));
   assert.equal(alle("skizze").length, 1, "eine Skizze");
@@ -146,6 +146,7 @@ await test("B1.1 Rechteck (0,0)–(40,20) → Skizze 4/4/4, Region 800, hochgezo
   assert.deepEqual(o.modell.punkte.map((p) => [p.u, p.v]), [[0, 0], [40, 0], [40, 20], [0, 20]]);
   assert.equal(o.bezug, undefined, "auf dem Bett frei");
   assert.equal(statusText(skizzenStatus(o.modell)), "4 Freiheitsgrade");
+  assert.equal(statusTextAlltag(skizzenStatus(o.modell)), "noch beweglich");
   await ruhe();
   const f = await regionenSumme();
   assert.equal(f.length, 1);
@@ -157,7 +158,7 @@ await test("B1.1 Rechteck (0,0)–(40,20) → Skizze 4/4/4, Region 800, hochgezo
   assert.ok(zustand.value.szene.objekte.has(o.id), "Hochziehen verbraucht die Skizze nicht");
 });
 
-await test("B1.2 zweites getrenntes Rechteck → dieselbe Skizze (geändert), 2 Regionen", async () => {
+await test("zweites getrenntes Rechteck → dieselbe Skizze (geändert), 2 Regionen", async () => {
   await neueSzene();
   await bedienen("kurven.rechteck", {}, klick([0, 0, 0]), klick([40, 20, 0]));
   const vorher = zustand.value.szene;
@@ -174,7 +175,7 @@ await test("B1.2 zweites getrenntes Rechteck → dieselbe Skizze (geändert), 2 
   nahe(f[1], 800, 1e-6);
 });
 
-await test("B1.3 Skizze auf der Quader-Oberseite folgt dem Quader (+5 in x), Modell bitgleich", async () => {
+await test("Skizze auf der Quader-Oberseite folgt dem Quader (+5 in x), Modell bitgleich", async () => {
   await neueSzene();
   await bedienen("kurven.rechteck", {}, klick([0, 0, 0]), tippen(20, 20));
   await ruhe();
@@ -202,7 +203,7 @@ await test("B1.3 Skizze auf der Quader-Oberseite folgt dem Quader (+5 in x), Mod
   nahe(n.ebene.ursprung[2], 10, 1e-9, "Ebene auf der Oberseite");
 });
 
-await test("B1.4 Speichern/Laden → Modell bitgleich, Regionen gleich", async () => {
+await test("Speichern/Laden → Modell bitgleich, Regionen gleich", async () => {
   await neueSzene();
   await bedienen("kurven.rechteck", {}, klick([0, 0, 0]), klick([40, 20, 0]));
   await bedienen("kurven.kreis", {}, klick([20, 10, 0]), tippen(5));
@@ -222,7 +223,7 @@ await test("B1.4 Speichern/Laden → Modell bitgleich, Regionen gleich", async (
   nahe(vorher[1], 800 - 25 * Math.PI, 1e-3, "Rechteck mit Loch");
 });
 
-await test("B1.6 letztes Element löschen → Skizze weg, Undo stellt sie her", async () => {
+await test("letztes Element löschen → Skizze weg, Undo stellt sie her", async () => {
   await neueSzene();
   await bedienen("kurven.kreis", {}, klick([0, 0, 0]), tippen(5));
   const o = neueste("skizze");
@@ -234,8 +235,8 @@ await test("B1.6 letztes Element löschen → Skizze weg, Undo stellt sie her", 
   assert.equal(skizze(o.id)?.modell.elemente.length, 1, "Undo stellt sie her");
 });
 
-// ══ B4 ══════════════════════════════════════════════════════════════════════════════════════════════════════════
-await test("B4 Polylinie mit a: Quadrat + Viertelkreis-Sektor = 100 + 25π, hochgezogen 1", async () => {
+// ══ Bögen ══════════════════════════════════════════════════════════════════════════════════════════════════════════
+await test("Polylinie mit a: Quadrat + Viertelkreis-Sektor = 100 + 25π, hochgezogen 1", async () => {
   await neueSzene();
   await bedienen("kurven.polylinie", {}, klick([0, 0, 0]), klick([10, 0, 0]), wahl("segment", "bogen"), klick([20, 10, 0]), wahl("segment", "linie"), klick([0, 10, 0]), klick([0, 0, 0]));
   const o = neueste("skizze");
@@ -253,7 +254,7 @@ await test("B4 Polylinie mit a: Quadrat + Viertelkreis-Sektor = 100 + 25π, hoch
   nahe((await infoVon(kp.handle)).volumen, 100 + 25 * Math.PI, 1e-3, "Volumen");
 });
 
-await test("B1.5 skizze.uebernehmen: freie Dreiecks-Polylinie → 3 Linien, 3 Punkte, gleiche Region", async () => {
+await test("skizze.uebernehmen: freie Dreiecks-Polylinie → 3 Linien, 3 Punkte, gleiche Region", async () => {
   await neueSzene();
   const h = (await k().anfrage("kurve", { def: { art: "polylinie", punkte: [[0, 0, 0], [30, 0, 0], [0, 20, 0]], geschlossen: true } })).kurve;
   const frei: SzObjekt = { id: "frei1", name: "Polylinie 1", art: "kurve", handle: h, platzierung: EINS, sichtbar: true, gesperrt: false, ebene: { ursprung: [0, 0, 0], normale: [0, 0, 1], xRichtung: [1, 0, 0] } };
@@ -271,7 +272,7 @@ await test("B1.5 skizze.uebernehmen: freie Dreiecks-Polylinie → 3 Linien, 3 Pu
   nahe(f[0], 300, 1e-6, "gleiche Region");
 });
 
-// B4 über den Befehl
+// Bögen über den Befehl
 async function bogenTest(art: string, ...klicks: Antwort[]) {
   await neueSzene();
   await bedienen("kurven.bogen", {}, wahl("art", art), ...klicks);
@@ -279,18 +280,18 @@ async function bogenTest(art: string, ...klicks: Antwort[]) {
   const b = o.modell.elemente.find((e) => e.art === "bogen")!;
   return { o, f: formVon(o.modell, b) as G.Bogen };
 }
-await test("B4 3-Punkt (0,0), (20,0), (10,10) → m (10,0), r 10", async () => {
+await test("3-Punkt (0,0), (20,0), (10,10) → m (10,0), r 10", async () => {
   const { f } = await bogenTest("dreipunkt", klick([0, 0, 0]), klick([20, 0, 0]), klick([10, 10, 0]));
   assert.deepEqual(f.m, [10, 0]);
   assert.equal(f.r, 10);
   assert.ok(G.naechster(f, [10, 10]).abstand < 1e-9, "durch (10,10)");
 });
-await test("B4 Mittelpunkt m (0,0), a (10,0), 90° → b (0,10), Bogenlänge 5π", async () => {
+await test("Mittelpunkt m (0,0), a (10,0), 90° → b (0,10), Bogenlänge 5π", async () => {
   const { f } = await bogenTest("mitte", klick([0, 0, 0]), klick([10, 0, 0]), tippen(90));
   assert.deepEqual(f.b, [0, 10]);
   nahe(G.laenge(f), 5 * Math.PI, 1e-9, "Länge");
 });
-await test("B4 tangential an (0,0)–(10,0), Ende (20,10) → m (10,10), r 10, Startpunkt geteilt; ohne Anschluss abgelehnt", async () => {
+await test("tangential an (0,0)–(10,0), Ende (20,10) → m (10,10), r 10, Startpunkt geteilt; ohne Anschluss abgelehnt", async () => {
   await neueSzene();
   await bedienen("kurven.polylinie", {}, klick([0, 0, 0]), klick([10, 0, 0]), { art: "fertig" });
   await bedienen("kurven.bogen", {}, wahl("art", "tangential"), klick([10, 0, 0]), klick([20, 10, 0]));
@@ -304,18 +305,18 @@ await test("B4 tangential an (0,0)–(10,0), Ende (20,10) → m (10,10), r 10, S
   await assert.rejects(bedienen("kurven.bogen", {}, wahl("art", "tangential"), klick([50, 50, 0])), /an einem Linienende beginnen/);
   abbrechen();
 });
-await test("B4 Grenzfälle: kollinear, Radius zu klein, Ende = Start", async () => {
+await test("Grenzfälle: kollinear, Radius zu klein, Ende = Start", async () => {
   assert.equal((G.bogenDreiPunkte([0, 0], [20, 0], [10, 0]) as { fehler: string }).fehler, "Punkte liegen auf einer Linie");
   assert.equal((G.bogenRadius([0, 0], [15, 0], 5, [7, 3], false) as { fehler: string }).fehler, "Radius zu klein (min 7,5 mm)");
   assert.equal((G.bogenDreiPunkte([3, 3], [3, 3], [5, 0]) as { fehler: string }).fehler, "Start und Ende sind gleich");
 });
 
-// ══ B5 Trimmen ══════════════════════════════════════════════════════════════════════════════════════════════════
+// ══ Trimmen ══════════════════════════════════════════════════════════════════════════════════════════════════
 async function trimmenKlicks(o: SkizzenObjekt, ...ziele: [number, Vec3][]) {
   skizzeBetreten(o.id);
   await bedienen("kurven.trimmen", {}, ...ziele.map(([n, p]) => klick(p, { objekt: o.id, tag: n })), { art: "fertig" });
 }
-await test("B5 Kreuz: obere Hälfte der ersten Linie trimmen → Endpunkt (10,10) exakt, punktAufKurve", async () => {
+await test("Kreuz: obere Hälfte der ersten Linie trimmen → Endpunkt (10,10) exakt, punktAufKurve", async () => {
   await neueSzene();
   await bedienen("kurven.polylinie", {}, klick([0, 0, 0]), klick([20, 20, 0]), { art: "fertig" });
   await bedienen("kurven.polylinie", {}, klick([0, 20, 0]), klick([20, 0, 0]), { art: "fertig" });
@@ -331,7 +332,7 @@ await test("B5 Kreuz: obere Hälfte der ersten Linie trimmen → Endpunkt (10,10
   rueckgaengig();
   assert.equal(zustand.value.szene, stand, "ein Schritt je Klick");
 });
-await test("B5 Kreis r 10 × Linie, obere Hälfte trimmen → Bogen (−10,0) → (10,0) über (0,−10)", async () => {
+await test("Kreis r 10 × Linie, obere Hälfte trimmen → Bogen (−10,0) → (10,0) über (0,−10)", async () => {
   await neueSzene();
   await bedienen("kurven.kreis", {}, klick([0, 0, 0]), tippen(10));
   await bedienen("kurven.polylinie", {}, klick([-20, 0, 0]), klick([20, 0, 0]), { art: "fertig" });
@@ -349,7 +350,7 @@ await test("B5 Kreis r 10 × Linie, obere Hälfte trimmen → Bogen (−10,0) �
   nahe(mitte[0], 0, 1e-9);
   nahe(mitte[1], -10, 1e-9);
 });
-await test("B5 Linie ohne Schnitt → gelöscht; letzte Linie weg → Skizze weg; Strg+Z im Befehl nimmt das letzte zurück", async () => {
+await test("Linie ohne Schnitt → gelöscht; letzte Linie weg → Skizze weg; Strg+Z im Befehl nimmt das letzte zurück", async () => {
   await neueSzene();
   await bedienen("kurven.polylinie", {}, klick([0, 0, 0]), klick([10, 0, 0]), { art: "fertig" });
   await bedienen("kurven.polylinie", {}, klick([0, 5, 0]), klick([10, 5, 0]), { art: "fertig" });
@@ -423,7 +424,7 @@ await test("Freie Skizze skalieren ×2 um die Mitte: Ebenenkoordinaten und Radie
 });
 
 
-// ══ Teil 2: B2 Bedingungen ═════════════════════════════════════════════════════════════════════════════════════
+// ══ Teil 2: Bedingungen ═════════════════════════════════════════════════════════════════════════════════════
 // Rechteck auf leerer Szene: Punkte 1–4 (0,0) (40,0) (40,20) (0,20), Linien 5 unten, 6 rechts, 7 oben, 8 links
 const an = (o: SkizzenObjekt, n: number, p: Vec3): Antwort => klick(p, { objekt: o.id, tag: n });
 const fg = (id: string) => skizzenStatus(skizze(id).modell).freiheitsgrade;
@@ -439,13 +440,14 @@ async function vollBestimmt(o: SkizzenObjekt) {
   await bedienen("messen.mass", {}, an(o, 6, [40, 10, 0]), klick([46, 10, 0]), tippen(20), { art: "fertig" });
 }
 
-await test("B2 Rechteck → 4 Freiheitsgrade; Ecke fest + Maße 40 und 20 → 0, Ecken exakt; „waagrecht“ löschen → 1", async () => {
+await test("Rechteck → 4 Freiheitsgrade; Ecke fest + Maße 40 und 20 → 0, Ecken exakt; „waagrecht“ löschen → 1", async () => {
   await neueSzene();
   const o = await rechteck4020();
   assert.equal(fg(o.id), 4);
   await vollBestimmt(o);
   assert.equal(fg(o.id), 0);
   assert.equal(statusText(skizzenStatus(skizze(o.id).modell)), "voll bestimmt · 0 Freiheitsgrade");
+  assert.equal(statusTextAlltag(skizzenStatus(skizze(o.id).modell)), "alles festgelegt");
   assert.deepEqual(lagen(o.id, [1, 2, 3, 4]), [[0, 0], [40, 0], [40, 20], [0, 20]], "exakt");
   const w = skizze(o.id).modell.bedingungen.find((b) => b.art === "waagrecht")!;
   await bedienen("skizze.regelLoeschen", { parameter: { skizze: o.id, n: w.n } });
@@ -455,7 +457,7 @@ await test("B2 Rechteck → 4 Freiheitsgrade; Ecke fest + Maße 40 und 20 → 0,
   assert.equal(fg(o.id), 0, "Undo");
 });
 
-await test("B2 Fang: Skizzenpunkt → deckungsgleich, Skizzenlinie → punktAufKurve, u-Hilfslinie → waagrecht, Merkpunkt → waagrechtPunkte", async () => {
+await test("Fang: Skizzenpunkt → deckungsgleich, Skizzenlinie → punktAufKurve, u-Hilfslinie → waagrecht, Merkpunkt → waagrechtPunkte", async () => {
   await neueSzene();
   const o = await rechteck4020();
   // Start auf der Ecke (40,20), Ende rechts davon
@@ -479,7 +481,7 @@ await test("B2 Fang: Skizzenpunkt → deckungsgleich, Skizzenlinie → punktAufK
   assert.ok(m.bedingungen.some((b) => b.art === "senkrecht" && b.refs[0] === neu3.n), "senkrecht");
 });
 
-await test("B2 „senkrecht“ auf eine waagrechte Linie → abgelehnt mit ihrer Id, Modell unverändert; zweites „waagrecht“ → schon bestimmt", async () => {
+await test("„senkrecht“ auf eine waagrechte Linie → abgelehnt mit ihrer Id, Modell unverändert; zweites „waagrecht“ → schon bestimmt", async () => {
   await neueSzene();
   const o = await rechteck4020();
   const vorher = skizze(o.id).modell;
@@ -492,12 +494,12 @@ await test("B2 „senkrecht“ auf eine waagrechte Linie → abgelehnt mit ihrer
   const g = await bedienen("skizze.bedingung", { parameter: { art: "waagrecht" } }, an(o, 5, [20, 0, 0]), { art: "fertig" });
   assert.equal(g[1].abgelehnt?.grund, "schon bestimmt");
   assert.equal(skizze(o.id).modell, vorher);
-  // parallel + rechtwinklig an denselben Linien meldet der Löser selbst (W2)
+  // parallel + rechtwinklig an denselben Linien meldet der Löser selbst
   const p = bedingungAnlegen(vorher, "rechtwinklig", [5, 7]);
   assert.ok(!p.ok && /widerspricht/.test(p.fehler), p.ok ? "" : p.fehler);
 });
 
-await test("B2 manuell: Wahl schaltet die Art, Teile anklicken, ein Schritt je Bedingung; gleich + konzentrisch an Kreisen", async () => {
+await test("manuell: Wahl schaltet die Art, Teile anklicken, ein Schritt je Bedingung; gleich + konzentrisch an Kreisen", async () => {
   await neueSzene();
   await bedienen("kurven.kreis", {}, klick([0, 0, 0]), tippen(5));
   await bedienen("kurven.kreis", {}, klick([20, 0, 0]), tippen(3));
@@ -518,8 +520,8 @@ await test("B2 manuell: Wahl schaltet die Art, Teile anklicken, ein Schritt je B
   assert.equal(zustand.value.szene, stand, "zwei Schritte");
 });
 
-// ══ B3 Skizzenmaße ═════════════════════════════════════════════════════════════════════════════════════════════
-await test("B3 voll bestimmtes Rechteck: Breite 40 → 50 → Ecke (50,0) exakt, Region 1 000; Diagonale → getrieben √2000", async () => {
+// ══ Skizzenmaße ═════════════════════════════════════════════════════════════════════════════════════════════
+await test("voll bestimmtes Rechteck: Breite 40 → 50 → Ecke (50,0) exakt, Region 1 000; Diagonale → getrieben √2000", async () => {
   await neueSzene();
   const o = await rechteck4020();
   await vollBestimmt(o);
@@ -544,7 +546,7 @@ await test("B3 voll bestimmtes Rechteck: Breite 40 → 50 → Ecke (50,0) exakt,
   assert.equal(massAendern(m, breite.n, -5).ok, false);
 });
 
-await test("B3 Winkel 30° zwischen zwei Linien → Richtung der zweiten exakt (cos 30°, sin 30°); Quadrant nach Maus", async () => {
+await test("Winkel 30° zwischen zwei Linien → Richtung der zweiten exakt (cos 30°, sin 30°); Quadrant nach Maus", async () => {
   await neueSzene();
   await bedienen("kurven.polylinie", {}, klick([0, 0, 0]), klick([20, 0, 0]), { art: "fertig" });
   await bedienen("kurven.polylinie", {}, klick([0, 0, 0]), klick([10, 10, 0]), { art: "fertig" });
@@ -566,7 +568,7 @@ await test("B3 Winkel 30° zwischen zwei Linien → Richtung der zweiten exakt (
   assert.equal(istwert(o2.modell, "winkel", ...(massVorschlagArgs(o2, l1.n, l2.n, [-8, 2]))), 150);
 });
 
-await test("B3 Kreis → Durchmesser (Tab: Radius), Linie → Länge, Punkt + Linie → Abstand", async () => {
+await test("Kreis → Durchmesser (Tab: Radius), Linie → Länge, Punkt + Linie → Abstand", async () => {
   await neueSzene();
   const o = await rechteck4020();
   await bedienen("kurven.kreis", {}, klick([20, 10, 0]), tippen(4));
@@ -584,8 +586,8 @@ await test("B3 Kreis → Durchmesser (Tab: Radius), Linie → Länge, Punkt + Li
   nahe(r.modell.punkte.find((p) => p.n === mp)!.u - r.modell.punkte.find((p) => p.n === 1)!.u, 15, 1e-9, "Abstand zur linken Linie");
 });
 
-// ══ B5 Ecken und Versatz ═══════════════════════════════════════════════════════════════════════════════════════
-await test("B5 Ecke (40,20) R5 → Mitte (35,15), Tangentenpunkte (40,15)/(35,20); Region 794,635, hochgezogen 10 → 7 946,35", async () => {
+// ══ Ecken und Versatz ═══════════════════════════════════════════════════════════════════════════════════════
+await test("Ecke (40,20) R5 → Mitte (35,15), Tangentenpunkte (40,15)/(35,20); Region 794,635, hochgezogen 10 → 7 946,35", async () => {
   await neueSzene();
   const o = await rechteck4020();
   const vor = fg(o.id);
@@ -608,7 +610,7 @@ await test("B5 Ecke (40,20) R5 → Mitte (35,15), Tangentenpunkte (40,15)/(35,20
   nahe((await infoVon(kp.handle)).volumen, 10 * (800 - (25 - (25 * Math.PI) / 4)), 1e-5, "Volumen");
 });
 
-await test("B5 Fase 5 → 787,5 mm² bzw. 7 875 mm³; zu groß → passt nicht (max …)", async () => {
+await test("Fase 5 → 787,5 mm² bzw. 7 875 mm³; zu groß → passt nicht (max …)", async () => {
   await neueSzene();
   const o = await rechteck4020();
   const f = await bedienen("kurven.ecke", { parameter: { art: "fase" } }, tippen(25), an(o, 6, [40, 19.9, 0]), tippen(5), an(o, 6, [40, 19.9, 0]), { art: "fertig" });
@@ -623,7 +625,7 @@ await test("B5 Fase 5 → 787,5 mm² bzw. 7 875 mm³; zu groß → passt nicht (
   nahe((await infoVon(kp.handle)).volumen, 7875, 1e-5, "Volumen");
 });
 
-await test("B5 Versatz: Rechteck 40×20, 2 nach außen → 44×24 (1 056), 2 nach innen → 36×16 (576), parametrisch; zu groß → max", async () => {
+await test("Versatz: Rechteck 40×20, 2 nach außen → 44×24 (1 056), 2 nach innen → 36×16 (576), parametrisch; zu groß → max", async () => {
   await neueSzene();
   const o = await rechteck4020();
   await vollBestimmt(o);
@@ -664,8 +666,8 @@ await test("B5 Versatz: Rechteck 40×20, 2 nach außen → 44×24 (1 056), 2 nac
   assert.equal(skizze(o.id).modell.masse.some((x) => x.art === "versatz"), false, "Versatz löst sich");
 });
 
-// ══ B8 Abnahme 1, 3 (Skizzen-Teil), 4 automatisch ═══════════════════════════════════════════════════════════════
-await test("B8.1 Halterplatte: Rechteck 60×40 mit Maßen, Ecken R5, Bohrung konzentrisch zum Eckbogen → voll bestimmt; B8.4 Bedingung löschen → +1", async () => {
+// ══ Abnahme (Skizzen-Teil) automatisch ═══════════════════════════════════════════════════════════════════════
+await test("Halterplatte: Rechteck 60×40 mit Maßen, Ecken R5, Bohrung konzentrisch zum Eckbogen → voll bestimmt; Bedingung löschen → +1", async () => {
   await neueSzene();
   await bedienen("kurven.rechteck", {}, klick([0, 0, 0]), klick([58, 39, 0]));
   const o = neueste("skizze");
@@ -697,13 +699,13 @@ await test("B8.1 Halterplatte: Rechteck 60×40 mit Maßen, Ecken R5, Bohrung kon
   assert.ok(i >= 0, `Platte ${platte} in ${fl}`);
   const kp = await hochziehen(rs[i], 5);
   nahe((await infoVon(kp.handle)).volumen, 5 * platte, 1e-4, "Volumen");
-  // B8.4: eine Bedingung löschen → ein Freiheitsgrad mehr
+  // eine Bedingung löschen → ein Freiheitsgrad mehr
   const g = skizze(o.id).modell.bedingungen.find((b) => b.art === "gleich")!;
   await bedienen("skizze.regelLoeschen", { parameter: { skizze: o.id, n: g.n } });
   assert.equal(fg(o.id), 1);
 });
 
-await test("B8.3 Ebene mittig in der Platte, zweite Skizze mit tangentialem Bogen und Trimmen, abgezogen", async () => {
+await test("Ebene mittig in der Platte, zweite Skizze mit tangentialem Bogen und Trimmen, abgezogen", async () => {
   await neueSzene();
   await bedienen("kurven.rechteck", {}, klick([0, 0, 0]), klick([60, 40, 0]));
   await ruhe();
@@ -739,8 +741,8 @@ await test("B8.3 Ebene mittig in der Platte, zweite Skizze mit tangentialem Boge
 });
 
 
-// ══ Regressionen aus dem API-Review (3.11.) ══════════════════════════════════════════════════════════════════════
-await test("Review: Kreis-Versatz außen 2 → r 12, innen 2 → r 8, innen 12 → zu groß; Versatz eines Versatzes folgt der Basis", async () => {
+// ══ Regressionen ════════════════════════════════════════════════════════════════════════════════
+await test("Kreis-Versatz außen 2 → r 12, innen 2 → r 8, innen 12 → zu groß; Versatz eines Versatzes folgt der Basis", async () => {
   await neueSzene();
   await bedienen("kurven.kreis", {}, klick([0, 0, 0]), tippen(10));
   const o = neueste("skizze");
@@ -805,7 +807,7 @@ await test("1.1 Ecke am Versatz-Ziel: R ≥ Abstand → über die Quelle (R − 
   const fz = eckeFasen(v.modell, zielPunkt, 2);
   assert.ok(!("fehler" in fz) && /Versatz gelöst/.test(fz.hinweis ?? "") && !fz.modell.masse.some((x) => x.art === "versatz"), JSON.stringify("fehler" in fz ? fz : fz.hinweis));
   const r2 = eckeRunden(v.modell, 3, 1);
-  assert.ok(!("fehler" in r2) && r2.modell.masse.some((x) => x.art === "versatz") && r2.entfernt === 0, "Versatz bleibt (K3: Ecke an der Quelle)");
+  assert.ok(!("fehler" in r2) && r2.modell.masse.some((x) => x.art === "versatz") && r2.entfernt === 0, "Versatz bleibt (Ecke an der Quelle)");
   const f = eckeFasen(skizze(o.id).modell, 3, 5);
   assert.ok(!("fehler" in f));
   const regeln = [...f.modell.bedingungen.filter((b) => b.refs.includes(3) && b.art === "punktAufKurve"), ...f.modell.masse.filter((x) => x.refs.includes(3))].map((x) => x.n);
@@ -814,7 +816,7 @@ await test("1.1 Ecke am Versatz-Ziel: R ≥ Abstand → über die Quelle (R − 
   assert.equal(ohne.punkte.some((p) => p.n === 3), false, "virtuelle Ecke weg");
 });
 
-await test("1.1 Review: Ecken-Lauf mit einer Ecke am Versatz-Ziel – die nächste Ecke bekommt R 5 (nicht den Radius der Quelle), in beiden Reihenfolgen; die Linien bleiben", async () => {
+await test("Ecken-Lauf mit einer Ecke am Versatz-Ziel – die nächste Ecke bekommt R 5 (nicht den Radius der Quelle), in beiden Reihenfolgen; die Linien bleiben", async () => {
   // Rechteck 40 × 20 mit Versatz außen 2, daneben ein zweites (100, 0)–(140, 20); ein Lauf R 5 über die Ziel-Ecke (−2, −2)
   // und die Ecke (100, 0). Soll: Ziel-Bogen R 5 (Quelle R 3, eigenes Maß), Bogen an (100, 0) R 5 mit Mitte (105, 5) und
   // Tangentenpunkten (105, 0) / (100, 5) – nicht „gleich“ zur Quelle (R 3, die Linien rückten um 0,75 mm)
@@ -853,7 +855,7 @@ await test("1.1 Review: Ecken-Lauf mit einer Ecke am Versatz-Ziel – die nächs
   }
 });
 
-await test("1.1 Review: zwei Versätze derselben Quelle (außen und innen 2) – eine Ecke am Außen-Ziel löst nur den Außen-Versatz, der innere bleibt; der Hinweis sagt warum", async () => {
+await test("zwei Versätze derselben Quelle (außen und innen 2) – eine Ecke am Außen-Ziel löst nur den Außen-Versatz, der innere bleibt; der Hinweis sagt warum", async () => {
   await neueSzene();
   const o = await rechteck4020();
   const aussen = versatzAnlegen(skizze(o.id).modell, 5, 2, "aussen");
@@ -877,7 +879,7 @@ await test("1.1 Review: zwei Versätze derselben Quelle (außen und innen 2) –
   assert.equal(r5.modell.masse.filter((x) => x.art === "versatz").length, 2);
 });
 
-await test("Review: überbestimmendes Maß mit anderem Wert → getrieben; Platzierung am eigenen Endpunkt bleibt Länge; Winkel > 180° treibend", async () => {
+await test("überbestimmendes Maß mit anderem Wert → getrieben; Platzierung am eigenen Endpunkt bleibt Länge; Winkel > 180° treibend", async () => {
   await neueSzene();
   const o = await rechteck4020();
   await vollBestimmt(o);
@@ -900,8 +902,8 @@ await test("Review: überbestimmendes Maß mit anderem Wert → getrieben; Platz
   void wm;
 });
 
-// ══ Unabhängiges Review (API + GPT, 03.11.) ═══════════════════════════════════════════════════════════════════
-await test("Review 2: Ziehen am Umfang verschiebt um den Mausweg (Kreis springt nicht um seinen Radius)", async () => {
+// ══ Weitere Regressionen: Ziehen, Skalieren, Versatz, Fase, Spiegeln ═══════════════════════════════════════════════════════════════════════════════════════
+await test("Ziehen am Umfang verschiebt um den Mausweg (Kreis springt nicht um seinen Radius)", async () => {
   await neueSzene();
   await bedienen("kurven.kreis", {}, klick([0, 0, 0]), tippen(10));
   const o = neueste("skizze");
@@ -914,7 +916,7 @@ await test("Review 2: Ziehen am Umfang verschiebt um den Mausweg (Kreis springt 
   nahe(m.elemente[0].r!, 10, 1e-6, "Radius");
 });
 
-await test("Review 2: freie Skizze skalieren nimmt die Maße mit – erneutes Lösen hält die Größe", async () => {
+await test("freie Skizze skalieren nimmt die Maße mit – erneutes Lösen hält die Größe", async () => {
   await neueSzene();
   const o = await rechteck4020();
   await bedienen("messen.mass", {}, an(o, 5, [20, 0, 0]), klick([20, -6, 0]), tippen(40), { art: "fertig" });
@@ -930,7 +932,7 @@ await test("Review 2: freie Skizze skalieren nimmt die Maße mit – erneutes L�
   nahe(G.abstand(punktLageVon(g, unten.p[0]), punktLageVon(g, unten.p[1])), 80, 1e-9, "Länge nach dem Lösen");
 });
 
-await test("Review 2: Versatz mit der Maus – Kreis r 10, Klick außen (12,0) → r 12, innen (8,0) → r 8", async () => {
+await test("Versatz mit der Maus – Kreis r 10, Klick außen (12,0) → r 12, innen (8,0) → r 8", async () => {
   await neueSzene();
   await bedienen("kurven.kreis", {}, klick([0, 0, 0]), tippen(10));
   const o = neueste("skizze");
@@ -942,7 +944,7 @@ await test("Review 2: Versatz mit der Maus – Kreis r 10, Klick außen (12,0) �
   assert.equal(skizze(o.id).modell.elemente.at(-1)!.r, 8);
 });
 
-await test("Review 2: Linienzug ab einem Bogenende der Skizze (deckungsgleich) bekommt „tangential“", async () => {
+await test("Linienzug ab einem Bogenende der Skizze (deckungsgleich) bekommt „tangential“", async () => {
   await neueSzene();
   await bedienen("kurven.bogen", {}, wahl("art", "mitte"), klick([0, 0, 0]), klick([10, 0, 0]), tippen(90));
   const o = neueste("skizze");
@@ -957,7 +959,7 @@ await test("Review 2: Linienzug ab einem Bogenende der Skizze (deckungsgleich) b
   assert.ok(m.bedingungen.some((b) => b.art === "tangential" && b.refs.includes(bogen.n) && b.refs.includes(linie.n)), JSON.stringify(m.bedingungen));
 });
 
-await test("Review 2: Fase an gerade weiterlaufenden Linien → keine Ecke", async () => {
+await test("Fase an gerade weiterlaufenden Linien → keine Ecke", async () => {
   await neueSzene();
   await bedienen("kurven.polylinie", {}, klick([0, 0, 0]), klick([10, 0, 0]), klick([20, 0, 0]), { art: "fertig" });
   const o = neueste("skizze");
@@ -966,7 +968,7 @@ await test("Review 2: Fase an gerade weiterlaufenden Linien → keine Ecke", asy
   assert.ok("fehler" in f && /keine Ecke/.test(f.fehler), JSON.stringify("fehler" in f ? f.fehler : "angelegt"));
 });
 
-await test("Review 2: Entf mit nur einem gewählten Punkt löscht nicht die ganze Skizze", async () => {
+await test("Entf mit nur einem gewählten Punkt löscht nicht die ganze Skizze", async () => {
   await neueSzene();
   const o = await rechteck4020();
   uebernehmen("Auswahl", { ...zustand.value, auswahl: { objekte: [o.id], teile: [{ objekt: o.id, art: "element", tag: 1 }] } }, true);
@@ -977,7 +979,7 @@ await test("Review 2: Entf mit nur einem gewählten Punkt löscht nicht die ganz
   assert.equal(skizze(o.id).modell.elemente.length, 4);
 });
 
-await test("Review 2: freie Skizze spiegeln (x → −x) legt die Elemente gespiegelt ab", async () => {
+await test("freie Skizze spiegeln (x → −x) legt die Elemente gespiegelt ab", async () => {
   await neueSzene();
   await bedienen("kurven.kreis", {}, klick([30, 5, 0]), tippen(2));
   const o = neueste("skizze");
@@ -1014,6 +1016,7 @@ await test("Grenzen: zu große Skizze → Meldung statt Löser (Status, Lösen, 
     loeserGrenzenSetzen({ groesse: 7 });
     const m = { ...skizze(o.id).modell }; // neues Objekt: nicht aus dem Status-Zwischenspeicher
     assert.equal(statusText(skizzenStatus(m)), "Skizze zu groß für den Löser (8 Elemente und Bedingungen, höchstens 7)");
+    assert.equal(statusTextAlltag(skizzenStatus(m)), "Die Skizze ist zu groß zum Berechnen");
     const l = loesenMitBefund(m)!;
     assert.ok(!l.ok && /zu groß für den Löser/.test(l.fehler ?? ""), JSON.stringify(l.fehler));
     const zug = await starten("skizze.ziehen", { parameter: { skizze: o.id, element: 5, start: [20, 0, 0] } });
@@ -1069,7 +1072,7 @@ await test("Ungleichmäßig skalieren: Rechteck x × 2 exakt (Maße neu), z × 3
   assert.deepEqual(weltPolylinien(spo).map((x) => [...x.punkte.slice(0, 3)].map((v) => v + 0)), [[0, 0, 0], [-20, 10, 0], [0, 20, 0], [20, 10, 0]]);
 });
 
-await test("W6 skizze.uebernehmen: schiefes Viereck → 4 blasse Vorschläge (2× waagrecht, 2× senkrecht), unwirksam; ✓ macht es zum Rechteck, × verwirft", async () => {
+await test("skizze.uebernehmen: schiefes Viereck → 4 blasse Vorschläge (2× waagrecht, 2× senkrecht), unwirksam; ✓ macht es zum Rechteck, × verwirft", async () => {
   const viereck = async () => {
     await neueSzene();
     const h = (await k().anfrage("kurve", { def: { art: "polylinie", punkte: [[0, 0, 0], [40, 0.5, 0], [40.3, 20, 0], [0, 20.2, 0]], geschlossen: true } })).kurve;
@@ -1109,7 +1112,7 @@ await test("W6 skizze.uebernehmen: schiefes Viereck → 4 blasse Vorschläge (2�
   nahe(zweit.art === "waagrecht" ? b[1] - a[1] : b[0] - a[0], 0, 1e-9, "übernommener Vorschlag wirkt");
 });
 
-// ── K3: Ecken an Bögen, Fase mit zwei Schenkeln, Versatz × Ecke ───────────────────────────────────────────────────
+// ── Ecken an Bögen, Fase mit zwei Schenkeln, Versatz × Ecke ───────────────────────────────────────────────────
 // Fläche einer geschlossenen Kontur aus Linien und Bögen (gegen den Uhrzeigersinn), ∮ (x dy − y dx)/2 – unabhängig
 // von skizze/ecken.ts
 type Stueck = { linie: [G.P2, G.P2] } | { bogen: G.P2; r: number; von: number; bis: number };
@@ -1149,7 +1152,7 @@ const eckErgebnis = (e: ReturnType<typeof eckeRunden>) => {
   return e;
 };
 
-await test("K3 Rundung Linie × Bogen: D-Form, Ecke (10,0) R 2 → Mitte (√60, 2), Tangentenpunkte exakt, Fläche analytisch, Freiheitsgrade gleich", async () => {
+await test("Rundung Linie × Bogen: D-Form, Ecke (10,0) R 2 → Mitte (√60, 2), Tangentenpunkte exakt, Fläche analytisch, Freiheitsgrade gleich", async () => {
   const d = dForm();
   const o = await alsSkizze(d.m);
   const vor = fg(o.id);
@@ -1187,7 +1190,7 @@ await test("K3 Rundung Linie × Bogen: D-Form, Ecke (10,0) R 2 → Mitte (√60,
   assert.ok("fehler" in zu && /^passt nicht \(max \d+(,\d+)? mm\)$/.test(zu.fehler), JSON.stringify(zu));
 });
 
-await test("K3 Rundung Bogen × Bogen: Linse r 10 um (±6,0), Ecke (0,8) R 1 → Mitte (0, √45), Fläche analytisch", async () => {
+await test("Rundung Bogen × Bogen: Linse r 10 um (±6,0), Ecke (0,8) R 1 → Mitte (0, √45), Fläche analytisch", async () => {
   const l = linse();
   const o = await alsSkizze(l.m);
   const e = eckErgebnis(eckeRunden(o.modell, l.oben, 1));
@@ -1210,7 +1213,7 @@ await test("K3 Rundung Bogen × Bogen: Linse r 10 um (±6,0), Ecke (0,8) R 1 →
   assert.ok(g.ok, g.fehler);
 });
 
-await test("K3 Fase mit zwei Schenkeln: Rechteck-Ecke (40,20) 5 × 3 (angeklickt oben) → (35,20)/(40,17), 792,5 mm², hochgezogen 10 → 7 925; Fase an der D-Form (Bogen)", async () => {
+await test("Fase mit zwei Schenkeln: Rechteck-Ecke (40,20) 5 × 3 (angeklickt oben) → (35,20)/(40,17), 792,5 mm², hochgezogen 10 → 7 925; Fase an der D-Form (Bogen)", async () => {
   await neueSzene();
   const o = await rechteck4020();
   await bedienen("kurven.ecke", { parameter: { art: "fase" } }, tippen(5, 3), an(o, 7, [39.9, 20, 0]), { art: "fertig" });
@@ -1245,7 +1248,7 @@ async function rechteckModell() {
   return (await rechteck4020()).modell;
 }
 
-await test("K3 Versatz × Ecke: Versatz außen 2, dann Quell-Ecken R 5, R 5 (gleich) und Fase 4 → Versatz bleibt, Ziele folgen (Bogen r 7 um (35,15)); Maß 2 → 3 → r 8; innen zu klein gerundet → Versatz löst sich", async () => {
+await test("Versatz × Ecke: Versatz außen 2, dann Quell-Ecken R 5, R 5 (gleich) und Fase 4 → Versatz bleibt, Ziele folgen (Bogen r 7 um (35,15)); Maß 2 → 3 → r 8; innen zu klein gerundet → Versatz löst sich", async () => {
   await neueSzene();
   const o = await rechteck4020();
   await vollBestimmt(o);
@@ -1291,7 +1294,7 @@ await test("K3 Versatz × Ecke: Versatz außen 2, dann Quell-Ecken R 5, R 5 (gle
   assert.ok(!("fehler" in ri) && !ri.modell.masse.some((x) => x.art === "versatz") && ri.entfernt === 1, JSON.stringify("fehler" in ri ? ri : ri.entfernt));
 });
 
-await test("Review K3: Versatz einer D-Form (Ring aus zwei Elementen) folgt Rundungen an beiden Ecken; Skalieren übergeht unbestätigte Vorschläge", async () => {
+await test("Versatz einer D-Form (Ring aus zwei Elementen) folgt Rundungen an beiden Ecken; Skalieren übergeht unbestätigte Vorschläge", async () => {
   const d = dForm();
   const v = versatzAnlegen(d.m, d.linie, 1, "aussen");
   assert.ok(!("fehler" in v), JSON.stringify(v));
@@ -1329,7 +1332,7 @@ await test("Schutz: Bedingung/Maß mit unpassenden Bezügen wird nicht angelegt 
   assert.ok(!p.ok && /Bezug doppelt/.test(p.fehler));
 });
 
-// Zeitbudgets F11 §2 (robust gegen Last: scripts/zeitbudget.ts) an einer Skizze mit 50 Elementen: 10 Rechtecke
+// Zeitbudgets (robust gegen Last: scripts/zeitbudget.ts) an einer Skizze mit 50 Elementen: 10 Rechtecke
 // 8×6 mit Ecke fest, Breite und Höhe (voll bestimmt) und 10 Kreise r 2 mit Radius-Maß, Mitte frei
 function skizze50(): SkizzenObjekt["modell"] {
   const b = new Bau(leeresModell());
@@ -1348,7 +1351,7 @@ function skizze50(): SkizzenObjekt["modell"] {
   }
   return b.modell;
 }
-await test("Zeitbudget §2: Skizze ziehen je Bild (Löser + Anzeige, 50 Elemente) ≤ 8 ms", async () => {
+await test("Zeitbudget: Skizze ziehen je Bild (Löser + Anzeige, 50 Elemente) ≤ 8 ms", async () => {
   const { zeitBudget } = await import("./zeitbudget.ts");
   const { ziehen } = await import("../src/skizze/modell.ts");
   const m = skizze50();
@@ -1362,7 +1365,7 @@ await test("Zeitbudget §2: Skizze ziehen je Bild (Löser + Anzeige, 50 Elemente
     weltPolylinien({ ebene, modell: z });
   });
 });
-await test("Zeitbudget §2: Kern-Kurven einer Skizze neu bauen (50 Elemente) ≤ 150 ms (WASM ≤ 300)", async () => {
+await test("Zeitbudget: Kern-Kurven einer Skizze neu bauen (50 Elemente) ≤ 150 ms (WASM ≤ 300)", async () => {
   const { zeitBudgetAsync } = await import("./zeitbudget.ts");
   const { skizzenKurven } = await import("../src/skizze/kurven.ts");
   const m = skizze50();
@@ -1375,8 +1378,8 @@ await test("Zeitbudget §2: Kern-Kurven einer Skizze neu bauen (50 Elemente) ≤
 });
 
 
-// ── Review ecken (03.11.) ─────────────────────────────────────────────────────────────────────────────────────────
-await test("Review ecken: umgekehrt aufgezählte Versatz-Kette (200 × Versatz vom Versatz) löst in einem Durchgang, Lage wie geordnet", async () => {
+// ── Ecken: Versatz-Ketten, Zeitbudget, Vorschläge, Skalieren ──────────────────────────────────────────────────────────────────────────────────────────────────
+await test("umgekehrt aufgezählte Versatz-Kette (200 × Versatz vom Versatz) löst in einem Durchgang, Lage wie geordnet", async () => {
   const { zeitBudget } = await import("./zeitbudget.ts");
   const { loesenMitBefund } = await import("../src/skizze/modell.ts");
   const N = 200;
@@ -1388,7 +1391,7 @@ await test("Review ecken: umgekehrt aufgezählte Versatz-Kette (200 × Versatz v
   const umgekehrt: SkizzenObjekt["modell"] = { ...b.modell, masse: [...vs].reverse() };
   assert.deepEqual(skizzenModellFehler(umgekehrt), []);
   let r: ReturnType<typeof loesenMitBefund> = null;
-  zeitBudget("Versatz-Kette 200 umgekehrt lösen", 500, () => (r = loesenMitBefund({ ...umgekehrt })), { laeufe: 1, aufwaermen: 0, versuche: 2 });
+  zeitBudget("Versatz-Kette 200 umgekehrt lösen", 500, () => (r = loesenMitBefund({ ...umgekehrt })), { laeufe: 5, aufwaermen: 1, versuche: 2 });
   if (!r) r = loesenMitBefund({ ...umgekehrt }); // Messung übersprungen (Load)
   const soll = loesenMitBefund(geordnet)!;
   assert.ok(r!.ok && soll.ok, r!.fehler);
@@ -1396,7 +1399,7 @@ await test("Review ecken: umgekehrt aufgezählte Versatz-Kette (200 × Versatz v
   nahe(r!.modell.punkte.at(-1)!.v, N * 2.5, 1e-6, "letzte Linie bei 200 × 2,5");
 });
 
-await test("Review ecken: Zeitsperre bleibt nicht im Status-Zwischenspeicher hängen (dasselbe Modell rechnet nach Ablauf wieder)", async () => {
+await test("Zeitsperre bleibt nicht im Status-Zwischenspeicher hängen (dasselbe Modell rechnet nach Ablauf wieder)", async () => {
   const { loeserGrenzenSetzen } = await import("../src/skizze/modell.ts");
   await neueSzene();
   const o = await rechteck4020();
@@ -1412,7 +1415,7 @@ await test("Review ecken: Zeitsperre bleibt nicht im Status-Zwischenspeicher hä
   assert.equal(skizzenStatus(m2).freiheitsgrade, 4);
 });
 
-await test("Review ecken: Vorschläge nur bis 1 000 Punkte (erkennen ist paarweise, 2 000 brauchten ~1 s im Hauptfaden)", async () => {
+await test("Vorschläge nur bis 1 000 Punkte (erkennen ist paarweise, 2 000 brauchten ~1 s im Hauptfaden)", async () => {
   const { vorschlaegeErkennen, VORSCHLAG_GRENZE } = await import("../src/skizze/modell.ts");
   const { vorschlaegeAnlegen } = await import("../src/skizze/vorschlaege.ts");
   assert.equal(VORSCHLAG_GRENZE, 1000);
@@ -1425,7 +1428,7 @@ await test("Review ecken: Vorschläge nur bis 1 000 Punkte (erkennen ist paarwei
   assert.equal(v.grund, "zu viele Elemente für Vorschläge");
 });
 
-await test("Review ecken: ungleichmäßig skalieren prüft große Skizzen linear (4 000 Linien, 8 000 Bedingungen < 300 ms)", async () => {
+await test("ungleichmäßig skalieren prüft große Skizzen linear (4 000 Linien, 8 000 Bedingungen < 300 ms)", async () => {
   const { zeitBudget } = await import("./zeitbudget.ts");
   const { skizzeAbbilden } = await import("../src/skizze/abbilden.ts");
   const b = new Bau(leeresModell());
@@ -1435,14 +1438,14 @@ await test("Review ecken: ungleichmäßig skalieren prüft große Skizzen linear
   b.modell.masse = ls.map((l) => ({ n: b.nummer(), art: "laenge" as const, refs: [l], wert: 5, lage: [2.5, 0] as [number, number] }));
   const ebene = { ursprung: [0, 0, 0] as Vec3, normale: [0, 0, 1] as Vec3, xRichtung: [1, 0, 0] as Vec3 };
   let r: ReturnType<typeof skizzeAbbilden> | null = null;
-  zeitBudget("4 000 Linien x × 2", 300, () => (r = skizzeAbbilden(ebene, b.modell, [2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1])), { laeufe: 1, aufwaermen: 0, versuche: 2 });
+  zeitBudget("4 000 Linien x × 2", 300, () => (r = skizzeAbbilden(ebene, b.modell, [2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1])), { laeufe: 5, aufwaermen: 1, versuche: 2 });
   r ??= skizzeAbbilden(ebene, b.modell, [2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]); // Messung übersprungen (Load)
   const rr = r as ReturnType<typeof skizzeAbbilden> | null;
   assert.ok(rr && !("fehler" in rr), JSON.stringify(rr && "fehler" in rr ? rr.fehler : null));
   assert.ok(rr.modell.masse.every((x) => x.wert === 10), "Längen neu gemessen");
 });
 
-await test("Review ecken: Rundung an einem nach außen gewölbten Bogen (R + r) und Fase am b-Ende eines Bogens", async () => {
+await test("Rundung an einem nach außen gewölbten Bogen (R + r) und Fase am b-Ende eines Bogens", async () => {
   // Linie (−10,0)–(0,0), Bogen um (10,0) R 10 von oben nach (0,0) (b-Ende): die Ecke liegt außen am Bogenkreis
   const b = new Bau(leeresModell());
   const p0 = b.punkt([0, 0]);
@@ -1469,7 +1472,7 @@ await test("Review ecken: Rundung an einem nach außen gewölbten Bogen (R + r) 
   assert.ok(q2.v > 0, "auf dem Bogen, nicht auf seiner Verlängerung");
 });
 
-await test("Review ecken: Zeitbudget misst p95 (§2) – seltene Spitzen fallen auf, der Median übersähe sie", async () => {
+await test("Zeitbudget misst p95 – seltene Spitzen fallen auf, der Median übersähe sie", async () => {
   const { zeitBudget, LAST_GRENZE } = await import("./zeitbudget.ts");
   const { loadavg } = await import("node:os");
   if (loadavg()[0] > LAST_GRENZE) return console.log("  übersprungen (Load)");
@@ -1483,7 +1486,7 @@ await test("Review ecken: Zeitbudget misst p95 (§2) – seltene Spitzen fallen 
   zeitBudget("Spitzen Median", 1, spitze, { laeufe: 20, aufwaermen: 0, versuche: 1, kennzahl: "median" });
 });
 
-await test("K2 messen.abstand in der Skizze: Linie → Länge 40, zwei Linien → Winkel 90°; a legt das Skizzenmaß an (treibend, ein Schritt)", async () => {
+await test("messen.abstand in der Skizze: Linie → Länge 40, zwei Linien → Winkel 90°; a legt das Skizzenmaß an (treibend, ein Schritt)", async () => {
   await neueSzene();
   const o = await rechteck4020();
   const masse0 = skizze(o.id).modell.masse.length;
@@ -1501,7 +1504,7 @@ await test("K2 messen.abstand in der Skizze: Linie → Länge 40, zwei Linien �
   assert.equal(fg(o.id), fg0 - 1, "ein Freiheitsgrad weniger");
 });
 
-await test("Review masse: messen.abstand zweier Skizzenpunkte misst den echten Abstand (nicht waagrecht), a legt ein schräges Maß an", async () => {
+await test("messen.abstand zweier Skizzenpunkte misst den echten Abstand (nicht waagrecht), a legt ein schräges Maß an", async () => {
   await neueSzene();
   await bedienen("kurven.polylinie", {}, klick([0, 0, 0]), klick([20, 8, 0]), { art: "fertig" });
   const o = neueste("skizze") as SkizzenObjekt;
@@ -1515,7 +1518,7 @@ await test("Review masse: messen.abstand zweier Skizzenpunkte misst den echten A
   nahe(m.wert, Math.hypot(20, 8));
 });
 
-await test("1.1 Review: messen.abstand in der offenen Skizze – erst eine Körperecke, dann ein Skizzenpunkt → Abstand Punkt–Punkt (wie bis 1.0, nicht „nicht mischen“)", async () => {
+await test("messen.abstand in der offenen Skizze – erst eine Körperecke, dann ein Skizzenpunkt → Abstand Punkt–Punkt (wie bis 1.0, nicht „nicht mischen“)", async () => {
   await neueSzene();
   await bedienen("koerper.quader", {}, klick([50, 0, 0]), tippen(20, 20), tippen(10)); // Welt [50, 70] × [0, 20] × [0, 10]
   const q = neueste("koerper");
@@ -1529,7 +1532,7 @@ await test("1.1 Review: messen.abstand in der offenen Skizze – erst eine Körp
   assert.equal(f[2].abgelehnt, undefined);
 });
 
-// ══ Strang K1 (0.9.x): Skizze-Bedienung ═════════════════════════════════════════════════════════════════════════
+// ══ Skizze-Bedienung (0.9.x) ════════════════════════════════════════════════════════════════════════════════════
 // Ein Befehl, der scheitern soll: die Fragen der Reihe nach beantworten, bis er endet; zurück kommt seine Meldung
 async function scheitert(id: string, o: { parameter?: unknown } = {}, ...liste: Antwort[]): Promise<string> {
   meldung.value = null;
@@ -1545,7 +1548,7 @@ async function scheitert(id: string, o: { parameter?: unknown } = {}, ...liste: 
   return r.meldung ?? "";
 }
 
-await test("K1 Sperre: gesperrte Skizze im Skizzenmodus – jede Änderung gemeldet, Modell gleich; Messen und Auswählen gehen", async () => {
+await test("Sperre: gesperrte Skizze im Skizzenmodus – jede Änderung gemeldet, Modell gleich; Messen und Auswählen gehen", async () => {
   await neueSzene();
   const o0 = await rechteck4020();
   await vollBestimmt(o0);
@@ -1581,7 +1584,7 @@ await test("K1 Sperre: gesperrte Skizze im Skizzenmodus – jede Änderung gemel
   assert.equal(zustand.value.auswahl.teile.length, 1, "Auswählen geht");
   assert.equal(skizzeAktiv.value, o.id, "Modus bleibt offen");
   assert.equal(statusText(skizzenStatus(skizze(o.id).modell)), "voll bestimmt · 0 Freiheitsgrade", "Lesen geht");
-  // Messen (m) geht: zwei Punkte → Abstand (seit K2 wartet messen.abstand nach dem Ergebnis auf „fertig“; ohne
+  // Messen (m) geht: zwei Punkte → Abstand (wartet messen.abstand nach dem Ergebnis auf „fertig“; ohne
   // Auswahl, sonst misst es die gewählte Linie)
   uebernehmen("Auswahl leer", { ...zustand.peek(), auswahl: { objekte: [], teile: [] } }, true);
   const gemessen = await bedienen("messen.abstand", {}, klick([0, 0, 0]), klick([40, 0, 0]), { art: "fertig" });
@@ -1609,7 +1612,7 @@ const endenVon = (o: SkizzenObjekt, n: number) => {
   return [f.a, f.b].map((p) => [p[0] + 0, p[1] + 0]);
 };
 
-await test("K1 Trimmen per Ziehen: Strich über drei Stäbe → alle oberen Enden weg, ein Schritt „Trimmen (3 Stücke)“, exakt bei y = 20", async () => {
+await test("Trimmen per Ziehen: Strich über drei Stäbe → alle oberen Enden weg, ein Schritt „Trimmen (3 Stücke)“, exakt bei y = 20", async () => {
   await neueSzene();
   const { o, staebe } = await rechteckMitStaeben();
   const vorher = zustand.value.szene;
@@ -1627,7 +1630,7 @@ await test("K1 Trimmen per Ziehen: Strich über drei Stäbe → alle oberen Ende
   assert.equal(zustand.value.szene, vorher, "ein Schritt");
 });
 
-await test("K1 Trimmen per Ziehen: zweimal dieselbe Linie (geteilt) und ein Druck ohne Bewegung; Strich ins Leere → abgelehnt", async () => {
+await test("Trimmen per Ziehen: zweimal dieselbe Linie (geteilt) und ein Druck ohne Bewegung; Strich ins Leere → abgelehnt", async () => {
   await neueSzene();
   const { o } = await rechteckMitStaeben();
   // Querlinie y = 10 von x 0 bis 40 (zerfällt an den Stäben in vier Stücke)
@@ -1652,7 +1655,7 @@ await test("K1 Trimmen per Ziehen: zweimal dieselbe Linie (geteilt) und ein Druc
   assert.equal(zustand.value.szene, stand);
 });
 
-await test("K1 Strg+Z im Trimmen: eigener Schritt (auch ein Strich) zurück, Befehl läuft; fremder Schritt obenauf → normales Rückgängig mit Hinweis", async () => {
+await test("Strg+Z im Trimmen: eigener Schritt (auch ein Strich) zurück, Befehl läuft; fremder Schritt obenauf → normales Rückgängig mit Hinweis", async () => {
   await neueSzene();
   const { o } = await rechteckMitStaeben();
   skizzeBetreten(o.id);
@@ -1681,7 +1684,7 @@ await test("K1 Strg+Z im Trimmen: eigener Schritt (auch ein Strich) zurück, Bef
   void f4;
 });
 
-await test("K1 Hilfslinien-Schnitt: jede Linie wird zur Bedingung – vom vorigen Punkt senkrecht, vom Merkpunkt waagrechtPunkte; zwei Merkpunkte → beide", async () => {
+await test("Hilfslinien-Schnitt: jede Linie wird zur Bedingung – vom vorigen Punkt senkrecht, vom Merkpunkt waagrechtPunkte; zwei Merkpunkte → beide", async () => {
   await neueSzene();
   const o0 = await rechteck4020();
   await bedienen("kurven.rechteck", {}, klick([60, 30, 0]), klick([70, 40, 0]));
@@ -1710,7 +1713,7 @@ await test("K1 Hilfslinien-Schnitt: jede Linie wird zur Bedingung – vom vorige
   assert.ok(m.bedingungen.some((b) => b.art === "waagrechtPunkte" && b.refs[0] === nr(m, 0, 20) && b.refs[1] === l3.p[1]), "waagrechtPunkte aus Hilfslinie × Kante");
 });
 
-await test("K1 Maßbild: Länge mit Hilfslinien und Pfeilen nach außen, Abstand waagrecht, Radius/Durchmesser am Umfang, Winkelbogen im Feld der Zahl", async () => {
+await test("Maßbild: Länge mit Hilfslinien und Pfeilen nach außen, Abstand waagrecht, Radius/Durchmesser am Umfang, Winkelbogen im Feld der Zahl", async () => {
   const { massBild } = await import("../src/skizze/massbild.ts");
   await neueSzene();
   const o = await rechteck4020();
@@ -1754,7 +1757,7 @@ await test("K1 Maßbild: Länge mit Hilfslinien und Pfeilen nach außen, Abstand
   assert.equal(massBild(skizze(ob.id).modell, { n: 99, art: "laenge", refs: [777], wert: 1, lage: [0, 0] }), null);
 });
 
-await test("K1 Abziehen aus einer Ebene mitten im Körper nach Push/Pull: die Region gilt als berührend (Auto-Boolean)", async () => {
+await test("Abziehen aus einer Ebene mitten im Körper nach Push/Pull: die Region gilt als berührend (Auto-Boolean)", async () => {
   await neueSzene();
   await bedienen("kurven.rechteck", {}, klick([0, 0, 0]), klick([60, 40, 0]));
   await ruhe();
@@ -1779,7 +1782,7 @@ await test("K1 Abziehen aus einer Ebene mitten im Körper nach Push/Pull: die Re
   nahe((await infoVon(skizzePlatte(platte.id).handle)).volumen, 60 * 40 * 6 - 100 * 2, 1e-6, "abgezogen");
 });
 
-await test("K1 Review: ein Strich entfernt genau die Stücke seiner Vorschau – auch wenn ein früheres Stück den Schnitt mitnimmt", async () => {
+await test("ein Strich entfernt genau die Stücke seiner Vorschau – auch wenn ein früheres Stück den Schnitt mitnimmt", async () => {
   await neueSzene();
   await bedienen("kurven.polylinie", {}, klick([0, 0, 0]), klick([20, 0, 0]), { art: "fertig" });
   await bedienen("kurven.polylinie", {}, klick([10, -10, 0]), klick([10, 10, 0]), { art: "fertig" });
@@ -1802,7 +1805,7 @@ await test("K1 Review: ein Strich entfernt genau die Stücke seiner Vorschau –
   assert.deepEqual(m.elemente.map((e) => formVon(m, e)), n.modell.elemente.map((e) => formVon(n.modell, e)), "Klicks gleichwertig");
 });
 
-await test("Review ui: gesperrt mitten im Befehl – Trimmen (Klick, Strich) und Zeichnen in die Skizze übernehmen nichts; Skizze weg → Trimmen endet still", async () => {
+await test("gesperrt mitten im Befehl – Trimmen (Klick, Strich) und Zeichnen in die Skizze übernehmen nichts; Skizze weg → Trimmen endet still", async () => {
   await neueSzene();
   const { o, staebe } = await rechteckMitStaeben();
   skizzeBetreten(o.id);
@@ -1846,8 +1849,8 @@ await test("Review ui: gesperrt mitten im Befehl – Trimmen (Klick, Strich) und
   assert.notEqual(r2.status, "fehler", `ohne Skizze: ${r2.status} ${r2.meldung ?? ""}`);
 });
 
-// ══ Zusammenführung f11-rest: Sperre (K1) × Messen/Behalten (K2) × Vorschläge (K3) ══════════════════════════════════
-await test("Zusammenführung f11-rest: gesperrte Skizze – messen.abstand misst ohne „a“, gesperrt nach der Messung lehnt „a“ ab; Vorschläge bleiben unbestätigt", async () => {
+// ══ Zusammenspiel: Sperre × Messen/Behalten × Vorschläge ═════════════════════════════════════════════
+await test("Zusammenspiel: gesperrte Skizze – messen.abstand misst ohne „a“, gesperrt nach der Messung lehnt „a“ ab; Vorschläge bleiben unbestätigt", async () => {
   await neueSzene();
   const o = await rechteck4020();
   const masse0 = skizze(o.id).modell.masse.length;
@@ -1876,7 +1879,7 @@ await test("Zusammenführung f11-rest: gesperrte Skizze – messen.abstand misst
   assert.equal((await lauf).status, "fertig");
   assert.equal(zustand.value.szene, gesperrt, "kein Maß angelegt");
   assert.equal(skizze(o.id).modell.masse.length, masse0);
-  // W6-Vorschläge an einer gesperrten Skizze: weder übernehmen noch verwerfen
+  // Vorschläge von skizze.uebernehmen an einer gesperrten Skizze: weder übernehmen noch verwerfen
   await neueSzene();
   const h = (await k().anfrage("kurve", { def: { art: "polylinie", punkte: [[0, 0, 0], [40, 0.5, 0], [40.3, 20, 0], [0, 20.2, 0]], geschlossen: true } })).kurve;
   const frei: SzObjekt = { id: "frei1", name: "Polylinie 1", art: "kurve", handle: h, platzierung: EINS, sichtbar: true, gesperrt: false, ebene: { ursprung: [0, 0, 0], normale: [0, 0, 1], xRichtung: [1, 0, 0] } };
@@ -1892,7 +1895,7 @@ await test("Zusammenführung f11-rest: gesperrte Skizze – messen.abstand misst
   assert.equal(zustand.value.szene, vorher, "Vorschläge unverändert");
 });
 
-await test("Review f11-rest: gesperrt mitten im Befehl – Ecke und Bedingung übernehmen nichts und heben die Sperre nicht auf", async () => {
+await test("gesperrt mitten im Befehl – Ecke und Bedingung übernehmen nichts und heben die Sperre nicht auf", async () => {
   await neueSzene();
   const o = await rechteck4020();
   skizzeBetreten(o.id);
@@ -1920,7 +1923,7 @@ await test("Review f11-rest: gesperrt mitten im Befehl – Ecke und Bedingung ü
   }
 });
 
-await test("Review f11-rest: Fase an der D-Form, die den Halbkreis ganz aufbrauchte (Sehne 20 = Durchmesser) → passt nicht statt Vollkreis", async () => {
+await test("Fase an der D-Form, die den Halbkreis ganz aufbrauchte (Sehne 20 = Durchmesser) → passt nicht statt Vollkreis", async () => {
   const { m, ecke, linie } = dForm();
   const e = eckeFasen(m, ecke, 2, 20, linie);
   assert.ok("fehler" in e && /passt nicht/.test(e.fehler), JSON.stringify("fehler" in e ? e.fehler : "angenommen"));
@@ -1929,7 +1932,7 @@ await test("Review f11-rest: Fase an der D-Form, die den Halbkreis ganz aufbrauc
   assert.ok(G.sweep(formVon(g.modell, rest) as G.Bogen) < Math.PI, "Restbogen bleibt kürzer als der Halbkreis");
 });
 
-await test("Review f11-rest: Maßbild Winkel – nach Wertänderung steht die Zahl im Nachbarfeld, gezeichnet wird der bemaßte Winkel (10°, nicht 170°)", async () => {
+await test("Maßbild Winkel – nach Wertänderung steht die Zahl im Nachbarfeld, gezeichnet wird der bemaßte Winkel (10°, nicht 170°)", async () => {
   const { massBild } = await import("../src/skizze/massbild.ts");
   const b = new Bau(leeresModell());
   const w = (10 * Math.PI) / 180;

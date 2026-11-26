@@ -1,6 +1,6 @@
-// Netz-Ausgabe für OBJ, PLY, AMF und glTF/GLB (F0-3) – rein, ohne DOM (läuft in Node-Tests und im Worker).
+// Netz-Ausgabe für OBJ, PLY, AMF und glTF/GLB – rein, ohne DOM (läuft in Node-Tests und im Worker).
 // Eingang sind die Teile der Export-Pipeline (werkzeuge/export.ts): Weltkoordinaten in mm, Z oben, Dreiecke gegen den
-// Uhrzeigersinn von außen gesehen (eine gespiegelte Platzierung hat die Pipeline schon umgedreht, Blender 05 §1.3).
+// Uhrzeigersinn von außen gesehen (eine gespiegelte Platzierung hat die Pipeline schon umgedreht, wie in Blender).
 // Normalen werden hier immer neu aus den Ecken gerechnet (Blender: „Export berechnet Normalen immer neu“).
 //
 // glTF schreiben wir selbst statt mit three.js' GLTFExporter: der braucht FileReader/Blob-Lesen (gibt es im Worker

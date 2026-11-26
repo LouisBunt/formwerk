@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-// Client-Probe (F12 §A2): Sieht das Modell eines MCP-Clients `structuredContent`? Ein Probe-Server bietet ein Werkzeug,
-// das eine Prüfzahl NUR in structuredContent liefert (der Text nennt sie nicht). Nennt das Modell die Zahl, zeigt
-// der Client structuredContent – dann trägt der Formwerk-MCP im Text nur Zeile 1 (STRUKTUR_SICHTBAR in mcp.ts).
-// Kostet je Client einen kurzen Modell-Aufruf – darum nur mit --ausfuehren, je Version mit dem Prüfstand (§G3).
+// Client-Probe (docs/fernsteuerung.md#antworten): Sieht das Modell eines MCP-Clients `structuredContent`? Ein
+// Probe-Server bietet ein Werkzeug, das eine Prüfzahl NUR in structuredContent liefert (der Text nennt sie nicht).
+// Nennt das Modell die Zahl, zeigt der Client structuredContent – dann trägt der Formwerk-MCP im Text nur Zeile 1
+// (STRUKTUR_SICHTBAR in mcp.ts). Kostet je Client einen kurzen Modell-Aufruf – darum nur mit --ausfuehren, je Version
+// einmal von Hand.
 //   node scripts/mcp-probe.ts                 zeigt, was liefe
 //   node scripts/mcp-probe.ts --ausfuehren    fragt claude -p und codex exec, druckt die Tabelle
 //   node scripts/mcp-probe.ts --server N      (intern) der Probe-Server über stdio, Prüfzahl N

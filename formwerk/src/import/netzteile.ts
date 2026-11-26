@@ -1,4 +1,4 @@
-// Gemeinsames der Netz-Leser (F0-2): ein Teil = ein späterer Netzkörper, in Datei-Einheiten und -Achsen.
+// Gemeinsames der Netz-Leser: ein Teil = ein späterer Netzkörper, in Datei-Einheiten und -Achsen.
 // umrechnen() bringt ihn in mm und Z oben (Einheit × Maßstab, Y oben → Z oben), zusammenfassen() macht aus
 // mehreren Teilen einen.
 
@@ -23,7 +23,7 @@ export function umrechnen(t: NetzTeil, faktor: number, achse: Achse): NetzTeil {
       aus[i + 2] = p[i + 1] * faktor;
     }
   } else for (let i = 0; i < p.length; i++) aus[i] = p[i] * faktor;
-  // Negativer Faktor spiegelt – dann die Windung umdrehen (Blender-Erkenntnis 05 §1.3); hier nie negativ, aber sicher
+  // Negativer Faktor spiegelt – dann die Windung umdrehen (wie Blender); hier nie negativ, aber sicher
   if (faktor < 0) return { ...t, positionen: aus, indizes: windungUmkehren(t) };
   return { ...t, positionen: aus };
 }
@@ -91,6 +91,33 @@ export function zusammenfassen(teile: readonly NetzTeil[], name: string): NetzTe
 }
 
 export const dreieckAnzahl = (t: NetzTeil) => (t.indizes ? t.indizes.length : t.positionen.length / 3) / 3;
+
+// ── Grenzen für eine ganze Datei (3MF, AMF, glTF, FBX) ──────────────────────────────────────────────────────────────
+// Ein Teil, das mehrfach eingesetzt ist (3MF-Komponenten, AMF-Instanzen, glTF-Knoten und -Instanzen), wird je Einsatz
+// kopiert. Verweist jede Stufe zweimal auf die nächste, sind das 2^Tiefe Kopien – eine 3MF von 600 Byte ergäbe so
+// Milliarden. Die Leser zählen darum vor dem Kopieren, wie viele Einzelteile, Dreiecke und Punkte herauskämen (Produkt
+// der Verweise je Weg, je Objekt einmal gerechnet), und brechen über diesen Grenzen mit einer Meldung ab:
+//   NETZ_DREIECKE_MAX 25 Mio.: etwas mehr als die größte Binär-STL, die der Import annimmt (1 GB ÷ 50 Byte je Dreieck
+//     ≈ 21,5 Mio.) – mehr bewältigt auch die Ansicht kaum.
+//   NETZ_PUNKTE_MAX 75 Mio.: drei Punkte je Dreieck (Dreieckssuppe wie in der STL) an der Dreiecksgrenze; im Speicher
+//     ≈ 900 MB. Ohne diese Zahl kopierte ein Netz mit Millionen Punkten, aber einem Dreieck, 100 000-mal eingesetzt,
+//     Terabytes.
+//   NETZ_TEILE_MAX 100 000 Einzelteile (jede Kopie zählt): eine Druckplatte oder Baugruppe mit so vielen Teilen gibt es
+//     nicht; jede Kopie kostet unabhängig von ihrer Größe Verwaltung (bei 100 000 ≈ 20 MB).
+export const NETZ_TEILE_MAX = 100_000;
+export const NETZ_DREIECKE_MAX = 25_000_000;
+export const NETZ_PUNKTE_MAX = 3 * NETZ_DREIECKE_MAX;
+
+export function netzUmfangPruefen(wo: string, teile: number, dreiecke: number, punkte: number): void {
+  if (teile <= NETZ_TEILE_MAX && dreiecke <= NETZ_DREIECKE_MAX && punkte <= NETZ_PUNKTE_MAX) return;
+  const z = (n: number) => n.toLocaleString("de-DE", { maximumFractionDigits: 0 });
+  throw Object.assign(
+    new Error(
+      `„${wo}“ ist zu groß: Die Teile darin ergäben zusammen ${z(teile)} Einzelteile mit ${z(dreiecke)} Dreiecken und ${z(punkte)} Punkten (ein Teil, das mehrfach eingesetzt ist, zählt jedes Mal). Formwerk liest höchstens ${z(NETZ_TEILE_MAX)} Einzelteile, ${z(NETZ_DREIECKE_MAX)} Dreiecke und ${z(NETZ_PUNKTE_MAX)} Punkte aus einer Datei.`,
+    ),
+    { code: "zu_gross" },
+  );
+}
 
 // 3×4-Transformation (Zeilen wie 3MF: p' = (x y z 1) · M, M = m00 m01 m02 / m10 m11 m12 / m20 m21 m22 / m30 m31 m32)
 export type Affin = readonly number[]; // 12 Werte

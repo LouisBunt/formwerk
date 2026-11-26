@@ -1,4 +1,4 @@
-// Rezepte (F12 F1, L7): ein gespeicherter, parametrierter Stapel – Projektdaten, additiv im Projektformat 3
+// Rezepte: ein gespeicherter, parametrierter Stapel – Projektdaten, additiv im Projektformat 3
 // (`Projekt.rezepte`, höchstens 100, je höchstens 256 KB JSON). Eigenes Modul, damit schema.ts es einbinden kann, ohne
 // dass es schema.ts braucht. Die Schritte sind hier nur grob geprüft (genau eine Art je Schritt): Zahlen dürfen
 // "${ausdruck}" sein, darum prüft erst das Auswerten (rezepte/auswerten.ts) jeden Schritt gegen StapelSchritt.
@@ -24,12 +24,21 @@ export const REZEPT_GRENZEN = Object.freeze({
 export const REZEPT_VERSION = 1;
 // Reserviert: so heißen Felder im Erzeuger-Teil (erzeuger.parameter), die kein Rezept-Parameter sein dürfen
 export const RESERVIERTE_PARAMETER: readonly string[] = Object.freeze(["rezept", "ergebnis", "lage"]);
-export const PARAMETER_NAME = /^[a-z][a-z0-9_]*$/;
+// Name eines Rezept-Parameters: Buchstaben (a–z, A–Z), Ziffern und _, der erste ein Buchstabe – „innenbreite“, „lochD“,
+// „Wand_2“. Groß und klein sind verschiedene Namen; keine Umlaute, Bindestriche oder Leerzeichen (der Name steht in
+// Ausdrücken: ${lochD/2}). Früher nur Kleinbuchstaben – ältere Projekte bleiben gültig.
+export const PARAMETER_NAME = /^[A-Za-z][A-Za-z0-9_]*$/;
+export const PARAMETER_NAME_REGEL = "Buchstaben (a–z, A–Z), Ziffern und _, der erste ein Buchstabe, höchstens 40 Zeichen – z. B. „innenbreite“ oder „lochD“";
 export const EINHEITEN = ["mm", "°", "×", ""] as const;
 
 export const RezeptParameter = z
   .looseObject({
-    name: z.string().min(1).max(40).regex(PARAMETER_NAME, "Parametername wie „innenbreite“ (a–z, 0–9, _; beginnt mit einem Buchstaben)").refine((n) => !RESERVIERTE_PARAMETER.includes(n), "Name ist reserviert"),
+    name: z
+      .string()
+      .min(1)
+      .max(40, { error: (i) => `Parametername „${String(i.input).slice(0, 20)}…“ ist zu lang – erlaubt sind ${PARAMETER_NAME_REGEL}` })
+      .regex(PARAMETER_NAME, { error: (i) => `Parametername „${String(i.input).slice(0, 40)}“ ungültig – erlaubt sind ${PARAMETER_NAME_REGEL}` })
+      .refine((n) => !RESERVIERTE_PARAMETER.includes(n.toLowerCase()), "Name ist reserviert"),
     wert: zahl,
     einheit: z.enum(EINHEITEN).optional(),
     min: zahl.optional(),

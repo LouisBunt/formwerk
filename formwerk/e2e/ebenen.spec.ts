@@ -1,11 +1,11 @@
-// Konstruktionsebenen (F11 A2) in der echten App: „Ebene versetzt“ über die Suche an der Oberseite (z = 15, gezeichnet,
+// Konstruktionsebenen in der echten App: „Ebene versetzt“ über die Suche an der Oberseite (z = 15, gezeichnet,
 // mit Namen, gewählt), darauf ein Rechteck (kurve.ebene = die Ebene), Körper verschieben → die Ebene folgt, das Rechteck
 // bleibt als freie Kurve liegen; Doppelklick → Bearbeiten mit vorbelegtem Versatz; mittig zwischen Oberseite und
 // rechter Seite, im Winkel an der Vorderkante + darauf zeichnen; Oberseite wegschneiden → verwaist (gestrichelt),
 // Undo/Redo; Ansicht → Ebenen blendet aus; Speichern (Strg+S) und Öffnen → Bezug, verwaist und Lage bitgleich; im
 // Winkel per Klick mitten auf eine Kante im Körper-Modus (Fang „Mitte“).
 // Die Geometrie prüft scripts/ebenen-test.ts (beide Kerne); hier geht es um Ansicht, Maus und Befehle.
-//   npx vite build --outDir /tmp/…/dist-f11 && FORMWERK_DIST=/tmp/…/dist-f11 npx playwright test -c e2e/playwright.config.ts e2e/ebenen.spec.ts
+//   npx vite build --outDir /tmp/…/dist-x && FORMWERK_DIST=/tmp/…/dist-x npx playwright test -c e2e/playwright.config.ts e2e/ebenen.spec.ts
 import { expect, test } from "@playwright/test";
 import { readdirSync, readFileSync } from "node:fs";
 import { appStarten, fw, type Sitzung, skizzenHuelle } from "./app.ts";
@@ -90,7 +90,7 @@ test("Ebene versetzt: Oberseite anklicken, „5 ⏎“ → Ebene bei z = 15, gez
   await ruhig();
   oben = (await ebenen()).at(-1)!;
   expect(oben.name).toBe("Ebene 1");
-  // Ursprung = Lot vom Körper-Ursprung: beim Quader-Erzeuger (F13 A3) die Grundflächen-Mitte (10, 10, 0)
+  // Ursprung = Lot vom Körper-Ursprung: beim Quader-Erzeuger die Grundflächen-Mitte (10, 10, 0)
   expect(nahe(oben.ebene!.ursprung, [10, 10, 15]) && nahe(oben.ebene!.normale, [0, 0, 1])).toBe(true);
   expect(oben.bezug).toMatchObject({ art: "flaeche", versatz: 5 });
   expect((await szene()).auswahl.objekte).toEqual([oben.id]);
@@ -113,7 +113,7 @@ test("Ebene versetzt: Oberseite anklicken, „5 ⏎“ → Ebene bei z = 15, gez
 test("Auf der Ebene zeichnen: Rechteck „10 ⇥ 6“ → Skizze, skizze.ebene = die Ebene (z = 15), Bezug Ebene", async () => {
   await befehl("rechteck", "kurven.rechteck");
   // ein Punkt der Ebene außerhalb des Quaders (Rahmen oder Füllung – beides ist die Ebene), von oben gesehen: seit der
-  // Ansicht ohne Druckbett (F13 A1, engerer Ausschnitt) lag die Stelle hinten links in Iso unter der Modus-Leiste, und
+  // Ansicht ohne Druckbett (seit 0.8.6, engerer Ausschnitt) lag die Stelle hinten links in Iso unter der Modus-Leiste, und
   // vorn oder rechts träfe der Strahl hinter der Ebene den Quader (Körper gehen beim Treffen vor)
   await s.seite.keyboard.press("Control+7");
   await ruhig();
@@ -123,7 +123,7 @@ test("Auf der Ebene zeichnen: Rechteck „10 ⇥ 6“ → Skizze, skizze.ebene =
   await ruhig();
   await s.seite.keyboard.press("Control+0"); // zurück in die Iso-Ansicht der übrigen Schritte
   await ruhig();
-  // F11 B1: Rechtecke sind Skizzen; auf einer Konstruktionsebene mit Bezug auf sie
+  // Rechtecke sind Skizzen; auf einer Konstruktionsebene mit Bezug auf sie
   const r = (await szene()).objekte.at(-1)!;
   expect(r.art).toBe("skizze");
   expect(r.ebene).toEqual(oben.ebene);
@@ -136,7 +136,7 @@ test("Auf der Ebene zeichnen: Rechteck „10 ⇥ 6“ → Skizze, skizze.ebene =
   expect(h.max[1] - h.min[1]).toBeCloseTo(6, 9);
 });
 
-test("Körper verschieben (G, „10 ⏎“) → die Ebene folgt im selben Schritt, die Skizze auf ihr auch (F11 B1); Undo/Redo", async () => {
+test("Körper verschieben (G, „10 ⏎“) → die Ebene folgt im selben Schritt, die Skizze auf ihr auch; Undo/Redo", async () => {
   const r = (await szene()).objekte.find((o) => o.art === "skizze")!;
   const r0 = skizzenHuelle(r);
   await waehlen(a.id);
@@ -305,7 +305,6 @@ test("Ebene im Winkel im Körper-Modus: Klick mitten auf die Kante (Fang „Mitt
   // knapp hinter der Mitte der oberen Vorderkante: dort fängt „Mitte“, unter dem Zeiger liegt die Oberseite (sie ist
   // dann der Bezug – die Nachbarfläche, die dem Klick am nächsten liegt)
   await ruhig();
-  await s.seite.waitForTimeout(300); // Einpassen der Kamera ausklingen lassen (unter Last flackerte der Fang)
   const m = await bild([70, 0.4, 10]);
   await s.seite.mouse.move(m.x + 2, m.y + 1);
   await s.seite.mouse.move(m.x, m.y);
@@ -343,7 +342,7 @@ test("Zwei Ebenen übereinander: Klick auf die Füllung der vorderen, wo der Rah
   await ruhig();
   const p2 = (await ebenen()).at(-1)!;
   expect(p2.bezug).toMatchObject({ art: "ebene", ziele: [{ objekt: p1.id }] });
-  // Ursprung über der Grundflächen-Mitte (10; 70) – der Quader ist seit F13 A3 ein Erzeuger mit Rahmen dort
+  // Ursprung über der Grundflächen-Mitte (10; 70) – der Quader ist seit 0.8.6 ein Erzeuger mit Rahmen dort
   expect(nahe(p2.ebene!.ursprung, [10, 70, 20]) && nahe(p2.ebene!.normale, [0, 0, 1]), JSON.stringify(p2.ebene)).toBe(true);
   const e1 = (await darstellung(p1.id))!.ecken, e2 = (await darstellung(p2.id))!.ecken;
   // Punkt auf dem linken Rahmen von P1 bei y = 72: zur Kamera hin (Iso-Blick aus (1; −1,3; 1)) trifft der Strahl P2 bei

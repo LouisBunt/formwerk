@@ -211,8 +211,8 @@ await test("Geometrie rein: Platte, Höhen, Volumen analytisch; Knauf mit 45°-K
   assert.match(h, /Rand 1 mm/);
 });
 
-// Regressionen aus dem API-Review (03.11.)
-await test("Review 1: Vorgaben (Knauf Ø20) mit kleinem Text „HI“ Höhe 8 bauen ohne Fehler – Griff begrenzt", async () => {
+// Regressionen
+await test("Vorgaben (Knauf Ø20) mit kleinem Text „HI“ Höhe 8 bauen ohne Fehler – Griff begrenzt", async () => {
   const font = await schriftAusDaten(testTtf({ familie: "Formwerk Test", stil: "Regular" }));
   const v = stempelVorgaben();
   const k = textKontur(font, "HI", { hoehe: v.hoehe }).kontur;
@@ -222,7 +222,7 @@ await test("Review 1: Vorgaben (Knauf Ø20) mit kleinem Text „HI“ Höhe 8 ba
   assert.equal(g.griff?.radius, 6);
   assert.ok(g.hinweise.some((h) => /Griff auf Ø 12 mm begrenzt/.test(h)));
 });
-await test("Review 3: Eckradius so begrenzt, dass die Motiv-Hülle auf der Platte bleibt (rand ≥ e·(1 − 1/√2))", () => {
+await test("Eckradius so begrenzt, dass die Motiv-Hülle auf der Platte bleibt (rand ≥ e·(1 − 1/√2))", () => {
   const null0 = stempelGeometrie(R20, masse({ rand: 0, ecke: 5 }));
   assert.equal(null0.platte.ecke, 0);
   assert.ok(null0.hinweise.some((h) => /Plattenecke/.test(h)));
@@ -233,7 +233,7 @@ await test("Review 3: Eckradius so begrenzt, dass die Motiv-Hülle auf der Platt
   nah(eins.volumen, (22 * 12 - (4 - Math.PI) * e * e) * 3 + 200 * 2, 1e-9);
   assert.equal(stempelGeometrie(R20, masse({ rand: 3, ecke: 2 })).platte.ecke, 2);
 });
-await test("Review 5/6: zarte Striche auch neben zu feinen; übersprungene Prüfung ist eine Warnung", () => {
+await test("zarte Striche auch neben zu feinen; übersprungene Prüfung ist eine Warnung", () => {
   const zwei = normalisieren([...teil(rechteck(-5, -5, -4.7, 5)), ...teil(rechteck(2, -5, 3, 5))]);
   const r = stempelPruefen(zwei, PLATTE(14, 16), G);
   assert.equal(r.stufe, "zu_fein");
@@ -244,7 +244,7 @@ await test("Review 5/6: zarte Striche auch neben zu feinen; übersprungene Prüf
   assert.equal(u.uebersprungen, true);
   assert.ok(u.hinweise.some((h) => /übersprungen/.test(h)));
 });
-await test("Review 9: grobes Raster behält das Seitenverhältnis (Höhe exakt, Pixel nicht quadratisch)", () => {
+await test("grobes Raster behält das Seitenverhältnis (Höhe exakt, Pixel nicht quadratisch)", () => {
   const u = bildUmriss({ breite: 100, hoehe: 3, grau: new Float32Array(300) }, { breite: 100, schwelle: 0.5, invertieren: false, aufloesung: 0.1 });
   assert.deepEqual([u.px, u.py], [10, 2]);
   const g = grenzen(u.kontur)!;
@@ -254,7 +254,7 @@ await test("Review 9: grobes Raster behält das Seitenverhältnis (Höhe exakt, 
   nah(flaeche(u.kontur), 300 - 4 * (1 / 8) * 10 * 1.5, 1e-6);
 });
 
-await test("Review 2: SVG – getrennte, überlappende Formen vereinigen sich (je Element even-odd, Loch im Pfad bleibt)", () => {
+await test("SVG – getrennte, überlappende Formen vereinigen sich (je Element even-odd, Loch im Pfad bleibt)", () => {
   // Quadrat 20 × 20 und Kreis r 3 darin (zwei Elemente): volles Quadrat, kein Loch
   const voll = svgUmriss(`<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="20mm" viewBox="0 0 20 20"><rect width="20" height="20"/><circle cx="10" cy="10" r="3"/></svg>`);
   nah(flaeche(voll.kontur), 400, 1e-9);
@@ -266,11 +266,11 @@ await test("Review 2: SVG – getrennte, überlappende Formen vereinigen sich (j
   const rahmen = svgUmriss(`<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="20mm" viewBox="0 0 20 20"><path d="M0 0H20V20H0Z M5 5H15V15H5Z"/></svg>`);
   nah(flaeche(rahmen.kontur), 300, 1e-9);
 });
-await test("Review 8: leeres Motiv nennt das Feld der Quelle", () => {
+await test("leeres Motiv nennt das Feld der Quelle", () => {
   for (const feld of ["text", "bild", "kontur"])
     assert.throws(() => stempelGeometrie([], masse(), feld), (e: unknown) => e instanceof StempelFehler && e.feld === feld);
 });
-await test("Review 3b: Spaltprüfung gegen die runde Plattenecke – Motivecke am Eckbogen meldet einen Spalt", () => {
+await test("Spaltprüfung gegen die runde Plattenecke – Motivecke am Eckbogen meldet einen Spalt", () => {
   const g = stempelGeometrie(R20, masse({ rand: 1, ecke: 5 }));
   nah(flaeche(g.platte.kontur), 22 * 12 - (4 - Math.PI) * g.platte.ecke ** 2, 0.1, "Umriss ≈ Rundrechteck (Sehnen innen)");
   const r = stempelPruefen(g.motiv, g.platte.kontur, { minSteg: 0, minSpalt: 0.9 });
@@ -358,11 +358,11 @@ await test("Kern: Text „HI“ (Testschrift, Versalhöhe 7) – Fläche aus den
   await bauePruefe(satz.kontur, masse(), { volumen: (b * t - (4 - Math.PI) * 4) * 3 + 24 * 2, min: [-b / 2, -t / 2, 0], max: [b / 2, t / 2, 5] });
 });
 
-await test("Review 10: Kern – Motiv mit Loch („O“): Volumen (A_außen − A_Loch)·h, Windung auch im Loch außen", async () => {
+await test("Kern – Motiv mit Loch („O“): Volumen (A_außen − A_Loch)·h, Windung auch im Loch außen", async () => {
   const o = teil(rechteck(0, 0, 10, 14), [rechteck(3, 3, 7, 11)]);
   await bauePruefe(o, masse(), { volumen: (16 * 20 - (4 - Math.PI) * 4) * 3 + (140 - 32) * 2, min: [-8, -10, 0], max: [8, 10, 5] });
 });
-await test("Review 10: Kern – runde Platte mit Knauf", async () => {
+await test("Kern – runde Platte mit Knauf", async () => {
   const R = Math.SQRT2 * 15 + 3, r = 10, halb = R - 1, kragen = Math.min(halb - r, 15), RK = r + kragen;
   const griff = Math.PI * r * r * (30 - kragen) + (Math.PI * kragen * (r * r + r * RK + RK * RK)) / 3;
   await bauePruefe(teil(rechteck(0, 0, 30, 30)), masse({ form: "rund", griff: "knauf" }), { volumen: Math.PI * R * R * 3 + 900 * 2 + griff, min: [-R, -R, 0], max: [R, R, 35] });
@@ -373,7 +373,7 @@ await test("Kern: Bild-Stempel Schachbrett – 32 Felder als ein Körper, Volume
   await bauePruefe(u.kontur, masse(), { volumen: (70 * 70 - (4 - Math.PI) * 4) * 3 + 32 * feldSoll(0.25) * 2, min: [-35, -35, 0], max: [35, 35, 5] });
 });
 
-// ── 3. G1: der echte Befehl (Panel/Fern), Skript-Beispiele, Parameter ändern, Speichern ─────────────────────
+// ── 3. Erzeuger-Rahmen: der echte Befehl (Panel/Fern), Skript-Beispiele, Parameter ändern, Speichern ────────
 Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: () => null, setItem: () => {} } });
 const { mkdtemp, writeFile, rm } = await import("node:fs/promises");
 const { tmpdir } = await import("node:os");
@@ -440,14 +440,14 @@ async function huellePruefen(h: number, min: number[], max: number[]) {
   }
 }
 
-await test("G1: Katalog „Stempel“ in der Gruppe Erzeuger, Skript-Hilfe mit ≥ 2 Beispielen", () => {
+await test("Katalog „Stempel“ in der Gruppe Erzeuger, Skript-Hilfe mit ≥ 2 Beispielen", () => {
   const b = B.befehl(S.STEMPEL_BEFEHL)!;
   assert.equal(b.gruppe, "erzeuger");
   assert.ok(b.ausfuehren, "Ausführung angemeldet");
   assert.ok(STEMPEL_SKRIPT.beispiele.length >= 2);
 });
 
-await test("G1: alle Skript-Beispiele über den echten Befehl – Volumen und Hülle analytisch", async () => {
+await test("alle Skript-Beispiele über den echten Befehl – Volumen und Hülle analytisch", async () => {
   for (const b of STEMPEL_SKRIPT.beispiele) {
     leeren();
     await bedienen(S.STEMPEL_BEFEHL, b.antworten);
@@ -461,7 +461,7 @@ await test("G1: alle Skript-Beispiele über den echten Befehl – Volumen und H�
 });
 
 const RELIEF1 = 32 * feldSoll(0.25);
-await test("G1: Parameter ändern (Relief 3) behält die ID, ein Undo nimmt es zurück, Redo bringt es wieder", async () => {
+await test("Parameter ändern (Relief 3) behält die ID, ein Undo nimmt es zurück, Redo bringt es wieder", async () => {
   const alt = objekte()[0];
   const v0 = await volumenVon(alt.handle);
   Z.uebernehmen("Wählen", { szene: Z.zustand.peek().szene, auswahl: { objekte: [alt.id], teile: [] } });
@@ -477,7 +477,7 @@ await test("G1: Parameter ändern (Relief 3) behält die ID, ein Undo nimmt es z
   assert.equal(objekte()[0].erzeuger!.parameter.relief, 3);
 });
 
-await test("G1: Esc nach Änderung lässt die Szene unverändert", async () => {
+await test("Esc nach Änderung lässt die Szene unverändert", async () => {
   const vorher = Z.zustand.peek().szene;
   const lauf = R.starten(S.STEMPEL_BEFEHL);
   await warte(() => !!R.anforderung.peek(), "Frage");
@@ -489,7 +489,7 @@ await test("G1: Esc nach Änderung lässt die Szene unverändert", async () => {
   assert.equal(Z.zustand.peek().szene, vorher);
 });
 
-await test("G1: Text-Stempel „HI“ mit der Testschrift – Fläche der Glyphen, Platte, kein Griff", async () => {
+await test("Text-Stempel „HI“ mit der Testschrift – Fläche der Glyphen, Platte, kein Griff", async () => {
   leeren();
   await bedienen(S.STEMPEL_BEFEHL, ["text=HI", "schrift=Formwerk Test Regular", "griff=ohne", "7 2", "fertig"]);
   assert.ok(letzteInfo.some((z) => /Motiv: 7,5 × 7 mm/.test(z)), letzteInfo.join("\n"));
@@ -500,7 +500,7 @@ await test("G1: Text-Stempel „HI“ mit der Testschrift – Fläche der Glyphe
   assert.ok(o.name.startsWith("Stempel „HI“"), o.name);
 });
 
-await test("G1: Bild über Pfad (Haken) – zu feine Linie steht in Meldung und Plan, gebaut wird trotzdem", async () => {
+await test("Bild über Pfad (Haken) – zu feine Linie steht in Meldung und Plan, gebaut wird trotzdem", async () => {
   leeren();
   // 100 × 50 px auf 50 mm (0,5 mm/px): Block 40 × 20 px und eine Linie 1 px (0,5 mm) breit, 30 px lang
   const grau = new Float32Array(100 * 50).fill(1);
@@ -509,7 +509,7 @@ await test("G1: Bild über Pfad (Haken) – zu feine Linie steht in Meldung und 
   S.stempelHaken.lesen = async (pfad) => ({ name: pfad.split("/").pop()!, pfad, daten: new Uint8Array(0) });
   S.stempelHaken.dekodieren = async (d) => ({ breite: 100, hoehe: 50, grau, name: d.name, pfad: d.pfad, quelle: { breite: 100, hoehe: 50 } });
   try {
-    await bedienen(S.STEMPEL_BEFEHL, ["quelle=bild", "bild=/tmp/linie.png", "griff=ohne", "50 2", "fertig"]);
+    await bedienen(S.STEMPEL_BEFEHL, ["quelle=bild", "bild=/tmp/linie.png", "griff=ohne", "50 2", "fertig"], "nutzer"); // der Nutzer tippt den Pfad
     // Die Info der Frage kennt das Bild erst nach dem ersten Bau; beim Übernehmen steht der Befund in der Meldung
     assert.match(R.meldung.peek()?.text ?? "", /1 Strich unter 0,9 mm fallen im Druck weg/);
     // … und im Plan, sobald das Bild geladen ist (nächste Frage)
@@ -525,7 +525,7 @@ await test("G1: Bild über Pfad (Haken) – zu feine Linie steht in Meldung und 
   }
 });
 
-await test("G1: SVG-Kontur über Pfad – Rahmen 40 × 20 mit Loch, auf 40 mm, Volumen analytisch", async () => {
+await test("SVG-Kontur über Pfad – Rahmen 40 × 20 mit Loch, auf 40 mm, Volumen analytisch", async () => {
   leeren();
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="80mm" height="40mm" viewBox="0 0 80 40"><path d="M0 0H80V40H0Z M20 10H60V30H20Z"/></svg>`;
   S.stempelHaken.lesen = async (pfad, endungen) => {
@@ -533,7 +533,7 @@ await test("G1: SVG-Kontur über Pfad – Rahmen 40 × 20 mit Loch, auf 40 mm, V
     return { name: "rahmen.svg", pfad, daten: new TextEncoder().encode(svg) };
   };
   try {
-    await bedienen(S.STEMPEL_BEFEHL, ["quelle=kontur", "kontur=/tmp/rahmen.svg", "griff=ohne", "40 2", "fertig"]);
+    await bedienen(S.STEMPEL_BEFEHL, ["quelle=kontur", "kontur=/tmp/rahmen.svg", "griff=ohne", "40 2", "fertig"], "nutzer");
     const o = objekte()[0];
     nah(await volumenVon(o.handle), (46 * 26 - (4 - Math.PI) * 4) * 3 + 600 * 2, 1e-5);
     await huellePruefen(o.handle, [-23, -13, 0], [23, 13, 5]);
@@ -545,11 +545,14 @@ await test("G1: SVG-Kontur über Pfad – Rahmen 40 × 20 mit Loch, auf 40 mm, V
   }
 });
 
-await test("G1: Prüfungs-Cache folgt dem Eckradius (GPT-Review) – Rand 1, Ecke 0 → 3 bringt die Spaltwarnung", async () => {
+await test("Prüfungs-Cache folgt dem Eckradius – Rand 1, Ecke 0 → 3 bringt die Spaltwarnung", async () => {
   leeren();
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="20mm" viewBox="0 0 40 20"><path d="M0 0H40V20H0Z"/></svg>`;
   S.stempelHaken.lesen = async (pfad) => ({ name: "block.svg", pfad, daten: new TextEncoder().encode(svg) });
   try {
+    // Die Datei hat der Nutzer gewählt (Lauf des Nutzers) – danach liest sie auch der Fern-Lauf
+    await bedienen(S.STEMPEL_BEFEHL, ["quelle=kontur", "kontur=/tmp/block.svg", "griff=ohne", "30 1", "fertig"], "nutzer");
+    leeren();
     await bedienen(S.STEMPEL_BEFEHL, ["quelle=kontur", "kontur=/tmp/block.svg", "griff=ohne", "rand=1", "ecke=0", "40 2", "fertig"]);
     const plan = (ecke: number) => S.stempelPlan({ ...stempelVorgaben(), quelle: "kontur", kontur: "/tmp/block.svg", breite: 40, griff: "ohne", rand: 1, ecke });
     const spalt = (pl: ReturnType<typeof plan>) => !!pl.ok && !!pl.plan?.stand && pl.plan.stand.pruefung.befunde.length > 0;
@@ -563,7 +566,122 @@ await test("G1: Prüfungs-Cache folgt dem Eckradius (GPT-Review) – Rand 1, Eck
   }
 });
 
-await test("G1: Speichern/Laden bewahrt die Parameter; Bearbeiten nach dem Laden", async () => {
+// Ein Lauf, der an Enter scheitert: bis zur Frage danach bedienen, ihren Grund zurückgeben, abbrechen
+async function scheitert(id: string, texte: SkriptAntwort[], quelle: "nutzer" | "fern" = "fern"): Promise<string> {
+  const lauf = R.starten(id, { quelle });
+  try {
+    for (const text of texte) {
+      await warte(() => R.anforderung.peek() !== null || !R.aktiv.peek(), "Anforderung");
+      const frage = R.anforderung.peek();
+      assert.ok(frage, `${id} vorzeitig beendet: ${R.meldung.peek()?.text}`);
+      const a = antwortAuslegen(text, frage);
+      assert.ok(a.ok, JSON.stringify(a));
+      if (quelle === "fern") frage.beantworten(a.antwort);
+      else R.antworten(a.antwort);
+      await warte(() => R.anforderung.peek() !== frage || !R.aktiv.peek(), "Antwort");
+    }
+    await warte(() => R.anforderung.peek() !== null || !R.aktiv.peek(), "Frage nach Enter");
+    return R.anforderung.peek()?.abgelehnt?.grund ?? `nicht abgelehnt (${R.aktiv.peek() ? "läuft" : `beendet: ${R.meldung.peek()?.text ?? ""}`})`;
+  } finally {
+    R.abbrechen("nutzer");
+    await lauf;
+  }
+}
+
+await test("Dateien nur vom Nutzer: per Fern – so spielen auch Rezepte ab, etwa eines aus einer fremden Datei – liest der Stempel weder Bild noch SVG, die der Nutzer nicht selbst gewählt hat (Grund an Enter mit vollem Pfad und dem Weg zur Freigabe, keine Datei angefasst, nichts gebaut); Testbilder gehen; was der Nutzer gewählt hat, geht auch per Fern (über einen Neustart: rezept-test)", async () => {
+  leeren();
+  const gelesen: string[] = [];
+  const grau = new Float32Array(100 * 50).fill(1);
+  for (let j = 10; j < 30; j++) for (let i = 10; i < 50; i++) grau[j * 100 + i] = 0;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="20mm" viewBox="0 0 40 20"><path d="M0 0H40V20H0Z"/></svg>`;
+  S.stempelHaken.lesen = async (pfad, endungen) => {
+    gelesen.push(pfad);
+    return { name: pfad.split("/").pop()!, pfad, daten: endungen.includes(".svg") ? new TextEncoder().encode(svg) : new Uint8Array(0) };
+  };
+  S.stempelHaken.dekodieren = async (d) => ({ breite: 100, hoehe: 50, grau, name: d.name, pfad: d.pfad, quelle: { breite: 100, hoehe: 50 } });
+  try {
+    for (const [antworten, pfad, motiv, feld] of [
+      [["quelle=bild", "bild=/tmp/fremd-bild-ä.png", "griff=ohne", "50 2", "fertig"], "/tmp/fremd-bild-ä.png", "Bild", "Bild"],
+      [["quelle=kontur", "kontur=/tmp/fremd-kontur.svg", "griff=ohne", "40 2", "fertig"], "/tmp/fremd-kontur.svg", "Kontur", "SVG-Datei"],
+    ] as const) {
+      const grund = await scheitert(S.STEMPEL_BEFEHL, [...antworten]);
+      // Der volle Pfad – gemerkt wird er Zeichen für Zeichen, der Name allein hülfe nicht – und wie man ihn freigibt
+      assert.ok(grund.includes(`„${pfad}“ nicht gelesen:`), grund);
+      assert.ok(grund.includes(`Stempel öffnen (Befehlssuche „Stempel“), Motiv „${motiv}“, bei „${feld}“ auf „Wählen …“ und diese Datei nehmen`), grund);
+    }
+    assert.deepEqual(gelesen, [], "eine Datei aus einem fremden Lauf wurde gelesen");
+    assert.equal(objekte().length, 0, "gebaut");
+    // Eingebaute Testbilder brauchen keine Datei
+    await bedienen(S.STEMPEL_BEFEHL, STEMPEL_SKRIPT.beispiele[0].antworten);
+    assert.equal(objekte().length, 1, "Testbild");
+    // Der Nutzer wählt die Datei (Lauf des Nutzers): gelesen – danach geht derselbe Pfad auch per Fern
+    leeren();
+    await bedienen(S.STEMPEL_BEFEHL, ["quelle=bild", "bild=/tmp/eigen.png", "griff=ohne", "50 2", "fertig"], "nutzer");
+    assert.deepEqual([gelesen, objekte().length], [["/tmp/eigen.png"], 1]);
+    leeren();
+    await bedienen(S.STEMPEL_BEFEHL, ["quelle=bild", "bild=/tmp/eigen.png", "griff=ohne", "60 2", "fertig"]);
+    assert.equal(objekte().length, 1, "per Fern gebaut");
+  } finally {
+    S.stempelHaken.lesen = undefined;
+    S.stempelHaken.dekodieren = undefined;
+  }
+});
+
+await test("Pfad nur aus den Parametern eines geladenen Teils: der Nutzer-Lauf liest ihn, merkt ihn aber nicht dauerhaft – getippter oder gewählter Pfad wird gemerkt", async () => {
+  leeren();
+  const G = await import("../src/stempel/gewaehlt.ts");
+  const grau = new Float32Array(100 * 50).fill(1);
+  for (let j = 10; j < 30; j++) for (let i = 10; i < 50; i++) grau[j * 100 + i] = 0;
+  const gelesen: string[] = [];
+  S.stempelHaken.lesen = async (pfad) => (gelesen.push(pfad), { name: pfad.split("/").pop()!, pfad, daten: new Uint8Array(0) });
+  S.stempelHaken.dekodieren = async (d) => ({ breite: 100, hoehe: 50, grau, name: d.name, pfad: d.pfad, quelle: { breite: 100, hoehe: 50 } });
+  try {
+    // Ein Teil mit Stempel-Parametern, dessen Pfad der Nutzer nie selbst gewählt hat (wie aus einem fremden Projekt)
+    await bedienen(S.STEMPEL_BEFEHL, ["quelle=bild", "bild=/tmp/start.png", "griff=ohne", "50 2"], "nutzer");
+    const alt = objekte()[0];
+    const fremd = "/tmp/fremdes-projekt-bild.png";
+    const o = Z.zustand.peek().szene.objekte;
+    Z.uebernehmen("Fremder Pfad", { szene: { ...Z.zustand.peek().szene, objekte: new Map(o).set(alt.id, { ...alt, erzeuger: { ...alt.erzeuger!, parameter: { ...alt.erzeuger!.parameter, bild: fremd } } }) }, auswahl: { objekte: [alt.id], teile: [] } });
+    assert.equal(G.selbstGewaehlt(fremd), false, "Ausgangslage");
+    // Nutzer-Lauf ohne Änderung des Pfads: gelesen (er sieht ihn im Panel), aber nicht gemerkt
+    await bedienen("erzeuger.bearbeiten", ["relief=3", "fertig"], "nutzer");
+    assert.ok(gelesen.includes(fremd), "im Nutzer-Lauf gelesen");
+    assert.equal(G.selbstGewaehlt(fremd), false, "aus den Parametern gelesen: nicht gemerkt");
+    // Ein Wert im Panel ändern und abbrechen: der Pfad bleibt ungemerkt
+    const lauf = R.starten("erzeuger.bearbeiten", { quelle: "nutzer" });
+    await warte(() => !!R.anforderung.peek(), "Frage");
+    const f = R.anforderung.peek();
+    R.antworten({ art: "feld", feld: "relief", wert: 1.5 });
+    await warte(() => R.anforderung.peek() !== f && !!R.anforderung.peek(), "neue Frage");
+    R.abbrechen("Test-Esc");
+    await lauf;
+    assert.equal(G.selbstGewaehlt(fremd), false, "nach Abbruch nicht gemerkt");
+    // Getippt (anderer Pfad im Feld) bzw. gewählt: gemerkt
+    await bedienen("erzeuger.bearbeiten", ["bild=/tmp/getippt.png", "fertig"], "nutzer");
+    assert.equal(G.selbstGewaehlt("/tmp/getippt.png"), true, "getippt");
+    assert.equal(G.selbstGewaehlt(fremd), false, "der fremde bleibt ungemerkt");
+  } finally {
+    S.stempelHaken.lesen = undefined;
+    S.stempelHaken.dekodieren = undefined;
+  }
+});
+
+await test("Gemerkte Dateien: höchstens 100 Pfade – der am längsten nicht gelesene fällt zuerst weg, ein erneut gelesener rückt nach hinten; Leeres, Überlanges und Pfade mit Steuerzeichen merkt Formwerk nicht", async () => {
+  const G = await import("../src/stempel/gewaehlt.ts");
+  const p = (i: number) => `/tmp/gemerkt-${i}.png`;
+  for (let i = 0; i < G.GEWAEHLT_HOECHSTENS; i++) G.gewaehltMerken(p(i));
+  assert.ok(G.selbstGewaehlt(p(0)) && G.selbstGewaehlt(p(99)), "100 passen");
+  G.gewaehltMerken(p(0)); // erneut gelesen – rückt nach hinten
+  G.gewaehltMerken(p(100)); // der 101.: der am längsten nicht gelesene (jetzt p(1)) fällt weg
+  assert.deepEqual([0, 1, 2, 100].map((i) => G.selbstGewaehlt(p(i))), [true, false, true, true]);
+  for (const schlecht of ["", "/tmp/a\nb.png", `/tmp/${"x".repeat(5000)}.png`]) {
+    G.gewaehltMerken(schlecht);
+    assert.equal(G.selbstGewaehlt(schlecht), false, JSON.stringify(schlecht.slice(0, 24)));
+  }
+  assert.ok(G.selbstGewaehlt(p(2)), "nichts verdrängt");
+});
+
+await test("Speichern/Laden bewahrt die Parameter; Bearbeiten nach dem Laden", async () => {
   leeren();
   await bedienen(S.STEMPEL_BEFEHL, STEMPEL_SKRIPT.beispiele[0].antworten);
   const { projektSchreiben, projektLesen, alsZustand } = await import("../src/app/projekt.ts");

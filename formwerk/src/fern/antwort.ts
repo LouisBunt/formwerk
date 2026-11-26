@@ -1,4 +1,4 @@
-// Fern-Antworten (kritik §4.8): die offene Frage eines Befehls als reine Daten (AnforderungBild, mit Beispielen in
+// Fern-Antworten: die offene Frage eines Befehls als reine Daten (AnforderungBild, mit Beispielen in
 // Kurzschrift) und die Auslegung einer Skript-Antwort zur Antwort des Befehls-Rahmens. Die Regeln der Kurzschrift
 // stehen bei SkriptAntwort in protokoll.ts; hier werden sie umgesetzt – rein, ohne eval (Zahlen über zahlLesen,
 // dieselbe Logik wie die Befehlsleiste), ohne Oberfläche und ohne Kern. Nutzer: szene.lesen und die Fern-Befehle.
@@ -7,7 +7,7 @@
 // erste Deutung nicht („fertig“ ohne fertigErlaubt, „x“ ohne Achsen), wird noch eine gleichnamige Option versucht –
 // erst dann passt die Antwort nicht.
 //
-// Felder (G2a): „feld=wert“ und { feld, wert } legen nur den Wert aus (Zahl, Text, an/aus) – was daraus wird
+// Felder: „feld=wert“ und { feld, wert } legen nur den Wert aus (Zahl, Text, an/aus) – was daraus wird
 // („werte“, „text“ oder „feld“), entscheidet feldAntwort im Rahmen, dieselbe Logik wie für die Oberfläche.
 
 import {
@@ -58,7 +58,7 @@ function feldBild(f: Feld): FeldBild {
     ...(f.min !== undefined && { min: f.min }),
     ...(f.max !== undefined && { max: f.max }),
     ...(f.schritt !== undefined && { schritt: f.schritt }),
-    ...(f.startwert !== undefined && { startwert: f.startwert }), // fester Startwert des Feldes (F13)
+    ...(f.startwert !== undefined && { startwert: f.startwert }), // fester Startwert des Feldes
     ...(f.endungen !== undefined && { endungen: [...f.endungen] }),
   };
 }

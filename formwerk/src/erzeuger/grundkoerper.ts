@@ -1,6 +1,6 @@
-// Grundkörper als Erzeuger (F13 A3): Quader, Zylinder und Kugel entstehen wie bisher über ihre Befehle (Punkte ziehen,
+// Grundkörper als Erzeuger: Quader, Zylinder und Kugel entstehen wie bisher über ihre Befehle (Punkte ziehen,
 // Maße tippen – werkzeuge/grundwerkzeuge.ts), sind danach aber parametrisch: Umschalt+E, das Panel und die Maße am
-// Objekt (A5) ändern sie, bis eine Direktbearbeitung sie flach macht (Plan §1.3 Nr. 14).
+// Objekt ändern sie, bis eine Direktbearbeitung sie flach macht.
 //
 // Lokale Geometrie: Grundflächen-Mitte bzw. Kugelmitte im Ursprung, +Z hoch. Die Platzierung ist der Rahmen der
 // Zeichenebene am Ankerpunkt (x = Ebenen-x, y = n × x, z = n); eine negative Höhe dreht den Rahmen um x (die Höhe wird
@@ -43,7 +43,7 @@ const plan = <P>(schema: z.ZodType<P>) => (p: P) => {
   if (!r.success) return { ok: false as const, fehler: r.error.issues[0].message, feld: String(r.error.issues[0].path[0]) };
   return { ok: true as const, plan: r.data };
 };
-// Ebene Flächen als Bezugsrollen (G12/F11 A2): Konstruktionsebenen und Merkmale an „oben“, „wand-rechts“ … folgen
+// Ebene Flächen als Bezugsrollen: Konstruktionsebenen und Merkmale an „oben“, „wand-rechts“ … folgen
 // ihnen, wenn sich die Maße ändern (sonst verwaisten sie beim Neurechnen – die Tags sind dann neu)
 type Rahmen = Omit<Bezug, "tag">;
 const X: Vec3 = [1, 0, 0], Y: Vec3 = [0, 1, 0], Z: Vec3 = [0, 0, 1];
@@ -101,6 +101,7 @@ export const QUADER: ErzeugerDef<QuaderParameter, QuaderParameter> = {
     info: [{ name: "Volumen", wert: `${zahl((p.breite * p.tiefe * p.hoehe) / 1000)} cm³` }],
   }),
   masse: { x: { param: "breite", faktor: 1 }, y: { param: "tiefe", faktor: 1 }, z: { param: "hoehe", faktor: 1 } },
+  rollen: ["unten", "oben", "vorne", "hinten", "links", "rechts"],
 };
 
 export const ZYLINDER: ErzeugerDef<ZylinderParameter, ZylinderParameter> = {
@@ -124,6 +125,7 @@ export const ZYLINDER: ErzeugerDef<ZylinderParameter, ZylinderParameter> = {
   }),
   // Breite und Tiefe sind der Durchmesser: Radius ändert sich um die Hälfte (x und y gekoppelt)
   masse: { x: { param: "radius", faktor: 0.5 }, y: { param: "radius", faktor: 0.5 }, z: { param: "hoehe", faktor: 1 } },
+  rollen: ["boden", "deckel", "mantel"],
 };
 
 export const KUGEL: ErzeugerDef<KugelParameter, KugelParameter> = {
@@ -145,6 +147,7 @@ export const KUGEL: ErzeugerDef<KugelParameter, KugelParameter> = {
     info: [{ name: "Ø", wert: `${zahl(2 * p.radius)} mm` }],
   }),
   masse: { x: { param: "radius", faktor: 0.5 }, y: { param: "radius", faktor: 0.5 }, z: { param: "radius", faktor: 0.5 } },
+  rollen: ["kugel"],
 };
 
 export const GRUNDKOERPER: readonly BeliebigerErzeuger[] = [QUADER, ZYLINDER, KUGEL] as unknown as BeliebigerErzeuger[];

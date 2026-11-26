@@ -1,4 +1,4 @@
-// Tooltips (1.0, Hilfe-Strang) ohne Oberfläche: was ein Knopf zeigt und wo der Tooltip steht. Die Komponente
+// Tooltips (1.0) ohne Oberfläche: was ein Knopf zeigt und wo der Tooltip steht. Die Komponente
 // (app/ui/Tooltip.tsx) liest die Angaben am Element – `data-befehl` (Befehlskatalog: Name, Kurzbeschreibung, Taste aus der
 // wirksamen Belegung), `data-tip` (eigener Text) oder ein altes `title` – und fragt hier nach dem Inhalt. So steht jeder
 // Werkzeug-Knopf mit denselben Angaben da wie in Suche und Hilfe, und der Test (scripts/hilfe-test.tsx) prüft dieselbe

@@ -7,7 +7,7 @@ const N = Number(process.argv[2] ?? 0);
 const { setOC, getOC } = await import("replicad");
 setOC(await (await import("replicad-opencascadejs")).default({ print: () => {} }));
 const kern = new (await import("../src/kern2/wasm/wasmkern.ts")).WasmKern();
-const R = await import("../src/befehle/rahmen.ts"), Z = await import("../src/app/zustand.ts"); // F13: ohne Drucker – die Startwerte gelten
+const R = await import("../src/befehle/rahmen.ts"), Z = await import("../src/app/zustand.ts"); // druckerfrei: die Startwerte gelten
 const P = await import("../src/app/projekt.ts"), H = await import("../src/app/hilfen.ts"), { leereSzene } = await import("../src/szene/szene.ts");
 (await import("../src/befehle/katalog.ts")).katalogAnmelden();
 (await import("../src/erzeuger/bajonett/befehl.ts")).bajonettAnmelden();

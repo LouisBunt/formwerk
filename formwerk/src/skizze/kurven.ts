@@ -1,4 +1,4 @@
-// Kern-Kurven einer Skizze (F11 B1 „Laufzeit“): je Nicht-Hilfs-Element eine Kern-Kurve in Weltlage. Sie hängen nur
+// Kern-Kurven einer Skizze (zur Laufzeit): je Nicht-Hilfs-Element eine Kern-Kurve in Weltlage. Sie hängen nur
 // vom Modell und der Ebene ab und werden darum nicht in der Szene gespeichert, sondern je (Modell, Ebene) zwischen-
 // gespeichert – gebaut beim ersten Bedarf nach einer Modelländerung, beim Laden oder wenn die Skizze ihrem Bezug folgt.
 // Unveränderte Skizzen (Undo, andere Schritte) behalten ihre Handles, weil die Szenen das Modell-Objekt teilen.

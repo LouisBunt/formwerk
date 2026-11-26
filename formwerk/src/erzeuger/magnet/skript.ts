@@ -1,4 +1,4 @@
-import type { SkriptHilfe } from "../../fern/protokoll.ts";
+import type { SkriptHilfe } from "../../api/erzeuger.ts";
 const PLATTE = { id: "koerper.quader", antworten: ["@0,0,0", "40 40", "10"] };
 export const MAGNET_SKRIPT: SkriptHilfe = {
   ablauf: ["Orte auf waagrechter ebener Körperfläche klicken; a=ecken setzt vier Orte; zurueck entfernt letzten Ort. g=6x2|8x3|10x3|10x3-n42|eigen; t=eingeschlossen|kleben|pressen; sockel=aus|auto; u=keins|magnet", "Bei u=magnet: Gegenfläche anklicken (Spalt ≤ 5 mm, parallel ±2°), dann fertig. Ohne Gegenstück übernimmt fertig direkt."],

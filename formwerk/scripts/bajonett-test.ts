@@ -9,10 +9,10 @@ import { drehung,verschiebung,matMal } from "../src/werkzeuge/mathe.ts";
 let n=0;
 async function test(name:string,f:()=>unknown|Promise<unknown>){await f();console.log(`✓ ${++n} ${name}`);}
 const nah=(a:number,b:number,t=1e-6)=>assert.ok(Math.abs(a-b)<=t,`${a} ≠ ${b} ±${t}`);
-// F13 (druckerfrei): Spiel radial und axial sind Parameter – Passung normal setzt beide auf 0,2 (eng 0,15 · lose 0,3)
+// druckerfrei (0.8.6): Spiel radial und axial sind Parameter – Passung normal setzt beide auf 0,2 (eng 0,15 · lose 0,3)
 function plan(extra:Partial<BajonettParameter>={}) {const r=bajonettPlan({...bajonettVorgaben(),...extra});assert.ok(r.ok,r.ok?"":r.fehler);return r.plan;}
 const grad=(r:number)=>r*180/Math.PI;
-await test("B1 θmax und Axialspiel mit den Startwerten (Spiel 0,2), Klemmen auf das 5°-Raster",()=>{
+await test("θmax und Axialspiel mit den Startwerten (Spiel 0,2), Klemmen auf das 5°-Raster",()=>{
   // θmax = 360/n − (β + 2s/r + Steg/r): β = 7,5/25 = 0,3 · 2·0,2/25 = 0,016 · Steg 3/25 = 0,12 → 120 − 24,981° = 95,019°
   const z=plan();nah(z.winkelMax,120-grad(.3+.016+.12),1e-9);nah(z.winkelMax,95.019,.001);
   nah(z.axialspiel,.2+.2*Math.SQRT2,1e-12);nah(plan({flanke:"flach"}).axialspiel,.4,1e-12);
@@ -22,7 +22,7 @@ await test("B1 θmax und Axialspiel mit den Startwerten (Spiel 0,2), Klemmen auf
   nah(plan({passung:"lose",spiel:.3,spielAxial:.3}).winkelMax,120-grad(.3+.024+.12),1e-9);
   assert.equal(bajonettPlan({...bajonettVorgaben(),durchmesser:30}).ok,true);
 });
-await test("B1 ungültige Werte, kleine Nasenteilung und zu dünne Wand",()=>{
+await test("ungültige Werte, kleine Nasenteilung und zu dünne Wand",()=>{
   assert.equal(bajonettPlan({...bajonettVorgaben(),durchmesser:NaN}).ok,false);
   assert.equal(bajonettPlan({...bajonettVorgaben(),durchmesser:20}).ok,false);
   nah(plan({wand:.5}).aussenRadius,28.2); // rd 25,2 + Wand max(0,5; 1,5 + 1,5) = 3
@@ -51,21 +51,21 @@ const deckelSoll=(s=.2)=>{
  const ring=.5*(rg*rg-rd*rd),nut=(3+2*s)*(theta+beta+2*s/25),schlitz=(3-s-2*s)*(beta+2*s/25);
  return Math.PI*((ra*ra-rd*rd)*12+ra*ra*2)-3*ring*(nut+schlitz);
 };
-await test("B2 flacher Hals 3723,40 mm³, genau ein Hals-Boolean und ein Deckel-Boolean",async()=>{
+await test("flacher Hals 3723,40 mm³, genau ein Hals-Boolean und ein Deckel-Boolean",async()=>{
  const vorher=booleans,r=await bajonettTeileBauen(kern,plan({flanke:"flach",rast:"aus",einfuehrung:0}),optionen);
  nah((await info(r.hals)).volumen,halsSoll(false),.001);nah((await info(r.hals)).volumen,3723.40,.01);assert.equal(booleans-vorher,2);
  nah((await info(r.deckel)).volumen,deckelSoll(),.001);nah((await info(r.deckel)).volumen,10198.35,.01);
 });
-await test("B3 45°-Hals 3697,08 mm³",async()=>{
+await test("45°-Hals 3697,08 mm³",async()=>{
  const r=await bajonettTeileBauen(kern,plan({rast:"aus",einfuehrung:0}),optionen);nah((await info(r.hals)).volumen,halsSoll(true),.001);nah((await info(r.hals)).volumen,3697.08,.01);
 });
-await test("B5 geschlossenes Paar ohne Rast überschneidet sich nicht, Mindestabstand 0,2 (= Spiel)",async()=>{
+await test("geschlossenes Paar ohne Rast überschneidet sich nicht, Mindestabstand 0,2 (= Spiel)",async()=>{
  const r=await bajonettTeileBauen(kern,plan({rast:"aus"}),optionen);
  const schnitt=(await kern.anfrage("boolean",{art:"schneiden",ziel:r.hals,werkzeuge:[r.deckel]})).koerper;handles.add(schnitt);
  nah((await info(schnitt)).volumen,0,1e-6);
  nah((await kern.anfrage("messen",{a:{handle:r.hals},b:{handle:r.deckel}})).abstand,.2,.01);
 });
-await test("B6 offene Schlitze erlauben Abheben, beide Drehrichtungen",async()=>{
+await test("offene Schlitze erlauben Abheben, beide Drehrichtungen",async()=>{
  for(const richtung of ["rechts","links"] as const){
   const p=plan({rast:"aus",richtung}),r=await bajonettTeileBauen(kern,p,optionen);
   for(const hub of [0,2,5,10,15]){
@@ -75,26 +75,26 @@ await test("B6 offene Schlitze erlauben Abheben, beide Drehrichtungen",async()=>
   }
  }
 });
-await test("B7 Rast sanft/fest ergibt gültige Einzelkörper mit zusätzlichem Rast-Boolean",async()=>{
+await test("Rast sanft/fest ergibt gültige Einzelkörper mit zusätzlichem Rast-Boolean",async()=>{
  for(const rast of ["sanft","fest"] as const){const p=plan({rast}),vor=booleans,r=await bajonettTeileBauen(kern,p,optionen);assert.equal((await info(r.deckel)).koerper,1);assert.ok((await info(r.deckel)).gueltig);assert.ok(booleans-vor<=3);}
 });
-await test("B2–B4: Nasenzahlen2/4, Rohr/voll, linker Drehsinn, Passung lose",async()=>{
+await test("Nasenzahlen2/4, Rohr/voll, linker Drehsinn, Passung lose",async()=>{
  for(const nasen of [2,4])for(const hals of ["rohr","voll"] as const){const p=plan({nasen,hals,rast:"aus",einfuehrung:0,flanke:"flach",richtung:"links"});const r=await bajonettTeileBauen(kern,p,optionen);nah((await info(r.hals)).volumen,halsSoll(false,nasen)+(hals==="voll"?Math.PI*23**2*12:0),.001);}
  const r=await bajonettTeileBauen(kern,plan({rast:"fest",passung:"lose",spiel:.3,spielAxial:.3}),optionen);assert.ok((await info(r.deckel)).gueltig);
  const l=await bajonettTeileBauen(kern,plan({rast:"aus",flanke:"flach",einfuehrung:0,passung:"lose",spiel:.3,spielAxial:.3}),optionen);nah((await info(l.deckel)).volumen,deckelSoll(.3),.001);
 });
-await test("B10 identischer Wiederholbau bleibt im Werkzeugcache",async()=>{
+await test("identischer Wiederholbau bleibt im Werkzeugcache",async()=>{
  const p=plan({rast:"sanft"}),a=await bajonettTeileBauen(kern,p,optionen),vor=booleans,anz=(await kern.anfrage("status",{})).handles;
  for(let i=0;i<20;i++){const b=await bajonettTeileBauen(kern,p,optionen);assert.deepEqual(b,a);}
  assert.equal(booleans,vor);assert.equal((await kern.anfrage("status",{})).handles,anz);
 });
-await test("B6 kompletter90°-Drehweg in5°-Schritten, axiale Freigrenzen +0,2·√2 = 0,283 / −0,2",async()=>{
+await test("kompletter90°-Drehweg in5°-Schritten, axiale Freigrenzen +0,2·√2 = 0,283 / −0,2",async()=>{
  const p=plan({rast:"aus"}),r=await bajonettTeileBauen(kern,p,optionen);
  async function schnitt(matrix:number[]){const h=(await kern.anfrage("einbacken",{handle:r.deckel,matrix})).handle;handles.add(h);const sh=(await kern.anfrage("boolean",{art:"schneiden",ziel:r.hals,werkzeuge:[h]})).koerper;handles.add(sh);return(await info(sh)).volumen;}
  for(let w=0;w<=90;w+=5)nah(await schnitt(drehung([0,0,1],w)),0,1e-6);
  for(const [hub,kollision] of [[.2*Math.SQRT2-1e-4,false],[-.2+1e-4,false],[.2*Math.SQRT2+.02,true],[-.22,true]] as const){const v=await schnitt(verschiebung([0,0,hub]));if(kollision)assert.ok(v>1e-4);else nah(v,0,1e-6);}
 });
-// Vollständiger Befehlsrahmen einschließlich Punktphase und G1-Persistenz.
+// Vollständiger Befehlsrahmen einschließlich Punktphase und Persistenz der Erzeuger-Daten.
 const R=await import("../src/befehle/rahmen.ts");
 const Z=await import("../src/app/zustand.ts");
 const E=await import("../src/zustand/einstellungen.ts");
@@ -112,7 +112,7 @@ const laufen=async(id:string,antworten:readonly string[])=>{
  for(const text of antworten){const f=await warten(()=>R.anforderung.value);const a=antwortAuslegen(text,f);assert.ok(a.ok,a.ok?"":a.grund);R.antworten(a.antwort);await warten(()=>R.anforderung.value!==f||!R.aktiv.value);}
  const ergebnis=await lauf;assert.equal(ergebnis.status,"fertig",JSON.stringify(ergebnis));
 };
-await test("B8 beide Skriptbeispiele durch den vollständigen Rahmen, analytisches Volumen und Welthülle",async()=>{
+await test("beide Skriptbeispiele durch den vollständigen Rahmen, analytisches Volumen und Welthülle",async()=>{
  for(const b of BAJONETT_SKRIPT.beispiele){
   await leer();await laufen("druck.bajonett",b.antworten as string[]);
   const os=[...Z.zustand.value.szene.objekte.values()].filter(o=>o.art==="koerper");assert.equal(os.length,2);
@@ -122,7 +122,7 @@ await test("B8 beide Skriptbeispiele durch den vollständigen Rahmen, analytisch
   assert.equal(E.einstellungen.value.befehlsVorgaben["druck.bajonett"],undefined,"Fern verändert keine gespeicherten Vorgaben");
  }
 });
-await test("B8 Paar und Parameter überleben 3MF, G1 ändert beide Partner und Undo stellt beide wieder her",async()=>{
+await test("Paar und Parameter überleben 3MF, erzeuger.bearbeiten ändert beide Partner und Undo stellt beide wieder her",async()=>{
  const vorher=Z.zustand.value;
  const os=[...vorher.szene.objekte.values()].filter(o=>o.art==="koerper");assert.equal(os.length,2);
  const [a,b]=os;assert.equal(a.erzeuger?.satz?.id,b.erzeuger?.satz?.id);assert.notEqual(a.erzeuger?.satz?.rolle,b.erzeuger?.satz?.rolle);
@@ -156,7 +156,7 @@ await test("Ansetzen und Durchbruch durch Vollplatte80×80×4: unabhängige Volu
   nah(ist.volumen,soll,.002);assert.ok(ist.gueltig);assert.equal(ist.koerper,1);nah(ist.min[2],2);nah(ist.max[2],18);
  }
 });
-await test("B8 Ziel bleibt als flacher Körper unter seiner Id, Deckel bekommt Passmaßsperre, ein Undo",async()=>{
+await test("Ziel bleibt als flacher Körper unter seiner Id, Deckel bekommt Passmaßsperre, ein Undo",async()=>{
  await leer();
  const basis=(await echt.anfrage("primitiv",{def:{art:"quader",ecke:[-40,-40,0],groesse:[80,80,4]}})).koerper;handles.add(basis);
  const {mitObjekt}=await import("../src/szene/szene.ts");
@@ -174,7 +174,7 @@ await test("B8 Ziel bleibt als flacher Körper unter seiner Id, Deckel bekommt P
  Z.rueckgaengig();assert.equal(Z.zustand.value.szene.objekte.size,1);assert.equal((Z.zustand.value.szene.objekte.get("platte") as typeof pl).handle,basis);
  await leer();
 });
-await test("B8 nach direktem Boolean am Hals sperrt erzeuger.setzen Passmaße, Deckplatte bleibt frei",async()=>{
+await test("nach direktem Boolean am Hals sperrt erzeuger.setzen Passmaße, Deckplatte bleibt frei",async()=>{
  await leer();await laufen("druck.bajonett",BAJONETT_SKRIPT.beispiele[0].antworten as string[]);
  const {flach}=await import("../src/werkzeuge/merkmale.ts"),{mitObjekt}=await import("../src/szene/szene.ts"),{ausfuehren}=await import("../src/fern/verteiler.ts");
  const os=[...Z.zustand.value.szene.objekte.values()].filter(o=>o.art==="koerper"),hals=os.find(o=>o.erzeuger?.satz?.rolle==="hals")!,deckel=os.find(o=>o.erzeuger?.satz?.rolle==="deckel")!;
@@ -187,18 +187,19 @@ await test("B8 nach direktem Boolean am Hals sperrt erzeuger.setzen Passmaße, D
  const de=Z.zustand.value.szene.objekte.get(deckel.id);assert.ok(de?.art==="koerper");assert.equal(de.erzeuger?.parameter.deckplatte,3);assert.equal((Z.zustand.value.szene.objekte.get(hals.id) as typeof hals).handle,h);
  await leer();
 });
-// F13: ohne Druck-Check – dieselben Netzprüfungen je Teil in Druckstellung (dicht, keine Überhänge, auf dem Boden)
-await test("B7 Netzprüfung mit fester Rast in Druckstellung: dicht, Überhänge, auf dem Boden",async()=>{
+// druckerfrei: ohne Druck-Check – dieselben Netzprüfungen je Teil in Druckstellung (dicht, keine Überhänge, auf dem
+// Boden)
+await test("Netzprüfung mit fester Rast in Druckstellung: dicht, Überhänge, auf dem Boden",async()=>{
  await leer();await laufen("druck.bajonett",["@0,0,0","rast=fest","fertig"]);
  const teile=[...Z.zustand.value.szene.objekte.values()].filter(o=>o.art==="koerper"&&o.druckbar);assert.equal(teile.length,2);
  for(const o of teile){if(o.art!=="koerper")continue;const r=await netzPruefen(echt,o.handle,o.platzierung);assert.deepEqual([r.offeneKanten,r.falschOrientiert],[0,0],`${o.name}: dicht`);assert.equal(r.ueberhangFlaechen,0,`${o.name}: Überhang ${r.ueberhangMm2} mm²`);nah(r.min[2],0,1e-6);}
  await leer();
 });
 // Restpunkt 0.8: WASM-Heap bei 50 wechselnden Vorschauen (echter Befehlsrahmen, Esc). Allokator-genau in zwei frischen
-// Kindprozessen (5 und 55 Bauten), wie die Speicher-Sonden der Vertrags-Suite. Stand 27.10.: ~0,75 MB je Bau – früher
+// Kindprozessen (5 und 55 Bauten), wie die Speicher-Sonden der Vertrags-Suite. Gemessen: ~0,75 MB je Bau – früher
 // ~5,3 MB (BRepAlgoAPI ohne Clear() und BRepCheck_Analyzer gaben im WASM-Build bei delete() ihre Daten nicht frei).
-// Grenze ~60 % über dem Stand; Handles: nach Esc 0, unterwegs höchstens die Cache-Grenze (G5) plus Zwischenstände.
-if(art==="wasm")await test("B11 WASM-Heap bei 50 wechselnden Vorschauen: ≤ 1,2 MB je Bau, keine Handles übrig, unterwegs ≤ Cache-Grenze",async()=>{
+// Grenze ~60 % über dem Stand; Handles: nach Esc 0, unterwegs höchstens die Werkzeug-Cache-Grenze plus Zwischenstände.
+if(art==="wasm")await test("WASM-Heap bei 50 wechselnden Vorschauen: ≤ 1,2 MB je Bau, keine Handles übrig, unterwegs ≤ Cache-Grenze",async()=>{
  const {execFile}=await import("node:child_process"),{fileURLToPath}=await import("node:url"),{CACHE_GRENZE}=await import("../src/werkzeuge/werkzeugbau.ts");
  const sonde=(n:number)=>new Promise<{n:number;handles:number;hoechstens:number;belegt:number}>((ok,nein)=>execFile(process.execPath,["--expose-gc",fileURLToPath(new URL("./bajonett-heap-sonde.ts",import.meta.url)),String(n)],{maxBuffer:1<<20,timeout:300_000},(e,aus)=>e?nein(e):ok(JSON.parse(aus.trim().split("\n").pop()!))));
  const [ohne,mit]=await Promise.all([sonde(5),sonde(55)]);

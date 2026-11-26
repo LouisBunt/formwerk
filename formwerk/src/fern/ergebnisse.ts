@@ -1,4 +1,4 @@
-// Kurze Ergebnisse der Fernsteuerung (F12 §2.5) als zod-Schemas – rein, ohne Oberfläche. Eine Quelle für drei
+// Kurze Ergebnisse der Fernsteuerung als zod-Schemas – rein, ohne Oberfläche. Eine Quelle für drei
 // Nutzer: die Oberfläche baut die Kurzformen danach (kurzform.ts, Typen über z.infer), der MCP leitet daraus je
 // Werkzeug das outputSchema ab und schickt dasselbe JSON als structuredContent, und die Tests prüfen echte
 // Ergebnisse dagegen (scripts/fern-ausgabe-test.ts).
@@ -14,7 +14,7 @@ const Zahl = z.number();
 const Ganz = z.number().int();
 const Vec3 = z.tuple([Zahl, Zahl, Zahl]);
 const Texte = z.array(z.string());
-const Art = z.enum(["flaeche", "kante", "element"]); // element: Skizzenpunkte und -elemente (F11 B7)
+const Art = z.enum(["flaeche", "kante", "element"]); // element: Skizzenpunkte und -elemente
 
 // Rundung der Kurzformen
 const runden = (v: number, schritt: number) => {
@@ -94,14 +94,14 @@ export const BefehlKurz = z.looseObject({
   hinweis: z.string().optional(), // MCP: „⧉ unsichtbar …“, Versionshinweis
   pfad: z.string().optional(), // Import
   format: z.string().optional(),
-  probelauf: z.literal(true).optional(), // pruefen: gerechnet und zurückgesetzt (B4)
+  probelauf: z.literal(true).optional(), // pruefen: gerechnet und zurückgesetzt
 });
 export type BefehlKurz = z.infer<typeof BefehlKurz>;
 
-// stapel.ausfuehren kurz (B4): wie ein Befehl, dazu Zahl der Schritte, Prüfungen, Aliase
+// stapel.ausfuehren kurz: wie ein Befehl, dazu Zahl der Schritte, Prüfungen, Aliase
 export const StapelKurz = BefehlKurz.safeExtend({
   schritte: Ganz,
-  zusammengefasst: z.literal(false).optional(), // nur wenn NICHT ein Verlaufsschritt (Louis arbeitete dazwischen)
+  zusammengefasst: z.literal(false).optional(), // nur wenn NICHT ein Verlaufsschritt (der Nutzer arbeitete dazwischen)
   pruefungen: z.array(z.looseObject({ index: Ganz, ok: z.boolean() })).optional(),
 });
 export type StapelKurz = z.infer<typeof StapelKurz>;
@@ -117,19 +117,19 @@ export const SzeneKurz = z.looseObject({
   auswahl: z.looseObject({ objekte: Texte.optional(), anzahl: Ganz.optional(), teile: z.array(TeileKurzform).optional() }).optional(),
   verlauf: z.looseObject({ zurueck: z.string().optional(), vor: z.string().optional(), schritte: Ganz.optional() }).optional(),
   befehl: z.looseObject({ id: z.string(), name: z.string(), quelle: z.string() }).optional(),
-  // B1: Gruppen (Mitglieder tragen gruppe), Referenzbilder; voll: seit war zu alt, das ist die ganze Szene
+  // Gruppen (Mitglieder tragen gruppe), Referenzbilder; voll: seit war zu alt, das ist die ganze Szene
   // 1.1: eltern (Baugruppen-Hierarchie). Bei vielen Gruppen (mehr als VORGABEN.szeneGruppenMax) nur die der gezeigten
   // Objekte samt ihren Eltern – gruppenAnzahl nennt dann alle
   gruppen: z.array(z.looseObject({ id: z.string(), name: z.string(), anzahl: Ganz, eltern: z.string().optional() })).optional(),
   gruppenAnzahl: Ganz.optional(),
   referenzbilder: z.array(z.looseObject({ id: z.string(), datei: z.string(), ebene: z.string() })).optional(),
-  rezepte: z.array(z.looseObject({ id: z.string(), name: z.string(), parameter: Texte, teile: Ganz })).optional(), // F: Rezepte des Projekts
+  rezepte: z.array(z.looseObject({ id: z.string(), name: z.string(), parameter: Texte, teile: Ganz })).optional(), // Rezepte des Projekts
   voll: z.literal(true).optional(),
   mehr: z.literal(true).optional(),
   weiter: Weiter.optional(),
 });
 export type SzeneKurz = z.infer<typeof SzeneKurz>;
-// szene.lesen mit seit (B1): nur die Änderungen seit dem Stand und wer sie gemacht hat
+// szene.lesen mit seit: nur die Änderungen seit dem Stand und wer sie gemacht hat
 export const SzeneDeltaKurz = z.looseObject({
   stand: Ganz,
   seit: Ganz,
@@ -142,7 +142,7 @@ export const SzeneDeltaKurz = z.looseObject({
 // prüfen jede Form streng mit ihrem eigenen Schema
 export const SzeneOderDelta = SzeneKurz.partial().safeExtend({ stand: Ganz, seit: Ganz.optional(), neu: SzeneDeltaKurz.shape.neu.optional(), geaendert: SzeneDeltaKurz.shape.geaendert.optional(), entfernt: Texte.optional(), schritte: SzeneDeltaKurz.shape.schritte.optional() });
 
-// D1: Flächen mit loch/rollen, Kanten mit ihren Nachbarflächen und dem Knick (Grad, + konvex, − konkav)
+// Flächen mit loch/rollen, Kanten mit ihren Nachbarflächen und dem Knick (Grad, + konvex, − konkav)
 export const FlaecheKurz = z.looseObject({ tag: Ganz, typ: z.string(), flaeche: Zahl, mitte: Vec3, normale: Vec3.optional(), radius: Zahl.optional(), achse: Vec3.optional(), loch: z.literal(true).optional(), rollen: Texte.optional() });
 export const KanteKurz = z.looseObject({ tag: Ganz, typ: z.string(), laenge: Zahl, a: Vec3, b: Vec3, radius: Zahl.optional(), flaechen: z.array(Ganz).optional(), knick: Zahl.optional() });
 export type FlaecheKurz = z.infer<typeof FlaecheKurz>;
@@ -169,7 +169,7 @@ export const ObjektInfoKurz = z.looseObject({
   flaechen: z.array(FlaecheKurz).optional(),
   kanten: z.array(KanteKurz).optional(),
   fangpunkte: z.array(z.looseObject({ art: z.string(), p: Vec3, tag: Ganz })).optional(),
-  // D1: Rollen, Merkmale, Netzkörper, Kurve, Erzeuger-Schema, Hinweise
+  // Rollen, Merkmale, Netzkörper, Kurve, Erzeuger-Schema, Hinweise
   rollen: Texte.optional(),
   merkmale: z.array(z.looseObject({ id: z.string(), art: z.string(), verwaist: z.literal(true).optional() })).optional(),
   dreiecke: Ganz.optional(),
@@ -183,7 +183,7 @@ export const ObjektInfoKurz = z.looseObject({
   laenge: Zahl.optional(),
   geschlossen: z.boolean().optional(),
   schema: z.record(z.string(), z.unknown()).optional(),
-  // F11 B7: Skizze – Status wie die Statusleiste, Elemente in Welt (Nummern = tag für art „element“), Konflikte
+  // Skizze – Status wie die Statusleiste, Elemente in Welt (Nummern = tag für art „element“), Konflikte
   skizze: z
     .looseObject({
       status: z.string(),
@@ -206,7 +206,7 @@ export type ObjektInfoKurz = z.infer<typeof ObjektInfoKurz>;
 export const ObjektInfoListe = z.looseObject({ objekte: z.array(ObjektInfoKurz.omit({ stand: true })), stand: Ganz });
 export const ObjektInfoOderListe = ObjektInfoKurz.partial().safeExtend({ stand: Ganz, objekte: ObjektInfoListe.shape.objekte.optional() });
 
-// D3 messen: a (und b) mit ihren Einzelmaßen, Abstand, Mitte–Mitte, Winkel, Kollision, Überlappung, Wand
+// messen: a (und b) mit ihren Einzelmaßen, Abstand, Mitte–Mitte, Winkel, Kollision, Überlappung, Wand
 const MessTeil = z.looseObject({
   was: z.string(),
   objekt: z.string().optional(),
@@ -295,6 +295,7 @@ export const BefehlEintrag = z.looseObject({
   // detail hilfe
   vorher: z.string().optional(),
   ablauf: Texte.optional(),
+  felder: Texte.optional(), // Felder von „parameter“: eine Zeile je Feld (Name, Typ, Pflicht/Vorgabe, Grenzen)
   hinweise: Texte.optional(),
   beispiele: z.array(z.looseObject({ aufbau: Texte.optional(), antworten: z.array(z.unknown()), ergebnis: z.string() })).optional(),
 });
@@ -321,12 +322,12 @@ export const StatusKurz = z.looseObject({
   clients: Texte,
   methoden: Texte.optional(),
   hinweise: Texte.optional(),
-  // E: nur, wenn etwas los ist (pausiert, gestoppt, Auftrag, Übergabe)
+  // Live-Modus: nur, wenn etwas los ist (pausiert, gestoppt, Auftrag, Übergabe)
   live: z.looseObject({ tempo: z.string(), pausiert: z.boolean(), gestoppt: z.boolean(), auftrag: z.string().optional(), uebergabe: z.looseObject({ name: z.string() }).optional() }).optional(),
 });
 export type StatusKurz = z.infer<typeof StatusKurz>;
 
-// formwerk_rezept (F6): jede Antwort ok + stand; lesen/regal mit rezepte, die anderen mit rezept, objekte (Hülle, Volumen), werte
+// formwerk_rezept: jede Antwort ok + stand; lesen/regal mit rezepte, die anderen mit rezept, objekte (Hülle, Volumen), werte
 export const RezeptKurz = z.looseObject({
   ok: z.literal(true),
   stand: Ganz,
@@ -360,8 +361,8 @@ export const VerlaufKurz = z.looseObject({
   weiter: Weiter.optional(),
   stand: Ganz,
 });
-// formwerk_warten (B5): Ereignisse seit, letzte Nummer (für seit), Stand; bis frei: ob frei
-// formwerk_live (E5): Zustand des Live-Modus; ignoriert nennt, was Louis' eigene Wahl blockierte
+// formwerk_warten: Ereignisse seit, letzte Nummer (für seit), Stand; bis frei: ob frei
+// formwerk_live: Zustand des Live-Modus; ignoriert nennt, was die eigene Wahl des Nutzers blockierte
 export const LiveKurz = z.looseObject({
   aktiv: z.boolean(),
   tempo: z.string(),
@@ -392,14 +393,14 @@ export const ProjektKurz = z.looseObject({
   bytes: Ganz.optional(),
   objekte: Ganz.optional(),
   stand: Ganz.optional(),
-  // B6: zuletzt (projekte), wiederherstellen (wiederhergestellt/verworfen), einfuegen (wie ein Befehl: neu …)
+  // zuletzt (projekte), wiederherstellen (wiederhergestellt/verworfen), einfuegen (wie ein Befehl: neu …)
   projekte: z.array(z.looseObject({ pfad: z.string(), name: z.string(), zeit: z.string() })).optional(),
   wiederhergestellt: z.boolean().optional(),
   verworfen: z.literal(true).optional(),
   neu: z.array(ObjektOderId).optional(),
 });
 export const ExportKurz = z.looseObject({ pfad: z.string(), format: z.string(), bytes: Ganz, koerper: Texte.optional(), flach: z.literal(true).optional(), hinweise: Texte.optional(), dateien: Texte.optional(), objekte: z.array(z.looseObject({ id: z.string(), name: z.string() })).optional() });
-// D4: je Kachel Ansicht (oder Kamera), Projektion und mm/px; Stand der Szene im Bild; Hinweise
+// je Kachel Ansicht (oder Kamera), Projektion und mm/px; Stand der Szene im Bild; Hinweise
 export const BildKurz = z.looseObject({
   breite: Ganz,
   hoehe: Ganz,
@@ -410,7 +411,7 @@ export const BildKurz = z.looseObject({
   warnungen: Texte.optional(),
 });
 export const KameraKurz = z.looseObject({ position: Vec3, ziel: Vec3, ansicht: z.string().optional(), anzeige: z.looseObject({ projektion: z.string(), raster: z.boolean(), hervorgehoben: Ganz.optional(), bisMs: Zahl.optional(), warnungen: Texte.optional() }).optional() });
-// D5: quelle log – die Zeilen der Logdatei
+// quelle log – die Zeilen der Logdatei
 export const MeldungenKurz = z.looseObject({ meldungen: z.array(z.looseObject({ nr: Ganz, art: z.string(), text: z.string() })), letzte: Ganz, datei: z.string().optional(), zeilen: Texte.optional(), mehr: z.literal(true).optional() });
 export const HilfeKurz = z.looseObject({ thema: z.string().optional(), themen: Texte.optional(), text: z.string().optional() });
 export const AppKurz = z.looseObject({ aktion: z.string(), modus: z.string().optional(), status: StatusKurz.optional(), beendet: z.boolean().optional(), fenster: z.unknown().optional() });

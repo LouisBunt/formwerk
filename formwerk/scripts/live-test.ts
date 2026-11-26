@@ -1,9 +1,10 @@
-// F12 Abschnitt E (entwurf/funktionen/F12-mcp2.md §E, „E – Tests“ 1–5): Live-Modus mit Zeiger. Node mit WASM-Kern, echtem
+// Live-Modus mit Zeiger (docs/fernsteuerung.md#live-modus-zeiger-und-leiste). Node mit WASM-Kern, echtem
 // Verteiler und einer Attrappen-Bühne (zählt die geplanten Zeiten, wartet nicht):
 //   1 Vorspiel – Knopf + 3 Picks, ohne Knopf Suchfeld + getippter Name, Budgets nach Tempo, Stapel
-//   2 Pause/Stopp/Freigabe, Auto-Pause bleibt bis „Weiter“, Louis' Änderungen im Ergebnis
-//   3 „Bis hier zurück“ (neuer Verlaufsschritt, Rückfrage bei Louis' Schritten, Fern-Sperre), Auftrag, Alles zurück
-//   4 Methoden live.*, Louis' Wahl gewinnt, Notiz, Übergabe (Wahl, Frist, später), Tokens in allen Farbwelten
+//   2 Pause/Stopp/Freigabe, Auto-Pause bleibt bis „Weiter“, Änderungen des Nutzers im Ergebnis
+//   3 „Bis hier zurück“ (neuer Verlaufsschritt, Rückfrage bei Schritten des Nutzers, Fern-Sperre), Auftrag,
+//     Alles zurück
+//   4 Methoden live.*, die Wahl des Nutzers gewinnt, Notiz, Übergabe (Wahl, Frist, später), Tokens in allen Farbwelten
 // Der E2E-Teil (Zeiger am Knopf, Esc, Anordnungen) steht in e2e/live.spec.ts.
 //   node scripts/live-test.ts [--kern=nativ]
 import assert from "node:assert/strict";
@@ -85,7 +86,8 @@ const test = async (name: string, f: () => Promise<void> | void) => {
 const schlaf = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 // ── Attrappen-Bühne ──────────────────────────────────────────────────────────────────────────────────────
-// Zählt, was ein Vorspiel täte: die Etappen und ihre geplante Dauer. `halten` lässt eine Etappe warten (Louis greift ein).
+// Zählt, was ein Vorspiel täte: die Etappen und ihre geplante Dauer. `halten` lässt eine Etappe warten (der Nutzer
+// greift ein).
 class Attrappe implements Buehne {
   knoepfe = new Map<string, Rechteck>([["koerper.quader", { x: 100, y: 20, b: 80, h: 30 }]]);
   sucheRect: Rechteck | null = { x: 300, y: 10, b: 200, h: 30 };
@@ -283,16 +285,16 @@ await test("Vorspiel über befehl.ausfuehren (echter Verteiler): Knopf, Picks un
   liveBeenden();
 });
 
-// ══ 2: Louis' Vorrang ════════════════════════════════════════════════════════════════════════════════════
+// ══ 2: Vorrang des Nutzers ═══════════════════════════════════════════════════════════════════════════════
 
 await test("Pause: der nächste ändernde Aufruf wartet bis „Weiter“; ohne Weiter nach der Frist `pausiert`; lesen läuft immer", async () => {
   const alt = ZEITEN.pauseMaxMs;
   ZEITEN.pauseMaxMs = 400;
   liveStarten(new Attrappe());
   await neueSzene();
-  livePauseSetzen("louis");
+  livePauseSetzen("nutzer");
   assert.equal(liveLesen().pausiert, true);
-  assert.equal(fernBelegt.value, null, "wartend ist nichts belegt – Louis arbeitet frei");
+  assert.equal(fernBelegt.value, null, "wartend ist nichts belegt – der Nutzer arbeitet frei");
   const t0 = Date.now();
   const lauf = ausfuehren("auswahl.setzen", { objekte: [] }, kontext());
   const lesen = await ausfuehren("szene.lesen", {}, kontext());
@@ -302,7 +304,7 @@ await test("Pause: der nächste ändernde Aufruf wartet bis „Weiter“; ohne W
   await lauf;
   assert.ok(Date.now() - t0 >= 110, "wartete bis Weiter");
   // ohne Weiter
-  livePauseSetzen("louis");
+  livePauseSetzen("nutzer");
   const t1 = Date.now();
   await assert.rejects(() => ausfuehren("auswahl.setzen", { objekte: [] }, kontext()), (e: { kuerzel?: string; daten?: { hinweis?: string } }) => e.kuerzel === "pausiert" && /warten/.test(String(e.daten?.hinweis)));
   assert.ok(Date.now() - t1 >= 380 && Date.now() - t1 < 1500);
@@ -323,7 +325,7 @@ await test("Stopp: der laufende Aufruf bricht ab, danach `gestoppt` bei jedem ä
   await schlaf(20);
   liveStopp();
   frei();
-  await assert.rejects(spiel, (e: { grund?: string }) => e.grund === "live_stopp"); // nicht „nutzer“: Stopp setzt zurück (M2)
+  await assert.rejects(spiel, (e: { grund?: string }) => e.grund === "live_stopp"); // nicht „nutzer“: Stopp setzt zurück
   assert.equal(a.kx.signal.aborted, true, "der laufende Aufruf ist abgebrochen");
   assert.equal(liveGestoppt.value, true);
   a.fehler(new Error("x"));
@@ -333,11 +335,11 @@ await test("Stopp: der laufende Aufruf bricht ab, danach `gestoppt` bei jedem ä
   assert.equal(((await ausfuehren("live.lesen", {}, kontext())) as LiveBild).gestoppt, true);
   // verlauf.zuruecksetzen ist ausgenommen (Aufräumen nach einem Stopp): er scheitert an der Marke, nicht am Gate
   await assert.rejects(() => ausfuehren("verlauf.zuruecksetzen", { marke: "gibtsnicht" }, kontext()), (e: { kuerzel?: string }) => e.kuerzel === "nicht_gefunden");
-  // 1.0: live.freigeben fragt Louis in der Leiste – erst sein Ja gibt frei
+  // 1.0: live.freigeben fragt den Nutzer in der Leiste – erst sein Ja gibt frei
   const frage = ausfuehren("live.freigeben", {}, kontext());
   await schlaf(10);
-  assert.equal(liveFreigabeFrage.value?.client, "Claude", "die Leiste fragt Louis");
-  assert.equal(liveGestoppt.value, true, "noch gestoppt, bis Louis antwortet");
+  assert.equal(liveFreigabeFrage.value?.client, "Claude", "die Leiste fragt den Nutzer");
+  assert.equal(liveGestoppt.value, true, "noch gestoppt, bis der Nutzer antwortet");
   liveFreigabeAntwort(true);
   const l = (await frage) as LiveBild;
   assert.equal(l.gestoppt, false);
@@ -366,7 +368,7 @@ await test("live.freigeben (1.0): Nein → gestoppt bleibt; keine Antwort → ge
   ZEITEN.freigabeMs = alt;
   const knopf = ausfuehren("live.freigeben", {}, kontext());
   await schlaf(10);
-  liveFreigeben("louis"); // „Claude darf weiter“ in der Leiste
+  liveFreigeben("nutzer"); // „Claude darf weiter“ in der Leiste
   assert.equal(((await knopf) as LiveBild).gestoppt, false);
   liveBeenden();
   // Ohne Fenster (unsichtbare Instanz) gibt es keine Bühne: frei ohne Frage
@@ -374,7 +376,7 @@ await test("live.freigeben (1.0): Nein → gestoppt bleibt; keine Antwort → ge
   assert.equal(((await ausfuehren("live.freigeben", {}, kontext())) as LiveBild).gestoppt, false);
 });
 
-await test("Auto-Pause: Louis' Klick friert das Vorspiel ein und es bleibt auch nach langer Ruhe stehen – erst „Weiter“ lässt es laufen; Esc bricht ab", async () => {
+await test("Auto-Pause: ein Klick des Nutzers friert das Vorspiel ein und es bleibt auch nach langer Ruhe stehen – erst „Weiter“ lässt es laufen; Esc bricht ab", async () => {
   const b = new Attrappe();
   liveStarten(b);
   assert.equal(liveNutzerEingriff(), false, "nichts zu unterbrechen");
@@ -411,7 +413,7 @@ await test("Auto-Pause: Louis' Klick friert das Vorspiel ein und es bleibt auch 
   liveBeenden();
 });
 
-await test("Auto-Pause mit Änderung von Louis: das Ergebnis nennt sie („Louis hat … Stand a → b“); ohne Änderung nichts", async () => {
+await test("Auto-Pause mit Änderung des Nutzers: das Ergebnis nennt sie („… hat zwischendurch gearbeitet … Stand a → b“); ohne Änderung nichts", async () => {
   const b = new Attrappe();
   liveStarten(b);
   await neueSzene();
@@ -424,7 +426,7 @@ await test("Auto-Pause mit Änderung von Louis: das Ergebnis nennt sie („Louis
     await schlaf(20);
     liveNutzerEingriff();
     const vor = stand.peek();
-    if (aendern) uebernehmen("Verschieben", { szene: mitObjekt(zustand.peek().szene, { ...p, name: "Platte (Louis)" } as SzObjekt), auswahl: zustand.peek().auswahl });
+    if (aendern) uebernehmen("Verschieben", { szene: mitObjekt(zustand.peek().szene, { ...p, name: "Platte (Nutzer)" } as SzObjekt), auswahl: zustand.peek().auswahl });
     frei();
     await schlaf(30);
     liveWeiter();
@@ -435,26 +437,26 @@ await test("Auto-Pause mit Änderung von Louis: das Ergebnis nennt sie („Louis
   assert.deepEqual(ohne.r.warnungen, ["alt"], "nichts geändert, nichts gemeldet");
   const ja = await mit(true);
   assert.equal(ja.r.warnungen.length, 2);
-  assert.match(ja.r.warnungen[0]!, new RegExp(`Louis hat zwischendurch gearbeitet: „Verschieben“ \\(Stand ${ja.vor} → ${ja.nach}\\)`));
+  assert.match(ja.r.warnungen[0]!, new RegExp(`Der Nutzer hat zwischendurch gearbeitet: „Verschieben“ \\(Stand ${ja.vor} → ${ja.nach}\\)`));
   assert.equal(ja.r.warnungen[1], "alt");
   liveBeenden();
 });
 
-await test("Der gehaltene Aufruf der Schlange: Stopp lässt auch die wartenden nicht mehr durch; ein gehaltener Aufruf nennt Louis' Änderungen", async () => {
+await test("Der gehaltene Aufruf der Schlange: Stopp lässt auch die wartenden nicht mehr durch; ein gehaltener Aufruf nennt die Änderungen des Nutzers", async () => {
   const alt = ZEITEN.pauseMaxMs;
   ZEITEN.pauseMaxMs = 2000;
   liveStarten(new Attrappe());
   await neueSzene();
   const p = await quader("Platte");
-  livePauseSetzen("louis");
+  livePauseSetzen("nutzer");
   const lauf = ausfuehren("auswahl.setzen", { objekte: [] }, kontext()) as Promise<{ warnungen?: string[] }>;
   await schlaf(30);
-  uebernehmen("Louis rückt die Platte", { szene: mitObjekt(zustand.peek().szene, { ...p, name: "Platte 2" } as SzObjekt), auswahl: zustand.peek().auswahl });
+  uebernehmen("Nutzer rückt die Platte", { szene: mitObjekt(zustand.peek().szene, { ...p, name: "Platte 2" } as SzObjekt), auswahl: zustand.peek().auswahl });
   liveWeiter();
   const r = await lauf;
   assert.equal(r.warnungen?.length, 1);
-  assert.match(r.warnungen![0]!, /^Louis hat zwischendurch gearbeitet: „Louis rückt die Platte“ \(Stand \d+ → \d+\) – Bezüge prüfen$/);
-  livePauseSetzen("louis");
+  assert.match(r.warnungen![0]!, /^Der Nutzer hat zwischendurch gearbeitet: „Nutzer rückt die Platte“ \(Stand \d+ → \d+\) – Bezüge prüfen$/);
+  livePauseSetzen("nutzer");
   const wartend = ausfuehren("auswahl.setzen", { objekte: [] }, kontext());
   wartend.catch(() => {});
   await schlaf(30);
@@ -466,14 +468,14 @@ await test("Der gehaltene Aufruf der Schlange: Stopp lässt auch die wartenden n
 
 // ══ 3: Schritte, zurück, Auftrag ═════════════════════════════════════════════════════════════════════════
 
-await test("Schritte aus dem Verlauf: nur Fern-Schritte, nicht Louis' und keine reine Auswahl; Stapel mit Teilschritten, Fehler mit Text", async () => {
+await test("Schritte aus dem Verlauf: nur Fern-Schritte, nicht die des Nutzers und keine reine Auswahl; Stapel mit Teilschritten, Fehler mit Text", async () => {
   liveStarten(new Attrappe());
   await neueSzene();
-  await quader("Louis-Box"); // Herkunft fern (Helfer) ohne Aufruf: erfasst als Schritt ohne Aufruf
+  await quader("Box"); // Herkunft fern (Helfer) ohne Aufruf: erfasst als Schritt ohne Aufruf
   const vorher = liveSchritte.value.length;
-  uebernehmen("Louis tut etwas", { szene: zustand.peek().szene, auswahl: { objekte: [], teile: [] } }); // gleiche Szene → kein Schritt
-  mitHerkunft({ quelle: "nutzer" }, () => uebernehmen("Louis rückt", { szene: mitObjekt(zustand.peek().szene, { ...(zustand.peek().szene.objekte.values().next().value as SzObjekt), name: "L" } as SzObjekt), auswahl: zustand.peek().auswahl }));
-  assert.equal(liveSchritte.value.length, vorher, "Louis' Schritte stehen nicht in Claudes Leiste");
+  uebernehmen("Nutzer tut etwas", { szene: zustand.peek().szene, auswahl: { objekte: [], teile: [] } }); // gleiche Szene → kein Schritt
+  mitHerkunft({ quelle: "nutzer" }, () => uebernehmen("Nutzer rückt", { szene: mitObjekt(zustand.peek().szene, { ...(zustand.peek().szene.objekte.values().next().value as SzObjekt), name: "L" } as SzObjekt), auswahl: zustand.peek().auswahl }));
+  assert.equal(liveSchritte.value.length, vorher, "Schritte des Nutzers stehen nicht in Claudes Leiste");
   const a = liveVerteilerHaken.beginnen(kontext(), "befehl.ausfuehren", {}, []);
   a.fehler(new Error("Die Höhe darf nicht 0 sein"));
   const f = liveSchritte.value.at(-1)!;
@@ -482,7 +484,7 @@ await test("Schritte aus dem Verlauf: nur Fern-Schritte, nicht Louis' und keine 
   liveBeenden();
 });
 
-await test("„Bis hier zurück“ über drei Claude-Schritte: neuer Verlaufsschritt mit dem Zustand nach Schritt 1 (selbst rückgängig); Louis' Schritt dahinter → Rückfrage", async () => {
+await test("„Bis hier zurück“ über drei Claude-Schritte: neuer Verlaufsschritt mit dem Zustand nach Schritt 1 (selbst rückgängig); ein Schritt des Nutzers dahinter → Rückfrage", async () => {
   liveStarten(new Attrappe());
   await neueSzene();
   await quader("A");
@@ -498,16 +500,16 @@ await test("„Bis hier zurück“ über drei Claude-Schritte: neuer Verlaufssch
   const v = verlaufEintraege();
   assert.equal(v.eintraege.length, z0 + 1, "ein NEUER Verlaufsschritt");
   assert.equal(v.eintraege[v.aktuell]!.name, "Zurück zu: A anlegen");
-  assert.notEqual(v.eintraege[v.aktuell]!.quelle, "fern", "Louis' Schritt");
+  assert.notEqual(v.eintraege[v.aktuell]!.quelle, "fern", "Schritt des Nutzers");
   // selbst wieder rückgängig zu machen
   const { rueckgaengig } = await import("../src/app/zustand.ts");
   rueckgaengig();
   assert.equal(zustand.peek(), jetzt3, "Strg+Z bringt alles zurück");
-  // Louis arbeitet, dann zurück zu Schritt 1: Rückfrage mit seinem Schritt
-  mitHerkunft({ quelle: "nutzer" }, () => uebernehmen("Louis dreht B", { szene: mitObjekt(zustand.peek().szene, { ...([...zustand.peek().szene.objekte.values()][1] as SzObjekt), name: "B (Louis)" } as SzObjekt), auswahl: zustand.peek().auswahl }));
+  // Der Nutzer arbeitet, dann zurück zu Schritt 1: Rückfrage mit seinem Schritt
+  mitHerkunft({ quelle: "nutzer" }, () => uebernehmen("Nutzer dreht B", { szene: mitObjekt(zustand.peek().szene, { ...([...zustand.peek().szene.objekte.values()][1] as SzObjekt), name: "B (Nutzer)" } as SzObjekt), auswahl: zustand.peek().auswahl }));
   const frage = liveZurueck(s[0]!);
   assert.equal(frage.ok, false);
-  assert.deepEqual((frage as { louis?: string[] }).louis, ["Louis dreht B"]);
+  assert.deepEqual((frage as { nutzerSchritte?: string[] }).nutzerSchritte, ["Nutzer dreht B"]);
   assert.equal([...zustand.peek().szene.objekte.values()].length, 3, "ohne Bestätigung nichts geändert");
   assert.deepEqual(liveZurueck(s[0]!, { bestaetigt: true }), { ok: true, name: "A anlegen" });
   // Fern-Sperre der Verlaufsleiste gilt auch hier
@@ -566,9 +568,9 @@ await test("Auftrag: Titel, Schrittzähler, „Fertig: n Schritte“ und „Alle
   liveBeenden();
 });
 
-// ══ 4: Methoden, Louis' Wahl, Übergabe, Tokens ═══════════════════════════════════════════════════════════
+// ══ 4: Methoden, Wahl des Nutzers, Übergabe, Tokens ══════════════════════════════════════════════════════
 
-await test("live.lesen/setzen: Louis' Wahl in der Leiste gewinnt (ignoriert), Claude darf sonst; ohne Bühne aktiv: false", async () => {
+await test("live.lesen/setzen: die Wahl des Nutzers in der Leiste gewinnt (ignoriert), Claude darf sonst; ohne Bühne aktiv: false", async () => {
   assert.equal(((await ausfuehren("live.lesen", {}, kontext())) as LiveBild).aktiv, false, "ohne Fenster: nicht aktiv");
   const b = new Attrappe();
   liveStarten(b);
@@ -577,20 +579,20 @@ await test("live.lesen/setzen: Louis' Wahl in der Leiste gewinnt (ignoriert), Cl
   assert.equal(r1.tempo, "schnell");
   assert.equal(r1.kameraFolgen, true);
   assert.equal(r1.ignoriert, undefined);
-  liveKonfigSetzen({ tempo: "lernen" }, "louis");
+  liveKonfigSetzen({ tempo: "lernen" }, "nutzer");
   const r2 = (await ausfuehren("live.setzen", { tempo: "sofort", zeiger: false }, kontext())) as LiveBild & { ignoriert?: { was: string }[] };
-  assert.equal(r2.tempo, "lernen", "Louis' Wahl bleibt");
+  assert.equal(r2.tempo, "lernen", "die Wahl des Nutzers bleibt");
   assert.equal(r2.zeiger, false, "was er nicht gewählt hat, darf Claude");
   assert.deepEqual(r2.ignoriert?.map((x) => x.was), ["tempo"]);
-  assert.deepEqual(liveLesen().louisGewaehlt, ["tempo"]);
+  assert.deepEqual(liveLesen().nutzerGewaehlt, ["tempo"]);
   await assert.rejects(() => ausfuehren("live.setzen", {}, kontext()), (e: { kuerzel?: string }) => e.kuerzel === "params");
-  // prefers-reduced-motion: Sofort, solange Louis nichts gewählt hat
+  // prefers-reduced-motion: Sofort, solange der Nutzer nichts gewählt hat
   liveBeenden();
   const b2 = new Attrappe();
   b2.sparsam = true;
   liveStarten(b2);
   assert.equal(liveLesen().tempo, "sofort");
-  liveKonfigSetzen({ tempo: "normal" }, "louis");
+  liveKonfigSetzen({ tempo: "normal" }, "nutzer");
   assert.equal(liveLesen().tempo, "normal", "seine Wahl gewinnt");
   liveBeenden();
 });
@@ -613,17 +615,17 @@ await test("Ereignisse: Pause, Weiter, Stopp, Freigabe, Tempo erscheinen als Ere
   liveStarten(new Attrappe());
   const { letztesEreignis } = await import("../src/fern/ereignisse.ts");
   const seit = letztesEreignis();
-  livePauseSetzen("louis");
+  livePauseSetzen("nutzer");
   liveWeiter();
   liveStopp();
-  liveFreigeben("louis");
+  liveFreigeben("nutzer");
   const w = await ereignisseWarten({ seit, arten: ["live"], maxMs: 0 }, new AbortController().signal);
   assert.deepEqual(w.ereignisse.map((e) => e.text), ["Pausiert", "Weiter", "Gestoppt", "Claude darf weiter"]);
   assert.ok(w.ereignisse.every((e) => e.art === "live" && e.wer === "nutzer"));
   liveBeenden();
 });
 
-await test("Übergabe: Louis wählt „einfügen“ → die App führt es aus und der Aufruf antwortet; ohne Wahl nach der Frist `wartet`, die Frage bleibt und eine späte Wahl wirkt trotzdem; „später“ lässt sie stehen", async () => {
+await test("Übergabe: der Nutzer wählt „einfügen“ → die App führt es aus und der Aufruf antwortet; ohne Wahl nach der Frist `wartet`, die Frage bleibt und eine späte Wahl wirkt trotzdem; „später“ lässt sie stehen", async () => {
   liveStarten(new Attrappe());
   const ausgefuehrt: string[] = [];
   const { uebergabeAusfuehrerSetzen } = await import("../src/fern/live.ts");
@@ -764,7 +766,7 @@ async function mcpMit(verbinden: (m: string) => Verbunden, o: { umgebung?: Recor
 }
 const textVon = (r: { content: { type: string; text?: string }[] }) => r.content.filter((x) => x.type === "text").map((x) => x.text).join("\n");
 
-await test("formwerk_live: Zustand lesen, Auftrag/fertig, Tempo/Zeiger nur wie Louis es zulässt; freigeben fragt Louis in der Leiste (keine Elicitation) – Nein = bleibt gestoppt", async () => {
+await test("formwerk_live: Zustand lesen, Auftrag/fertig, Tempo/Zeiger nur wie der Nutzer es zulässt; freigeben fragt ihn in der Leiste (keine Elicitation) – Nein = bleibt gestoppt", async () => {
   liveStarten(new Attrappe());
   const fenster = instanz("andocken");
   const m = await mcpMit(() => fenster.v, { elicit: () => null });
@@ -774,7 +776,7 @@ await test("formwerk_live: Zustand lesen, Auftrag/fertig, Tempo/Zeiger nur wie L
   const l1 = await m.rufen("formwerk_live", { auftrag: "Handyhalter 78 mm" });
   assert.match(textVon(l1).split("\n")[0]!, /Auftrag „Handyhalter 78 mm“/);
   assert.equal(liveLesen().auftrag, "Handyhalter 78 mm");
-  liveKonfigSetzen({ tempo: "lernen" }, "louis");
+  liveKonfigSetzen({ tempo: "lernen" }, "nutzer");
   const l2 = await m.rufen("formwerk_live", { tempo: "sofort", zeiger: false });
   assert.equal(l2.structuredContent?.tempo, "lernen");
   assert.equal(l2.structuredContent?.zeiger, false);
@@ -789,7 +791,7 @@ await test("formwerk_live: Zustand lesen, Auftrag/fertig, Tempo/Zeiger nur wie L
   };
   antworten(false);
   const nein = await m.rufen("formwerk_live", { freigeben: true });
-  assert.equal(nein.isError, true, "Louis sagt Nein");
+  assert.equal(nein.isError, true, "der Nutzer sagt Nein");
   assert.match(textVon(nein), /gestoppt|Nein/);
   assert.equal(liveGestoppt.value, true);
   assert.equal(m.fragen.length, 0, "der MCP fragt nicht mehr selbst – die App fragt");
@@ -801,7 +803,7 @@ await test("formwerk_live: Zustand lesen, Auftrag/fertig, Tempo/Zeiger nur wie L
   liveBeenden();
 });
 
-await test("formwerk_warten {bis: weiter}: wartet, solange Louis angehalten hat, und meldet sein „Weiter“; nach Frist pausiert: true; gestoppt → weiter, aber gestoppt", async () => {
+await test("formwerk_warten {bis: weiter}: wartet, solange der Nutzer angehalten hat, und meldet sein „Weiter“; nach Frist pausiert: true; gestoppt → weiter, aber gestoppt", async () => {
   liveStarten(new Attrappe());
   const m = await mcpMit(() => instanz("andocken").v);
   const frei = await m.rufen("formwerk_warten", { bis: "weiter", maxS: 1 });
@@ -825,7 +827,7 @@ await test("formwerk_warten {bis: weiter}: wartet, solange Louis angehalten hat,
   liveBeenden();
 });
 
-await test("Unsichtbar: jedes ändernde Ergebnis trägt „⧉ unsichtbar – Louis sieht das nicht“ (nicht in Louis' Fenster, nicht bei lesenden Werkzeugen)", async () => {
+await test("Unsichtbar: jedes ändernde Ergebnis trägt den Hinweis „⧉ unsichtbar …“ (nicht im sichtbaren Fenster, nicht bei lesenden Werkzeugen)", async () => {
   await neueSzene();
   const un = instanz("unsichtbar");
   const fenster = instanz("andocken");
@@ -836,7 +838,7 @@ await test("Unsichtbar: jedes ändernde Ergebnis trägt „⧉ unsichtbar – Lo
   const r = await m.rufen("formwerk_befehl", { id: "koerper.quader", antworten: ["@0,0,0", "20 20", "10"] });
   assert.ok(!r.isError, textVon(r));
   assert.ok(textVon(r).split("\n").includes(UNSICHTBAR_HINWEIS), textVon(r));
-  assert.equal(UNSICHTBAR_HINWEIS, "⧉ unsichtbar – Louis sieht das nicht");
+  assert.equal(UNSICHTBAR_HINWEIS, "⧉ unsichtbar – der Nutzer sieht das nicht");
   const st = await m.rufen("formwerk_stapel", { schritte: [{ befehl: "koerper.quader", antworten: ["@40,0,0", "20 20", "10"] }] });
   assert.ok(textVon(st).includes(UNSICHTBAR_HINWEIS));
   const lesen = await m.rufen("formwerk_szene");
@@ -847,17 +849,17 @@ await test("Unsichtbar: jedes ändernde Ergebnis trägt „⧉ unsichtbar – Lo
   const ans = await m.rufen("formwerk_app", { unsichtbar: false });
   assert.ok(!ans.isError);
   const im = await m.rufen("formwerk_ansicht", { projektion: "ortho" });
-  assert.doesNotMatch(textVon(im), /⧉/, "in Louis' Fenster kein Hinweis");
+  assert.doesNotMatch(textVon(im), /⧉/, "im sichtbaren Fenster kein Hinweis");
   await m.schliessen();
 });
 
-await test("Übergabe über Louis' Leiste: speichern, andocken, Louis wählt „einfügen“ → neue Objekte; die unsichtbare Instanz bleibt (geparkt), mit danach: fenster endet sie", async () => {
+await test("Übergabe über die Leiste: speichern, andocken, der Nutzer wählt „einfügen“ → neue Objekte; die unsichtbare Instanz bleibt (geparkt), mit danach: fenster endet sie", async () => {
   liveStarten(new Attrappe());
   const ordner = fs.mkdtempSync(path.join(os.tmpdir(), "live-test-"));
   const { uebergabeAusfuehrerSetzen } = await import("../src/fern/live.ts");
   uebergabeAusfuehrerSetzen(async (wahl, u) => ({ neu: [`${wahl}-${u.name}`], stand: 42 }));
   const fenster = instanz("andocken");
-  // der Aufruf wartet auf Louis; er wählt nach 60 ms (nicht der Test selbst, die Leiste täte es)
+  // der Aufruf wartet auf den Nutzer; er wählt nach 60 ms (nicht der Test selbst, die Leiste täte es)
   const ausfuehrer = async () => {
     for (let i = 0; i < 100 && !liveUebergabe.value; i++) await schlaf(20);
     await liveUebergabeWaehlen("einfuegen");
@@ -872,7 +874,7 @@ await test("Übergabe über Louis' Leiste: speichern, andocken, Louis wählt „
   assert.deepEqual(r.structuredContent?.neu, ["einfuegen-Halter"]);
   const pfad = String(r.structuredContent?.pfad);
   assert.ok(pfad.startsWith(path.join(ordner, "formwerk", "uebergabe")) && pfad.endsWith(".3mf") && fs.existsSync(pfad), pfad);
-  assert.match(textVon(r).split("\n")[0]!, /„Halter“ in Louis' Szene eingefügt/);
+  assert.match(textVon(r).split("\n")[0]!, /„Halter“ in die Szene des Nutzers eingefügt/);
   assert.equal(un2.beendet(), false, "die unsichtbare Instanz läuft weiter");
   assert.doesNotMatch(textVon(r), /⧉/);
   // weiter im Fenster; zurück in die unsichtbare Instanz (geparkt) ohne Neustart
@@ -891,7 +893,7 @@ await test("Übergabe über Louis' Leiste: speichern, andocken, Louis wählt „
   assert.equal(un3.beendet(), true);
   assert.equal(r3.structuredContent?.danach, "fenster");
   await m3.schliessen();
-  // aus Louis' Fenster gibt es nichts zu übergeben
+  // aus dem sichtbaren Fenster gibt es nichts zu übergeben
   const m4 = await mcpMit(() => fenster.v);
   const e4 = await m4.rufen("formwerk_projekt", { aktion: "uebergeben" });
   assert.equal(e4.isError, true);
@@ -919,8 +921,8 @@ await test("Übergabe ohne Wahl: nach der Frist `wartet` (pfad), die Leiste frag
   await m.schliessen();
   ZEITEN.uebergabeMs = alt;
   liveBeenden();
-  // Chat: Louis' Wahl führt die App aus (live.uebergabe {wahl}) – sein Schritt „Von Claude übernommen: …“ bzw. öffnen mit
-  // seiner Nachfrage bei Ungespeichertem –, nicht projekt.einfuegen/oeffnen im Namen von Claude (Nacharbeit L2)
+  // Chat: die Wahl des Nutzers führt die App aus (live.uebergabe {wahl}) – sein Schritt „Von Claude übernommen: …“ bzw.
+  // öffnen mit seiner Nachfrage bei Ungespeichertem –, nicht projekt.einfuegen/oeffnen im Namen von Claude
   liveStarten(new Attrappe());
   const { uebergabeAusfuehrerSetzen: ausfuehrerSetzen } = await import("../src/fern/live.ts");
   const ausgefuehrt: string[] = [];
@@ -975,14 +977,14 @@ await test("Sitzungsende: Ungespeichertes der unsichtbaren Instanz → ~/.local/
   assert.ok(!rein.gerufen.some((g) => g.methode === "projekt.speichern"));
 });
 
-// ── Review live (03.11.): Regressionstests der Funde ─────────────────────────────────────────────────────
+// ── Live-Modus: Regressionstests ────────────────────────────────────────────────────────
 
-await test("Review: ein Klick in der LETZTEN Etappe des Vorspiels hält den Aufruf an – erst „Weiter“ lässt ihn weiter", async () => {
+await test("ein Klick in der LETZTEN Etappe des Vorspiels hält den Aufruf an – erst „Weiter“ lässt ihn weiter", async () => {
   const b = new Attrappe();
   liveStarten(b);
   const a = liveVerteilerHaken.beginnen(kontext(), "befehl.ausfuehren", {}, []);
   const echt = b.ausfuehren.bind(b);
-  // Louis klickt genau in der letzten Etappe (warten nach dem Schritt)
+  // Der Nutzer klickt genau in der letzten Etappe (warten nach dem Schritt)
   b.ausfuehren = async (e: Etappe, sig: AbortSignal) => {
     await echt(e, sig);
     if (e.art === "warten") assert.equal(liveNutzerEingriff(), true, "Klick während des Vorspiels");
@@ -992,7 +994,7 @@ await test("Review: ein Klick in der LETZTEN Etappe des Vorspiels hält den Aufr
   await schlaf(150);
   assert.deepEqual(arten(b), ["gleiten", "klick", "warten"]);
   assert.equal(livePause.value?.grund, "auto");
-  assert.equal(fertig, false, "der Befehl startet nicht unter Louis' Hand");
+  assert.equal(fertig, false, "der Befehl startet nicht unter der Hand des Nutzers");
   liveWeiter();
   await spiel;
   assert.equal(fertig, true);
@@ -1000,7 +1002,7 @@ await test("Review: ein Klick in der LETZTEN Etappe des Vorspiels hält den Aufr
   liveBeenden();
 });
 
-await test("Review: Stopp gilt auch für projekt.speichern/export.datei (Oberflächen-Teil); formwerk_bild (_intern.bild) läuft weiter", async () => {
+await test("Stopp gilt auch für projekt.speichern/export.datei (Oberflächen-Teil); formwerk_bild (_intern.bild) läuft weiter", async () => {
   liveStarten(new Attrappe());
   await neueSzene();
   const { internAnmelden } = await import("../src/fern/verteiler.ts");
@@ -1017,7 +1019,7 @@ await test("Review: Stopp gilt auch für projekt.speichern/export.datei (Oberfl�
   liveBeenden();
 });
 
-await test("Review: die Pause wartet nie länger als die Frist des Transports – `pausiert` statt `zeitlimit`", async () => {
+await test("die Pause wartet nie länger als die Frist des Transports – `pausiert` statt `zeitlimit`", async () => {
   const { pauseFrist } = await import("../src/fern/live.ts");
   assert.equal(pauseFrist(0, 0), ZEITEN.pauseMaxMs, "ohne Frist: 30 s");
   assert.equal(pauseFrist(10_000, 0), 8500, "10-s-Methode: vor ihrer Frist");
@@ -1025,7 +1027,7 @@ await test("Review: die Pause wartet nie länger als die Frist des Transports �
   assert.equal(pauseFrist(10_000, 9000), 0);
   liveStarten(new Attrappe());
   await neueSzene();
-  livePauseSetzen("louis");
+  livePauseSetzen("nutzer");
   const t0 = Date.now();
   await assert.rejects(() => ausfuehren("auswahl.setzen", { objekte: [] }, { ...kontext(), zeitlimitMs: 2000 }), (e: { kuerzel?: string }) => e.kuerzel === "pausiert");
   const dauer = Date.now() - t0;
@@ -1034,7 +1036,7 @@ await test("Review: die Pause wartet nie länger als die Frist des Transports �
   liveBeenden();
 });
 
-await test("Review: Übergabe – ein Doppelklick auf „einfügen“ fügt nur einmal ein; scheitert die Wahl, bleibt die Frage stehen", async () => {
+await test("Übergabe – ein Doppelklick auf „einfügen“ fügt nur einmal ein; scheitert die Wahl, bleibt die Frage stehen", async () => {
   liveStarten(new Attrappe());
   const { uebergabeAusfuehrerSetzen } = await import("../src/fern/live.ts");
   let laeufe = 0;
@@ -1062,7 +1064,7 @@ await test("Review: Übergabe – ein Doppelklick auf „einfügen“ fügt nur 
   liveBeenden();
 });
 
-await test("Review: „bis hier zurück“ zweimal auf denselben Schritt – beim zweiten Mal „schon der jetzige Stand“, keine falsche Rückfrage", async () => {
+await test("„bis hier zurück“ zweimal auf denselben Schritt – beim zweiten Mal „schon der jetzige Stand“, keine falsche Rückfrage", async () => {
   liveStarten(new Attrappe());
   await neueSzene();
   await quader("A");
@@ -1072,13 +1074,13 @@ await test("Review: „bis hier zurück“ zweimal auf denselben Schritt – bei
   const n0 = verlaufEintraege().eintraege.length;
   const zweit = liveZurueck(s[0]!);
   assert.equal(zweit.ok, false);
-  assert.equal((zweit as { louis?: string[] }).louis, undefined, "sein eigenes „Zurück zu“ ist keine Arbeit dahinter");
+  assert.equal((zweit as { nutzerSchritte?: string[] }).nutzerSchritte, undefined, "sein eigenes „Zurück zu“ ist keine Arbeit dahinter");
   assert.match((zweit as { grund: string }).grund, /schon der jetzige Stand/);
   assert.equal(verlaufEintraege().eintraege.length, n0, "kein weiterer Schritt");
   liveBeenden();
 });
 
-await test("Review: „Fertig: n Schritte“ zählt auch über die 100 Einträge der Leiste hinaus", async () => {
+await test("„Fertig: n Schritte“ zählt auch über die 100 Einträge der Leiste hinaus", async () => {
   liveStarten(new Attrappe());
   await neueSzene();
   const o = await quader("Z");
@@ -1089,25 +1091,25 @@ await test("Review: „Fertig: n Schritte“ zählt auch über die 100 Einträge
   liveBeenden();
 });
 
-await test("Review: Louis' gespeicherte Wahl gilt nach dem Neustart als seine; gespeichert wird nur, was er selbst gewählt hat", async () => {
-  const { liveKonfig, liveLouisAusEinstellung, LIVE_STANDARD, tempoWirksam } = await import("../src/fern/live.ts");
+await test("die gespeicherte Wahl des Nutzers gilt nach dem Neustart als seine; gespeichert wird nur, was er selbst gewählt hat", async () => {
+  const { liveKonfig, liveNutzerWahlAusEinstellung, LIVE_STANDARD, tempoWirksam } = await import("../src/fern/live.ts");
   const gespeichert: unknown[] = [];
   const b = new Attrappe();
   b.sparsam = true; // prefers-reduced-motion
   liveStarten(b, { speichern: (k) => void gespeichert.push(k) });
-  liveLouisAusEinstellung({ ...LIVE_STANDARD, tempo: "lernen" });
+  liveNutzerWahlAusEinstellung({ ...LIVE_STANDARD, tempo: "lernen" });
   liveKonfig.value = { ...LIVE_STANDARD, tempo: "lernen" }; // wie beim Start aus den Einstellungen geladen
   assert.equal(tempoWirksam(), "lernen", "reduzierte Bewegung erzwingt nicht Sofort gegen seine Wahl");
   const r = liveKonfigSetzen({ tempo: "sofort" }, "fern");
   assert.deepEqual(r.ignoriert.map((x) => x.was), ["tempo"]);
-  // Claude schaltet den Zeiger aus (flüchtig), Louis wählt dann den Zeiger an: gespeichert wird nur sein Schlüssel
+  // Claude schaltet den Zeiger aus (flüchtig), der Nutzer wählt dann den Zeiger an: gespeichert wird nur sein Schlüssel
   liveKonfigSetzen({ kameraFolgen: true }, "fern");
-  liveKonfigSetzen({ zeiger: false }, "louis");
+  liveKonfigSetzen({ zeiger: false }, "nutzer");
   assert.deepEqual(gespeichert.at(-1), { tempo: "lernen", zeiger: false }, "kameraFolgen von Claude bleibt ungespeichert");
   liveBeenden();
 });
 
-// ── Nacharbeit 0.9.1 (Gegenprüfung Merge Live + Rezepte): Regressionstests der Funde ──────────────────────────
+// ── Regressionen aus 0.9.1 (Live-Modus und Rezepte zusammen) ──────────────────────────────────────────────────
 {
   (await import("../src/erzeuger/ablauf.ts")).erzeugerMethodenAnmelden();
   (await import("../src/erzeuger/gehaeuse/befehl.ts")).gehaeuseAnmelden();
@@ -1123,8 +1125,8 @@ const { fernGesperrt, internAnmelden } = await import("../src/fern/verteiler.ts"
 const anzahlObjekte = () => zustand.peek().szene.objekte.size;
 const quaderParam = (x: number, als: string) => ({ befehl: "koerper.quader", parameter: { mitte: [x, 0, 0], groesse: [10, 10, 10] }, als });
 const quaderAntwort = (ecke: string) => ({ befehl: "koerper.quader", antworten: [ecke, "20 20", "10"] });
-// Louis' eigener Schritt (Herkunft nutzer)
-async function louisQuader(name: string, ecke: Vec3): Promise<SzObjekt> {
+// Eigener Schritt des Nutzers (Herkunft nutzer)
+async function nutzerQuader(name: string, ecke: Vec3): Promise<SzObjekt> {
   const z = zustand.peek();
   const handle = (await k().anfrage("primitiv", { def: { art: "quader", ecke, groesse: [20, 20, 10] } })).koerper;
   const o = { id: `n${Math.random().toString(36).slice(2, 9)}`, name, art: "koerper", handle, platzierung: EINS, sichtbar: true, gesperrt: false, druckbar: true, flaechenFarben: [] } as unknown as SzObjekt;
@@ -1153,18 +1155,18 @@ const fehlerVon = async (p: Promise<unknown>) => {
 let loslassen: (() => void) | null = null;
 internAnmelden("_intern.probeLang" as never, true, () => new Promise((r) => (loslassen = () => r({} as never))));
 
-await test("Nacharbeit live-N1: nach dem Stopp kommt verlauf.zuruecksetzen {auchNutzer} nicht durchs Gate – Louis' Teil bleibt; ohne auchNutzer räumt Claude eigene Schritte weiter auf", async () => {
+await test("nach dem Stopp kommt verlauf.zuruecksetzen {auchNutzer} nicht durchs Gate – das Teil des Nutzers bleibt; ohne auchNutzer räumt Claude eigene Schritte weiter auf", async () => {
   liveStarten(new Attrappe());
   await neueSzene();
   const m = (await ausfuehren("verlauf.marke", {}, kontext())) as { marke: string };
   await quader("Claudes Teil");
-  const louis = await louisQuader("Louis' Teil", [80, 0, 0]);
+  const eigen = await nutzerQuader("Teil des Nutzers", [80, 0, 0]);
   liveStopp();
   const f = await fehlerVon(ausfuehren("verlauf.zuruecksetzen", { marke: m.marke, auchNutzer: true }, kontext()));
   assert.equal(f.kuerzel, "gestoppt");
-  assert.ok(zustand.peek().szene.objekte.has(louis.id), "Louis' Teil bleibt");
+  assert.ok(zustand.peek().szene.objekte.has(eigen.id), "das Teil des Nutzers bleibt");
   assert.equal(anzahlObjekte(), 2);
-  // ohne auchNutzer: am Gate vorbei, aber zuruecksetzenErlaubt hält Louis' Schritt
+  // ohne auchNutzer: am Gate vorbei, aber zuruecksetzenErlaubt hält den Schritt des Nutzers
   assert.equal((await fehlerVon(ausfuehren("verlauf.zuruecksetzen", { marke: m.marke }, kontext()))).kuerzel, "verboten");
   liveFreigeben();
   const m2 = (await ausfuehren("verlauf.marke", {}, kontext())) as { marke: string };
@@ -1175,7 +1177,7 @@ await test("Nacharbeit live-N1: nach dem Stopp kommt verlauf.zuruecksetzen {auch
   liveBeenden();
 });
 
-await test("Nacharbeit M2: Stopp mitten im Stapel/Rezept setzt zurück – keine halbe Arbeit, Fehler `gestoppt` mit zurueckgesetzt; Esc (Louis übernimmt) setzt weiter nicht zurück", async () => {
+await test("Stopp mitten im Stapel/Rezept setzt zurück – keine halbe Arbeit, Fehler `gestoppt` mit zurueckgesetzt; Esc (der Nutzer übernimmt) setzt weiter nicht zurück", async () => {
   liveStarten(new Attrappe());
   await neueSzene();
   const vorStand = stand.peek();
@@ -1207,23 +1209,23 @@ await test("Nacharbeit M2: Stopp mitten im Stapel/Rezept setzt zurück – keine
   assert.equal(f.daten?.zurueckgesetzt, true);
   assert.equal(zustand.peek().szene.objekte, vorher, "Szene genau wie vorher");
   liveFreigeben();
-  // Esc = Louis übernimmt: der Stapel bleibt (wie bisher)
+  // Esc = der Nutzer übernimmt: der Stapel bleibt (wie bisher)
   const b = new Attrappe();
   liveStarten(b);
   await neueSzene();
-  // Louis drückt Esc im Vorspiel des zweiten Schritts
+  // Der Nutzer drückt Esc im Vorspiel des zweiten Schritts
   const escAus = effect(() => {
     if (stand.value && anzahlObjekte() === 1) b.halten = async () => void liveEsc();
   });
   const fe = await fehlerVon(ausfuehren("stapel.ausfuehren", { schritte: [quaderAntwort("@0,0,0"), quaderAntwort("@40,0,0")] }, kontext()));
   escAus();
   assert.equal(fe.daten?.zurueckgesetzt, false);
-  assert.match(String(fe.daten?.grund), /Louis hat übernommen/);
-  assert.equal(anzahlObjekte(), 1, "Esc: Louis hat übernommen, der erste Schritt bleibt");
+  assert.match(String(fe.daten?.grund), /Der Nutzer hat übernommen/);
+  assert.equal(anzahlObjekte(), 1, "Esc: der Nutzer hat übernommen, der erste Schritt bleibt");
   liveBeenden();
 });
 
-await test("Nacharbeit M1: nach dem Stopp lässt sich die Aufnahme verwerfen; rezept.beenden mit ergebnis bleibt gestoppt", async () => {
+await test("nach dem Stopp lässt sich die Aufnahme verwerfen; rezept.beenden mit ergebnis bleibt gestoppt", async () => {
   liveStarten(new Attrappe());
   await neueSzene();
   await ausfuehren("rezept.aufnehmen", { name: "M1", parameter: { b: { wert: 20 } } }, kontext());
@@ -1238,7 +1240,7 @@ await test("Nacharbeit M1: nach dem Stopp lässt sich die Aufnahme verwerfen; re
   liveBeenden();
 });
 
-await test("Nacharbeit merge-N1: ein Rezept steht in der Leiste als EIN Stapel mit Teilschritten; die Leiste zeigt „Stapel i/n“", async () => {
+await test("ein Rezept steht in der Leiste als EIN Stapel mit Teilschritten; die Leiste zeigt „Stapel i/n“", async () => {
   liveStarten(new Attrappe());
   await neueSzene();
   const vor = liveSchritte.peek().length;
@@ -1256,7 +1258,7 @@ await test("Nacharbeit merge-N1: ein Rezept steht in der Leiste als EIN Stapel m
   liveBeenden();
 });
 
-await test("Nacharbeit M4: während einer Aufnahme zeigt die Leiste die Notiz ausgewertet („Breite 20“ statt „Breite ${b}“)", async () => {
+await test("während einer Aufnahme zeigt die Leiste die Notiz ausgewertet („Breite 20“ statt „Breite ${b}“)", async () => {
   liveStarten(new Attrappe());
   await neueSzene();
   await ausfuehren("rezept.aufnehmen", { name: "M4", parameter: { b: { wert: 20 } } }, kontext());
@@ -1266,7 +1268,7 @@ await test("Nacharbeit M4: während einer Aufnahme zeigt die Leiste die Notiz au
   liveBeenden();
 });
 
-await test("Review Nacharbeit (GPT P2): die Probe in rezept.beenden steht nicht in der Leiste; ein Stopp während der Probe meldet `gestoppt`, nicht „nicht abspielbar“", async () => {
+await test("die Probe in rezept.beenden steht nicht in der Leiste; ein Stopp während der Probe meldet `gestoppt`, nicht „nicht abspielbar“", async () => {
   liveStarten(new Attrappe());
   await neueSzene();
   await ausfuehren("rezept.aufnehmen", { name: "P3", parameter: { b: { wert: 20 } } }, kontext());
@@ -1294,7 +1296,7 @@ await test("Review Nacharbeit (GPT P2): die Probe in rezept.beenden steht nicht 
   liveBeenden();
 });
 
-await test("Nacharbeit LA2: Pause, während ein Aufruf in der Schlange steht – er wartet bis „Weiter“, ohne die Sperre zu halten", async () => {
+await test("Pause, während ein Aufruf in der Schlange steht – er wartet bis „Weiter“, ohne die Sperre zu halten", async () => {
   liveStarten(new Attrappe());
   await neueSzene();
   const a = ausfuehren("_intern.probeLang", {}, kontext());
@@ -1302,7 +1304,7 @@ await test("Nacharbeit LA2: Pause, während ein Aufruf in der Schlange steht –
   let bFertig = false;
   const b = ausfuehren("auswahl.setzen", { objekte: [] }, kontext()).then(() => void (bFertig = true));
   await schlaf(10);
-  livePauseSetzen("louis");
+  livePauseSetzen("nutzer");
   loslassen!();
   await a;
   await schlaf(80);
@@ -1314,14 +1316,14 @@ await test("Nacharbeit LA2: Pause, während ein Aufruf in der Schlange steht –
   liveBeenden();
 });
 
-await test("Nacharbeit LA5: die Pausenfrist rechnet ab Eingang – nach 1,7 s in der Schlange endet die Auto-Pause vor der Frist des Transports (2 s) mit `pausiert`", async () => {
+await test("die Pausenfrist rechnet ab Eingang – nach 1,7 s in der Schlange endet die Auto-Pause vor der Frist des Transports (2 s) mit `pausiert`", async () => {
   const b = new Attrappe();
   liveStarten(b);
   await neueSzene();
   const a = ausfuehren("_intern.probeLang", {}, kontext());
   await schlaf(10);
   const t0 = Date.now();
-  b.halten = async () => void livePauseSetzen("auto"); // Louis klickt in der ersten Etappe
+  b.halten = async () => void livePauseSetzen("auto"); // der Nutzer klickt in der ersten Etappe
   const f = fehlerVon(ausfuehren("befehl.ausfuehren", { id: "koerper.quader", antworten: ["@0,0,0", "20 20", "5"] }, { ...kontext(), zeitlimitMs: 2000 }));
   await schlaf(1700);
   loslassen!();
@@ -1334,7 +1336,7 @@ await test("Nacharbeit LA5: die Pausenfrist rechnet ab Eingang – nach 1,7 s in
   liveBeenden();
 });
 
-await test("Nacharbeit LA8: zurückgerollter Stapel – keine Teilschritte ✓, „schritte“ unverändert; ohne Rollback (beiFehler stoppen) bleiben sie ✓", async () => {
+await test("zurückgerollter Stapel – keine Teilschritte ✓, „schritte“ unverändert; ohne Rollback (beiFehler stoppen) bleiben sie ✓", async () => {
   liveStarten(new Attrappe());
   await neueSzene();
   const vor = liveLesen().schritte;
@@ -1354,7 +1356,7 @@ await test("Nacharbeit LA8: zurückgerollter Stapel – keine Teilschritte ✓, 
   liveBeenden();
 });
 
-await test("Nacharbeit LA6: ein Stapelschritt ohne Vorspiel (Erzeuger) erbt nicht die Erklärung des vorigen", async () => {
+await test("ein Stapelschritt ohne Vorspiel (Erzeuger) erbt nicht die Erklärung des vorigen", async () => {
   liveStarten(new Attrappe());
   await neueSzene();
   await ausfuehren("stapel.ausfuehren", { name: "Gehäuse", schritte: [quaderAntwort("@0,0,0"), { erzeuger: { art: "gehaeuse", parameter: { breite: 60, tiefe: 40, hoehe: 25 } } }] }, kontext());
@@ -1364,7 +1366,7 @@ await test("Nacharbeit LA6: ein Stapelschritt ohne Vorspiel (Erzeuger) erbt nich
   liveBeenden();
 });
 
-await test("Nacharbeit LA4: Stopp beendet auch einen offenen Fernbefehl (offenLassen) – die Verlaufsleiste ist nicht mehr gesperrt, nichts übernommen", async () => {
+await test("Stopp beendet auch einen offenen Fernbefehl (offenLassen) – die Verlaufsleiste ist nicht mehr gesperrt, nichts übernommen", async () => {
   liveStarten(new Attrappe());
   await neueSzene();
   const r = (await ausfuehren("befehl.ausfuehren", { id: "koerper.quader", offenLassen: true }, kontext())) as { status?: string };
@@ -1378,8 +1380,8 @@ await test("Nacharbeit LA4: Stopp beendet auch einen offenen Fernbefehl (offenLa
   liveBeenden();
 });
 
-// Louis ersetzt bzw. löscht während der Pause den Körper, den Claude gerade fasen will
-async function pauseMitLouis(ersatz: "zylinder" | "loeschen") {
+// Der Nutzer ersetzt bzw. löscht während der Pause den Körper, den Claude gerade fasen will
+async function pauseMitNutzer(ersatz: "zylinder" | "loeschen") {
   const b = new Attrappe();
   liveStarten(b);
   await neueSzene();
@@ -1406,26 +1408,26 @@ async function pauseMitLouis(ersatz: "zylinder" | "loeschen") {
   return r;
 }
 
-await test("Nacharbeit L4: Louis ersetzt den Körper an der Pause – Claudes Aufruf bezieht die Kanten neu (kein Fehlgriff mit alten Tags) und nennt seine Arbeit", async () => {
-  const r = await pauseMitLouis("zylinder");
+await test("der Nutzer ersetzt den Körper an der Pause – Claudes Aufruf bezieht die Kanten neu (kein Fehlgriff mit alten Tags) und nennt seine Arbeit", async () => {
+  const r = await pauseMitNutzer("zylinder");
   assert.ok(r.ok, r.ok ? "" : `${r.f.kuerzel}: ${r.f.text}`);
-  assert.ok(r.r.warnungen?.some((w) => /Louis hat zwischendurch gearbeitet/.test(w)), JSON.stringify(r.r.warnungen));
+  assert.ok(r.r.warnungen?.some((w) => /Der Nutzer hat zwischendurch gearbeitet/.test(w)), JSON.stringify(r.r.warnungen));
 });
 
-await test("Nacharbeit LA11: scheitert der gehaltene Aufruf nach Louis' Änderung, trägt der Fehler „Louis hat zwischendurch gearbeitet“ in daten.warnungen", async () => {
-  const r = await pauseMitLouis("loeschen");
+await test("scheitert der gehaltene Aufruf nach einer Änderung des Nutzers, trägt der Fehler „… hat zwischendurch gearbeitet“ in daten.warnungen", async () => {
+  const r = await pauseMitNutzer("loeschen");
   assert.equal(r.ok, false);
   const w = r.ok ? [] : ((r.f.daten?.warnungen as string[] | undefined) ?? []);
-  assert.ok(w.some((x) => /Louis hat zwischendurch gearbeitet/.test(x)), JSON.stringify(r.ok ? r : r.f));
+  assert.ok(w.some((x) => /Der Nutzer hat zwischendurch gearbeitet/.test(x)), JSON.stringify(r.ok ? r : r.f));
 });
 
-await test("Nacharbeit L6a: Esc bricht einen an der Pause gehaltenen Aufruf sofort ab (vor der Schlange wie am Haltepunkt)", async () => {
+await test("Esc bricht einen an der Pause gehaltenen Aufruf sofort ab (vor der Schlange wie am Haltepunkt)", async () => {
   const alt = ZEITEN.pauseMaxMs;
   ZEITEN.pauseMaxMs = 5000;
   const b = new Attrappe();
   liveStarten(b);
   await neueSzene();
-  livePauseSetzen("louis");
+  livePauseSetzen("nutzer");
   const t0 = Date.now();
   const f = fehlerVon(ausfuehren("auswahl.setzen", { objekte: [] }, kontext()));
   await schlaf(50);
@@ -1448,7 +1450,7 @@ await test("Nacharbeit L6a: Esc bricht einen an der Pause gehaltenen Aufruf sofo
   liveBeenden();
 });
 
-await test("Nacharbeit L6c: eine zweite Übergabe ersetzt die erste – die erste antwortet sofort „wartet“ mit ersetzt; Louis' Wahl gilt der gezeigten", async () => {
+await test("eine zweite Übergabe ersetzt die erste – die erste antwortet sofort „wartet“ mit ersetzt; die Wahl des Nutzers gilt der gezeigten", async () => {
   liveStarten(new Attrappe());
   const gewaehlt: string[] = [];
   uebergabeAusfuehrerSetzen(async (wahl, u) => (gewaehlt.push(`${wahl}:${u.name}`), { neu: [], stand: 1 }));
@@ -1467,7 +1469,7 @@ await test("Nacharbeit L6c: eine zweite Übergabe ersetzt die erste – die erst
   liveBeenden();
 });
 
-await test("Nacharbeit LA7: projekt.neu nach dem Auftrag lässt den Auftrag stehen – „Fertig: n“ zählt ab dem Laden, „Alles zurück“ führt zum geladenen Stand", async () => {
+await test("projekt.neu nach dem Auftrag lässt den Auftrag stehen – „Fertig: n“ zählt ab dem Laden, „Alles zurück“ führt zum geladenen Stand", async () => {
   liveStarten(new Attrappe());
   await neueSzene();
   await ausfuehren("befehl.ausfuehren", { id: "koerper.quader", antworten: ["@0,0,0", "20 20", "10"] }, kontext());
@@ -1482,7 +1484,7 @@ await test("Nacharbeit LA7: projekt.neu nach dem Auftrag lässt den Auftrag steh
   liveBeenden();
 });
 
-await test("Nacharbeit LA13: arbeitet Claude nach „fertig“ weiter, ist der Auftrag wieder offen", async () => {
+await test("arbeitet Claude nach „fertig“ weiter, ist der Auftrag wieder offen", async () => {
   liveStarten(new Attrappe());
   await neueSzene();
   await ausfuehren("live.auftrag", { titel: "Halter" }, kontext());
@@ -1495,13 +1497,13 @@ await test("Nacharbeit LA13: arbeitet Claude nach „fertig“ weiter, ist der A
   liveBeenden();
 });
 
-await test("Nacharbeit L1: _intern.beendenFreigabe (app.beenden fragt vorher) hält Stopp und Pause ein", async () => {
+await test("_intern.beendenFreigabe (app.beenden fragt vorher) hält Stopp und Pause ein", async () => {
   liveStarten(new Attrappe());
   await neueSzene();
   liveStopp();
   assert.equal((await fehlerVon(ausfuehren("_intern.beendenFreigabe", {}, kontext()))).kuerzel, "gestoppt");
   liveFreigeben();
-  livePauseSetzen("louis");
+  livePauseSetzen("nutzer");
   let fertig = false;
   const lauf = ausfuehren("_intern.beendenFreigabe", {}, kontext()).then(() => void (fertig = true));
   await schlaf(60);
@@ -1512,7 +1514,7 @@ await test("Nacharbeit L1: _intern.beendenFreigabe (app.beenden fragt vorher) h�
   liveBeenden();
 });
 
-await test("Nacharbeit LA9: „In meine Szene einfügen“, während Louis selbst einen Befehl offen hat – sein Befehl endet vorher, das Eingefügte bleibt (ein ersetzender Schritt überschreibt es nicht)", async () => {
+await test("„In meine Szene einfügen“, während der Nutzer selbst einen Befehl offen hat – sein Befehl endet vorher, das Eingefügte bleibt (ein ersetzender Schritt überschreibt es nicht)", async () => {
   const { befehlAnmelden } = await import("../src/befehle/register.ts");
   const R = await import("../src/befehle/rahmen.ts");
   liveStarten(new Attrappe());
@@ -1550,7 +1552,7 @@ await test("Nacharbeit LA9: „In meine Szene einfügen“, während Louis selbs
   liveBeenden();
 });
 
-await test("Review Nacharbeit (API 1): Stopp, während ein Stapelschritt noch rechnet (Befehl aktiv, nichts übernommen) – `gestoppt`, zurückgesetzt", async () => {
+await test("Stopp, während ein Stapelschritt noch rechnet (Befehl aktiv, nichts übernommen) – `gestoppt`, zurückgesetzt", async () => {
   const { befehlAnmelden } = await import("../src/befehle/register.ts");
   let losRechnen: () => void = () => {};
   let rechnet: () => void = () => {};
@@ -1574,29 +1576,29 @@ await test("Review Nacharbeit (API 1): Stopp, während ein Stapelschritt noch re
   liveBeenden();
 });
 
-await test("Review Nacharbeit (GPT P1): Esc an der Pause mitten in Claudes Rezept nimmt Louis' Schritt von zwischendurch nicht zurück", async () => {
+await test("Esc an der Pause mitten in Claudes Rezept nimmt den Schritt des Nutzers von zwischendurch nicht zurück", async () => {
   const { liveGehalten } = await import("../src/fern/live.ts");
   const alt = ZEITEN.pauseMaxMs;
   ZEITEN.pauseMaxMs = 5000;
   liveStarten(new Attrappe());
   await neueSzene();
-  const louis = await louisQuader("Louis alt", [100, 0, 0]);
+  const eigen = await nutzerQuader("Nutzer alt", [100, 0, 0]);
   const rez = { name: "Paar", parameter: {}, schritte: [quaderParam(0, "$a"), quaderParam(20, "$b")], ergebnis: ["$a", "$b"] };
   let n = 0;
   const aus = effect(() => {
     void stand.value;
-    if (++n === 2) livePauseSetzen("louis"); // nach dem ersten Schritt des Rezepts
+    if (++n === 2) livePauseSetzen("nutzer"); // nach dem ersten Schritt des Rezepts
   });
   const f = fehlerVon(ausfuehren("rezept.anlegen", rez, kontext()));
   for (let i = 0; i < 300 && !(livePause.peek() && liveGehalten.peek() > 0); i++) await schlaf(10);
   aus();
   assert.ok(liveGehalten.peek() > 0, "das Rezept wartet an der Pause");
   const z = zustand.peek();
-  mitHerkunft({ quelle: "nutzer" }, () => uebernehmen("Umbenennen", { szene: mitObjekt(z.szene, { ...z.szene.objekte.get(louis.id)!, name: "Louis neu" } as SzObjekt), auswahl: z.auswahl }));
+  mitHerkunft({ quelle: "nutzer" }, () => uebernehmen("Umbenennen", { szene: mitObjekt(z.szene, { ...z.szene.objekte.get(eigen.id)!, name: "Nutzer neu" } as SzObjekt), auswahl: z.auswahl }));
   assert.equal(liveEsc(), true);
   const e = await f;
   assert.equal(e.kuerzel, "abgebrochen", e.text);
-  assert.equal(zustand.peek().szene.objekte.get(louis.id)?.name, "Louis neu", "Louis' Umbenennen bleibt");
+  assert.equal(zustand.peek().szene.objekte.get(eigen.id)?.name, "Nutzer neu", "das Umbenennen des Nutzers bleibt");
   assert.equal(e.daten?.zurueckgesetzt, false);
   assert.doesNotMatch(e.text, /nichts geändert/);
   liveWeiter();
@@ -1604,7 +1606,7 @@ await test("Review Nacharbeit (GPT P1): Esc an der Pause mitten in Claudes Rezep
   liveBeenden();
 });
 
-await test("Nacharbeit (Review GPT): Stopp setzt auch einen Stapel mit beiFehler „stoppen“ zurück", async () => {
+await test("Stopp setzt auch einen Stapel mit beiFehler „stoppen“ zurück", async () => {
   liveStarten(new Attrappe());
   await neueSzene();
   const aus = stoppNach(1);
@@ -1616,7 +1618,7 @@ await test("Nacharbeit (Review GPT): Stopp setzt auch einen Stapel mit beiFehler
   liveBeenden();
 });
 
-await test("Nacharbeit (Review GPT): wählt Louis im Chat eine Übergabe, die schon in der Leiste wartet, ist sie erledigt – kein zweites Einfügen", async () => {
+await test("wählt der Nutzer im Chat eine Übergabe, die schon in der Leiste wartet, ist sie erledigt – kein zweites Einfügen", async () => {
   liveStarten(new Attrappe());
   const gewaehlt: string[] = [];
   uebergabeAusfuehrerSetzen(async (wahl, u) => (gewaehlt.push(`${wahl}:${u.name}`), { neu: ["x"], stand: 1 }));
@@ -1631,7 +1633,7 @@ await test("Nacharbeit (Review GPT): wählt Louis im Chat eine Übergabe, die sc
   liveBeenden();
 });
 
-await test("Review Nacharbeit (GPT P2, API 5): scheitert eine im Chat gewählte Übergabe B, ersetzt sie die wartende A – Louis' spätere Wahl von B geht nicht an A; der Grund steht im Ergebnis", async () => {
+await test("scheitert eine im Chat gewählte Übergabe B, ersetzt sie die wartende A – die spätere Wahl von B geht nicht an A; der Grund steht im Ergebnis", async () => {
   liveStarten(new Attrappe());
   const gewaehlt: string[] = [];
   let oeffnenKlappt = false;
@@ -1656,7 +1658,7 @@ await test("Review Nacharbeit (GPT P2, API 5): scheitert eine im Chat gewählte 
   liveBeenden();
 });
 
-await test("Review Nacharbeit (eigener Fund): eine im Chat gewählte Übergabe fährt nicht in einen laufenden Fernaufruf – belegt, nichts eingefügt", async () => {
+await test("eine im Chat gewählte Übergabe fährt nicht in einen laufenden Fernaufruf – belegt, nichts eingefügt", async () => {
   liveStarten(new Attrappe());
   await neueSzene();
   const gewaehlt: string[] = [];
@@ -1675,5 +1677,5 @@ await test("Review Nacharbeit (eigener Fund): eine im Chat gewählte Übergabe f
   liveBeenden();
 });
 
-console.log(`\nAlle ${n} Live-Tests (Abschnitt E) bestanden (Kern: ${kernArt}).`);
+console.log(`\nAlle ${n} Live-Tests bestanden (Kern: ${kernArt}).`);
 process.exit(0);

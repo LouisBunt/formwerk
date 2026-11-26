@@ -1,7 +1,7 @@
-// Netz-BVH (Plan „Ideen 1–10“ §2.1 G10a, Paket W2-3): Weltnetz + three-mesh-bvh (indirect wie analyse/wand.ts),
+// Netz-BVH: Weltnetz + three-mesh-bvh (indirect wie analyse/wand.ts),
 // dazu ein Cache je (Kern, Handle, Qualität, Matrix), nächster Punkt und Strahl. Rein bis auf bvhVon (holt das Netz
-// über `tessellieren`). Nutzer: Netzschnitt (schnitt.ts), Armierung (F9: Fugen per nächstem Punkt, Austritt per
-// Strahl, Querschnitte), Scharnier-Bewegung (F7), STL-Zerleger (SZ).
+// über `tessellieren`). Nutzer: Netzschnitt (schnitt.ts), Armierung (Fugen per nächstem Punkt, Austritt per
+// Strahl, Querschnitte), Scharnier-Bewegung, STL-Zerleger.
 //
 // Weltnetz: Eckpunkte mit der Matrix abgebildet (spaltenweise wie three.js; starr, gespiegelt, gleichmäßig skaliert –
 // auch allgemein affin, Normalen dann mit der inversen Transponierten). Bei Spiegelung (det < 0) wird die
@@ -12,10 +12,10 @@
 // ein Eintrag bleibt also gültig, bis er verdrängt oder vergessen wird. Je Kern eine eigene Ablage (WeakMap), damit
 // zwei Kerne (Tests, Worker-Neustart mit Umschreibtabelle) sich nicht vermischen. Grenzen: BVH_MAX Einträge und
 // DREIECKE_MAX Dreiecke insgesamt (der älteste fällt zuerst). Der Cache hält KEINE Kern-Handles, er belegt und gibt
-// nichts frei (Handle-Eigentum §1.3 Nr. 15 bleibt unberührt). `bvhVergessen` räumt nach Belieben auf.
+// nichts frei (das Handle-Eigentum bleibt unberührt). `bvhVergessen` räumt nach Belieben auf.
 // Abbruch: Das Netz wird ohne Signal geholt (ein abgebrochener Befehl lässt es für den nächsten im Cache); nur das
 // Warten des Aufrufers endet mit „abgebrochen“.
-// Große Netze (Plan §5.4 Nr. 6): Aufbau und Abfragen sind synchron – im UI-Faden nur für Körper aus dem Kern,
+// Große Netze: Aufbau und Abfragen sind synchron – im UI-Faden nur für Körper aus dem Kern,
 // große STL-Netze im Worker rechnen.
 
 import { BufferAttribute, BufferGeometry, Vector3 } from "three";

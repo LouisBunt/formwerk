@@ -1,9 +1,9 @@
-// Bild-Relief (BR v1, Paket W2-8) in der echten App: Befehlssuche „hueforge“ → Dialog (im Testmodus: keiner) → Pfad eines
+// Bild-Relief in der echten App: Befehlssuche „hueforge“ → Dialog (im Testmodus: keiner) → Pfad eines
 // echten PNGs ins Feld „Bild“ (Hauptprozess liest über datei-lesen, createImageBitmap dekodiert) → Panel mit Abschnitten,
-// eigene Vorschau zeichnet (Dreiecke > 0, Draufsicht umschaltbar), Wechselhöhe wie eingegeben (F13: kein Schichtraster,
+// eigene Vorschau zeichnet (Dreiecke > 0, Draufsicht umschaltbar), Wechselhöhe wie eingegeben (kein Schichtraster,
 // 0,83 bleibt 0,83) → Enter schreibt 3MF + STL (Testmodus: in den Test-Nutzerordner); das 3MF trägt kein Ereignis, die
 // Meldung nennt „Farbwechsel bei Z 0,83 mm – im Slicer setzen“. Das PNG baut ein kleiner Encoder hier (Verlauf 64 × 16).
-// Privater Build (mit den Patch-Zeilen für Katalog/start.tsx/App2.tsx):
+// Mit eigenem Build:
 //   npx vite build --outDir /tmp/…/dist-x && FORMWERK_DIST=/tmp/…/dist-x npx playwright test -c e2e/playwright.config.ts e2e/relief.spec.ts
 import { expect, test } from "@playwright/test";
 import { strFromU8, unzipSync } from "fflate";
@@ -104,7 +104,7 @@ test("Maße: Breite 64 → Höhe 16; Wechselhöhe folgt der Basis (0,6), 0,83 bl
   await s.seite.screenshot({ path: test.info().outputPath("relief-fenster.png") });
 });
 
-test("Enter schreibt 3MF (ohne Ereignis, F13) und STL in den Nutzerordner, Meldung „Farbwechsel bei Z 0,83 mm – im Slicer setzen“; keine Seitenfehler", async () => {
+test("Enter schreibt 3MF (ohne Ereignis) und STL in den Nutzerordner, Meldung „Farbwechsel bei Z 0,83 mm – im Slicer setzen“; keine Seitenfehler", async () => {
   await s.seite.keyboard.press("Enter");
   await expect(s.seite.getByTestId("relief-vorschau")).toHaveCount(0);
   await expect(s.seite.locator(".meldung2")).toContainText("Relief gespeichert");

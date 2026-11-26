@@ -1,4 +1,4 @@
-// Bohrung in Netzkörper (F13 A8) – koerper.bohrung per Fern mit „@x,y,z|<netz-id>“. Sollwerte analytisch:
+// Bohrung in Netzkörper – koerper.bohrung per Fern mit „@x,y,z|<netz-id>“. Sollwerte analytisch:
 //   1. STL-Würfel 20 (x, y −10 … 10, z 0 … 20), M3 Durchgang normal (Ø 3,6) mittig durch → V = 8 000 − 64,8π
 //      = 7 796,42 (rel. 2e-3), dicht, bleibt Netzkörper, ein Schritt
 //   2. Senkkopf → Senkung vorhanden: V = 8 000 − π·rs²·20 − (Kegelstumpf(rk, rs, rk − rs) − π·rs²·(rk − rs))

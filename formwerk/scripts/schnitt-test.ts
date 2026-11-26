@@ -1,6 +1,6 @@
-// Netzschnitt und BVH (Plan „Ideen 1–10“ §2.1 G10a, Paket W2-3). Sollwerte analytisch: Flächen regelmäßiger
+// Netzschnitt und BVH. Sollwerte analytisch: Flächen regelmäßiger
 // Vielecke, Kreis-Schranken aus der Netz-Toleranz, Quader-Maße – nie aus dem Code selbst.
-// Abnahme W2-3: Zylindernetz-Schnitt Kreisfläche ± 0,1 %; Ecke liegt in der Ebene; koplanare Dreiecke, Löcher und
+// Abnahme: Zylindernetz-Schnitt Kreisfläche ± 0,1 %; Ecke liegt in der Ebene; koplanare Dreiecke, Löcher und
 // offene Netze → saubere Schleifen bzw. klare Meldung.
 // 1. rein (ohne Kern): handgebaute Netze (je Fläche eigene Eckpunkte wie der Kern), BVH-Abfragen, Cache mit
 //    Schein-Kern, Glätten, Nachabtasten, Fingerabdruck
@@ -105,7 +105,7 @@ if (!kernArg) {
     }
   });
 
-  await test("F10-R1: Quader 60×30×6 bei z 0,1 → 1 Schleife CCW, Fläche 1800, 4 Ecken", () => {
+  await test("Quader 60×30×6 bei z 0,1 → 1 Schleife CCW, Fläche 1800, 4 Ecken", () => {
     const e = netzSchnitt(quaderNetz([0, 0, 0], [60, 30, 6]), zEbene(0.1));
     assert.equal(e.schleifen.length, 1);
     const s = e.schleifen[0];
@@ -134,7 +134,7 @@ if (!kernArg) {
     istNahe(flaeche(e.huelle), vieleck(48, 10), "Hülle = Außen gefüllt", 1e-3);
   });
 
-  await test("F10-R3 Ecke in der Ebene: gestapelte Quader (Stufe bei z 0,1), oben/unten, koplanar gemeldet", () => {
+  await test("Ecke in der Ebene: gestapelte Quader (Stufe bei z 0,1), oben/unten, koplanar gemeldet", () => {
     const b = new Bau();
     quader(b, [0, 0, 0], [60, 30, 0.1]);
     quader(b, [0, 0, 0.1], [30, 30, 6]);
@@ -233,7 +233,7 @@ if (!kernArg) {
     }
     const sw = schweissen(q.positionen);
     assert.equal(sw.anzahl, 4 * 40, "Rohr: 40 Ecken × 4 Ringe nach dem Verschweißen");
-    // Viele Schnitte durch dasselbe Netz (F9-Stationen): BVH spart die Dreiecke außerhalb
+    // Viele Schnitte durch dasselbe Netz (Stationen der Armierung): BVH spart die Dreiecke außerhalb
     const gross = rohrNetz(10, 6, 2000, 0, 200);
     const nbG = netzBvh(gross);
     netzSchnitt(nbG, zEbene(1));
@@ -293,13 +293,13 @@ if (!kernArg) {
     assert.equal(np.tag, 101);
     assert.equal(naechsterPunkt(nb, [30, 15, 10], { maxAbstand: 3 }), null);
     assert.equal(naechsterPunkt(nb, [-3, 15, 3])!.abstand, 3, "seitlich");
-    // Regression (GPT-Review W2-3, Fund 1): kleines Netz = ein Blatt an der Wurzel – maxAbstand gilt trotzdem
+    // Regression: kleines Netz = ein Blatt an der Wurzel – maxAbstand gilt trotzdem
     const eins = netzBvh({ positionen: [0, 0, 0, 1, 0, 0, 0, 1, 0], indizes: [0, 1, 2] });
     assert.equal(naechsterPunkt(eins, [0, 0, 100], { maxAbstand: 1 }), null);
     assert.equal(naechsterPunkt(eins, [0, 0, 100])!.abstand, 100);
   });
 
-  await test("Regression (GPT-Review W2-3, Fund 3): Ebenen-Toleranz hängt nicht an fernen x/y-Lagen", () => {
+  await test("Regression: Ebenen-Toleranz hängt nicht an fernen x/y-Lagen", () => {
     // Würfel 10³ bei x = y = 1e6 (Float32 dort auf 0,0625 genau): waagrechter Schnitt bei z 0,1 bleibt 10 × 10
     const b = new Bau();
     quader(b, [1e6, 1e6, 0], [1e6 + 10, 1e6 + 10, 10]);
@@ -368,7 +368,7 @@ if (!kernArg) {
     assert.deepEqual(bvhCacheStand(k1), { eintraege: 0, dreiecke: 0, netze: 0 });
   });
 
-  await test("Glätten, Nachabtasten, Fingerabdruck (F10)", () => {
+  await test("Glätten, Nachabtasten, Fingerabdruck", () => {
     // Knick < 0,5° fällt weg, 1° bleibt; Stücke unter 0,01 fallen weg
     const w = (g: number): P2 => [10 + 10 * Math.cos((g * Math.PI) / 180), 10 * Math.sin((g * Math.PI) / 180)];
     const ring: P2[] = [[0, 0], [5, 0], [10, 0.0001], [10, 0], [20, 0], [20, 10], [0, 10]];
@@ -455,7 +455,7 @@ await test(`[${kernArt}] Quader: Ebene durch den Deckel (koplanar) und durch den
 
 await test(`[${kernArt}] Abnahme: Ecke liegt in der Ebene – Stufe bei z 0,1 (Boolean), saubere Schleifen`, async () => {
   const q = await quaderK([0, 0, 0], [60, 30, 6]);
-  const w = await quaderK([30, -1, 0.1], [31, 32, 7]); // Werkzeug tritt aus (§1.3 Nr. 10), nur die Stufe bei 0,1 ist maßgebend
+  const w = await quaderK([30, -1, 0.1], [31, 32, 7]); // Werkzeug tritt aus, nur die Stufe bei 0,1 ist maßgebend
   const stufe = await abziehen(q, w);
   const netz = await exportNetz(stufe);
   const oben = netzSchnitt(netz, zEbene(0.1));

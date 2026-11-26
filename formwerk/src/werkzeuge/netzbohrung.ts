@@ -1,4 +1,4 @@
-// Bohrung in Netzkörper (F13 A8): `koerper.bohrung` nimmt auch Netzkörper. Ort = Punkt auf dem Netz (Klick mit
+// Bohrung in Netzkörper: `koerper.bohrung` nimmt auch Netzkörper. Ort = Punkt auf dem Netz (Klick mit
 // Netz-Treffer bzw. Fern „@x,y,z|<netz-id>“); die Normale wird über die koplanaren Dreiecke am Punkt gemittelt (nach
 // Fläche gewichtet) – weicht ein Dreieck im halben Lochradius um mehr als 1° davon ab, ist die Fläche dort nicht eben.
 // Größe, Typ, Zugaben, Senkung und Tropfen wie beim Körper (lochAufbau, Bestand); die Werkzeuge baut der Werkzeugbau

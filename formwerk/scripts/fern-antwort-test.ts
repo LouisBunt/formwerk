@@ -1,7 +1,7 @@
 import { netzBefehleAnmelden } from "../src/netz/befehle.ts";
 // Fern-Kurzschrift (src/fern/antwort.ts) gegen künstliche Anforderungen: Punkte, Zahlen mit leeren Feldern,
 // Achsen, Optionen und Gruppen, die JSON-Formen, Reihenfolge der Regeln und das Abbild der Anforderung – mit den
-// Feldarten des Rahmen-Kerns G2a (W1-1): „feld=wert“, Text in Anführungszeichen, {feld, wert}, {text}. Dazu die
+// Feldarten des Rahmen-Kerns: „feld=wert“, Text in Anführungszeichen, {feld, wert}, {text}. Dazu die
 // Skript-Hilfen (src/befehle/skript.ts) ohne Kern – gültige Params, Verweise, Anmeldung – und der Verteiler der
 // Oberfläche (src/fern/verteiler.ts): strenge Params, Sperre für ändernde Aufrufe, Fehlerbild. Die Beispiele selbst
 // laufen mit Kern in scripts/fern-befehl-test.ts.
@@ -53,7 +53,7 @@ const bohrung = frage({
   info: [{ name: "Loch", wert: "Ø 3,4 mm (ISO 273 mittel)" }],
 });
 const boolean = frage({ hinweis: "Art wählen", fertigErlaubt: true, wahl: [{ wert: "vereinen", name: "Vereinen", taste: "v", an: true }, { wert: "abziehen", name: "Abziehen", taste: "a" }, { wert: "schneiden", name: "Schneiden", taste: "s" }] });
-// G2a: alle Feldarten – Zahlen und Text in der Leiste, Regler/Schalter/Datei/Text auf der Seite, dazu eine Gruppe
+// Rahmen-Kern: alle Feldarten – Zahlen und Text in der Leiste, Regler/Schalter/Datei/Text auf der Seite, dazu eine Gruppe
 const HOEHE_FELD = { name: "Höhe", id: "hoehe", art: "regler", wert: 5, min: 1, max: 50, schritt: 0.5, ort: "seite", abschnitt: "Maße", startwert: 5 } as Parameters<typeof frage>[0] extends { felder?: (infer F)[] } ? F : never;
 const textFrage = frage({
   hinweis: "Text setzen",
@@ -212,9 +212,9 @@ test("Was zod als SkriptAntwort durchlässt, legt die Auslegung ohne Ausnahme au
   }
 });
 
-// ── G2a: Felder (W1-1) ───────────────────────────────────────────────────────────────────────────────────
+// ── Rahmen-Kern: Felder ──────────────────────────────────────────────────────────────────────────────────
 
-test("G2a „feld=wert“ auf ein Zahlenfeld der Leiste: „werte“ (übrige wie angezeigt), min/max, Ausdrücke, „_“", () => {
+test("„feld=wert“ auf ein Zahlenfeld der Leiste: „werte“ (übrige wie angezeigt), min/max, Ausdrücke, „_“", () => {
   assert.deepEqual(ja("breite=40", textFrage), { art: "werte", werte: [40, 20] });
   assert.deepEqual(ja("Breite = 2,5cm", textFrage), { art: "werte", werte: [25, 20] });
   assert.deepEqual(ja("tiefe=50/2", textFrage), { art: "werte", werte: [30, 25] });
@@ -231,7 +231,7 @@ test("G2a „feld=wert“ auf ein Zahlenfeld der Leiste: „werte“ (übrige wi
   nein("y=_", verschieben, /Mindestens eine Zahl/);
 });
 
-test("G2a Text: „text=\"…\"“, „\"…\"“, {text}, Rest bis zum Ende, Escapes; ohne Textfeld nicht", () => {
+test("Text: „text=\"…\"“, „\"…\"“, {text}, Rest bis zum Ende, Escapes; ohne Textfeld nicht", () => {
   assert.deepEqual(ja('text="Hallo"', textFrage), { art: "text", text: "Hallo" });
   assert.deepEqual(ja('"Hallo"', textFrage), { art: "text", text: "Hallo" });
   assert.deepEqual(ja("Text=Hallo Welt", textFrage), { art: "text", text: "Hallo Welt" }, "ohne Anführungszeichen: der Rest");
@@ -249,7 +249,7 @@ test("G2a Text: „text=\"…\"“, „\"…\"“, {text}, Rest bis zum Ende, Es
   nein({ feld: "text", wert: 5 }, textFrage, /Feld „Text“ nimmt einen Text/);
 });
 
-test("G2a Regler, Schalter, Datei auf der Seite: „feld“ mit der Id, an/aus-Wörter, Endungen, min/max", () => {
+test("Regler, Schalter, Datei auf der Seite: „feld“ mit der Id, an/aus-Wörter, Endungen, min/max", () => {
   assert.deepEqual(ja("hoehe=12", textFrage), { art: "feld", feld: "hoehe", wert: 12 });
   assert.deepEqual(ja("Höhe=12,5", textFrage), { art: "feld", feld: "hoehe", wert: 12.5 });
   assert.deepEqual(ja({ feld: "hoehe", wert: 7 }, textFrage), { art: "feld", feld: "hoehe", wert: 7 });
@@ -267,7 +267,7 @@ test("G2a Regler, Schalter, Datei auf der Seite: „feld“ mit der Id, an/aus-W
   nein("schrift=/tmp/bild.png", textFrage, /Feld „Schrift“: erlaubt sind \.ttf, \.otf/);
 });
 
-test("G2a Reihenfolge: Gruppe vor Feld, unbekannter Name nennt Gruppen und Felder, Zahlen nur für die Leiste", () => {
+test("Reihenfolge: Gruppe vor Feld, unbekannter Name nennt Gruppen und Felder, Zahlen nur für die Leiste", () => {
   assert.deepEqual(ja("stil=duenn", textFrage), { art: "wahl", wert: "duenn", gruppe: "stil" });
   const beides = frage({ felder: [{ name: "Stil", id: "stil", art: "text", ort: "seite" }], gruppen: [{ id: "stil", name: "Stil", optionen: [{ wert: "fett", name: "Fett", an: true }] }] });
   assert.deepEqual(ja("stil=fett", beides), { art: "wahl", wert: "fett", gruppe: "stil" }, "die Gruppe hat Vorrang");
@@ -285,14 +285,14 @@ test("G2a Reihenfolge: Gruppe vor Feld, unbekannter Name nennt Gruppen und Felde
   assert.deepEqual(ja("fertig", nurSeite), { art: "fertig" });
 });
 
-test("G2a Beispiele und Abbild: Leisten-Zahlen, Text in Anführungszeichen, zwei Einzelfelder; alle Feld-Schlüssel, rueckgaengig", () => {
+test("Beispiele und Abbild: Leisten-Zahlen, Text in Anführungszeichen, zwei Einzelfelder; alle Feld-Schlüssel, rueckgaengig", () => {
   assert.deepEqual(beispiele(textFrage), ["<Breite> <Tiefe>", '"<Text>"', "hoehe=<Höhe>", "kursiv=an", "fertig", "stil=duenn"]);
   assert.deepEqual(beispiele(frage({ felder: [{ name: "Kursiv", id: "kursiv", art: "schalter", an: true }, { name: "Schrift", id: "schrift", art: "datei" }] })), ["kursiv=aus", 'schrift="<Schrift>"']);
   const b = anforderungBild({ ...textFrage, rueckgaengig: "zurueck", wahl: [{ wert: "zurueck", name: "Zurück", taste: "Rücktaste" }] }, "test.text");
   assert.deepEqual(b.felder[0], { name: "Breite", id: "breite", einheit: "mm", wert: 30, min: 10, max: 200 });
   assert.deepEqual(b.felder[2], { name: "Text", id: "text", art: "text", text: "" });
   assert.deepEqual(b.felder[3], { name: "Höhe", id: "hoehe", art: "regler", wert: 5, min: 1, max: 50, schritt: 0.5, ort: "seite", abschnitt: "Maße", startwert: 5 });
-  // Protokoll 2: kein Profilpfad mehr im Abbild, auch wenn der Rahmen (vor F13) noch einen setzt
+  // Protokoll 2: kein Profilpfad mehr im Abbild, auch wenn der Rahmen (vor 0.8.6) noch einen setzt
   const mitProfil = anforderungBild(frage({ felder: [{ ...HOEHE_FELD, profilwert: { pfad: "passung.spielGehaeuse", herkunft: "Startwert" } } as typeof HOEHE_FELD] }), "test.text");
   assert.equal("profilwert" in mitProfil.felder[0]!, false);
   assert.deepEqual(b.felder[4], { name: "Kursiv", id: "kursiv", art: "schalter", an: false, ort: "seite" });
@@ -303,7 +303,7 @@ test("G2a Beispiele und Abbild: Leisten-Zahlen, Text in Anführungszeichen, zwei
   assert.notEqual(b.felder[5].endungen, textFrage.felder[5].endungen, "Kopie, nicht dieselbe Liste");
 });
 
-test("G2a Protokoll: neue Antwortformen und erzeuger.setzen prüfen ihre Params streng; einmessen.* entfällt (v2)", () => {
+test("Protokoll: neue Antwortformen und erzeuger.setzen prüfen ihre Params streng; einmessen.* entfällt (v2)", () => {
   assert.ok(paramsPruefen("befehl.ausfuehren", { id: "x", antworten: ["breite=40", 'text="Hallo"', { feld: "breite", wert: 40 }, { feld: "kursiv", wert: true }, { text: "Hallo" }] }).ok);
   assert.equal(paramsPruefen("befehl.ausfuehren", { id: "x", antworten: [{ feld: "", wert: 1 }] }).ok, false);
   assert.equal(paramsPruefen("befehl.ausfuehren", { id: "x", antworten: [{ text: "a", feld: "b" }] }).ok, false);
@@ -359,7 +359,7 @@ test("skriptAnmelden: hängt die Hilfen an angemeldete Befehle, überspringt unb
   assert.equal(befehl("koerper.quader")?.skript, SKRIPTE["koerper.quader"]);
   assert.equal(befehl("datei.speichern")?.skript?.fern, false);
   for (const id of Object.keys(SKRIPTE)) assert.ok(befehl(id), `Hilfe zu ${id}, den der Katalog nicht kennt`);
-  // Ohne Eintrag in SKRIPTE keine Hilfe – eine nur hier angemeldete Id (seit F11 A3 hat transform.drehen eine)
+  // Ohne Eintrag in SKRIPTE keine Hilfe – eine nur hier angemeldete Id (transform.drehen hat inzwischen eine)
   befehlAnmelden({ id: "test.spaeter", name: "spaeter", suchbegriffe: [], gruppe: "messen", typ: "werkzeug", kategorie: "bearbeiten", symbol: "·", beschreibung: "Test" });
   skriptAnmelden();
   assert.equal(befehl("test.spaeter")?.skript, undefined, "nicht gebaut: keine Hilfe");
@@ -389,7 +389,7 @@ await atest("Verteiler: unbekannte Methode, strenge Params (unbekannte Schlüsse
   const e = await ausfuehren("verlauf.rueckgaengig", { schritte: 0, quatsch: 1 }, kontext()).catch((x: unknown) => x);
   assert.ok(e instanceof FernFehler && e.kuerzel === "params");
   const probleme = (e.daten?.probleme ?? []) as { pfad: string; text: string }[];
-  // v2: ein unbekannter Schlüssel steht unter seinem eigenen Namen, mit Vorschlag und den erlaubten (F12 §A3)
+  // v2: ein unbekannter Schlüssel steht unter seinem eigenen Namen, mit Vorschlag und den erlaubten
   assert.deepEqual(probleme.map((x) => x.pfad).sort(), ["quatsch", "schritte"]);
   // B: bis (Stand oder Marke) ist dazugekommen
   assert.match(probleme.find((x) => x.pfad === "quatsch")!.text, /^unbekannter Schlüssel „quatsch“ – Erlaubt: schritte, bis, erwarteterStand$/);

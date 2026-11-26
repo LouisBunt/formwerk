@@ -132,6 +132,9 @@ version 2.1, available at
 Community Impact Guidelines were inspired by
 [Mozilla's code of conduct enforcement ladder][Mozilla CoC].
 
+The Contributor Covenant is released under the [Creative Commons Attribution 4.0 International License][CC BY 4.0];
+this file reproduces its text under that license – it is not covered by Formwerk's own license (MIT OR Apache-2.0).
+
 For answers to common questions about this code of conduct, see the FAQ at
 [https://www.contributor-covenant.org/faq][FAQ]. Translations are available at
 [https://www.contributor-covenant.org/translations][translations].
@@ -141,3 +144,4 @@ For answers to common questions about this code of conduct, see the FAQ at
 [Mozilla CoC]: https://github.com/mozilla/diversity
 [FAQ]: https://www.contributor-covenant.org/faq
 [translations]: https://www.contributor-covenant.org/translations
+[CC BY 4.0]: https://creativecommons.org/licenses/by/4.0/

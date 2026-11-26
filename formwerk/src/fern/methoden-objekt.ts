@@ -1,7 +1,7 @@
-// Fern-Methode objekt.aendern (F12 B2): Name, sichtbar, gesperrt, Farbe, Im Export, Gruppe, Platzierung, Ausrichten
+// Fern-Methode objekt.aendern: Name, sichtbar, gesperrt, Farbe, Im Export, Gruppe, Platzierung, Ausrichten
 // und ein Merkmal (entfernen bzw. an einen neuen Ort) – je Aufruf EIN Verlaufsschritt durch uebernehmen() mit allen
 // Nachführ-Haken (Ebenen, Maße, Druckhilfen). DOM-frei wie methoden-szene.ts (Test: scripts/fern-stapel-test.ts).
-// Louis hat Vorrang (belegt, solange sein Befehl läuft); Fern sperrt, entsperren und Gesperrtes ändern kann nur Louis.
+// Der Nutzer hat Vorrang (belegt, solange sein Befehl läuft); Fern sperrt, entsperren und Gesperrtes ändern kann nur er.
 //
 // Alle Kern-Arbeit (Hüllen, Merkmal nachrechnen) kommt zuerst, danach wird die Szene in einem Zug gebaut und
 // übernommen – ohne Warten dazwischen, damit das Kern-Aufräumen keine frischen Handles erwischt.
@@ -134,11 +134,11 @@ export async function objektAendernFern(p: Params<"objekt.aendern">, kx: FernKon
   befehlFrei("Objekt ändern");
   const objekte = [...new Map(p.ids.map((r) => objektRef(r)).map((o) => [o.id, o])).values()];
   const nurSperre = (["name", "sichtbar", "farbe", "imExport", "gruppe", "platzierung", "ausrichten", "merkmal", "darstellung"] as const).every((x) => p[x] === undefined);
-  // Objekt-Sperre (szene/sperre.ts): Fern sperrt, entsperren kann nur Louis; Gesperrtes ändert Fern nicht
+  // Objekt-Sperre (szene/sperre.ts): Fern sperrt, entsperren kann nur der Nutzer; Gesperrtes ändert Fern nicht
   for (const o of objekte) {
     if (!o.gesperrt) continue;
-    if (p.gesperrt === false) throw new FernFehler("verboten", `„${o.name}“ (${o.id}) ist gesperrt – entsperren kann nur Louis`, { stattdessen: SPERRE_STATTDESSEN });
-    if (!nurSperre) throw new FernFehler("verboten", `„${o.name}“ (${o.id}) ist gesperrt – Louis entsperrt es, dann geht die Änderung`, { stattdessen: SPERRE_STATTDESSEN });
+    if (p.gesperrt === false) throw new FernFehler("verboten", `„${o.name}“ (${o.id}) ist gesperrt – entsperren kann nur der Nutzer`, { stattdessen: SPERRE_STATTDESSEN });
+    if (!nurSperre) throw new FernFehler("verboten", `„${o.name}“ (${o.id}) ist gesperrt – der Nutzer entsperrt es, dann geht die Änderung`, { stattdessen: SPERRE_STATTDESSEN });
   }
   const teilArt = (o: SzObjekt) => o.art === "koerper" || o.art === "netz";
   if (p.imExport !== undefined || p.platzierung !== undefined || p.ausrichten !== undefined || p.darstellung !== undefined) {
@@ -150,7 +150,7 @@ export async function objektAendernFern(p: Params<"objekt.aendern">, kx: FernKon
     const da = ((objekte[0] as Koerper).merkmale ?? []).map((m) => m.id);
     throw new FernFehler("nicht_gefunden", `„${objekte[0]!.name}“ hat kein Merkmal ${p.merkmal.id}${da.length ? ` – da sind: ${da.join(", ")}` : " – es hat keine Merkmale"}`, { was: "objekt", id: p.merkmal.id });
   }
-  // F12 E2: Louis sieht, welche Objekte gemeint sind (kein Knopf im Katalog: nur Picks und Leuchten)
+  // Der Nutzer sieht, welche Objekte gemeint sind (kein Knopf im Katalog: nur Picks und Leuchten)
   if (kx.live) await kx.live.vorspiel(await planBauen({ befehl: "objekt.aendern", name: "Objekt ändern", parameter: { ...p, ids: undefined }, auswahl: { objekte: objekte.map((o) => o.id), teile: [] }, ohneWerkzeug: true }));
   if (p.ausrichten || p.merkmal) await kernNoetig(kx);
   const warnungen: string[] = [];
@@ -195,7 +195,7 @@ export async function objektAendernFern(p: Params<"objekt.aendern">, kx: FernKon
   befehlFrei("Objekt ändern");
   const z = zustand.peek();
   let szene: Szene = z.szene;
-  // Ausgerichtet wurde an den Hüllen von vorhin – hat Louis inzwischen den Bezug bewegt, gilt das nicht mehr
+  // Ausgerichtet wurde an den Hüllen von vorhin – hat der Nutzer inzwischen den Bezug bewegt, gilt das nicht mehr
   if (anObjekt && szene.objekte.get(anObjekt.id) !== anObjekt) throw new FernFehler("stand_veraltet", `„${anObjekt.name}“ hat sich während des Rechnens geändert – erneut versuchen`, { stand: stand.peek() });
   // Gruppe: Id oder Name (ohne Groß/klein); ein neuer Name legt sie an
   let gruppe: string | undefined;
@@ -224,9 +224,9 @@ export async function objektAendernFern(p: Params<"objekt.aendern">, kx: FernKon
     // Objekt aus der Szene JETZT (falls sich seit dem Auflösen etwas geändert hat, gilt das Neue)
     const jetzt = szene.objekte.get(alt.id);
     if (!jetzt) throw new FernFehler("nicht_gefunden", `„${alt.name}“ (${alt.id}) gibt es nicht mehr`, { was: "objekt", id: alt.id });
-    // Inzwischen gesperrt (Louis)? Dann wie beim Aufruf nur mit gesperrt: false
-    if (jetzt.gesperrt && !alt.gesperrt && (p.gesperrt === false || !nurSperre)) throw new FernFehler("verboten", `„${jetzt.name}“ (${jetzt.id}) wurde eben gesperrt – Louis entsperrt es, dann geht die Änderung`, { stattdessen: SPERRE_STATTDESSEN });
-    // Die Ausrichtung ist aus Lage und Hülle von vorhin gerechnet – hat Louis das Objekt inzwischen bewegt, gilt sie
+    // Inzwischen gesperrt (vom Nutzer)? Dann wie beim Aufruf nur mit gesperrt: false
+    if (jetzt.gesperrt && !alt.gesperrt && (p.gesperrt === false || !nurSperre)) throw new FernFehler("verboten", `„${jetzt.name}“ (${jetzt.id}) wurde eben gesperrt – der Nutzer entsperrt es, dann geht die Änderung`, { stattdessen: SPERRE_STATTDESSEN });
+    // Die Ausrichtung ist aus Lage und Hülle von vorhin gerechnet – hat der Nutzer das Objekt inzwischen bewegt, gilt sie
     // nicht mehr (sonst überschriebe sie seine neue Lage)
     if (p.ausrichten && jetzt !== alt) throw new FernFehler("stand_veraltet", `„${alt.name}“ hat sich während des Rechnens geändert – erneut versuchen`, { stand: stand.peek() });
     const vorher = jetzt;

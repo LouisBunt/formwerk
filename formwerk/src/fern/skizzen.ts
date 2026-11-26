@@ -1,7 +1,7 @@
-// F11 B7: Skizzen fernfähig – Elemente als Teile ({objekt: skizze, art: "element", tag: n}), teile.suchen über
+// Skizzen fernfähig – Elemente als Teile ({objekt: skizze, art: "element", tag: n}), teile.suchen über
 // Skizzenelemente, objekt.info einer Skizze (Modell, Status, Konflikte) und Punkte auf Elementen in der Kurzschrift
 // („@mitte|Skizze 1|5“). Gerechnet wird aus dem Skizzenmodell in der Weltlage der Skizzenebene – ohne Kern.
-// Nummern: Punkte und Elemente teilen einen Nummernkreis je Skizze (F11 §B1), deshalb trägt ein Teil art „element“
+// Nummern: Punkte und Elemente teilen einen Nummernkreis je Skizze, deshalb trägt ein Teil art „element“
 // beide; typ „punkt“ heißt Skizzenpunkt.
 import type { Vec3 } from "../kern2/protokoll.ts";
 import * as G from "../skizze/geom2d.ts";
@@ -53,7 +53,7 @@ export function elementKandidaten(o: SkizzenObjekt, mitObjekt: boolean): Element
   return aus.sort((x, y) => x.tag - y.tag);
 }
 
-// K2: Bedingungen und Maße einer Skizze als Kandidaten (nur mit typ „bedingung“/„mass“ gesucht). Mitte: beim Maß seine
+// Bedingungen und Maße einer Skizze als Kandidaten (nur mit typ „bedingung“/„mass“ gesucht). Mitte: beim Maß seine
 // Beschriftung, bei einer Bedingung die Mitte ihrer Bezüge.
 export function regelKandidaten(o: SkizzenObjekt, mitObjekt: boolean, geo: readonly ElementKandidat[] = elementKandidaten(o, false)): ElementKandidat[] {
   const m = o.modell;

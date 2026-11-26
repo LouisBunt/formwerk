@@ -1,4 +1,4 @@
-// Schlanke Menüleiste (F0-4, Plan §11): Datei · Bearbeiten · Ansicht · Hilfe. Tastenkürzel rechts kommen aus der
+// Schlanke Menüleiste: Datei · Bearbeiten · Ansicht · Hilfe. Tastenkürzel rechts kommen aus der
 // wirksamen Belegung (Standard + eigene, einstellungen.ts belegung) – eine Umbelegung steht sofort im Menü.
 // Tastatur: Alt allein öffnet „Datei“, ←/→ wechseln das Menü bzw. öffnen/schließen ein Untermenü, ↑/↓ wählen,
 // Enter/Leertaste lösen aus, Esc schließt (erst das Untermenü). Klick daneben schließt. Solange ein Menü offen ist,
@@ -17,6 +17,7 @@ import { belegung, einstellen, einstellungen } from "../../zustand/einstellungen
 import { aktiveAnsicht2 } from "../ansicht/bindung2.ts";
 import { schnitt, schnittBereich } from "../ansicht/schnitt.ts";
 import type { Voreinstellung } from "../ansicht/ansicht2.ts";
+import { kernHinweis } from "../kernhinweis.ts";
 import { zuletztListe } from "../projekt.ts";
 import { UPDATE_BEFEHL, updateSucht, updateSuchen } from "../update.ts";
 import { hilfeZeigen, tourStarten } from "../hilfe/zustand.ts";
@@ -106,6 +107,7 @@ export const MENUES: readonly Hauptmenue[] = [
       { name: "Im Slicer öffnen", id: "datei.imSlicer", gesperrt: !befehl("datei.imSlicer")?.ausfuehren || !kernBereit.value, titel: "Auswahl bzw. alles Sichtbare mit „Im Export“ als 3MF an den Slicer aus den Einstellungen (Standard OrcaSlicer)" },
       "—",
       { name: "Einstellungen …", id: "app.einstellungen", tun: () => einstellungenZeigen("allgemein") },
+      { name: "Plugins …", id: "app.plugins", tun: () => einstellungenZeigen("plugins"), titel: "Plugins an- und ausschalten, installieren, entfernen" },
       "—",
       { name: "Beenden", id: "app.beenden", tun: () => plattform.fenster("zu"), gesperrt: !plattform.istDesktop, titel: plattform.istDesktop ? "" : "Im Browser: Tab schließen" },
     ],
@@ -415,7 +417,28 @@ export function UeberFenster() {
         <p>CAD für den 3D-Druck – Direktmodellieren mit B-Rep (OpenCascade). Kein Drucker nötig: Maße gelten wie eingegeben, der Boden liegt bei Z = 0.</p>
         <dl>
           <dt>Kern</dt>
-          <dd>{kernBereit.value ? "bereit" : "startet …"}</dd>
+          <dd data-testid="ueber-kern">
+            {kernBereit.value ? "bereit" : "startet …"}
+            {typeof window !== "undefined" && window.formwerkKernKennung ? ` · Bau ${window.formwerkKernKennung}` : ""}
+          </dd>
+          {kernHinweis.value && (
+            <>
+              <dt>Achtung</dt>
+              <dd data-testid="ueber-kern-hinweis">
+                {kernHinweis.value}
+              </dd>
+            </>
+          )}
+          {typeof window !== "undefined" && (window as { formwerkOhneSandbox?: boolean }).formwerkOhneSandbox && (
+            <>
+              <dt>Sandbox aus</dt>
+              <dd data-testid="ueber-sandbox">
+                Formwerk läuft ohne Chromium-Sandbox (--no-sandbox): Oberfläche und Plugins sind nicht durch das Betriebssystem abgeschottet. Das
+                AppImage startet so, wo das System keine Nutzer-Namensräume erlaubt – mit erlaubten Nutzer-Namensräumen (unter Ubuntu ein
+                AppArmor-Profil) läuft es wieder abgeschottet.
+              </dd>
+            </>
+          )}
           <dt>Plattform</dt>
           <dd>{plattform.istDesktop ? "Desktop-App" : "Browser"}</dd>
           <dt>Drittanbieter</dt>

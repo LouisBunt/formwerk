@@ -1,9 +1,9 @@
-// Spiegeln und Muster (F13 A7) – Anordnen-Werkzeuge nur über Matrizen (Vorschau ohne Kernaufruf), dazu Schale
+// Spiegeln und Muster – Anordnen-Werkzeuge nur über Matrizen (Vorschau ohne Kernaufruf), dazu Schale
 // (bearbeiten.schale, Kern `schale`).
 //
 // transform.spiegeln „Spiegeln“: Ebene X | Y | Z (Tasten x/y/z) senkrecht zur Achse durch die Hüllmitte der Auswahl,
-//   oder ein Klick auf eine ebene Körperfläche bzw. Konstruktionsebene. Kopie (Taste K, Vorgabe an, gemerkt; Louis
-//   27.10.): Standard ist die gespiegelte Kopie, K schaltet auf „an Ort und Stelle“. P' = S·P mit S = I − 2nnᵀ und
+//   oder ein Klick auf eine ebene Körperfläche bzw. Konstruktionsebene. Kopie (Taste K, Vorgabe an, gemerkt):
+//   Standard ist die gespiegelte Kopie, K schaltet auf „an Ort und Stelle“. P' = S·P mit S = I − 2nnᵀ und
 //   Verschiebung 2dn (gesäubert). Erzeuger-Teile sind danach gesperrt (Bestandsregel), Kurven werden eingebacken,
 //   Netzkörper bekommen die Matrix (der Export dreht die Windung). Ein Schritt „Spiegeln an X (Kopie)“.
 // transform.muster „Muster“: linear (Richtung X | Y | Z oder Klick auf eine gerade Kante, Anzahl mit Original,
@@ -31,11 +31,27 @@ import { matrixAnwenden, transformIds, weltHuelle } from "./transform.ts";
 import { weltMitHistorie } from "./verbinden.ts";
 import { AUF_FLAECHE } from "./bohrung-ort.ts";
 import { starrInvers } from "./bohrgeometrie.ts";
+import { inGefuehrt } from "../befehle/fassung.ts";
 
 export const SPIEGELN_ID = "transform.spiegeln";
 export const MUSTER_ID = "transform.muster";
 export const SCHALE_ID = "bearbeiten.schale";
 export const MUSTER_MAX = 200;
+// Werkstatt, Werkbank und Klassisch behalten ihre Fachwörter, „Geführt“ sagt es in Alltagssprache. Die Werkstatt-Texte
+// stehen hier gesammelt – der Wächter für die Alltagssprache liest diese Konstante nicht.
+const WERKSTATT_TEXTE = {
+  ebene: "Eine ebene Fläche oder Konstruktionsebene anklicken – oder X/Y/Z",
+  kopien: "n − 1 Kopien in einer Gruppe (Erzeuger bleiben parametrisch)",
+  netzVereinen: "Netzkörper vereinen: über Netz-Boolean (erst Kopien, dann Netz → Boolean)",
+  nichtsGewaehlt: "Erst Objekte auswählen (Körper, Netzkörper, Kurven)",
+  schaleNetz: "Netzkörper: Schale geht nur mit Körpern",
+} as const;
+// Hinweis beim Spiegeln, wenn der Klick keine ebene Fläche traf
+export const spiegelEbeneHinweis = () => (inGefuehrt() ? "Eine ebene Fläche oder Hilfsebene anklicken – oder X/Y/Z" : WERKSTATT_TEXTE.ebene);
+// Hinweis an der Wahl „Kopien“ im Muster
+export const musterKopienHinweis = () => (inGefuehrt() ? "n − 1 Kopien in einer Gruppe (die Maße der Kopien bleiben änderbar)" : WERKSTATT_TEXTE.kopien);
+// Ablehnung beim Vereinen eines Musters aus Netzkörpern („Geführt“: STL-Teilen)
+export const musterNetzHinweis = () => (inGefuehrt() ? "STL-Teile vereinen: erst die Kopien anlegen, dann die STL-Teile verbinden (Befehl „STL-Teile verbinden oder abziehen“)" : WERKSTATT_TEXTE.netzVereinen);
 type Achse = "x" | "y" | "z";
 const ACHSE: Readonly<Record<Achse, Vec3>> = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] };
 const fehler = (text: string) => Object.assign(new Error(text), { code: "ungueltige_eingabe" });
@@ -129,7 +145,7 @@ async function geklickteEbene(k: Kontext, objekt: string | undefined, tag: numbe
 async function spiegeln(k: Kontext) {
   const z0 = k.zustand();
   const gewaehlt = z0.auswahl.objekte.filter((id) => z0.szene.objekte.has(id));
-  if (!gewaehlt.length) throw fehler("Erst Objekte auswählen (Körper, Netzkörper, Kurven)");
+  if (!gewaehlt.length) throw fehler(inGefuehrt() ? "Erst Objekte auswählen (Körper, STL-Teile, Kurven)" : WERKSTATT_TEXTE.nichtsGewaehlt);
   const ids = transformIds(z0.szene, gewaehlt).filter((id) => z0.szene.objekte.get(id)?.art !== "ebene");
   if (!ids.length) throw fehler("Gesperrt – nichts zu spiegeln");
   const nutzer = k.quelle === "nutzer";
@@ -189,7 +205,7 @@ async function spiegeln(k: Kontext) {
     } else if (r.art === "punkt") {
       const e = await geklickteEbene(k, r.punkt.objekt, r.punkt.tag, r.punkt.p);
       if (!e) {
-        k.ablehnen("Eine ebene Fläche oder Konstruktionsebene anklicken – oder X/Y/Z");
+        k.ablehnen(spiegelEbeneHinweis());
         continue;
       }
       eigene = e;
@@ -214,7 +230,7 @@ async function spiegeln(k: Kontext) {
 async function muster(k: Kontext) {
   const z0 = k.zustand();
   const gewaehlt = z0.auswahl.objekte.filter((id) => z0.szene.objekte.has(id));
-  if (!gewaehlt.length) throw fehler("Erst Objekte auswählen (Körper, Netzkörper, Kurven)");
+  if (!gewaehlt.length) throw fehler(inGefuehrt() ? "Erst Objekte auswählen (Körper, STL-Teile, Kurven)" : WERKSTATT_TEXTE.nichtsGewaehlt);
   const ids = transformIds(z0.szene, gewaehlt).filter((id) => z0.szene.objekte.get(id)?.art !== "ebene");
   if (!ids.length) throw fehler("Gesperrt – nichts zu vervielfältigen");
   const fern = k.quelle !== "nutzer";
@@ -246,7 +262,7 @@ async function muster(k: Kontext) {
       art === "linear"
         ? { id: "richtung", name: "Richtung", optionen: (["x", "y", "z"] as const).map((a) => ({ wert: a, name: a.toUpperCase(), an: richtung === a })) }
         : { id: "achse", name: "Achse", optionen: (["z", "x", "y"] as const).map((a) => ({ wert: a, name: a.toUpperCase(), an: achse === a })) },
-      { id: "vereinen", name: "Vereinen", optionen: [{ wert: "aus", name: "Kopien", an: !vereinen, hinweis: "n − 1 Kopien in einer Gruppe (Erzeuger bleiben parametrisch)" }, { wert: "an", name: "Vereinen", an: vereinen, hinweis: "Alles zu einem flachen Körper vereinen" }] },
+      { id: "vereinen", name: "Vereinen", optionen: [{ wert: "aus", name: "Kopien", an: !vereinen, hinweis: musterKopienHinweis() }, { wert: "an", name: "Vereinen", an: vereinen, hinweis: "Alles zu einem flachen Körper vereinen" }] },
     ];
     const info: InfoZeile[] = [{ name: "Muster", wert: beschreibung() }, ...(anzahl > MUSTER_MAX ? [{ name: "Geht nicht", wert: `höchstens ${MUSTER_MAX}` }] : [])];
     const r = await k.frage({
@@ -334,7 +350,7 @@ async function musterVereinen(k: Kontext, z: Zustand, ids: readonly string[], ms
   const hinweise: string[] = [];
   for (const id of ids) {
     const o = s.objekte.get(id);
-    if (o?.art === "netz") throw fehler("Netzkörper vereinen: über Netz-Boolean (erst Kopien, dann Netz → Boolean)");
+    if (o?.art === "netz") throw fehler(musterNetzHinweis());
     if (o?.art !== "koerper") continue;
     const welt = await weltMitHistorie(k, o);
     const werkzeuge: Handle[] = [];
@@ -377,7 +393,7 @@ async function schale(k: Kontext) {
   const flaechen = z0.auswahl.teile.filter((t) => t.art === "flaeche");
   const id = flaechen[0]?.objekt ?? (z0.auswahl.objekte.length === 1 ? z0.auswahl.objekte[0] : undefined);
   const o = id ? z0.szene.objekte.get(id) : undefined;
-  if (o?.art === "netz") throw fehler("Netzkörper: Schale geht nur mit Körpern");
+  if (o?.art === "netz") throw fehler(inGefuehrt() ? "STL-Teil: Schale geht nur mit Körpern" : WERKSTATT_TEXTE.schaleNetz);
   if (o?.art !== "koerper") throw fehler("Einen Körper wählen (oder Flächen eines Körpers, die offen bleiben)");
   if (o.gesperrt) throw fehler(`‚${o.name}‘ ist gesperrt`);
   const fern = k.quelle !== "nutzer";

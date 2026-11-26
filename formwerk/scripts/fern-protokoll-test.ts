@@ -2,6 +2,7 @@
 // und pfade.cjs (Transport). Weicht eine Seite ab, prüft der Server anders als die Oberfläche – das fällt sonst erst
 // im Betrieb auf. Läuft ohne Electron und ohne Kern:  node scripts/fern-protokoll-test.ts
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { ENDUNGEN, FAEHIGKEITEN, FEHLER, FERN_PROTOKOLL, METHODEN, METHODEN_NAMEN, PARAMS } from "../src/fern/protokoll.ts";
 import { FAEHIGKEIT_ELEMENTE, FAEHIGKEIT_PARAMS, FAEHIGKEIT_REGELN, FAEHIGKEIT_TOPOLOGIE, paramsFuerApp } from "../src/fern/abgleich.ts";
@@ -14,9 +15,18 @@ let n = 0;
 const test = (name: string, f: () => void) => (f(), n++, console.log(`✓ ${name}`));
 const sortiert = (o: object) => Object.keys(o).sort();
 
-test("Protokollversion gleich (2: druckerfrei)", () => {
+test("Protokollversion gleich (3: neutrale Namen auf der Leitung)", () => {
   assert.equal(transport.FERN_PROTOKOLL, FERN_PROTOKOLL);
-  assert.equal(FERN_PROTOKOLL, 2);
+  assert.equal(FERN_PROTOKOLL, 3);
+});
+
+test("Vertrag Protokoll 3: umbenannte Live-Felder (grund „nutzer“, nutzerGewaehlt) stehen im Vertrag, die alten nicht", () => {
+  const quelle = readFileSync(new URL("../src/fern/protokoll.ts", import.meta.url), "utf8");
+  assert.match(quelle, /grund\?: "nutzer" \| "auto";/);
+  assert.match(quelle, /nutzerGewaehlt\?: string\[\]/);
+  assert.doesNotMatch(quelle, /louisGewaehlt|"louis"/);
+  assert.equal((FEHLER as Record<string, number>).version, transport.FEHLER.version, "Fehlercode version auf beiden Seiten");
+  assert.equal(typeof (FEHLER as Record<string, number>).version, "number");
 });
 
 test("Fähigkeiten gleich (hallo und Sidecar melden sie, der MCP schickt neue Params nur danach)", () => {
@@ -89,12 +99,12 @@ test("Darstellung (1.1) geht an eine App ohne die Fähigkeit nicht ungeprüft �
   const schritte = [{ befehl: "koerper.quader", antworten: ["@0,0,0", "10 10 10"] }, { objekt: { ids: ["a"], darstellung: "konvex" } }];
   assert.equal(paramsFuerApp("stapel.ausfuehren", { schritte }, alt).fehlt, "objekt.aendern.darstellung");
   assert.equal(paramsFuerApp("stapel.ausfuehren", { schritte: schritte.slice(0, 1) }, alt).fehlt, undefined);
-  // Schluss-Review: rezept.aendern nimmt Schritte (formwerk_rezept {aktion: "aendern"}), rezept.setzen nicht
+  // rezept.aendern nimmt Schritte (formwerk_rezept {aktion: "aendern"}), rezept.setzen nicht
   for (const m of ["rezept.anlegen", "rezept.aendern"]) assert.equal(paramsFuerApp(m, { id: "r", schritte }, alt).fehlt, "objekt.aendern.darstellung", m);
   assert.equal(paramsFuerApp("rezept.aendern", { id: "r", schritte: schritte.slice(0, 1) }, alt).fehlt, undefined);
 });
 
-// Ein Eintrag in FAEHIGKEIT_PARAMS wirkt nur, wenn seine Methode den Param überhaupt hat (Schluss-Review 1.1: der
+// Ein Eintrag in FAEHIGKEIT_PARAMS wirkt nur, wenn seine Methode den Param überhaupt hat (der
 // Eintrag „rezept.setzen schritte“ prüfte nichts – das strictObject von rezept.setzen kennt schritte nicht)
 test("Jeder Eintrag in FAEHIGKEIT_PARAMS nennt einen Param, den seine Methode hat", () => {
   for (const x of FAEHIGKEIT_PARAMS) {

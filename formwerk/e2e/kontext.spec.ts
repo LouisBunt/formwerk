@@ -1,6 +1,8 @@
-// Kontextleiste und Anordnung der Werkzeuge (F13 A2) in der echten App: leere Szene → Zeichnen-Werkzeuge (Rechteck …),
+// Kontextleiste und Anordnung der Werkzeuge in der echten App: leere Szene → Zeichnen-Werkzeuge (Rechteck …),
 // Quader gewählt → Werkzeuge für einen Körper (Verschieben, Spiegeln …), ebene Fläche gewählt → Wand ziehen,
-// Hochziehen …; Anordnung „Klassisch“ zeigt links alle Kategorien (auch „Anordnen“). Listen und Rangfolge prüft scripts/befehle-test.ts (rein).
+// Bohrung … (Hochziehen erst mit einer gezeichneten, geschlossenen Fläche – auch „Was möchtest du tun?“ in „Geführt“
+// bietet es bei einer offenen Linie nicht an, die Taste E endet dann sofort mit einem Satz); Anordnung „Klassisch“ zeigt
+// links alle Kategorien (auch „Anordnen“). Listen und Rangfolge prüft scripts/befehle-test.ts (rein).
 //   npx vite build --outDir /tmp/…/dist-x && FORMWERK_DIST=/tmp/…/dist-x npx playwright test -c e2e/playwright.config.ts e2e/kontext.spec.ts
 import { expect, test } from "@playwright/test";
 import { appStarten, fw, type Sitzung, vorschlaege } from "./app.ts";
@@ -33,14 +35,14 @@ test.afterAll(async () => {
 test("Leere Szene: die Leiste zeigt Rechteck, Kreis, Polylinie, Bogen, Ebene versetzt, Messen – und die Suche", async () => {
   await expect(id("kontextleiste")).toBeVisible();
   await expect(id("kontextleiste")).toContainText("⌕ Suche");
-  expect(await leiste()).toEqual(["kurven.rechteck", "kurven.kreis", "kurven.polylinie", "kurven.bogen", "ebene.versetzt", "messen.abstand"]); // F11 B4: Bogen
+  expect(await leiste()).toEqual(["kurven.rechteck", "kurven.kreis", "kurven.polylinie", "kurven.bogen", "ebene.versetzt", "messen.abstand"]); // mit Bogen
   await id("vorschlag-kurven.rechteck").click();
   await expect.poll(async () => (await szene()).befehl).toBe("kurven.rechteck");
   await s.seite.keyboard.press("Escape");
   await expect.poll(async () => (await szene()).befehl).toBe(null);
 });
 
-test("Quader gewählt: „Parameter ändern“ vorn (Quader ist ein Erzeuger, A3), dann Verschieben … Auf den Boden, keine Booleans", async () => {
+test("Quader gewählt: „Parameter ändern“ vorn (Quader ist ein Erzeuger), dann Verschieben … Auf den Boden, keine Booleans", async () => {
   await s.seite.locator(".ansicht2-canvas").hover();
   await s.seite.keyboard.press("Space");
   await s.seite.keyboard.type("quader");
@@ -60,19 +62,60 @@ test("Quader gewählt: „Parameter ändern“ vorn (Quader ist ein Erzeuger, A3
   expect(l.length).toBeLessThanOrEqual(10);
 });
 
-test("Ebene Fläche gewählt: Hochziehen, Bohrung, Ebene versetzt, Text, Magnettaschen", async () => {
+test("Ebene Fläche gewählt: Wand ziehen, Bohrung, Ebene versetzt, Text, Magnettaschen – Hochziehen erst, wenn eine geschlossene Fläche gezeichnet ist", async () => {
   const q = (await szene()).objekte.find((o) => o.art === "koerper")!;
   // Oberseite (z = 10) im Flächen-Modus anklicken
   await s.seite.keyboard.press("2");
   const p = (await s.seite.evaluate((p) => window.__fw!.welt2bild(p), [20, 10, 10] as [number, number, number]))!;
   await s.seite.mouse.click(p.x, p.y);
   await expect.poll(async () => (await szene()).auswahl.teile.length).toBe(1);
-  await expect.poll(async () => leiste()).toContain("koerper.hochziehen");
+  await expect.poll(async () => leiste()).toContain("bearbeiten.versatz");
   const l = await leiste();
   for (const x of ["koerper.bohrung", "ebene.versetzt", "erzeuger.text", "druck.magnet"]) expect(l).toContain(x);
   expect(l).not.toContain("transform.verschieben");
+  // Hochziehen zieht eine gezeichnete, geschlossene Fläche hoch – gezeichnet ist hier nichts (die Taste E bleibt)
+  expect(l).not.toContain("koerper.hochziehen");
   expect(q.id).toBeTruthy();
   await s.seite.keyboard.press("1");
+});
+
+test("Offene Linie gewählt („Geführt“): „Was möchtest du tun?“ ohne „Fläche hochziehen“, die Taste E endet sofort mit einem Satz; mit einem Rechteck daneben steht es da", async () => {
+  await fw(s.seite, (f) => f.anordnungSetzen("gefuehrt"));
+  await expect(s.seite.locator(".app2")).toHaveAttribute("data-anordnung", "gefuehrt");
+  const ansicht = s.seite.locator(".ansicht2-canvas");
+  await ansicht.hover();
+  await s.seite.keyboard.press("Escape");
+  await expect.poll(async () => (await szene()).auswahl.teile.length + (await szene()).auswahl.objekte.length).toBe(0);
+  // Linienzug neben dem Quader: Start und Länge getippt, Enter beendet ihn offen
+  await id("gf-kurven.polylinie").click();
+  await expect.poll(async () => (await szene()).befehl).toBe("kurven.polylinie");
+  await tippen(60, 0);
+  await tippen(30);
+  await s.seite.keyboard.press("Enter");
+  await expect.poll(async () => (await szene()).befehl).toBeNull();
+  await ruhig();
+  await expect(id("gf-transform.verschieben")).toBeVisible(); // die Linie ist gewählt
+  await expect(id("gf-koerper.hochziehen")).toHaveCount(0);
+  // Taste E (wie die Suche): sofort zu Ende, mit dem Satz – keine Frage nach einer Fläche, die es nicht gibt
+  await ansicht.hover();
+  await s.seite.keyboard.press("e");
+  await expect(s.seite.locator(".meldung2")).toContainText("Hochziehen geht nur mit einer geschlossenen Form");
+  await expect.poll(async () => (await szene()).befehl).toBeNull();
+  // Gegenprobe: ein Rechteck daneben – jetzt gibt es eine gezeichnete Fläche, „Fläche hochziehen“ steht zur Wahl
+  await ansicht.hover();
+  await s.seite.keyboard.press("Escape");
+  await id("gf-kurven.rechteck").click();
+  await expect.poll(async () => (await szene()).befehl).toBe("kurven.rechteck");
+  await tippen(60, 10);
+  await tippen(30, 20);
+  await expect.poll(async () => (await szene()).befehl).toBeNull();
+  await ruhig();
+  await expect(id("gf-koerper.hochziehen")).toBeVisible();
+  // zurück wie vorher: nichts gewählt, „Klassisch“
+  await ansicht.hover();
+  await s.seite.keyboard.press("Escape");
+  await fw(s.seite, (f) => f.anordnungSetzen("klassisch"));
+  await expect(s.seite.locator(".app2")).toHaveAttribute("data-anordnung", "klassisch");
 });
 
 test("Anordnung umschalten: Klassisch zeigt links alle Kategorien (auch Anordnen), die Ansicht bleibt dieselbe", async () => {

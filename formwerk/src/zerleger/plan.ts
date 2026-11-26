@@ -1,15 +1,14 @@
-// STL-Zerleger (0.95, Plan „Ideen 1–10“ Zeile SZ und §3.2 „Armierung ↔ STL-Zerleger“, Recherche 2026-11-03 (c)) –
-// die Planung, rein und ohne Oberfläche. Ein Netz (Netzkörper oder tessellierter Körper, in Weltlage) wird an
+// STL-Zerleger (0.95) – die Planung, rein und ohne Oberfläche. Ein Netz (Netzkörper oder tessellierter Körper, in Weltlage) wird an
 // achsparallelen Ebenen in Teile geschnitten, die in das Bettmaß passen; an jeder Schnittfläche sitzen Dübelkanäle.
 // Die Rechnung mit manifold-3d (Schneiden, Zerfallen, Drucklage, Kanäle abziehen, Bilanz) steht in ausfuehren.ts.
 //
-// Formwerk ist druckerfrei (F13): Das Bettmaß ist ein sichtbarer Parameter mit Startwert (STARTWERTE.zerleger,
+// Formwerk ist druckerfrei: Das Bettmaß ist ein sichtbarer Parameter mit Startwert (STARTWERTE.zerleger,
 // früher das Profil „generisch 0,4“ 250 × 210 × 210). Nutzbar ist es abzüglich `rand` je Seite in X und Y.
 //
-// Verfahren (Recherche c1: für das MVP ebene, achsparallele Schnitte – eine Optimierung à la Chopper kommt später):
+// Verfahren (für die erste Fassung ebene, achsparallele Schnitte – eine Optimierung à la Chopper kommt später):
 // 1. Raster: kleinste Zahl Zellen nx·ny·nz über die Hülle des Netzes, deren Maße – in irgendeiner der 24 achsgleichen
 //    Drehungen – ins nutzbare Bett passen (Gleichstand: kleinere Schnittfläche); gleichmäßig verteilt. Oder von Hand:
-//    Schnittlagen je Achse. Liegen Netzpunkte (fast) in einer Schnittebene, rückt die Ebene um 0,05 mm (Fallstrick c4.2).
+//    Schnittlagen je Achse. Liegen Netzpunkte (fast) in einer Schnittebene, rückt die Ebene um 0,05 mm.
 //    1.1 Mittelebene: lange, flache Teile (Schwert, Platte) zusätzlich in der Mitte der dünnsten Ausdehnung (oder einer
 //    Achse von Hand) teilen – jede Hälfte liegt mit der ebenen Schnittfläche auf dem Bett (Drucklage, ausfuehren.ts:
 //    bei Gleichstand mit einer ebenen Außenseite geht die Schnittfläche vor). Das Raster rechnet dann mit
@@ -52,6 +51,16 @@ import { volumen as netzVolumen } from "../netz/netz.ts";
 import type { NetzDaten } from "../netz/typen.ts";
 import { minus, plus, mal, punkt } from "../werkzeuge/mathe.ts";
 import { STAB_IDS, stabPlanen, type ZerlegerStab } from "./stab.ts";
+import { inGefuehrt } from "../befehle/fassung.ts";
+
+// Werkstatt, Werkbank und Klassisch behalten ihre Wörter („Netz“), „Geführt“ sagt „STL-Teil“ (befehle/fassung.ts). Die
+// Werkstatt-Texte stehen hier gesammelt – der Wächter für die Alltagssprache liest diese Konstante nicht.
+const WERKSTATT_TEXTE = {
+  name: "Netz",
+  leer: "Das Netz ist leer",
+  volumen: (name: string) => `„${name}“ hat kein positives Volumen – erst „Netz reparieren“`,
+  ausserhalb: (n: number, achse: string, von: string, bis: string) => `${n} Schnitt${n === 1 ? "" : "e"} quer zu ${achse} ${n === 1 ? "liegt" : "liegen"} außerhalb des Netzes (${von} … ${bis}) und ${n === 1 ? "entfällt" : "entfallen"}`,
+} as const;
 
 export type Achse = 0 | 1 | 2;
 export type Schnittart = "auto" | "hand";
@@ -63,15 +72,15 @@ export type MittelebeneWahl = "aus" | "auto" | Achse;
 export const ZERLEGER_START = Object.freeze({
   bett: Object.freeze([STARTWERTE.zerleger.bettX, STARTWERTE.zerleger.bettY, STARTWERTE.zerleger.bettZ]) as readonly [number, number, number],
   rand: 5, // je Seite in X und Y (Skirt, Reinigungslinie); Z bleibt voll
-  halbzeug: "buche-8", // Holzdübel Ø8 aus dem Halbzeug-Katalog (F9)
-  anzahl: 2, // Dübel je Schnittfläche: höchstens 2 passgenaue (Recherche c3: sonst überbestimmt)
-  einsteckFaktor: 2, // Einstecktiefe je Seite = 2·d (Recherche c3: 2–3 × Ø)
+  halbzeug: "buche-8", // Holzdübel Ø8 aus dem Halbzeug-Katalog
+  anzahl: 2, // Dübel je Schnittfläche: höchstens 2 passgenaue (sonst überbestimmt)
+  einsteckFaktor: 2, // Einstecktiefe je Seite = 2·d (üblich: 2–3 × Ø)
   kammer: 1.5, // Klebekammer je Loch – zusammen ≈ 3 mm tiefer als der Dübel (Dictum, wie ARMIERUNG_START.klebekammer)
   wand: ARMIERUNG_START.wand, // Mindestwand um das Loch (3)
   fase: ARMIERUNG_START.fase, // 45°-Einführfase an stehenden Löchern (0,8; gegen den Elefantenfuß)
   kegelAb: 5, // mm: stehende Löcher bis zu diesem Ø enden flach (Decke überbrückt), größere mit Kegelspitze
   teileMax: 500,
-  splitterVolumen: 1000, // mm³: kleinere Teile melden (Fallstrick c4.5)
+  splitterVolumen: 1000, // mm³: kleinere Teile als Splitter melden
   splitterDicke: 2, // mm
   ebenenAbstand: 1e-4, // Netzpunkte (fast) genau in einer Schnittebene → Ebene verschieben …
   ebenenVersatz: 0.05, // … in Schritten von ±0,05 mm (höchstens 20)
@@ -134,8 +143,8 @@ export interface ZerlegerVorbereitung {
 }
 
 /** BVH, Hülle, Volumen und sortierte Punktlagen des Weltnetzes – die Vorschau plant danach mit wechselnden Werten. */
-export function zerlegerVorbereiten(netz: NetzDaten, name = "Netz"): ZerlegerVorbereitung {
-  if (!netz.indizes.length) throw new ZerlegerFehler("Das Netz ist leer");
+export function zerlegerVorbereiten(netz: NetzDaten, name = inGefuehrt() ? "STL-Teil" : WERKSTATT_TEXTE.name): ZerlegerVorbereitung {
+  if (!netz.indizes.length) throw new ZerlegerFehler(inGefuehrt() ? "Das STL-Teil ist leer" : WERKSTATT_TEXTE.leer);
   const vorb = armierungVorbereiten([{ id: "original", name, netz }]);
   const P = netz.positionen;
   const min: Vec3 = [Infinity, Infinity, Infinity], max: Vec3 = [-Infinity, -Infinity, -Infinity];
@@ -150,7 +159,7 @@ export function zerlegerVorbereiten(netz: NetzDaten, name = "Netz"): ZerlegerVor
     }
   for (const s of sortiert) s.sort();
   const volumen = netzVolumen(netz);
-  if (!(volumen > 0)) throw new ZerlegerFehler(`„${name}“ hat kein positives Volumen – erst „Netz reparieren“`);
+  if (!(volumen > 0)) throw new ZerlegerFehler(inGefuehrt() ? `„${name}“ hat kein positives Volumen – erst das STL-Teil reparieren` : WERKSTATT_TEXTE.volumen(name));
   return { name, netz, vorb, min, max, volumen, sortiert, merker: new Map() };
 }
 
@@ -345,7 +354,7 @@ export function duebelStufen(e: ZerlegerEinstellungen = {}): ZerlegerMass[] {
   return stufen;
 }
 
-// Ebenen mit Netzpunkten verschieben (koplanare Flächen, Fallstrick c4.2): der Versatz bleibt zwischen dem schon
+// Ebenen mit Netzpunkten verschieben (koplanare Flächen): der Versatz bleibt zwischen dem schon
 // gesetzten vorigen und dem nächsten Schnitt (bzw. der Hülle), mit Luft – die Reihenfolge bleibt so erhalten. Findet
 // sich keine freie Lage, bleibt der Schnitt (manifold schneidet auch dort). Gleiche Länge wie `roh`.
 function lagenVerschieben(v: ZerlegerVorbereitung, a: Achse, roh: readonly number[], hinweise: string[], was = "Schnitt"): number[] {
@@ -418,7 +427,13 @@ export function zerlegerPlanen(v: ZerlegerVorbereitung, e: ZerlegerEinstellungen
     schnitte = achsen.map((a) => {
       const roh = aufsteigend((e.schnitte?.[a] ?? []).filter((c) => Number.isFinite(c)));
       const drin = roh.filter((c) => c > v.min[a] + EPS && c < v.max[a] - EPS);
-      if (drin.length < roh.length) hinweise.push(`${roh.length - drin.length} Schnitt${roh.length - drin.length === 1 ? "" : "e"} quer zu ${XYZ[a]} liegt außerhalb des Netzes (${zahl(v.min[a])} … ${zahl(v.max[a])}) und entfällt`);
+      const weg = roh.length - drin.length;
+      if (weg)
+        hinweise.push(
+          inGefuehrt()
+            ? `${weg} Schnitt${weg === 1 ? "" : "e"} quer zu ${XYZ[a]} ${weg === 1 ? "liegt" : "liegen"} außerhalb des STL-Teils (${zahl(v.min[a])} … ${zahl(v.max[a])}) und ${weg === 1 ? "entfällt" : "entfallen"}`
+            : WERKSTATT_TEXTE.ausserhalb(weg, XYZ[a], zahl(v.min[a]), zahl(v.max[a])),
+        );
       // Lagen näher als schnittAbstand ergäben Splitter (und könnten sich beim Verschieben überholen): zusammenfassen.
       // Die Mittelebene geht vor – Schnitte von Hand dicht an ihr entfallen.
       const aus: number[] = [];

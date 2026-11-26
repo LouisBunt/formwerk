@@ -1,7 +1,7 @@
-// Import aller Formate (Plan „Ideen 1–10“ §11, Paket F0-2) gegen WASM oder fwkern:
+// Import aller Formate gegen WASM oder fwkern:
 //   node scripts/import2-test.ts [--kern=nativ]
 // Je Format eine kleine, selbst erzeugte Datei (scripts/daten/import/) → Objekt; Maße und Volumen analytisch, Einheiten
-// und Achsen, Mehrteil, kaputte Dateien → Meldung, binäre STL mit Fülldaten (Blender-Erkenntnis 05 §1.1), OBJ mit Y oben,
+// und Achsen, Mehrteil, kaputte Dateien → Meldung, binäre STL mit Fülldaten (wie Blender sie liest), OBJ mit Y oben,
 // DXF mit Bulge → Bogen exakt (Regionsfläche 800 + 100π), SVG-Pfad mit Bézier (Fläche 1200 mm² analytisch), .scad über
 // OpenSCAD, Dialog (Einheit wählen, gemerkt), mehrere Dateien mit Fehlerbericht, ein Verlaufsschritt je Datei, Fern.
 import assert from "node:assert/strict";
@@ -122,7 +122,7 @@ await test("Erkennung über Endung UND Kopf: starke Kennung schlägt falsche End
   assert.deepEqual(liste, [...IMPORT_ENDUNGEN]);
 });
 
-// ── STL (Blender-Erkenntnis 05 §1.1/1.2) ───────────────────────────────────────────────────────────────────
+// ── STL (wie Blender: Fülldaten, ASCII und binär) ──────────────────────────────────────────────────────────
 await test("STL binär: Würfel 10 mm → ein Netzkörper, Volumen 1000 mm³, mittig aufs Bett, 28 Punkte verschweißt", async () => {
   leeren();
   const e = await dateiImportieren(datei("wuerfel-binaer.stl"));
@@ -137,6 +137,31 @@ await test("STL binär: Würfel 10 mm → ein Netzkörper, Volumen 1000 mm³, mi
   assert.deepEqual(b.min, [-5, -5, 0], "Bettmitte = Ursprung, Unterseite auf Z = 0");
   assert.ok(e.warnungen.some((w) => /28 Punkte verschweißt/.test(w)), e.warnungen.join(" | "));
   assert.deepEqual(zustand.value.auswahl.objekte, [o.id]);
+});
+// Entscheidung zur Alltagssprache: die Werkstatt behält „Netzkörper“ – richtig auch für OBJ, 3MF, PLY und glTF –,
+// „Geführt“ sagt „STL-Teil“
+await test("Meldung nach dem Import eines Netzes: die Werkstatt sagt „1 Netzkörper“ bzw. „2 Netzkörper“ (auch für OBJ), „Geführt“ „1 STL-Teil“ bzw. „2 STL-Teile“", async () => {
+  const { anordnungSetzen } = await import("../src/app/ui/anordnung.ts");
+  const importiert = async (name: string) => {
+    leeren();
+    await dateiImportieren(datei(name));
+    return meldung.value?.text ?? "";
+  };
+  try {
+    anordnungSetzen("werkstatt");
+    assert.match(await importiert("wuerfel-binaer.stl"), /^„wuerfel-binaer\.stl“ importiert – 1 Netzkörper, /);
+    const obj = await importiert("zwei-teile-yoben.obj");
+    assert.match(obj, /^„zwei-teile-yoben\.obj“ importiert – 2 Netzkörper, /);
+    assert.doesNotMatch(obj, /STL/, "eine OBJ-Datei heißt in der Werkstatt nicht STL");
+    anordnungSetzen("gefuehrt");
+    const text1 = await importiert("wuerfel-binaer.stl");
+    assert.match(text1, /^„wuerfel-binaer\.stl“ importiert – 1 STL-Teil, /);
+    const text2 = await importiert("zwei-teile-yoben.obj");
+    assert.match(text2, /importiert – 2 STL-Teile, /);
+    assert.ok(!/Netz/.test(text1 + text2), `${text1} | ${text2}`);
+  } finally {
+    anordnungSetzen("werkstatt");
+  }
 });
 
 await test("STL binär mit „solid“-Kopf und 37 Byte Fülldaten → binär gelesen, Fülldaten gemeldet; abgeschnitten → Teil + Warnung; leer → Fehler", async () => {
@@ -440,8 +465,8 @@ await test("Fern: datei.importieren {pfad, einheit, achse, teile} → Format, Ob
   await assert.rejects(importFern({ params: { pfad: "/x/a.svg", einheit: "zoll" }, daten: datei("formen.svg").daten }, fernKontext()), fehlerCode("befehl_fehler"));
 });
 
-// ── Regressionen aus dem GPT-Gutachten (F0-2) ─────────────────────────────────────────────────────────────
-await test("Gutachten 1: konkaves OBJ-Vieleck (U-Form, Fläche 7) wird per Ohrenschneiden zerlegt – Dreiecksfläche 7, nicht 11", () => {
+// ── Regressionen ──────────────────────────────────────────────────────────────────────
+await test("konkaves OBJ-Vieleck (U-Form, Fläche 7) wird per Ohrenschneiden zerlegt – Dreiecksfläche 7, nicht 11", () => {
   const r = objLesen("v 0 0 0\nv 3 0 0\nv 3 3 0\nv 2 3 0\nv 2 1 0\nv 1 1 0\nv 1 3 0\nv 0 3 0\nf 1 2 3 4 5 6 7 8\n");
   const p = r.teile[0].positionen, t = r.teile[0].indizes!;
   let flaeche = 0, vorzeichen = 0;
@@ -455,7 +480,7 @@ await test("Gutachten 1: konkaves OBJ-Vieleck (U-Form, Fläche 7) wird per Ohren
   assert.equal(vorzeichen, t.length / 3, "Windung bleibt gegen den Uhrzeigersinn");
 });
 
-await test("Gutachten 2: PLY mit Flächen-UVs (Lader liefert Dreieckssuppe ohne Index) ist keine Punktwolke", async () => {
+await test("PLY mit Flächen-UVs (Lader liefert Dreieckssuppe ohne Index) ist keine Punktwolke", async () => {
   const ply = "ply\nformat ascii 1.0\nelement vertex 3\nproperty float x\nproperty float y\nproperty float z\nelement face 1\nproperty list uchar int vertex_indices\nproperty list uchar float texcoord\nend_header\n0 0 0\n4 0 0\n0 3 0\n3 0 1 2 6 0 0 1 0 0 1\n";
   const t = await plyLesen(text(ply));
   assert.equal(t.length, 1);
@@ -494,7 +519,7 @@ function glb(instanzen: number[][] | null): Uint8Array {
   aus.set(bin, 28 + j.length);
   return aus;
 }
-await test("Gutachten 3: glTF-Instanzen (EXT_mesh_gpu_instancing, x = 0 und x = 10) → zwei Teile an beiden Stellen", async () => {
+await test("glTF-Instanzen (EXT_mesh_gpu_instancing, x = 0 und x = 10) → zwei Teile an beiden Stellen", async () => {
   const r = await gltfLesen(glb([[0, 0, 0], [10, 0, 0]]));
   assert.equal(r.teile.length, 2);
   const minX = r.teile.map((t) => Math.min(t.positionen[0], t.positionen[3], t.positionen[6])).sort((a, b) => a - b);
@@ -502,13 +527,13 @@ await test("Gutachten 3: glTF-Instanzen (EXT_mesh_gpu_instancing, x = 0 und x = 
   assert.equal((await gltfLesen(glb(null))).teile.length, 1);
 });
 
-await test("Gutachten 4: FBX mit UnitScaleFactor 100 → 1 m je Einheit (Würfel 2 → 2000 mm), Vorgabe „aus der Datei“", async () => {
+await test("FBX mit UnitScaleFactor 100 → 1 m je Einheit (Würfel 2 → 2000 mm), Vorgabe „aus der Datei“", async () => {
   const roh = new TextDecoder().decode(datei("wuerfel.fbx").daten).replace('"UnitScaleFactor", "double", "Number", "",1', '"UnitScaleFactor", "double", "Number", "",100');
   const e = await dateiImportieren({ name: "meter.fbx", daten: text(roh) });
   nahe(e.koerper[0].volumen, 2000 ** 3, 1e-5);
 });
 
-await test("Gutachten 5/6: DXF – Viertelbogen unter INSERT (2 × 1) wird Ellipsenbogen (x²/4 + y² = 1); CIRCLE mit schräger Normale samt Erhebung", () => {
+await test("DXF – Viertelbogen unter INSERT (2 × 1) wird Ellipsenbogen (x²/4 + y² = 1); CIRCLE mit schräger Normale samt Erhebung", () => {
   const dxf = (teile: string[]) => ["0", "SECTION", "2", "BLOCKS", "0", "BLOCK", "2", "B", "10", "0", "20", "0", "0", "ARC", "10", "0", "20", "0", "40", "1", "50", "0", "51", "90", "0", "ENDBLK", "0", "ENDSEC", "0", "SECTION", "2", "ENTITIES", ...teile, "0", "ENDSEC", "0", "EOF"].join("\n");
   const r = dxfLesen(dxf(["0", "INSERT", "2", "B", "10", "0", "20", "0", "41", "2", "42", "1"]));
   const k2 = r.kurven[0];
@@ -523,7 +548,7 @@ await test("Gutachten 5/6: DXF – Viertelbogen unter INSERT (2 × 1) wird Ellip
   nahe(Math.max(...ys) - Math.min(...ys), 2 * 2 * 0.8, 0, 1e-9); // Kreis r 2, um 36,87° gekippt → Ellipse 4 × 3,2
 });
 
-await test("Gutachten 7: verschachteltes <svg> mit eigener viewBox (20 × 20 für 10 × 10) → Rechteck 20 × 20 mm", () => {
+await test("verschachteltes <svg> mit eigener viewBox (20 × 20 für 10 × 10) → Rechteck 20 × 20 mm", () => {
   const r = svgDokumentLesen('<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100"><svg x="5" y="5" width="20" height="20" viewBox="0 0 10 10"><rect width="10" height="10"/></svg></svg>');
   const b = kurvenBox(r.kurven)!;
   nahe(b.max[0] - b.min[0], 20, 1e-12);
@@ -531,7 +556,7 @@ await test("Gutachten 7: verschachteltes <svg> mit eigener viewBox (20 × 20 fü
   nahe(b.min[0], 5, 1e-12);
 });
 
-await test("Gutachten 8: 3MF mit unit='inch' (einfache Anführungszeichen) → 25,4 mm je Einheit", () => {
+await test("3MF mit unit='inch' (einfache Anführungszeichen) → 25,4 mm je Einheit", () => {
   const modell = `<?xml version="1.0"?><model unit='inch' xmlns='http://schemas.microsoft.com/3dmanufacturing/core/2015/02'><resources><object id='1' type='model'><mesh><vertices><vertex x='0' y='0' z='0'/><vertex x='1' y='0' z='0'/><vertex x='0' y='1' z='0'/></vertices><triangles><triangle v1='0' v2='1' v3='2'/></triangles></mesh></object></resources><build><item objectid='1'/></build></model>`;
   const r = dreimfLesen(zipSync({ "3D/3dmodel.model": text(modell) }));
   assert.equal(r.mmJeEinheit, 25.4);

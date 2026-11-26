@@ -4,8 +4,9 @@
 //   Kopf  = scripts/setup/formwerk-setup.sh mit Version, Größe und SHA-256 der Nutzlast (und seiner eigenen Länge)
 //   Nutzlast = tar (unkomprimiert – AppImage und pacman-Paket sind schon gepackt) mit nutzlast/:
 //     Formwerk-<v>.AppImage, formwerk-<v>-x86_64.pacman, icons/<NxN>.png, formwerk.desktop,
-//     formwerk-deinstallieren.desktop, fern/formwerk-cli.mjs, lizenzen/ (HINWEISE.txt, NOTICE, SolidCraft,
-//     OpenCascade, DRITTANBIETER.txt aus npm run lizenzen, Electron, Chromium gzip-gepackt), VERSION
+//     formwerk-deinstallieren.desktop, formwerk-mime.xml (Dateityp .fwplugin), fern/formwerk-cli.mjs, lizenzen/
+//     (HINWEISE.txt, NOTICE, SolidCraft, OpenCascade, DRITTANBIETER.txt aus npm run lizenzen, Electron, Chromium
+//     gzip-gepackt), VERSION
 // Das Setup prüft Größe und SHA-256 der Nutzlast, bevor es irgendetwas davon benutzt.
 //
 //   npm run setup [-- --version 0.96] [--release release] [--ausgabe release]
@@ -31,8 +32,30 @@ async function sha256Datei(datei) {
   return h.digest("hex");
 }
 
+// Plugin-Pakete (*.fwplugin, Zip): eigener Dateityp, damit ein Doppelklick im Dateimanager Formwerk startet – das
+// installiert nach Rückfrage (electron/startdatei.cjs pluginsAusArgv). Unterart von application/zip: prüft ein
+// Dateimanager zusätzlich den Inhalt (Zip-Kennung), passt der Typ trotzdem zur Endung. Das Setup legt die XML nach
+// ~/.local/share/mime/packages/formwerk.xml; das pacman-Paket bekommt seine von electron-builder aus
+// build.linux.fileAssociations in package.json (gleicher Typ, gleiche Endung – installer-test.ts prüft das).
+export const PLUGIN_MIME = "application/x-formwerk-plugin";
+export const PLUGIN_ENDUNG = "fwplugin";
+export const MIME_XML = [
+  '<?xml version="1.0" encoding="UTF-8"?>',
+  '<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">',
+  `  <mime-type type="${PLUGIN_MIME}">`,
+  "    <comment>Formwerk-Plugin</comment>",
+  '    <comment xml:lang="de">Formwerk-Plugin</comment>',
+  '    <sub-class-of type="application/zip"/>',
+  '    <generic-icon name="package-x-generic"/>',
+  `    <glob pattern="*.${PLUGIN_ENDUNG}"/>`,
+  "  </mime-type>",
+  "</mime-info>",
+  "",
+].join("\n");
+
 // Desktop-Einträge (Exec setzt das Setup beim Installieren ein: @EXEC@ = Starter in ~/.local/bin). Projekte sind
-// 3MF-Dateien (model/3mf, Typ aus shared-mime-info) – %F gibt dem Starter lokale Pfade (electron/startdatei.cjs)
+// 3MF-Dateien (model/3mf, Typ aus shared-mime-info), Plugin-Pakete .fwplugin (PLUGIN_MIME, MIME_XML) – %F gibt dem
+// Starter lokale Pfade (electron/startdatei.cjs)
 export function desktopText(pkg) {
   const e = pkg.build?.linux?.desktop?.entry ?? {};
   const wm = String(pkg.desktopName ?? "formwerk.desktop").replace(/\.desktop$/, "");
@@ -47,8 +70,9 @@ export function desktopText(pkg) {
     "Terminal=false",
     "Categories=Graphics;3DGraphics;Engineering;",
     `Keywords=${e.Keywords ?? "CAD;3D;"}`,
-    "MimeType=model/3mf;",
-    // KDE: niedriger als die übliche 1 – ein Slicer bleibt Standard für .3mf, Formwerk steht unter „Öffnen mit“
+    `MimeType=model/3mf;${PLUGIN_MIME};`,
+    // KDE: niedriger als die übliche 1 – ein Slicer bleibt Standard für .3mf, Formwerk steht unter „Öffnen mit“. Für
+    // .fwplugin ist Formwerk ohnehin das einzige direkt zugeordnete Programm (Zip-Programme nur über die Oberart)
     "InitialPreference=0",
     `StartupWMClass=${wm}`,
     "StartupNotify=true",
@@ -70,7 +94,7 @@ export function hinweiseText(version, dateien) {
   return `Formwerk ${version} – Lizenzhinweise
 ${"=".repeat(28 + version.length)}
 
-Formwerk ist Louis' CAD für den 3D-Druck. Dieses Setup installiert das Programm unverändert so, wie es gebaut
+Formwerk ist ein CAD für den 3D-Druck. Dieses Setup installiert das Programm unverändert so, wie es gebaut
 wurde; es gibt keine Nutzungsbedingungen zu bestätigen – hier steht nur, was Dritter darin steckt und unter welcher
 Lizenz.
 
@@ -83,6 +107,8 @@ Enthalten (Volltexte nach der Installation in ~/.local/opt/Formwerk/lizenzen/):
     siehe NOTICE und solidcraft/
   • npm-Bausteine wie three.js, three-mesh-bvh, replicad, replicad-opencascadejs (LGPL-2.1), manifold-3d,
     clipper2-ts, Preact, zod, Schriften (OFL-1.1) – alle mit Lizenztext in DRITTANBIETER.txt
+  • Rust-Bausteine des Skizzenlösers (serde, wasm-bindgen, ttf-parser u. a.) und die nativen Abhängigkeiten des
+    Kerns (node-addon-api, nlohmann_json) – mit Lizenztext in DRITTANBIETER-RUST-NATIV.txt
 
 Was ins Programm übernommen wurde, steht einzeln in NOTICE.
 
@@ -138,6 +164,7 @@ export async function setupBauen(o) {
     ["opencascade/OCCT_LGPL_EXCEPTION.txt", join(FORMWERK, "..", "drittanbieter", "opencascade", "OCCT_LGPL_EXCEPTION.txt")],
     ["opencascade/NOTICE", join(FORMWERK, "..", "drittanbieter", "opencascade", "NOTICE")],
     ["DRITTANBIETER.txt", join(FORMWERK, "dist-lizenzen", "DRITTANBIETER.txt")],
+    ["DRITTANBIETER-RUST-NATIV.txt", join(FORMWERK, "..", "drittanbieter", "DRITTANBIETER-RUST-NATIV.txt")],
     ["LICENSE.electron.txt", join(unpacked, "LICENSE.electron.txt")],
     // 20 MB HTML, gzip-gepackt rund ein Zehntel
     ["LICENSES.chromium.html.gz", join(unpacked, "LICENSES.chromium.html"), "gzip"],
@@ -167,6 +194,7 @@ export async function setupBauen(o) {
     await writeFile(join(nl, "lizenzen", "HINWEISE.txt"), hinweiseText(version, ["HINWEISE.txt", ...lizenzen.map(([n]) => n)]));
     await writeFile(join(nl, "formwerk.desktop"), desktopText(pkg));
     await writeFile(join(nl, "formwerk-deinstallieren.desktop"), DEINSTALLIEREN_DESKTOP);
+    await writeFile(join(nl, "formwerk-mime.xml"), MIME_XML);
     await writeFile(join(nl, "VERSION"), `${version}\n`);
 
     const tar = join(arbeit, "nutzlast.tar");

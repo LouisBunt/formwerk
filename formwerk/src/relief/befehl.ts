@@ -1,10 +1,10 @@
-// Befehl „relief.bild“ (BR v1, Paket W2-8, Plan §9 „21.10. Bild-Relief vorgezogen“): Bild laden – Dateidialog mit
-// Endungen (startet sofort, wenn Louis den Befehl öffnet), Pfad im Feld, Fern-Pfad oder eingebautes Testbild –, Regler im
-// Panel (G2a-Felder, G2b ReglerPanel), eigene 3D-Vorschau (ReliefVorschau.tsx über reliefVorschau, rechnet nach
-// Regler-Ruhe), Enter schreibt 3MF und STL in Drucklage (F13: ohne Ereignis in der Datei – die Wechselhöhe steht als
+// Befehl „relief.bild“ (v1): Bild laden – Dateidialog mit
+// Endungen (startet sofort, wenn der Nutzer den Befehl öffnet), Pfad im Feld, Fern-Pfad oder eingebautes Testbild –, Regler im
+// Panel (Felder des Rahmens, ReglerPanel), eigene 3D-Vorschau (ReliefVorschau.tsx über reliefVorschau, rechnet nach
+// Regler-Ruhe), Enter schreibt 3MF und STL in Drucklage (ohne Ereignis in der Datei – die Wechselhöhe steht als
 // Hinweis „Farbwechsel bei Z … – im Slicer setzen“): neben das Projekt, ungespeichert per Dialog; ferngesteuert ohne
 // Dialog neben das Bild.
-// Noch KEIN Szene-Objekt (Netzkörper in der Szene kommen mit G11b in W4) und keine Kern-Aufrufe.
+// Noch KEIN Szene-Objekt und keine Kern-Aufrufe.
 // Physik, Reihenfolge und Werte: Kopf von stand.ts.
 
 import { projektPfad } from "../app/projekt.ts";
@@ -68,7 +68,7 @@ function speicherer(): ((vorschlag: string, daten: Uint8Array, pfad: string | nu
 const fehlerText = (e: unknown): string => (e instanceof Error ? e.message : String(e)).replace(/^Error invoking remote method '[^']*':\s*/, "").replace(/^\w*(Error|Fehler):\s*/, "");
 const istAbbruch = (e: unknown, k: Kontext) => e instanceof Abbruch || k.signal.aborted;
 
-// ── Gemerkte Werte (G16 vorgaben) und Varianten ────────────────────────────────────────────────────────────
+// ── Gemerkte Werte (vorgaben) und Varianten ────────────────────────────────────────────────────────────────
 
 const klemmen = (v: number, [a, b]: readonly [number, number]) => Math.min(b, Math.max(a, v));
 // Je Variante die zuletzt benutzten Basis/Relief/Rahmen-Werte dieser Sitzung (die aktive merkt sich vorgabenMerken)

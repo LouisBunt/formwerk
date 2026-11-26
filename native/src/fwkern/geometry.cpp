@@ -1,4 +1,16 @@
 #include "kernel.hpp"
+#include <thread>
+#include <cstdlib>
+#include <chrono>
+#ifdef __linux__
+#include <cerrno>
+#include <cstring>
+#include <fcntl.h>
+#include <fstream>
+#include <sys/socket.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+#endif
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepAlgoAPI_Common.hxx>
@@ -10,6 +22,9 @@
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_MakePolygon.hxx>
 #include <BRepBuilderAPI_MakeWire.hxx>
+#include <BRepBuilderAPI_Copy.hxx>
+#include <BRep_Builder.hxx>
+#include <TopoDS_Compound.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
 #include <BRepCheck_Analyzer.hxx>
 #include <Standard_Failure.hxx>
@@ -24,6 +39,9 @@
 #include <GProp_GProps.hxx>
 #include <BRepGProp.hxx>
 #include <Precision.hxx>
+#include <BRepTools_History.hxx>
+#include <ShapeUpgrade_UnifySameDomain.hxx>
+#include <TopTools_IndexedDataMapOfShapeListOfShape.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepPrimAPI_MakeCone.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
@@ -52,6 +70,7 @@
 #include <gp_Cylinder.hxx>
 #include <gp_Elips.hxx>
 #include <gp_Pln.hxx>
+#include <map>
 #include <memory>
 #include <limits>
 #include <set>
@@ -428,6 +447,43 @@ public:
     return img.IsNull() || revol.IsDeleted(img);
   }
 };
+// Historie einer Operation, die auf einer Kopie des Körpers lief (Rundung, Fase – siehe dort): die Hülle führt jede
+// Teilform der Eingabe über ihr Bild in der Kopie zum Ergebnis. Was die Operation nicht anfasst, gilt als „geändert in
+// sein Bild“ – steht das Bild im Ergebnis, behält es den Tag (Kernel::add), sonst ist die Teilform gelöscht.
+class KopieHistorie : public BRepBuilderAPI_MakeShape {
+  BRepBuilderAPI_Copy &copy;
+  BRepBuilderAPI_MakeShape &op;
+  TopTools_ListOfShape unchanged, none;
+  TopoDS_Shape image(const TopoDS_Shape &s) {
+    try {
+      return copy.ModifiedShape(s);
+    } catch (const Standard_Failure &) {
+      return {}; // keine Teilform der Eingabe
+    }
+  }
+
+public:
+  KopieHistorie(BRepBuilderAPI_Copy &c, BRepBuilderAPI_MakeShape &o) : copy(c), op(o) {}
+  const TopTools_ListOfShape &Generated(const TopoDS_Shape &s) override {
+    const auto img = image(s);
+    return img.IsNull() ? none : op.Generated(img);
+  }
+  const TopTools_ListOfShape &Modified(const TopoDS_Shape &s) override {
+    const auto img = image(s);
+    if (img.IsNull())
+      return none;
+    const auto &modified = op.Modified(img);
+    if (!modified.IsEmpty())
+      return modified;
+    unchanged.Clear();
+    unchanged.Append(img);
+    return unchanged;
+  }
+  Standard_Boolean IsDeleted(const TopoDS_Shape &s) override {
+    const auto img = image(s);
+    return img.IsNull() || op.IsDeleted(img);
+  }
+};
 // Grenzen für „kegel“ in mm, identisch zu KEGEL_NULL/KEGEL_MIN_STEIGUNG in
 // formwerk/src/kern2/protokoll.ts und zur Prüfung im WASM-Adapter (gleiche
 // Reihenfolge, gleiche Meldungen). Vorab prüfen ist nötig: OCCT wirft sonst
@@ -530,7 +586,7 @@ Json compose(const Json &first, const Json &second,
                                                    pair.second.end())}));
   return out;
 }
-// flaechenVersetzen (F13 A4), schräge Nachbarn: BRepOffset_MakeOffset mit Versatz nur an den gewählten Flächen
+// flaechenVersetzen, schräge Nachbarn: BRepOffset_MakeOffset mit Versatz nur an den gewählten Flächen
 // (Skin, Grundversatz 0, Join = Intersection – die Nachbarn werden verlängert oder gekürzt). Über die Hülle der
 // API-Klasse, damit Modified/Generated/IsDeleted die Historie für Kernel::add liefern.
 class FaceOffset : public BRepOffsetAPI_MakeOffsetShape {
@@ -626,6 +682,120 @@ void tagsZurueck(Entry &out, const Entry &in, Json &history) {
   history["erzeugtAus"] = generated;
 }
 
+// Reicht eine fertige Historie an Kernel::add weiter (Quelle wie ein OCCT-Bauschritt).
+class HistoryOp : public BRepBuilderAPI_MakeShape {
+public:
+  HistoryOp(const TopoDS_Shape &shape, const Handle(BRepTools_History) &history)
+      : history_(history) {
+    myShape = shape;
+    Done();
+  }
+  const TopTools_ListOfShape &Modified(const TopoDS_Shape &s) override {
+    return history_->Modified(s);
+  }
+  const TopTools_ListOfShape &Generated(const TopoDS_Shape &s) override {
+    return history_->Generated(s);
+  }
+  Standard_Boolean IsDeleted(const TopoDS_Shape &s) override {
+    return history_->IsRemoved(s);
+  }
+
+private:
+  Handle(BRepTools_History) history_;
+};
+
+// OCCT 7.9 gibt beim Vereinfachen auf, sobald sich zwei gekrümmte Nachbarn
+// (etwa Rundung und ihr hochgezogenes Gegenstück) nicht zusammenlegen lassen,
+// und lässt dann auch koplanare Paare stehen. Bleibt so ein Paar übrig, läuft
+// ein zweiter Durchgang, der die Kanten zwischen gekrümmten Flächen festhält –
+// dann legen sich die ebenen Paare zusammen wie im WASM-Kern.
+std::unique_ptr<HistoryOp>
+unifyRemaining(const TopoDS_Shape &shape,
+               const Handle(BRepTools_History) &history) {
+  if (shape.IsNull() || history.IsNull())
+    return nullptr;
+  TopTools_IndexedDataMapOfShapeListOfShape edgeFaces;
+  TopExp::MapShapesAndAncestors(shape, TopAbs_EDGE, TopAbs_FACE, edgeFaces);
+  std::vector<TopoDS_Shape> keep;
+  bool remaining = false;
+  for (int i = 1; i <= edgeFaces.Extent(); i++) {
+    const TopTools_ListOfShape &faces = edgeFaces(i);
+    if (faces.Extent() != 2 || faces.First().IsSame(faces.Last()))
+      continue;
+    BRepAdaptor_Surface a(TopoDS::Face(faces.First()));
+    BRepAdaptor_Surface b(TopoDS::Face(faces.Last()));
+    const bool planeA = a.GetType() == GeomAbs_Plane;
+    const bool planeB = b.GetType() == GeomAbs_Plane;
+    if (!planeA && !planeB)
+      keep.push_back(edgeFaces.FindKey(i));
+    else if (planeA && planeB &&
+             a.Plane().Axis().Direction().IsParallel(
+                 b.Plane().Axis().Direction(), 1e-3) &&
+             a.Plane().Distance(b.Plane().Location()) < 1e-6)
+      remaining = true;
+  }
+  if (!remaining || keep.empty())
+    return nullptr;
+  try {
+    ShapeUpgrade_UnifySameDomain unify(shape, true, true, true);
+    unify.SetAngularTolerance(1e-3);
+    for (const auto &edge : keep)
+      unify.KeepShape(edge);
+    unify.Build();
+    const TopoDS_Shape result = unify.Shape();
+    TopTools_IndexedMapOfShape before, after;
+    TopExp::MapShapes(shape, TopAbs_FACE, before);
+    TopExp::MapShapes(result, TopAbs_FACE, after);
+    if (result.IsNull() || after.Extent() >= before.Extent() ||
+        !BRepCheck_Analyzer(result).IsValid())
+      return nullptr;
+    history->Merge(unify.History());
+    return std::make_unique<HistoryOp>(result, history);
+  } catch (const Standard_Failure &) {
+    return nullptr;
+  }
+}
+
+// Historie aus Tags (Test-Einstieg pruefen_boolean): eine Eingangsfläche mit Tag t hat als Bilder die Ergebnisflächen,
+// deren Tags abbildung[t] nennt – so prüft booleanPruefen auch ein künstlich falsches Ergebnis (wie wasmkern.ts
+// ergebnisPruefen mit TagHistorie)
+class TagHistorieOp : public BRepBuilderAPI_MakeShape {
+public:
+  TagHistorieOp(const std::vector<const Entry *> &eingang, const Entry &ergebnis, const Json &abbildung) {
+    std::map<Id, std::vector<Id>> abb;
+    for (const auto &paar : abbildung)
+      abb[tagId(paar.at(0))] = tagIds(paar.at(1));
+    std::map<Id, int> ergebnisIndex;
+    for (int i = 1; i <= ergebnis.faces.Extent(); i++)
+      ergebnisIndex[ergebnis.faceTags[i - 1]] = i;
+    for (const Entry *e : eingang)
+      for (int i = 1; i <= e->faces.Extent(); i++) {
+        const int k = karte_.Add(e->faces(i));
+        if (k > int(bilder_.size()))
+          bilder_.emplace_back();
+        const auto it = abb.find(e->faceTags[i - 1]);
+        if (it == abb.end())
+          continue;
+        for (Id tag : it->second) {
+          const auto j = ergebnisIndex.find(tag);
+          if (j != ergebnisIndex.end())
+            bilder_[k - 1].Append(ergebnis.faces(j->second));
+        }
+      }
+    myShape = ergebnis.shape;
+    Done();
+  }
+  const TopTools_ListOfShape &Modified(const TopoDS_Shape &s) override {
+    const int i = karte_.FindIndex(s);
+    return i ? bilder_[i - 1] : leer_;
+  }
+
+private:
+  TopTools_IndexedMapOfShape karte_;
+  std::vector<TopTools_ListOfShape> bilder_;
+  TopTools_ListOfShape leer_;
+};
+
 constexpr double offsetPerpendicular = 1e-9; // VERSATZ_SENKRECHT (protokoll.ts)
 constexpr double offsetInPlane = 1e-6;       // VERSATZ_LAGE (wasmkern.ts)
 } // namespace
@@ -645,10 +815,25 @@ Json Kernel::geometry(const std::string &art, const Json &data) {
       op = std::make_unique<BRepAlgoAPI_Common>();
     else
       throw Error("ungueltige_eingabe", "Unbekannte boolesche Operation.");
-    TopTools_ListOfShape args, operands;
-    args.Append(get(target).shape);
+    // Auf Kopien rechnen: Boolean und Vereinfachen (SimplifyResult, unifyRemaining) bauen sonst an Teilformen, die die
+    // Operanden – und damit frühere Stände im Verlauf – mit dem Ergebnis teilen (etwa die Polkante einer Kugel). Alle
+    // Operanden in einen Verbund und eine Kopie: Was sie untereinander teilen, teilen auch ihre Kopien. Die Geometrie
+    // bleibt geteilt; die Historie führt über die Kopie zurück zu den Teilformen der Eingabe (KopieHistorie).
+    TopoDS_Compound alle;
+    BRep_Builder verbund;
+    verbund.MakeCompound(alle);
+    verbund.Add(alle, get(target).shape);
     for (Id handle : tools)
-      operands.Append(get(handle).shape);
+      verbund.Add(alle, get(handle).shape);
+    BRepBuilderAPI_Copy copy(alle, false, false);
+    const TopoDS_Shape zielKopie = copy.ModifiedShape(get(target).shape);
+    std::vector<TopoDS_Shape> toolShapes;
+    TopTools_ListOfShape args, operands;
+    args.Append(zielKopie);
+    for (Id handle : tools) {
+      toolShapes.push_back(copy.ModifiedShape(get(handle).shape));
+      operands.Append(toolShapes.back());
+    }
     op->SetArguments(args);
     op->SetTools(operands);
     op->SetNonDestructive(true);
@@ -659,11 +844,20 @@ Json Kernel::geometry(const std::string &art, const Json &data) {
     done(*op);
     op->SimplifyResult(true, true, 1e-3);
     done(*op);
-    std::vector<Source> sources = {{target, op.get()}};
+    const std::unique_ptr<HistoryOp> unified =
+        unifyRemaining(op->Shape(), op->History());
+    BRepBuilderAPI_MakeShape *source = op.get();
+    if (unified)
+      source = unified.get();
+    // Nie still falsch – Werkzeug ohne Wirkung, verlorener Körper (spur.cpp); geprüft an den Kopien, mit denen gerechnet wurde
+    booleanPruefen(mode, zielKopie, toolShapes, *source, source->Shape(),
+                   [this] { checkCancelled(); }, progress());
+    KopieHistorie historie(copy, *source);
+    std::vector<Source> sources = {{target, &historie}};
     for (Id handle : tools)
-      sources.push_back({handle, op.get()});
+      sources.push_back({handle, &historie});
     Json history;
-    Id result = add(op->Shape(), sources, &history);
+    Id result = add(source->Shape(), sources, &history);
     return {{"koerper", result}, {"historie", history}};
   };
 
@@ -834,9 +1028,13 @@ Json Kernel::geometry(const std::string &art, const Json &data) {
 
   if (art == "hochziehen") {
     const Id profile = handleId(data.at("profil"));
-    auto shape = get(profile).shape;
+    // Auf einer Kopie des Profils: MakePrism baut an den Kanten seiner Eingabe (gekrümmte Kanten bekommen neue Kurven
+    // auf Flächen) – das Profil, ein früherer Stand im Verlauf, bliebe sonst nicht unverändert. Die Historie führt über
+    // die Kopie zurück zu den Teilformen des Profils (KopieHistorie).
+    BRepBuilderAPI_Copy profilKopie(get(profile).shape, false, false);
+    auto shape = profilKopie.Shape();
     // Eine geschlossene planare Kurve ist ein Volumenprofil. Der Face-Builder erhält die
-    // ursprünglichen Kanten, damit die Prism-Historie deren Tags weitergeben kann.
+    // Kanten (der Kopie), damit die Prism-Historie deren Tags weitergeben kann.
     if (shape.ShapeType() == TopAbs_WIRE) {
       if (!BRep_Tool::IsClosed(shape))
         throw Error("ungueltige_eingabe", "Hochziehen braucht eine geschlossene Kurve.");
@@ -857,7 +1055,8 @@ Json Kernel::geometry(const std::string &art, const Json &data) {
     checkCancelled();
     done(prism);
     Json history;
-    Id result = add(prism.Shape(), {{profile, &prism}}, &history);
+    KopieHistorie prismHistorie(profilKopie, prism);
+    Id result = add(prism.Shape(), {{profile, &prismHistorie}}, &history);
     if (data.contains("boolean")) {
       const auto &b = data.at("boolean");
       Json out =
@@ -974,6 +1173,149 @@ Json Kernel::geometry(const std::string &art, const Json &data) {
     return booleanOperation(data.at("art"), handleId(data.at("ziel")),
                             handleIds(data.at("werkzeuge")));
 
+  // Nur für Tests, nicht im Protokoll: eine Anfrage, die hängt – sie rechnet nichts, antwortet nicht und lässt sich
+  // nicht abbrechen, wie eine festgefahrene Rechnung in OpenCascade. So lässt sich „Berechnung neu starten“ prüfen,
+  // ohne dass der Test vom Tempo des Rechners abhängt. Nur mit FORMWERK_KERN_TESTHAKEN=1 in der Umgebung des Kerns;
+  // nach `sekunden` (höchstens 600) endet sie von selbst mit einem Fehler.
+  if (art == "test_haengen") {
+    const char *haken = std::getenv("FORMWERK_KERN_TESTHAKEN");
+    if (!haken || std::string(haken) != "1")
+      throw Error("nicht_unterstuetzt", "Diese Anfrage gibt es nur für Tests.");
+    const double sekunden = std::min(600.0, number(data, "sekunden", true));
+    const auto ende = std::chrono::steady_clock::now() + std::chrono::duration<double>(sekunden);
+    while (std::chrono::steady_clock::now() < ende)
+      std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    throw Error("geometrie_fehlgeschlagen", "Die Test-Anfrage hat bis zum Ende gehangen.");
+  }
+
+  // Nur für Tests, nicht im Protokoll: prüft die Abschottung des Kern-Hosts aus dem Rechen-Thread heraus – dort, wo
+  // fremde Dateien gelesen werden. Je Prüfung „ok“ oder der Name des Fehlers (EPERM, EACCES, ENOENT …); nichts davon
+  // richtet etwas an (execve auf einen Pfad, den es nicht gibt; Sockets, die gleich wieder zu sind; eine Probedatei, die
+  // gleich wieder weg ist). Nur mit FORMWERK_KERN_TESTHAKEN=1, wie test_haengen.
+  if (art == "test_abschottung") {
+    const char *haken = std::getenv("FORMWERK_KERN_TESTHAKEN");
+    if (!haken || std::string(haken) != "1")
+      throw Error("nicht_unterstuetzt", "Diese Anfrage gibt es nur für Tests.");
+#ifdef __linux__
+    const auto name = [](int e) -> std::string {
+      if (const char *n = strerrorname_np(e)) return n;
+      return std::to_string(e);
+    };
+    const auto ergebnis = [&](bool ok) -> std::string { return ok ? "ok" : name(errno); };
+    const auto pfade = [&](const char *feld) {
+      std::vector<std::string> aus;
+      if (data.contains(feld) && data.at(feld).is_array())
+        for (const auto &p : data.at(feld))
+          if (p.is_string()) aus.push_back(p.get<std::string>());
+      return aus;
+    };
+    std::vector<std::string> pruefen;
+    if (data.contains("pruefen") && data.at("pruefen").is_array())
+      for (const auto &p : data.at("pruefen"))
+        if (p.is_string()) pruefen.push_back(p.get<std::string>());
+    const auto soll = [&](const char *was) { return std::find(pruefen.begin(), pruefen.end(), was) != pruefen.end(); };
+    Json out = Json::object();
+    if (soll("faden")) {
+      int seccomp = -1, nnp = -1;
+      std::ifstream status("/proc/thread-self/status");
+      for (std::string zeile; std::getline(status, zeile);) {
+        if (zeile.rfind("Seccomp:", 0) == 0) seccomp = std::atoi(zeile.c_str() + 8);
+        if (zeile.rfind("NoNewPrivs:", 0) == 0) nnp = std::atoi(zeile.c_str() + 11);
+      }
+      out["faden"] = {{"seccomp", seccomp}, {"noNewPrivs", nnp}};
+    }
+    if (soll("dateien")) {
+      const long abi = syscall(444 /* landlock_create_ruleset */, nullptr, 0, 1U /* VERSION */);
+      out["landlock"] = {{"abi", abi > 0 ? abi : 0}};
+      Json lesen = Json::object(), schreiben = Json::object();
+      for (const auto &p : pfade("lesen")) {
+        errno = 0;
+        const int fd = open(p.c_str(), O_RDONLY | O_CLOEXEC);
+        lesen[p] = ergebnis(fd >= 0);
+        if (fd >= 0) close(fd);
+      }
+      for (const auto &p : pfade("schreiben")) {
+        errno = 0;
+        const int fd = open(p.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+        schreiben[p] = ergebnis(fd >= 0);
+        if (fd >= 0) {
+          close(fd);
+          unlink(p.c_str());
+        }
+      }
+      out["lesen"] = lesen;
+      out["schreiben"] = schreiben;
+    }
+    if (soll("socket")) {
+      Json sockets = Json::object();
+      const std::pair<const char *, std::pair<int, int>> arten[] = {
+          {"inet", {AF_INET, SOCK_STREAM}}, {"inet6", {AF_INET6, SOCK_STREAM}}, {"udp", {AF_INET, SOCK_DGRAM}},
+          {"unix", {AF_UNIX, SOCK_STREAM}}};
+      for (const auto &[wie, a] : arten) {
+        errno = 0;
+        const int fd = socket(a.first, a.second | SOCK_CLOEXEC, 0);
+        sockets[wie] = ergebnis(fd >= 0);
+        if (fd >= 0) close(fd);
+      }
+      out["socket"] = sockets;
+    }
+    if (soll("execve")) {
+      const char *nirgends = "/formwerk-test-abschottung-gibt-es-nicht";
+      const char *argv[] = {nirgends, nullptr};
+      const char *envp[] = {nullptr};
+      errno = 0;
+      syscall(SYS_execve, nirgends, argv, envp);
+      out["execve"] = name(errno);
+    }
+    return out;
+#else
+    throw Error("nicht_unterstuetzt", "Die Abschottung gibt es nur unter Linux.");
+#endif
+  }
+
+  // Nur für Tests (vertrag-test „Ergebnisprüfung“), nicht im Protokoll: prüft ein beliebiges – auch künstlich falsches –
+  // Ergebnis samt Tag-Historie so, wie booleanOperation es nach dem Rechnen tut. befund: null oder {code, text, details}
+  if (art == "pruefen_boolean") {
+    const std::string mode = data.at("art");
+    if (mode != "vereinen" && mode != "abziehen" && mode != "schneiden")
+      throw Error("ungueltige_eingabe", "Unbekannte boolesche Operation.");
+    const Id target = handleId(data.at("ziel"));
+    const std::vector<Id> tools = handleIds(data.at("werkzeuge"));
+    std::vector<const Entry *> eingang = {&get(target)};
+    std::vector<TopoDS_Shape> toolShapes;
+    for (Id handle : tools) {
+      eingang.push_back(&get(handle));
+      toolShapes.push_back(get(handle).shape);
+    }
+    const Entry &ergebnis = get(handleId(data.at("ergebnis")));
+    TagHistorieOp historie(eingang, ergebnis, data.at("historie").at("abbildung"));
+    try {
+      // Der Boolean rechnet auf Kopien: ein Ergebnis teilt keine Fläche mit seinen Operanden. „Steht selbst im Ergebnis“
+      // heißt hier: eine Ergebnisfläche derselben Art mit gleichem Inhalt und Schwerpunkt (wie ergebnisPruefen in wasmkern.ts)
+      struct Abdruck { GeomAbs_SurfaceType art; double inhalt; gp_Pnt mitte; };
+      const auto abdruck = [](const TopoDS_Shape &f) {
+        GProp_GProps g;
+        BRepGProp::SurfaceProperties(f, g);
+        return Abdruck{BRepAdaptor_Surface(TopoDS::Face(f)).GetType(), g.Mass(), g.CentreOfMass()};
+      };
+      std::vector<Abdruck> ergebnisAbdruecke;
+      for (int i = 1; i <= ergebnis.faces.Extent(); i++) ergebnisAbdruecke.push_back(abdruck(ergebnis.faces(i)));
+      const auto steht = [&](const TopoDS_Shape &f) {
+        const Abdruck a = abdruck(f);
+        return std::any_of(ergebnisAbdruecke.begin(), ergebnisAbdruecke.end(), [&](const Abdruck &b) {
+          return b.art == a.art && std::abs(b.inhalt - a.inhalt) <= 1e-6 * std::max(1.0, std::abs(a.inhalt)) &&
+                 b.mitte.Distance(a.mitte) <= 1e-6;
+        });
+      };
+      booleanPruefen(mode, get(target).shape, toolShapes, historie, ergebnis.shape, [this] { checkCancelled(); }, progress(), steht);
+    } catch (const Error &e) {
+      if (e.code != "geometrie_fehlgeschlagen")
+        throw;
+      return {{"befund", {{"code", e.code}, {"text", e.what()}, {"details", e.details}}}};
+    }
+    return {{"befund", nullptr}};
+  }
+
   if (art == "rundung" || art == "fase") {
     const Id handle = handleId(data.at("koerper"));
     const auto &shape = get(handle).shape;
@@ -989,29 +1331,35 @@ Json Kernel::geometry(const std::string &art, const Json &data) {
           throw Error("nicht_gefunden", "Der Kantentag wurde nicht gefunden.");
         edges.push_back(TopoDS::Edge(edge));
       }
+    // Gerechnet wird auf einer Kopie (mit Geometrie): OpenCascade schreibt beim Runden und Fasen in Teilformen der
+    // Eingabe (Kurven auf der Fläche an einer Naht) – auch wenn das Ergebnis danach verworfen wird. Der Ausgangskörper
+    // wäre sonst still verändert (gemessen: Volumen 465,8 → 331,7 nach einer abgelehnten Fase; wie WASM).
+    BRepBuilderAPI_Copy copy(shape, true, false);
+    const TopoDS_Shape work = copy.Shape();
     std::unique_ptr<BRepBuilderAPI_MakeShape> op;
     if (art == "rundung") {
-      auto fillet = std::make_unique<BRepFilletAPI_MakeFillet>(shape);
+      auto fillet = std::make_unique<BRepFilletAPI_MakeFillet>(work);
       double r = number(data, "radius", true);
       for (const auto &edge : edges)
-        fillet->Add(r, edge);
+        fillet->Add(r, TopoDS::Edge(copy.ModifiedShape(edge)));
       op = std::move(fillet);
     } else {
-      auto chamfer = std::make_unique<BRepFilletAPI_MakeChamfer>(shape);
+      auto chamfer = std::make_unique<BRepFilletAPI_MakeChamfer>(work);
       double width = number(data, "breite", true);
       for (const auto &edge : edges)
-        chamfer->Add(width, edge);
+        chamfer->Add(width, TopoDS::Edge(copy.ModifiedShape(edge)));
       op = std::move(chamfer);
     }
     op->Build(progress());
     checkCancelled();
     done(*op);
+    KopieHistorie historie(copy, *op);
     Json history;
-    Id result = add(op->Shape(), {{handle, op.get()}}, &history);
+    Id result = add(op->Shape(), {{handle, &historie}}, &history);
     return {{"koerper", result}, {"historie", history}};
   }
 
-  // F13 A4: ebene Flächen versetzen – Prüfreihenfolge, Grenzen und Meldungen wie WASM (wasmkern.ts
+  // Ebene Flächen versetzen – Prüfreihenfolge, Grenzen und Meldungen wie WASM (wasmkern.ts
   // op_flaechenVersetzen). Je Fläche ein Schritt; Prisma von der Deckfläche zurück, vereinen bzw. abziehen.
   if (art == "flaechenVersetzen") {
     const Id handle = handleId(data.at("koerper"));
@@ -1063,7 +1411,7 @@ Json Kernel::geometry(const std::string &art, const Json &data) {
       return result;
     };
 
-    // F11 B6, runde Flächen (wie WASM zylinderVersetzen): voller Zylinder, dessen Nachbarn lauter Planflächen ⟂
+    // Runde Flächen (wie WASM zylinderVersetzen): voller Zylinder, dessen Nachbarn lauter Planflächen ⟂
     // Achse an seinen beiden Enden sind – Rohr zwischen altem und neuem Radius über [t_min, t_max], vereinen (+) bzw.
     // abziehen (−); die Rohrwand auf dem neuen Radius trägt den Tag der Fläche, ihre Kreiskanten die alten Tags.
     // Sonst BRepOffset_MakeOffset.
@@ -1346,7 +1694,7 @@ Json Kernel::geometry(const std::string &art, const Json &data) {
     return {{"koerper", current}, {"historie", history}};
   }
 
-  // F13 A7: Schale (BRepOffsetAPI_MakeThickSolid, Join = Intersection) – Prüfungen und Meldungen wie WASM op_schale
+  // Schale (BRepOffsetAPI_MakeThickSolid, Join = Intersection) – Prüfungen und Meldungen wie WASM op_schale
   if (art == "schale") {
     const Id handle = handleId(data.at("koerper"));
     const auto &dv = data.at("dicke");
@@ -1391,7 +1739,7 @@ Json Kernel::geometry(const std::string &art, const Json &data) {
     if (!check.IsValid() || !(props.Mass() > 1e-9))
       throw Error("ungueltige_eingabe", "Wand zu dick – das Ergebnis ist kein gültiger Körper");
     Json history;
-    Id result = add(op.Shape(), {{handle, &op}}, &history);
+    Id result = add(op.Shape(), {{handle, &op}}, &history, false, true); // oben geprüft
     return {{"koerper", result}, {"historie", history}};
   }
 

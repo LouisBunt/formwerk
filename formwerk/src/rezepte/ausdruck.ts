@@ -1,4 +1,4 @@
-// Ausdrücke in Rezepten (F12 F3): rekursiver Abstieg ohne eval und ohne Function – rein, ohne Kern.
+// Ausdrücke in Rezepten: rekursiver Abstieg ohne eval und ohne Function – rein, ohne Kern.
 //
 // Grammatik (Dezimalpunkt; Komma oder Semikolon trennt Argumente):
 //   ausdruck = summe ; summe = produkt { ("+" | "-") produkt } ; produkt = vorzeichen { ("*" | "/") vorzeichen }

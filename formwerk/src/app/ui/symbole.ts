@@ -1,4 +1,4 @@
-// Symbole der Objekte in Outliner und Szenenbaum (Seiten.tsx). Maß-Objekte (F11 B3) zeigen ihre Art: Ø Durchmesser,
+// Symbole der Objekte in Outliner und Szenenbaum (Seiten.tsx). Maß-Objekte zeigen ihre Art: Ø Durchmesser,
 // R Radius, ∠ Winkel, ⟷ Länge, ↔ Abstand zweier Flächen bzw. Kanten, ⤢ Abstand zweier Punkte.
 import type { SzObjekt } from "../../szene/szene.ts";
 

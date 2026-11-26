@@ -1,17 +1,19 @@
 #!/usr/bin/env node
 // formwerk-cli – Formwerk vom Terminal aus steuern (und „formwerk-cli mcp“ als MCP-Server für Claude Code/Codex).
-// Spricht über den Fern-Client (src/fern/client.ts) mit der laufenden App; Standard: an Louis' sichtbares Fenster
+// Spricht über den Fern-Client (src/fern/client.ts) mit der laufenden App; Standard: an das sichtbare Fenster
 // andocken, läuft keins, wird Formwerk sichtbar gestartet (--start unsichtbar: eigene Instanz ohne Fenster).
 // Ausgabe lesbar, mit --json das rohe Ergebnis; Szene, Objekte, Teile und Befehlsergebnisse kommen kurz (Hülle und
-// Volumen statt Matrix, F12 §2.5), mit --voll in der vollen Form. Exit: 0 ok · 1 Fehler der App · 2 Aufruf falsch ·
+// Volumen statt Matrix), mit --voll in der vollen Form. Exit: 0 ok · 1 Fehler der App · 2 Aufruf falsch ·
 // 3 keine App erreichbar · 4 Zeitlimit · 130 mit Strg-C abgebrochen.
 // Läuft als TypeScript direkt in Node (strip-only) oder als Bündel dist-fern/formwerk-cli.mjs (npm run build:fern),
 // auch mit dem Node im Formwerk-Programm (ELECTRON_RUN_AS_NODE=1).
 
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import readline from "node:readline";
 import { fileURLToPath } from "node:url";
+import { hilfeText, hilfeUebersicht, THEMEN } from "../src/fern/hilfe.ts";
 import { FernFehler, instanzenListen, kurzfassung, type FernClient, type InstanzBild } from "../src/fern/client.ts";
 import { FERN_UMGEBUNG, METHODEN, VOREINSTELLUNGEN, type BefehlErgebnis, type Methode, type SkriptAntwort, type StartModus, type TeilFilter, type Teilauswahl } from "../src/fern/protokoll.ts";
 import { formwerkVerbinden, programmFinden, repoFinden, startBefehl, startModusAus, type Verbunden } from "../src/fern/starten.ts";
@@ -40,7 +42,9 @@ const MIT_WERT = new Set(["aus", "socket", "zeitlimit", "start", "antwort", "aus
   // D: Abfragen, Messen, Prüfbild, Anzeige, Log
   "kante", "laenge", "flaeche", "achse-richtung", "naechste", "sortieren", "rolle", "art", "projektion", "kacheln", "nur", "ausblenden", "durchsichtig", "hervorheben", "schnitt", "gelenk", "dauer", "zeilen", "filter",
   // 1.1: Kollisionen
-  "gegen", "abstand"]);
+  "gegen", "abstand",
+  // befehl: --als (Alias), --parameter (JSON) · erzeuger: --objekt
+  "als", "parameter", "objekt"]);
 const KURZ: Record<string, string> = { j: "json", a: "antwort", h: "hilfe" };
 
 interface Argumente {
@@ -154,6 +158,38 @@ function teileAus(ts: string[]): Teilauswahl[] {
   return r;
 }
 
+const istBefehlsId = (t: string) => /^[a-z][A-Za-z0-9]*(\.[A-Za-z0-9]+)+$/.test(t);
+
+// Arbeitsordner des Aufrufers: relative Dateipfade gelten dort. Unter „npm run fern -- …“ läuft der Prozess im
+// Paketordner; INIT_CWD nennt dann den Ordner, aus dem npm gerufen wurde (ohne npm zählt INIT_CWD nicht – es könnte
+// aus einer fremden Umgebung geerbt sein). Derselbe Ordner geht beim Verbinden an die App (relative Pfade von bild,
+// export, import, oeffnen, speichern).
+function arbeitsordner(): string {
+  const init = process.env.INIT_CWD;
+  if ((process.env.npm_lifecycle_event || process.env.npm_command) && init && path.isAbsolute(init)) {
+    try {
+      if (fs.statSync(init).isDirectory()) return init;
+    } catch {}
+  }
+  return process.cwd();
+}
+
+// Eine Eingabedatei (JSON …) lesen: „-“ = Standardeingabe, „~/“ = Home, relativ = im Arbeitsordner des Aufrufers.
+// Fehlt sie, nennt die Meldung den aufgelösten Pfad und den Arbeitsordner (statt nur „ENOENT“).
+function eingabeLesen(pfad: string, was: string): string {
+  if (pfad === "-") return fs.readFileSync(0, "utf8");
+  const ordner = arbeitsordner();
+  const abs = pfad.startsWith("~/") ? path.join(os.homedir(), pfad.slice(2)) : path.resolve(ordner, pfad);
+  try {
+    return fs.readFileSync(abs, "utf8");
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    if (code === "ENOENT") throw new AufrufFehler(`${was}: Datei nicht gefunden: ${abs}${path.isAbsolute(pfad) ? "" : ` (relative Pfade gelten im Arbeitsordner ${ordner})`}`);
+    if (code === "EISDIR") throw new AufrufFehler(`${was}: ${abs} ist ein Ordner – eine JSON-Datei angeben`);
+    throw new AufrufFehler(`${was}: ${abs} nicht lesbar (${(e as Error).message})`);
+  }
+}
+
 const sekunden = (t: string, was: string) => Math.round(zahlAus(t, was) * 1000);
 const einpassen = (a: Argumente): boolean | string[] | undefined => {
   if (!hat(a, "einpassen")) return undefined;
@@ -212,9 +248,10 @@ function plan(a: Argumente): Plan {
     case "stapel": {
       // stapel <datei.json|-> : {schritte: [...], name?, …} oder nur die Liste der Schritte
       if (p.length !== 1) throw new AufrufFehler("stapel <datei.json|-> [--name N] [--pruefen] [--stoppen] [--einzeln] [--stand n]   (JSON: {schritte: […]} oder [Schritt …])");
+      const text = eingabeLesen(p[0] as string, "stapel");
       let roh: unknown;
       try {
-        roh = JSON.parse(fs.readFileSync(p[0] === "-" ? 0 : (p[0] as string), "utf8"));
+        roh = JSON.parse(text);
       } catch (e) {
         throw new AufrufFehler(`stapel: ${p[0]} ist kein lesbares JSON (${(e as Error).message})`);
       }
@@ -233,8 +270,9 @@ function plan(a: Argumente): Plan {
       const rest = p.slice(1) as string[];
       const jsonDatei = (pfad: string | undefined): Record<string, unknown> => {
         if (!pfad) throw new AufrufFehler(`rezept ${aktion}: eine JSON-Datei (oder -) angeben`);
+        const text = eingabeLesen(pfad, `rezept ${aktion}`);
         try {
-          return JSON.parse(fs.readFileSync(pfad === "-" ? 0 : pfad, "utf8")) as Record<string, unknown>;
+          return JSON.parse(text) as Record<string, unknown>;
         } catch (e) {
           throw new AufrufFehler(`rezept ${aktion}: ${pfad} ist kein lesbares JSON (${(e as Error).message})`);
         }
@@ -304,7 +342,7 @@ function plan(a: Argumente): Plan {
         if (!min || !max) throw new AufrufFehler("--in x,y,z:x,y,z");
         f.in = { min: vec3(min, "--in"), max: vec3(max, "--in") };
       }
-      // D2: Knick, Loch, Länge, Fläche, Achse, nächstes Teil, Sortierung, Rolle; --filter nimmt JSON (nicht, oder, angrenzend …)
+      // Teilfilter: Knick, Loch, Länge, Fläche, Achse, nächstes Teil, Sortierung, Rolle; --filter nimmt JSON (nicht, oder, angrenzend …)
       if (wert(a, "kante")) f.kante = wert(a, "kante");
       if (hat(a, "loch")) f.loch = wert(a, "loch") !== "false";
       if (wert(a, "laenge")) f.laenge = zahlOderBereich(wert(a, "laenge") as string, "--laenge");
@@ -331,30 +369,54 @@ function plan(a: Argumente): Plan {
       if (!modus && !p.length && !teile.length) throw new AufrufFehler("auswahl [ids…] [--teil o1:kante:7,9] [--hinzu|--weg|--leeren]");
       return { methode: "auswahl.setzen", params: { ...(p.length ? { objekte: p } : {}), ...(teile.length ? { teile } : {}), ...(modus ? { modus } : {}), ...stand } };
     }
-    case "befehle":
+    case "befehle": {
+      // Wörter, die alle wie Befehls-Ids aussehen (koerper.quader koerper.zylinder), sind Ids – sonst Suchtext
+      const idsWoerter = p.length > 0 && p.every(istBefehlsId) ? p : undefined;
+      const ids = [...(liste(wert(a, "ids")) ?? []), ...(idsWoerter ?? [])];
+      const gruppe = wert(a, "gruppe");
+      const suche = idsWoerter ? undefined : p.join(" ");
+      if (hat(a, "schema") && !ids.length && !suche && !gruppe) throw new AufrufFehler("befehle --schema braucht --ids a,b, einen Suchtext oder --gruppe (sonst wären es alle Befehle) – z. B. befehle --ids koerper.zylinder --schema");
       return {
         methode: "befehle.liste",
         params: {
-          ...(p.length ? { suche: p.join(" ") } : {}),
-          ...(wert(a, "gruppe") ? { gruppe: wert(a, "gruppe") } : {}),
-          ...(wert(a, "ids") ? { ids: liste(wert(a, "ids")) } : {}),
+          ...(suche ? { suche } : {}),
+          ...(gruppe ? { gruppe } : {}),
+          ...(ids.length ? { ids } : {}),
           ...(hat(a, "nur-fern") ? { nurFern: true } : {}),
           ...(hat(a, "ohne-skript") ? { skript: false } : {}),
-          // ohne Suche nur Ids je Gruppe, mit Suche Id/Name/Zweck, --ablauf mit Ablauf und Beispiel, --voll alles
-          ...(hat(a, "voll") ? {} : { detail: hat(a, "ablauf") ? "hilfe" : p.length || wert(a, "ids") || wert(a, "gruppe") ? "liste" : "ids" }),
+          // ohne Suche nur Ids je Gruppe, mit Suche Id/Name/Zweck, --ablauf mit Ablauf und Beispiel, --schema die Felder
+          // von „parameter“ (Kurztext; mit --json das JSON-Schema), --voll alles
+          ...(hat(a, "voll") && !hat(a, "schema") ? {} : { detail: hat(a, "schema") ? "schema" : hat(a, "ablauf") ? "hilfe" : suche || ids.length || gruppe ? "liste" : "ids" }),
           ...(wert(a, "max") ? { max: ganz(wert(a, "max") as string, "--max") } : {}),
         },
       };
+    }
     case "befehl": {
       const [id, ...rest] = p;
-      if (!id) throw new AufrufFehler("befehl <id> [antwort…] [--antwort A]… [--auswahl ids] [--teil o1:kante:7] [--offen [--frist s]] [--abbrechen-laufend]");
+      if (!id) throw new AufrufFehler("befehl <id> [antwort…] [--antwort A]… [--parameter JSON] [--name N] [--als $alias] [--auswahl ids] [--teil o1:kante:7] [--offen [--frist s]] [--abbrechen-laufend]   ·   befehl <id> --ablauf|--schema: nachschlagen statt ausführen");
       const antworten = [...rest, ...werte(a, "antwort")].map(antwortAus);
+      // befehl <id> --ablauf | --schema: nur nachschlagen (wie befehle --ids <id> …), nichts wird ausgeführt
+      if (hat(a, "ablauf") || hat(a, "schema")) {
+        if (antworten.length || hat(a, "parameter")) throw new AufrufFehler(`befehl <id> --${hat(a, "schema") ? "schema" : "ablauf"} schlägt nur nach – Antworten bzw. --parameter weglassen (oder ohne --${hat(a, "schema") ? "schema" : "ablauf"} ausführen)`);
+        return { methode: "befehle.liste", params: { ids: [id], detail: hat(a, "schema") ? "schema" : "hilfe" } };
+      }
       const objekte = liste(wert(a, "auswahl"));
       const teile = teileAus(werte(a, "teil"));
+      let parameter: unknown;
+      if (wert(a, "parameter") !== undefined) {
+        if (antworten.length) throw new AufrufFehler("befehl: --parameter oder Antworten, nicht beides");
+        parameter = jsonAus(wert(a, "parameter") as string, "--parameter");
+        if (typeof parameter !== "object" || parameter === null || Array.isArray(parameter)) throw new AufrufFehler("--parameter: ein JSON-Objekt erwartet, z. B. '{\"mitte\":[0,0,0],\"radius\":5}' (Felder: befehle --ids " + id + " --schema)");
+      }
+      const alias = wert(a, "als");
+      if (alias !== undefined && !/^\$[A-Za-z][A-Za-z0-9_-]*$/.test(alias)) throw new AufrufFehler("--als: Alias wie $halter (mit $, beginnt mit einem Buchstaben)");
       return {
         methode: "befehl.ausfuehren",
         params: {
           id,
+          ...(parameter !== undefined ? { parameter } : {}),
+          ...(wert(a, "name") ? { name: wert(a, "name") } : {}),
+          ...(alias ? { als: alias } : {}),
           ...(antworten.length ? { antworten } : {}),
           ...(objekte || teile.length ? { auswahl: { ...(objekte ? { objekte } : {}), ...(teile.length ? { teile } : {}) } } : {}),
           ...befehlsFrist(a, "befehl.ausfuehren"),
@@ -367,6 +429,12 @@ function plan(a: Argumente): Plan {
           ...ausgabe,
         },
       };
+    }
+    case "erzeuger": {
+      // Parameter der Erzeuger als Kurztext: erzeuger [art] · erzeuger --objekt <id|name> (mit --json das JSON-Schema)
+      if (p.length > 1) throw new AufrufFehler("erzeuger [art] [--objekt id|name]   (ohne Angaben: alle Erzeuger; Werte setzen: stapel mit {erzeuger: …} bzw. {setzen: …})");
+      if (p.length && wert(a, "objekt")) throw new AufrufFehler("erzeuger: eine Art oder --objekt, nicht beides");
+      return { methode: "erzeuger.schema", params: { ...(p[0] ? { art: p[0] } : {}), ...(wert(a, "objekt") ? { id: wert(a, "objekt") } : {}) } };
     }
     case "antworten":
       // Ein offener Fernbefehl gehört der Verbindung, die ihn gestartet hat, und endet mit ihr – jeder CLI-Aufruf
@@ -452,7 +520,7 @@ function plan(a: Argumente): Plan {
       if (hat(a, "ohne-bett")) params.bett = false;
       if (hat(a, "wuerfel")) params.wuerfel = true;
       if (hat(a, "ueberschreiben")) params.ueberschreiben = true;
-      // D4: Prüfbild
+      // Prüfbild
       if (wert(a, "projektion")) params.projektion = wert(a, "projektion");
       if (wert(a, "kacheln")) params.kacheln = (liste(wert(a, "kacheln")) ?? []).map((v) => ({ ansicht: v }));
       for (const k of ["nur", "ausblenden", "durchsichtig"] as const) if (wert(a, k)) params[k] = liste(wert(a, k));
@@ -504,7 +572,7 @@ function plan(a: Argumente): Plan {
       return { methode: "kollisionen.pruefen", params };
     }
     case "anzeige": {
-      // Louis' Ansicht: --ortho/--perspektive, --raster[=false], --hervorheben JSON [--dauer s]
+      // Ansicht im Fenster: --ortho/--perspektive, --raster[=false], --hervorheben JSON [--dauer s]
       const params: Record<string, unknown> = {};
       if (hat(a, "ortho") || hat(a, "perspektive")) params.projektion = hat(a, "ortho") ? "ortho" : "perspektive";
       if (hat(a, "raster")) params.raster = wert(a, "raster") !== "false";
@@ -516,7 +584,7 @@ function plan(a: Argumente): Plan {
       return { methode: "ansicht.anzeige", params };
     }
     case "live": {
-      // E5: Zustand lesen · --auftrag "Titel" · --fertig · --tempo lernen|normal|schnell|sofort · --zeiger[=false] · --kamera-folgt[=false] · --freigeben
+      // Live-Modus: Zustand lesen · --auftrag "Titel" · --fertig · --tempo lernen|normal|schnell|sofort · --zeiger[=false] · --kamera-folgt[=false] · --freigeben
       const pos = a.pos[0];
       const setzen: Record<string, unknown> = {};
       if (wert(a, "tempo")) setzen.tempo = wert(a, "tempo");
@@ -561,7 +629,7 @@ Aufruf: formwerk-cli [--json] [--voll] [--socket PFAD] [--start andocken|unsicht
   starten [--unsichtbar]          andocken bzw. sichtbar starten · --unsichtbar: eigene Instanz ohne Fenster,
                                   läuft bis Strg-C (andere Terminals: FORMWERK_FERN_SOCKET=<socket> …) · --trocken
   szene [ids|namen…] [--arten a,b] [--name Muster*] [--max n] [--ab n]   Objekte mit Hülle und Volumen, Stand
-  szene --seit n                  nur was sich seit Stand n geändert hat – und wer (Louis oder Fern)
+  szene --seit n                  nur was sich seit Stand n geändert hat – und wer (Nutzer oder Fern)
   info <id|name> [weitere …] [--flaechen] [--kanten] [--lokal] [--fangpunkte] [--parameter] [--schema]
   teile <id|name> flaeche|kante [--typ kreis] [--z 5|0:5] [--radius 1.6] [--normale 0,0,1] [--richtung 1,0,0]
         [--extrem oben] [--in x,y,z:x,y,z] [--toleranz t] [--winkel w] [--max n] [--ab n]   (wählt nicht aus)
@@ -573,11 +641,16 @@ Aufruf: formwerk-cli [--json] [--voll] [--socket PFAD] [--start andocken|unsicht
         [--gruppen-auslassen] [--gesperrte-pruefen] [--ausgeblendete]   Kollisionen/zu nah der Szene (ohne a: alle,
                                   ein a: gegen den Rest)
   auswahl [ids…] [--teil o1:kante:7,9] [--hinzu|--weg|--leeren]
-  befehle [suche] [--gruppe g] [--ids a,b] [--ablauf] [--nur-fern]   ohne Suche: Ids je Gruppe
-  befehl <id> [antwort…] [-a antwort]… [--auswahl ids] [--teil …] [--abbrechen-laufend]
+  befehle [suche|id…] [--gruppe g] [--ids a,b] [--ablauf] [--schema] [--nur-fern]   ohne Suche: Ids je Gruppe
+        --ablauf: Fragen, Beispiel, parameter-Felder · --schema: nur die Felder von „parameter“ als Text
+        (Typ, Pflicht/Vorgabe, Grenzen; mit --json das JSON-Schema) · Suche kennt „vereinigen“, „bohren“ …
+  erzeuger [art] [--objekt id|name]   Parameter der Erzeuger (Quader, Gehäuse …) als Text: Typ, Vorgabe, Grenzen
+  befehl <id> --ablauf|--schema   nachschlagen statt ausführen (wie befehle --ids <id> …)
+  befehl <id> [antwort…] [-a antwort]… [--parameter JSON] [--name N] [--als $alias] [--auswahl ids] [--teil …]
+        [--abbrechen-laufend]
         [--offen [--frist s]]     offen lassen: weitere Antworten zeilenweise (Terminal oder Pipe), leere Zeile
                                   oder Strg-D bricht ab (nichts geändert) · --frist: Wartezeit je Antwort
-        [--pruefen]               Probelauf: rechnen, berichten, zurücksetzen · [--warten s] auf Louis' Befehl warten
+        [--pruefen]               Probelauf: rechnen, berichten, zurücksetzen · [--warten s] auf den Befehl im Fenster warten
   anforderung · abbrechen         offene Frage lesen · offenen Fernbefehl abbrechen
   stapel <datei.json|->           viele Schritte als EIN Verlaufsschritt ({schritte: […]}; Fehler → alles zurück)
        [--name N] [--pruefen] [--stoppen] [--einzeln] [--zeitlimit s]
@@ -601,13 +674,14 @@ Aufruf: formwerk-cli [--json] [--voll] [--socket PFAD] [--start andocken|unsicht
        [--ohne-bett] [--wuerfel] [--ueberschreiben]
        [--projektion ortho|perspektive] [--kacheln iso,vorne,oben] [--nur ids] [--ausblenden ids] [--durchsichtig ids]
        [--hervorheben JSON] [--schnitt z=5[:ueber]] [--masse] [--lineal] [--gitter] [--beschriftung] [--gelenk Teil@90]
-  anzeige [--ortho|--perspektive] [--raster[=false]] [--hervorheben JSON [--dauer s]]   Louis' Ansicht schalten
+  anzeige [--ortho|--perspektive] [--raster[=false]] [--hervorheben JSON [--dauer s]]   Ansicht im Fenster schalten
   ansicht [iso|vorne|hinten|links|rechts|oben|unten] [--position x,y,z --ziel x,y,z] [--einpassen] [--weich]
                                   (auch „kamera“; ohne Angaben: Kamera lesen)
   live [--auftrag "Titel"] [--fertig] [--tempo lernen|normal|schnell|sofort] [--zeiger[=false]] [--freigeben]
-                                  Live-Modus: Zeiger und Leiste in Louis' Fenster (ohne Angaben: Zustand lesen)
+                                  Live-Modus: Zeiger und Leiste im sichtbaren Fenster (ohne Angaben: Zustand lesen)
   meldungen [--seit n] [--max n] [--filter fehler|fern|kern] · meldungen --log [--zeilen n] (auch „log“)
   rpc <methode> [json]            beliebige Fern-Methode (Notausgang)
+  hilfe [thema]                   diese Übersicht · mit Thema der Leitfaden des MCP (hilfe themen: Liste)
   mcp                             MCP-Server über stdio (für Claude Code und Codex)
   einrichten [--unsichtbar] [--entwicklung] [--erlauben]
                                   zeigt, wie man den MCP-Server in Claude Code und Codex einträgt (ändert nichts);
@@ -624,7 +698,39 @@ Beispiele:
   formwerk-cli bild pruefen.png --ansicht raster && formwerk-cli export stl teil.stl
   formwerk-cli --json szene | jq '.objekte[].name'
 
+Dateipfade (stapel, rezept, bild, export …) gelten relativ zum Arbeitsordner des Aufrufs (unter npm run: INIT_CWD).
+
 Exit: 0 ok · 1 Fehler der App · 2 Aufruf falsch · 3 keine App · 4 Zeitlimit · 130 Strg-C`;
+
+// Thema aus der Eingabe: Groß/klein egal, ein eindeutiger Anfang genügt (hilfe bez → bezuege)
+function themaFinden(eingabe: string): (typeof THEMEN)[number] | undefined {
+  const t = eingabe.trim().toLowerCase();
+  const da = hilfeUebersicht().themen;
+  const genau = da.find((x) => x === t);
+  if (genau) return genau;
+  const anfang = t ? da.filter((x) => x.startsWith(t)) : [];
+  return anfang.length === 1 ? anfang[0] : undefined;
+}
+
+// Formwerk-Werkzeugnamen der Themen-Texte → Befehle der CLI (die Texte sind für den MCP geschrieben)
+const THEMEN_FUSSNOTE = "(CLI: Die Texte nennen die MCP-Werkzeuge; hier heißen sie ohne „formwerk_“ – formwerk_stapel = stapel, formwerk_objekt_info = info, formwerk_teile_suchen = teile, formwerk_befehl = befehl, formwerk_rezept = rezept. Übersicht: formwerk-cli hilfe)";
+
+function hilfeAusgeben(eingabe: string | undefined, json: boolean): number {
+  const u = hilfeUebersicht();
+  if (eingabe === undefined) {
+    process.stdout.write(json ? `${JSON.stringify({ themen: u.themen, text: u.text })}\n` : `${HILFE}\n\nHilfethemen – formwerk-cli hilfe <thema>:\n${u.text.split("\n").map((z) => `  ${z}`).join("\n")}\n`);
+    return EXIT.ok;
+  }
+  if (eingabe.toLowerCase() === "themen") {
+    process.stdout.write(json ? `${JSON.stringify({ themen: u.themen, text: u.text })}\n` : `${u.text}\n`);
+    return EXIT.ok;
+  }
+  const thema = themaFinden(eingabe);
+  const text = thema ? hilfeText(thema) : null;
+  if (!thema || !text) throw new AufrufFehler(`Hilfethema „${eingabe}“ gibt es nicht – ${u.themen.length ? `Themen: ${u.themen.join(", ")}` : "keine Themen im Paket"}   (formwerk-cli hilfe themen: mit Zweck)`);
+  process.stdout.write(json ? `${JSON.stringify({ thema, text })}\n` : `${text.trimEnd()}\n\n${THEMEN_FUSSNOTE}\n`);
+  return EXIT.ok;
+}
 
 // abgebrochen: nach eigenem Strg-C (auch wenn Formwerk den Abbruch bestätigt) – 130 wie bei der Shell
 function exitCode(e: FernFehler, strgC = false): number {
@@ -662,7 +768,7 @@ function ausgeben(methode: string, r: unknown, json: boolean): void {
 async function verbinden(a: Argumente, standard: StartModus, abbruch: AbortSignal, fest = false): Promise<Verbunden> {
   const ausUmgebung = standard === "nie" ? undefined : process.env[FERN_UMGEBUNG.start];
   const modus = fest ? standard : wert(a, "start") !== undefined ? startModusAus(wert(a, "start")) : ausUmgebung ? startModusAus(ausUmgebung) : standard;
-  return formwerkVerbinden({ client: "formwerk-cli", version: VERSION, socket: wert(a, "socket"), modus, cwd: process.cwd(), abbruch });
+  return formwerkVerbinden({ client: "formwerk-cli", version: VERSION, socket: wert(a, "socket"), modus, cwd: arbeitsordner(), abbruch });
 }
 
 // Strg-C: erst den laufenden Aufruf abbrechen ($/abbrechen, Antwort abwarten), beim zweiten Mal sofort raus.
@@ -778,7 +884,7 @@ async function instanzenZeigen(json: boolean): Promise<number> {
   return EXIT.ok;
 }
 
-// ── einrichten: Registrierung anzeigen, nie selbst eintragen (Konfiguration ändert nur Louis bzw. auf Wunsch) ─
+// ── einrichten: Registrierung anzeigen, nie selbst eintragen (die Konfiguration ändert der Nutzer selbst) ─────
 
 // So startet man genau dieses Programm als MCP-Server: im Paket die Startdatei neben dem Bündel (Node im
 // Formwerk-Programm), sonst dieses Skript bzw. Bündel mit dem Node, der gerade läuft
@@ -793,7 +899,7 @@ function mcpAufruf(unsichtbar: boolean): { command: string; args: string[]; env:
 }
 
 // Codex startet stdio-MCP-Server nur mit einer kleinen Umgebung (HOME, PATH, USER, LANG …). Ohne diese fände
-// der Client Louis' Fenster nicht (Socket unter $XDG_RUNTIME_DIR) und könnte Formwerk nicht sichtbar starten.
+// der Client das sichtbare Fenster nicht (Socket unter $XDG_RUNTIME_DIR) und könnte Formwerk nicht sichtbar starten.
 const CODEX_ENV_VARS = ["XDG_RUNTIME_DIR", "WAYLAND_DISPLAY", "DISPLAY", "XAUTHORITY", "XDG_SESSION_TYPE", "XDG_STATE_HOME", "DBUS_SESSION_BUS_ADDRESS"];
 
 const shWort = (t: string) => (/^[\w@%+=:,./-]+$/.test(t) ? t : `'${t.replaceAll("'", `'\\''`)}'`);
@@ -801,8 +907,8 @@ const shWort = (t: string) => (/^[\w@%+=:,./-]+$/.test(t) ? t : `'${t.replaceAll
 // Werkzeuge, die nur lesen (readOnly) – Claude Code darf sie ohne Rückfrage (einrichten --erlauben)
 const LESENDE = ["formwerk_status", "formwerk_hilfe", "formwerk_befehle", "formwerk_szene", "formwerk_objekt_info", "formwerk_teile_suchen", "formwerk_bild", "formwerk_meldungen", "formwerk_warten"];
 
-// Zweiter Eintrag aus dem Repo zum Ausprobieren (F12 §A4): unsichtbar, eigener Nutzerordner, startet die
-// Entwicklungsfassung – Louis' Alltags-MCP bleibt die installierte Version
+// Zweiter Eintrag aus dem Repo zum Ausprobieren: unsichtbar, eigener Nutzerordner, startet die
+// Entwicklungsfassung – der gewohnte MCP-Eintrag bleibt die installierte Version
 function entwicklungAufruf(): { command: string; args: string[]; env: Record<string, string> } | null {
   const repo = repoFinden();
   if (!repo) return null;
@@ -844,7 +950,7 @@ function einrichten(a: Argumente, json: boolean): number {
       "",
       "Codex – am besten in ~/.codex/config.toml (mit env_vars und längeren Fristen):",
       ...toml.split("\n").map((z) => (z ? `  ${z}` : "")),
-      "  oder per Befehl – dann env_vars wie oben in config.toml nachtragen, sonst findet Codex Louis' Fenster nicht:",
+      "  oder per Befehl – dann env_vars wie oben in config.toml nachtragen, sonst findet Codex das sichtbare Fenster nicht:",
       `  ${codex}`,
       "",
       ...(fluechtig ? ["Achtung: Das läuft aus einem eingehängten AppImage – dieser Pfad gilt nur, solange es läuft (LIESMICH: AppImage).", ""] : []),
@@ -856,6 +962,31 @@ function einrichten(a: Argumente, json: boolean): number {
   return EXIT.ok;
 }
 
+// Trockenlauf des Parsers: dieselbe Prüfung wie beim echten Aufruf, aber ohne Verbindung. Befehle ohne Plan
+// (liste, starten, mcp, einrichten, rpc) werden nur auf ihre Form geprüft.
+function aufrufPruefen(a: Argumente, json: boolean): number {
+  try {
+    // Dieselbe Prüfung des globalen Startmodus wie beim echten Aufruf (verbinden, mcp) – nur ohne Verbindung
+    if (wert(a, "start") !== undefined) startModusAus(wert(a, "start"));
+    if (["liste", "starten", "mcp", "einrichten"].includes(a.befehl)) {
+      process.stdout.write(`${json ? JSON.stringify({ befehl: a.befehl }) : `ok  ${a.befehl}`}\n`);
+      return EXIT.ok;
+    }
+    if (a.befehl === "rpc") {
+      const [methode, roh] = a.pos;
+      if (!methode) throw new AufrufFehler("rpc <methode> [json]");
+      if (roh) jsonAus(roh, "rpc");
+      process.stdout.write(`${json ? JSON.stringify({ methode }) : `ok  ${methode}`}\n`);
+      return EXIT.ok;
+    }
+    const pl = plan(a);
+    process.stdout.write(`${json ? JSON.stringify({ methode: pl.methode, params: pl.params }) : `ok  ${pl.methode}`}\n`);
+    return EXIT.ok;
+  } catch (e) {
+    return fehlerAusgeben(e, json);
+  }
+}
+
 async function hauptprogramm(argv: string[]): Promise<number> {
   let a: Argumente;
   try {
@@ -865,13 +996,20 @@ async function hauptprogramm(argv: string[]): Promise<number> {
   }
   const json = hat(a, "json");
   if (a.befehl === "hilfe" || a.befehl === "help" || hat(a, "hilfe") || hat(a, "help")) {
-    process.stdout.write(`${HILFE}\n`);
-    return EXIT.ok;
+    // hilfe <thema>: die Hilfethemen des MCP (src/fern/hilfe/*.md); ohne Thema die Befehlsübersicht samt Themenliste
+    try {
+      return hilfeAusgeben(a.befehl === "hilfe" || a.befehl === "help" ? a.pos[0] : undefined, json);
+    } catch (e) {
+      return fehlerAusgeben(e, json);
+    }
   }
   if (a.befehl === "version" || hat(a, "version")) {
     process.stdout.write(`${VERSION}\n`);
     return EXIT.ok;
   }
+  // --aufruf-pruefen: nur den Aufruf lesen und gegen den Argument-Parser prüfen – ohne App, ohne Verbindung, ohne Start.
+  // Gibt Methode und Params aus (Exit 0) bzw. die Fehlermeldung des Parsers (Exit 2). Für Beispiele in der Dokumentation.
+  if (hat(a, "aufruf-pruefen")) return aufrufPruefen(a, json);
   if (a.befehl === "mcp") {
     // nichts nach stdout außer MCP – auch keine Meldungen dieses Programms
     const { mcpStarten } = await import("../src/fern/mcp.ts");

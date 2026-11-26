@@ -1,6 +1,6 @@
-// Hinweise der Anordnung „Geführt“ (F14 §3.6): was an der Szene nicht stimmt, in einfachen Worten, mit einem Knopf zum
+// Hinweise der Anordnung „Geführt“: was an der Szene nicht stimmt, in einfachen Worten, mit einem Knopf zum
 // Beheben. Sie kommen nur aus vorhandenen Prüfungen – nichts davon ist druckerbezogen: ein Merkmal, das seinen Ort
-// verloren hat, eine Ebene, die nichts mehr verfolgt, ein Netz, das nicht dicht ist, ein ungültiger Körper, gesperrte
+// verloren hat, eine Ebene, die nichts mehr verfolgt, ein Netz, das nicht dicht ist, ein ungültiger Körper, ein Teil aus mehreren losen Stücken, gesperrte
 // Erzeuger und die Hinweise eines Satzes. Rein: die Prüfungen kommen als Funktionen herein (`Quellen`), die Oberfläche
 // (Gefuehrt.tsx) reicht die echten (Kern-Info je Handle, Netz-Bericht, Ebenen-Anzeige, merkmalZeilen, erzeugerZeile) hinein,
 // der Test eigene. Fehlt eine Info, gibt es dazu (noch) keinen Hinweis.
@@ -25,7 +25,7 @@ export interface Hinweis {
 export interface Quellen {
   merkmale: (o: SzObjekt) => readonly MerkmalZeile[];
   erzeuger: (szene: Szene, o: SzObjekt) => ErzeugerZeile | null;
-  info: (handle: Handle) => { gueltig: boolean } | undefined;
+  info: (handle: Handle) => { gueltig: boolean; stuecke?: number } | undefined; // stuecke: Zahl der getrennten Stücke, wenn bekannt
   netz: (o: NetzObjekt) => { geschlossen: boolean; offeneKanten: number } | undefined;
   ebene: (id: string) => { verwaist?: string } | undefined;
 }
@@ -49,6 +49,16 @@ export function hinweiseSammeln(szene: Szene, q: Quellen): Hinweis[] {
       const info = q.info(o.handle);
       if (info && info.gueltig === false)
         aus.push({ id: `ungueltig:${o.id}`, objekt: o.id, titel: "Körper ungültig", text: "Körper ist ungültig – letzten Schritt zurücknehmen?", schwere: "warn", aktion: { art: "rueckgaengig", name: "Rückgängig" } });
+      // Ein Teil aus mehreren losen Stücken (zum Beispiel ein Loch, das breiter ist als das Teil): gültig, aber so druckt man es nicht
+      if (info && info.stuecke !== undefined && info.stuecke > 1)
+        aus.push({
+          id: `getrennt:${o.id}`,
+          objekt: o.id,
+          titel: "Das Teil ist zerfallen",
+          text: `‚${o.name}‘ besteht aus ${info.stuecke} losen Stücken – ↶ Rückgängig und kleiner bohren`,
+          schwere: "warn",
+          aktion: { art: "rueckgaengig", name: "Rückgängig" },
+        });
       const e = q.erzeuger(szene, o);
       if (e?.grund) aus.push({ id: `gesperrt:${o.id}`, objekt: o.id, titel: `${e.name} gesperrt`, text: e.grund, schwere: "info" });
       for (const [i, h] of (e?.satz?.hinweise ?? []).entries()) aus.push({ id: `satz:${o.id}:${i}`, objekt: o.id, titel: "Hinweis zum Satz", text: h, schwere: "info" });
@@ -61,8 +71,8 @@ export function hinweiseSammeln(szene: Szene, q: Quellen): Hinweis[] {
         aus.push({
           id: `netz:${o.id}`,
           objekt: o.id,
-          titel: "Netz nicht dicht",
-          text: `Netz nicht dicht – ${b.offeneKanten} offene ${b.offeneKanten === 1 ? "Kante" : "Kanten"}`,
+          titel: "STL-Teil nicht dicht",
+          text: `STL-Teil nicht dicht – ${b.offeneKanten} offene ${b.offeneKanten === 1 ? "Kante" : "Kanten"}`,
           schwere: "warn",
           aktion: { art: "reparieren", name: "Reparieren" },
         });

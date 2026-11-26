@@ -1,4 +1,4 @@
-// Aufrufe → Rezept-Schritte (F12 F2/F4): was ein Agent mit befehl/stapel/objekt/erzeuger tut oder Louis an einem
+// Aufrufe → Rezept-Schritte: was ein Agent mit befehl/stapel/objekt/erzeuger tut oder der Nutzer an einem
 // Rezept-Teil bearbeitet, wird ein Schritt des Rezepts. Dazu werden Objekt-Ids und -Namen zu den Aliasen des Rezepts
 // und Tags zu Rollen bzw. Abfragen (rezept-bezug.ts). Der Zustand muss noch der VOR dem Aufruf sein (die Tags stammen
 // von dort).
@@ -62,7 +62,7 @@ async function antwortUmschreiben(a: SkriptAntwort, u: Umschreiber): Promise<Skr
   return a;
 }
 
-// Einzelne Tags desselben Objekts und derselben Art (Louis' Auswahl: ein Eintrag je Kante) zu einem Bezug mit tags
+// Einzelne Tags desselben Objekts und derselben Art (Auswahl des Nutzers: ein Eintrag je Kante) zu einem Bezug mit tags
 // vereinen – sonst würde jede Kante einzeln zu einer Abfrage
 function teileZusammen(liste: unknown[]): unknown[] {
   const gruppen = new Map<string, { objekt: string; art: string; tags: number[] }>();

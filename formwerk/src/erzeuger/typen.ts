@@ -1,7 +1,7 @@
-// Generator-Rahmen G1 – die Verträge (Plan „Ideen 1–10“ §2.2 „G1 – Schnittstelle“ und Persistenzvertrag; Paket W1-6).
+// Erzeuger-Rahmen – die Verträge (Schnittstelle und Persistenzvertrag).
 // Ein Erzeuger-Paket schreibt nur Plan, Bau und Fragen (ErzeugerDef); Vorbelegung, Vorschau („neueste gewinnt“),
 // Teil-Cache, Übernehmen als EIN Schritt, Bearbeiten, Satz/Paar/Serie und die Eigentumsregel
-// macht der gemeinsame Ablauf (ablauf.ts). Strip-only TS: nur Typen. Seit F13 (0.8.6) ohne Druckerprofil: Spiele und
+// macht der gemeinsame Ablauf (ablauf.ts). Strip-only TS: nur Typen. Seit 0.8.6 ohne Druckerprofil: Spiele und
 // Zugaben sind Parameter mit Startwert (daten/startwerte.ts).
 
 import type { z } from "zod";
@@ -16,15 +16,17 @@ import type { TeilCache } from "../werkzeuge/werkzeugbau.ts";
 export type Parameter = Record<string, ParamWert>;
 
 // Plan: rein, ohne Kern. Scheitert er, nennt er das Feld (Parameter), an dem es liegt (Fern: befehl_fehler {feld}).
-export type PlanErgebnis<Plan> = { ok: true; plan: Plan; info?: InfoZeile[]; hinweise?: string[] } | { ok: false; fehler: string; feld?: string };
+// `werte` (nur von ablauf.ts planen): die angeglichenen Parameter, für die der Plan gilt (ErzeugerDef.normalisieren) –
+// der Aufrufer arbeitet mit ihnen weiter.
+export type PlanErgebnis<Plan> = { ok: true; plan: Plan; info?: InfoZeile[]; hinweise?: string[]; werte?: Parameter } | { ok: false; fehler: string; feld?: string };
 
 export interface BauOptionen {
   signal: AbortSignal;
-  cache: TeilCache; // Teil-Cache des Laufs (G5): werkzeug(w), teil(schluessel, bauen) – gleiche Teile ohne Kernaufruf
+  cache: TeilCache; // Teil-Cache des Laufs: werkzeug(w), teil(schluessel, bauen) – gleiche Teile ohne Kernaufruf
   belegen(h: Handle): void; // JEDES neue Handle, das nicht aus dem Cache kommt (auch Zwischenstände)
 }
 
-// Bezugsfläche für Merkmale (G12): Rolle, Flächen-Tag im Ergebnis und ihr Rahmen (Ursprung, u, v; n = u × v nach außen)
+// Bezugsfläche für Merkmale: Rolle, Flächen-Tag im Ergebnis und ihr Rahmen (Ursprung, u, v; n = u × v nach außen)
 export interface Bezug {
   rolle: string;
   tag: Tag;
@@ -38,11 +40,11 @@ export interface TeilErgebnis {
   // sonst stünden zwei Nummern darin. Gleichnamige Teile einer zweiten Probe unterscheidet ihre Satzgruppe.
   nummeriert?: false;
   handle: Handle; // Körper, teillokal; eine Serie darf sich ein Handle teilen
-  anordnung: Matrix4; // Platzierung neuer Teile (Drucklage, §1.3 Nr. 8); beim Bearbeiten bleibt die der Objekte
-  druckOben?: Vec3; // G15: lokale Druckrichtung, wo die Einbaulage abweicht
+  anordnung: Matrix4; // Platzierung neuer Teile (Drucklage); beim Bearbeiten bleibt die der Objekte
+  druckOben?: Vec3; // lokale Druckrichtung, wo die Einbaulage abweicht
   druckbar: boolean;
-  einheit?: string; // G15: starre Druckeinheit, z. B. „pip-1“ – gleiche Kennung ⇒ gleiche Einheit
-  bezuege?: Bezug[]; // G12
+  einheit?: string; // starre Druckeinheit, z. B. „pip-1“ – gleiche Kennung ⇒ gleiche Einheit
+  bezuege?: Bezug[];
 }
 
 export interface BauErgebnis {
@@ -52,7 +54,7 @@ export interface BauErgebnis {
   hinweise: string[];
 }
 
-// Fragen des Dialogs (W1: Befehlsleiste/Seite über den Rahmen; das Panel G2b zeigt dieselben Felder). Felder und
+// Fragen des Dialogs (Befehlsleiste/Seite über den Rahmen; das Regler-Panel zeigt dieselben Felder). Felder und
 // Gruppen tragen als Id den Parameternamen: Antworten setzen ihn, die Felder zeigen seinen aktuellen Wert.
 export interface Fragen {
   hinweis?: string;
@@ -76,20 +78,30 @@ export interface ErzeugerDef<P extends Parameter = Parameter, Plan = unknown> {
   vorgaben(): P; // Startwerte (daten/startwerte.ts) und Konstruktionsvorgaben – „zuletzt benutzt“ legt der Ablauf darüber
   // Ältere Version → Parameter der aktuellen (Schema prüft danach). Fehlt sie, ist eine ältere Version nur lesbar.
   // `k` (nur beim Lesen eines 0.8-Projekts, daten/migration.ts): der alte Profil-Schnappschuss – migrieren wählt die
-  // Parameter so, dass ein Neurechnen dieselbe Geometrie ergibt (F13 §1.3 „Geometrie bleibt“).
+  // Parameter so, dass ein Neurechnen dieselbe Geometrie ergibt (Regel „Geometrie bleibt“).
   migrieren?(alt: Parameter, von: number, k?: MigrationsKontext): Parameter;
-  plan(p: P): PlanErgebnis<Plan>;
+  // Kern-Erzeuger planen sofort; ein Erzeuger aus einem Plugin plant in seiner Zelle und antwortet später
+  // (docs/plugins.md#bausteine). Wer den Plan braucht, wartet darauf (ablauf.ts planen).
+  plan(p: P): PlanErgebnis<Plan> | Promise<PlanErgebnis<Plan>>;
+  // Werte angleichen, bevor geplant wird (Kern-Erzeuger machen das im Schema mit preprocess): eine
+  // Vorlage setzt beim Wechsel ihre Maße, ein Maß folgt einem anderen. Liefert die vollständigen, geprüften Werte –
+  // dasselbe Objekt, wenn sich nichts ändert; idempotent. Läuft in ablauf.ts planen vor jedem Plan.
+  normalisieren?(p: P): Promise<P>;
   bauen(kern: KernV2, plan: Plan, o: BauOptionen): Promise<BauErgebnis>;
   fragen?(p: P): Fragen; // fehlt: nur Enter (übernehmen) und Esc
-  // Wahlgruppen, die Zahlenwerte setzen (F13 D2): Gruppe → Option → Parameter, z. B. passung → eng → { spiel: 0,15 }.
+  // Wahlgruppen, die Zahlenwerte setzen: Gruppe → Option → Parameter, z. B. passung → eng → { spiel: 0,15 }.
   // Die Wahl schreibt die Werte ins Feld, danach sind sie frei änderbar.
   kopplung?: Readonly<Record<string, Readonly<Record<string, Readonly<Parameter>>>>>;
-  mehrteilVorschau?: boolean; // G4: Teile einzeln darstellen, ohne Boolean nur für die Vorschau
-  // F13 A3/A5: Maße am Objekt (Breite x, Tiefe y, Höhe z der lokalen Hülle) → Parameter += Δ·faktor (bei `schritt`
+  mehrteilVorschau?: boolean; // Teile einzeln darstellen, ohne Boolean nur für die Vorschau
+  // Maße am Objekt (Breite x, Tiefe y, Höhe z der lokalen Hülle) → Parameter += Δ·faktor (bei `schritt`
   // gerundet). Gekoppelte Maße (Zylinder: x und y) nennen denselben Parameter. Fehlt ein Maß, gilt die Wand-Regel.
   masse?: Readonly<Partial<Record<"x" | "y" | "z", MassAbbildung>>>;
-  // Verbundene Merkmale ändern Basis und Partner atomar statt unabhängige Satzteile zu ersetzen (F8).
+  rollen?: readonly string[]; // Flächenrollen, die Körper dieser Art tragen (z. B. „oben“, „mantel“)
+  // Verbundene Merkmale ändern Basis und Partner atomar statt unabhängige Satzteile zu ersetzen.
   ausfuehren?(k: Kontext, o: { bearbeite?: string; setzen?: Parameter }): Promise<void>;
+  // Kommt der Erzeuger aus einem Plugin (plugins/bruecke.ts), steht es an jedem gebauten Objekt – fehlt das Plugin
+  // später, nennt die Sperre es beim Namen (registry.ts „plugin_fehlt“).
+  plugin?: { readonly id: string; readonly name: string; readonly version?: string };
 }
 
 // Lose Form für Register und Ablauf (die Pakete schreiben ErzeugerDef<IhreParameter, IhrPlan>; Methoden-Parameter

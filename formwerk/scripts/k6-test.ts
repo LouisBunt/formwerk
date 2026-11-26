@@ -1,4 +1,4 @@
-// K6-Suite (Plan §2.3, Wiederherstellungsvertrag): Speicher-Neustart des WASM-Workers über PortKern – auf demselben
+// K6-Suite (Wiederherstellungsvertrag): Speicher-Neustart des WASM-Workers über PortKern – auf demselben
 // Weg wie im Renderer (die echte wasm.worker.ts in Node-Workern, siehe vertrag-worker-test.ts).
 //   node scripts/k6-test.ts
 // Nur WASM: K6 gibt es nur für den Worker. fwkern hat sein Journal; dass er die K6-Bausteine nicht kennt (lesen.handle
@@ -75,7 +75,7 @@ const umgebaut = (e: KernEndpunkt, f: (n: Anfrage) => Anfrage): KernEndpunkt => 
 });
 
 // Ein neuer Worker, der nach seiner n-ten status-Antwort stirbt – als Ereignis, ohne offene Anfrage – und danach schweigt
-// (Gutachten W1-4, Runde 2: der Wechsel hing dann bzw. schaltete auf den toten Worker um)
+// (Regression: der Wechsel hing dann bzw. schaltete auf den toten Worker um)
 const sterbend = (e: KernEndpunkt, nachStatus: number): KernEndpunkt => {
   let tot = false, n = 0;
   let empfang: KernEndpunkt["onmessage"] = null;
@@ -131,10 +131,10 @@ await test("Ohne K6-Optionen (nativer Host): neustarten → nicht_unterstuetzt",
   await wirft(new PortKern(stumm).neustarten([]), "nicht_unterstuetzt");
 });
 
-// W2b-2: Fälligkeit über den Zuwachs (Attrappe mit gesteuertem Heap). Sollwerte aus den Regeln: fällig ab erstem Heap
+// Fälligkeit über den Zuwachs (Attrappe mit gesteuertem Heap). Sollwerte aus den Regeln: fällig ab erstem Heap
 // + Zuwachs (nicht erst ab der festen Schwelle); ein gescheiterter automatischer Wechsel unter der Schwelle meldet nicht
 // „Speicher knapp“ und versucht es erst ab Heap + K6_NACHSCHLAG wieder; ein von Hand gestarteter meldet wie bisher.
-await test("K6-Zuwachs (W2b-2, Attrappe): fällig ab Start-Heap + Zuwachs; früher Fehlschlag still, danach erst ab + Nachschlag", async () => {
+await test("K6-Zuwachs (Attrappe): fällig ab Start-Heap + Zuwachs; früher Fehlschlag still, danach erst ab + Nachschlag", async () => {
   const MB = 2 ** 20;
   let heap = 100 * MB;
   const attrappe = (scheitert: boolean): KernEndpunkt => {
@@ -295,7 +295,7 @@ await test("Anfragen während des Neustarts warten; Abbruch in der Warteschlange
   assert.equal(k.offen, 0);
 });
 
-// Gutachten W1-4 (eigene Sonde 20.10.): bytegleich ist die BREP-Rundreise nur für einen Teil der Shapes – Kegel,
+// Gemessen mit einer eigenen Sonde: bytegleich ist die BREP-Rundreise nur für einen Teil der Shapes – Kegel,
 // Region, Fase, Drehen und jedes Einbacken kamen mit „-0“ bzw. 1 ULP anders zurück. Eine bytegenaue Prüfung ließe K6
 // in echten Szenen scheitern („Speicher knapp“), darum vergleicht PortKern Wort für Wort mit Rundung (brepGleich).
 await test("Alle Shape-Arten überstehen den Neustart (Kegel, Kurven, Region, eingebacken gespiegelt/skaliert, Fase, Drehen, leer)", async () => {
@@ -510,15 +510,15 @@ await test("Scheitert der Wechsel, rechnet der alte Worker weiter und meldet „
   }
 });
 
-// W2b-2 (Louis 22.10.: „K6-Schwelle senken“): F2 §12 „20 Neubauten: WASM-Speicher unter +10 MB“, gemessen wie in W2-5
-// (scripts/eurorack-test.ts): Heap über PortKern vor und nach 20 Bauten des Panels K2 (8 TE, 4 Klinken, 2 Potis) – hier
+// K6-Schwelle gesenkt: Anforderung „20 Neubauten: WASM-Speicher unter +10 MB“, gemessen wie im Eurorack-Test
+// (scripts/eurorack-test.ts): Heap über PortKern vor und nach 20 Bauten des Referenzpanels (8 TE, 4 Klinken, 2 Potis) – hier
 // wie in der App: zwischen zwei Bauten `aufraeumen` mit der lebenden Menge, K6 mit den Standardwerten (K6_ZUWACHS).
 // Bis Restpunkt 0.8 verlor jeder Boolean im WASM-Build ~180 KB (je Panel ≈ 2,3 MB): der Heap sprang nach ~22 Bauten von
 // 100 auf 127 MB, und erst der Zuwachs-Neustart hielt die Runden unter +10 MB. Seit Clear() vor dem Löschen der
 // Algorithmen und dem Leeren der BRepCheck-Karte (wasmkern.ts) wachsen 60 Neubauten nicht mehr um K6_ZUWACHS – ganz
 // ohne Neustart. Den Zuwachs-Neustart selbst prüft der Test danach mit einem echten Sprung (lebende, fein tessellierte
 // Kugeln bis zum nächsten `aufraeumen`): er holt ihn zurück, das behaltene Teil und das Panel bleiben gleich.
-await test("K6-Zuwachs (W2b-2): Eurorack 3 × 20 Neubauten je Runde ≤ +10 MB WASM-Heap ohne Neustart; ein echter Sprung → Neustart holt ihn zurück", async () => {
+await test("K6-Zuwachs: Eurorack 3 × 20 Neubauten je Runde ≤ +10 MB WASM-Heap ohne Neustart; ein echter Sprung → Neustart holt ihn zurück", async () => {
   const { eurorackTeileBauen } = await import("../src/werkzeuge/eurorack.ts");
   const { bauteileText, eurorackPlan, eurorackVorgaben } = await import("../src/werkzeuge/eurorack-layout.ts");
   const { Werkzeugbau } = await import("../src/werkzeuge/werkzeugbau.ts");
@@ -558,7 +558,7 @@ await test("K6-Zuwachs (W2b-2): Eurorack 3 × 20 Neubauten je Runde ≤ +10 MB W
       for (let i = 0; i < 20; i++) await panelBauen();
       const heap = (await k5.anfrage("status", {})).heap!;
       console.log(`    Runde ${runde + 1}: Heap ${mb(heap0)} → ${mb(heap)} MB (${((heap - heap0) / 2 ** 20).toFixed(1)} MB), Neustarts bisher ${berichte.length}`);
-      assert.ok(heap - heap0 <= 10 * 2 ** 20, `Runde ${runde + 1}: Heap +${((heap - heap0) / 2 ** 20).toFixed(1)} MB für 20 Neubauten (F2 §12: < +10 MB)`);
+      assert.ok(heap - heap0 <= 10 * 2 ** 20, `Runde ${runde + 1}: Heap +${((heap - heap0) / 2 ** 20).toFixed(1)} MB für 20 Neubauten (Anforderung: < +10 MB)`);
     }
     const nach60 = (await k5.anfrage("status", {})).heap!;
     assert.ok(nach60 - start < K6_ZUWACHS, `60 Neubauten: Heap +${((nach60 - start) / 2 ** 20).toFixed(1)} MB – Boolean-Leck zurück?`);

@@ -5,10 +5,12 @@ import { readFileSync } from "node:fs";
 import { strFromU8, unzipSync } from "fflate";
 import {
   BohrungVorgabenSchema, EINHEIT, EinstellungenSchema, einstellungenLesen, istListenJson, kanonischesJson, LISTEN_JSON_GRENZE, listenJson, masseOhneBezug,
-  PROJEKT_VERSION, ProjektFehler, projektPruefen, SKIZZEN_GRENZEN, skizzenModellFehler, VORGABEN_GRENZEN,
+  ohneAltlasten, PROJEKT_VERSION, ProjektFehler, projektPruefen, SKIZZEN_GRENZEN, skizzenModellFehler, VERWORFEN_GRENZE, verworfeneFelder, VORGABEN_GRENZEN,
 } from "../src/daten/schema.ts";
 import { migrationsText, projektMigrieren } from "../src/daten/migration.ts";
+import { neuerHinweis, versionVergleichen } from "../src/daten/projektformat.ts";
 import type { Info } from "../src/kern2/protokoll.ts";
+import { anordnung } from "../src/app/ui/leisten.ts";
 import { ANKER_KANTEN_MAX, ankerVon } from "../src/werkzeuge/punktanker.ts";
 import { zeitBudget } from "./zeitbudget.ts";
 
@@ -60,7 +62,7 @@ test("Verweise müssen aufgehen", () => {
   kaputt((p) => (p.variablen.push({ name: "wand", ausdruck: "3" }), p), /Variablenname doppelt/);
   kaputt((p) => (p.variablen.push({ name: "2x", ausdruck: "3" }), p), /variablen/);
 });
-test("Review-Funde: Tags, Hierarchie, Maße, Matrizen, Ebenen", () => {
+test("Tags, Hierarchie, Maße, Matrizen, Ebenen", () => {
   type O = Record<string, unknown> & { shape?: { flaechenTags: number[]; kantenTags: number[] } };
   const o = (p: typeof gut, i: number) => p.objekte[i] as unknown as O;
   kaputt((p) => ((o(p, 0).shape!.kantenTags = [1, 5]), p), /eindeutig/); // Kante 1 = Fläche 1
@@ -94,7 +96,7 @@ test("Review-Funde: Tags, Hierarchie, Maße, Matrizen, Ebenen", () => {
   assert.equal((projektPruefen(anker).objekte[2] as typeof gelesen).ziele[0].verloren, true);
   kaputt((p) => ((o(p, 2).ziele = [{ objekt: "k1", punkt: [0, 0, 0], anker: { art: "flaeche", kanten: [4] } }, { objekt: "k1", tag: 1 }]), p), /anker|art|Invalid/i);
   kaputt((p) => ((o(p, 2).ziele = [{ objekt: "k1", punkt: [0, 0, 0], anker: { art: "ecke", kanten: [] } }, { objekt: "k1", tag: 1 }]), p), /kanten|Too small|>=1/i);
-  // Review: höchstens ANKER_KANTEN_MAX Kanten – dieselbe Grenze, die ankerVon einhält (Spitze mit 20 Kanten)
+  // höchstens ANKER_KANTEN_MAX Kanten – dieselbe Grenze, die ankerVon einhält (Spitze mit 20 Kanten)
   const kanten = (n: number) => Array.from({ length: n }, (_, i) => i + 4);
   o(anker, 2).ziele = [{ objekt: "k1", punkt: [0, 0, 0], anker: { art: "ecke", kanten: kanten(ANKER_KANTEN_MAX) } }, { objekt: "k1", tag: 1 }];
   assert.equal((projektPruefen(anker).objekte[2] as typeof gelesen).ziele[0].anker!.kanten.length, 16);
@@ -117,10 +119,11 @@ test("Einstellungen: Standard, Teilwerte, Kaputtes", () => {
 const BOHRUNG_STANDARD = {
   groesse: "M3", typ: "durchgang", passung: "normal", gewindeArt: "schneiden", ende: "wand", seite: "hier",
   mutter: false, mutterFlach: false, tropfen: "auto", opferschicht: true,
-  // F13 D2: Zugaben als Werte mit Startwert (daten/startwerte.ts) und „Zugaben aus (Normmaß)“
+  // druckerfrei: Zugaben als Werte mit Startwert (daten/startwerte.ts) und „Zugaben aus (Normmaß)“
   zugabe: { loch: 0.2, kopf: 0.25, kopfTiefe: 0.2, sechskant: 0.25, mutterTiefe: 0.3, einschmelz: 0.1, kernloch: 0, opferschicht: 0.2 }, zugabenAus: false,
 };
-// F13 (0.8.6): Druckerfelder alter Stände (Drucker, Material, Preset, Zugaben aus, Einmessliste) fallen beim Lesen still weg
+// druckerfrei (0.8.6): Druckerfelder alter Stände (Drucker, Material, Preset, Zugaben aus, Einmessliste) fallen beim
+// Lesen still weg
 const DRUCKER_FELDER = ["drucker", "material", "druckZugabenAus", "preset", "eingemessen"];
 test("Einstellungen: Bohrungs-Vorgaben mit Standardwerten, keine Druckerfelder", () => {
   const e = einstellungenLesen(undefined);
@@ -147,7 +150,7 @@ test("Einstellungen v2 mit drucker/eingemessen (0.8.x): gelesen, die Felder sind
   assert.deepEqual(EinstellungenSchema.parse(e), e, "gespeichert wird ohne die alten Felder");
 });
 test("prefault: verschachtelte Blöcke bekommen ihre inneren Standardwerte (zod 4)", () => {
-  // .default({}) hätte hier {} geliefert – darum .prefault({}) (kritik §1.2 Nr. 3)
+  // .default({}) hätte hier {} geliefert – darum .prefault({})
   assert.deepEqual(EinstellungenSchema.shape.bohrung.parse(undefined), BOHRUNG_STANDARD);
   assert.deepEqual(EinstellungenSchema.parse({}).bohrung, BOHRUNG_STANDARD);
   assert.deepEqual(BohrungVorgabenSchema.default({} as never).parse(undefined), {}, "Falle ist weg? Dann kann der Kommentar in schema.ts weg");
@@ -207,7 +210,7 @@ test("Projekt: Format 2 (0.8.x) wird beim Lesen 3 – Drucker, Schnappschuss, Oh
   assert.equal(migrationsText(drei.bericht), null);
 });
 
-// ── Schema 2.1 (W1-2 S1): Einstellungen ─────────────────────────────────────────────────────────────────
+// ── Schema 2.1: Einstellungen ───────────────────────────────────────────────────────────────────────────
 test("2.1 Einstellungen: neue Felder mit Standardwerten, alter Stand bleibt", () => {
   const e = einstellungenLesen(undefined);
   assert.deepEqual(e.befehlsVorgaben, {});
@@ -294,7 +297,7 @@ const neu21 = () => ({
       flaechenFarben: [[7, "#ff0000"]],
     },
     { id: "o1", name: "Gehäuse-Partner", art: "koerper", shape: { hash, format: "brep-bin", flaechenTags: [1], kantenTags: [] }, druckbar: false, einheit: "pip-1" },
-    { id: "n1", name: "Schwert", art: "netz", netz: { hash: hashN, format: "netz-f32", punkte: 4, dreiecke: 4 }, druckOben: [0, 1, 0], einlagen: [{ id: "f1", art: "farbwechsel", ereignis: "farbwechsel", mitte: [0, 0, 3], achse: [0, 0, 1], unten: 0, oben: 0 }] },
+    { id: "n1", name: "Netz", art: "netz", netz: { hash: hashN, format: "netz-f32", punkte: 4, dreiecke: 4 }, druckOben: [0, 1, 0], einlagen: [{ id: "f1", art: "farbwechsel", ereignis: "farbwechsel", mitte: [0, 0, 3], achse: [0, 0, 1], unten: 0, oben: 0 }] },
   ],
 });
 test("2.1 Projekt: Roundtrip mit allen neuen Feldern", () => {
@@ -302,7 +305,8 @@ test("2.1 Projekt: Roundtrip mit allen neuen Feldern", () => {
   const p = projektPruefen(roh);
   const g = p.objekte.find((o) => o.id === "g1k");
   assert.ok(g?.art === "koerper" && g.basis?.hash === hash && g.merkmale?.length === 2 && g.einheit === "pip-1");
-  // F13: Druckerfelder (drucker, material, druckhilfe, Einlage.raster) gibt es nicht mehr – fremd, fallen beim Prüfen weg
+  // druckerfrei: Druckerfelder (drucker, material, druckhilfe, Einlage.raster) gibt es nicht mehr – fremd, fallen beim
+  // Prüfen weg
   const mitAlt = neu21();
   Object.assign(mitAlt.objekte.find((o) => o.id === "g1k")!, { drucker: "bear-0.4", material: "PLA", druckhilfe: { an: "o1", veraltet: false } });
   ((mitAlt.objekte.find((o) => o.id === "g1k") as { einlagen: Record<string, unknown>[] }).einlagen[0]).raster = { drucker: "zaribo-cht0.5", preset: "standard", schicht: 0.25, erste: 0.2 };
@@ -398,7 +402,7 @@ test("2.1 Projekt: Listen-JSON kanonisch und ≤ 64 KB", () => {
   assert.ok(!istListenJson('{"teile":[]}'), "ohne Version");
   assert.ok(!istListenJson("Unsinn"));
   for (const kaputt of [{ v: 0 }, { v: 1.5 }, { v: 1, x: Number.NaN }, { v: 1, f: new Date() }]) assert.throws(() => listenJson(kaputt as never), String(kaputt.v));
-  // GPT-Fund W1-2: große Zahlen liefen bei x·1e6 über (1e303 → null); jetzt endlich, idempotent, ≤ 5e-7 genau
+  // Große Zahlen liefen bei x·1e6 über (1e303 → null); jetzt endlich, idempotent, ≤ 5e-7 genau
   for (const x of [1e303, -1e303, 1e21 + 1, 4503599627.370497, 9007199254.740993, 123456789.1234567, 0.1 + 0.2, 5e-7, -5e-7, 1e-7, 2.5e-6]) {
     const t = kanonischesJson({ x });
     const y = (JSON.parse(t) as { x: number }).x;
@@ -421,7 +425,7 @@ test("2.1 Projekt: Listen-JSON kanonisch und ≤ 64 KB", () => {
   (mit.objekte[0] as { erzeuger: { parameter: Record<string, unknown> } }).erzeuger.parameter.oeffnungen = l;
   assert.equal((projektPruefen(JSON.parse(JSON.stringify(projektPruefen(mit)))).objekte[0] as { erzeuger: { parameter: Record<string, unknown> } }).erzeuger.parameter.oeffnungen, l);
 });
-// Skizze (F11 B1) gegen präparierte Dateien: Bezüge passender Art je Bedingung/Maß, keine doppelten, Obergrenzen
+// Skizze gegen präparierte Dateien: Bezüge passender Art je Bedingung/Maß, keine doppelten, Obergrenzen
 test("Skizze: Bezüge je Bedingungs-/Maßart geprüft, Obergrenzen", () => {
   const skizze = {
     id: "s1", name: "Skizze 1", art: "skizze", ebene: { ursprung: [0, 0, 0], normale: [0, 0, 1], xRichtung: [1, 0, 0] },
@@ -455,8 +459,8 @@ test("Skizze: Bezüge je Bedingungs-/Maßart geprüft, Obergrenzen", () => {
     m.naechste = SKIZZEN_GRENZEN.bedingungen + 200;
   }), /bedingungen/);
 });
-// Review ecken: Versatz-Ketten präpariert (Ziel = Quelle läuft bei jedem Lösen weiter, Kreise und doppelte Ziele)
-test("Review ecken: Versatz-Ketten – Ziel = Quelle, doppeltes Ziel, Kreis und Doppelte abgelehnt; Versatz vom Versatz gilt", () => {
+// Versatz-Ketten präpariert (Ziel = Quelle läuft bei jedem Lösen weiter, Kreise und doppelte Ziele)
+test("Versatz-Ketten – Ziel = Quelle, doppeltes Ziel, Kreis und Doppelte abgelehnt; Versatz vom Versatz gilt", () => {
   const modell = (masse: unknown[]) => ({
     version: 1, naechste: 30,
     punkte: Array.from({ length: 6 }, (_, i) => ({ n: i + 1, u: i % 2 ? 10 : 0, v: 2 * Math.floor(i / 2) })),
@@ -475,8 +479,8 @@ test("Review ecken: Versatz-Ketten – Ziel = Quelle, doppeltes Ziel, Kreis und 
   kaputt(mit([v(20, [7], [8]), v(21, [8], [7])]), /Versatz im Kreis/);
   kaputt(mit([v(20, [7, 7], [8, 9])]), /versatz 20: Element doppelt in der Kette/);
 });
-// Review ecken: Die Prüfung der Bezüge ist linear – eine Datei an den Obergrenzen lud vorher erst nach Sekunden
-test("Review ecken: Skizze an den Obergrenzen (20 000 Punkte, 40 000 Bedingungen) prüft in < 300 ms", () => {
+// Die Prüfung der Bezüge ist linear – eine Datei an den Obergrenzen lud vorher erst nach Sekunden
+test("Skizze an den Obergrenzen (20 000 Punkte, 40 000 Bedingungen) prüft in < 300 ms", () => {
   const N = SKIZZEN_GRENZEN.punkte;
   const m = {
     version: 1, naechste: 4 * N + 1,
@@ -508,5 +512,148 @@ test("Alte Projekte (Fixtures 0.3.1 / 0.4.0, Format 2) laden über die Migration
     assert.equal(JSON.stringify(p, null, 1), JSON.stringify(soll, null, 1), f);
     assert.equal(p.objekte.length, 8);
   }
+});
+
+// ── Dateien: Projekt mit Angaben, die diese Version nicht kennt (neuere Formwerk-Version, gleiches Format) ──
+test("Dateien: verworfeneFelder nennt genau, was das Schema abstreift – offene Objekte (Erzeuger) behalten Unbekanntes; ein Projekt ohne Fremdes: nichts", () => {
+  assert.deepEqual(verworfeneFelder(gut, projektPruefen(gut)), []);
+  const neu = structuredClone(gut) as Record<string, any>;
+  neu.manifest.thema = "dunkel"; // am Manifest
+  neu.objekte[0].shape.dichte = 1.2; // am Shape-Verweis
+  neu.objekte[0].erzeuger.zukunft = { a: 1 }; // Erzeuger sind offen: das bleibt erhalten, zählt also nicht
+  neu.objekte[0].oberflaeche = "matt"; // am Körper
+  neu.objekte[2].ziele[1].toleranz = 0.1; // am Ziel eines Maßes
+  neu.gruppen[0].farbe = "#ff0000";
+  neu.variablen[0].einheit = "mm";
+  neu.beleuchtung = { art: "studio", staerke: 2 }; // am Projekt selbst – ein ganzer Zweig zählt einmal
+  const p = projektPruefen(neu);
+  assert.deepEqual((p.objekte[0] as { erzeuger?: { zukunft?: unknown } }).erzeuger?.zukunft, { a: 1 });
+  // in der Reihenfolge der Datei
+  assert.deepEqual(verworfeneFelder(neu, p), ["manifest.thema", "objekte[0].shape.dichte", "objekte[0].oberflaeche", "objekte[2].ziele[1].toleranz", "gruppen[0].farbe", "variablen[0].einheit", "beleuchtung"]);
+  assert.deepEqual(verworfeneFelder(neu, p, 2), ["manifest.thema", "objekte[0].shape.dichte"], "begrenzt");
+  // Standardwerte, die das Prüfen ergänzt (einheit, platzierung, sichtbar …), sind kein Verlust
+  const knapp = { manifest: gut.manifest, objekte: [{ id: "e", name: "E", art: "ebene", ebene: gut.objekte[1].ebene }] };
+  assert.deepEqual(verworfeneFelder(knapp, projektPruefen(knapp)), []);
+  // viele Objekte mit je einem fremden Feld: bei der Grenze ist Schluss
+  const viele = { manifest: gut.manifest, objekte: Array.from({ length: VERWORFEN_GRENZE + 50 }, (_, i) => ({ id: `e${i}`, name: "E", art: "ebene", ebene: gut.objekte[1].ebene, neu: i })) };
+  const liste = verworfeneFelder(viele, projektPruefen(viele));
+  assert.deepEqual([liste.length, liste[0], liste.at(-1)], [VERWORFEN_GRENZE, "objekte[0].neu", `objekte[${VERWORFEN_GRENZE - 1}].neu`]);
+});
+test("Dateien: neuerHinweis – neuere Formwerk-Version und/oder unbekannte Angaben → Text mit dem sicheren Weg; gleiche oder ältere Version ohne Fremdes → null", () => {
+  const von = (app: string) => ({ manifest: { ...gut.manifest, app } });
+  const SICHER = "„Speichern unter …“ lässt das Original unverändert.";
+  // nichts: diese Version, eine ältere, eine Entwicklungsfassung, unlesbare Angaben
+  for (const [datei, app] of [["Formwerk 1.2", "1.2"], ["Formwerk 1.2.0", "1.2"], ["Formwerk 1.1.9", "1.2"], ["Formwerk 0.8.6", "1.2"], ["Formwerk 1.3", "dev"], ["Formwerk dev", "1.2"], ["Fremdwerk 9", "1.2"]]) {
+    assert.equal(neuerHinweis(von(datei), { app }), null, `${datei} in ${app}`);
+    assert.equal(neuerHinweis(von(datei), { app, felder: [], dateien: [] }), null);
+  }
+  assert.equal(neuerHinweis(null, { app: "1.2" }), null);
+  // neuere Version, nichts Unbekanntes erkannt – auch ein Patch-Stand zählt
+  for (const [datei, v] of [["Formwerk 1.3", "1.3"], ["Formwerk 1.2.1", "1.2.1"], ["Formwerk 2.0", "2.0"]]) {
+    assert.deepEqual(neuerHinweis(von(datei), { app: "1.2" }), {
+      von: v,
+      unbekannt: [],
+      text: `Dieses Projekt stammt aus Formwerk ${v}, neuer als Formwerk 1.2. Beim Speichern über die Datei kann verloren gehen, was diese Version noch nicht kennt. ${SICHER}`,
+    });
+  }
+  // neuere Version mit Unbekanntem: Felder und Container-Dateien, gezählt und genannt
+  assert.deepEqual(neuerHinweis(von("Formwerk 1.3"), { app: "1.2", felder: ["objekte[0].glanz"], dateien: ["Formwerk/extras.json"] }), {
+    von: "1.3",
+    unbekannt: ["objekte[0].glanz", "Formwerk/extras.json"],
+    text: `Dieses Projekt stammt aus Formwerk 1.3, neuer als Formwerk 1.2: 2 Angaben darin kennt diese Version nicht (objekte[0].glanz, Formwerk/extras.json). Beim Speichern über die Datei gingen sie verloren. ${SICHER}`,
+  });
+  // Unbekanntes ohne erkennbar neuere Version (Entwicklungsfassung, fremder Schreiber): trotzdem nicht still
+  assert.equal(neuerHinweis(von("Formwerk 1.2"), { app: "1.2", felder: ["glanz"] })?.text, `Dieses Projekt enthält 1 Angabe, die Formwerk 1.2 nicht kennt (glanz). Beim Speichern über die Datei ginge sie verloren. ${SICHER}`);
+  assert.equal(neuerHinweis(von("Formwerk 1.3"), { app: "dev", dateien: ["Formwerk/a.bin", "Formwerk/b.bin"] })?.text, `Dieses Projekt enthält 2 Angaben, die diese Formwerk-Version nicht kennt (Formwerk/a.bin, Formwerk/b.bin). Beim Speichern über die Datei gingen sie verloren. ${SICHER}`);
+  // mehr als drei: die ersten drei, der Rest gezählt; an der Grenze „mindestens“; lange Pfade gekürzt
+  const fuenf = ["a", "b", "c", "d", "e"];
+  assert.match(neuerHinweis(von("Formwerk 1.3"), { app: "1.2", felder: fuenf })!.text, /: 5 Angaben darin kennt diese Version nicht \(a, b, c und 2 weitere\)\. /);
+  assert.match(neuerHinweis(von("Formwerk 1.3"), { app: "1.2", felder: fuenf, mehr: true })!.text, /: mindestens 5 Angaben darin kennt diese Version nicht \(a, b, c und mindestens 2 weitere\)\. /);
+  const lang = `objekte[0].${"x".repeat(100)}`;
+  assert.ok(neuerHinweis(von("Formwerk 1.3"), { app: "1.2", felder: [lang] })!.text.includes(`(${lang.slice(0, 59)}…)`));
+});
+test("Dateien: Versionen mit Vorabversion (semver) – 1.3.0-rc.1 > 1.2.0, 1.2.0-rc.1 < 1.2.0, Build-Angaben zählen nicht, fehlende Teile zählen als 0; „dev“ und Unlesbares bleiben unvergleichbar", () => {
+  // aufsteigend, die Vorabversionen wie in semver.org §11
+  const reihe = ["0.96", "1.0.0-alpha", "1.0.0-alpha.1", "1.0.0-alpha.beta", "1.0.0-beta", "1.0.0-beta.2", "1.0.0-beta.11", "1.0.0-rc.1", "1.0", "1.0.1-rc.1", "1.0.1", "1.2.0-rc.1", "1.2", "1.3.0-rc.1", "1.3.0-rc.2", "1.3.0", "10.0-alpha"];
+  for (let i = 0; i < reihe.length; i++) for (let j = 0; j < reihe.length; j++) assert.equal(versionVergleichen(reihe[i], reihe[j]), Math.sign(i - j), `${reihe[i]} vs ${reihe[j]}`);
+  assert.equal(versionVergleichen("1.2.0+build.5", "1.2.0"), 0, "Build-Angaben zählen nicht");
+  assert.equal(versionVergleichen("1.3.0-rc.1+abc.7", "1.3.0-rc.1"), 0);
+  assert.equal(versionVergleichen("1.2.0-rc.1+x", "1.2.0"), -1);
+  assert.equal(versionVergleichen("v1.3.0-rc.1", "1.2.0"), 1);
+  for (const x of ["dev", "1.2.0-", "1.2.0-rc..1", "1.2.0-01", "1.2.0+", "1.2.0-rc+", "1.2.0-ä", "1.2.0+a..b", "-rc.1", "v", ""]) assert.equal(versionVergleichen(x, "1.2.0"), null, JSON.stringify(x));
+  // der Hinweis „aus einer neueren Version“ folgt dem Vergleich
+  const von = (app: string) => ({ manifest: { ...gut.manifest, app } });
+  assert.equal(neuerHinweis(von("Formwerk 1.3.0-rc.1"), { app: "1.2.0" })?.von, "1.3.0-rc.1");
+  assert.equal(neuerHinweis(von("Formwerk 1.3.0"), { app: "1.3.0-rc.2" })?.von, "1.3.0", "auch in einer Vorabversion dieser Version");
+  assert.match(neuerHinweis(von("Formwerk 1.3.0-rc.1"), { app: "1.2.0" })!.text, /^Dieses Projekt stammt aus Formwerk 1\.3\.0-rc\.1, neuer als Formwerk 1\.2\.0\. /);
+  for (const [datei, app] of [["Formwerk 1.2.0-rc.1", "1.2.0"], ["Formwerk 1.2.0+build.7", "1.2.0"], ["Formwerk 1.2.0", "1.2.0+build.7"], ["Formwerk 1.3.0-rc.1", "dev"]]) assert.equal(neuerHinweis(von(datei), { app }), null, `${datei} in ${app}`);
+});
+test("Dateien: bekannte Altlasten (drucker/material aus 0.8, Druckhilfe, Raster der Einlagen) streift diese Version bewusst ab – sie zählen nicht als Unbekanntes, auch in einem Format-3-Projekt; ein Feld gleichen Namens, aber anderen Aufbaus schon", () => {
+  const alt = neu21() as Record<string, any>;
+  alt.drucker = "bear-cht1.0";
+  alt.material = "PETG";
+  Object.assign(alt.objekte[0], { drucker: "zaribo-cht0.5", material: "PLA", druckhilfe: { art: "brimOhren" } });
+  const g = alt.objekte.find((o: { id: string }) => o.id === "g1k");
+  g.einlagen[0].raster = 0.2;
+  const p = projektPruefen(alt);
+  assert.deepEqual(verworfeneFelder(alt, p).sort(), ["drucker", "material", "objekte[0].drucker", "objekte[0].druckhilfe", "objekte[0].material", `objekte[${alt.objekte.indexOf(g)}].einlagen[0].raster`].sort(), "das Schema streift sie ab");
+  assert.deepEqual(verworfeneFelder(ohneAltlasten(alt), p), [], "als Altlast genommen");
+  assert.equal(alt.drucker, "bear-cht1.0", "die Eingabe bleibt unverändert");
+  // daneben ein wirklich unbekanntes Feld: nur das zählt
+  alt.objekte[0].glanz = 0.5;
+  assert.deepEqual(verworfeneFelder(ohneAltlasten(alt), projektPruefen(alt)), ["objekte[0].glanz"]);
+  // material als Objekt (so könnte eine neuere Version ein Aussehen speichern) ist keine 0.8-Angabe
+  const neu = structuredClone(gut) as Record<string, any>;
+  neu.objekte[0].material = { farbe: "#ffffff", glanz: 0.3 };
+  neu.material = { standard: "matt" };
+  assert.deepEqual(verworfeneFelder(ohneAltlasten(neu), projektPruefen(neu)), ["objekte[0].material", "material"]);
+});
+test("Einstellungen: Willkommensschritt nur bei frischem Speicher – vorhandene Einstellungen ohne das Feld sind ein bestehender Nutzer", () => {
+  assert.equal(einstellungenLesen(null).willkommen, true, "frischer Nutzerordner (leerer Speicher)");
+  assert.equal(einstellungenLesen(undefined).willkommen, true);
+  assert.equal(einstellungenLesen({ version: 2, maus: "formwerk" }).willkommen, false, "bestehender Nutzer nach dem Update");
+  assert.equal(einstellungenLesen({}).willkommen, false, "auch ein leeres Objekt ist schon gespeichert worden");
+  assert.equal(einstellungenLesen({ version: 1, maus: "plasticity" }).willkommen, false, "zusammen mit der Maus-Migration");
+  assert.equal(einstellungenLesen({ version: 1, maus: "plasticity" }).maus, "formwerk");
+  // nach einem Absturz vor der Wahl kommt er wieder; nach der Wahl nicht
+  assert.equal(einstellungenLesen({ version: 2, willkommen: true }).willkommen, true);
+  assert.equal(einstellungenLesen({ version: 2, willkommen: false }).willkommen, false);
+});
+test("Einstellungen ohne Versionsfeld (Stand vor der Versionierung): „plasticity“ wird „formwerk“, alles andere und ab Stand 2 bleibt", () => {
+  const maus = (roh: object) => einstellungenLesen(roh).maus;
+  assert.equal(maus({ maus: "plasticity" }), "formwerk", "ohne Versionsfeld");
+  assert.equal(maus({ version: 1, maus: "plasticity" }), "formwerk");
+  assert.equal(maus({ version: 2, maus: "plasticity" }), "plasticity", "ab Stand 2 ist es eine bewusste Wahl");
+  for (const m of ["formwerk", "blender", "fusion", "einfach"]) assert.equal(maus({ maus: m }), m, m);
+  const e = einstellungenLesen({ maus: "plasticity", raster: 2, leistungsHud: true });
+  assert.ok(e.raster === 2 && e.leistungsHud, "die übrigen Werte bleiben");
+  assert.equal(e.willkommen, false, "ein bestehender Nutzer");
+  assert.equal(e.version, 2);
+});
+test("Einstellungen lesen: was kein Objekt ist, wirft nie und gibt die Vorgaben; ein kaputter Wert fällt einzeln zurück, der Rest bleibt", () => {
+  for (const roh of [null, undefined, 42, "Unsinn", true, [], [1, 2]]) {
+    const e = einstellungenLesen(roh);
+    assert.ok(e.maus === "formwerk" && e.raster === 1 && e.version === 2, String(roh));
+  }
+  assert.equal(einstellungenLesen(null).willkommen, true, "leerer Speicher: frischer Nutzer");
+  const e = einstellungenLesen({ version: 2, maus: "trackball", raster: "groß", leistungsHud: true, willkommen: false });
+  assert.ok(e.maus === "formwerk" && e.raster === 1, "kaputte Werte: Vorgabe");
+  assert.ok(e.leistungsHud && e.willkommen === false && e.version === 2, "der Rest bleibt");
+});
+test("Einstellungen: ein kaputter Wert im Feld „willkommen“ oder ein Speicher, der kein Objekt ist, gilt als bestehender Nutzer", () => {
+  for (const kaputt of ["ja", 1, 0, null, [], {}, "true"]) {
+    assert.equal(einstellungenLesen({ version: 2, willkommen: kaputt }).willkommen, false, `willkommen: ${JSON.stringify(kaputt)}`);
+  }
+  for (const roh of ["text", 42, true, false, [], [1, 2], ""]) {
+    assert.equal(einstellungenLesen(roh).willkommen, false, `Speicher: ${JSON.stringify(roh)}`);
+  }
+  assert.equal(einstellungenLesen(null).willkommen, true, "nur wirklich nichts gespeichert ist frisch");
+});
+test("Einstellungen: Vorgaben ohne Wahl – Willkommensschritt an, Maus „formwerk“, Anordnung Werkstatt (Werkstatt-Schutz)", () => {
+  const e = EinstellungenSchema.parse({});
+  assert.equal(e.willkommen, true);
+  assert.equal(e.maus, "formwerk");
+  assert.equal(anordnung(e), "werkstatt");
+  assert.equal(anordnung(einstellungenLesen({ version: 2, maus: "formwerk" })), "werkstatt");
 });
 console.log(`\nAlle ${n} Schema-Tests bestanden.`);

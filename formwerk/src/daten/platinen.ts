@@ -1,15 +1,14 @@
-// Platinen-Lochbilder für Gehäuse-Säulen (F5 Gehäuse §3 „Lochbild Platine“, §4.1, §4.6; Plan „Ideen 1–10“ §2.1 G17:
-// der Katalog gehört F5). Rein und ohne Seiteneffekte; jede Zeile mit Quelle, Schnappschuss-Test
+// Platinen-Lochbilder für Gehäuse-Säulen (Katalog des Gehäuse-Erzeugers). Rein und ohne Seiteneffekte; jede Zeile mit Quelle, Schnappschuss-Test
 // in scripts/gehaeuse-test.ts.
 //
 // v1: NUR das Lochbild (Rechteck) samt Platinenumriss, Auflage und Bauteilhöhe – Port-Ausschnitte macht die
-// Öffnungsliste; Pi- und Uno-Vorlagen mit Ports kommen in v1.1 (F5 §5.3).
+// Öffnungsliste; Pi- und Uno-Vorlagen mit Ports kommen in v1.1.
 //
 // Lage auf der Platine (Draufsicht, Bauteilseite oben): x längs der langen Kante, y quer; Ursprung = Mitte des
 // Umrisses. `lochMitte` = Mitte des Lochbilds relativ zur Umrissmitte (beim Pi sitzen die Löcher zur GPIO-Seite hin,
 // die USB-/LAN-Buchsen ragen über die andere kurze Kante).
 
-import { NormFehler } from "./normteile.ts";
+import { NormFehler } from "../api/daten.ts";
 
 export const PLATINEN_IDS = ["pi45"] as const;
 export type PlatinenId = (typeof PLATINEN_IDS)[number];
@@ -32,10 +31,10 @@ export interface Platine {
   hinweise: readonly string[];
 }
 
-// Eigenes Rechteck-Lochbild (F5 §3): Umriss = Lochbild + 2 × Rand, keine Auflage-Vorgabe, Bauteilhöhe unbekannt (0)
+// Eigenes Rechteck-Lochbild: Umriss = Lochbild + 2 × Rand, keine Auflage-Vorgabe, Bauteilhöhe unbekannt (0)
 export const EIGEN_RAND = 3.5;
 export const EIGEN_DICKE = 1.6;
-// Sperrumriss (F5 §4.6): Platine + 0,5, Ecken R 3,5 – darf Dome, Zwickel und Wände nicht schneiden
+// Sperrumriss: Platine + 0,5, Ecken R 3,5 – darf Dome, Zwickel und Wände nicht schneiden
 export const SPERR_ZUGABE = 0.5;
 export const SPERR_ECKE = 3.5;
 

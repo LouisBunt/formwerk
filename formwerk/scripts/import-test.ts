@@ -1,10 +1,10 @@
-// STEP-Import der Oberfläche 2.0 (Plan „Ideen 1–10“ G19a, Paket W0-6): Befehl datei.importieren und die
+// STEP-Import der Oberfläche 2.0: Befehl datei.importieren und die
 // Oberflächen-Seite der Fern-Methode datei.importieren – gegen WASM oder fwkern:
 //   node scripts/import-test.ts [--kern=nativ]
 // Sollwerte analytisch (Quader, Zylinder, Kugel), Körperzahl unabhängig aus dem STEP-Text (Baugruppen-Graph,
-// stepSolidsZaehlen unten), für Louis' echte Datei das Gesamtvolumen aus PrusaSlicer (eigener Leser, Netz).
-// Gutachten W0-6: lose Flächen (WASM-COMPOUND), Info-Cache (Anfragen gezählt, WASM-Heap gemessen), Einpassen und
-// „nicht darstellbar“ gegen eine Ansicht-Attrappe für bindung2.
+// stepSolidsZaehlen unten), für die große echte Baugruppe (FORMWERK_GROSSE_STEP) das Gesamtvolumen aus PrusaSlicer
+// (eigener Leser, Netz). Dazu Regressionen: lose Flächen (WASM-COMPOUND), Info-Cache (Anfragen gezählt, WASM-Heap
+// gemessen), Einpassen und „nicht darstellbar“ gegen eine Ansicht-Attrappe für bindung2.
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { ansichtBinden2, zeichnet } from "../src/app/ansicht/bindung2.ts";
@@ -47,7 +47,7 @@ kernSetzen({
 } as KernV2);
 
 katalogAnmelden();
-// Bis der Integrator die Katalog-Zeile einträgt, hier genau diese Zeile (katalog.ts nutzt B = befehlAnmelden)
+// Falls der Katalog die Zeile nicht schon hat, hier genau diese Zeile (katalog.ts nutzt B = befehlAnmelden)
 const KATALOG_DA = !!befehl("datei.importieren");
 if (!KATALOG_DA) befehlAnmelden({ id: "datei.importieren", name: "Importieren", suchbegriffe: ["import", "step", "stp", "einlesen", "cad"], gruppe: "datei", typ: "werkzeug", kategorie: "bearbeiten", symbol: "⇩", beschreibung: "STEP-Datei als Körper einfügen (je Solid ein Körper)" });
 grundwerkzeugeAnmelden();
@@ -101,7 +101,7 @@ async function stepAus(teile: { def: Primitiv; matrix?: Matrix4 }[]): Promise<{ 
 }
 
 // ── Unabhängiger Sollwert: Volumenkörper aus dem STEP-Text ───────────────────────────────────────────────
-// Entwurf GPT (gpt-6.1-sol, 19.10.), gegengeprüft: Part-21-Sätze zerlegen, Produkt-Graph (PRODUCT_DEFINITION_SHAPE →
+// Part-21-Sätze zerlegen, Produkt-Graph (PRODUCT_DEFINITION_SHAPE →
 // SHAPE_DEFINITION_REPRESENTATION → Repräsentation, einfache SHAPE_REPRESENTATION_RELATIONSHIP = dasselbe Produkt,
 // mit Transformation = Baugruppen-Platzierung), je NEXT_ASSEMBLY_USAGE_OCCURRENCE eine Instanz, MAPPED_ITEM
 // mitgezählt. Ergebnis = Σ über Wurzel-Produkte. Ohne Geometrie – also unabhängig vom Kern.
@@ -334,7 +334,7 @@ await test("Rückgängig nimmt den ganzen Import zurück, Wiederholen bringt ihn
 });
 
 const wuerfel = await stepAus([{ def: { art: "quader", ecke: [-3, 7, 2], groesse: [12, 12, 12] } }]);
-// Ablage rechts (G8 ablageRechts, F1 §4.11): Lücke 15 mm hinter x_max der Szene, vorn bündig (y_min), z_min 0
+// Ablage rechts (ablageRechts): Lücke 15 mm hinter x_max der Szene, vorn bündig (y_min), z_min 0
 const LUECKE = 15;
 await test("Zweiter Import landet rechts der Szene (Lücke 15 mm), vorn bündig, auf dem Bett; ein Solid ohne Nummer", async () => {
   const szene = await huelle(koerper());
@@ -354,7 +354,7 @@ await test("Zweiter Import landet rechts der Szene (Lücke 15 mm), vorn bündig,
   naheMeldung((await weltBox(koerper().find((o) => o.id === e2.koerper[0].id)!)).min[0], alle.max[0] + LUECKE);
 });
 
-// Gutachten W0-6: die Szenen-Hülle las früher bei jedem Import die volle Info jedes Szenenobjekts (Pi-5-Szene: ~2 s
+// Regression: die Szenen-Hülle las früher bei jedem Import die volle Info jedes Szenenobjekts (große Szene: ~2 s
 // für einen Würfel). Soll: je Handle einmal – gezählt an den info-Anfragen, die beim Kern ankommen.
 await test("Info-Cache: der nächste Import fragt den Kern nur nach seinen neuen Körpern, nicht nach der ganzen Szene", async () => {
   await handlesNachAufraeumen(); // kein geplantes Aufräumen erwischt die losen Quader mitten im Bau
@@ -424,7 +424,7 @@ await test("Nur Flächen im STEP → „keine Volumenkörper“, nichts übernom
   await ablehnung("blech.step", daten, /keine Volumenkörper/);
 });
 
-// Gutachten W0-6: zwei lose Flächen kommen im WASM-Kern als ein COMPOUND zurück, dessen op_info „koerper“ sagt
+// Regression: zwei lose Flächen kommen im WASM-Kern als ein COMPOUND zurück, dessen op_info „koerper“ sagt
 // (mit 0 Solids) – früher als Körper mit Volumen 0 übernommen. Soll: kein Solid in der Datei → Ablehnung.
 await test("Zwei lose Flächen in einem STEP (WASM: ein COMPOUND) → „keine Volumenkörper“, nichts übernommen", async () => {
   await ruhig();
@@ -461,8 +461,8 @@ await test("Läuft ein Befehl, importiert dateiImportieren nicht (belegt) und br
   await lauf;
 });
 
-// Große STEP-Baugruppe (Pi-5-Gehäuse rpi5-x100-case-v14.step, Fusion-Export, 4,8 MB – nicht im Repo, fremdes Modell):
-// nur mit FORMWERK_GROSSE_STEP=<pfad> geprüft, sonst übersprungen. Die Sollwerte gelten für genau diese Datei.
+// Große STEP-Baugruppe (Gehäuse mit Platinen, rpi5-x100-case-v14.step, Fusion-Export, 4,8 MB – fremdes Modell, nicht im
+// Repo): nur mit FORMWERK_GROSSE_STEP=<pfad> geprüft, sonst übersprungen. Die Sollwerte gelten für genau diese Datei.
 const GROSSE_STEP = process.env.FORMWERK_GROSSE_STEP ?? "";
 await test("Esc während der Kern die STEP-Datei liest: nichts übernommen, Handles wie vorher (große STEP-Baugruppe, FORMWERK_GROSSE_STEP)", async () => {
   if (!GROSSE_STEP || !existsSync(GROSSE_STEP)) return console.log("  (übersprungen: FORMWERK_GROSSE_STEP nicht gesetzt)");
@@ -509,7 +509,7 @@ async function fertigGezeichnet() {
   await schlaf(einpassenZeiten.takt * 5);
 }
 
-await test("Ansicht: über die frühe Grenze hinaus auf alle Netze warten, am Ende noch einmal einpassen – nicht, wenn Louis die Kamera bewegt hat", async () => {
+await test("Ansicht: über die frühe Grenze hinaus auf alle Netze warten, am Ende noch einmal einpassen – nicht, wenn der Nutzer die Kamera bewegt hat", async () => {
   leeren();
   await handlesNachAufraeumen();
   const v = attrappe();
@@ -523,7 +523,7 @@ await test("Ansicht: über die frühe Grenze hinaus auf alle Netze warten, am En
     assert.equal(v.gezeichnet.size, 1);
     // Netze brauchen länger als die frühe Grenze (große Datei auf dem WASM-Worker): das erste nach 20 ms, die beiden
     // anderen nach 600 ms. Früher: nach der Grenze einmal einpassen und aufhören – die späten Körper blieben draußen.
-    for (const louisDreht of [false, true]) {
+    for (const nutzerDreht of [false, true]) {
       v.z.alles = 0;
       let n = 0;
       eingriff = (art) => (art === "tessellieren" ? schlaf(n++ === 0 ? 20 : 600) : null);
@@ -531,11 +531,11 @@ await test("Ansicht: über die frühe Grenze hinaus auf alle Netze warten, am En
       for (let i = 0; i < 100 && v.z.alles === 0; i++) await schlaf(10);
       assert.equal(v.z.alles, 1, "früh eingepasst (Grenze 150 ms)");
       assert.ok(zeichnet.peek() > 0, "beim frühen Einpassen fehlen noch Netze");
-      if (louisDreht) v.z.kamera++;
+      if (nutzerDreht) v.z.kamera++;
       await fertigGezeichnet();
       eingriff = null;
       assert.ok(e.koerper.every((x) => v.gezeichnet.has(x.id)), "alle drei gezeichnet");
-      assert.equal(v.z.alles, louisDreht ? 1 : 2, louisDreht ? "Kamera bewegt → kein zweites Einpassen" : "am Ende noch einmal eingepasst");
+      assert.equal(v.z.alles, nutzerDreht ? 1 : 2, nutzerDreht ? "Kamera bewegt → kein zweites Einpassen" : "am Ende noch einmal eingepasst");
       assert.match(meldung.value?.text ?? "", /„probe\.step“ importiert – 3 Körper/, "keine Meldung „nicht darstellbar“");
     }
   } finally {
@@ -545,9 +545,9 @@ await test("Ansicht: über die frühe Grenze hinaus auf alle Netze warten, am En
   }
 });
 
-// Gutachten W0-6: fwkern lehnte einen Körper ab, wenn eine Fläche kein Dreiecksnetz bekam (Louis' USB-Buchsen) –
-// er blieb unsichtbar, ohne Meldung. Seit W0 repariert fwkern solche Flächen (ShapeFix) oder lässt sie aus wie WASM
-// (Vertrag: „Fläche ohne Dreiecksnetz“); scheitert eine Tessellierung
+// Regression: fwkern lehnte einen Körper ab, wenn eine Fläche kein Dreiecksnetz bekam (USB-Buchsen der großen
+// Baugruppe) – er blieb unsichtbar, ohne Meldung. Inzwischen repariert fwkern solche Flächen (ShapeFix) oder lässt sie
+// aus wie WASM (Vertrag: „Fläche ohne Dreiecksnetz“); scheitert eine Tessellierung
 // trotzdem (Kernfehler, Abbruch), meldet die App es. Hier lässt der Eingriff genau die zweite Tessellierung scheitern.
 await test("Ansicht: ein nicht vernetzbarer Körper wird gemeldet („1 von 3 Körpern nicht darstellbar“), die anderen gezeichnet", async () => {
   leeren();
@@ -634,7 +634,7 @@ await test("Fern: veralteter Stand, laufender Nutzerbefehl, kaputte Datei, Abbru
   const fehlerCode = (code: string) => (e: unknown) => e instanceof FernFehler && e.kuerzel === code;
   await assert.rejects(importFern({ params: { pfad: "/x/a.step", erwarteterStand: stand.peek() - 1 }, daten: probe.daten }, fernKontext()), fehlerCode("stand_veraltet"));
   await assert.rejects(importFern({ params: { pfad: "/x/a.step" } }, fernKontext()), fehlerCode("params"));
-  // Louis zeichnet gerade einen Quader: Fern wartet nicht und bricht ihm nichts ab
+  // Der Nutzer zeichnet gerade einen Quader: Fern wartet nicht und bricht ihm nichts ab
   const lauf = starten("koerper.quader");
   await naechsteAnforderung(undefined, 2000);
   await assert.rejects(importFern({ params: { pfad: "/x/a.step" }, daten: probe.daten }, fernKontext()), fehlerCode("belegt"));
@@ -657,7 +657,7 @@ await test("Fern: veralteter Stand, laufender Nutzerbefehl, kaputte Datei, Abbru
   assert.equal(await handlesNachAufraeumen(), handles);
 });
 
-// ── Eingebunden (nach den Integrator-Zeilen): Katalog, Taste, Suche, Skript-Hilfe ─────────────────────────
+// ── Eingebunden: Katalog, Taste, Suche, Skript-Hilfe ──────────────────────────────────────────────────────
 
 if (KATALOG_DA) {
   await test("Eingebunden: Strg+I startet datei.importieren, Suche „import“/„step“ findet es, Fern über datei.importieren", async () => {
@@ -675,13 +675,13 @@ if (KATALOG_DA) {
   });
 }
 
-// ── Louis' echte Datei (nur lesen) ───────────────────────────────────────────────────────────────────────
+// ── Große echte Datei (nur lesen, FORMWERK_GROSSE_STEP) ──────────────────────────────────────────────────
 
-// PrusaSlicer 2.9 `--info` (eigener STEP-Leser, Volumen aus dem Netz) am 19.10.2026: volume = 65013.746094,
+// PrusaSlicer 2.9 `--info` (eigener STEP-Leser, Volumen aus dem Netz): volume = 65013.746094,
 // number_of_parts = 56. Netz gegen exakte B-Rep: Toleranz 0,1 %.
 const GROSSE_STEP_V_PRUSA = 65013.746094;
 if (GROSSE_STEP && existsSync(GROSSE_STEP)) {
-  await test("Große STEP-Baugruppe (Pi-5-Gehäuse, Fusion, 4,8 MB): Körper = Solids aus dem Text, Volumen ≈ PrusaSlicer", async () => {
+  await test("Große STEP-Baugruppe (Fusion, 4,8 MB): Körper = Solids aus dem Text, Volumen ≈ PrusaSlicer", async () => {
     leeren();
     const daten = new Uint8Array(readFileSync(GROSSE_STEP));
     const soll = stepSolidsZaehlen(new TextDecoder().decode(daten));
@@ -715,7 +715,7 @@ if (GROSSE_STEP && existsSync(GROSSE_STEP)) {
         assert.ok(netz.flaechen.length >= (kernArt === "nativ" ? fl : fl - 2), `${o.name} ${qualitaet}: ${netz.flaechen.length} von ${fl} Flächen`);
       }
     }
-    // Würfel in die volle Szene (Gutachten W0-6, früher ~2 s und +36 MB WASM-Heap): nur seine eigene Info
+    // Würfel in die volle Szene (früher ~2 s und +36 MB WASM-Heap): nur seine eigene Info
     anfragen.clear();
     const h1 = heapMB();
     const t1 = performance.now();

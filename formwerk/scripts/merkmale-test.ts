@@ -1,13 +1,12 @@
-// Merkmale G12 + flach() + Gr5 Verbinden + G1-Duplizier-Haken (Plan „Ideen 1–10“ Paket W2-1; §1.3 Nr. 14, §2.2 „Regel
-// Erzeuger + Merkmale“; bohrung.md §7; greifen-synthese L8). Abnahme W2-1: Flächenfarben überleben Boolean; Bohrung
-// (und jede Direktbearbeitung) auf Körper mit Merkmal → flach; Invariante handle ≡ basis − Werkzeuge nach Verschieben/
-// Speichern/Laden; Pilot mit Merkmal: Breite +20 → Merkmal folgt seiner Wand (gleiches u/v); Bezugsrolle fehlt →
-// verwaist, Daten erhalten, Undo stellt her; Duplizieren eines Satzes → neue Satz-Id. Sollwerte analytisch und als
-// lokale Maße (messen), nie aus dem Code selbst.
+// Merkmale + flach() + Verbinden + Duplizier-Haken (Regel „Erzeuger + Merkmale“). Abnahme: Flächenfarben
+// überleben Boolean; Bohrung (und jede Direktbearbeitung) auf Körper mit Merkmal → flach; Invariante handle ≡ basis −
+// Werkzeuge nach Verschieben/Speichern/Laden; Pilot mit Merkmal: Breite +20 → Merkmal folgt seiner Wand (gleiches u/v);
+// Bezugsrolle fehlt → verwaist, Daten erhalten, Undo stellt her; Duplizieren eines Satzes → neue Satz-Id. Sollwerte
+// analytisch und als lokale Maße (messen), nie aus dem Code selbst.
 //   node scripts/merkmale-test.ts                  → rein + WASM, danach nativ (eigener Prozess)
 //   node scripts/merkmale-test.ts --kern=nativ     → rein + nativ
 //   … --integriert                                 → Pilot zusätzlich über erzeuger.setzen (Fern) – verlangt die
-//                                                    Patch-Zeilen in erzeuger/{ablauf,registry}.ts (Integrator)
+//                                                    Anbindung in erzeuger/{ablauf,registry}.ts
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -78,7 +77,7 @@ const ERZ: Erzeuger = { art: "quader", version: 1, parameter: { breite: 20 } };
 const MERKMAL_ROH: Merkmal = { id: "m0", art: "testloch", version: 1, parameter: { r: 2 }, orte: [{ p: [5, 5, 10], achse: [0, 0, 1], x: [1, 0, 0], tiefe: 4 }], flaechen: [] };
 
 // Merkmal-Art „testloch“ (nur Test): Sackloch Radius r, Tiefe `tiefe` längs −achse; das Werkzeug ragt 0,5 mm aus der
-// Fläche (Überstand nur an der Austrittsfläche, §1.3 Nr. 10). Abgezogen wird π r² · tiefe.
+// Fläche (Überstand nur an der Austrittsfläche). Abgezogen wird π r² · tiefe.
 merkmalArtAnmelden({
   art: "testloch",
   werkzeuge: (m, orte) => orte.map((o) => ({ art: "zylinder", basis: plus(o.p, mal(o.achse, 0.5)), achse: mal(o.achse, -1), radius: m.parameter.r as number, hoehe: (o.tiefe ?? 1) + 0.5, rolle: "schaft" })),
@@ -234,7 +233,7 @@ ausfuehrungSetzen("test.nachrechnen", async (k: Kontext) => {
   const o = k.zustand().szene.objekte.get(id) as K;
   const def = erzeugerDef(o.erzeuger!.art)!;
   const p = def.schema.parse({ ...o.erzeuger!.parameter, ...parameter });
-  const plan = def.plan(p);
+  const plan = await def.plan(p);
   if (!plan.ok) throw new Error(plan.fehler);
   const wb = werkzeugbauFuer(k);
   const bau = await def.bauen(k.kern, plan.plan, { signal: k.signal, cache: wb, belegen: (h) => k.belegen(h) });
@@ -417,7 +416,7 @@ await test(`[${kernArt}] Flächenfarben überleben Boolean (Dialog, Ein-Klick, W
   await bedienen("bearbeiten.fase", tippen(1));
   istFlach(objekt("k"), "Fase");
   await farbeOben(objekt("k"), "Fase");
-  // Bohrung auf dem Körper mit Merkmal → flach (Abnahme W2-1), Loch M3 durch, Oberseite bleibt rot
+  // Bohrung auf dem Körper mit Merkmal → flach (Abnahme), Loch M3 durch, Oberseite bleibt rot
   o = await merkmalKoerper(EINS);
   const oben = await flaecheMit(o.handle, [0, 0, 1]);
   await bedienen("koerper.bohrung", klick([15, 15, 10], { objekt: o.id, tag: oben.tag }), fertig);
@@ -426,7 +425,7 @@ await test(`[${kernArt}] Flächenfarben überleben Boolean (Dialog, Ein-Klick, W
   const rs = lochMasse("M3", "durchgang", { passung: "normal" }, startZugabe()).schaft.d / 2;
   istNahe(await volumen(b.handle), V_MERKMAL - loch(rs, 10), "Bohrung-Volumen", 1e-4);
   await farbeOben(b, "Bohrung");
-  // Verschieben flacht NICHT (§1.3 Nr. 14)
+  // Verschieben flacht NICHT
   o = await merkmalKoerper();
   waehlen([o.id]);
   await bedienen("transform.verschieben", tippen(5, 0, 0));
@@ -442,7 +441,7 @@ await test(`[${kernArt}] Hochziehen mit Auto-Boolean auf dem Merkmal-Körper →
   // Rechteck 4 × 4 auf der Oberseite (Welt z = 10) bei (52, 12) → 3 mm vereint
   const oben = await flaecheMit(o.handle, [0, 0, 1]);
   await bedienen("kurven.rechteck", klick([52, 12, 10], { objekt: o.id, tag: oben.tag }), tippen(4, 4));
-  const kurve = [...zustand.value.szene.objekte.values()].find((x) => x.art === "skizze")!; // F11 B1: Rechteck = Skizze
+  const kurve = [...zustand.value.szene.objekte.values()].find((x) => x.art === "skizze")!; // Rechteck = Skizze
   waehlen([kurve.id]);
   await bedienen("koerper.hochziehen", tippen(3));
   const k = objekt("k");
@@ -472,7 +471,7 @@ await test(`[${kernArt}] Invariante handle ≡ basis − Werkzeuge nach Verschie
   assert.deepEqual(p.flaechenFarben.length, 1);
 });
 
-await test(`[${kernArt}] Merkmal löschen (Baustein für R2): aktiv → aus basis neu, Farben bleiben gültig; letztes → basis weg`, async () => {
+await test(`[${kernArt}] Merkmal löschen (Baustein für die Bearbeiten-Oberfläche): aktiv → aus basis neu, Farben bleiben gültig; letztes → basis weg`, async () => {
   const o = await merkmalKoerper(EINS);
   // zweites Merkmal (r 1, Tiefe 2 bei (15, 15)) dazu: beide in einem Abzug
   const zwei: Merkmal = { ...MERKMAL_ROH, id: "m2", parameter: { r: 1 }, orte: [{ p: [15, 15, 10], achse: [0, 0, 1], x: [1, 0, 0], tiefe: 2 }] };
@@ -503,7 +502,7 @@ await test(`[${kernArt}] Merkmal löschen (Baustein für R2): aktiv → aus basi
   await assert.rejects(merkmalEntfernen(kern, o, "gibtsnicht"), /kein Merkmal gibtsnicht/);
 });
 
-// GPT-Fund W2-1: Werkzeuge über einen Teil-Cache ohne Sitzung sind nach dem Bau verdrängbar – mit kleiner Grenze war
+// Werkzeuge über einen Teil-Cache ohne Sitzung sind nach dem Bau verdrängbar – mit kleiner Grenze war
 // das erste schon freigegeben, bevor der Boolean kam. Jetzt hält merkmaleNachrechnen eine Sitzung bis zum Ergebnis.
 await test(`[${kernArt}] Regression: Werkzeuge über den Teil-Cache (Grenze 1) überleben bis zum Boolean`, async () => {
   laden(leererZustand());
@@ -522,7 +521,7 @@ await test(`[${kernArt}] Regression: Werkzeuge über den Teil-Cache (Grenze 1) �
   assert.ok(frei <= 1, `Cache nach dem Bau wieder unter der Grenze: ${frei}`);
 });
 
-// ── G12: der Pilot mit Merkmal ──────────────────────────────────────────────────────────────────────────────
+// ── Der Pilot mit Merkmal ───────────────────────────────────────────────────────────────────────────────────
 // Wandquader 30 × 20 × 10, Merkmal „testloch“ r 2, Tiefe 6, verankert an der Wand „rechts“ bei u = 8 (y), v = 5 (z),
 // Achse = Wandnormale. Erwartet: Loch bei (breite, 8, 5) längs −X; V = b·t·h − π·4·6 (30 × 20 × 10: 6000 − 24π).
 async function pilotMitMerkmal(): Promise<{ id: string; m: Merkmal }> {
@@ -566,9 +565,9 @@ await test(`[${kernArt}] Pilot mit Merkmal: Breite +20 → das Loch folgt der re
   vecNahe(neu.orte[0].p, [50, 8, 5], "Ort folgt der Wand");
   assert.equal(neu.verwaist, undefined);
   // lokale Sollmaße (messen = Abstand zur Oberfläche): 3 mm tief auf der Lochachse liegt die Lochwand r = 2 entfernt;
-  // am alten Ort (x = 27) gibt es keine Lochwand mehr – nächste Fläche ist Ober-/Unterseite, 5 mm
+  // am alten Ort (x = 27) gibt es kein Loch mehr – der Punkt liegt im Material, messen meldet dort 0 (innen)
   istNahe(await abstand(o, [47, 8, 5]), 2, "Loch an der neuen Wand", 1e-6);
-  istNahe(await abstand(o, [27, 8, 5]), 5, "alter Ort ohne Loch", 1e-6);
+  istNahe(await abstand(o, [27, 8, 5]), 0, "alter Ort ohne Loch", 1e-6);
   const inv = await invariante(o);
   assert.ok(inv.ok, inv.grund);
   assert.equal((await info(o.handle)).koerper, 1);
@@ -655,7 +654,7 @@ await test(`[${kernArt}] Duplizieren eines Satzes → neue Satz-Id, neue Gruppe,
   const satzAlt = kasten.erzeuger!.satz!.id;
   const gruppeAlt = kasten.gruppe!;
   assert.equal(deckel.gruppe, gruppeAlt);
-  // starre Druckeinheit (G15) an beiden Teilen
+  // starre Druckeinheit an beiden Teilen
   uebernehmen("Einheit", { szene: [kasten, deckel].reduce((s: Szene, o) => mitObjekt(s, { ...o, einheit: "u1" }), zustand.value.szene), auswahl: { objekte: [kasten.id, deckel.id], teile: [] } });
   await bedienen("bearbeiten.duplizieren");
   const kopien = koerperListe().filter((o) => o.id !== kasten.id && o.id !== deckel.id);
@@ -685,8 +684,8 @@ await test(`[${kernArt}] Duplizieren eines Satzes → neue Satz-Id, neue Gruppe,
   await projektSchreiben(zustand.value); // Schema gültig
 });
 
-// ── Gr5: Verbinden (greifen-synthese L8) ────────────────────────────────────────────────────────────────────
-await test(`[${kernArt}] L8 Verbinden: 20³-Würfel mit 10 mm Überlappung → 12 000, Ziel bleibt; getrennt → 2 Teile + Hinweis; Schneiden ohne Überlappung → Fehler; Abziehen; klein im groß`, async () => {
+// ── Verbinden ───────────────────────────────────────────────────────────────────────────────────────────────
+await test(`[${kernArt}] Verbinden: 20³-Würfel mit 10 mm Überlappung → 12 000, Ziel bleibt; getrennt → 2 Teile + Hinweis; Schneiden ohne Überlappung → Fehler; Abziehen; klein im groß`, async () => {
   const aufbau = async (b: Vec3, groesseB = 20) => {
     laden(leererZustand());
     await imBefehl(async (k) => {

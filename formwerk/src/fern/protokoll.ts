@@ -1,12 +1,15 @@
-// Fern-Protokoll v2 – der gemeinsame Vertrag der Fernsteuerung (Terminal/MCP ⇄ Formwerk), entwurf/kritik.md §4.8,
-// v2 nach entwurf/funktionen/F12-mcp2.md §2.3 (druckerfrei, kurze Ausgabe, Bezüge über Namen und Abfragen).
-// Nutzer: der Kleber im Hauptprozess und die Oberfläche (P8), CLI und MCP-Server (P9), später die Fern-Befehle
-// (P11). Der Transport (electron/fern/server.cjs) hält dieselbe Methodentabelle und dieselben Fehlercodes in
+// Fern-Protokoll v3 – der gemeinsame Vertrag der Fernsteuerung (Terminal/MCP ⇄ Formwerk); v3 ist druckerfrei, mit
+// kurzer Ausgabe und Bezügen über Namen und Abfragen (docs/fernsteuerung.md#versionen-und-erweiterungen).
+// Nutzer: der Kleber im Hauptprozess und die Oberfläche, CLI und MCP-Server und die Fern-Befehle. Der Transport
+// (electron/fern/server.cjs) hält dieselbe Methodentabelle und dieselben Fehlercodes in
 // electron/fern/methoden.cjs – beide Tabellen müssen gleich bleiben (Abgleich: scripts/fern-protokoll-test.ts).
 //
 // Grundsätze
+// - v3 = v2 mit neutralen Namen auf der Leitung (live.lesen: grund „nutzer“, nutzerGewaehlt; v2 benannte beides
+//   nach einer Person). Eine andere Nummer weist der Server bei `hallo` mit dem Fehler `version` ab; der Client prüft
+//   die Nummer der App ebenso (App und Brücke müssen auf demselben Stand sein).
 // - v2 = v1 ohne die Kalibrier- und Prüf-Methoden des Druckers und die Druckerfelder der Abbilder (bett, drucker, profil, profilwert,
-//   material); teile.suchen ist lesend. Version 2 wird nur additiv erweitert (wie Kern-Protokoll v2): neue Methoden
+//   material); teile.suchen ist lesend. Ab Version 2 gilt: Version 3 wird nur additiv erweitert (wie Kern-Protokoll v2): neue Methoden
 //   stehen in `hallo.methoden`, neue optionale Params an bestehenden Methoden nur mit einem Eintrag in
 //   `hallo.faehigkeiten` (z. B. „szene.lesen.seit“) – der MCP schickt sie nur, wenn die App sie meldet. Umbenennen,
 //   umnummerieren oder Pflichtfelder dazu nie.
@@ -36,10 +39,10 @@ import { EXPORT_FORMAT_VON_ENDUNG, type ExportFormat } from "../export/formate.t
 import { naechster } from "./aliase.ts";
 import { LIVE_TEMPOS, type LiveTempo } from "../daten/schema.ts";
 
-export const FERN_PROTOKOLL = 2;
+export const FERN_PROTOKOLL = 3;
 // Neue optionale Params an bestehenden Methoden (ab 2.0), je „methode.param“ – gleich FAEHIGKEITEN in methoden.cjs
-// B (0.8.7): Delta und Namensmuster in szene.lesen, Undo/Redo bis Stand oder Marke, Warten auf Louis und Probelauf
-// bei Befehlen, Export-Umfang und eine Datei je Objekt. „export.datei.feinheit“ kommt mit dem Export aus F13 (D4).
+// 0.8.7, Stapel und Verlauf: Delta und Namensmuster in szene.lesen, Undo/Redo bis Stand oder Marke, Warten auf den
+// Nutzer und Probelauf bei Befehlen, Export-Umfang und eine Datei je Objekt. „export.datei.feinheit“ kommt später.
 export const FAEHIGKEITEN: readonly string[] = Object.freeze([
   "szene.lesen.seit",
   "szene.lesen.name",
@@ -65,7 +68,7 @@ export const FAEHIGKEITEN: readonly string[] = Object.freeze([
   "datei.importieren.bildAls",
   "export.datei.umfang",
   "export.datei.jeObjekt",
-  // D (0.8.7): mehrere Objekte, Erzeuger-Schema und Fangpunkt-Auswahl in objekt.info; die Abfragen nach Topologie,
+  // 0.8.7, Lesen: mehrere Objekte, Erzeuger-Schema und Fangpunkt-Auswahl in objekt.info; die Abfragen nach Topologie,
   // Rollen, Länge … in jedem TeilFilter; Prüfbild-Optionen (Ortho, Kacheln, Hervorheben, Schnitt, Maße …); Filter der
   // Meldungen
   "objekt.info.ids",
@@ -74,15 +77,15 @@ export const FAEHIGKEITEN: readonly string[] = Object.freeze([
   "teile.suchen.topologie",
   "ansicht.bild.pruefbild",
   "meldungen.lesen.filter",
-  // E (0.8.8 Live-Modus): Erklärung für Louis in der Schrittleiste
+  // 0.8.8, Live-Modus: Erklärung für den Nutzer in der Schrittleiste
   "befehl.ausfuehren.notiz",
   "erzeuger.setzen.notiz",
-  // F11 B7 (0.9): Skizzenelemente als Teile ({objekt, art: "element", tag}), teile.suchen art „element“, objekt.info
+  // 0.9: Skizzenelemente als Teile ({objekt, art: "element", tag}), teile.suchen art „element“, objekt.info
   // einer Skizze mit Modell, Status und Konflikten
   "teile.suchen.elemente",
-  // 0.9.1: Louis hat im Chat gewählt – die App führt die Übergabe aus wie aus der Leiste
+  // 0.9.1: der Nutzer hat im Chat gewählt – die App führt die Übergabe aus wie aus der Leiste
   "live.uebergabe.wahl",
-  // K2 (0.9.x): Bedingungen und Maße in teile.suchen (typ bedingung/mass, regel), parameter für messen.mass und
+  // 0.9.x: Bedingungen und Maße in teile.suchen (typ bedingung/mass, regel), parameter für messen.mass und
   // skizze.getrieben
   "teile.suchen.regeln",
   // 1.1: Hüllkörper zeigen (große Baugruppen) – objekt.aendern {darstellung: "quader" | "konvex" | null}
@@ -103,20 +106,20 @@ export const PARAM_GRENZEN = Object.freeze({
   rueckgaengigMax: 50,
   offenFristMaxMs: 900_000, // offenLassen: längste Frist
   textMax: 10_000, // Zeichen je Text-/Feld-Antwort (JSON-Form; die Kurzschrift ist ein Text ≤ 1000)
-  paramWertMax: 65_536, // Zeichen je Erzeuger-Parameter als Text (Listen-JSON ≤ 64 KB, Plan §1.3 Nr. 3)
+  paramWertMax: 65_536, // Zeichen je Erzeuger-Parameter als Text (Listen-JSON ≤ 64 KB)
   erzeugerParameter: 200, // Parameter je erzeuger.setzen
   seiteMax: 1000, // Einträge je Seite (szene.lesen, objekt.info flaechen/kanten)
-  stapelSchritte: 200, // Schritte je stapel.ausfuehren (F12 B4)
+  stapelSchritte: 200, // Schritte je stapel.ausfuehren
   wartenMaxMs: 60_000, // ereignisse.warten: längste Frist
-  warteBisFreiS: 60, // befehl/stapel: so lange auf Louis' Befehl warten
+  warteBisFreiS: 60, // befehl/stapel: so lange auf den Befehl des Nutzers warten
   verlaufMax: 200, // Einträge je Seite in verlauf.liste
-  infoIds: 20, // objekt.info: Objekte je Aufruf (D1)
-  logZeilen: 200, // protokoll.lesen: höchstens so viele Zeilen der Logdatei (D5)
+  infoIds: 20, // objekt.info: Objekte je Aufruf
+  logZeilen: 200, // protokoll.lesen: höchstens so viele Zeilen der Logdatei
   anzeigeS: 60, // ansicht.anzeige: längste Hervorhebung
 });
 
 export const VORGABEN = Object.freeze({
-  bildBreite: 640, // ≈ 410 Bild-Token (F12 §2.5)
+  bildBreite: 640, // ≈ 410 Bild-Token
   bildHoehe: 480,
   rasterBreite: 1024, // ansicht „raster“: vier Ansichten
   rasterHoehe: 768,
@@ -169,16 +172,16 @@ export interface MethodenEintrag {
 }
 
 const SEK = 1000;
-// Umfang v2 (F12 §2.2), B additiv: objekt.aendern, verlauf.liste/marke/zuruecksetzen, stapel.ausfuehren,
-// ereignisse.warten, projekt.einfuegen/zuletzt/wiederherstellen; D additiv: messen, ansicht.anzeige, protokoll.lesen.
-// E additiv: live.*; später: rezept.*, einstellungen.*
+// Umfang v2, additiv erweitert – Stapel und Verlauf: objekt.aendern, verlauf.liste/marke/zuruecksetzen,
+// stapel.ausfuehren, ereignisse.warten, projekt.einfuegen/zuletzt/wiederherstellen; Lesen: messen, ansicht.anzeige,
+// protokoll.lesen; Live-Modus: live.*; später dazu rezept.* (einstellungen.* steht noch aus)
 export const METHODEN = {
   // System (Hauptprozess)
   "hallo": { ziel: "main", aendert: false, zeitlimitMs: 5 * SEK, maxZeitlimitMs: 30 * SEK, wirkung: "lesen" },
   "status": { ziel: "main", aendert: false, zeitlimitMs: 5 * SEK, maxZeitlimitMs: 30 * SEK, wirkung: "lesen" },
   // Beendet Formwerk (fragt vorher nach Ungespeichertem); in der Schlange, damit nichts halb übernommen wird
   "app.beenden": { ziel: "main", aendert: true, zeitlimitMs: 10 * SEK, maxZeitlimitMs: 30 * SEK, wirkung: "projekt" },
-  // Fenster nach vorne holen bzw. seine Größe setzen – nur Louis' Sicht
+  // Fenster nach vorne holen bzw. seine Größe setzen – nur die Sicht des Nutzers
   "fenster.setzen": { ziel: "main", aendert: false, zeitlimitMs: 5 * SEK, maxZeitlimitMs: 30 * SEK, wirkung: "ansicht" },
   // Szene und Auswahl
   "szene.lesen": { ziel: "renderer", aendert: false, zeitlimitMs: 15 * SEK, maxZeitlimitMs: 60 * SEK, wirkung: "lesen" },
@@ -209,18 +212,18 @@ export const METHODEN = {
   "ansicht.kamera": { ziel: "renderer", aendert: true, zeitlimitMs: 10 * SEK, maxZeitlimitMs: 30 * SEK, wirkung: "ansicht" },
   // Meldungen
   "meldungen.lesen": { ziel: "renderer", aendert: false, zeitlimitMs: 15 * SEK, maxZeitlimitMs: 60 * SEK, wirkung: "lesen" },
-  // Erzeuger (G1, Plan §2.2): Parameter setzen und ohne Dialog neu rechnen – Ausführung meldet erzeuger/ (G-Lib) an
+  // Erzeuger: Parameter setzen und ohne Dialog neu rechnen – die Ausführung meldet der Erzeuger-Rahmen (erzeuger/) an
   "erzeuger.schema": { ziel: "renderer", aendert: false, zeitlimitMs: 15000, maxZeitlimitMs: 60000, wirkung: "lesen" },
   "erzeuger.anlegen": { ziel: "renderer", aendert: true, zeitlimitMs: 120000, maxZeitlimitMs: 600000, wirkung: "szene" },
   "erzeuger.setzen": { ziel: "renderer", aendert: true, zeitlimitMs: 120 * SEK, maxZeitlimitMs: 600 * SEK, wirkung: "szene" },
-  // ── B (F12): Objekt, Verlauf, Stapel, Ereignisse, Projekt ──
+  // ── Objekt, Verlauf, Stapel, Ereignisse, Projekt ──
   "objekt.aendern": { ziel: "renderer", aendert: true, zeitlimitMs: 30 * SEK, maxZeitlimitMs: 120 * SEK, wirkung: "szene" },
   "verlauf.liste": { ziel: "renderer", aendert: false, zeitlimitMs: 15 * SEK, maxZeitlimitMs: 60 * SEK, wirkung: "lesen" },
   // Marke: kein Schritt, aber in der Schlange – sie hält genau den Stand nach dem vorigen ändernden Aufruf fest
   "verlauf.marke": { ziel: "renderer", aendert: true, zeitlimitMs: 10 * SEK, maxZeitlimitMs: 30 * SEK, wirkung: "szene" },
   "verlauf.zuruecksetzen": { ziel: "renderer", aendert: true, zeitlimitMs: 10 * SEK, maxZeitlimitMs: 30 * SEK, wirkung: "szene" },
   "stapel.ausfuehren": { ziel: "renderer", aendert: true, zeitlimitMs: 600 * SEK, maxZeitlimitMs: 900 * SEK, wirkung: "szene" },
-  // ── F (F12): Rezepte – ein gespeicherter, parametrierter Stapel; Regal im Nutzerordner (Oberfläche → Preload) ──
+  // ── Rezepte – ein gespeicherter, parametrierter Stapel; Regal im Nutzerordner (Oberfläche → Preload) ──
   "rezept.anlegen": { ziel: "renderer", aendert: true, zeitlimitMs: 300 * SEK, maxZeitlimitMs: 900 * SEK, wirkung: "szene" },
   "rezept.aufnehmen": { ziel: "renderer", aendert: true, zeitlimitMs: 10 * SEK, maxZeitlimitMs: 30 * SEK, wirkung: "szene" },
   "rezept.beenden": { ziel: "renderer", aendert: true, zeitlimitMs: 120 * SEK, maxZeitlimitMs: 600 * SEK, wirkung: "szene" },
@@ -236,20 +239,21 @@ export const METHODEN = {
   "projekt.einfuegen": { ziel: "main", aendert: true, zeitlimitMs: 300 * SEK, maxZeitlimitMs: 900 * SEK, wirkung: "szene", datei: { param: "pfad", zweck: "projekt", art: "lesen", pflicht: true } },
   "projekt.zuletzt": { ziel: "renderer", aendert: false, zeitlimitMs: 10 * SEK, maxZeitlimitMs: 30 * SEK, wirkung: "lesen" },
   "projekt.wiederherstellen": { ziel: "renderer", aendert: true, zeitlimitMs: 300 * SEK, maxZeitlimitMs: 900 * SEK, wirkung: "projekt" },
-  // ── D (F12): Messen, Anzeige in Louis' Ansicht, Logdatei ──
+  // ── Messen, Anzeige in der Ansicht des Nutzers, Logdatei ──
   // lesend und frei: rechnet mit Kopien (eingebacken bzw. geschnitten), die danach wieder frei werden
   "messen": { ziel: "renderer", aendert: false, zeitlimitMs: 60 * SEK, maxZeitlimitMs: 300 * SEK, wirkung: "lesen" },
-  // Ortho, Raster, Lineal, Maße und eine vorübergehende Hervorhebung in Louis' Ansicht – kein Verlaufsschritt
+  // Ortho, Raster, Lineal, Maße und eine vorübergehende Hervorhebung in der Ansicht des Nutzers – kein Verlaufsschritt
   "ansicht.anzeige": { ziel: "renderer", aendert: true, zeitlimitMs: 10 * SEK, maxZeitlimitMs: 30 * SEK, wirkung: "ansicht" },
   // die letzten Zeilen von formwerk.log (Hauptprozess, Heimordner als „~“)
   "protokoll.lesen": { ziel: "main", aendert: false, zeitlimitMs: 5 * SEK, maxZeitlimitMs: 30 * SEK, wirkung: "lesen" },
-  // ── E (F12): Live-Modus – Zeiger und Schrittleiste in Louis' Fenster. Frei (nicht in der Schlange): sie wirken auf
-  // die Anzeige, müssen auch nach einem Stopp und neben einem laufenden Stapel antworten. uebergabe wartet auf Louis' Wahl.
+  // ── Live-Modus – Zeiger und Schrittleiste im sichtbaren Fenster. Frei (nicht in der Schlange): sie wirken auf
+  // die Anzeige, müssen auch nach einem Stopp und neben einem laufenden Stapel antworten. uebergabe wartet auf die Wahl
+  // des Nutzers.
   "live.lesen": { ziel: "renderer", aendert: false, zeitlimitMs: 10 * SEK, maxZeitlimitMs: 30 * SEK, wirkung: "lesen" },
   "live.setzen": { ziel: "renderer", aendert: false, zeitlimitMs: 10 * SEK, maxZeitlimitMs: 30 * SEK, wirkung: "ansicht" },
   "live.auftrag": { ziel: "renderer", aendert: false, zeitlimitMs: 10 * SEK, maxZeitlimitMs: 30 * SEK, wirkung: "ansicht" },
-  "live.freigeben": { ziel: "renderer", aendert: false, zeitlimitMs: 120 * SEK, maxZeitlimitMs: 300 * SEK, wirkung: "ansicht" }, // wartet auf Louis' Ja in der Leiste (1.0)
-  // pfad wie projekt.einfuegen geprüft (Erlaubnis, gesperrte Ordner): die App liest ihn, sobald Louis wählt
+  "live.freigeben": { ziel: "renderer", aendert: false, zeitlimitMs: 120 * SEK, maxZeitlimitMs: 300 * SEK, wirkung: "ansicht" }, // wartet auf das Ja des Nutzers in der Leiste (1.0)
+  // pfad wie projekt.einfuegen geprüft (Erlaubnis, gesperrte Ordner): die App liest ihn, sobald der Nutzer wählt
   "live.uebergabe": { ziel: "renderer", aendert: false, zeitlimitMs: 130 * SEK, maxZeitlimitMs: 150 * SEK, wirkung: "szene", datei: { param: "pfad", zweck: "projekt", art: "lesen", pflicht: true } },
   // ── 1.1: Kollisionen ganzer Szenen – lesend und frei wie messen (Kopien im Kern werden wieder frei) ──
   "kollisionen.pruefen": { ziel: "renderer", aendert: false, zeitlimitMs: 120 * SEK, maxZeitlimitMs: 600 * SEK, wirkung: "lesen" },
@@ -295,11 +299,13 @@ export const FEHLER = {
   oberflaeche_neu_geladen: -32018, // Port während des Aufrufs geschlossen (Neuladen, Absturz der Seite)
   ueberlastet: -32019, // zu viele offene Aufrufe oder Verbindungen
   nicht_bereit: -32020, // Oberfläche da, aber Kern startet noch
-  // v2 (F12 §2.3)
-  pausiert: -32021, // Louis hat Claude angehalten (Live-Leiste) – warten, bis er „Weiter“ drückt
-  gestoppt: -32022, // Louis hat Claude gestoppt – nachfragen, bevor es weitergeht
+  // Fern-Protokoll 2
+  pausiert: -32021, // der Nutzer hat Claude angehalten (Live-Leiste) – warten, bis er „Weiter“ drückt
+  gestoppt: -32022, // der Nutzer hat Claude gestoppt – nachfragen, bevor es weitergeht
   stapel_fehler: -32023, // ein Schritt eines Stapels scheiterte (data: index, zurueckgesetzt, angewendet, nichtGelaufen)
   mehrdeutig: -32024, // ein Name passt auf mehrere Objekte (data.kandidaten)
+  // Fern-Protokoll 3
+  version: -32025, // hallo: der Client spricht eine andere Protokollnummer (App und Brücke auf denselben Stand bringen)
 } as const;
 export type FernFehlerCode = keyof typeof FEHLER;
 
@@ -307,7 +313,7 @@ export type FernFehlerCode = keyof typeof FEHLER;
 // client = $/abbrechen oder Verbindung weg · nutzer = Esc/Knopf in der App · neuer_befehl = Nutzer startete etwas
 // anderes · zeitlimit = Frist · ende = Formwerk wird beendet · fern = die Fernsteuerung selbst (fehlende/unpassende
 // Antwort, befehl.abbrechen, laufendenAbbrechen) · frist = offener Fernbefehl ohne befehl.antworten (fristMs)
-// live_stopp = Louis drückte Stopp in der Leiste (anders als Esc: ein Stapel setzt zurück; der Aufruf endet `gestoppt`)
+// live_stopp = der Nutzer drückte Stopp in der Leiste (anders als Esc: ein Stapel setzt zurück; der Aufruf endet `gestoppt`)
 export type AbbruchDurch = "client" | "nutzer" | "neuer_befehl" | "zeitlimit" | "ende" | "fern" | "frist" | "live_stopp";
 // Nach Abbruch/Zeitlimit durch den Transport: abgebrochen = sicher nichts übernommen · unbekannt = nicht bestätigt,
 // vor dem Wiederholen Szene/stand lesen (sonst droht derselbe Schritt doppelt)
@@ -356,9 +362,10 @@ export interface FehlerDaten {
   pausiert: { hinweis?: string };
   gestoppt: { hinweis?: string };
   // Form nach SolidCraft tools.rs: welcher Schritt (index, befehl, kuerzel und text seines Fehlers, die offene Frage
-  // kurz), ob zurückgesetzt wurde (sonst grund: „Louis hat übernommen“), wie viele Schritte angewendet blieben bzw. nie
+  // kurz), ob zurückgesetzt wurde (sonst grund: „Der Nutzer hat übernommen“), wie viele Schritte angewendet blieben bzw. nie
   // liefen; bei pruefe ist und soll
   stapel_fehler: { index: number; befehl?: string; kuerzel?: string; text: string; anforderung?: AnforderungBild; zurueckgesetzt: boolean; grund?: string; angewendet: number; nichtGelaufen: number; stand?: number; ist?: unknown; soll?: unknown };
+  version: { app?: string; protokoll: number; erwartet: number; hinweis?: string };
   mehrdeutig: { name: string; kandidaten: { id: string; name: string; art: string }[] };
 }
 
@@ -429,7 +436,7 @@ export const Pfad = (zweck: DateiZweck) =>
     .refine((p) => (ENDUNGEN[zweck] as readonly string[]).includes(endungVon(p)), `Endung muss ${ENDUNGEN[zweck].join(", ")} sein`)
     .describe(`Dateipfad (${ENDUNGEN[zweck].join("/")}): absolut, „~/…“ oder relativ zum Arbeitsordner (cwd aus hallo)`);
 
-// F11 B7: art „element“ = Punkt oder Element einer Skizze (tag = seine Nummer im Skizzenmodell)
+// art „element“ = Punkt oder Element einer Skizze (tag = seine Nummer im Skizzenmodell)
 export const Teilauswahl = z.strictObject({ objekt: Id, art: z.enum(["flaeche", "kante", "element"]), tag: Tag });
 export type Teilauswahl = z.infer<typeof Teilauswahl>;
 
@@ -437,14 +444,14 @@ export const FLAECHEN_TYPEN = ["eben", "zylinder", "kegel", "kugel", "torus", "b
 export const KANTEN_TYPEN = ["linie", "kreis", "ellipse", "bspline", "sonstige"] as const;
 export type FlaechenTyp = (typeof FLAECHEN_TYPEN)[number];
 export type KantenTyp = (typeof KANTEN_TYPEN)[number];
-export const ELEMENT_TYPEN = ["linie", "kreis", "bogen", "punkt", "bedingung", "mass"] as const; // F11 B7: Skizzenelemente (punkt = Skizzenpunkt); K2: Bedingungen und Maße nur mit typ
+export const ELEMENT_TYPEN = ["linie", "kreis", "bogen", "punkt", "bedingung", "mass"] as const; // Skizzenelemente (punkt = Skizzenpunkt); Bedingungen und Maße nur mit typ
 export type ElementTyp = (typeof ELEMENT_TYPEN)[number];
 
 // Filter für teile.suchen – alle Angaben zugleich (UND), Werte in Welt-mm/Grad. Geprüft wird je Teil an seiner
 // Mitte (Fläche: Schwerpunkt; Kante: Mitte), `z` bei Kanten an beiden Endpunkten. `extrem` wirkt zuletzt: es
 // bleiben die Teile, deren Mitte am weitesten in diese Richtung liegt (± toleranz): oben = +Z, unten = −Z,
 // vorne = −Y, hinten = +Y, links = −X, rechts = +X.
-// D2 (F12 §2.4), additiv: Rollen, Knick der Kanten (konvex/konkav/glatt), Nachbarschaft, Löcher, Länge, Fläche,
+// Additiv: Rollen, Knick der Kanten (konvex/konkav/glatt), Nachbarschaft, Löcher, Länge, Fläche,
 // Achsrichtung, das nächste Teil zu einem Punkt, nicht/oder und eine Sortierung. Nachbarschaft, Knick und Löcher
 // rechnet topologie.ts aus dem Netz. Reihenfolge der Auswertung: je Teil alle Angaben, oder (Vereinigung), nicht
 // (Ausschluss) – dann extrem, naechsteZu, sortieren.
@@ -475,7 +482,7 @@ export interface TeilFilter {
   nicht?: TeilFilter;
   oder?: TeilFilter[];
   sortieren?: (typeof SORTIERUNGEN)[number];
-  regel?: string; // K2: Skizze – Art der Bedingung bzw. des Maßes (tangential, laenge …)
+  regel?: string; // Skizze – Art der Bedingung bzw. des Maßes (tangential, laenge …)
 }
 export const TeilFilter: z.ZodType<TeilFilter> = z.strictObject({
   typ: z.enum([...FLAECHEN_TYPEN, ...KANTEN_TYPEN, "bogen", "punkt", "bedingung", "mass"]).optional().describe("Flächentyp (eben, zylinder …), Kantentyp (linie, kreis …) bzw. Skizze (linie, kreis, bogen, punkt, bedingung, mass) – passend zu art"),
@@ -507,11 +514,11 @@ export const TeilFilter: z.ZodType<TeilFilter> = z.strictObject({
   sortieren: z.enum(SORTIERUNGEN).optional().describe("tag (Standard: je Objekt nach Tag) · z (unten zuerst) · flaeche/laenge (größte zuerst) · abstand (Mitte zum Ursprung, nächste zuerst)"),
 });
 
-// Bezug auf Flächen/Kanten (F12 §2.4): ein Tag, mehrere Tags eines Objekts (Kurzform statt vieler Einzelobjekte) oder
+// Bezug auf Flächen/Kanten: ein Tag, mehrere Tags eines Objekts (Kurzform statt vieler Einzelobjekte) oder
 // eine Abfrage – ohne objekt über alle sichtbaren Körper; anzahl prüft die Trefferzahl (sonst nicht_gefunden). Tags
-// gelten bis zur nächsten Änderung des Objekts, Abfragen werden beim Aufruf frisch ausgewertet. D2: dazu Flächen über
+// gelten bis zur nächsten Änderung des Objekts, Abfragen werden beim Aufruf frisch ausgewertet. Dazu Flächen über
 // Rollen ({objekt, rolle}) – die Rollen eines Objekts zeigt objekt.info.
-// F11 B7: dazu Skizzenelemente ({objekt: skizze, art: "element", tag | tags | filter}) – Punkte und Elemente
+// dazu Skizzenelemente ({objekt: skizze, art: "element", tag | tags | filter}) – Punkte und Elemente
 const TeilArt = z.enum(["flaeche", "kante", "element"]);
 const Anzahl = z.union([z.number().int().min(0), z.tuple([z.number().int().min(0), z.number().int().min(0)])]);
 export type TeilBezug =
@@ -535,7 +542,7 @@ export const AuswahlVorgabe = z.strictObject({
 });
 export type AuswahlVorgabe = z.infer<typeof AuswahlVorgabe>;
 
-// ── Messen (F12 D3, Feldnamen nach SolidCraft „measure items“) ──
+// ── Messen (Feldnamen nach SolidCraft „measure items“) ──
 // Ziel: ein ganzes Objekt, ein Punkt (Welt), ein Punkt auf einem Objekt (Wand: von dort nach innen) oder genau ein
 // Teil (Tag, Abfrage mit genau einem Treffer, Rolle mit genau einer Fläche)
 export type MessZiel = { objekt: string } | { punkt: Vec3 } | { objekt: string; punkt: Vec3 } | TeilBezug;
@@ -568,7 +575,7 @@ export type Voreinstellung = (typeof VOREINSTELLUNGEN)[number];
 const Voreinstellung = z.enum(VOREINSTELLUNGEN);
 const Einpassen = z.union([z.boolean(), Ids.min(1)]).describe("true = auf alle sichtbaren Objekte, Liste = auf diese Ids");
 
-// ── Prüfbild (F12 D4) ──
+// ── Prüfbild ──
 const Kamera = z.strictObject({ position: Vec3.describe("Kameraposition (Welt-mm)"), ziel: Vec3.describe("Blickziel (Welt-mm)") }).refine((k) => Math.hypot(k.position[0] - k.ziel[0], k.position[1] - k.ziel[1], k.position[2] - k.ziel[2]) > 1e-6, "position und ziel fallen zusammen");
 export const Gelenk = z.strictObject({ satz: ObjRef.describe("Ein Teil des Scharniers (Grundteil oder Klappe)"), winkel: z.number().min(-360).max(360).describe("Grad – positiv öffnet die Klappe (hebt sie an)") });
 export const Schnitt = z.union([
@@ -580,8 +587,8 @@ export const Kachel = z
   .refine((k) => !(k.ansicht && k.kamera), "ansicht oder kamera, nicht beides");
 export const Hervorheben = z.array(z.union([TeilBezug, z.strictObject({ objekt: ObjRef })])).min(1).max(50);
 
-// „netz“ (S1, Schema 2.1): Netzkörper mit inhaltsadressiertem Netz-Ref – im Fern-Abbild vorerst nur Art und
-// Grunddaten; netzeigene Angaben (Dreiecke, Import) kommen mit G11 (Spur N) additiv dazu
+// „netz“ (Schema 2.1): Netzkörper mit inhaltsadressiertem Netz-Ref – im Fern-Abbild vorerst nur Art und
+// Grunddaten; netzeigene Angaben (Dreiecke, Import) kommen später additiv dazu
 export const OBJEKT_ARTEN = ["koerper", "flaeche", "kurve", "ebene", "instanz", "mass", "netz", "skizze"] as const;
 export type ObjektArt = (typeof OBJEKT_ARTEN)[number];
 export const BEFEHL_GRUPPEN = ["kurven", "konstruktion", "koerper", "flaechen", "bearbeiten", "transform", "messen", "druck", "datei", "ansicht", "auswahl", "erzeuger"] as const;
@@ -602,7 +609,7 @@ export type Braucht = "koerper" | "flaeche" | "kante" | "kurve" | "region";
 //   Zahl n                                    → { art: "werte", werte: [n] }
 //   Text                                      → Kurzschrift:
 //
-// Felder (G2a): „Zahlenfelder der Leiste“ sind die Felder mit art zahl (oder ohne art) und ort leiste (oder ohne
+// Felder: „Zahlenfelder der Leiste“ sind die Felder mit art zahl (oder ohne art) und ort leiste (oder ohne
 // ort) – nur sie nehmen Zahlen der Reihe nach ("40 20"). Das „Textfeld der Leiste“ ist das erste Feld mit art text
 // in der Leiste. Alle anderen Felder (regler, schalter, datei, weitere Textfelder, Felder der Seite) setzt man
 // einzeln mit „feld=wert“. Die Kurzschrift tut, was die Oberfläche bei derselben Eingabe schickt.
@@ -695,7 +702,7 @@ export interface ObjektBild {
   erzeuger?: ErzeugerBild; // fehlt nach Direktbearbeitung
   ebene?: EbeneBild;
   groesse?: number;
-  // F11 A2, additiv: Bezug einer Konstruktionsebene (folgt einer Fläche, dem Bett, einer Ebene, zwei Flächen oder einer
+  // Additiv: Bezug einer Konstruktionsebene (folgt einer Fläche, dem Bett, einer Ebene, zwei Flächen oder einer
   // Kante) und ob sie verwaist ist (Lage eingefroren)
   bezug?: { art: "flaeche" | "bett" | "ebene" | "mitte" | "winkel"; ziele: { objekt: string; tag?: number; rolle?: string }[]; versatz?: number; winkel?: number };
   verwaist?: true;
@@ -704,14 +711,14 @@ export interface ObjektBild {
 }
 
 // Erzeuger eines Objekts (schema.ts `Erzeuger`): Art, Version, Parameter (Listen als JSON-Text). Die übrigen Felder
-// wachsen mit dem G1-Persistenzvertrag (Plan §2.2) additiv mit und fehlen bei älteren Objekten.
+// wachsen mit dem Persistenzvertrag der Erzeuger additiv mit und fehlen bei älteren Objekten.
 export interface ErzeugerBild {
   art: string;
   version: number;
   parameter: Record<string, number | string | boolean | Vec3>;
   satz?: { id: string; rolle: string; partner: string[] }; // Satz/Paar/Serie (Gehäuse: Boden + Deckel)
-  bezugsFlaechen?: { tag: number; rolle: string }[]; // Flächen-Tag → Bezugsrolle für Merkmale (G12)
-  vonHand?: true; // Druckhilfe von Hand bearbeitet: „Neu berechnen“ fragt nach (W2b-2)
+  bezugsFlaechen?: { tag: number; rolle: string }[]; // Flächen-Tag → Bezugsrolle für Merkmale
+  vonHand?: true; // Druckhilfe von Hand bearbeitet: „Neu berechnen“ fragt nach
 }
 
 // Geschlossener Bereich aus Kurven einer Ebene (abgeleitet, nicht gespeichert). Die Id gilt, bis sich die
@@ -778,7 +785,7 @@ export interface FeldBild {
   min?: number;
   max?: number;
   schritt?: number;
-  startwert?: number; // fester Startwert des Feldes (Anzeige + Zurücksetzen, F13 – vormals profilwert)
+  startwert?: number; // fester Startwert des Feldes (Anzeige + Zurücksetzen; vormals profilwert)
   endungen?: string[]; // datei: erlaubte Endungen
   dialog?: { titel: string; endungen: string[] }; // datei: Dateidialog der Oberfläche (Knopf „Wählen …“)
 }
@@ -881,8 +888,8 @@ export interface FlaechenBild {
   ebene?: EbeneBild; // bei „eben“, Normale nach außen
   achse?: { punkt: Vec3; richtung: Vec3; radius: number; halbwinkel?: number; kleinerRadius?: number };
   kugel?: { mitte: Vec3; radius: number };
-  loch?: true; // D1: konkaver Zylinder/Kegel (Bohrung) – aus dem Netz (topologie.ts)
-  rollen?: string[]; // D1: Rollen dieser Fläche (Erzeuger-Bezugsflächen, später Rollen der Befehle)
+  loch?: true; // konkaver Zylinder/Kegel (Bohrung) – aus dem Netz (topologie.ts)
+  rollen?: string[]; // Rollen dieser Fläche (Erzeuger-Bezugsflächen, später Rollen der Befehle)
 }
 export interface KantenBild {
   tag: number;
@@ -892,8 +899,8 @@ export interface KantenBild {
   b: Vec3;
   mitte: Vec3;
   kreis?: { mitte: Vec3; normale: Vec3; radius: number };
-  flaechen?: number[]; // D1: die angrenzenden Flächen (meist zwei; eine Naht: zweimal dieselbe)
-  knick?: number; // D1: Grad, + konvex, − konkav (Winkel der Flächennormalen an der Kantenmitte)
+  flaechen?: number[]; // die angrenzenden Flächen (meist zwei; eine Naht: zweimal dieselbe)
+  knick?: number; // Grad, + konvex, − konkav (Winkel der Flächennormalen an der Kantenmitte)
 }
 // Welt: Punkte und Richtungen mit der Platzierung umgerechnet, Längen/Radien × s, Flächen × s², Volumen × |det|
 // (s = |det|^(1/3), genau bei gleichmäßiger Skalierung); min/max = achsparalleler Quader um die 8 umgerechneten
@@ -915,21 +922,21 @@ export interface ObjektInfoBild {
   objekt: ObjektBild;
   koordinaten: "welt" | "lokal";
   geometrie: GeometrieBild | null; // null: Objekt ohne Shape (Ebene, Instanz, Maß)
-  // F11 A1, additiv: Fangpunkte wie in der Ansicht (Körper und Kurven) – Ecke, Mitte, Zentrum mit Kanten-Tag
+  // Additiv: Fangpunkte wie in der Ansicht (Körper und Kurven) – Ecke, Mitte, Zentrum mit Kanten-Tag
   fangpunkte?: { art: string; p: Vec3; tag: number }[];
   weiter?: { flaechen?: number; kanten?: number }; // mit flaechen/kanten {max, ab}: wo die nächste Seite beginnt
-  // D1, additiv: Rollen (Name → Flächen), Merkmale, Netzkörper-Prüfung, Kurve, Erzeuger-Schema
+  // Additiv: Rollen (Name → Flächen), Merkmale, Netzkörper-Prüfung, Kurve, Erzeuger-Schema
   rollenVerloren?: string[];
   rollen?: { name: string; tags: number[] }[];
   merkmale?: { id: string; art: string; verwaist?: true }[];
   netz?: NetzInfoBild;
   kurve?: { laenge: number; geschlossen: boolean };
   schema?: Record<string, unknown>; // JSON-Schema der Erzeuger-Parameter (ohne interne)
-  skizze?: SkizzenInfo; // F11 B7: Status, Freiheitsgrade, Elemente (Welt), Bedingungen, Maße, Konflikte, Modell
+  skizze?: SkizzenInfo; // Status, Freiheitsgrade, Elemente (Welt), Bedingungen, Maße, Konflikte, Modell
 }
-// objekt.info mit ids (D1): { objekte: ObjektInfoBild[] } – kurz { objekte: ObjektInfoKurz[], stand }
+// objekt.info mit ids: { objekte: ObjektInfoBild[] } – kurz { objekte: ObjektInfoKurz[], stand }
 
-// Netzkörper (D1) aus dem Netz-Prüfdienst: Volumen nur, wenn dicht; Selbstüberschneidungen nur mit detail voll
+// Netzkörper aus dem Netz-Prüfdienst: Volumen nur, wenn dicht; Selbstüberschneidungen nur mit detail voll
 export interface NetzInfoBild {
   dreiecke: number;
   punkte: number;
@@ -943,7 +950,7 @@ export interface NetzInfoBild {
   selbstueberschneidungen?: number; // nur detail voll (Dreieckspaare, gedeckelt)
 }
 
-// ── D3 Messen ──
+// ── Messen ──
 // Ein Messziel im Ergebnis: was es ist und was man an ihm allein misst (Fläche: Inhalt, Mitte, Normale bzw. Achse und
 // Ø; Kante: Länge, Ø; Körper: Volumen, Fläche, Hülle, Schwerpunkt; Punkt: der Punkt)
 export interface MessTeilBild {
@@ -1012,7 +1019,7 @@ export interface KollisionenBild {
   stand: number;
 }
 
-// ── D4 Prüfbild ──
+// ── Prüfbild ──
 export interface KachelBild {
   ansicht?: Voreinstellung | "aktuell";
   projektion: "ortho" | "perspektive";
@@ -1049,11 +1056,11 @@ export interface TeilTreffer {
   a?: Vec3; // Kanten: Endpunkte
   b?: Vec3;
   radius?: number; // Kreiskanten, Zylinder/Kegel/Kugel
-  art?: string; // K2: Bedingung bzw. Maß einer Skizze – ihre Art, Bezüge und (Maß) Wert
+  art?: string; // Bedingung bzw. Maß einer Skizze – ihre Art, Bezüge und (Maß) Wert
   refs?: number[];
   wert?: number;
   getrieben?: true;
-  vorschlag?: true; // W6: Bedingung nur vorgeschlagen (blass, unwirksam bis bestätigt)
+  vorschlag?: true; // Bedingung nur vorgeschlagen (blass, unwirksam bis bestätigt)
 }
 export interface TeileErgebnis {
   objekt?: string; // mit objekt im Aufruf
@@ -1084,17 +1091,17 @@ export interface SkriptBeispiel {
     regionen?: number; // Regionen im Ergebnis (fehlt die Liste: 0) – geschlossen oder nicht
     min?: Vec3; // Hüllquader über neu+geändert (Welt, mm, ± 0,001) – Lage, Maße und Richtung
     max?: Vec3;
-    ebene?: { ursprung: Vec3; normale: Vec3 }; // F11 A2: die neue bzw. geänderte Konstruktionsebene (± 1e-6)
+    ebene?: { ursprung: Vec3; normale: Vec3 }; // die neue bzw. geänderte Konstruktionsebene (± 1e-6)
   };
 }
 export interface SkriptHilfe {
   fern?: false; // nicht über befehl.ausfuehren (öffnet Dialoge …) …
   stattdessen?: string; // … sondern über diese Methode, z. B. "export.datei"
-  vorher?: string; // nötige Auswahl in Worten, z. B. „Kanten auswählen (teile.suchen … auswaehlen)“
+  vorher?: string; // nötige Auswahl in Worten, z. B. „Kanten auswählen (finden mit teile.suchen, wählen mit auswahl.setzen bzw. --teil)“
   ablauf: string[]; // je Anforderung eine Zeile, in Reihenfolge
   hinweise?: string[]; // z. B. „ohne Maus zeigt die Gegenecke nach +X/+Y“
   beispiele: SkriptBeispiel[];
-  ohneBeispiel?: string; // F11 B7: Grund, warum kein Beispiel als Skript laufen kann (eigener Test statt dessen)
+  ohneBeispiel?: string; // Grund, warum kein Beispiel als Skript laufen kann (eigener Test statt dessen)
 }
 export interface BefehlBeschreibung {
   rolle?: "baustein" | "werkzeug";
@@ -1132,7 +1139,7 @@ export interface FensterBild {
 }
 
 // hallo: grunddaten vom Transport (app … methoden) + halloDaten vom Kleber (oberflaeche … kennung)
-// ── B (F12): Verlauf, Stapel, Ereignisse ──
+// ── Verlauf, Stapel, Ereignisse ──
 export interface VerlaufSchrittBild {
   index: number; // 0 = ältester Eintrag (Start)
   name: string;
@@ -1159,7 +1166,7 @@ export interface StapelErgebnis {
   name: string; // Verlaufsschritt
   schritte: number;
   probelauf?: true; // pruefen: gerechnet und zurückgesetzt
-  zusammengefasst: boolean; // ein Verlaufsschritt (sonst einzeln, z. B. weil Louis dazwischen arbeitete)
+  zusammengefasst: boolean; // ein Verlaufsschritt (sonst einzeln, z. B. weil der Nutzer dazwischen arbeitete)
   neu: string[];
   geaendert: string[];
   entfernt: string[];
@@ -1169,7 +1176,7 @@ export interface StapelErgebnis {
   warnungen: string[];
   stand: number;
 }
-// F12 E5: Zustand des Live-Modus (live.lesen, auch in status). aktiv: Louis' Fenster mit Zeiger und Leiste – false in der
+// Zustand des Live-Modus (live.lesen, auch in status). aktiv: sichtbares Fenster mit Zeiger und Leiste – false in der
 // unsichtbaren Instanz und ohne Oberfläche
 export interface LiveBild {
   aktiv: boolean;
@@ -1177,13 +1184,13 @@ export interface LiveBild {
   zeiger: boolean;
   kameraFolgen: boolean;
   pausiert: boolean;
-  grund?: "louis" | "auto";
+  grund?: "nutzer" | "auto";
   gestoppt: boolean;
   auftrag?: string;
   fertig?: boolean;
   schritte: number;
   uebergabe?: { name: string; pfad: string };
-  louisGewaehlt?: string[]; // Einstellungen, die Louis selbst in der Leiste gewählt hat (Claude ändert sie nicht)
+  nutzerGewaehlt?: string[]; // Einstellungen, die der Nutzer selbst in der Leiste gewählt hat (Claude ändert sie nicht)
 }
 export const EREIGNIS_ARTEN = ["stand", "befehl", "meldung", "live", "projekt"] as const;
 export type EreignisArt = (typeof EREIGNIS_ARTEN)[number];
@@ -1229,7 +1236,7 @@ export interface Status extends Hallo {
   befehl: BefehlLaufBild | null;
   stand: number | null;
   fernOffen: FernOffenBild | null;
-  live?: LiveBild | null; // E: Live-Modus (null: keine Oberfläche)
+  live?: LiveBild | null; // Live-Modus (null: keine Oberfläche)
 }
 // Ein mit offenLassen geöffneter Fernbefehl, der auf befehl.antworten wartet
 export interface FernOffenBild {
@@ -1246,7 +1253,7 @@ export interface BildErgebnis {
   png?: string; // Base64 – ohne pfad immer, mit pfad nur bei daten:true
   pfad?: string; // geschrieben (echter, absoluter Pfad)
   kamera: KameraBild | null; // Kamera des Bildes (raster: die sichtbare); null bei quelle "fenster"
-  // D4, additiv: je Kachel Ansicht, Projektion, Kamera und Maßstab; Stand der Szene im Bild; Hinweise (z. B. Lineal nur
+  // Additiv: je Kachel Ansicht, Projektion, Kamera und Maßstab; Stand der Szene im Bild; Hinweise (z. B. Lineal nur
   // ortho)
   kacheln?: KachelBild[];
   stand?: number;
@@ -1287,7 +1294,7 @@ const fristNurOffen = (p: { offenLassen?: boolean; fristMs?: number }, ctx: z.Re
 // Erzeuger-Parameter wie im Projekt (schema.ts ParamWert): Zahl, Text (Listen als JSON-Text), Schalter, Punkt
 const ParamName = z.string().min(1).max(64);
 export const ParamWert = z.union([zahl, z.string().max(PARAM_GRENZEN.paramWertMax), z.boolean(), Vec3]);
-// Form der Antwort (F12 §2.5): kurz = Objekte mit Hülle und Volumen, voll = alle Felder, ids = nur Ids
+// Form der Antwort: kurz = Objekte mit Hülle und Volumen, voll = alle Felder, ids = nur Ids
 export const AUSGABEN = ["kurz", "voll", "ids"] as const;
 export type Ausgabe = (typeof AUSGABEN)[number];
 const AusgabeParam = z.enum(AUSGABEN).optional().describe("kurz (Objekte mit Hülle und Volumen) · voll (alle Felder) · ids – CLI/MCP: Standard kurz");
@@ -1300,7 +1307,7 @@ const Seite = z.strictObject({
 });
 export const SeitenWahl = z.union([z.boolean(), Seite]);
 
-// ── Bausteine für B (F12): Objekt ändern, Stapel, Verlauf ──
+// ── Bausteine für Objekt ändern, Stapel und Verlauf ──
 // Platzierung: 16 Zahlen spaltenweise (three.js), affin (letzte Zeile 0 0 0 1), nicht entartet
 const Platzierung = z
   .array(zahl)
@@ -1348,8 +1355,8 @@ const objektAendernPruefen = (p: { ids: string[]; name?: string; merkmal?: unkno
 };
 export const ObjektAendern = z.strictObject(ObjektAendernFelder).superRefine(objektAendernPruefen);
 
-// Schritte eines Stapels (F12 B4) – je Art ein Schlüssel. Bezüge nehmen Ids, Namen und Aliase früherer Schritte.
-const Notiz = z.string().max(500).optional().describe("Kurze Erklärung für Louis (Live)");
+// Schritte eines Stapels – je Art ein Schlüssel. Bezüge nehmen Ids, Namen und Aliase früherer Schritte.
+const Notiz = z.string().max(500).optional().describe("Kurze Erklärung für den Nutzer (Live)");
 const StapelBefehl = z.strictObject({
   befehl: z.string().min(1).max(64).describe("Befehls-Id wie formwerk_befehl"),
   parameter: z.record(z.string(), z.unknown()).optional(),
@@ -1364,7 +1371,7 @@ const StapelObjekt = z.strictObject({ objekt: ObjektAendern, notiz: Notiz });
 const StapelErzeuger = z.strictObject({
   erzeuger: z.strictObject({
     ablage: z.union([z.enum(["frei", "mitte"]), Vec3]).optional(),
-    art: z.string().min(1).max(64).describe("Erzeuger-Art, z. B. „gehaeuse“"),
+    art: z.string().min(1).max(120).describe("Erzeuger-Art, z. B. „gehaeuse“ oder „kistenbau--kiste“ (Plugin)"),
     parameter: z.record(ParamName, ParamWert).optional().describe("Abweichungen von den Vorgaben – Namen wie in objekt_info {parameter}"),
     name: z.string().min(1).max(200).optional(),
     als: AliasName.optional(),
@@ -1380,7 +1387,7 @@ export const PruefeAuftrag = z
     volumen: z.number().min(0).optional().describe("mm³, Summe der Körper, relativ ± 1e-4"),
     gueltig: z.literal(true).optional(),
     toleranz: z.number().positive().max(10).optional().describe("mm für min/max, Standard 0,01"),
-    // D3: eine Messung mit Soll – abstand (kürzester), mitte (Mitte–Mitte), winkel, wand, durchmesser
+    // eine Messung mit Soll – abstand (kürzester), mitte (Mitte–Mitte), winkel, wand, durchmesser
     messen: MessAuftrag.optional(),
     abstand: z.number().min(0).optional().describe("Soll für messen: kürzester Abstand in mm"),
     mitte: z.number().min(0).optional().describe("Soll für messen: Mitte–Mitte in mm"),
@@ -1396,16 +1403,16 @@ export const StapelSchritt = z.union([StapelBefehl, StapelObjekt, StapelErzeuger
   error: "Schritt: {befehl, antworten?, auswahl?, als?} · {objekt: {ids, …}} · {erzeuger: {art, parameter?, als?}} · {setzen: {id, parameter}} · {pruefe: {objekt?, min?, max?, volumen?, gueltig?}}",
 });
 export type StapelSchritt = z.infer<typeof StapelSchritt>;
-// ── Rezepte (F12 F6) ──
+// ── Rezepte ──
 const RezeptName = z.string().min(1).max(80);
 const RezeptParameterWert = z.union([zahl, z.string().max(200), z.looseObject({ wert: zahl, min: zahl.optional(), max: zahl.optional(), einheit: z.enum(["mm", "°", "×", ""]).optional(), schritt: zahl.positive().optional(), text: z.string().max(120).optional() })]);
 const RezeptParameterListe = z
   .union([z.record(z.string().min(1).max(40), RezeptParameterWert), z.array(z.looseObject({ name: z.string().min(1).max(40), wert: zahl }))])
-  .describe("Parameter des Rezepts: {name: Zahl | {wert, min?, max?, einheit?, schritt?, text?}} – Namen a–z, 0–9, _");
+  .describe("Parameter des Rezepts: {name: Zahl | {wert, min?, max?, einheit?, schritt?, text?}} – Namen a–z, A–Z, 0–9, _ (Buchstabe zuerst)");
 const RezeptSchritte = z.array(z.record(z.string(), z.unknown())).min(1).max(PARAM_GRENZEN.stapelSchritte).describe("Schritte wie formwerk_stapel; Zahlen und Texte dürfen \"${ausdruck}\" sein (+ − * / ( ), min max abs round sqrt, pi)");
 const RezeptErgebnis = z.array(AliasName).min(1).max(20).describe("Aliase der Ergebnisobjekte, z. B. [\"$halter\"]");
 
-const WarteBisFrei = z.number().min(0).max(PARAM_GRENZEN.warteBisFreiS).optional().describe("Sekunden auf Louis' laufenden Befehl warten, dann erst belegt (Standard 0)");
+const WarteBisFrei = z.number().min(0).max(PARAM_GRENZEN.warteBisFreiS).optional().describe("Sekunden auf den laufenden Befehl des Nutzers warten, dann erst belegt (Standard 0)");
 
 // szene.lesen ohne Prüfregel (der MCP nimmt detail heraus und hängt die Regel selbst an)
 export const SzeneLesen = z.strictObject({
@@ -1414,7 +1421,7 @@ export const SzeneLesen = z.strictObject({
   detail: Detail,
   max: z.number().int().min(1).max(PARAM_GRENZEN.seiteMax).optional().describe("Höchstens so viele Objekte (kurz ohne max: bis ≈ 2 KB)"),
   ab: Ab,
-  // B (Fähigkeiten szene.lesen.seit/.name)
+  // Fähigkeiten szene.lesen.seit/.name
   seit: z.number().int().min(0).optional().describe("Nur was sich seit diesem Stand geändert hat (neu, geaendert, entfernt, schritte)"),
   name: z.string().min(1).max(200).optional().describe("Namensmuster, * = beliebig, ohne Groß/klein, z. B. „Deckel*“"),
 });
@@ -1422,12 +1429,12 @@ export const seitAllein = (p: { seit?: number; ids?: unknown; arten?: unknown; n
   if (p.seit !== undefined) for (const k of ["ids", "arten", "name", "max", "ab"] as const) if (p[k] !== undefined) ctx.addIssue({ code: "custom", message: `${k} gilt nicht mit seit (die Änderungen kommen ganz)`, path: [k] });
 };
 
-// ── Bausteine für D (F12): Abfragen passend zur Art, Prüfbild, Log ──
+// ── Bausteine zum Lesen: Abfragen passend zur Art, Prüfbild, Log ──
 
 // Welche Filter-Angaben zu Flächen bzw. Kanten passen (auch in nicht/oder, angrenzend als Bezug der anderen Art)
 const NUR_FLAECHEN = ["normale", "rolle", "flaeche"] as const;
 const NUR_KANTEN = ["richtung", "kante", "laenge"] as const;
-// F11 B7: Skizzenelemente kennen nur Lage, Länge, Radius und Richtung – nichts aus Flächen und Topologie
+// Skizzenelemente kennen nur Lage, Länge, Radius und Richtung – nichts aus Flächen und Topologie
 const NICHT_ELEMENTE = ["normale", "rolle", "kante", "angrenzend", "loch", "flaeche", "achse"] as const;
 const NUR_ELEMENTE = ["regel"] as const;
 // `regelTyp`: ein übergeordneter Filter hat schon typ „bedingung“/„mass“ (dann gilt regel auch in nicht/oder)
@@ -1454,7 +1461,7 @@ export function filterPassend(art: "flaeche" | "kante" | "element", f: TeilFilte
   if (a && "art" in a && a.art === "kante" && art === "kante") ctx.addIssue({ code: "custom", message: "Kanten an einer Kante gibt es nicht – angrenzend nimmt bei Kanten eine Fläche oder Rolle", path: [...pfad, "angrenzend"] });
   if (a && "filter" in a) filterPassend(a.art, a.filter, ctx, [...pfad, "angrenzend", "filter"]);
 }
-// Neue Angaben des TeilFilters (D2) – nur an Apps mit der Fähigkeit „teile.suchen.topologie“ (abgleich.ts)
+// Neue Angaben des TeilFilters – nur an Apps mit der Fähigkeit „teile.suchen.topologie“ (abgleich.ts)
 export const FILTER_NEU: readonly string[] = Object.freeze(["rolle", "kante", "angrenzend", "loch", "laenge", "flaeche", "achse", "naechsteZu", "nicht", "oder", "sortieren"]);
 
 export const PRUEFBILD_FELDER = {
@@ -1464,7 +1471,7 @@ export const PRUEFBILD_FELDER = {
   ausblenden: ObjRefs.min(1).optional().describe("Diese Objekte im Bild weglassen"),
   durchsichtig: ObjRefs.min(1).optional().describe("Diese Objekte durchscheinend zeigen"),
   hervorheben: Hervorheben.optional().describe("Teile bzw. Objekte in der Agentenfarbe zeigen – die Auswahl bleibt"),
-  auswahlZeigen: z.boolean().optional().describe("Louis' Auswahl getönt zeigen (Standard false)"),
+  auswahlZeigen: z.boolean().optional().describe("Auswahl des Nutzers getönt zeigen (Standard false)"),
   schnitt: Schnitt.optional().describe("Schnitt: {achse, wert, behalten?} oder {ebene} – Schnittflächen gefüllt"),
   masse: z.boolean().optional().describe("Hüllmaße je Objekt einzeichnen"),
   lineal: z.boolean().optional().describe("cm-Lineal oben und links (nur ortho)"),
@@ -1481,13 +1488,13 @@ const LogFilter = z.enum(["fehler", "fern", "kern"]).describe("fehler · fern (F
 // objekt.info ohne Prüfregel (der MCP nimmt detail heraus und hängt die Regel selbst an)
 export const ObjektInfoLesen = z.strictObject({
   id: ObjRef.optional().describe("Objekt-Id oder eindeutiger Name"),
-  // D1 (Fähigkeit objekt.info.ids): mehrere auf einmal → {objekte: [...]}
+  // Fähigkeit objekt.info.ids: mehrere auf einmal → {objekte: [...]}
   ids: ObjRefs.min(1).max(PARAM_GRENZEN.infoIds).optional().describe(`Bis zu ${PARAM_GRENZEN.infoIds} Objekte auf einmal (statt id)`),
   koordinaten: z.enum(["welt", "lokal"]).optional().describe("Standard welt"),
   detail: Detail,
   flaechen: SeitenWahl.optional().describe(`Flächen mit Tag, Typ, Mitte, Normale, Radius – seitenweise ({max, ab, filter}, Standard ${VORGABEN.seiteMax})`),
   kanten: SeitenWahl.optional().describe("Kanten mit Tag, Typ, Endpunkten, Länge, Kreis, Nachbarflächen und Knick – seitenweise wie flaechen"),
-  // D1 (Fähigkeit objekt.info.fangpunkte): {art, max} wählt aus
+  // Fähigkeit objekt.info.fangpunkte: {art, max} wählt aus
   fangpunkte: z
     .union([z.boolean(), z.strictObject({ art: z.array(z.enum(["ecke", "kantenmitte", "zentrum"])).min(1).max(3).optional(), max: z.number().int().min(1).max(PARAM_GRENZEN.seiteMax).optional() })])
     .optional()
@@ -1544,7 +1551,7 @@ export const PARAMS = {
   "teile.suchen": z
     .strictObject({
       objekt: ObjRef.optional().describe("Objekt-Id oder Name; ohne: alle sichtbaren Körper"),
-      art: z.enum(["flaeche", "kante", "element"]).describe("flaeche · kante · element (Punkte und Elemente von Skizzen, F11)"),
+      art: z.enum(["flaeche", "kante", "element"]).describe("flaeche · kante · element (Punkte und Elemente von Skizzen)"),
       filter: TeilFilter.optional(),
       max: z.number().int().min(1).max(PARAM_GRENZEN.teileMax).optional().describe(`Höchstens so viele Treffer (Standard ${VORGABEN.teileMax})`),
       ab: Ab,
@@ -1608,11 +1615,11 @@ export const PARAMS = {
       laufendenAbbrechen: z.boolean().optional().describe("Einen laufenden Befehl des Nutzers abbrechen – nur auf ausdrücklichen Wunsch"),
       erwarteterStand: Stand.optional(),
       ausgabe: AusgabeParam,
-      // B (Fähigkeiten befehl.ausfuehren.warteBisFrei/.pruefen)
+      // Fähigkeiten befehl.ausfuehren.warteBisFrei/.pruefen
       warteBisFrei: WarteBisFrei,
       pruefen: z.boolean().optional().describe("Probelauf: rechnen, berichten, zurücksetzen – kein Verlaufsschritt"),
-      notiz: Notiz, // E (Fähigkeit befehl.ausfuehren.notiz)
-      // F (Fähigkeit befehl.ausfuehren.rezept): ein Rezept-Teil direkt bearbeiten – uebernehmen hängt den Schritt ans Rezept, loesen macht es flach
+      notiz: Notiz, // Fähigkeit befehl.ausfuehren.notiz (Live-Modus)
+      // Fähigkeit befehl.ausfuehren.rezept: ein Rezept-Teil direkt bearbeiten – uebernehmen hängt den Schritt ans Rezept, loesen macht es flach
       rezept: z.enum(["uebernehmen", "loesen"]).optional().describe("Bei einem Rezept-Teil, das der Befehl direkt ändert: uebernehmen = als Schritt ins Rezept · loesen = flach (Rezept bleibt)"),
     })
     .superRefine(fristNurOffen)
@@ -1654,7 +1661,7 @@ export const PARAMS = {
       ids: ObjRefs.min(1).optional().describe("Diese Objekte exportieren (Id oder Name)"),
       flach: z.boolean().optional().describe("true: jede Exporteinheit flach gelegt (z_min 0, nebeneinander ohne Überlappung); Standard: Lage wie in der Szene. STEP bleibt in Szenenlage"),
       ueberschreiben: Ueberschreiben,
-      // B (Fähigkeiten export.datei.umfang/.jeObjekt; .feinheit kommt mit dem Export aus F13)
+      // Fähigkeiten export.datei.umfang/.jeObjekt (.feinheit kommt später)
       umfang: z.enum(["auswahl", "sichtbar", "alle"]).optional().describe("Ohne ids: auswahl, sichtbar (im Export) oder alle; Standard Auswahl, sonst sichtbar"),
       jeObjekt: z.boolean().optional().describe("Je Teil eine Datei neben pfad (<name>-<teil>.<endung>)"),
       feinheit: z.enum(["normal", "fein", "sehr fein"]).optional().describe("Vernetzung der Netzformate (Standard fein)"),
@@ -1666,7 +1673,7 @@ export const PARAMS = {
     }),
 
   // Datei einlesen (import/ablauf.ts): je Teil ein Objekt, ein Verlaufsschritt. Läuft als Befehl mit quelle fern
-  // (Louis sieht es, Esc bricht ab); kaputte Datei → befehl_fehler.
+  // (der Nutzer sieht es, Esc bricht ab); kaputte Datei → befehl_fehler.
   "datei.importieren": z.strictObject({
     pfad: Pfad("import"),
     erwarteterStand: Stand.optional(),
@@ -1721,11 +1728,11 @@ export const PARAMS = {
   "meldungen.lesen": z.strictObject({
     seit: z.number().int().min(0).optional().describe("Nur Meldungen mit nr > seit"),
     max: z.number().int().min(1).max(PARAM_GRENZEN.meldungenMax).optional().describe(`Höchstens so viele, die neuesten (Standard ${VORGABEN.meldungenMax})`),
-    // D5 (Fähigkeit meldungen.lesen.filter)
+    // Fähigkeit meldungen.lesen.filter
     filter: LogFilter.optional(),
   }),
 
-  // Parameter eines Erzeugers setzen und ohne Dialog neu rechnen (G1): nur die genannten ändern sich. Ein
+  // Parameter eines Erzeugers setzen und ohne Dialog neu rechnen: nur die genannten ändern sich. Ein
   // Verlaufsschritt; Ids, Namen, Platzierung und Farben bleiben, Satz-Partner rechnen mit. Fehler:
   // nicht_gefunden {was: "objekt"} · verboten (kein Erzeuger bzw. flach, nur lesbar – neuere Version oder unbekannte
   // Art –, skaliert/gespiegelt) · params {probleme: [{pfad: "parameter.<name>"}]} (unbekannt, falscher Typ, außerhalb
@@ -1743,20 +1750,20 @@ export const PARAMS = {
     erwarteterStand: Stand.optional(),
     ausgabe: AusgabeParam,
     pruefen: z.boolean().optional().describe("Probelauf: rechnen, berichten, zurücksetzen – kein Verlaufsschritt (Fähigkeit erzeuger.setzen.pruefen)"),
-    notiz: Notiz, // E (Fähigkeit erzeuger.setzen.notiz)
+    notiz: Notiz, // Fähigkeit erzeuger.setzen.notiz (Live-Modus)
   }),
 
-  // ── B (F12) ──
-  // Ein Verlaufsschritt („Umbenennen: Platte“, „Ausrichten …“); Louis' laufender Befehl → belegt
+  // ── Objekte, Verlauf, Stapel ──
+  // Ein Verlaufsschritt („Umbenennen: Platte“, „Ausrichten …“); laufender Befehl des Nutzers → belegt
   "objekt.aendern": z.strictObject({ ...ObjektAendernFelder, erwarteterStand: Stand.optional(), notiz: Notiz, ausgabe: AusgabeParam }).superRefine(objektAendernPruefen),
   "verlauf.liste": z.strictObject({
     max: z.number().int().min(1).max(PARAM_GRENZEN.verlaufMax).optional().describe(`Höchstens so viele, die neuesten (Standard ${VORGABEN.verlaufMax})`),
     ab: Ab,
   }),
   "verlauf.marke": z.strictObject({ name: z.string().min(1).max(100).optional() }),
-  // Exakt zurück zur Marke – nie über Louis' Schritte hinweg (verboten), außer auchNutzer (nur auf seinen Wunsch)
-  "verlauf.zuruecksetzen": z.strictObject({ marke: z.string().min(1).max(64), auchNutzer: z.boolean().optional().describe("Auch über Louis' Schritte hinweg – nur auf seinen ausdrücklichen Wunsch") }),
-  // Viele Schritte = ein Verlaufsschritt; Fehler → zurück zur Marke (nicht über Louis hinweg), stapel_fehler
+  // Exakt zurück zur Marke – nie über die Schritte des Nutzers hinweg (verboten), außer auchNutzer (nur auf seinen Wunsch)
+  "verlauf.zuruecksetzen": z.strictObject({ marke: z.string().min(1).max(64), auchNutzer: z.boolean().optional().describe("Auch über die Schritte des Nutzers hinweg – nur auf seinen ausdrücklichen Wunsch") }),
+  // Viele Schritte = ein Verlaufsschritt; Fehler → zurück zur Marke (nicht über den Nutzer hinweg), stapel_fehler
   "stapel.ausfuehren": z.strictObject({
     schritte: z.array(StapelSchritt).min(1).max(PARAM_GRENZEN.stapelSchritte),
     name: z.string().min(1).max(200).optional().describe("Name des Verlaufsschritts (Standard „Claude: n Schritte“)"),
@@ -1770,7 +1777,7 @@ export const PARAMS = {
     ausgabe: AusgabeParam,
     zeitlimitS: z.number().int().min(1).max(900).optional().describe("Frist in s (Standard 600)"),
   }),
-  // ── F (F12): Rezepte ──
+  // ── Rezepte ──
   // anlegen: Definition (name, parameter, schritte, ergebnis) oder eine Kopie (aus: Rezept-Id/-Name im Projekt bzw. „regal:<id>“
   // plus parameter mit Zahlen). Spielt mit den Startwerten ab – ein Verlaufsschritt „Rezept ‚Name‘“.
   "rezept.anlegen": z
@@ -1819,7 +1826,7 @@ export const PARAMS = {
     })
     .refine((p) => p.name !== undefined || p.schritte !== undefined || p.parameter !== undefined || p.ergebnis !== undefined, "name, schritte, parameter oder ergebnis angeben"),
   "rezept.loeschen": z.strictObject({ id: z.string().min(1).max(300), erwarteterStand: Stand.optional(), notiz: Notiz }),
-  "rezept.ablegen": z.strictObject({ id: z.string().min(1).max(300), ueberschreiben: z.boolean().optional().describe("Gleichnamiges Rezept im Regal ersetzen – nur auf Louis' Wunsch"), notiz: Notiz }),
+  "rezept.ablegen": z.strictObject({ id: z.string().min(1).max(300), ueberschreiben: z.boolean().optional().describe("Gleichnamiges Rezept im Regal ersetzen – nur auf Wunsch des Nutzers"), notiz: Notiz }),
   "rezept.regal": z.strictObject({ ab: z.number().int().min(0).optional() }),
   "ereignisse.warten": z.strictObject({
     seit: z.number().int().min(0).optional().describe("Ereignisse mit nr > seit (aus letzte); ohne: das nächste"),
@@ -1831,10 +1838,10 @@ export const PARAMS = {
   // Autosave des Startfensters zurückholen; verwerfen: true verwirft die Sicherung statt sie zu laden
   "projekt.wiederherstellen": z.strictObject({ verwerfen: z.boolean().optional().describe("Die Sicherung verwerfen statt laden") }),
 
-  // ── D (F12) ──
+  // ── Messen und Ansicht ──
   // Ein Ziel: was man an ihm allein misst; zwei: Abstand (exakt), Mitte–Mitte, Winkel, Kollision; wand: von a nach innen
   "messen": MessenParams.superRefine(messRegeln),
-  // Louis' Ansicht: Ortho, Raster, Lineal, Maße schalten; hervorheben leuchtet dauerS lang und ist kein Verlaufsschritt
+  // Ansicht des Nutzers: Ortho, Raster, Lineal, Maße schalten; hervorheben leuchtet dauerS lang und ist kein Verlaufsschritt
   "ansicht.anzeige": z
     .strictObject({
       projektion: z.enum(["ortho", "perspektive"]).optional(),
@@ -1854,9 +1861,9 @@ export const PARAMS = {
     filter: LogFilter.optional(),
   }),
 
-  // ── E (F12): Live-Modus ──
+  // ── Live-Modus ──
   "live.lesen": z.strictObject({}),
-  // Nur auf Louis' Wunsch; was er selbst in der Leiste gewählt hat, gewinnt (das Ergebnis nennt es unter ignoriert)
+  // Nur auf Wunsch des Nutzers; was er selbst in der Leiste gewählt hat, gewinnt (das Ergebnis nennt es unter ignoriert)
   "live.setzen": z
     .strictObject({
       tempo: z.enum(LIVE_TEMPOS).optional().describe("lernen · normal · schnell · sofort"),
@@ -1875,14 +1882,14 @@ export const PARAMS = {
       if (p.titel === undefined && p.fertig === undefined) ctx.addIssue({ code: "custom", message: "titel oder fertig angeben", path: [] });
       if (p.titel !== undefined && p.fertig !== undefined) ctx.addIssue({ code: "custom", message: "titel oder fertig, nicht beides", path: ["fertig"] });
     }),
-  // Nach einem Stopp – nur mit Louis' OK (Elicitation im MCP bzw. ausdrücklich im Chat)
+  // Nach einem Stopp – nur mit dem OK des Nutzers (Elicitation im MCP bzw. ausdrücklich im Chat)
   "live.freigeben": z.strictObject({}),
-  // Übergabe aus der unsichtbaren Instanz: Louis' Leiste fragt, er wählt; die App führt die Wahl selbst aus
+  // Übergabe aus der unsichtbaren Instanz: die Leiste fragt den Nutzer, er wählt; die App führt die Wahl selbst aus
   "live.uebergabe": z.strictObject({
     pfad: Pfad("projekt"),
-    name: z.string().min(1).max(200).describe("Name des Teils bzw. Projekts, wie Louis es sieht"),
-    fristS: z.number().int().min(1).max(120).optional().describe("So lange auf Louis' Wahl warten (Standard 120)"),
-    wahl: z.enum(["einfuegen", "oeffnen"]).optional().describe("Louis hat schon gewählt (im Chat): die App führt es aus wie aus der Leiste – ohne Frage"),
+    name: z.string().min(1).max(200).describe("Name des Teils bzw. Projekts, wie der Nutzer es sieht"),
+    fristS: z.number().int().min(1).max(120).optional().describe("So lange auf die Wahl des Nutzers warten (Standard 120)"),
+    wahl: z.enum(["einfuegen", "oeffnen"]).optional().describe("Der Nutzer hat schon gewählt (im Chat): die App führt es aus wie aus der Leiste – ohne Frage"),
   }),
   // 1.1: ohne a alles gegen alles; a allein untereinander; a + b gegeneinander (b „rest“: alle übrigen)
   "kollisionen.pruefen": KollisionenParams.superRefine(kollisionsRegeln),
@@ -1890,7 +1897,7 @@ export const PARAMS = {
 
 export type Params<M extends Methode> = z.infer<(typeof PARAMS)[M]>;
 
-// Deutsche Texte der Params-Prüfung (F12 §A3) – je Aufruf statt global (z.config), damit die App ihre eigenen
+// Deutsche Texte der Params-Prüfung – je Aufruf statt global (z.config), damit die App ihre eigenen
 // zod-Texte behält: unbekannter Schlüssel → der nächste erlaubte (Editierdistanz, aliase.ts) samt allen erlaubten,
 // falscher Typ → erwarteter Typ, Aufzählung → erlaubte Werte. Eigene Texte der Schemas (refine, union) gehen vor.
 const TYP_NAME: Record<string, string> = { number: "eine Zahl", string: "ein Text", boolean: "true oder false", array: "eine Liste [..]", object: "ein Objekt {..}", tuple: "eine Liste [x, y, z]", int: "eine ganze Zahl" };
@@ -1992,16 +1999,16 @@ export interface FernErgebnisse {
   "live.setzen": LiveBild & { ignoriert?: { was: string; grund: string }[] };
   "live.auftrag": LiveBild;
   "live.freigeben": LiveBild;
-  // wahl: einfuegen · oeffnen · spaeter (Louis hat vertagt) · wartet (Frist um, die Leiste fragt weiter)
+  // wahl: einfuegen · oeffnen · spaeter (der Nutzer hat vertagt) · wartet (Frist um, die Leiste fragt weiter)
   "live.uebergabe": { wahl: "einfuegen" | "oeffnen" | "spaeter" | "wartet"; pfad: string; name: string; neu?: string[]; stand?: number; ersetzt?: true; grund?: string };
   "kollisionen.pruefen": KollisionenBild;
 }
-// Rezepte (F6): immer { ok: true, … } – lesen/regal mit rezepte, die Änderungen mit rezept, objekte (kurz), werte, stand
+// Rezepte: immer { ok: true, … } – lesen/regal mit rezepte, die Änderungen mit rezept, objekte (kurz), werte, stand
 export type RezeptBild = { ok: true; stand: number; [schluessel: string]: unknown };
 export type Ergebnis<M extends Methode> = FernErgebnisse[M];
 
 // ── Instanzen finden und starten ─────────────────────────────────────────────────────────────────────────
-// Standard („andocken“): an Louis' laufendes, sichtbares Fenster – er sieht zu, Esc bricht ab. Läuft keins,
+// Standard („andocken“): an das laufende, sichtbare Fenster des Nutzers – er sieht zu, Esc bricht ab. Läuft keins,
 // startet der Client Formwerk sichtbar und dockt an. Auf Wunsch („unsichtbar“): eine eigene Instanz ohne
 // Fenster mit eigenem Nutzerordner und eigenem Socket; sie endet mit dem Client.
 // Socket der normalen Instanz: $XDG_RUNTIME_DIR/formwerk/fern.sock (ohne XDG_RUNTIME_DIR: <tmp>/formwerk-<uid>/),
@@ -2038,7 +2045,7 @@ export interface FernSidecar {
   faehigkeiten?: string[];
 }
 
-// ── Kleber ⇄ Oberfläche (intern, nur P8) ─────────────────────────────────────────────────────────────────
+// ── Kleber ⇄ Oberfläche (intern) ─────────────────────────────────────────────────────────────────────────
 // MessagePort wie beim Kern-Port. Clients erreichen _intern.* nie (der Transport kennt sie nicht).
 // Hauptprozess-Methoden prüfen ihre Params nicht selbst: der Kleber reicht sie (Pfad schon geprüft und absolut)
 // im _intern-Aufruf mit, die Oberfläche prüft sie mit PARAMS[methode] und wirft wie sonst „params“.
@@ -2053,7 +2060,7 @@ export type PortAnOberflaeche =
   | { art: "clients"; clients: { id: number; name: string }[] }; // Anzeige „ferngesteuert“; Verbindung weg → offene Fernbefehle dieses Clients abbrechen
 export type PortAnKleber =
   | { art: "ergebnis"; nr: number; ergebnis: unknown }
-  // F12 B5: Fortschritt eines laufenden Aufrufs (anteil 0…1 monoton, fehlt: nur Text) → $/fortschritt an den Client
+  // Fortschritt eines laufenden Aufrufs (anteil 0…1 monoton, fehlt: nur Text) → $/fortschritt an den Client
   | { art: "fortschritt"; nr: number; anteil?: number; text: string }
   | { art: "fehler"; nr: number; kuerzel: FernFehlerCode; text: string; daten?: Record<string, unknown> }
   | { art: "bereit"; bereit: boolean }; // Kern bereit (für hallo ohne Rundreise)
@@ -2070,7 +2077,7 @@ export interface OberflaechenStatus {
 }
 export interface InterneMethoden {
   "_intern.status": { params: Record<string, never>; ergebnis: OberflaechenStatus };
-  // app.beenden: hält Louis' Stopp und Pause ein (Live-Modus), bevor der Hauptprozess beendet
+  // app.beenden: hält Stopp und Pause des Nutzers ein (Live-Modus), bevor der Hauptprozess beendet
   "_intern.beendenFreigabe": { params: Record<string, never>; ergebnis: Record<string, never> };
   // projekt.oeffnen: Datei liest der Kleber (dateiLesen), laden die Oberfläche
   "_intern.projektLaden": { params: { params: Params<"projekt.oeffnen">; daten: Uint8Array }; ergebnis: Ergebnis<"projekt.oeffnen"> };
@@ -2097,14 +2104,15 @@ export type InterneMethode = keyof InterneMethoden;
 type Gleich<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 type Erwarte<T extends true> = T;
 type AnforderungsDaten = "hinweis" | "punkt" | "felder" | "fertigErlaubt" | "basis" | "achse" | "achsen" | "wahl" | "gruppen" | "info" | "fang" | "quelle" | "abgelehnt" | "rueckgaengig";
-// Nur für die Oberfläche (Greifen, Gr2) – Skripte geben fertige Punkte und Zahlen
-type NurOberflaeche = "beiBewegung" | "beiEingabe" | "beantworten" | "zug" | "zugEbene" | "fangOhne" | "raster" | "feldStart" | "zeichenEbene" | "basisHilfslinien" | "strich";
-// F13 benennt Feld.profilwert in startwert um (druckerfrei); das Abbild trägt startwert, nie profilwert
-type FeldKern = Omit<Feld, "profilwert" | "startwert">;
+// Nur für die Oberfläche (Greifen) – Skripte geben fertige Punkte und Zahlen
+type NurOberflaeche = "beiBewegung" | "beiEingabe" | "beantworten" | "zug" | "zugEbene" | "fangOhne" | "raster" | "feldStart" | "zeichenEbene" | "basisHilfslinien" | "strich" | "schritt" | "okText";
+// Seit 0.8.6 (druckerfrei) heißt Feld.profilwert startwert; das Abbild trägt startwert, nie profilwert.
+// erweitert (Einklappen unter „Mehr“) ist nur Darstellung und geht nicht über den Draht.
+type FeldKern = Omit<Feld, "profilwert" | "startwert" | "erweitert">;
 
 export type RahmenAbgleich = [
   Erwarte<Gleich<Quelle, FernQuelle>>,
-  // „strich“ (Trimmen per Ziehen, F11 B5) gibt es nur an der Oberfläche; Rezepte schreiben ihn als Klicks (rezepte/direkt.ts)
+  // „strich“ (Trimmen per Ziehen) gibt es nur an der Oberfläche; Rezepte schreiben ihn als Klicks (rezepte/direkt.ts)
   Erwarte<Gleich<Exclude<Antwort["art"], "strich">, "punkt" | "werte" | "fertig" | "achse" | "wahl" | "feld" | "text">>,
   Erwarte<Gleich<Exclude<keyof Punkt, "roh" | "fein" | "frei" | "quelle" | "fangText" | "bildschirm">, "p" | "fang" | "objekt" | "tag" | "normale">>,
   Erwarte<Gleich<keyof Extract<Antwort, { art: "wahl" }>, "art" | "wert" | "gruppe">>,
@@ -2118,7 +2126,7 @@ export type RahmenAbgleich = [
   Erwarte<Gleich<FeldKern, Omit<FeldBild, "startwert">>>,
   Erwarte<Gleich<keyof WahlOption, keyof WahlOptionBild>>,
   Erwarte<Gleich<WahlOption, WahlOptionBild>>,
-  Erwarte<Gleich<Exclude<keyof WahlGruppe, "kompakt" | "ort" | "abschnitt" | "liste">, keyof WahlGruppeBild>>, // liste (1.1): nur Darstellung
+  Erwarte<Gleich<Exclude<keyof WahlGruppe, "kompakt" | "ort" | "abschnitt" | "liste" | "erweitert">, keyof WahlGruppeBild>>, // liste (1.1), erweitert: nur Darstellung
   Erwarte<Gleich<InfoZeile, InfoZeileBild>>,
   Erwarte<Gleich<keyof LaufErgebnis, keyof LaufBild>>,
   Erwarte<Gleich<LaufErgebnis["status"], LaufBild["status"]>>,

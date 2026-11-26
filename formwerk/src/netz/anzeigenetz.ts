@@ -1,4 +1,4 @@
-// Netzkörper für die Anzeige aufbereiten (G11b, läuft im Netz-Worker): „Auto-Glätten“ – die Dreiecke an einem
+// Netzkörper für die Anzeige aufbereiten (läuft im Netz-Worker): „Auto-Glätten“ – die Dreiecke an einem
 // Punkt bilden Gruppen ähnlicher Richtung (höchstens ANZEIGE_WINKEL), je Gruppe ein Punkt mit der flächengewichteten
 // Mittelnormale. So wird nur an scharfen Kanten aufgetrennt: ein Würfel bleibt kantig, eine
 // tessellierte Kugel wirkt rund. Dazu die scharfen, offenen und Mehrfach-Kanten als Strecken (Kantenlinien wie bei

@@ -1,4 +1,4 @@
-// Zentrale Tastenbelegung (Fahrplan Abschnitt 3): eine Tabelle, frei belegbar, mit Konflikt-Prüfung.
+// Zentrale Tastenbelegung: eine Tabelle, frei belegbar, mit Konflikt-Prüfung.
 // Angelehnt an Plasticity/Blender. Ebenen: „global“ gilt immer, „ansicht“ ohne laufenden Befehl,
 // „befehl“ während eines Befehls (überdeckt „ansicht“). Konflikt = gleiche Taste in derselben Ebene
 // oder in „global“ und einer anderen Ebene.
@@ -33,7 +33,7 @@ export const STANDARD: readonly Belegung[] = [
   b("Strg+q", "app.beenden", "global"),
   b("F1", "hilfe.zeigen", "global"),
   b("F3", "ansicht.leistungsHud", "global"),
-  b("Strg+,", "app.einstellungen", "global"), // Datei → Einstellungen … (F0-4)
+  b("Strg+,", "app.einstellungen", "global"), // Datei → Einstellungen …
   b("F11", "ansicht.vollbild", "global"),
   // Ansicht ohne laufenden Befehl
   b("Leertaste", "befehle.suchen"),
@@ -49,24 +49,20 @@ export const STANDARD: readonly Belegung[] = [
   b("r", "transform.drehen"),
   b("s", "transform.skalieren"),
   b("e", "koerper.hochziehen"),
-  b("Umschalt+e", "erzeuger.bearbeiten"), // E wie Erzeuger (Plan §5.6; Umschalt+e ist frei)
+  b("Umschalt+e", "erzeuger.bearbeiten"), // E wie Erzeuger (Umschalt+e ist frei)
   b("b", "bearbeiten.rundung"),
   b("c", "bearbeiten.fase"),
   b("q", "koerper.boolean"),
-  b("a", "kurven.bogen"), // F11 B4: Bogen (in der Polylinie schaltet a das nächste Segment auf Bogen)
-  b("x", "kurven.trimmen"), // F11 B5: Trimmen (Schere), nur im Skizzenmodus
+  b("a", "kurven.bogen"), // Bogen (in der Polylinie schaltet a das nächste Segment auf Bogen)
+  b("x", "kurven.trimmen"), // Trimmen (Schere), nur im Skizzenmodus
   b("o", "bearbeiten.versatz"),
   b("m", "messen.abstand"),
-  b("Umschalt+m", "messen.mass"), // F11 B3: Skizzenmaß im Skizzenmodus, sonst Körpermaß
+  b("Umschalt+m", "messen.mass"), // Skizzenmaß im Skizzenmodus, sonst Körpermaß
   b("l", "koerper.bohrung"), // L wie Loch – H ist Ausblenden
-  b("i", "koerper.inlay"), // F8: Inlay (Plan §5.6)
-  b("j", "druck.scharnier"), // F7: Scharnier (Plan §5.6)
-  b("p", "bearbeiten.ausschnitt"), // P: Ausschnitt (F13, früher Passprobe)
-  b("k", "bauteile.drehknopf"), // F3: Drehknopf (Plan §5.6)
-  b("Umschalt+g", "gridfinity.behaelter"), // F4: Gridfinity-Behälter (Plan §5.6, §9 Frage 8)
-  b("t", "erzeuger.text"), // TX: Text zu Objekt (Plan §9 Frage 8)
-  b("d", "transform.aufBett"), // D: aufs Bett (greifen-synthese §3.13)
-  b("u", "koerper.vereinen"), // U wie Union: Vereinen mit einem Klick (greifen-synthese §3.7 G5)
+  b("p", "bearbeiten.ausschnitt"), // P: Ausschnitt (früher Passprobe)
+  b("t", "erzeuger.text"), // Text zu Objekt
+  b("d", "transform.aufBett"), // D: aufs Bett
+  b("u", "koerper.vereinen"), // U wie Union: Vereinen mit einem Klick
   b("Entf", "bearbeiten.loeschen"),
   b("Umschalt+d", "bearbeiten.duplizieren"),
   b("Strg+c", "bearbeiten.kopieren"),
@@ -88,6 +84,33 @@ export const STANDARD: readonly Belegung[] = [
   b("y", "befehl.achseY", "befehl"),
   b("z", "befehl.achseZ", "befehl"),
 ];
+
+// ── Tasten aus Plugins (docs/plugins.md#laden-und-anmelden) ───────────────────────────────────────────────────────
+// STANDARD sind die Tasten des Kerns; Plugins melden ihre Standardtaste an (Ebene „ansicht“). Der wirksame Standard
+// ist `standardBelegung()`. Dieses Modul bleibt ohne Abhängigkeiten – wer mitrechnen muss, hört über `beiStandardAenderung` zu.
+let zusatz: readonly Belegung[] = [];
+let gesamt: readonly Belegung[] = STANDARD;
+const hoerer = new Set<() => void>();
+function zusatzSetzen(neu: readonly Belegung[]): void {
+  zusatz = neu;
+  gesamt = neu.length ? [...STANDARD, ...neu] : STANDARD;
+  for (const f of [...hoerer]) f();
+}
+export const standardBelegung = (): readonly Belegung[] => gesamt;
+export function beiStandardAenderung(f: () => void): () => void {
+  hoerer.add(f);
+  return () => void hoerer.delete(f);
+}
+// Wirft, wenn die Taste im Standard schon einem anderen Befehl gehört; dieselbe Taste für denselben Befehl zählt einmal.
+// Das Ergebnis meldet die Taste wieder ab.
+export function tasteAnmelden(taste: string, befehl: string): () => void {
+  const neu = b(taste, befehl);
+  const belegt = gesamt.find((x) => x.taste === neu.taste && x.ebene !== "befehl");
+  if (belegt && belegt.befehl !== befehl) throw new Error(`Taste ${neu.taste} ist schon belegt: ${belegt.befehl} (verlangt von ${befehl})`);
+  if (belegt) return () => {};
+  zusatzSetzen([...zusatz, neu]);
+  return () => zusatzSetzen(zusatz.filter((x) => x !== neu));
+}
 
 // "umschalt+STRG+Z" → "Strg+Umschalt+z"; Tasten klein, benannte Tasten in fester Schreibweise
 export function normieren(taste: string): string {
@@ -143,14 +166,40 @@ export function nachschlagen(belegung: readonly Belegung[], taste: string, befeh
   return null;
 }
 
-// Eigene Belegung über den Standard legen: gleiche Befehl+Ebene ersetzt, `taste: ""` entfernt
-export function zusammenfuehren(standard: readonly Belegung[], eigene: readonly Belegung[]): Belegung[] {
+// Eigene Belegung über den Standard legen: gleiche Befehl+Ebene ersetzt, `taste: ""` entfernt.
+// o.verdraengen (Vorgabe ja): die eigene Taste gewinnt auch gegen einen Standard, der sie später verlangt (ein Plugin
+// kommt dazu, ein Update bringt eine neue Taste) – der kollidierende Standard-Eintrag fällt weg und kommt zurück, sobald
+// die eigene Taste geht. Die Konfliktprüfung der Einstellungen (konflikteVon) rechnet ohne, damit sie weiter warnt.
+// o.bekannt: eigene Einträge für Befehle, die es gerade nicht gibt (Plugin aus oder entfernt), zählen nicht – sie
+// blockieren keine Taste und bleiben gespeichert, bis der Befehl wiederkommt.
+export function zusammenfuehren(standard: readonly Belegung[], eigene: readonly Belegung[], o: { bekannt?: (befehl: string) => boolean; verdraengen?: boolean } = {}): Belegung[] {
   const schluessel = (x: Belegung) => `${x.ebene}|${x.befehl}`;
-  const ersetzt = new Set(eigene.map(schluessel));
-  return [...standard.filter((x) => !ersetzt.has(schluessel(x))), ...eigene.filter((x) => x.taste).map((x) => ({ ...x, taste: normieren(x.taste) }))];
+  const gueltig = o.bekannt ? eigene.filter((x) => o.bekannt!(x.befehl)) : eigene;
+  const ersetzt = new Set(gueltig.map(schluessel));
+  const belegt = gueltig.filter((x) => x.taste).map((x) => ({ ...x, taste: normieren(x.taste) }));
+  const verdraengt = (s: Belegung) => o.verdraengen !== false && belegt.some((e) => e.taste === s.taste && e.befehl !== s.befehl && (e.ebene === s.ebene || e.ebene === "global" || s.ebene === "global"));
+  return [...standard.filter((x) => !ersetzt.has(schluessel(x)) && !verdraengt(x)), ...belegt];
 }
 
-// ── Eigene Belegung bearbeiten (Einstellungen → Tastenkürzel, F0-4) ─────────────────────────────────────────────
+// „Geführt“: Tasten des Standards, die Anfänger stören, fallen weg – die Leertaste für die Suche und die Ziffern 1–4 für
+// den Auswahlmodus (Zahlen, getippt ohne laufenden Befehl, stellten sonst unbemerkt auf Flächen oder Kanten um; dafür
+// gibt es dort die Knöpfe). Im Befehl gehen Ziffern weiter in die Felder. Eine eigene Belegung (Einstellungen →
+// Tastenkürzel) für denselben Befehl und dieselbe Ebene bleibt unberührt.
+export const ANFAENGER_OHNE: readonly Belegung[] = [
+  b("Leertaste", "befehle.suchen"),
+  b("1", "auswahl.modusKoerper"),
+  b("2", "auswahl.modusFlaeche"),
+  b("3", "auswahl.modusKante"),
+  b("4", "auswahl.modusKurve"),
+];
+export function fuerAnordnung(wirksam: readonly Belegung[], gefuehrt: boolean, eigene: readonly Belegung[]): Belegung[] {
+  if (!gefuehrt) return [...wirksam];
+  // leere Taste = entfernt, zählt nicht
+  const eigen = new Set(eigene.filter((x) => x.taste).map((x) => `${x.ebene}|${x.befehl}|${normieren(x.taste)}`));
+  return wirksam.filter((x) => !ANFAENGER_OHNE.some((o) => o.taste === x.taste && o.befehl === x.befehl && o.ebene === x.ebene) || eigen.has(`${x.ebene}|${x.befehl}|${x.taste}`));
+}
+
+// ── Eigene Belegung bearbeiten (Einstellungen → Tastenkürzel) ─────────────────────────────────────────────
 // `eigene` ist der Unterschied zum Standard (je Ebene + Befehl höchstens ein Eintrag, siehe zusammenfuehren).
 
 // Alle Tasten eines Befehls in der wirksamen Belegung – Ebene „befehl“ zuletzt (Menü und Suche zeigen die erste)
@@ -168,7 +217,7 @@ const gleich = (x: Belegung, befehl: string, ebene: Ebene) => x.befehl === befeh
 export function tasteSetzen(eigene: readonly Belegung[], befehl: string, ebene: Ebene, taste: string): Belegung[] {
   const t = taste === "" ? "" : normieren(taste);
   const rest = eigene.filter((x) => !gleich(x, befehl, ebene));
-  const std = STANDARD.filter((x) => gleich(x, befehl, ebene)).map((x) => x.taste);
+  const std = gesamt.filter((x) => gleich(x, befehl, ebene)).map((x) => x.taste);
   if ((std.length === 1 && std[0] === t) || (std.length === 0 && t === "")) return rest;
   return [...rest, { taste: t, befehl, ebene }];
 }
@@ -178,7 +227,7 @@ export const tasteZuruecksetzen = (eigene: readonly Belegung[], befehl: string, 
 
 // Konflikte, an denen dieser Befehl (in dieser Ebene) beteiligt ist – gegen die wirksame Belegung
 export function konflikteVon(eigene: readonly Belegung[], befehl: string, ebene: Ebene): Konflikt[] {
-  return konflikte(zusammenfuehren(STANDARD, eigene)).filter((k) => gleich(k.a, befehl, ebene) || gleich(k.b, befehl, ebene));
+  return konflikte(zusammenfuehren(gesamt, eigene, { verdraengen: false })).filter((k) => gleich(k.a, befehl, ebene) || gleich(k.b, befehl, ebene));
 }
 
 // Taste setzen und Konflikte auflösen: die Taste wird bei den anderen Befehlen entfernt (deren übrige Tasten bleiben,
@@ -193,7 +242,7 @@ function konflikteAufloesen(belegt: Belegung[], befehl: string, ebene: Ebene): B
   let neu = belegt;
   for (const k of konflikteVon(neu, befehl, ebene)) {
     const anderer = gleich(k.a, befehl, ebene) ? k.b : k.a;
-    const wirksam = zusammenfuehren(STANDARD, neu);
+    const wirksam = zusammenfuehren(gesamt, neu, { verdraengen: false });
     const uebrig = tastenFuer(wirksam, anderer.befehl, anderer.ebene).filter((t) => t !== k.taste);
     neu = tasteSetzen(neu, anderer.befehl, anderer.ebene, uebrig[0] ?? "");
   }

@@ -1,4 +1,4 @@
-// Raster und Lineal (F13 A1), rein: Stufenwahl und stetige Überblendung des Bodenrasters (app/ansicht/raster.ts),
+// Raster und Lineal, rein: Stufenwahl und stetige Überblendung des Bodenrasters (app/ansicht/raster.ts),
 // Lineal-Marken in Ortho und Perspektive (app/ansicht/lineal.ts), Bezugsebene, Ortho-Frustum, H/Alt+H
 // (app/sichtbarkeit.ts). Sollwerte analytisch: Ortho von oben mit 4 px/mm → x = 400 + 4·X; Frustumhöhe 2·d·tan(fov/2).
 //   node scripts/raster-test.ts

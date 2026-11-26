@@ -1,4 +1,4 @@
-// Louis' Abnahme 0.9.0 (F11 §B8) in der echten App, über die Oberfläche, gegen den Desktop-Kern (fwkern/OCCT; der
+// Abnahme 0.9.0 (Skizzen) in der echten App, über die Oberfläche, gegen den Desktop-Kern (fwkern/OCCT; der
 // erste Test prüft, dass er läuft – ohne natives Addon fiele die App auf WASM zurück und der Test bricht ab):
 //   1. Halterplatte skizzieren: Rechteck 60×40 (Ecke fest, zwei Maße), alle Ecken R5, Bohrung als Kreis konzentrisch
 //      zum Eckbogen unten links, Ø 6,4 → voll bestimmt, Statusleiste „voll bestimmt · 0 Freiheitsgrade“.
@@ -101,7 +101,7 @@ test("Desktop-Kern läuft (fwkern)", async () => {
   await expect.poll(async () => (await fw(s.seite, (f) => f.kern!.anfrage("status", {}))).kern, { timeout: 60_000 }).toBe("nativ");
 });
 
-test("B8.1 Halterplatte: 60×40 fest + Maße, Ecken R5, Bohrung konzentrisch zum Eckbogen Ø 6,4 → voll bestimmt", async () => {
+test("1. Halterplatte: 60×40 fest + Maße, Ecken R5, Bohrung konzentrisch zum Eckbogen Ø 6,4 → voll bestimmt", async () => {
   await befehl("rechteck", "kurven.rechteck");
   await tippen(0, 0);
   await tippen(58, 39);
@@ -169,7 +169,7 @@ test("B8.1 Halterplatte: 60×40 fest + Maße, Ecken R5, Bohrung konzentrisch zum
   expect(m.masse.find((x) => x.art === "durchmesser")?.wert).toBe(6.4);
 });
 
-test("B8.2 Hochziehen 5, Bohrung am Körpermaß Ø 6,4 → 6,6, Dicke 5 → 6", async () => {
+test("2. Hochziehen 5, Bohrung am Körpermaß Ø 6,4 → 6,6, Dicke 5 → 6", async () => {
   await befehl("hochziehen", "koerper.hochziehen");
   await klickBei(await bild([30, 20, 0]));
   await tippen(5);
@@ -244,7 +244,7 @@ async function setzen(ziel: V3, art: "frei" | "fang") {
   }
 }
 
-test("B8.3 Ebene mittig, zweite Skizze mit tangentialem Bogen und Trimmen, rechte Region abgezogen", async () => {
+test("3. Ebene mittig, zweite Skizze mit tangentialem Bogen und Trimmen, rechte Region abgezogen", async () => {
   await untenUndObenWaehlen(6);
   // mit zwei vorgewählten Flächen entsteht die Ebene sofort (der Befehl ist gleich wieder fertig)
   await parken();
@@ -370,7 +370,7 @@ test("B8.3 Ebene mittig, zweite Skizze mit tangentialem Bogen und Trimmen, recht
   expect(nahe(i.volumen, v0 - weg, 0.05), `V ${i.volumen}, soll ${v0 - weg}; Körper ${alle.join(", ")}; Meldung ${await s.seite.locator(".meldung2").allTextContents()}`).toBe(true);
 });
 
-test("B8.4 Skizze 1: Bedingung „gleich“ löschen → 1 Freiheitsgrad", async () => {
+test("4. Skizze 1: Bedingung „gleich“ löschen → 1 Freiheitsgrad", async () => {
   await id(`outliner-${sk1}`).dblclick();
   await expect(id("skizzen-chip-status")).toHaveText("voll bestimmt · 0 Freiheitsgrade");
   // die Etiketten der Körpermaße liegen über den Symbolen am Eckbogen: Ansicht → Maße aus

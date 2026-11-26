@@ -1,5 +1,5 @@
 // 3MF mit mehreren Teilen (je Exporteinheit ein Objekt + Build-Item) – das, was Slicer zum Drucken brauchen.
-// Netze werden verschweißt (gemeinsame Eckpunkte), damit Slicer sie als dicht erkennen. Seit F13 (0.8.6) ohne
+// Netze werden verschweißt (gemeinsame Eckpunkte), damit Slicer sie als dicht erkennen. Seit 0.8.6 ohne
 // Pausen-Metadaten: Pausen und Farbwechsel nennt die Export-Meldung, eingetragen werden sie im Slicer. Dazu ein binäres
 // STL aus denselben Netzen.
 // Die Dreieckswindung bringt der Aufrufer mit (gegen den Uhrzeigersinn von außen gesehen; nach einer Spiegelung

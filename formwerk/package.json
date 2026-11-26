@@ -1,6 +1,6 @@
 {
   "name": "formwerk",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "private": true,
   "description": "Formwerk – CAD für den 3D-Druck (Electron + three.js + OpenCascade)",
   "license": "MIT OR Apache-2.0",
@@ -15,9 +15,13 @@
     "build": "vite build",
     "start": "vite build && electron .",
     "test:rahmen-ui": "vite build --ssr scripts/rahmen-ui-test.tsx --outDir .ui-test/rahmen --emptyOutDir && node .ui-test/rahmen/rahmen-ui-test.js",
-    "test:alle": "npm run typecheck && npm run test:zeitbudget && npm run vertrag && npm run vertrag:worker && npm run vertrag:worker:nativ && npm run vertrag:k6 && npm run test:schema && npm run test:farbwelten && npm run test:startwerte && npm run test:druckerfrei && npm run test:migration && npm run test:szene && npm run test:verlauf && npm run test:hinweise && npm run test:schluss11 && npm run test:befehle && npm run test:normteile && npm run test:ablage && npm run test:kontur2d && npm run test:machbarkeit && npm run test:schnitt && npm run test:schnittregler && npm run test:kataloge && npm run test:import && npm run test:import2 && npm run test:ausschnitt && npm run test:werkzeuge && npm run test:werkzeugbau && npm run test:merkmale && npm run test:erzeuger && npm run test:gehaeuse && npm run test:eurorack && npm run test:bearbeiten && npm run test:greifen && npm run test:fang && npm run test:ebenen && npm run test:drehen && npm run test:raster && npm run test:grundkoerper && npm run test:pushpull && npm run test:kantengriff && npm run test:masse && npm run test:anordnen && npm run test:schale && npm run test:netzbohrung && npm run test:fern-protokoll && npm run test:fern-befehle && npm run test:fern-server && npm run test:fern-client && npm run test:fern-ausgabe && npm run test:fern-stapel && npm run test:fern-messen && npm run test:praxis && npm run test:rezept && npm run test:rezept-ui && npm run test:live && npm run test:hauptprozess && npm run test:oberflaeche2 && npm run test:panels && npm run test:export && npm run test:relief && npm run test:netz && npm run test:rahmen-ui && npm run test:rahmung && npm run test:inlay-plan && npm run test:gridfinity && npm run test:drehknopf && npm run test:text && npm run test:magnetplan && npm run test:bajonett && npm run test:scharnier && npm run test:vase && npm run test:loeser && npm run test:skizze && npm run test:armierung && npm run test:stempel && npm run test:zerleger && npm run test:updater && npm run test:netzkoerper && npm run test:kollision && npm run test:hilfe && npm run test:installer && npm run test:startdatei && npm run test:schliff && npm run test:baugruppe && npm run test:oracle",
+    "test:bedienung-ui": "vite build --ssr scripts/bedienung-ui-test.tsx --outDir .ui-test/bedienung --emptyOutDir && node .ui-test/bedienung/bedienung-ui-test.js",
+    "test:navigation": "node scripts/navigation-test.ts",
+    "test:alle": "npm run test:kern-passt && npm run typecheck && npm run test:zeitbudget && npm run vertrag && npm run vertrag:worker && npm run vertrag:worker:nativ && npm run vertrag:k6 && npm run test:unveraendert && npm run test:wasm-ausfall && npm run test:dauerlauf && npm run test:schema && npm run test:farbwelten && npm run test:startwerte && npm run test:druckerfrei && npm run test:alltagssprache && npm run test:anleitungen && npm run test:grenze && npm run test:plugins && npm run test:zelle && npm run test:bruecke && npm run test:migration && npm run test:szene && npm run test:verlauf && npm run test:verlauf-absturz && npm run test:hinweise && npm run test:naechster && npm run test:uebung && npm run test:anzeige-speicher && npm run test:befehle && npm run test:normteile && npm run test:ablage && npm run test:kontur2d && npm run test:machbarkeit && npm run test:schnitt && npm run test:schnittregler && npm run test:kataloge && npm run test:import && npm run test:import2 && npm run test:dateien-haerte && npm run test:ausschnitt && npm run test:werkzeuge && npm run test:abziehen && npm run test:werkzeugbau && npm run test:angleich && npm run test:volumenbilanz && npm run test:loecher-budget && npm run test:vorschau-budget && npm run test:merkmale && npm run test:erzeuger && npm run test:gehaeuse && npm run test:eurorack && npm run test:bearbeiten && npm run test:greifen && npm run test:fang && npm run test:ebenen && npm run test:drehen && npm run test:raster && npm run test:grundkoerper && npm run test:pushpull && npm run test:kantengriff && npm run test:masse && npm run test:anordnen && npm run test:schale && npm run test:netzbohrung && npm run test:loch && npm run test:fern-protokoll && npm run test:fern-befehle && npm run test:rollen && npm run test:fern-server && npm run test:fern-client && npm run test:fern-ausgabe && npm run test:cli-beispiele && npm run test:fern-stapel && npm run test:fern-messen && npm run test:praxis && npm run test:rezept && npm run test:rezept-ui && npm run test:live && npm run test:atomar && npm run test:hauptprozess && npm run test:renderer-absturz && npm run test:kern-kennung && npm run test:kernhost && npm run test:kernhost-abschottung && npm run test:kern-kreuz && npm run test:lizenzen-rust && npm run test:oberflaeche2 && npm run test:kontextmenue-ui && npm run test:panels && npm run test:export && npm run test:export-slicer && npm run test:relief && npm run test:netz && npm run test:rahmen-ui && npm run test:bedienung-ui && npm run test:navigation && npm run test:kernband-ui && npm run test:rahmung && npm run test:inlay-plan && npm run test:gridfinity && npm run test:stapelboxen && npm run test:lochwand && npm run test:deko && npm run test:drehknopf && npm run test:text && npm run test:schriftfest && npm run test:magnetplan && npm run test:bajonett && npm run test:scharnier && npm run test:vase && npm run test:loeser && npm run test:skizze && npm run test:armierung && npm run test:stempel && npm run test:zerleger && npm run test:updater && npm run test:netzkoerper && npm run test:kollision && npm run test:hilfe && npm run test:willkommen-ui && npm run test:uebung-ui && npm run test:installer && npm run test:startdatei && npm run test:schliff && npm run test:baugruppe && npm run test:oracle",
     "test:ci": "node scripts/test-ci.mjs",
     "test:hilfe": "vite build --ssr scripts/hilfe-test.tsx --outDir .ui-test/hilfe --emptyOutDir && node .ui-test/hilfe/hilfe-test.js",
+    "test:willkommen-ui": "vite build --ssr scripts/willkommen-ui-test.tsx --outDir .ui-test/willkommen --emptyOutDir && node .ui-test/willkommen/willkommen-ui-test.js",
+    "test:uebung-ui": "vite build --ssr scripts/uebung-ui-test.tsx --outDir .ui-test/uebung --emptyOutDir && node .ui-test/uebung/uebung-ui-test.js",
     "typecheck": "tsc --noEmit",
     "paket": "npm run build:kern && vite build && npm run build:fern && npm run lizenzen && XZ_DEFAULTS=-T1 electron-builder --linux AppImage pacman",
     "paket:win": "vite build && electron-builder --win nsis",
@@ -33,15 +37,25 @@
     "test:farbwelten": "node scripts/farbwelten-test.ts",
     "test:schliff": "node scripts/schliff-test.ts && node scripts/schliff-test.ts --kern=nativ",
     "test:startwerte": "node scripts/startwerte-test.ts",
+    "test:alltagssprache": "node scripts/alltagssprache-test.ts",
+    "test:anleitungen": "node scripts/anleitungen-test.ts",
     "test:druckerfrei": "node scripts/druckerfrei-test.ts",
+    "test:grenze": "node scripts/grenze-test.ts",
+    "test:plugins": "node scripts/plugin-anmeldung-test.ts && node scripts/plugin-regal-test.ts && node scripts/regal-start-test.ts",
+    "test:zelle": "node scripts/zelle-test.ts && node scripts/zelle-gemeinsam-test.ts && node scripts/zellen-stufen-test.ts && node scripts/zellen-stufen-test.ts --kern=nativ",
+    "test:bruecke": "node scripts/bruecke-test.ts",
     "test:migration": "node scripts/migration-test.ts",
     "test:szene": "node scripts/szene-test.ts && node scripts/szene-test.ts --kern=nativ",
     "test:verlauf": "node scripts/verlauf-test.ts",
     "test:hinweise": "node scripts/hinweise-test.ts",
-    "test:schluss11": "node scripts/schluss11-test.ts",
+    "test:naechster": "node scripts/naechster-test.ts",
+    "test:uebung": "node scripts/uebung-test.ts",
+    "test:anzeige-speicher": "node scripts/anzeige-speicher-test.ts",
     "test:befehle": "node scripts/tasten-test.ts && node scripts/vorschau-test.ts && node scripts/befehle-test.ts && node scripts/rahmen-test.ts",
     "build:kern": "npm --prefix ../native run build",
+    "kern:kennung": "node ../native/kern2/kennung.mjs",
     "test:werkzeuge": "node scripts/werkzeuge-test.ts",
+    "test:abziehen": "node scripts/abziehen-test.ts && node scripts/abziehen-test.ts --kern=nativ",
     "test:baugruppe": "node scripts/baugruppe-test.ts && node scripts/baugruppe-test.ts --kern=nativ",
     "test:werkzeugbau": "node scripts/werkzeugbau-test.ts",
     "test:erzeuger": "node scripts/erzeuger-test.ts",
@@ -61,13 +75,35 @@
     "test:anordnen": "node scripts/anordnen-test.ts && node scripts/anordnen-test.ts --kern=nativ",
     "test:schale": "node scripts/schale-test.ts && node scripts/schale-test.ts --kern=nativ",
     "test:netzbohrung": "node scripts/netzbohrung-test.ts && node scripts/netzbohrung-test.ts --kern=nativ",
+    "test:loch": "node scripts/loch-test.ts && node scripts/loch-test.ts --kern=nativ",
     "test:normteile": "node scripts/normteile-test.ts",
     "test:fern-server": "node scripts/fern-server-test.mjs",
+    "test:atomar": "node scripts/atomar-test.mjs",
+    "test:wasm-ausfall": "node scripts/wasm-ausfall-test.ts",
+    "test:angleich": "node scripts/angleich-test.ts",
+    "test:volumenbilanz": "node scripts/volumenbilanz-test.ts && node scripts/volumenbilanz-test.ts --kern=nativ",
+    "test:volumenbilanz:voll": "node scripts/volumenbilanz-test.ts --voll && node scripts/volumenbilanz-test.ts --voll --kern=nativ",
+    "test:loecher-budget": "node scripts/loecher-budget-test.ts && node scripts/loecher-budget-test.ts --kern=nativ",
+    "test:vorschau-budget": "node scripts/vorschau-budget-test.ts && node scripts/vorschau-budget-test.ts --kern=nativ",
+    "test:renderer-absturz": "node scripts/renderer-absturz-test.mjs",
+    "test:kernband-ui": "vite build --ssr scripts/kernband-ui-test.tsx --outDir .ui-test/kernband --emptyOutDir && node .ui-test/kernband/kernband-ui-test.js",
     "test:hauptprozess": "node scripts/hauptprozess-test.mjs",
+    "test:kern-kennung": "node scripts/kern-kennung-test.mjs",
+    "test:kern-passt": "node ../native/kern2/kennung.mjs --pruefen",
+    "test:unveraendert": "node scripts/vertrag-test.ts --unveraendert && node scripts/vertrag-test.ts --unveraendert --kern=nativ",
+    "test:verlauf-absturz": "node scripts/verlauf-absturz-test.ts && node scripts/verlauf-absturz-test.ts --kern=nativ",
+    "test:dauerlauf": "node scripts/dauerlauf.ts --kurz && node scripts/dauerlauf.ts --kurz --kern=nativ",
+    "dauerlauf": "node scripts/dauerlauf.ts && node scripts/dauerlauf.ts --kern=nativ",
+    "test:kernhost": "node scripts/kernhost-test.ts --kern=nativ",
+    "test:kernhost-abschottung": "node scripts/kernhost-abschottung-test.ts --kern=nativ",
+    "test:kern-kreuz": "node scripts/kern-kreuz-test.ts --kern=nativ",
+    "lizenzen:rust": "node scripts/lizenzen-rust.mjs",
+    "test:lizenzen-rust": "node scripts/lizenzen-rust.mjs --pruefen",
     "fern": "node scripts/formwerk-cli.ts",
     "build:fern": "vite build -c vite.fern.config.ts",
     "test:fern-client": "node scripts/fern-client-test.ts",
     "test:fern-ausgabe": "node scripts/fern-ausgabe-test.ts",
+    "test:cli-beispiele": "node scripts/cli-beispiele-test.ts",
     "test:fern-stapel": "node scripts/fern-stapel-test.ts",
     "test:fern-messen": "node scripts/fern-messen-test.ts && node scripts/fern-messen-test.ts --kern=nativ",
     "test:live": "node scripts/live-test.ts && node scripts/live-test.ts --kern=nativ",
@@ -82,20 +118,27 @@
     "test:kataloge": "node scripts/kataloge-test.ts",
     "test:import": "node scripts/import-test.ts && node scripts/import-test.ts --kern=nativ",
     "test:import2": "node scripts/import2-test.ts && node scripts/import2-test.ts --kern=nativ",
+    "test:dateien-haerte": "node scripts/dateien-haerte-test.ts",
     "test:netz": "node scripts/netz-test.ts && node scripts/netz-test.ts --kern=nativ",
     "test:ausschnitt": "node scripts/ausschnitt-test.ts && node scripts/ausschnitt-test.ts --kern=nativ",
     "test:merkmale": "node scripts/merkmale-test.ts --integriert",
     "test:export": "node scripts/export-test.ts && node scripts/export-test.ts --kern=nativ && node scripts/export2-test.ts && node scripts/export2-test.ts --kern=nativ",
+    "test:export-slicer": "node scripts/export-slicer-test.ts",
     "test:machbarkeit": "node scripts/machbarkeit-test.ts",
     "test:schnitt": "node scripts/schnitt-test.ts",
     "test:schnittregler": "node scripts/schnittregler-test.ts",
     "test:panels": "node scripts/panels-test.ts",
     "test:oberflaeche2": "vite build --ssr scripts/oberflaeche2-test.tsx --outDir .ui-test/oberflaeche2 --emptyOutDir && node .ui-test/oberflaeche2/oberflaeche2-test.js",
+    "test:kontextmenue-ui": "vite build --ssr scripts/kontextmenue-ui-test.tsx --outDir .ui-test/kontextmenue --emptyOutDir && node .ui-test/kontextmenue/kontextmenue-ui-test.js",
     "test:inlay-plan": "node scripts/inlay-plan-test.ts && node scripts/inlay-plan-test.ts --kern=nativ",
     "test:rahmung": "node scripts/rahmung-test.ts",
     "test:gridfinity": "node scripts/gridfinity-test.ts && node scripts/gridfinity-test.ts --kern=nativ",
+    "test:stapelboxen": "node scripts/stapelboxen-test.ts && node scripts/stapelboxen-test.ts --kern=nativ",
+    "test:lochwand": "node scripts/lochwand-test.ts && node scripts/lochwand-test.ts --kern=nativ",
+    "test:deko": "node scripts/deko-test.ts && node scripts/deko-test.ts --kern=nativ",
     "test:drehknopf": "node scripts/knopfplan-test.ts && node scripts/drehknopf-test.ts && node scripts/drehknopf-test.ts --kern=nativ",
     "test:text": "node scripts/text-test.ts && node scripts/text-test.ts --kern=nativ --ohne-korpus",
+    "test:schriftfest": "node scripts/schriften-grenze-test.ts",
     "test:magnetplan": "node scripts/magnetplan-test.ts && node scripts/magnetplan-test.ts --kern=nativ && npm run test:magnet-ui",
     "test:magnet-ui": "vite build --configLoader runner --ssr scripts/magnet-ui-test.tsx --outDir .ui-test/magnet --emptyOutDir && node .ui-test/magnet/magnet-ui-test.js",
     "test:bajonett": "node scripts/bajonett-test.ts && node scripts/bajonett-test.ts --kern=nativ && npm run test:bajonett-ui",
@@ -154,15 +197,16 @@
   },
   "productName": "Formwerk",
   "author": {
-    "name": "LouisBunt",
-    "email": "141839514+LouisBunt@users.noreply.github.com"
+    "name": "LouisBunt"
   },
   "build": {
-    "appId": "de.louis.formwerk",
+    "appId": "io.github.louisbunt.formwerk",
     "productName": "Formwerk",
     "directories": {
       "output": "release"
     },
+    "beforePack": "./scripts/paket-vorher.cjs",
+    "afterAllArtifactBuild": "./scripts/paket-nachher.cjs",
     "files": [
       "dist/**",
       "electron/**",
@@ -179,8 +223,21 @@
       "icon": "build/icons",
       "extraResources": [
         {
+          "from": "plugins",
+          "to": "plugins",
+          "filter": [
+            "*/plugin.json",
+            "*/plugin.js",
+            "formwerk.d.ts"
+          ]
+        },
+        {
           "from": "../native/build/Release/formwerk_native.node",
           "to": "native/formwerk_native.node"
+        },
+        {
+          "from": "../native/build/Release/formwerk_native.node.kennung.json",
+          "to": "native/formwerk_native.node.kennung.json"
         },
         {
           "from": "../native/build/Release/occt",
@@ -221,14 +278,29 @@
           ]
         },
         {
+          "from": "../drittanbieter",
+          "to": "lizenzen",
+          "filter": [
+            "DRITTANBIETER-RUST-NATIV.txt"
+          ]
+        },
+        {
           "from": "NOTICE",
           "to": "lizenzen/NOTICE"
         }
       ],
       "synopsis": "CAD für den 3D-Druck",
       "description": "Formwerk: CAD für den 3D-Druck – Direktmodellieren mit OpenCascade, Export für jeden Slicer.",
-      "maintainer": "Louis",
+      "maintainer": "LouisBunt",
       "syncDesktopName": true,
+      "fileAssociations": [
+        {
+          "ext": "fwplugin",
+          "name": "Formwerk-Plugin",
+          "description": "Formwerk-Plugin",
+          "mimeType": "application/x-formwerk-plugin"
+        }
+      ],
       "desktop": {
         "entry": {
           "Name": "Formwerk",
@@ -259,6 +331,15 @@
       "icon": "build/icon.png",
       "extraResources": [
         {
+          "from": "plugins",
+          "to": "plugins",
+          "filter": [
+            "*/plugin.json",
+            "*/plugin.js",
+            "formwerk.d.ts"
+          ]
+        },
+        {
           "from": "../drittanbieter/solidcraft",
           "to": "lizenzen/solidcraft",
           "filter": [
@@ -288,5 +369,5 @@
     "npmRebuild": false
   },
   "desktopName": "formwerk.desktop",
-  "homepage": "https://formwerk.local"
+  "homepage": "https://github.com/LouisBunt/formwerk"
 }

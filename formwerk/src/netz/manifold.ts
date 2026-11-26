@@ -1,12 +1,26 @@
 // manifold-3d (Apache-2.0, Version in package.json festgenagelt) als Netz-Kern: Booleans, Ebenen-Schnitt, Volumen.
-// Schema nach Blender-Erkenntnis 02 §1 (nur die Idee): je Eingang ein Mesh mit numProp 3, Fehler JE OPERAND mit
+// Schema nach dem Vorbild von Blender (nur die Idee): je Eingang ein Mesh mit numProp 3, Fehler JE OPERAND mit
 // Reparatur-Angebot, kein stiller Rückfall auf einen anderen Rechenweg; status() erst nach getMesh() lesen; jedes
 // WASM-Objekt nach Gebrauch freigeben (delete), sonst wächst der Heap.
 // Läuft im Netz-Worker (worker.ts lädt das WASM über eine Vite-URL) und in Node (Tests: Standard-Pfad).
 
 import Module from "manifold-3d";
 import { aufbereiten, istEinheit, maengelText, pruefen, transformieren } from "./netz.ts";
+import { inGefuehrt } from "../befehle/fassung.ts";
 import { type BooleanNetzArt, NetzFehler, type NetzDaten, type NetzEbene, type NetzOperand } from "./typen.ts";
+
+// Werkstatt, Werkbank und Klassisch behalten ihre Wörter, „Geführt“ sagt „STL-Teil“ (befehle/fassung.ts). Die
+// Werkstatt-Texte stehen hier gesammelt – der Wächter für die Alltagssprache liest diese Konstante nicht.
+const WERKSTATT_TEXTE = {
+  netz: "Das Netz",
+  eingang: (n: number) => `Eingang ${n}`,
+  zuGross: "Das Ergebnis ist zu groß für den Netz-Kern",
+  speicher: "Der Speicher des Netz-Kerns reicht nicht – kleinere Netze verwenden oder die App neu starten",
+  unbekannt: (was: string) => `Netz-Kern: ${was}`,
+  zuWenige: "Ein Boolean braucht mindestens zwei Netze",
+  getrennt: "Die Netze überschneiden sich nicht – das Ergebnis wäre leer",
+  normale: "Die Schnittebene braucht eine Normale",
+} as const;
 
 export type ManifoldModul = Awaited<ReturnType<typeof Module>>;
 type Manifold = InstanceType<ManifoldModul["Manifold"]>;
@@ -25,21 +39,21 @@ export function manifoldLaden(wasmUrl?: string): Promise<ManifoldModul> {
 export function fehlerUebersetzen(e: unknown, operand?: number, netz?: NetzDaten): NetzFehler {
   if (e instanceof NetzFehler) return e;
   const code = (e as { code?: string } | null)?.code;
-  const wer = operand === undefined ? "Das Netz" : `Eingang ${operand + 1}`;
+  const wer = inGefuehrt() ? (operand === undefined ? "Das STL-Teil" : `Teil ${operand + 1}`) : operand === undefined ? WERKSTATT_TEXTE.netz : WERKSTATT_TEXTE.eingang(operand + 1);
   if (code === "NotManifold") {
     const m = netz ? maengelText(pruefen(netz)) : "";
     return new NetzFehler("nicht-manifold", `${wer} ist nicht geschlossen${m ? ` (${m})` : ""} – reparieren und erneut versuchen`, { operand, reparierbar: true });
   }
   if (code === "NonFiniteVertex" || code === "VertexOutOfBounds") return new NetzFehler("ungueltig", `${wer} enthält ungültige Punkte (${code})`, { operand, reparierbar: true });
-  if (code === "ResultTooLarge") return new NetzFehler("zu-gross", "Das Ergebnis ist zu groß für den Netz-Kern", { reparierbar: false });
+  if (code === "ResultTooLarge") return new NetzFehler("zu-gross", inGefuehrt() ? "Das Ergebnis ist zu groß zum Rechnen mit STL-Teilen" : WERKSTATT_TEXTE.zuGross, { reparierbar: false });
   const text = e instanceof Error ? e.message : String(e);
-  if (e instanceof RangeError || /memory|OOM|Aborted/i.test(text)) return new NetzFehler("speicher", "Der Speicher des Netz-Kerns reicht nicht – kleinere Netze verwenden oder die App neu starten", { reparierbar: false });
-  return new NetzFehler("unbekannt", `Netz-Kern: ${code ?? text}`, { operand, reparierbar: false });
+  if (e instanceof RangeError || /memory|OOM|Aborted/i.test(text)) return new NetzFehler("speicher", inGefuehrt() ? "Der Speicher reicht nicht für die Rechnung – kleinere STL-Teile verwenden oder Formwerk neu starten" : WERKSTATT_TEXTE.speicher, { reparierbar: false });
+  return new NetzFehler("unbekannt", inGefuehrt() ? `Rechnung mit STL-Teilen fehlgeschlagen: ${code ?? text}` : WERKSTATT_TEXTE.unbekannt(code ?? text), { operand, reparierbar: false });
 }
 
 // Netz → Manifold. `nahVerschweissen`: offene Kanten vor dem Bauen innerhalb der manifold-Toleranz zusammenlegen
 // (Mesh.merge) – für tessellierte Körper, deren Flächennetze nicht bitgleich aneinanderstoßen. Netzkörper nicht:
-// deren Mängel meldet der Fehler, und die Reparatur entscheidet Louis.
+// deren Mängel meldet der Fehler, und die Reparatur entscheidet der Nutzer.
 export function alsManifold(M: ManifoldModul, netz: NetzDaten, o: { operand?: number; nahVerschweissen?: boolean } = {}): Manifold {
   const mesh = new M.Mesh({ numProp: 3, vertProperties: netz.positionen, triVerts: netz.indizes });
   try {
@@ -81,14 +95,14 @@ function eingang(o: NetzOperand): NetzDaten {
 // Boolean über beliebig viele Eingänge: vereinen/schneiden über alle, abziehen = erster minus alle übrigen
 // (BatchBoolean). `koerper[i]`: Eingang i ist ein tessellierter Körper (darf nah verschweißt werden).
 export function netzBoolean(M: ManifoldModul, art: BooleanNetzArt, operanden: readonly NetzOperand[], koerper: readonly boolean[] = []): NetzDaten {
-  if (operanden.length < 2) throw new NetzFehler("ungueltig", "Ein Boolean braucht mindestens zwei Netze", { reparierbar: false });
+  if (operanden.length < 2) throw new NetzFehler("ungueltig", inGefuehrt() ? "Zum Verbinden oder Abziehen braucht es mindestens zwei STL-Teile" : WERKSTATT_TEXTE.zuWenige, { reparierbar: false });
   const ms: Manifold[] = [];
   let ergebnis: Manifold | null = null;
   try {
     operanden.forEach((o, i) => ms.push(alsManifold(M, eingang(o), { operand: i, nahVerschweissen: !!koerper[i] })));
     ergebnis = art === "vereinen" ? M.Manifold.union(ms) : art === "abziehen" ? M.Manifold.difference(ms) : M.Manifold.intersection(ms);
     const n = ausManifold(ergebnis);
-    if (n.indizes.length === 0) throw new NetzFehler("leer", art === "schneiden" ? "Die Netze überschneiden sich nicht – das Ergebnis wäre leer" : "Das Ergebnis ist leer", { reparierbar: false });
+    if (n.indizes.length === 0) throw new NetzFehler("leer", art === "schneiden" ? (inGefuehrt() ? "Die STL-Teile überschneiden sich nicht – das Ergebnis wäre leer" : WERKSTATT_TEXTE.getrennt) : "Das Ergebnis ist leer", { reparierbar: false });
     return n;
   } catch (e) {
     throw fehlerUebersetzen(e);
@@ -101,7 +115,7 @@ export function netzBoolean(M: ManifoldModul, art: BooleanNetzArt, operanden: re
 // Ebenen-Schnitt: beide Hälften geschlossen (Schnittfläche gedeckelt); eine leere Hälfte ist null
 export function netzEbenenSchnitt(M: ManifoldModul, netz: NetzDaten, ebene: NetzEbene): { oben: NetzDaten | null; unten: NetzDaten | null } {
   const l = Math.hypot(...ebene.normale);
-  if (!(l > 0)) throw new NetzFehler("ungueltig", "Die Schnittebene braucht eine Normale", { reparierbar: false });
+  if (!(l > 0)) throw new NetzFehler("ungueltig", inGefuehrt() ? "Die Schnittebene braucht eine Richtung" : WERKSTATT_TEXTE.normale, { reparierbar: false });
   const m = alsManifold(M, netz, { operand: 0 });
   let teile: Manifold[] = [];
   try {

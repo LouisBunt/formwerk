@@ -1,9 +1,9 @@
-// Ausschnitt (F13 D3, früher Passprobe F1) in der echten App gegen fwkern: P, Klick neben den Lochrand → Box um die
+// Ausschnitt (früher Passprobe) in der echten App gegen fwkern: P, Klick neben den Lochrand → Box um die
 // Bohrung, Enter = ein Schritt „Ausschnitt 1 · loch“ 15 mm rechts neben der Szene, Strg+Z; „20“ Enter in der Leiste;
 // Paar in Einbaulage → zwei Stücke in einem Schritt, Strg+Z nimmt beide zurück. Das Paar kommt zuletzt, weil der
 // Import die Ansicht auf das Paar einpasst.
 // Die Körper kommen als STEP aus dem App-Kern (window.__fwImportVorgeben + Strg+I, wie e2e/import.spec.ts).
-// Privater Build:
+// Mit eigenem Build:
 //   npx vite build --outDir /tmp/…/dist-x && FORMWERK_DIST=/tmp/…/dist-x npx playwright test -c e2e/playwright.config.ts e2e/ausschnitt.spec.ts
 import { expect, test } from "@playwright/test";
 import { appStarten, fw, type Sitzung } from "./app.ts";

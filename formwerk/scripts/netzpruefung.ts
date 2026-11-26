@@ -1,4 +1,4 @@
-// Netz-Prüfungen für die Tests (seit F13 ohne Druck-Check): geschlossen, Überhänge und Unterkante, gerechnet auf dem
+// Netz-Prüfungen für die Tests (seit 0.8.6 ohne Druck-Check): geschlossen, Überhänge und Unterkante, gerechnet auf dem
 // Export-Netz des Kerns in Weltlage – dieselben reinen Funktionen wie früher (analyse/netz.ts).
 import { geschlossenheit, ueberhaenge } from "../src/analyse/netz.ts";
 import type { Handle, KernV2, Matrix4, Vec3 } from "../src/kern2/protokoll.ts";

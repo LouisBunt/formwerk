@@ -13,7 +13,7 @@ import "../stil/tokens.css";
 import "../stil/app2.css";
 import "../stil/anordnungen.css"; // nach app2.css: die Regeln der Anordnungen gewinnen bei gleicher Spezifität
 import "../stil/panels.css"; // 1.0: frei anordnbare Panels (Panels.tsx)
-import "../stil/live.css"; // F12 E: Zeiger und Schrittleiste (Tokens --agent*)
+import "../stil/live.css"; // Zeiger und Schrittleiste (Tokens --agent*)
 import { render } from "preact";
 import { katalogAnmelden } from "../befehle/katalog.ts";
 import { meldung } from "../befehle/rahmen.ts";
@@ -21,17 +21,13 @@ import { testAnmelden2 } from "../diagnose/anmelden2.ts";
 import { kernStarten, wasmKernStarten } from "../kern2/start.ts";
 import { erzeugerBearbeitenAnmelden } from "../erzeuger/ablauf.ts";
 import { bearbeitenAnmelden } from "../erzeuger/bearbeiten.ts";
-import { gehaeuseAnmelden } from "../erzeuger/gehaeuse/befehl.ts";
-import { gridfinityAnmelden } from "../erzeuger/gridfinity/befehl.ts";
-import { drehknopfAnmelden } from "../erzeuger/drehknopf/befehl.ts";
-import { magnetAnmelden } from "../erzeuger/magnet/befehl.ts";
-import { bajonettAnmelden } from "../erzeuger/bajonett/befehl.ts";
-import { scharnierAnmelden } from "../erzeuger/scharnier/befehl.ts";
-import { vaseAnmelden } from "../erzeuger/vase/befehl.ts";
-import { inlayAnmelden } from "../erzeuger/inlay/befehl.ts";
+import { mitgelieferteAnmelden } from "../plugins/mitgeliefert.ts";
+import { zellenTestAnmelden } from "../plugins/wirt.ts";
+import { zellenPluginsAbwarten, zellenPluginsStarten } from "../plugins/regal.ts";
 import { rezeptErzeugerAnmelden } from "../erzeuger/rezept/befehl.ts";
 import { rezeptDirektEinrichten } from "../rezepte/direkt.ts";
 import { bohrungAnmelden } from "../werkzeuge/bohrung.ts";
+import { lochAnmelden } from "../werkzeuge/loch.ts";
 import { ausschnittAnmelden } from "../werkzeuge/ausschnitt.ts";
 import { armierungAnmelden } from "../werkzeuge/armierung.ts";
 import { eurorackAnmelden } from "../werkzeuge/eurorack.ts";
@@ -53,6 +49,10 @@ import { regionenStarten, regionenVergessen } from "./regionen.ts";
 import { ebenenStarten } from "./ebenen.ts";
 import { ebenenBefehleAnmelden } from "../werkzeuge/ebenen.ts";
 import { App2 } from "./ui/App2.tsx";
+import { Fehlergrenze } from "./ui/Fehlergrenze.tsx";
+import { sitzungStarten } from "./projekt.ts";
+import { berechnungAnmelden, berechnungStarten, neuGeladenMelden, neustartVonHand, startGescheitert } from "./berechnung.ts";
+import type { PortKern } from "../kern2/client.ts";
 import { groesseAnwenden, themaAnwenden } from "./ui/Einstellungen.tsx";
 import { einstellungen, thema } from "../zustand/einstellungen.ts";
 import { kernSetzen } from "./zustand.ts";
@@ -60,33 +60,27 @@ import { zerlegerAnmelden } from "../zerleger/befehl.ts";
 import { kollisionAnmelden } from "../werkzeuge/kollision.ts";
 import { updaterAnmelden } from "./update.ts";
 import { hilfeAnmelden } from "./hilfe/zustand.ts";
+import { einstellungenZeigen } from "./tastatur.ts";
 
 katalogAnmelden();
 grundwerkzeugeAnmelden();
 netzBefehleAnmelden();
 bohrungAnmelden();
-inlayAnmelden();
-magnetAnmelden();
-bajonettAnmelden();
-scharnierAnmelden();
-vaseAnmelden();
-rezeptErzeugerAnmelden(); // F12 F: Ergebnisse von Rezepten
-rezeptDirektEinrichten(); // F12 F4: Direktbearbeitung eines Rezept-Teils fragt
-erzeugerBearbeitenAnmelden(); // G1: „Erzeuger bearbeiten“ (Umschalt+E)
-gehaeuseAnmelden(); // F5 Gehäuse (Pilot G1); wirft ohne die Katalog-Einträge
-gridfinityAnmelden(); // F4 Gridfinity (wirft ohne die Katalog-Einträge)
-bearbeitenAnmelden(); // R2: Umschalt+E, Merkmal löschen (intern), E2E-Hilfen im Testmodus
+lochAnmelden();
+rezeptErzeugerAnmelden(); // Ergebnisse von Rezepten
+rezeptDirektEinrichten(); // Direktbearbeitung eines Rezept-Teils fragt
+erzeugerBearbeitenAnmelden(); // „Erzeuger bearbeiten“ (Umschalt+E)
+bearbeitenAnmelden(); // Bearbeiten: Umschalt+E, Merkmal löschen (intern), E2E-Hilfen im Testmodus
 ausschnittAnmelden();
-armierungAnmelden(); // F9 Armierung (wirft ohne den Katalog-Eintrag nicht – setzt nur die Ausführung)
-eurorackAnmelden(); // F2 Eurorack (wirft ohne den Katalog-Eintrag)
-drehknopfAnmelden(); // F3 Drehknopf + Wellenprobe (wirft ohne die Katalog-Einträge)
-reliefAnmelden(); // BR v1 (W2-8): Bild-Relief, nach katalogAnmelden()
-textAnmelden(); // TX Text zu Objekt (W3-3), nach katalogAnmelden()
+armierungAnmelden(); // Armierung (wirft ohne den Katalog-Eintrag nicht – setzt nur die Ausführung)
+eurorackAnmelden(); // Eurorack-Panel (wirft ohne den Katalog-Eintrag)
+reliefAnmelden(); // Bild-Relief, nach katalogAnmelden()
+textAnmelden(); // Text zu Objekt, nach katalogAnmelden()
 stempelAnmelden(); // 0.95 Stempel-Maker, nach katalogAnmelden()
 transformAnmelden();
-ebenenBefehleAnmelden(); // F11 A2: Konstruktionsebenen
-skizzenBefehleAnmelden(); // F11 B1/B4/B5: Bogen, Trimmen, In Skizze übernehmen, Skizzenmodus
-ziehenAnmelden(); // Gr3/Gr4: Ziehen mit Vorschau, G folgt der Maus (nach transformAnmelden: überschreibt G und Duplizieren)
+ebenenBefehleAnmelden(); // Konstruktionsebenen
+skizzenBefehleAnmelden(); // Bogen, Trimmen, In Skizze übernehmen, Skizzenmodus
+ziehenAnmelden(); // Ziehen mit Vorschau, G folgt der Maus (nach transformAnmelden: überschreibt G und Duplizieren)
 exportAnmelden();
 dateiAnmelden();
 sperreAnmelden(); // 1.0: Objekt-Sperre (Befehl „Sperren/Entsperren“)
@@ -94,27 +88,70 @@ huellkoerperAnmelden(); // 1.1: Hüllkörper zeigen (große Baugruppen)
 kontextmenueEinrichten(); // 1.0: Rechtsklick in der Ansicht
 zerlegerAnmelden(); // 0.95 STL-Zerleger (nach katalogAnmelden)
 kollisionAnmelden(); // 1.1: Kollisionen prüfen (nach katalogAnmelden)
-hilfeAnmelden(); // 1.0: „Hilfe“ und „Einführung“ in der Befehlssuche (nach katalogAnmelden)
+hilfeAnmelden(() => einstellungenZeigen("plugins")); // „Hilfe“, „Einführung“ (1.0) und „Plugins“ (1.2) in der Befehlssuche
+berechnungAnmelden(); // „Berechnung neu starten“ in der Befehlssuche
+// Kern zuerst, Plugins danach: die Erzeuger-Plugins mit Katalog, Ausführung, Skript-Hilfe und Taste in einem Aufruf je Plugin
+mitgelieferteAnmelden();
+void zellenPluginsStarten(); // … und die Zell-Plugins aus dem Regal – im Hintergrund, je eine Zelle
 testAnmelden2();
-themaAnwenden(thema.peek()); // vor dem ersten Bild: kein Blitz in den Farben von Runde 1
+zellenTestAnmelden(zellenPluginsStarten); // Zellen für Plugins: Laden und Bauen für E2E im Testmodus, dazu das Ende des Starts
+themaAnwenden(thema.peek()); // vor dem ersten Bild: kein Blitz in den Grundfarben
 groesseAnwenden(einstellungen.peek()); // 1.0: UI-Skalierung und Schriftgröße vor dem ersten Bild
-render(<App2 />, document.getElementById("app")!);
+// Sitzung unabhängig von App2: Prüfung des liegengebliebenen Autosaves, „ungespeichert“ an den Hauptprozess, Aufräumen –
+// scheitert App2 schon beim ersten Zeichnen, wartet die Notsicherung trotzdem auf die Prüfung (projekt.ts)
+sitzungStarten();
+// Wirft eine Komponente beim Zeichnen, zeigt die Fehlergrenze eine Ersatzansicht mit Notsicherung
+render(
+  <Fehlergrenze>
+    <App2 />
+  </Fehlergrenze>,
+  document.getElementById("app")!,
+);
 fernsteuerungStarten(); // vor dem Kern: hallo meldet die Oberfläche schon, „bereit“ erst mit dem Kern
+void neuGeladenMelden(); // Hat der Hauptprozess die Oberfläche neu geladen (Absturz, eingebauter Rechner), steht der Grund da
 
-const kern = await kernStarten().catch(async (e) => {
-  meldung.value = { text: `Nativer Kern nicht verfügbar (${e instanceof Error ? e.message : e}) – WASM-Rückfall`, art: "info" };
-  return wasmKernStarten();
-});
+// Nativ, sonst WASM. Scheitert auch der WASM-Kern (Laden, Selbsttest), steht das Band „ausgefallen“ statt „startet …“ für
+// immer – „Neu starten“ versucht den ganzen Start noch einmal (berechnung.ts startGescheitert)
+const nativErwartet = !!window.formwerk && !window.formwerkOhneNativ;
+async function kernHolen(): Promise<{ kern: PortKern; art: "nativ" | "wasm" }> {
+  for (;;) {
+    let art: "nativ" | "wasm" = nativErwartet ? "nativ" : "wasm";
+    try {
+      const kern = await kernStarten().catch(async (e) => {
+        if (!nativErwartet) throw e;
+        console.warn(`Die schnelle Berechnung startet nicht, die eingebaute übernimmt: ${e instanceof Error ? e.message : e}`); // ins Protokoll
+        meldung.value = { text: "Die schnelle Berechnung startet nicht – Formwerk rechnet mit der eingebauten weiter, das ist langsamer.", art: "info" };
+        art = "wasm";
+        return wasmKernStarten();
+      });
+      return { kern, art };
+    } catch (e) {
+      await startGescheitert(e);
+    }
+  }
+}
+const { kern, art } = await kernHolen();
 kern.onNeustart = () => {
-  meldung.value = { text: "Der Kern war abgestürzt und wurde neu gestartet – die Szene ist wiederhergestellt.", art: "info" };
-  regionenVergessen();
+  // nativ: der Host kam neu – was dabei nicht zurückkam, meldet berechnung.ts gleich danach (und leert die Caches);
+  // nach „Neu starten“ von Hand war nichts abgestürzt, dann sagt berechnung.ts „wurde neu gestartet“
+  if (!neustartVonHand()) meldung.value = { text: "Die Berechnung war abgestürzt und ist neu gestartet – deine Teile sind wiederhergestellt.", art: "info" };
 };
 kern.onSpeicherKnapp = (text) => {
   meldung.value = { text, art: "fehler" };
 };
-kern.vorNeustart = teilCacheLeeren; // K6: Teil-Caches leeren, nicht retten (G5)
+kern.vorNeustart = teilCacheLeeren; // Teil-Caches leeren, nicht retten
+// Lage der Berechnung fürs Band – nach jedem Neustart Regionen und Teil-Caches leeren (deren Handles waren nie gesichert)
+berechnungStarten(kern, {
+  art,
+  cachesLeeren: () => {
+    regionenVergessen();
+    teilCacheLeeren();
+  },
+});
+// „bereit“ (Fernsteuerung, E2E) erst mit den Plugins der Sitzung – ein hängendes hält den Kern höchstens 15 s auf
+await zellenPluginsAbwarten(15_000);
 kernSetzen(kern);
 regionenStarten();
-ebenenStarten(); // F11 A2: Ebenen ableiten, anzeigen, nachführen
-skizzenStarten(); // F11 B1: Löser laden (WASM), Skizzenmodus verlassen bei fremden Befehlen
+ebenenStarten(); // Ebenen ableiten, anzeigen, nachführen
+skizzenStarten(); // Löser laden (WASM), Skizzenmodus verlassen bei fremden Befehlen
 updaterAnmelden(); // 0.96: „Nach Updates suchen“ und die stille Suche beim Start (app/update.ts)

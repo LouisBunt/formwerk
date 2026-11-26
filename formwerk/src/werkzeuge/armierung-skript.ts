@@ -1,4 +1,4 @@
-// Skript-Hilfe für „druck.armierung“ (F9) – rein, ohne Oberfläche (skript.ts hängt sie an den Befehl). Jedes Beispiel
+// Skript-Hilfe für „druck.armierung“ – rein, ohne Oberfläche (skript.ts hängt sie an den Befehl). Jedes Beispiel
 // läuft in scripts/fern-befehl-test.ts als Test; die Volumen sind analytisch aus den Startwerten gerechnet:
 // liegend r = (8 + 0,1 + 0,4)/2 = 4,25 (Tropfen (3π/4 + 1)·r²), stehend r = (8 + 0,2 + 0,4)/2 = 4,3; Stab Ø8 × (L − 2·3).
 import type { SkriptHilfe } from "../fern/protokoll.ts";

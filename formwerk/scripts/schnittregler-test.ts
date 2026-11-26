@@ -1,4 +1,4 @@
-// Schnittregler (F14 B5), rein ohne Kern: Bereich aus Hüllen, Klemmen, Rasten, Regler-Lage und -Stand (ganz oben = aus),
+// Schnittregler, rein ohne Kern: Bereich aus Hüllen, Klemmen, Rasten, Regler-Lage und -Stand (ganz oben = aus),
 // Tastenschritte, Eingabe, Treffer-Filter und Griffe über dem Schnitt, Strahl auf die Schnittfläche, Dichtheit von
 // Netzen für den Deckel, Ein/Aus.
 //   node scripts/schnittregler-test.ts

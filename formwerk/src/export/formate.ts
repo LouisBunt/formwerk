@@ -1,5 +1,5 @@
-// Exportformate (F0-3, Plan „Ideen 1–10“ §11 „Export genauso breit“) – rein, ohne Abhängigkeiten, damit auch das
-// Fern-Protokoll (Endungen, Formatwahl) und die Tests sie laden können.
+// Exportformate (so breit wie der Import) – rein, ohne Abhängigkeiten (befehle/fassung.ts hat selbst keine), damit
+// auch das Fern-Protokoll (Endungen, Formatwahl) und die Tests sie laden können.
 //
 // Drei Arten:
 //  - koerper: exakte B-Rep-Geometrie über den Kern (STEP, IGES, BREP) – nur Körper, Netzkörper nicht.
@@ -8,7 +8,9 @@
 // Einheit: STL/OBJ/PLY/SVG/DXF haben keine bzw. eine frei wählbare Einheit (die Zahlen werden umgerechnet); 3MF/AMF bleiben
 // in Millimetern (Slicer lesen das unit-Attribut nicht zuverlässig), glTF ist laut Norm in Metern mit Y oben,
 // STEP/IGES/BREP schreibt der Kern in Millimetern.
-// Flach legen (F13 D4) gibt es für 3MF/STL/OBJ/PLY/AMF, die Feinheit für alle Netzformate.
+// Flach legen gibt es für 3MF/STL/OBJ/PLY/AMF, die Feinheit für alle Netzformate.
+
+import { inGefuehrt } from "../befehle/fassung.ts";
 
 export type ExportFormat = "3mf" | "stl" | "obj" | "ply" | "amf" | "gltf" | "glb" | "step" | "iges" | "brep" | "svg" | "dxf";
 export type ExportArt = "koerper" | "netz" | "skizze";
@@ -34,8 +36,8 @@ export const EXPORT_FORMATE: readonly FormatInfo[] = Object.freeze([
   { id: "amf", name: "AMF", endung: ".amf", endungen: [".amf"], art: "netz", flach: true, einheit: false, beschreibung: "Additive Manufacturing Format (XML, mm), je Exporteinheit ein Objekt – für Slicer" },
   { id: "glb", name: "GLB", endung: ".glb", endungen: [".glb"], art: "netz", flach: false, einheit: false, beschreibung: "glTF binär – Meter, Y oben (glTF-Norm), je Teil ein Knoten" },
   { id: "gltf", name: "glTF", endung: ".gltf", endungen: [".gltf"], art: "netz", flach: false, einheit: false, beschreibung: "glTF als Text mit eingebetteten Daten – Meter, Y oben" },
-  { id: "step", name: "STEP", endung: ".step", endungen: [".step", ".stp"], art: "koerper", flach: false, einheit: false, beschreibung: "Exakte Geometrie (B-Rep) für andere CAD-Programme, Montagestellung" },
-  { id: "iges", name: "IGES", endung: ".igs", endungen: [".igs", ".iges"], art: "koerper", flach: false, einheit: false, beschreibung: "Exakte Geometrie für ältere CAD-Programme – nur mit dem nativen Kern (Desktop)" },
+  { id: "step", name: "STEP", endung: ".step", endungen: [".step", ".stp"], art: "koerper", flach: false, einheit: false, beschreibung: "Exakte Form für andere CAD-Programme, Montagestellung" },
+  { id: "iges", name: "IGES", endung: ".igs", endungen: [".igs", ".iges"], art: "koerper", flach: false, einheit: false, beschreibung: "Exakte Form für ältere CAD-Programme – nur in der Desktop-App" },
   { id: "brep", name: "BREP", endung: ".brep", endungen: [".brep", ".brp"], art: "koerper", flach: false, einheit: false, beschreibung: "OpenCascade-BREP, verlustfrei" },
   { id: "svg", name: "SVG", endung: ".svg", endungen: [".svg"], art: "skizze", flach: false, einheit: true, beschreibung: "2D-Umriss: gewählte Kurven, eine ebene Fläche oder Schnitt mit einer Ebene" },
   { id: "dxf", name: "DXF", endung: ".dxf", endungen: [".dxf"], art: "skizze", flach: false, einheit: true, beschreibung: "2D-Umriss als DXF (2000, Linien, Kreisbögen und Kreise) – für Laser, Fräse, andere CAD" },
@@ -60,10 +62,20 @@ export const FEINHEITEN: readonly Feinheit[] = Object.freeze(["normal", "fein", 
 export const FEINHEIT_NAMEN: Readonly<Record<Feinheit, string>> = Object.freeze({ normal: "normal", fein: "fein", sehrFein: "sehr fein" });
 export const FEINHEIT_QUALITAET: Readonly<Record<Feinheit, "export" | "fein" | "sehrFein">> = Object.freeze({ normal: "export", fein: "fein", sehrFein: "sehrFein" });
 export const FEINHEIT_HINWEIS: Readonly<Record<Feinheit, string>> = Object.freeze({
-  normal: "Sehnenfehler 0,02 % der Größe, 8° – kleine Dateien",
+  normal: "Rundungen weichen bis 0,02 % der Größe ab (8°) – kleine Dateien",
   fein: "höchstens 0,01 mm und 5° – Bohrungen und Rundungen sauber",
   sehrFein: "höchstens 0,002 mm und 3° – große Dateien",
 });
+// Werkstatt, Werkbank und Klassisch behalten ihre Wörter (B-Rep, Kern, Sehnenfehler), „Geführt“ zeigt die Texte oben
+// (befehle/fassung.ts). Die Werkstatt-Texte stehen hier gesammelt – der Wächter für die Alltagssprache liest diese
+// Konstante nicht. Die Tooltips liest die Befehlskarte über formatBeschreibung und feinheitHinweis.
+const WERKSTATT_TEXTE: { formate: Partial<Record<ExportFormat, string>>; feinheit: Partial<Record<Feinheit, string>> } = {
+  formate: { step: "Exakte Geometrie (B-Rep) für andere CAD-Programme, Montagestellung", iges: "Exakte Geometrie für ältere CAD-Programme – nur mit dem nativen Kern (Desktop)" },
+  feinheit: { normal: "Sehnenfehler 0,02 % der Größe, 8° – kleine Dateien" },
+};
+// Tooltip eines Formats bzw. einer Feinheit, wie die gewählte Anordnung ihn zeigt
+export const formatBeschreibung = (f: FormatInfo): string => (inGefuehrt() ? f.beschreibung : (WERKSTATT_TEXTE.formate[f.id] ?? f.beschreibung));
+export const feinheitHinweis = (f: Feinheit): string => (inGefuehrt() ? FEINHEIT_HINWEIS[f] : (WERKSTATT_TEXTE.feinheit[f] ?? FEINHEIT_HINWEIS[f]));
 export const istFeinheit = (f: unknown): f is Feinheit => typeof f === "string" && (FEINHEITEN as readonly string[]).includes(f);
 
 // Dateiname aus einem Objekt- oder Projektnamen: Zeichen, die Dateisysteme nicht mögen, werden zu „_“

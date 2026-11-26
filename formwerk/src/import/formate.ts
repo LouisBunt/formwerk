@@ -1,4 +1,4 @@
-// Import-Formate (Plan „Ideen 1–10“ §11 Fundament, Paket F0-2): welche Endungen es gibt, was daraus wird und wie
+// Import-Formate: welche Endungen es gibt, was daraus wird und wie
 // eine Datei erkannt wird – über die Endung UND den Dateikopf. Rein, ohne DOM und ohne Kern (Node-Tests).
 //
 // Erkennung: Ein starkes Kennzeichen im Kopf (Magic-Bytes, „ISO-10303-21“, „ply“, „<svg“ …) schlägt eine falsche
@@ -124,7 +124,7 @@ export function kopfErkennen(d: Uint8Array): Kennung | null {
   // DXF: Gruppencode 0, dann SECTION (Kommentare 999 davor erlaubt)
   if (/^(999\r?\n[^\n]*\r?\n\s*)*0\r?\nSECTION\r?\n/.test(t)) return stark("dxf");
   // ── schwache Indizien ──
-  // Binär-STL: Größe 84 + 50·n (Blender-Erkenntnis 05 §1.1)
+  // Binär-STL: Größe 84 + 50·n (wie Blender)
   if (d.byteLength >= 84) {
     const n = new DataView(d.buffer, d.byteOffset, d.byteLength).getUint32(80, true);
     if (n > 0 && d.byteLength === 84 + 50 * n) return schwach("stl");

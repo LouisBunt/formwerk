@@ -1,4 +1,4 @@
-// Netz-Ebenenschnitt (Plan „Ideen 1–10“ §2.1 G10a, Paket W2-3; F10 Endfassung §6.1, F9 §4) – rein.
+// Netz-Ebenenschnitt – rein.
 // Ein Dreiecksnetz wird mit einer beliebigen Ebene geschnitten; heraus kommen geschlossene Schleifen in
 // Ebenenkoordinaten (u längs xRichtung, v längs normale × xRichtung – wie profilbau.ts und mathe.ts aufEbene),
 // außen gegen den Uhrzeigersinn und Löcher im Uhrzeigersinn (Sicht von +normale), dazu der Fuß F (Material im
@@ -9,22 +9,22 @@
 // 1. Verschweißen: Eckpunkte auf einem Raster (1e-5 mm) zusammenlegen – der Kern liefert je Fläche eigene Punkte.
 //    Danach hat jede Netzkante eine Id (Paar der verschweißten Eckpunkte).
 // 2. Einordnen: Abstand jedes Eckpunkts zur Ebene; |d| ≤ ebenenToleranz zählt als „in der Ebene“ und dort als OBEN
-//    (F10: „Eckpunkte genau auf der Ebene gelten als oben“; Option „unten“). Das ist eine symbolische Verschiebung
+//    („Eckpunkte genau auf der Ebene gelten als oben“; Option „unten“). Das ist eine symbolische Verschiebung
 //    der Ebene um ein ε nach unten: Ecken in der Ebene, Stufen und koplanare Dreiecke ergeben ohne Sonderfall
 //    saubere Schleifen – der Schnitt knapp unter der Ebene. Koplanare Dreiecke werden gezählt und gemeldet.
 //    Die Toleranz gilt je Eckpunkt (EBENEN_TOLERANZ: Float32-Rundung, gewichtet mit der Normale).
 // 3. Strecken: Je Dreieck mit Ecken auf beiden Seiten eine Strecke von der Kante „oben → unten“ zur Kante
 //    „unten → oben“ (im Umlaufsinn) – so liegt das Material links. Der Schnittpunkt einer Kante wird einmal je
 //    Kanten-Id gerechnet, beide Nachbardreiecke teilen ihn also bitgleich.
-// 4. Verketten über die Kanten-Ids (F10 „Verkettung über Netzkanten-Ids, Material links“). Treffen sich an einer
+// 4. Verketten über die Kanten-Ids (Netzkanten-Ids, Material links). Treffen sich an einer
 //    Kante mehr als zwei Dreiecke (nicht mannigfaltig), gewinnt die stärkste Linkswendung – Körper, die sich nur
 //    berühren, bleiben getrennte Schleifen. Strecken der Länge 0 (Ecke in der Ebene) entfallen.
 // 5. Offene Ketten (Netz mit Loch, T-Stoß, Schweißraster verfehlt) werden geschlossen, wenn Ende und Anfang
 //    höchstens `luecke` auseinander liegen (auch über mehrere Ketten); der Rest bleibt offen und wird gemeldet.
-// 6. Glätten (F10: Knick < 0,5°, Stücke < 0,01 mm), dann Verschachtelung per Punkt-in-Polygon: gerade Tiefe =
+// 6. Glätten (Knick < 0,5°, Stücke < 0,01 mm), dann Verschachtelung per Punkt-in-Polygon: gerade Tiefe =
 //    außen (CCW), ungerade = Loch (CW). Widerspricht die Windung des Netzes, wird gerichtet und gemeldet.
 // Mit BVH (NetzBvh aus bvh.ts) prüft der Schnitt nur die Dreiecke, deren Boxen die Ebene berühren (Shapecast),
-// und merkt sich das Verschweißen am Netz – viele Schnitte durch dasselbe Netz (F9-Stationen) kosten so wenig.
+// und merkt sich das Verschweißen am Netz – viele Schnitte durch dasselbe Netz (Stationen der Armierung) kosten so wenig.
 
 import { INTERSECTED, NOT_INTERSECTED } from "three-mesh-bvh";
 import { ausRingen, type Kontur2D, type P2, type Ring } from "../geometrie/kontur2d.ts";
@@ -37,8 +37,8 @@ export const SCHWEISS_RASTER = 1e-5; // mm, wie analyse/netz.ts verschweissen
 // gleich wie weit das Netz in x/y liegt.
 export const EBENEN_TOLERANZ = Object.freeze({ abs: 1e-7, rel: 2e-7 });
 export const LUECKE = 1e-3; // mm: offene Ketten bis zu diesem Abstand schließen (T-Stöße, verfehltes Raster)
-export const GLAETTEN = Object.freeze({ winkel: 0.5, laenge: 0.01 }); // Grad bzw. mm (F10 §6.1)
-export const FINGERABDRUCK_TOLERANZ = Object.freeze({ flaeche: 0.005, umfang: 0.005, schwerpunkt: 0.05, momente: 0.01 }); // F10 §5
+export const GLAETTEN = Object.freeze({ winkel: 0.5, laenge: 0.01 }); // Grad bzw. mm
+export const FINGERABDRUCK_TOLERANZ = Object.freeze({ flaeche: 0.005, umfang: 0.005, schwerpunkt: 0.05, momente: 0.01 });
 
 export const zEbene = (z: number): Ebene => ({ ursprung: [0, 0, z], normale: [0, 0, 1], xRichtung: [1, 0, 0] });
 
@@ -454,7 +454,7 @@ function innen(r: P2[], [x, y]: P2): boolean {
 }
 
 // ── Glätten und Nachabtasten ────────────────────────────────────────────────
-/** Geschlossenen Ring glätten (F10): Stücke unter `laenge` zusammenlegen, Punkte mit Knick unter `winkel` Grad
+/** Geschlossenen Ring glätten: Stücke unter `laenge` zusammenlegen, Punkte mit Knick unter `winkel` Grad
  *  weglassen. Die Knicke werden gegen den zuletzt behaltenen Punkt gemessen – sanfte Bögen behalten so alle
  *  ~2·winkel einen Punkt, die Abweichung wächst nicht auf. Ergebnis mit weniger als 3 Punkten = entartet. */
 export function glaetten(ring: Ring, o: { winkel?: number; laenge?: number } = {}): Ring {
@@ -496,7 +496,7 @@ function glaettenMit(pu: P2[], tr: number[] | null, o: { winkel: number; laenge:
   return { punkte, dreiecke };
 }
 
-/** Geschlossenen Ring in gleichen Abständen (≈ schritt, genau Umfang/n) neu abtasten, ab ring[0] (F10: 0,25 mm). */
+/** Geschlossenen Ring in gleichen Abständen (≈ schritt, genau Umfang/n) neu abtasten, ab ring[0] (0,25 mm). */
 export function nachabtasten(ring: Ring, schritt: number): P2[] {
   if (!(schritt > 0 && Number.isFinite(schritt))) throw new NetzFehler("Der Abtastschritt muss größer als 0 sein");
   const m = ring.length;
@@ -524,7 +524,7 @@ export function nachabtasten(ring: Ring, schritt: number): P2[] {
   return aus;
 }
 
-// ── Kontur-Fingerabdruck (F10 §5: „veraltet nur bei echter Änderung“) ───────
+// ── Kontur-Fingerabdruck („veraltet nur bei echter Änderung“) ───────
 export interface Fingerabdruck {
   flaeche: number; // netto
   umfang: number; // aller Ringe
@@ -568,7 +568,7 @@ export function fingerabdruck(k: Kontur2D): Fingerabdruck {
   return { flaeche: A, umfang, schwerpunkt: [anker[0] + cx, anker[1] + cy], momente: [m - w, m + w], schleifen };
 }
 
-/** Gleich im Rahmen der Toleranzen (F10: Fläche und Umfang ±0,5 %, Schwerpunkt ±0,05 mm, Hauptmomente ±1 %,
+/** Gleich im Rahmen der Toleranzen (Fläche und Umfang ±0,5 %, Schwerpunkt ±0,05 mm, Hauptmomente ±1 %,
  *  gleiche Schleifenzahl). Der Schwerpunkt wird direkt verglichen – Platzierung vorher umrechnen. */
 export function fingerabdruckGleich(a: Fingerabdruck, b: Fingerabdruck, t: Partial<typeof FINGERABDRUCK_TOLERANZ> = {}): boolean {
   const tol = { ...FINGERABDRUCK_TOLERANZ, ...t };

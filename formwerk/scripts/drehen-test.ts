@@ -1,4 +1,4 @@
-// Drehen und Skalieren (F11 A3, entwurf/funktionen/F11-praezision.md „Tests“, greifen-synthese L12) ohne Oberfläche,
+// Drehen und Skalieren ohne Oberfläche,
 // gegen WASM oder fwkern – Quader 40 × 20 × 5 ab dem Ursprung (Hüllenmitte (20; 10; 2,5)), Sollwerte analytisch:
 // 1. R „90“ um Z → Hülle (10,−10,0)–(30,30,5) exakt, Platzierung mit exakten 0/±1, einbacken wirft nicht; ein Schritt
 //    „Drehen Z +90°“, Rückgängig/Wiederholen; Esc ohne Reste (keine Vorschau, kein Schritt)
@@ -166,7 +166,7 @@ await test("1 R „90“ um Z (Mitte (20,10)) → Hülle (10,−10,0)–(30,30,5
   assert.deepEqual(f[0].fang, [], "die Maus misst nur den Bildwinkel");
   const o = objekt(q.id);
   assert.equal(o.handle, q.handle, "nur die Platzierung");
-  // Quader-Erzeuger (F13 A3): Rahmen T(20, 10, 0) an der Grundflächen-Mitte → T(c)·R·T(−c)·T(20, 10, 0) = T(20, 10, 0)·R
+  // Quader-Erzeuger: Rahmen T(20, 10, 0) an der Grundflächen-Mitte → T(c)·R·T(−c)·T(20, 10, 0) = T(20, 10, 0)·R
   assert.deepEqual(q.platzierung, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 20, 10, 0, 1]);
   assert.deepEqual(o.platzierung, [0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 20, 10, 0, 1], "T(c)·R·T(−c), 90° exakt");
   await istHuelle(o, [10, -10, 0], [30, 30, 5], "Z 90°");
@@ -212,7 +212,7 @@ await test("2 „x“, „90“ auf dem Bett → hochkant (0;7,5;0)–(40;12,5;2
 
 await test("2b Vorschau um X auf dem Boden: schon gehalten (Anzeige-Netz, „· auf dem Boden“), schwebend nicht; Ergebnis exakt wie 2", async () => {
   // Anzeige-Attrappe: tiefster Punkt der Quader-Ecken nach m · Platzierung (wie Ansicht2.minZ aus dem Netz); lokal liegt
-  // der 40 × 20 × 5-Quader um die Grundflächen-Mitte (F13 A3)
+  // der 40 × 20 × 5-Quader um die Grundflächen-Mitte (Quader-Erzeuger)
   const ecken = (o: K) => [0, 1, 2, 3, 4, 5, 6, 7].map((i): Vec3 => [i & 1 ? 20 : -20, i & 2 ? 10 : -10, i & 4 ? 5 : 0]).map((p) => anwenden(o.platzierung, p));
   anzeigeMinZSetzen((ids, m) => Math.min(...ids.flatMap((id) => ecken(objekt(id)).map((p) => anwenden(m, p)[2]))));
   try {
@@ -339,7 +339,7 @@ await test("5 Skalieren ×2 um die Unterseite → Volumen ×8, min z bleibt; Bre
   assert.deepEqual(f[0].felder.map((x) => [x.name, x.wert]), [["Faktor", 1], ["Breite", 40], ["Tiefe", 20], ["Höhe", 5]]);
   const i = await istHuelle(objekt(q.id), [-20, -10, 0], [60, 30, 10], "×2");
   assert.ok(Math.abs(i.volumen - 8 * 4000) < 1e-6, `Volumen ${i.volumen}`);
-  // Oberseite z = 10, Versatz 5; der Ursprung folgt dem Körper-Ursprung – beim Quader-Erzeuger (F13 A3) die Mitte der
+  // Oberseite z = 10, Versatz 5; der Ursprung folgt dem Körper-Ursprung – beim Quader-Erzeuger die Mitte der
   // Grundfläche (20, 10), und die bleibt beim Skalieren um die Unterseitenmitte stehen
   const eb = (objekt(e.id) as EbenenObjekt).ebene;
   assert.ok(nahe(eb.ursprung, [20, 10, 15], 1e-9) && nahe(eb.normale, [0, 0, 1]), `Ebene folgt der Oberseite (10 + 5): ${JSON.stringify(eb)}`);
@@ -403,7 +403,7 @@ await test("6 Gehäuse: nach Drehen bearbeitbar, nach Skalieren gesperrt („ska
 await test("7 Skizze um X auf dem Bett → steht bei y = 10, Ebene dreht mit, Modell bleibt; fixierte Ebene dreht um ihren Ursprung", async () => {
   await neueSzene();
   await bedienen("kurven.rechteck", {}, klick([0, 0, 0]), tippen(40, 20));
-  // F11 B1: das Rechteck ist eine freie Skizze – gedreht wird ihre Ebene, die Elemente bleiben in Ebenenkoordinaten
+  // das Rechteck ist eine freie Skizze – gedreht wird ihre Ebene, die Elemente bleiben in Ebenenkoordinaten
   const r = neueste("skizze");
   waehlen(r.id);
   await bedienen(DREHEN_ID, {}, { art: "achse", achse: "x" }, tippen(90));

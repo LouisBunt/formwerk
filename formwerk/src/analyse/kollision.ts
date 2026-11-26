@@ -1,4 +1,4 @@
-// Kollisionsprüfung ganzer Szenen (1.1, Strang „kollision“): rein, ohne Kern und ohne DOM – läuft im Worker
+// Kollisionsprüfung ganzer Szenen (1.1): rein, ohne Kern und ohne DOM – läuft im Worker
 // (kollision-worker.ts), in der Oberfläche und in den Node-Tests gleich.
 //
 // Ablauf in drei Stufen:
@@ -78,7 +78,7 @@ const DREIECKSPAARE_MAX = 250_000;
 const KOPLANAR_MAX = 10_000;
 const FLACH = 5e-7; // gemeinsamer Quader so dünn (relativ zur Lage, Float32-Netze): Fläche an Fläche
 // … sicher nur Rundung der Float32-Netze (2 Schritte): dicker könnte es eine echte, dünne Überlappung sein, die das
-// Netz so weit vom Ursprung nicht mehr auflöst (GPT-Review 1.1: 0,25 mm bei x ≈ 1 km) – dann entscheidet der Kern
+// Netz so weit vom Ursprung nicht mehr auflöst (0,25 mm bei x ≈ 1 km) – dann entscheidet der Kern
 const FLACH_RUNDUNG = 1.25e-7;
 
 // ── Breitphase ──────────────────────────────────────────────────────────────────────────────────────────
@@ -202,7 +202,7 @@ export function paarPruefen(A: VorbereiteterKoerper, B: VorbereiteterKoerper, sc
   return { a: A.id, b: B.id, durchdringung: false, abstand: zA.distance, von: v3(zA.point), nach: v3(zB.point), netzFehler };
 }
 
-// Je Zusammenhangsteil eines Netzes ein Eckpunkt (GPT-Review 1.1): ein Netz aus mehreren getrennten Stücken – STL mit
+// Je Zusammenhangsteil eines Netzes ein Eckpunkt: ein Netz aus mehreren getrennten Stücken – STL mit
 // mehreren Schalen, Körper aus mehreren Solids – kann mit einem Stück ganz im anderen Körper stecken, während ein
 // anderes weit draußen liegt. Eckpunkte gleicher Lage zählen als einer (die Flächen eines Kern-Netzes teilen ihre
 // Punkte nicht); wo das nicht aufgeht, gibt es nur mehr Stücke als nötig. Je Netz einmal gerechnet.

@@ -1,4 +1,4 @@
-// Welt-Hülle für die Maß-Etiketten (Masse.tsx) und die Pins (Gefuehrt.tsx) – Schluss-Review 1.1: ohne volle Kern-Infos
+// Welt-Hülle für die Maß-Etiketten (Masse.tsx) und die Pins (Gefuehrt.tsx) – ohne volle Kern-Infos
 // und ohne Kreislauf. Bis dahin fragte jedes gewählte gedrehte Teil seine eingebackene Hülle (einbacken + info +
 // freigeben) und die Etiketten warteten auf das erste fehlende: nach dem Import einer Baugruppe (alles gewählt) mit mehr
 // als 256 gedrehten Teilen verdrängte jedes neue ein früheres im Speicher, der Kern rechnete ohne Ende und die Etiketten
@@ -69,7 +69,7 @@ export function auswahlHuelle(teile: readonly MassTeil[], nachladen: () => void)
     else infos.add(o.handle);
   }
   for (const h of infos) anfragen.push(infoVon(h));
-  // Neu zeichnen nur, wenn ein fehlendes Teil danach mehr weiß (API-Review 1.1): eine Info ohne brauchbare Hülle käme
+  // Neu zeichnen nur, wenn ein fehlendes Teil danach mehr weiß: eine Info ohne brauchbare Hülle käme
   // sonst sofort aus dem Speicher zurück und das Zeichnen liefe im Kreis
   const stand = (t: HuellTeil) => (t.exakt ? 2 : t.ueber ? 1 : 0);
   const vorher = r.fehlt.map((i) => stand(bekannt[i]));

@@ -1,11 +1,11 @@
-// Eine Datei lesen (F0-2): Format erkennen, dann je Art – Kern (STEP/IGES/BREP → Körper-Handles), Netz-Leser
+// Eine Datei lesen: Format erkennen, dann je Art – Kern (STEP/IGES/BREP → Körper-Handles), Netz-Leser
 // (STL/OBJ/3MF/PLY/glTF/AMF/FBX → Teile in Datei-Einheiten), Kurven-Leser (SVG/DXF), Bildkopf, OpenSCAD (rendern, dann
 // STL bzw. SVG lesen). Noch ohne Szene: Einfügen kommt nach dem Dialog (einfuegen.ts).
 
 import type { Kontext } from "../befehle/rahmen.ts";
-import type { Handle, Info, Matrix4 } from "../kern2/protokoll.ts";
+import type { Handle, ImportStruktur, Info, Matrix4 } from "../kern2/protokoll.ts";
 import { baugruppeZuordnen } from "./baugruppe.ts";
-import { type StepStruktur, stepStrukturLesen } from "./step-struktur.ts";
+import { nameBereinigt, type StepStruktur, stepStrukturLesen } from "./step-struktur.ts";
 import { importPlattform } from "../plattform.ts";
 import { type BildKopf, bildKopfLesen } from "./bildkopf.ts";
 import { fbxLesen, gltfLesen, plyLesen } from "./drei.ts";
@@ -25,8 +25,9 @@ export interface ImportDatei {
   daten: Uint8Array;
 }
 
-// Körper aus dem Kern; aus einer STEP-Baugruppe (1.1, baugruppe.ts) mit Name, Pfad und Lage je Instanz – gleiche
-// Definitionen teilen dann ein Handle
+// Körper aus dem Kern; aus einer STEP-Baugruppe mit Name, Pfad und Lage je Instanz – gleiche Definitionen teilen dann
+// ein Handle. Die Struktur kommt aus dem Kern (1.2, fwkern/XCAF: weg "kern") oder, wo der sie nicht liefert (WASM),
+// aus dem STEP-Klartext (1.1, baugruppe.ts)
 export interface GelesenerKoerper {
   handle: Handle;
   info: Info;
@@ -39,7 +40,7 @@ export interface GelesenerKoerper {
 // Umgebung, für die man konstruiert. Sie kommen ohne „Im Export“ (einfuegen.ts), auch wenn sich die Struktur nicht
 // zuordnen ließ und der flache Weg gilt.
 export type Gelesen =
-  | { art: "koerper"; format: Format; teile: GelesenerKoerper[]; warnungen: string[]; baugruppe?: { definitionen: number; weg: "reihenfolge" | "eckpunkte" }; bezug?: true }
+  | { art: "koerper"; format: Format; teile: GelesenerKoerper[]; warnungen: string[]; baugruppe?: { definitionen: number; weg: "reihenfolge" | "eckpunkte" | "kern" }; bezug?: true }
   | { art: "netz"; format: Format; teile: NetzTeil[]; mmJeEinheit: number | null; dateiEinheit?: string; warnungen: string[] }
   | { art: "kurven"; format: Format; kurven: Kurve2D[]; mmJeEinheit: number | null; dateiEinheit?: string; warnungen: string[] }
   | { art: "bild"; format: Format; kopf: BildKopf; daten: Uint8Array; warnungen: string[] };
@@ -66,9 +67,11 @@ export async function dateiLesen(
       else if (f.id === "iges") igesKopfPruefen(name, datei.daten);
       else brepKopfPruefen(name, datei.daten);
       let handles: Handle[];
+      let struktur: ImportStruktur | undefined;
       try {
-        const r = await k.kern.anfrage("importieren", { format: f.id as "step" | "iges" | "brep", daten: datei.daten }, { signal: o.signal, onFortschritt: (a) => o.fortschritt(`„${name}“ wird gelesen … ${Math.round(a * 100)} %`) });
+        const r = await k.kern.anfrage("importieren", { format: f.id as "step" | "iges" | "brep", daten: datei.daten, ...(f.id === "step" && { struktur: true }) }, { signal: o.signal, onFortschritt: (a) => o.fortschritt(`„${name}“ wird gelesen … ${Math.round(a * 100)} %`) });
         handles = r.koerper;
+        struktur = r.struktur;
       } catch (e) {
         o.weiter(); // Abbruch bleibt Abbruch
         const code = (e as { code?: unknown } | null)?.code;
@@ -79,6 +82,11 @@ export async function dateiLesen(
       }
       for (const h of handles) k.belegen(h); // bis zum Übernehmen gehören sie dem Befehl (Aufräumen, Esc)
       o.weiter();
+      // 1.2: der Kern hat die Baugruppe selbst gelesen – handles sind dann die Definitionen, nicht die Körper
+      if (struktur) {
+        const g = await kernBaugruppe(name, handles, struktur, o);
+        return { ...g, format: f, warnungen: [...warnungen, ...g.warnungen] };
+      }
       // 1.1: Baugruppe aus dem STEP-Klartext (Namen, Pfade, gemeinsame Geometrie) – scheitert sie, gilt der flache Weg
       const b = f.id === "step" && handles.length > 1 ? await baugruppeLesen(datei.daten, handles, o) : null;
       if (b?.gelesen) return { ...b.gelesen, format: f, warnungen: [...warnungen, ...b.gelesen.warnungen] };
@@ -163,6 +171,29 @@ async function netzLesen(f: Format, name: string, d: Uint8Array): Promise<Extrac
     default:
       throw fehler(`„${name}“: ${f.name} ist kein Netzformat`);
   }
+}
+
+// Baugruppe aus der Struktur des Kerns: je Definition einmal vermessen, je Vorkommen ein Teil. Namen, Pfade und der
+// Bezug gelten wie im Klartext-Weg nur für echte Baugruppen (mindestens zwei Körper, ein brauchbarer Name) – sonst
+// heißen die Körper nach der Datei, gleiche teilen trotzdem ihr Handle.
+async function kernBaugruppe(name: string, handles: Handle[], s: ImportStruktur, o: { fortschritt: (text: string, sofort?: boolean) => void; info: (h: Handle) => Promise<Info>; weiter: () => void }): Promise<Omit<Extract<Gelesen, { art: "koerper" }>, "format">> {
+  const infos: Info[] = [];
+  for (const [i, h] of handles.entries()) {
+    o.fortschritt(`„${name}“: Teil ${i + 1} von ${handles.length} vermessen …`);
+    infos.push(await o.info(h));
+  }
+  o.weiter();
+  const instanzen = s.instanzen.filter((x) => infos[x.koerper]?.art === "koerper" && infos[x.koerper].koerper > 0);
+  if (!instanzen.length) throw fehler(`„${name}“ enthält keine Volumenkörper (nur Flächen oder Kanten) – importiert werden nur geschlossene Solids`);
+  const warnungen = s.beschaedigt ? [`${s.beschaedigt} beschädigte${s.beschaedigt === 1 ? "r" : ""} Körper ausgelassen (ungültige Geometrie in der Datei)`] : [];
+  const lage = (x: ImportStruktur["instanzen"][number]) => x.lage && { lage: x.lage };
+  if (instanzen.length < 2 || instanzen.every((x) => !nameBereinigt(x.name)))
+    return { art: "koerper", teile: instanzen.map((x) => ({ handle: handles[x.koerper], info: infos[x.koerper], ...lage(x) })), warnungen };
+  const teile = instanzen.map((x) => {
+    const n = nameBereinigt(x.name);
+    return { handle: handles[x.koerper], info: infos[x.koerper], ...(n && { name: n }), pfad: x.pfad.map((p) => nameBereinigt(p.name) || nameBereinigt(p.instanz)), knoten: x.knoten, ...lage(x) };
+  });
+  return { art: "koerper", teile, warnungen, baugruppe: { definitionen: new Set(instanzen.map((x) => x.koerper)).size, weg: "kern" }, bezug: true };
 }
 
 // Struktur lesen und zuordnen. gelesen null = flach weiter (keine Baugruppe, unbrauchbar oder nicht zuzuordnen);

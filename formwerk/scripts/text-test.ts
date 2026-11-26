@@ -1,10 +1,10 @@
-// Text zu Objekt (Plan „Ideen 1–10“ W3-3, §9 Frage 14): Schriften, Satz, Kontur, Erzeuger „text“, Text auf Fläche.
+// Text zu Objekt: Schriften, Satz, Kontur, Erzeuger „text“, Text auf Fläche.
 // Sollwerte analytisch aus der Testschrift (src/text/testschrift.ts: bekannte Umrisse, Vorschübe, Kerning) bzw.
 // gegen eine zweite, unabhängige Schriftbibliothek (opentype.js) – nie aus dem Ergebnis selbst.
 //   1. rein: Schriftordner, Kopf-Leser (TTF/TTC/WOFF/WOFF2), „I“/„H“/„O“/„D“ analytisch, Laufweite ± 0,01,
 //      Kerning, Zeilen, Ausrichtung, Kursiv, fehlende Zeichen und Schriften → Meldung, Suche, Plan, Machbarkeit,
 //      variable Schriften, Korpus aller installierten Schriften (Fehlerquote 0)
-//   2. Kern: erhaben/Sockel/graviert/Fase analytisch, Text auf Fläche (Boolean, flach), G1-Ablauf, Skript-Beispiele
+//   2. Kern: erhaben/Sockel/graviert/Fase analytisch, Text auf Fläche (Boolean, flach), Erzeuger-Ablauf, Skript-Beispiele
 //   node scripts/text-test.ts               → rein + Kern (WASM)
 //   node scripts/text-test.ts --kern=nativ  → rein + Kern (fwkern)
 //   --ohne-korpus                           → ohne den Korpus der installierten Schriften
@@ -375,7 +375,7 @@ await test("Fragen: Text in der Leiste (erstes Textfeld), Höhe/Tiefe als Zahlen
   for (const x of f.gruppen!) assert.ok(!["x", "y", "z"].includes(x.taste ?? ""), x.id);
 });
 
-// F13: feste Grenzen statt Druckerprofil – Steg 0,4 · Spalt 0,4 · Wand 0,9 (daten/startwerte.ts, grenze)
+// druckerfrei: feste Grenzen statt Druckerprofil – Steg 0,4 · Spalt 0,4 · Wand 0,9 (daten/startwerte.ts, grenze)
 await test("Machbarkeit mit festen Grenzen: dünner Steg nicht machbar (mit Mindesthöhe), dünne Gravur → Spalt-Warnung", async () => {
   // Stamm 30 Einheiten bei 7 mm = 0,3 mm < stegMin 0,4 bzw. < spaltMin 0,4
   const duenn = await schriftAusDaten(testTtf({ ...TS, stamm: 30 }));
@@ -487,7 +487,7 @@ katalogAnmelden();
 grundwerkzeugeAnmelden();
 erzeugerBearbeitenAnmelden();
 erzeugerMethodenAnmelden();
-if (!befehl(TEXT_KATALOG.id)) befehlAnmelden(TEXT_KATALOG); // bis der Integrator den Katalog-Eintrag einträgt
+if (!befehl(TEXT_KATALOG.id)) befehlAnmelden(TEXT_KATALOG); // falls der Katalog den Eintrag nicht schon hat
 textAnmelden();
 textAnmelden(); // zweimal: nichts doppelt
 
@@ -559,7 +559,7 @@ try {
     istVolumen(k.volumen, (7 + 17) * 2, "Scherung und Laufweite flächentreu");
   });
 
-  await test(`[${kernArt}] Louis' Schild: „FORMWERK“ 2 mm erhaben in einer echten Schrift – V = Konturfläche · 2, mit Fase und als Gravur`, async () => {
+  await test(`[${kernArt}] Schild: „FORMWERK“ 2 mm erhaben in einer echten Schrift – V = Konturfläche · 2, mit Fase und als Gravur`, async () => {
     const sys = await sc.schriftenEinlesen();
     const echt = ["DejaVu Sans Bold", "Liberation Sans Bold", "Noto Sans Bold", "Arial Bold"].map((n) => sys.schriften.find((x) => x.name === n)).find(Boolean);
     if (!echt) return console.log("  (übersprungen: keine der Standardschriften installiert)");
@@ -588,7 +588,7 @@ try {
     istVolumen(g.i.volumen, rr(gr.max[0] - gr.min[0] + 8, gr.max[1] - gr.min[1] + 8, 2) * 3 - a * 1, "V Gravur");
   });
 
-  // ── Rahmen: Text auf Fläche, G1-Ablauf, Skript-Beispiele ──
+  // ── Rahmen: Text auf Fläche, Erzeuger-Ablauf, Skript-Beispiele ──
   type K = Extract<SzObjekt, { art: "koerper" }>;
   const SCHRIFT_TS = "schrift=Formwerk Test Regular"; // Standard wäre die erste der Liste (Sammlung Breit, Stamm 200)
   const schlaf = (ms = 0) => new Promise((r) => setTimeout(r, ms));
@@ -697,7 +697,7 @@ try {
       assert.equal(m.split("ragt über den Körper hinaus").length - 1, 1, `Lauf ${i + 1}: ${m}`);
     }
   });
-  await test(`[${kernArt}] G1: Text anlegen, Parameter ändern (ein Schritt, Id bleibt), Esc ohne Reste`, async () => {
+  await test(`[${kernArt}] Text anlegen, Parameter ändern (ein Schritt, Id bleibt), Esc ohne Reste`, async () => {
     await neueSzene();
     const r = await bedienen(TEXT_KATALOG.id, ["text=IH", SCHRIFT_TS, "7 2", "fertig"]);
     assert.equal(r.status, "fertig");

@@ -1,4 +1,4 @@
-// Wo im Protokoll Handles stehen – und die K6-Umschreibtabelle, die darauf aufbaut (Plan §2.3, K6 Nr. 3).
+// Wo im Protokoll Handles stehen – und die Umschreibtabelle des Speicher-Neustarts (K6, kern2/client.ts), die darauf aufbaut.
 //
 // Normalfall nach einem Worker-Neustart: Der neue Worker liest jedes Handle unter derselben Nummer (lesen {handle}).
 // Kann er das nicht (fwkern ignoriert das Feld), hält PortKern eine Tabelle extern ↔ intern: Szene, Verlauf und
@@ -20,15 +20,15 @@ export const ANFRAGE_HANDLES: Pfade = {
   hochziehen: ["profil", "boolean.ziel"],
   boolean: ["ziel", "werkzeuge[]"],
   rundung: ["koerper"], fase: ["koerper"], drehen: ["profil"],
-  flaechenVersetzen: ["koerper"], schale: ["koerper"], // F13 A4/A7
-  einbacken: ["handle"], tessellieren: ["handle"], info: ["handle"], schreiben: ["handle"],
+  flaechenVersetzen: ["koerper"], schale: ["koerper"],
+  einbacken: ["handle"], tessellieren: ["handle"], info: ["handle"], huelle: ["handle"], schreiben: ["handle"],
   messen: ["a.handle", "b.handle"],
   exportieren: ["handles[]"], sichern: ["handles[]"],
   aufraeumen: ["lebend[]"], freigeben: ["handles[]"],
 };
 
 export const ERGEBNIS_HANDLES: Pfade = {
-  status: [], tessellieren: [], info: [], messen: [], schreiben: [], exportieren: [], aufraeumen: [], sichern: [], freigeben: [], zaehler: [],
+  status: [], tessellieren: [], info: [], huelle: [], messen: [], schreiben: [], exportieren: [], aufraeumen: [], sichern: [], freigeben: [], zaehler: [],
   primitiv: ["koerper"], kurve: ["kurve"], regionen: ["regionen[]"], importieren: ["koerper[]"],
   hochziehen: ["koerper"], boolean: ["koerper"], rundung: ["koerper"], fase: ["koerper"], drehen: ["koerper"],
   flaechenVersetzen: ["koerper"], schale: ["koerper"],

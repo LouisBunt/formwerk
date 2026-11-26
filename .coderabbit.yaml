@@ -1,11 +1,15 @@
 # yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
 # KI-Review für jeden PR (CodeRabbit). Die Regeln stehen in AGENTS.md und CONTRIBUTING.md; hier nur, worauf das
-# Review besonders achten soll. Die CodeRabbit-App installiert der Maintainer (entwurf/oeffentlich-schritte.md).
+# Review besonders achten soll. Die CodeRabbit-App installiert ein Maintainer im Repo.
+# Jeder Schlüssel ist gegen das Schema oben geprüft (Stand 16.11.2026); neue Schlüssel bitte ebenso.
 language: de-DE
 tone_instructions: "Freundlich und knapp, auf Deutsch. Viele Beitragende arbeiten mit KI-Agenten: konkrete Fundstellen statt Allgemeinplätze."
 reviews:
   profile: chill
-  request_changes_workflow: false
+  # CodeRabbit kommentiert nur und gibt nie selbst frei: die Zustimmung zu einem PR kommt von einem Maintainer.
+  # (Ersetzt den veralteten Schlüssel request_changes_workflow.)
+  auto_approvals:
+    enabled: false
   high_level_summary: true
   poem: false
   review_status: true
@@ -15,6 +19,8 @@ reviews:
     drafts: false
     ignore_usernames:
       - "dependabot[bot]"
+  # Vom Review ausgenommen ist nur Gebautes und maschinell Erzeugtes. Die Plugins unter formwerk/plugins/ sind
+  # Quelltext – auch große plugin.js-Dateien – und bleiben im Review.
   path_filters:
     - "!**/node_modules/**"
     - "!**/dist/**"
@@ -24,10 +30,13 @@ reviews:
     - "!**/.e2e-ergebnisse/**"
     - "!**/package-lock.json"
     - "!drittanbieter/Cargo.lock"
-    - "!native/package-lock.json"
     - "!formwerk/src/loeser/wasm/**"
-    - "!native/bench-*.json"
     - "!**/*.wasm"
+    - "!native/bench-*.json"
+    - "!formwerk/tests/oracle/**/teil.scad"
+    - "!**/*.step"
+    - "!**/*.brep"
+    - "!**/*.igs"
   path_instructions:
     - path: "**"
       instructions: |
@@ -57,7 +66,7 @@ reviews:
         umbenennen oder Pflichtfelder dazu. Jede Änderung braucht beide Kerne (WASM und native/). Geschützter Bereich.
     - path: "formwerk/src/fern/protokoll.ts"
       instructions: |
-        Fern-Protokoll v2 nur additiv: Methoden, FEHLER-Nummern und Pflichtfelder nie umbenennen oder umnummerieren.
+        Fern-Protokoll (Version 3) nur additiv: Methoden, FEHLER-Nummern und Pflichtfelder nie umbenennen oder umnummerieren.
         Neue optionale Parameter an bestehenden Methoden brauchen einen FAEHIGKEITEN-Eintrag hier UND in
         formwerk/electron/fern/methoden.cjs (gleiche Reihenfolge) sowie FAEHIGKEIT_PARAMS in src/fern/abgleich.ts.
     - path: "formwerk/electron/fern/methoden.cjs"
@@ -81,8 +90,56 @@ reviews:
         und Vorlagen müssen in die genauen Listen von scripts/befehle-test.ts.
     - path: "formwerk/src/erzeuger/**"
       instructions: |
-        ErzeugerDef: plan() bleibt rein (ohne Kern), bauen() belegt jeden neuen Handle mit o.belegen; Parameteränderungen
-        erhöhen version und liefern migrieren. Tests mit analytischen Sollwerten in WASM und nativ.
+        Rahmen und noch eingebaute Erzeuger; neue Erzeuger entstehen als Zell-Plugin unter formwerk/plugins/, nicht hier.
+        ErzeugerDef: plan() bleibt rein (ohne Kern), bauen() belegt jeden neuen Handle mit o.belegen.
+        Ändert sich, was Parameter bedeuten: version erhöhen und migrieren(alt, von) liefern – sonst ist ein Objekt der
+        älteren Version nur lesbar. Kommt nur ein Parameter dazu, bleibt version stehen: Er bekommt im Schema eine
+        Vorgabe (.default(…)), die die bisherige Form ergibt. Tests mit analytischen Sollwerten in WASM und nativ.
+    - path: "formwerk/plugins/**"
+      instructions: |
+        Mitgelieferte Zell-Plugins (docs/plugins.md#aufbau-eines-plugins): je Ordner plugin.json (id = Ordnername,
+        api: 1) und plugin.js.
+        plugin.js ist EINE eigenständige ESM-Datei ohne import/require – Quelltext, auch wenn sie groß ist.
+        - Plan und Bau müssen übereinstimmen: was plan(p) an Maßen, Info und Volumen nennt, baut bauen() wirklich.
+          Schlüssel für kern.cache.teil nennen jedes Maß, das den Körper bestimmt.
+        - Arten (art) und Parameter-Schlüssel nie umbenennen oder entfernen, vorhandene nicht umdeuten, version nicht
+          erhöhen: gespeicherte Projekte hängen daran. Neue Parameter nur mit einem Startwert, der die bisherige Form ergibt.
+        - Keine fremden Modelle, kein fremder Code. Maße fremder Systeme nur als Fakten mit Quelle. Marken nur
+          beschreibend („passt zu …“) mit dem Zusatz „keine Verbindung zu …“; Befehlsnamen neutral.
+        - Tests in formwerk/scripts/<id>-test.ts: Sollwerte unabhängig vom Plan des Plugins hergeleitet (Formel im
+          Test), in beiden Kernen (zweiter Lauf mit --kern=nativ), eingehängt in test:alle.
+    - path: "formwerk/plugins/formwerk.d.ts"
+      instructions: |
+        Öffentliche Plugin-API (api: 1) für Autoren – nur additiv: nichts umbenennen oder entfernen, keine neuen
+        Pflichtfelder, keine geänderte Bedeutung. Jede Angabe muss zur Umsetzung passen (src/plugins/bruecke.ts,
+        src/plugins/leitung.ts, electron/zelle/laufzeit.js); was noch nicht geht, steht als „noch nicht unterstützt“ da.
+    - path: "formwerk/src/plugins/**"
+      instructions: |
+        SICHERHEITSGRENZE zwischen Plugin-Zelle und Kern. Alles aus der Zelle ist ungeprüft (Beschreibung, Plan,
+        Ergebnis, Kern-Anfrage, Fehlertext). Sag es zuerst, wenn ein PR eine Prüfung, Grenze oder Frist lockert.
+        - Größe und Form prüfen, bevor etwas verarbeitet, gespeichert oder angezeigt wird (BRUECKE_GRENZEN, GRENZEN,
+          FLUT); nur schlichte Daten annehmen, Texte kürzen.
+        - Jeder Ruf in die Zelle hat eine Frist (FRISTEN); nach einer Störung wird der Worker beendet.
+        - Keine Handles ohne Vermittler: nur Handles des eigenen Baus, nur Kern-Arten aus ERLAUBT; der Kern-Port
+          verlässt den Wirt nie.
+        - Keine neuen Wege aus der Zelle: keine Methode, die Pfad, Host oder Programm entgegennimmt. Neue Anfragen
+          und geänderte Grenzen brauchen einen Fall in scripts/zelle-test.ts oder scripts/bruecke-test.ts.
+    - path: "formwerk/electron/zelle/**"
+      instructions: |
+        Läuft IN der Zelle (laufzeit.js im Worker des Plugins, zelle.js im iframe) und ist damit Plugin-Gebiet: ein
+        Plugin kann diese Laufzeit verbiegen. Eine Prüfung nur hier schützt nichts – sie muss auf der Kern-Seite stehen
+        (src/plugins/leitung.ts, vermittler.ts, bruecke.ts). zelle.js wertet nie Plugin-Code aus. Die Art-Regel (ART)
+        bleibt gleich mit bruecke.ts und leitung.ts (scripts/bruecke-test.ts).
+    - path: "formwerk/electron/zelle.cjs"
+      instructions: |
+        Hauptprozess-Seite der Zellen, Sicherheitsgrenze: Zellen-CSP als Antwort-Header, Wachen gegen Netz, Navigation,
+        Fenster, Rechte, Geräte und Downloads. Keine Wache lockern oder entfernen, keine Ausnahme für Zellen-Hosts
+        (app://zelle-<id>). Der app://-Handler liefert nur echte Dateien unter seiner Wurzel aus (nach realpath).
+    - path: "formwerk/electron/plugin-regal.cjs"
+      instructions: |
+        Lädt und installiert Plugins, Sicherheitsgrenze zum Dateisystem: Id-Regeln, Größengrenzen, nur normale Dateien
+        ohne Verweise (O_NOFOLLOW); aus einem .fwplugin werden nur fest bekannte Dateinamen geschrieben, nie ein Pfad
+        aus dem Zip. Plugin-Code wird hier nie ausgeführt. Ein ersetzter Plugin-Ordner darf nie verloren gehen.
     - path: "formwerk/scripts/**/*-test.*"
       instructions: |
         Sollwerte analytisch ausrechnen, nie aus dem Ergebnis abschreiben. Neue Fälle in die vorhandene Testdatei des

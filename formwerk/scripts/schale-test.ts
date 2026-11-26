@@ -1,4 +1,4 @@
-// Schale (F13 A7, bearbeiten.schale) – gegen den Kern, wie per Fern bedient (Körper + offene Fläche gewählt, „2“,
+// Schale (bearbeiten.schale) – gegen den Kern, wie per Fern bedient (Körper + offene Fläche gewählt, „2“,
 // „richtung=…“, „fertig“). Der Kernvertrag `schale` steht in vertrag-test.ts. Sollwerte analytisch:
 //   1. Quader 40×20×10, Oberseite offen, 2 innen → V = 8 000 − 36·16·8 = 3 392
 //   2. Außen → V = 44·24·12 − 8 000 = 4 672

@@ -1,4 +1,4 @@
-// Konstruktionsebenen (F11 A2): Geometrie, Ableiten aus dem Bezug und Nachführen beim Übernehmen – rein, ohne Kern.
+// Konstruktionsebenen: Geometrie, Ableiten aus dem Bezug und Nachführen beim Übernehmen – rein, ohne Kern.
 //
 // Eine Ebene (Objektart „ebene“) hat optional einen Bezug: versetzt zu einer ebenen Körperfläche, zum Bett oder zu einer
 // anderen Ebene (art flaeche/bett/ebene, Versatz in mm), mittig zwischen zwei ebenen Flächen (mitte) oder im Winkel an
@@ -169,7 +169,7 @@ function rollenTag(o: SzObjekt | undefined, rolle: string): Tag | undefined {
 // Ebenen der neuen Szene nachführen (Haken in uebernehmen). `alt` ist der Stand vor dem Schritt. Ebenen, deren Bezug
 // selbst eine Ebene ist, kommen nach ihr dran (Ketten), Kreise kann es nicht geben (nur vorhandene Objekte sind Ziel).
 export function ebenenNachfuehren(alt: Szene, neu: Szene, h: NachfuehrHilfe): { szene: Szene; hinweise: string[] } {
-  // Skizzen mit Bezug (F11 B1) folgen genauso; ihre Elemente bleiben in Ebenenkoordinaten gleich
+  // Skizzen mit Bezug folgen genauso; ihre Elemente bleiben in Ebenenkoordinaten gleich
   const ebenen = [...neu.objekte.values()].filter((o): o is EbenenObjekt => (o.art === "ebene" || o.art === "skizze") && !!o.bezug);
   if (!ebenen.length) return { szene: neu, hinweise: [] };
   let s = neu;

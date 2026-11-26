@@ -1,11 +1,11 @@
-// Direktes Anfassen (F13 A3–A6) in der echten App:
-//   Teil 1 (A3): Quader mit M (Bezug Mitte) aufziehen – „0 0“, „40 20“, „10“ → Hülle (−20, −10, 0)–(20, 10, 10), ein
+// Direktes Anfassen in der echten App:
+//   Teil 1: Quader mit M (Bezug Mitte) aufziehen – „0 0“, „40 20“, „10“ → Hülle (−20, −10, 0)–(20, 10, 10), ein
 //                Erzeuger; Umschalt+E → Breite 60 → Hülle x −30 … 30 (die Mitte bleibt), Strg+Z → wieder 40.
-//   Teil 2 (A4): Quader 40 × 20 × 10 wählen, die Oberseite überfahren → Wandpfeil; am Pfeil +5 ziehen → Hülle z 0 … 15,
+//   Teil 2: Quader 40 × 20 × 10 wählen, die Oberseite überfahren → Wandpfeil; am Pfeil +5 ziehen → Hülle z 0 … 15,
 //                ein Schritt; Strg+Z → z 0 … 10.
-//   Teil 3 (A5): Quader wählen → Etiketten „40 mm“, „20 mm“, „10 mm“; „40“ anklicken, „60⏎“ → Hülle 60 breit, symmetrisch
+//   Teil 3: Quader wählen → Etiketten „40 mm“, „20 mm“, „10 mm“; „40“ anklicken, „60⏎“ → Hülle 60 breit, symmetrisch
 //                (x −10 … 50), parametrisch; Strg+Z.
-//   Teil 4 (A6): Kanten-Modus, obere Vorderkante wählen → Raute; 2 mm entlang der Halbierenden ziehen → Rundung r 2
+//   Teil 4: Kanten-Modus, obere Vorderkante wählen → Raute; 2 mm entlang der Halbierenden ziehen → Rundung r 2
 //                (V = 8 000 − (4 − π)·40); Strg+Z; noch einmal mit C während des Ziehens → Fase 2 (V = 8 000 − 80).
 // Die Geometrie prüfen scripts/grundkoerper-test.ts, pushpull-test.ts, masse-test.ts und kantengriff-test.ts (beide
 // Kerne); hier geht es um Tasten, Felder, Griffe und Etiketten.
@@ -96,7 +96,7 @@ test.afterAll(async () => {
   await s?.beenden();
 });
 
-test("Teil 1 (A3): Quader mit M über die Mitte aufziehen, Umschalt+E → Breite 60, die Mitte bleibt; Strg+Z", async () => {
+test("Teil 1: Quader mit M über die Mitte aufziehen, Umschalt+E → Breite 60, die Mitte bleibt; Strg+Z", async () => {
   await befehlSuchen("quader", "koerper.quader");
   await s.seite.keyboard.press("m"); // Bezug: Mitte
   await expect.poll(async () => (await szene()).hinweis).toContain("Mitte der Grundfläche");
@@ -137,7 +137,7 @@ test("Teil 1 (A3): Quader mit M über die Mitte aufziehen, Umschalt+E → Breite
   await expect.poll(async () => (await szene()).befehl).toBeNull();
 });
 
-test("Teil 2 (A4): Oberseite überfahren → Wandpfeil; +5 ziehen → Hülle z 0 … 15 (ein Schritt); Strg+Z → z 0 … 10", async () => {
+test("Teil 2: Oberseite überfahren → Wandpfeil; +5 ziehen → Hülle z 0 … 15 (ein Schritt); Strg+Z → z 0 … 10", async () => {
   await neueSzene();
   const q = await quader40();
   expect((await szene()).auswahl.objekte).toEqual([q.id]);
@@ -157,7 +157,7 @@ test("Teil 2 (A4): Oberseite überfahren → Wandpfeil; +5 ziehen → Hülle z 0
   expect(nahe(h.min, [0, 0, 0]) && nahe(h.max, [40, 20, 10]), JSON.stringify(h)).toBe(true);
 });
 
-test("Teil 3 (A5): Etikett „40 mm“ anklicken, „60⏎“ → Breite 60 symmetrisch (x −10 … 50); Strg+Z", async () => {
+test("Teil 3: Etikett „40 mm“ anklicken, „60⏎“ → Breite 60 symmetrisch (x −10 … 50); Strg+Z", async () => {
   await neueSzene();
   const q = await quader40();
   expect((await szene()).auswahl.objekte).toEqual([q.id]);
@@ -178,7 +178,7 @@ test("Teil 3 (A5): Etikett „40 mm“ anklicken, „60⏎“ → Breite 60 symm
   expect(nahe(h.min, [0, 0, 0]) && nahe(h.max, [40, 20, 10]), JSON.stringify(h)).toBe(true);
 });
 
-test("Teil 4 (A6): Kante wählen → Raute; 2 mm ziehen → Rundung r 2; mit C während des Ziehens → Fase 2", async () => {
+test("Teil 4: Kante wählen → Raute; 2 mm ziehen → Rundung r 2; mit C während des Ziehens → Fase 2", async () => {
   await neueSzene();
   await quader40();
   await canvas().hover();
@@ -204,4 +204,33 @@ test("Teil 4 (A6): Kante wählen → Raute; 2 mm ziehen → Rundung r 2; mit C w
   await zurueck();
   await canvas().hover();
   await s.seite.keyboard.press("1");
+});
+
+// Tour und Hilfe sagen „Maße tippen („40 20“) und Enter“. Mehrere Maße in EINEM Feld füllen
+// dieses und die folgenden (rahmen.ts zahlenVerteilen) – bisher war „40 20“ im ersten Feld ein Fehler.
+test("Maße in einem Feld: „0 0“⏎ „40 20“⏎ „10“⏎ baut den Quader 40 × 20 × 10 – auch „40x20“; zu viele Maße färben das Feld rot", async () => {
+  for (const mass of ["40 20", "40x20"]) {
+    await neueSzene();
+    await befehlSuchen("quader", "koerper.quader");
+    for (const t of ["0 0", mass, "10"]) {
+      await s.seite.keyboard.type(t);
+      await s.seite.keyboard.press("Enter");
+    }
+    await ruhig();
+    await expect.poll(async () => (await szene()).befehl).toBeNull();
+    const k = await koerper();
+    expect(k, mass).toHaveLength(1);
+    const h = await huelle(k[0]);
+    expect(nahe(h.min, [0, 0, 0]) && nahe(h.max, [40, 20, 10]), `${mass}: ${JSON.stringify(h)}`).toBe(true);
+  }
+  await neueSzene();
+  await befehlSuchen("quader", "koerper.quader");
+  await s.seite.keyboard.type("1 2 3 4 5"); // mehr Maße, als der Startpunkt Felder hat
+  await s.seite.keyboard.press("Enter");
+  await expect(s.seite.locator(".befehlsleiste .feld input.falsch")).toHaveCount(1);
+  expect((await szene()).befehl).toBe("koerper.quader");
+  await s.seite.keyboard.press("Escape");
+  await s.seite.keyboard.press("Escape");
+  await expect.poll(async () => (await szene()).befehl).toBeNull();
+  expect(await koerper()).toHaveLength(0);
 });

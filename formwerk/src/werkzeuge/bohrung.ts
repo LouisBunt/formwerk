@@ -1,8 +1,8 @@
 import { entfernenMitElementen, kreiseIn } from "../skizze/skizze.ts";
 import { minus, mal, punkt as skalar } from "./mathe.ts";
 import { BohrungVorgabenSchema } from "../daten/schema.ts";
-// Bohrungs-Assistent v1 (entwurf/kritik.md §4/§5 P10, bohrung.md §1–§2): normgerechte Löcher für Schrauben,
-// Muttern und Einschmelzmuttern, Maße inklusive Zugaben (F13: Abschnitt „Zugaben“ mit Startwerten, gemerkt in den
+// Bohrungs-Assistent v1: normgerechte Löcher für Schrauben,
+// Muttern und Einschmelzmuttern, Maße inklusive Zugaben (Abschnitt „Zugaben“ mit Startwerten, gemerkt in den
 // Bohrungs-Vorgaben; Schalter „Zugaben aus (Normmaß)“ für Slicer mit eigenem Lochausgleich).
 // Bedienung wie Plasticity (alles in der Befehlsleiste) mit den Optionen eines Fusion-Bohrungsdialogs:
 //   Größe G · Typ T · Passung P · Gewindeart A · Ende D (durch Wand / durch alles / Tiefe) in der Leiste,
@@ -17,7 +17,7 @@ import { BohrungVorgabenSchema } from "../daten/schema.ts";
 // unverändertem Zustand weiter, keine Fehler-Meldung (Skripte sehen die Ablehnung an der Anforderung; über
 // befehl.ausfuehren mit Antwortliste bricht die Fern-Schicht dann ab, weiter geht es nur mit befehl.antworten).
 // Geometrie: unveränderlicher Plan → Segmente (bohrgeometrie.ts) → Werkzeugkörper aus Kern-Anfragen im lokalen
-// System des Körpers (Werkzeugbau G5: Cache, k.belegen, Eigentumsregel) → EIN Boolean für alle Löcher. Übernommen
+// System des Körpers (Werkzeugbau: Cache, k.belegen, Eigentumsregel) → EIN Boolean für alle Löcher. Übernommen
 // wird flach (Erzeuger, Merkmale und basis fallen weg – merkmale.ts) mit unveränderter Platzierung. Bohrungen sind
 // in v1 nicht nachträglich bearbeitbar (Rückgängig + neu).
 
@@ -127,7 +127,7 @@ function gemerkt<T>(ort: BohrOrt, schluessel: string, f: () => T): T {
   return m.get(schluessel) as T;
 }
 
-// Überstand der Werkzeuge vor der Fläche (mm), wie bohrung.md §2.1: Kegelsenkung und Einführfase laufen dort mit
+// Überstand der Werkzeuge vor der Fläche (mm): Kegelsenkung und Einführfase laufen dort mit
 // 45° weiter – mit 0,5 mm fräste der Kegel eine Kerbe in eine Wand, die bis 0,5 mm neben dem Senkungsrand steht
 const UEBERSTAND_EINTRITT = 0.1;
 
@@ -324,7 +324,7 @@ export function verlaufsName(v: Readonly<BohrungVorgaben>, anzahl: number): stri
   return `Bohrung ${anzahl > 1 ? `${anzahl}× ` : ""}${groesseText(v.groesse)} ${typ}${mutter}`;
 }
 
-// Flächenfarben über die Historie des Booleans nachführen – seit W2-1 allgemein in merkmale.ts (tagsNachfuehren)
+// Flächenfarben über die Historie des Booleans nachführen – allgemein in merkmale.ts (tagsNachfuehren)
 export { farbenNachfuehren } from "./merkmale.ts";
 
 // Vorschlag, wenn „Tiefe“ ohne Zahl gewählt wird: Einsatz = seine Tasche, sonst Platz für Kopf/Mutter + 1,5·d
@@ -562,7 +562,7 @@ function orteLinien(p: Plan): Vec3[][] {
 
 // ── Kern: Werkzeugkörper und Boolean ──────────────────────────────────────────────────────────────────────
 
-// Werkzeuge baut der Werkzeugbau (G5, werkzeugbau.ts) mit Teil-Cache je Befehlslauf: gleiche Werkzeuge (gleiche
+// Werkzeuge baut der Werkzeugbau (werkzeugbau.ts) mit Teil-Cache je Befehlslauf: gleiche Werkzeuge (gleiche
 // Segmente am gleichen Ort) nur einmal, Zwischenstände (Tropfen: Kurven, Region) gleich wieder frei, alles belegt
 // (k.belegen) und am Laufende nach der Eigentumsregel freigegeben.
 // Alle Löcher des Plans in EINEM Boolean vom Ziel (lokal, ohne einbacken) abziehen. Die Sitzung hält die Werkzeuge,
@@ -599,7 +599,7 @@ async function bohrung(k: Kontext) {
   let daten: KoerperDaten | null = null;
   let kreiseBehalten = false;
   let kreiseDa = false;
-  let netzZiel: NetzObjekt | null = null; // F13 A8: die Löcher gehen in diesen Netzkörper (ziel ist dann sein Stellvertreter)
+  let netzZiel: NetzObjekt | null = null; // die Löcher gehen in diesen Netzkörper (ziel ist dann sein Stellvertreter)
 
   const wirksameZugabe = (): Zugabe => (vorgaben.zugabenAus ? ohneZugaben(vorgaben.zugabe) : { ...vorgaben.zugabe });
   const eingabe = (t: number | null = tiefe): PlanEingabe => ({ ziel, daten, vorgaben: { ...vorgaben, zugabe: { ...vorgaben.zugabe } }, tiefe: t, orte: [...orte], zugabe: wirksameZugabe() });
@@ -610,7 +610,7 @@ async function bohrung(k: Kontext) {
   // (ohne offene Frage überschriebe jedes k.ablehnen das vorige).
   const z0 = k.zustand();
   const gruende: string[] = [];
-  // Kandidaten: freie Kreis-Kurven und die Kreise gewählter Skizzen (F11 B1; mit gewählten Elementen nur diese)
+  // Kandidaten: freie Kreis-Kurven und die Kreise gewählter Skizzen (mit gewählten Elementen nur diese)
   const kandidaten: { verweis: string; name: string; mitte: () => Promise<Vec3 | null> }[] = [];
   for (const id of z0.auswahl.objekte) {
     const kr = z0.szene.objekte.get(id);
@@ -639,7 +639,7 @@ async function bohrung(k: Kontext) {
 
   const v = new Vorschau<Plan, KoerperErgebnis>(
     (p) => planRechnen(k, wb, p),
-    (e) => void verdraengtFreigeben(k, [e.koerper]), // überholte Vorschau: Eigentumsregel (G5), nie direkt K0
+    (e) => void verdraengtFreigeben(k, [e.koerper]), // überholte Vorschau: Eigentumsregel, nie direkt freigeben (K0)
   );
   v.onAenderung = (s) => {
     vorschauKoerper.value = s.ergebnis?.koerper ?? null;
@@ -664,7 +664,7 @@ async function bohrung(k: Kontext) {
   // Das Ziel bleibt sichtbar: die Ansicht trifft ausgeblendete Körper nicht (ansicht2 treffer), weitere Klicks
   // gingen sonst durch ihn hindurch aufs Bett – und bohrten von unten. Die Vorschau liegt damit deckungsgleich
   // über dem undurchsichtigen Ziel (ansicht2: Deckkraft 0,85, derselbe polygonOffset wie Körper) und zeigt kaum
-  // mehr als die neuen Kanten; die Löcher selbst zeigt nur das Drahtmodell der Werkzeuge. Offen beim Integrator:
+  // mehr als die neuen Kanten; die Löcher selbst zeigt nur das Drahtmodell der Werkzeuge. Offen:
   // Sobald die Ansicht das Vorschau-Netz als ersetzten Körper trifft, ZIEL_AUSBLENDEN = true.
   const zeigen = (p: Plan) => {
     vorschauErsetzt.value = ZIEL_AUSBLENDEN ? (p.ziel?.id ?? null) : null;
@@ -701,7 +701,7 @@ async function bohrung(k: Kontext) {
       felder: [{ name: "Tiefe", einheit: "mm", ...(tiefe === null ? { platzhalter: "durch" } : { wert: tiefe, platzhalter: `Sackloch ${zahl(tiefe)}` }) }, ...zugabeFelder(vorgaben)],
       fertigErlaubt: orte.length > 0,
       gruppen,
-      // rueckgaengig: Strg+Z im Befehl nimmt das letzte Loch weg (Befehls-Undo, G2a), statt die Bohrung abzubrechen
+      // rueckgaengig: Strg+Z im Befehl nimmt das letzte Loch weg (Befehls-Undo), statt die Bohrung abzubrechen
       ...(orte.length > 0 && { wahl: [{ wert: "zurueck", name: "Letztes Loch weg", taste: "Rücktaste" }], rueckgaengig: "zurueck" }),
       info: infoAus(plan, vorgaben.zugabenAus),
       fang: ["Zentrum"],
@@ -726,7 +726,7 @@ async function bohrung(k: Kontext) {
     const a: Antwort = await k.frage(frage);
 
     if (a.art === "punkt") {
-      // F13 A8: Treffer auf einem Netzkörper (Klick bzw. „@x,y,z|<netz-id>“) – oder schon Löcher im Netz
+      // Treffer auf einem Netzkörper (Klick bzw. „@x,y,z|<netz-id>“) – oder schon Löcher im Netz
       const aufNetz = a.punkt.objekt !== undefined ? k.zustand().szene.objekte.get(a.punkt.objekt) : undefined;
       let r: Awaited<ReturnType<typeof ortAusPunkt>>;
       if (aufNetz?.art === "netz" || netzZiel) {
@@ -750,7 +750,7 @@ async function bohrung(k: Kontext) {
       };
       // Klick auf ein gesetztes Loch (innerhalb des Schaftradius): wieder weg – die getippte Tiefe gilt dann, wenn
       // sie für die übrigen passt. Ein Skript gibt Punkte als Lochorte an, nicht zum Umschalten: dort ablehnen,
-      // sonst fehlte still ein Loch (kritik.md: „ein Loch zu wenig und keiner merkt es“); weg nimmt „zurueck“.
+      // sonst fehlte still ein Loch („ein Loch zu wenig und keiner merkt es“); weg nimmt „zurueck“.
       const rs = (plan.masse?.schaft.d ?? 2) / 2;
       const nah = orte.findIndex((o) => abstand(o.welt.ursprung, r.ort.welt.ursprung) < rs);
       if (nah >= 0 && k.quelle === "fern") {
@@ -847,7 +847,7 @@ async function bohrung(k: Kontext) {
       continue;
     }
     if (netzZiel) {
-      // F13 A8: ein Netz-Boolean, das Ergebnis bleibt ein Netzkörper
+      // ein Netz-Boolean, das Ergebnis bleibt ein Netzkörper
       let neuNetz: NetzObjekt;
       try {
         neuNetz = await netzBohren(k, wb, netzZiel, p.loecher.map((l, i) => ({ segmente: l.aufbau.segmente, sys: p.orte[i].sys })));
@@ -873,7 +873,7 @@ async function bohrung(k: Kontext) {
     const z = k.zustand();
     const alt = z.szene.objekte.get(ziel.id);
     if (alt?.art !== "koerper") throw new Error("Der Zielkörper ist nicht mehr da");
-    // Direktbearbeitung (W2-1, §1.3 Nr. 14): flach – Erzeuger, Merkmale und basis fallen weg (sonst verschluckte ein
+    // Direktbearbeitung: flach – Erzeuger, Merkmale und basis fallen weg (sonst verschluckte ein
     // Nachrechnen aus basis die Löcher); lokal gebohrt, die Platzierung bleibt; Farben und Maße folgen der Historie
     const flach = geometrieErsetzen(z.szene, alt.id, { handle: e.koerper, historien: [e.historie] });
     let szene = flach.szene;

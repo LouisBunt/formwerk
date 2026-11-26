@@ -1,6 +1,6 @@
-// Direkt anfassen (F13 A4/A6): Wandpfeil und Kantengriff – eigene Griffe neben dem Gizmo, immer obenauf (ohne
+// Direkt anfassen: Wandpfeil und Kantengriff – eigene Griffe neben dem Gizmo, immer obenauf (ohne
 // Tiefentest), konstante Bildschirmgröße, greifbar vor dem Körper (Vorrang im Bildschirmraum wie das Gizmo).
-// - Wandpfeil: Fuß in der Mitte einer ebenen Fläche (Zylinder: radial an der Zeigerstelle, F11 B6), zeigt entlang ihrer
+// - Wandpfeil: Fuß in der Mitte einer ebenen Fläche (Zylinder: radial an der Zeigerstelle), zeigt entlang ihrer
 //   Außennormale (Akzentfarbe). Wo er steht, entscheidet die Bindung (bindung2.ts): über der überfahrenen Fläche des
 //   gewählten Körpers bzw. fest an der ersten gewählten Fläche. Ein Zug startet bearbeiten.versatz (pushpull.ts).
 // - Kantengriff: Raute an der Mitte der ersten gewählten Kante, Richtung = Winkelhalbierende nach innen. Ein Zug startet
@@ -85,7 +85,7 @@ export class DirektGriffe {
       const z = this.ziel[art];
       if (!z) continue;
       if (schnittZ !== null && z.punkt[2] > schnittZ + 1e-6) {
-        h.visible = false; // über dem Schnitt (F14): Griffe sind mit dem Modell weg
+        h.visible = false; // über dem Schnitt: Griffe sind mit dem Modell weg
         continue;
       }
       const blick = halbeHoehe !== undefined ? kamera.getWorldDirection(new THREE.Vector3()) : h.position.clone().sub(kamera.position).normalize();

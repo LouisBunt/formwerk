@@ -1,5 +1,4 @@
-// Reparaturkette für Netzkörper (Plan §10 „Netzkörper-Reparatur“, Blender-Erkenntnis 01 §8 – nur die Reihenfolge
-// und die Zahlen, kein Code): lose Teile, Innenflächen, Schweißen, Degenerate, Löcher, Normalen, Volumenvorzeichen.
+// Reparaturkette für Netzkörper (nach Blender „Make Manifold“ – nur die Reihenfolge und die Zahlen, kein Code): lose Teile, Innenflächen, Schweißen, Degenerate, Löcher, Normalen, Volumenvorzeichen.
 // 1. Aufbereiten: exakt verschweißen, entartete/doppelte Dreiecke und lose Punkte weg (netz.ts)
 // 2. Innenflächen: gegensinnige Duplikat-Paare (Doppelwand zweier sich berührender Körper) ganz entfernen
 // 3. Bleiben offene Kanten: Randpunkte nach Abstand verschweißen, Toleranz RELATIV (1e-5 × Diagonale statt 1e-4 mm)

@@ -1,4 +1,4 @@
-// Hauptprozess-Härtung (P5) gegen das echte Electron: Startseite 2.0/0.1, Einzelinstanz-Sperre je Nutzerordner
+// Hauptprozess-Härtung gegen das echte Electron: Startseite 2.0/0.1, Einzelinstanz-Sperre je Nutzerordner
 // (zweiter Start → ein Fenster, Journal bleibt), Übernahme der Sitzung samt Journal nach einem Absturz.
 // Startet selbst statt über appStarten(): braucht feste Nutzerordner und eine Umgebung ohne FORMWERK_UI.
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
@@ -45,7 +45,7 @@ test.afterAll(() => {
   for (const o of ordner) rmSync(o, { recursive: true, force: true });
 });
 
-test("Startseite ist Oberfläche 2.0 – auch mit FORMWERK_UI=1 (die 0.1 ist seit F13 D5 gelöscht)", async () => {
+test("Startseite ist Oberfläche 2.0 – auch mit FORMWERK_UI=1 (die 0.1 ist seit 0.8.6 gelöscht)", async () => {
   test.setTimeout(120_000);
   const a = await starten(neuerOrdner());
   expect(a.seite.url()).toBe("app://bundle/formwerk2.html");
@@ -88,7 +88,7 @@ test("zweiter Start mit demselben Nutzerordner: ein Fenster, Journal und Sitzung
   expect(Object.keys(journal.shapes)).toContain(String(h));
   expect(await volumen(a.seite, h)).toBeCloseTo(1000, 6);
 
-  // Anderer Nutzerordner = eigene Sperre: so laufen E2E-Tests neben Louis' offener App
+  // Anderer Nutzerordner = eigene Sperre: so laufen E2E-Tests neben einer offenen App des Nutzers
   const c = await starten(neuerOrdner());
   expect(await c.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(1);
   await c.app.close();

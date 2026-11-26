@@ -1,10 +1,9 @@
-// F6a: werkstücklokaler Bau, ein Abzug je Körper, optionale Eck-Sockel davor.
-import type { Einlage } from "../../daten/schema.ts";
-import type { Handle, KernV2, Vec3, TagHistorie } from "../../kern2/protokoll.ts";
-import { STARTWERTE } from "../../daten/startwerte.ts";
+// werkstücklokaler Bau, ein Abzug je Körper, optionale Eck-Sockel davor.
+import { type Einlage, STARTWERTE } from "../../api/daten.ts";
+import type { Handle, KernV2, TagHistorie, Vec3 } from "../../api/kern.ts";
 import { BODEN_MIN, type MagnetPlan, SOCKEL_BODEN } from "../../werkzeuge/magnetplan.ts";
-import { plus, mal } from "../../werkzeuge/mathe.ts";
-import type { BauOptionen } from "../typen.ts";
+import { mal, plus } from "../../api/mathe.ts";
+import type { BauOptionen } from "../../api/erzeuger.ts";
 export interface MagnetBau { basis: Handle; orte: Vec3[]; normale: Vec3; plan: MagnetPlan; zFlaeche: number; sockel: boolean; wand: number; innen?: boolean; paar?: string; druckOben: Vec3 }
 export async function magnetBauen(kern: KernV2, e: MagnetBau, o: Pick<BauOptionen, "signal" | "belegen">) {
   if (!e.orte.length) throw new Error("Mindestens einen Magnetort setzen");

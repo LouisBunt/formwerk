@@ -1,4 +1,4 @@
-// Übergabe aus der unsichtbaren Instanz (F12 E1): Louis wählt in der Leiste, die App führt die Wahl selbst aus – sofort
+// Übergabe aus der unsichtbaren Instanz: der Nutzer wählt in der Leiste, die App führt die Wahl selbst aus – sofort
 // oder später, auch wenn der Aufruf des Agenten längst „wartet“ geantwortet hat.
 import { meldung } from "../../befehle/rahmen.ts";
 import { uebergabeAusfuehrerSetzen } from "../../fern/live.ts";
@@ -21,7 +21,7 @@ export function uebergabeEinhaengen(): void {
     const d = await rahmenPlattform.projektLesenPfad(u.pfad);
     const quelle = await projektLesen(d.daten, { verlauf: false });
     const ein = szenenEinfuegen(zustand.peek().szene, quelle);
-    // ein Schritt, von Louis (er hat gewählt)
+    // ein Schritt des Nutzers (er hat gewählt)
     uebernehmen(`Von Claude übernommen: ${u.name}`, { szene: ein.szene, auswahl: { objekte: ein.neu, teile: [] } });
     for (const w of ein.warnungen) meldung.value = { text: w, art: "info" };
     setTimeout(() => void aktiveAnsicht2()?.kameraSetzen({ einpassen: ein.neu }, true), 100);

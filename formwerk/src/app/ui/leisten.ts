@@ -1,4 +1,4 @@
-// Anordnungen der Oberfläche (F14 B2, baut auf F13 A2 auf): rein datengetrieben. Eine Anordnung sagt, welche Elemente an
+// Anordnungen der Oberfläche (baut auf der Kontextleiste auf): rein datengetrieben. Eine Anordnung sagt, welche Elemente an
 // welchem Ort stehen und wie das Raster aussieht; die Oberfläche (App2.tsx) rendert sie aus diesen Daten, die Elemente
 // selbst (Titel, Band, Szenenbaum …) sind einmal gebaut und stehen in allen Anordnungen. Die Werkzeuge kommen aus den
 // Befehlsdaten (typ, kategorie, kontext), nie aus eigenen Listen.
@@ -13,7 +13,7 @@
 // Panels (1.0): sie gelten dann als Standard. `panels` hält je Anordnung das eigene Panel-Layout (panels.ts liest es).
 
 import type { Einstellungen, JsonWert } from "../../daten/schema.ts";
-import { type Befehl, type Kategorie, KATEGORIEN } from "../../befehle/register.ts";
+import { type Befehl, inAnordnung, type Kategorie, KATEGORIEN } from "../../befehle/register.ts";
 
 export const LAYOUT_VERSION = 3;
 export type Anordnung = "werkstatt" | "werkbank" | "gefuehrt" | "klassisch";
@@ -38,7 +38,7 @@ export type Element =
   | "szene" // Szenenbaum mit Merkmalen (Werkstatt)
   | "rechte-spalte" // Eigenschaften bzw. Reiter „Befehl“ mit dem Regler-Panel
   | "export" // „Exportieren“ unten in der rechten Spalte
-  | "rezepte" // Rezept-Regal (F12 F5): Rezepte des Projekts und Vorlagen im Nutzerordner
+  | "rezepte" // Rezept-Regal: Rezepte des Projekts und Vorlagen im Nutzerordner
   | "messen" // 1.1: Panel „Messen“ – letzter Messwert und gemerkte Maße
   | "verlauf"
   | "status"
@@ -47,7 +47,7 @@ export type Element =
   | "schnitt-etikett"
   | "schnittregler"
   | "befehlskarte" // der laufende Befehl mit Feldern als Karte über der Ansicht
-  // Werkbank (F14 B6): Inseln über dem randlosen Modell
+  // Werkbank: Inseln über dem randlosen Modell
   | "kopf-insel" // Logo · Projekt ● · ↶ ↷ · ☰ (Menüleiste klappt aus)
   | "suche" // Suchfeld als Insel
   | "fenster-insel" // Minimieren · Maximieren · Schließen
@@ -56,7 +56,7 @@ export type Element =
   | "kontext-insel" // „Passt zur Auswahl:“ (nur ohne Befehl)
   | "status-chip" // ● Kern bereit · Raster · Fang, Klick klappt den Szenenbaum auf
   | "maushilfe" // „Links drehen · Rechts verschieben · Rad zoomen“
-  // Geführt (F14 B7): Alltagssprache, große Suche, Hinweise am Modell
+  // Geführt: Alltagssprache, große Suche, Hinweise am Modell
   | "kopf-gefuehrt" // Wortmarke + Projekt · große Suche · ☰ Menü · ↶ Rückgängig · ? Hilfe · Fenster
   | "naechster-schritt" // Karte mit dem ersten Hinweis, der einen Knopf hat
   | "tun" // „Was möchtest du tun?“: passende Werkzeuge mit Alltagsnamen
@@ -223,18 +223,18 @@ export const istReiter = (x: unknown): x is ReiterId => typeof x === "string" &&
 
 // Kategorien, die nie in einer Leiste stehen (nur Suche und Menü)
 const NUR_SUCHE: readonly Kategorie[] = ["datei", "bearbeiten", "ansicht"];
-const inLeiste = (b: Befehl) => !b.intern && !b.nichtInLeiste;
+const inLeiste = (b: Befehl, a?: Anordnung) => !b.intern && !b.nichtInLeiste && inAnordnung(b, a);
 
 // Die Werkzeuge eines Reiters, nach Abschnitten; leere Abschnitte entfallen (Modus-Chips bleiben). Reihenfolge der
-// Kategorien, dann der `ids`.
-export function reiterInhalt(r: Reiter, befehle: readonly Befehl[]): { name: string; befehle: Befehl[]; auswahl?: true }[] {
+// Kategorien, dann der `ids`. Mit `anordnung` entfallen Befehle, die dort nicht stehen sollen (Befehl.nurAnordnung).
+export function reiterInhalt(r: Reiter, befehle: readonly Befehl[], anordnung?: Anordnung): { name: string; befehle: Befehl[]; auswahl?: true }[] {
   return r.abschnitte.flatMap((a) => {
     if (a.auswahl) return [{ name: a.name, befehle: [], auswahl: true as const }];
     const aus: Befehl[] = [];
-    for (const k of a.kategorien ?? []) aus.push(...befehle.filter((b) => b.kategorie === k && inLeiste(b) && !a.ohne?.includes(b.id) && !NUR_SUCHE.includes(b.kategorie)));
+    for (const k of a.kategorien ?? []) aus.push(...befehle.filter((b) => b.kategorie === k && inLeiste(b, anordnung) && !a.ohne?.includes(b.id) && !NUR_SUCHE.includes(b.kategorie)));
     for (const id of a.ids ?? []) {
       const b = befehle.find((x) => x.id === id);
-      if (b && inLeiste(b) && !aus.includes(b)) aus.push(b);
+      if (b && inLeiste(b, anordnung) && !aus.includes(b)) aus.push(b);
     }
     return aus.length ? [{ name: a.name, befehle: aus }] : [];
   });
@@ -242,10 +242,10 @@ export function reiterInhalt(r: Reiter, befehle: readonly Befehl[]): { name: str
 
 // ── Klassisch: die Kategorien links ────────────────────────────────────────────────────────────────────────────
 const ALLE = KATEGORIEN.filter((k) => !NUR_SUCHE.includes(k.id)).map((k) => k.id);
-// Die Kategorien mit ihren Befehlen (ohne interne und ohne nichtInLeiste); leere entfallen
-export function kategorienInhalt(befehle: readonly Befehl[], kategorien: readonly Kategorie[] = ALLE): { kategorie: Kategorie; name: string; befehle: Befehl[] }[] {
+// Die Kategorien mit ihren Befehlen (ohne interne, ohne nichtInLeiste und ohne die der Anordnung fremden); leere entfallen
+export function kategorienInhalt(befehle: readonly Befehl[], kategorien: readonly Kategorie[] = ALLE, anordnung?: Anordnung): { kategorie: Kategorie; name: string; befehle: Befehl[] }[] {
   return kategorien.flatMap((k) => {
-    const bs = befehle.filter((x) => x.kategorie === k && inLeiste(x));
+    const bs = befehle.filter((x) => x.kategorie === k && inLeiste(x, anordnung));
     return bs.length ? [{ kategorie: k, name: KATEGORIEN.find((x) => x.id === k)!.name, befehle: bs }] : [];
   });
 }

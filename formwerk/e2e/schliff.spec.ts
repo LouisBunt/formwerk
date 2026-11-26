@@ -2,7 +2,7 @@
 // Rezept-Teil, „Aufnahme beenden“, live.freigeben mit Rückfrage in der Leiste, „Im Slicer öffnen“ (Testmodus startet nichts),
 // Komma-Hinweis im Feld, eigene Farbwelt, hell/dunkel folgt dem System, UI-Skalierung und Schriftgröße, Esc schließt Dialoge
 // und Menüs, Fokus-Ring, keine abgeschnittenen Texte bei 1280 × 720. Fern-Aufrufe per Socket wie rezepte.spec.ts.
-//   npx vite build --outDir <scratch>/dist && FORMWERK_DIST=<scratch>/dist npx playwright test -c e2e/playwright.config.ts e2e/schliff.spec.ts
+//   npx vite build --outDir /tmp/…/dist && FORMWERK_DIST=/tmp/…/dist npx playwright test -c e2e/playwright.config.ts e2e/schliff.spec.ts
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
 import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { createConnection, type Socket } from "node:net";
@@ -249,7 +249,7 @@ test("Themen: eigene Farbwelt (anlegen, Grundton live, löschen), hell/dunkel fo
   await seite.emulateMedia({ colorScheme: "dark" });
   await id("einst-system").check({ force: true });
   await expect(id("einst-system-hell")).toHaveValue("hell");
-  // 1.0-Review: auch die 3D-Fläche folgt dem Systemwechsel (Hintergrund Hell #dfe3e8, Lavendel #000000)
+  // auch die 3D-Fläche folgt dem Systemwechsel (Hintergrund Hell #dfe3e8, Lavendel #000000)
   const ecke = () => fw(seite, (f) => f.bildPunkt(2, 2)) as Promise<[number, number, number] | null>;
   const nah = (p: [number, number, number] | null, soll: [number, number, number]) => !!p && p.every((v, i) => Math.abs(v - soll[i]!) <= 6);
   await seite.emulateMedia({ colorScheme: "light" });
@@ -308,7 +308,7 @@ test("Esc schließt Menü, Kontextmenü, Befehlssuche, Einstellungen und „Übe
   await expect(id("ueber-fenster")).toHaveCount(0);
 });
 
-test("1.0-Review: während der Einführung öffnet Alt kein Hauptmenü darunter; Enter schaltet nur die Tour weiter", async () => {
+test("während der Einführung öffnet Alt kein Hauptmenü darunter; Enter schaltet nur die Tour weiter", async () => {
   await id("menue-hilfe").click();
   await id("menue-eintrag-hilfe.einfuehrung").click();
   const tour = id("tour");
@@ -324,7 +324,7 @@ test("1.0-Review: während der Einführung öffnet Alt kein Hauptmenü darunter;
   await expect(tour).toHaveCount(0);
 });
 
-test("1.0-Review: Rechtsklick auf ein anderes Objekt bei laufendem Werkzeug – Löschen und Duplizieren sind gesperrt (sie gälten der Auswahl)", async () => {
+test("Rechtsklick auf ein anderes Objekt bei laufendem Werkzeug – Löschen und Duplizieren sind gesperrt (sie gälten der Auswahl)", async () => {
   await d.rufen("projekt.neu", { verwerfen: true });
   const a = await quader("A");
   const b = await quader("B", 40);

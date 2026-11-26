@@ -1,6 +1,6 @@
-// Ablage und Anordnung (src/daten/ablage.ts, G8; F13 D4 ohne Druckbett): Ablage rechts der Szene, anordnen von
+// Ablage und Anordnung (src/daten/ablage.ts; druckerfrei ohne Druckbett): Ablage rechts der Szene, anordnen von
 // Exporteinheiten in Reihen ≤ 300 mm um den Ursprung, Flachlage. Rein, ohne Kern:  node scripts/ablage-test.ts
-// Sollwerte von Hand: F1 R8 (Ablage), F5 §8 Nr. 10 (Boden + Deckel nebeneinander), F13 D4 (Reihen ≤ 300, Abstand 10,
+// Sollwerte von Hand: Ablage, Boden + Deckel nebeneinander, Anordnen (Reihen ≤ 300, Abstand 10,
 // mittig um den Ursprung). Jede Matrix wird an den Ecken nachgerechnet, nicht nur ihr Ergebnis.
 import assert from "node:assert/strict";
 import { ablageRechts, anordnen, type Box, type Einheit, flachMatrix, groesse, huelle, type Platz, REIHE_BREITE } from "../src/daten/ablage.ts";
@@ -35,7 +35,7 @@ function pruefePlatz(p: Platz, e: Einheit) {
 }
 const ueberlappen = (a: Box, b: Box, abstand: number) => a.min[0] < b.max[0] + abstand - 1e-9 && b.min[0] < a.max[0] + abstand - 1e-9 && a.min[1] < b.max[1] + abstand - 1e-9 && b.min[1] < a.max[1] + abstand - 1e-9;
 
-test("R8 ablageRechts: Reihe ab x_max + 15, vorn bündig, Abstände 6 bzw. 10, alle z-min 0", () => {
+test("ablageRechts: Reihe ab x_max + 15, vorn bündig, Abstände 6 bzw. 10, alle z-min 0", () => {
   const szene = box(-20, -10, 0, 50, 30, 40);
   const a = einheit("a", box(0, 0, -2, 20, 20, 8)), b = einheit("b", box(5, -5, 10, 15, 5, 30)), c = einheit("c", box(-3, -3, 0, 3, 3, 6));
   for (const abstand of [6, 10]) {
@@ -49,7 +49,7 @@ test("R8 ablageRechts: Reihe ab x_max + 15, vorn bündig, Abstände 6 bzw. 10, a
   assert.deepEqual(ablageRechts(null, [a], { abstand: 6 })[0].min, [0, 0, 0], "leere Szene: ab dem Ursprung");
 });
 
-// F5 §8 Nr. 10: Gehäuse – Boden und Deckel mit gleichem Grundriss (Wand 2), Abstand 10 zwischen den Teilen
+// Gehäuse – Boden und Deckel mit gleichem Grundriss (Wand 2), Abstand 10 zwischen den Teilen
 const gehaeuse = (innenB: number, innenT: number): Einheit[] => {
   const b = innenB + 4, t = innenT + 4;
   return [einheit("boden", box(-b / 2, -t / 2, 0, b / 2, t / 2, 42.2)), einheit("deckel", box(-b / 2, -t / 2, 40, b / 2, t / 2, 42.45))];
@@ -59,7 +59,7 @@ const mitteXY = (ps: readonly Platz[]) => {
   return [(h.min[0] + h.max[0]) / 2, (h.min[1] + h.max[1]) / 2];
 };
 
-test("anordnen F5: 100 × 60 nebeneinander (104 + 10 + 104 = 218 ≤ 300), mittig um den Ursprung, z-min 0", () => {
+test("anordnen Gehäuse: 100 × 60 nebeneinander (104 + 10 + 104 = 218 ≤ 300), mittig um den Ursprung, z-min 0", () => {
   const e = gehaeuse(100, 60);
   const a = anordnen(e, { abstand: 10 });
   assert.equal(REIHE_BREITE, 300);
@@ -146,7 +146,7 @@ test("flachMatrix: n → +Z bzw. −Z mit kleinstem Winkel, starr; entgegengeset
       assert.deepEqual(m.slice(12), [0, 0, 0, 1], "ohne Verschiebung");
     }
   }
-  // Nahe an den Polen kein Schrägstand: (1e-6, 0, ±1) liegt danach exakt auf der Achse (Fund GPT-Review)
+  // Nahe an den Polen kein Schrägstand: (1e-6, 0, ±1) liegt danach exakt auf der Achse
   for (const ziel of [1, -1] as const)
     for (const v of [[1e-6, 0, 1], [1e-6, 0, -1], [0, -3e-9, 1], [2e-12, 1e-12, -1]] as Vec3[]) {
       const m = flachMatrix(v, ziel);

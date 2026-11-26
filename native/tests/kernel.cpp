@@ -678,13 +678,13 @@ int main() {
     invalidTurn({{"profil", nearCrossing},
                  {"achse", {{"punkt", {0, 0, 0}},
                              {"richtung", {std::sin(tilt), 0, std::cos(tilt)}}}}});
-    // Gutachten W0-2 (je Fund ein Regressionstest, dieselben Fälle wie vertrag-test.ts):
+    // Regressionen (je Fehler ein Test, dieselben Fälle wie vertrag-test.ts):
     // 1. Eine Schleife lieferte geometrie_fehlgeschlagen bzw. bei 360° einen „gültigen“ Körper mit Volumen 0.
     const Id loop = curve({{"art", "polylinie"}, {"geschlossen", true},
                         {"punkte", {{5, 0, 0}, {10, 0, 10}, {5, 0, 10}, {10, 0, 0}}}});
     for (double angle : {90., 360.})
       invalidTurn({{"profil", loop}, {"achse", zAxis}, {"winkel", angle}});
-    // Zweitmeinung: Ecken mit Rundungsrauschen (8,399999999999999 gegen 8,4) sind keine Schnitte. Pappus, 90°.
+    // Ecken mit Rundungsrauschen (8,399999999999999 gegen 8,4) sind keine Schnitte. Pappus, 90°.
     {
       const Id triangle = curve({{"art", "polylinie"}, {"geschlossen", true},
                                  {"punkte", {{7.9, 0, 7.6}, {13.4, 0, 5.4}, {8.4, 0, 20.8}}}});
@@ -949,7 +949,7 @@ int main() {
     Json stepInfo = info(imported[0]);
     close(stepInfo.at("volumen"), 6000, "STEP-Roundtrip", 1e-5);
     close(stepInfo.at("min")[0], 7, "STEP-Platzierung", 1e-5);
-    // F0-K: IGES und BREP. Sollwerte analytisch: Quader 10×20×30 = 6000, Würfel 5 = 125, Platzierung x = 7.
+    // IGES und BREP. Sollwerte analytisch: Quader 10×20×30 = 6000, Würfel 5 = 125, Platzierung x = 7.
     auto bytesOf = [](const Json &d) {
       const auto &b = d.get_binary();
       return std::string(b.begin(), b.end());
@@ -1008,7 +1008,7 @@ int main() {
       close(sewnInfo.at("min")[2], 3, "Flächen-IGES-Lage", 1e-5);
 
       // Flächen-IGES mit eingeschlossenem Hohlraum (Würfel 10 mit Würfel-6-Blase): ein Solid, 1000 − 216 = 784
-      // (Review-Fund: jede geschlossene Schale wurde zum eigenen Vollkörper)
+      // (jede geschlossene Schale wurde zum eigenen Vollkörper)
       auto faceIges = [&](const TopoDS_Shape &shape) {
         IGESControl_Writer writer("MM", 0);
         writer.AddShape(shape);
@@ -1062,7 +1062,7 @@ int main() {
       require(bytesOf(again.at("daten")) == bytesOf(brep.at("daten")),
               "BREP-Roundtrip nicht bitgenau");
       // Wurzel mit Tabulator bzw. Orientierung i/e (OCCT schreibt sie für INTERNAL/EXTERNAL): nicht als
-      // „unvollständig“ ablehnen (Review-Fund)
+      // „unvollständig“ ablehnen
       {
         std::string t = bytesOf(brep.at("daten"));
         while (!t.empty() && std::isspace(static_cast<unsigned char>(t.back())))

@@ -1,4 +1,4 @@
-// H und Alt+H (F13 A1): Auswahl ausblenden, alles einblenden – rein über den Zustand, die Tastatur übernimmt den
+// H und Alt+H: Auswahl ausblenden, alles einblenden – rein über den Zustand, die Tastatur übernimmt den
 // Schritt. H blendet Körper, Netze, Kurven und Ebenen der Auswahl aus (auch die Objekte gewählter Flächen und Kanten)
 // und hebt die Auswahl auf: ein Schritt „Ausblenden (2)“. Alt+H blendet alles ein: ein Schritt „Alles einblenden“ –
 // keiner, wenn nichts verborgen ist. Regionen sind abgeleitet und haben kein eigenes Auge.

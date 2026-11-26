@@ -1,6 +1,6 @@
 // Schemas (zod) für Einstellungen und Projektformat 3 – geprüft wird beim Laden, nie blind vertraut.
 //
-// Projekt (Format 2 bis 0.8.x, 3 seit 0.8.6 „druckerfrei“) = 3MF-Container (fahrplan.md, Abschnitt 2):
+// Projekt (Format 2 bis 0.8.x, 3 seit 0.8.6 „druckerfrei“) = 3MF-Container (app/projekt.ts):
 //   3D/3dmodel.model            Netz; als Build-Items nur die druckbaren Körper (für jeden Slicer lesbar)
 //   Metadata/formwerk.json      `Projekt` unten (Szene + Manifest)
 //   Formwerk/shapes/<hash>.brep B-Rep je Shape (BinBRep ohne Triangulation; WASM-Kern: brep-text)
@@ -41,7 +41,7 @@ export const EbeneSchema = z
   .refine((e) => Math.abs(e.normale[0] * e.xRichtung[0] + e.normale[1] * e.xRichtung[1] + e.normale[2] * e.xRichtung[2]) < 1e-6, "xRichtung muss senkrecht zur Normale stehen");
 
 // ── Einstellungen (pro Nutzer, nicht im Projekt) ───────────────────────────────
-// Zugaben (normteile.ts Zugabe): mm auf Ø bzw. Tiefe, Startwerte aus daten/startwerte.ts (F13 D2)
+// Zugaben (normteile.ts Zugabe): mm auf Ø bzw. Tiefe, Startwerte aus daten/startwerte.ts
 const zugabeFeld = (start: number, min = -1) => z.number().min(min).max(2).default(start);
 export const ZugabeSchema = z.object({
   loch: zugabeFeld(STARTWERTE.zugabe.loch),
@@ -67,14 +67,14 @@ export const BohrungVorgabenSchema = z.object({
   mutterFlach: z.boolean().default(false), // ISO 4035 statt ISO 4032
   tropfen: z.enum(["auto", "an", "aus"]).default("auto"),
   opferschicht: z.boolean().default(true), // automatisch, wenn eine Tasche zum Boden zeigt
-  // F13 D2: Zugaben als Werte (Abschnitt „Zugaben“) und „Zugaben aus (Normmaß)“ für Slicer mit Lochausgleich
+  // Zugaben als Werte (Abschnitt „Zugaben“) und „Zugaben aus (Normmaß)“ für Slicer mit Lochausgleich
   zugabe: ZugabeSchema.prefault({}),
   zugabenAus: z.boolean().default(false),
 });
 export type BohrungVorgaben = z.infer<typeof BohrungVorgabenSchema>;
 
 // ── Bausteine für Einstellungen und Erzeuger ───────────────────────────────────
-// Parameterwert eines Erzeugers/Merkmals bzw. einer gemerkten Vorgabe. Listen sind JSON-Text (Plan §1.3 Nr. 3),
+// Parameterwert eines Erzeugers/Merkmals bzw. einer gemerkten Vorgabe. Listen sind JSON-Text,
 // darum ist ein Text höchstens LISTEN_JSON_GRENZE Bytes (UTF-8) groß.
 export const LISTEN_JSON_GRENZE = 64 * 1024;
 const utf8 = new TextEncoder();
@@ -134,7 +134,7 @@ function robusterRecord<K extends string, V>(schluessel: z.ZodType<K>, wert: z.Z
   });
 }
 
-// Gemerkte Vorgaben je Befehl (G16 vorgaben.merken/lesen, Plan §1.3 Nr. 7): kein Paket ändert dafür das Schema
+// Gemerkte Vorgaben je Befehl (vorgaben.merken/lesen): kein Paket ändert dafür das Schema
 const BefehlId = z.string().min(1).max(64).regex(/^[a-z][A-Za-z0-9]*(\.[A-Za-z0-9]+)*$/); // „koerper.bohrung“, „druck.brimOhren“
 const VorgabeName = z.string().min(1).max(64).regex(/^[A-Za-z][A-Za-z0-9_]*$/);
 export const VORGABEN_GRENZEN = Object.freeze({ befehle: 100, werteJeBefehl: 100, bytes: 512 * 1024 });
@@ -147,7 +147,7 @@ const BefehlsVorgabenSchema = robusterRecord(BefehlId, robusteWerte, VORGABEN_GR
 });
 export type BefehlsVorgaben = z.infer<typeof BefehlsVorgabenSchema>;
 
-// Versionierter JSON-Speicher der anpassbaren Oberfläche (Plan §3.2): `thema` (UI1, W3) und `layout` (UI2, W4)
+// Versionierter JSON-Speicher der anpassbaren Oberfläche: `thema` und `layout`
 // lesen ihren Inhalt mit eigenen Schemas und prüfen `v` selbst – hier nur Form und Größe (≤ 64 KB je Fach).
 export const OberflaechenFachSchema = z
   .object({ v: z.number().int().positive(), daten: z.custom<JsonWert>((x) => istJsonWert(x), "kein JSON-Wert") })
@@ -155,9 +155,9 @@ export const OberflaechenFachSchema = z
 export type OberflaechenFach = z.infer<typeof OberflaechenFachSchema>;
 export const OberflaecheSchema = z.object({ thema: OberflaechenFachSchema.optional(), layout: OberflaechenFachSchema.optional() });
 
-// ── App-Rahmen (F0-4, Plan §11): Startfenster, Einstellungsfenster, Autosave, Zuletzt geöffnet ──────────────
+// ── App-Rahmen: Startfenster, Einstellungsfenster, Autosave, Zuletzt geöffnet ──────────────
 // Maus-Navigation (app/ansicht/navigation.ts): „formwerk“ = Mitte dreht, ⇧Mitte schiebt, Strg+Mitte zoomt
-export const MAUS_PRESETS = ["formwerk", "blender", "fusion", "plasticity"] as const;
+export const MAUS_PRESETS = ["formwerk", "blender", "fusion", "plasticity", "einfach"] as const;
 export type MausPreset = (typeof MAUS_PRESETS)[number];
 export const EINHEITEN = ["mm", "zoll"] as const; // nur die Anzeige – gerechnet und gespeichert wird in mm
 export const ZULETZT_MAX = 30;
@@ -187,14 +187,19 @@ export const EigeneTasteSchema = z.object({
   ebene: z.enum(["global", "ansicht", "befehl"]),
 });
 export type EigeneTaste = z.infer<typeof EigeneTasteSchema>;
-// Farbwelt im Oberflächen-Fach `thema` (v 2, F14): gewählte Welt, je Welt eigene Akzentfarbe und 3D-Fläche, Speed-Lines.
+// Farbwelt im Oberflächen-Fach `thema` (v 2): gewählte Welt, je Welt eigene Akzentfarbe und 3D-Fläche, Speed-Lines.
 // v 1 (bis 0.8.6): { vorlage, akzent, farben.hintergrund } – „midnight“ war dort nur der alte Standard und wird zu
-// „lavendel“ (Runde 2); Akzent und 3D-Hintergrund einer v1-Vorlage „midnight“ bleiben als Wert der Welt „midnight“
-// erhalten (ausgewählt wird Runde 2, sie gelten dort nicht).
-export const FARBWELTEN = ["lavendel", "midnight", "hell", "zaribo", "voron"] as const;
+// „lavendel“ (Lavendel-Design); Akzent und 3D-Hintergrund einer v1-Vorlage „midnight“ bleiben als Wert der Welt „midnight“
+// erhalten (ausgewählt wird „lavendel“, sie gelten dort nicht).
+export const FARBWELTEN = ["lavendel", "midnight", "hell", "orange", "rot"] as const;
 export type FarbweltId = (typeof FARBWELTEN)[number];
 export const FARBWELT_STANDARD: FarbweltId = "lavendel";
 export const istFarbwelt = (x: unknown): x is FarbweltId => typeof x === "string" && (FARBWELTEN as readonly string[]).includes(x);
+// Frühere Ids gespeicherter Einstellungen (bis 1.2): „orange“ hieß „zaribo“, „rot“ hieß „voron“. themaFachLesen
+// liest sie unter der neuen Id; gespeichert wird beim nächsten Ändern die neue.
+export const ALT_FARBWELTEN: Readonly<Record<string, FarbweltId>> = Object.freeze({ zaribo: "orange", voron: "rot" });
+const farbweltNeu = (x: unknown): unknown => (typeof x === "string" && Object.hasOwn(ALT_FARBWELTEN, x) ? ALT_FARBWELTEN[x] : x);
+const alteIdVon = (id: FarbweltId): string | undefined => Object.keys(ALT_FARBWELTEN).find((alt) => ALT_FARBWELTEN[alt] === id);
 export interface WeltWerte {
   akzent?: string;
   hintergrund?: string;
@@ -244,20 +249,27 @@ export function themaFachLesen(e: Pick<Einstellungen, "oberflaeche">): ThemaFach
   const d = f.daten;
   if (f.v === 1) {
     const w = weltWerte({ akzent: d.akzent, hintergrund: schlichtesObjekt(d.farben) ? d.farben.hintergrund : undefined });
-    const vorlage = d.vorlage;
+    const vorlage = farbweltNeu(d.vorlage);
     if (istFarbwelt(vorlage) && vorlage !== "lavendel" && vorlage !== "midnight") return { farbwelt: vorlage, je: Object.keys(w).length ? { [vorlage]: w } : {}, speedLines: true };
     return { ...standard, je: Object.keys(w).length ? { midnight: w } : {} };
   }
   if (f.v !== THEMA_VERSION) return standard;
   const je: ThemaFach["je"] = {};
-  if (schlichtesObjekt(d.je)) for (const id of FARBWELTEN) if (schlichtesObjekt(d.je[id])) {
-    const w = weltWerte(d.je[id]);
+  if (schlichtesObjekt(d.je)) for (const id of FARBWELTEN) {
+    const alt = alteIdVon(id);
+    const roh = schlichtesObjekt(d.je[id]) ? d.je[id] : alt !== undefined && schlichtesObjekt(d.je[alt]) ? d.je[alt] : undefined;
+    if (!roh) continue;
+    const w = weltWerte(roh);
     if (Object.keys(w).length) je[id] = w;
   }
-  const farbwelt = istFarbwelt(d.farbwelt) ? d.farbwelt : FARBWELT_STANDARD;
+  const gewaehlt = farbweltNeu(d.farbwelt);
+  const farbwelt = istFarbwelt(gewaehlt) ? gewaehlt : FARBWELT_STANDARD;
   const eigene = eigeneWeltenLesen(d.eigene);
   const eigen = typeof d.eigen === "string" && eigene.some((e) => e.id === d.eigen) ? d.eigen : undefined;
-  const wahl = (x: unknown, sonst: WeltWahl): WeltWahl => (istFarbwelt(x) ? x : typeof x === "string" && x.startsWith("eigen:") && eigene.some((e) => `eigen:${e.id}` === x) ? (x as WeltWahl) : sonst);
+  const wahl = (roh: unknown, sonst: WeltWahl): WeltWahl => {
+    const x = farbweltNeu(roh);
+    return istFarbwelt(x) ? x : typeof x === "string" && x.startsWith("eigen:") && eigene.some((e) => `eigen:${e.id}` === x) ? (x as WeltWahl) : sonst;
+  };
   const system = schlichtesObjekt(d.system) ? { hell: wahl(d.system.hell, "hell"), dunkel: wahl(d.system.dunkel, farbwelt === "hell" ? FARBWELT_STANDARD : farbwelt) } : undefined;
   return { farbwelt, je, speedLines: d.speedLines !== false, ...(eigene.length && { eigene }), ...(eigen && { eigen }), ...(system && { system }) };
 }
@@ -294,7 +306,7 @@ export function themaAufloesen(f: ThemaFach, systemDunkel = true): ThemaDaten {
 export const themaLesen = (e: Pick<Einstellungen, "oberflaeche">, systemDunkel = true): ThemaDaten => themaAufloesen(themaFachLesen(e), systemDunkel);
 
 export const EINSTELLUNGEN_VERSION = 2;
-// F12 E (Live-Modus mit Zeiger): Tempo des Vorspiels, Zeiger/Leiste an, Kamera folgt neuen Objekten, Auto-Pause bei Louis' Eingriff
+// Live-Modus mit Zeiger: Tempo des Vorspiels, Zeiger/Leiste an, Kamera folgt neuen Objekten, Auto-Pause bei einem Eingriff des Nutzers
 export const LIVE_TEMPOS = ["lernen", "normal", "schnell", "sofort"] as const;
 export type LiveTempo = (typeof LIVE_TEMPOS)[number];
 export const LiveSchema = z.object({
@@ -326,14 +338,14 @@ export const SlicerEinstellungSchema = z.object({
 export type SlicerEinstellung = z.infer<typeof SlicerEinstellungSchema>;
 
 export const EinstellungenSchema = z.object({
-  // 2 (F0-4): Maus-Preset „formwerk“, Rahmen-Felder; 1 → 2 in einstellungenLesen
+  // 2: Maus-Preset „formwerk“, Rahmen-Felder; 1 → 2 in einstellungenLesen
   version: z.literal(EINSTELLUNGEN_VERSION).default(EINSTELLUNGEN_VERSION),
   leistungsHud: z.boolean().default(false),
   raster: z.number().positive().max(100).default(1), // mm
   winkelRaster: z.number().positive().max(90).default(15), // Grad
   maus: z.enum(MAUS_PRESETS).default("formwerk"),
   fangen: z.boolean().default(true),
-  // F11 §2 (Schema bleibt 2, nur Felder mit Vorgabe): Fangarten einzeln (Art → an/aus, fehlt = an; Namen wie
+  // Schema bleibt 2, nur Felder mit Vorgabe: Fangarten einzeln (Art → an/aus, fehlt = an; Namen wie
   // Punkt.fang), Fangradius in px, Anzeige von Konstruktionsebenen, Maßen und Skizzen-Bedingungen (Ansicht-Menü)
   fangArten: z.record(z.string().min(1).max(20), z.boolean()).refine((r) => Object.keys(r).length <= 20, "zu viele Fangarten").default({}),
   fangRadius: z.number().min(6).max(30).default(12),
@@ -348,23 +360,24 @@ export const EinstellungenSchema = z.object({
   zuletztAnzahl: z.number().int().min(0).max(ZULETZT_MAX).default(10),
   startfenster: z.boolean().default(true),
   einfuehrung: z.boolean().default(true), // 1.0: kurze Tour beim Start; Fertig/Überspringen schaltet sie aus (app/hilfe/zustand.ts)
+  willkommen: z.boolean().default(true), // Willkommensschritt beim allerersten Start (ui/Willkommen.tsx); eine Wahl schaltet ihn aus
   ortho: z.boolean().default(false), // Ansicht → Ortho/Perspektive (Strg+5)
   rasterZeigen: z.boolean().default(true), // Ansicht → Raster (die Linien; die Achsen bleiben)
-  linealZeigen: z.boolean().default(true), // F13 A1: Ansicht → Lineal (oben und links, cm)
+  linealZeigen: z.boolean().default(true), // Ansicht → Lineal (oben und links, cm)
   tasten: robusteListe(EigeneTasteSchema, 400, (t) => `${t.ebene}|${t.befehl}`),
-  // F13 (0.8.6, druckerfrei): drucker, material, druckZugabenAus, preset und eingemessen gibt es nicht mehr – feldweise
-  // liest nur die Felder dieses Schemas, alte Einstellungen verlieren sie still (Louis' Liste eingemessener Werte war leer, 27.10.)
+  // 0.8.6, druckerfrei: drucker, material, druckZugabenAus, preset und eingemessen gibt es nicht mehr – feldweise
+  // liest nur die Felder dieses Schemas, alte Einstellungen verlören sie sonst still (eine Liste eingemessener Werte war danach leer)
   // zod 4: .default({}) übernähme {} unverändert ohne die inneren Standardwerte – .prefault({}) parst {} erst
   bohrung: BohrungVorgabenSchema.prefault({}),
   // „Zuletzt benutzt“ je Befehl: befehlId → { name → Wert }
   befehlsVorgaben: BefehlsVorgabenSchema,
-  // F13 D2: aufgeklappte Panel-Abschnitte („Passung“, „Zugaben“ sind sonst eingeklappt)
+  // aufgeklappte Panel-Abschnitte („Passung“, „Zugaben“ sind sonst eingeklappt)
   abschnitteOffen: z.array(z.string().min(1).max(40)).max(20).default([]),
   // Thema und Layout der anpassbaren Oberfläche (versioniert je Fach)
   oberflaeche: OberflaecheSchema.prefault({}),
-  // F12 B3: die letzten Schritte des Verlaufs beim Speichern mit ins Projekt (szene/verlauf-datei.ts)
+  // die letzten Schritte des Verlaufs beim Speichern mit ins Projekt (szene/verlauf-datei.ts)
   verlaufImProjekt: z.boolean().default(true),
-  // F12 E: Live-Modus – Zeiger und Schrittleiste, wenn Claude in Louis' Fenster arbeitet
+  // Live-Modus – Zeiger und Schrittleiste, wenn Claude im Fenster des Nutzers arbeitet
   live: LiveSchema.prefault({}),
   // 0.96 Auto-Updater (electron/updater.cjs): Suche beim Start, übersprungene Version
   update: UpdateEinstellungSchema.prefault({}),
@@ -392,16 +405,21 @@ function feldweise(form: z.ZodObject, roh: unknown): Record<string, unknown> {
 // Alt → neu: Stand 1 (≤ 0.5.1) kannte kein Maus-Preset zum Wählen – gespeichert stand immer der Standard
 // „plasticity“, bedient wurde aber „Mitte dreht, ⇧Mitte schiebt“: das ist jetzt die Belegung „formwerk“. Ein
 // Stand 1 mit „plasticity“ wird darum „formwerk“ (sonst drehte nach dem Update plötzlich die rechte Taste).
+// Vorhandene Einstellungen ohne „willkommen“ stammen von einem bestehenden Nutzer: für ihn kein Willkommensschritt.
+// Nur ein leerer Speicher (null/undefined, zustand/einstellungen.ts) ist ein frischer Nutzerordner: ein Speicher, der kein
+// Objekt ist, und ein kaputter Wert im Feld „willkommen“ stammen ebenfalls von einem bestehenden Nutzer.
 function migrieren(roh: unknown): unknown {
-  if (!schlichtesObjekt(roh)) return roh;
+  if (roh === null || roh === undefined) return roh;
+  if (!schlichtesObjekt(roh)) return { willkommen: false };
   const v = roh.version;
-  if ((v === undefined || v === 1) && roh.maus === "plasticity") return { ...roh, maus: "formwerk" };
-  return roh;
+  const ohneWillkommen = typeof roh.willkommen === "boolean" ? roh : { ...roh, willkommen: false };
+  if ((v === undefined || v === 1) && roh.maus === "plasticity") return { ...ohneWillkommen, maus: "formwerk" };
+  return ohneWillkommen;
 }
 export const einstellungenLesen = (roh: unknown): Einstellungen => feldweise(EinstellungenSchema, migrieren(roh)) as Einstellungen;
 
 // ── Projekt v2 (Schema 2.1) ────────────────────────────────────────────────────
-// 2.1 (W1, S1) ist rein additiv: alle neuen Felder sind optional, alte Projekte (0.3.x/0.4.0) laden unverändert,
+// 2.1 ist rein additiv: alle neuen Felder sind optional, alte Projekte (0.3.x/0.4.0) laden unverändert,
 // und eine ältere App liest 2.1-Dateien weiter (sie lässt die neuen Felder weg).
 export const ShapeRef = z
   .object({
@@ -413,7 +431,7 @@ export const ShapeRef = z
   .refine((r) => new Set([...r.flaechenTags, ...r.kantenTags]).size === r.flaechenTags.length + r.kantenTags.length, "Tags eines Shapes müssen eindeutig sein (Flächen und Kanten zusammen)");
 export type ShapeRef = z.infer<typeof ShapeRef>;
 
-// Netz eines Netzkörpers (Objektart „netz“, G11b), inhaltsadressiert wie die Shapes: Formwerk/netze/<hash>.bin,
+// Netz eines Netzkörpers (Objektart „netz“), inhaltsadressiert wie die Shapes: Formwerk/netze/<hash>.bin,
 // Format „netz-f32“ (projekt.ts: Kopf „FWN1“, Punkt- und Dreieckszahl, dann Float32-Punkte und Uint32-Indizes,
 // little-endian). Die Zahlen stehen hier, damit Prüfung und Anzeige ohne die Netzdaten auskommen.
 export const NetzRef = z.object({
@@ -427,19 +445,19 @@ export type NetzRef = z.infer<typeof NetzRef>;
 const Einheitsvektor = Vec3.refine((v) => Math.abs(laenge(v) - 1) <= 1e-5, "Einheitsvektor erwartet");
 const Rolle = z.string().min(1).max(64);
 
-// ── Erzeuger (G1-Persistenzvertrag, Plan §2.2) ──
+// ── Erzeuger (Persistenzvertrag) ──
 // „Parametrisch bis zur Bearbeitung“: Erzeuger behalten ihre Parameter, bis eine Direktbearbeitung sie flach macht
-// (dann fällt `erzeuger` weg). Listen stehen als JSON-Text im ParamWert (§1.3 Nr. 3, listenJson unten).
+// (dann fällt `erzeuger` weg). Listen stehen als JSON-Text im ParamWert (listenJson unten).
 // Offen (looseObject, auch die Unterobjekte): Felder einer neueren Formwerk-Version bleiben erhalten, und
 // projektPruefen stellt die Reihenfolge der Schlüssel wieder her – so wird ein Erzeuger, den diese Version nicht
-// kennt (unbekannte art oder höhere version → nur lesen, entscheidet die Registry G1), bitgleich zurückgeschrieben.
+// kennt (unbekannte art oder höhere version → nur lesen, entscheidet die Registry), bitgleich zurückgeschrieben.
 export const ErzeugerSatz = z.looseObject({
-  id: Id, // Satz/Paar/Serie (Gehäuse: Boden + Deckel); dazu eine Szenengruppe (G1)
+  id: Id, // Satz/Paar/Serie (Gehäuse: Boden + Deckel); dazu eine Szenengruppe
   rolle: Rolle, // „boden“, „deckel“, „knopf-3“ …
-  partner: z.array(Id).max(1000), // Objekt-Ids der übrigen Teile – dürfen fehlen (gelöschter Partner, G1 meldet)
+  partner: z.array(Id).max(1000), // Objekt-Ids der übrigen Teile – dürfen fehlen (gelöschter Partner, der Rahmen meldet)
 });
-// Flächen-Tag → Bezugsrolle (Anker der Merkmale, G12); Tags des Erzeuger-Ergebnisses (= basis, falls vorhanden).
-// `rahmen` (G1 `bezuege`): Ursprung, u, v (n = u × v nach außen) wie gebaut – ein Merkmal-Erzeuger (Inlay) braucht ihn,
+// Flächen-Tag → Bezugsrolle (Anker der Merkmale); Tags des Erzeuger-Ergebnisses (= basis, falls vorhanden).
+// `rahmen` (aus `bezuege` des Erzeugers): Ursprung, u, v (n = u × v nach außen) wie gebaut – ein Merkmal-Erzeuger (Inlay) braucht ihn,
 // um seinen Ort als Anker {u, v} relativ zur Fläche zu speichern; fehlt er (ältere Projekte), bleibt der Ort körperlokal.
 export const BezugsFlaeche = z.looseObject({ tag: Tag, rolle: Rolle, rahmen: z.looseObject({ ursprung: Vec3, u: Vec3, v: Vec3 }).optional() });
 export const Erzeuger = z.looseObject({
@@ -449,18 +467,20 @@ export const Erzeuger = z.looseObject({
   satz: ErzeugerSatz.optional(),
   // Den Profil-Schnappschuss „wie gebaut“ (bis 0.8.x `profil`) liest nur noch die Migration (daten/migration.ts)
   bezugsFlaechen: z.array(BezugsFlaeche).max(10000).optional(),
+  // Erzeuger aus einem Plugin: welches es war – fehlt es beim Öffnen, bleibt der Körper lesbar (registry.ts plugin_fehlt)
+  plugin: z.looseObject({ id: z.string().min(1).max(100), name: z.string().max(200).optional(), version: z.string().max(50).optional() }).optional(),
 });
 export type Erzeuger = z.infer<typeof Erzeuger>;
 
-// ── Merkmale (G12, Schema P5 aus bohrung.md §7) ──
+// ── Merkmale ──
 // Ein Merkmal ist eine nachrechenbare Direktänderung an einem Körper (Bohrung, Inlay-Tasche …). Mit `basis` gilt
 // handle ≡ basis − ⋃ Werkzeuge(aller nicht verwaisten Merkmale). Orte sind körperlokal. Auf Erzeuger-Körpern trägt
 // ein Ort dazu einen Bezugs-Anker relativ zu einer Bezugsfläche des Erzeugers, damit das Merkmal beim Nachrechnen
 // seiner Wand folgt. Trifft der Anker nicht mehr (Rolle fehlt, Strahl trifft eine andere Fläche, u/v außerhalb),
-// wird das Merkmal `verwaist`: deaktiviert erhalten – nicht abgezogen, Daten unverändert (Logik: S2).
+// wird das Merkmal `verwaist`: deaktiviert erhalten – nicht abgezogen, Daten unverändert (Logik: werkzeuge/merkmale.ts).
 export const BezugsAnker = z.looseObject({
   bezug: Rolle, // Bezugsrolle aus Erzeuger.bezugsFlaechen, z. B. „wand-links“
-  u: zahl, // Ort im Rahmen der Bezugsfläche (mm entlang rahmen.u bzw. rahmen.v, G1 `bezuege`)
+  u: zahl, // Ort im Rahmen der Bezugsfläche (mm entlang rahmen.u bzw. rahmen.v, `bezuege` des Erzeugers)
   v: zahl,
   richtung: Einheitsvektor, // Achse im Rahmen (u, v, n)
   x: Einheitsvektor.optional(), // Querrichtung im Rahmen (Drehlage des Werkzeugs)
@@ -481,14 +501,14 @@ export const Merkmal = z.looseObject({
   parameter: z.record(z.string(), ParamWert),
   orte: z.array(MerkmalOrt).min(1).max(1000),
   flaechen: z.array(Tag).default([]), // Flächen-Tags, die das Merkmal im Ergebnis erzeugt hat (historie.abbildung)
-  verwaist: z.boolean().optional(), // true: Bezug verloren – deaktiviert erhalten (G12)
+  verwaist: z.boolean().optional(), // true: Bezug verloren – deaktiviert erhalten
 });
 export type Merkmal = z.infer<typeof Merkmal>;
 
-// ── Einlagen (G14, F6a) ──
+// ── Einlagen ──
 // Was während des Drucks eingelegt wird (Magnet, Mutter, Gewicht) – oder ein Farbwechsel. Körperlokal: Hohlraum
 // entlang `achse` von mitte + unten·achse bis mitte + oben·achse. Die Pause gehört an die Hohlraum-Decke, ein
-// Farbwechsel an mitte + oben·achse – die Export-Meldung nennt beide Höhen in Exportlage (export/hinweise.ts, F13 D4).
+// Farbwechsel an mitte + oben·achse – die Export-Meldung nennt beide Höhen in Exportlage (export/hinweise.ts).
 // Art-eigene Werte (groesse, d, h, d_T …) stehen in `parameter`. Mittragen bei einbacken/Boolean: werkzeuge/einlagen.ts.
 export const Einlage = z
   .object({
@@ -518,16 +538,16 @@ const gemeinsam = {
   gesperrt: z.boolean().default(false),
   farbe: Farbe.optional(),
 };
-// Export-Felder von Körpern und Netzkörpern (F13: ohne Drucker, Material und Druckhilfen – die Migration nimmt sie aus
+// Export-Felder von Körpern und Netzkörpern (seit 0.8.6 ohne Drucker, Material und Druckhilfen – die Migration nimmt sie aus
 // 0.8-Projekten heraus, bevor geprüft wird)
 const druckFelder = {
   druckbar: z.boolean().default(true), // „Im Export“ (Eigenschaften)
-  druckOben: Einheitsvektor.optional(), // G15: Richtung „oben“ beim Flachlegen, lokal (§1.3 Nr. 8)
-  einheit: Id.optional(), // G15: starre Exporteinheit (Print-in-Place-Paar), gemeinsame Transformation
-  einlagen: z.array(Einlage).max(1000).optional(), // G14
+  druckOben: Einheitsvektor.optional(), // Richtung „oben“ beim Flachlegen, lokal
+  einheit: Id.optional(), // starre Exporteinheit (Print-in-Place-Paar), gemeinsame Transformation
+  einlagen: z.array(Einlage).max(1000).optional(),
 };
 
-// Bezug einer Konstruktionsebene (F11 A2) – Ziele je Art: flaeche 1 (Fläche), bett 0, ebene 1 (Ebene), mitte 2
+// Bezug einer Konstruktionsebene – Ziele je Art: flaeche 1 (Fläche), bett 0, ebene 1 (Ebene), mitte 2
 // (Flächen), winkel 2 (Kante, dann Bezugsfläche); versatz in mm (flaeche/bett/ebene), winkel in Grad
 export const EBENEN_BEZUG_ZIELE = { flaeche: 1, bett: 0, ebene: 1, mitte: 2, winkel: 2 } as const;
 export const EbenenBezug = z.looseObject({
@@ -537,7 +557,7 @@ export const EbenenBezug = z.looseObject({
   winkel: zahl.optional(),
 });
 
-// Skizze (F11 B1): Punkte, Elemente, Bedingungen und Maße in Ebenenkoordinaten (u, v in mm, Winkel in °) – ein
+// Skizze: Punkte, Elemente, Bedingungen und Maße in Ebenenkoordinaten (u, v in mm, Winkel in °) – ein
 // gemeinsamer Nummernkreis je Skizze (`naechste` = nächste freie Nummer, nie wiederverwendet). Ein Bogen läuft gegen den
 // Uhrzeigersinn um die Ebenennormale von a nach b. Offen (looseObject), damit Felder neuerer Versionen erhalten bleiben;
 // die Bezüge prüft skizzenModellFehler. Adapter zum Löser: skizze/modell.ts.
@@ -555,8 +575,8 @@ export const SkizzenModell = z.looseObject({
     .array(z.looseObject({ n: Nr, art: z.enum(["linie", "kreis", "bogen"]), p: z.array(Nr).min(1).max(3), r: zahl.positive().optional(), hilfs: z.literal(true).optional() }))
     .max(SKIZZEN_GRENZEN.elemente),
   bedingungen: z.array(z.looseObject({ n: Nr, art: z.enum(SKIZZEN_BEDINGUNGEN), refs: z.array(Nr).min(1).max(3), auto: z.literal(true).optional(), vorschlag: z.literal(true).optional() })).max(SKIZZEN_GRENZEN.bedingungen),
-  // Bedingung mit `vorschlag` (W6): von skizze.uebernehmen erkannt (fast waagrecht …), unwirksam bis bestätigt
-  // Maß „versatz“ (B5): refs [erste Quelle, erstes Ziel]; quellen = Kette in Reihenfolge, ziele = die versetzten Elemente
+  // Bedingung mit `vorschlag`: von skizze.uebernehmen erkannt (fast waagrecht …), unwirksam bis bestätigt
+  // Maß „versatz“: refs [erste Quelle, erstes Ziel]; quellen = Kette in Reihenfolge, ziele = die versetzten Elemente
   // (vom Löser berechnet, nicht frei), seite = Vorzeichen des Löser-Abstands (abstand = seite · wert)
   masse: z
     .array(
@@ -663,7 +683,7 @@ export function skizzenModellFehler(m: SkizzenModell): string[] {
   return aus;
 }
 
-// Versatz-Ketten (B5): Quellen und Ziele je ohne Doppelte, kein Ziel zugleich Quelle desselben Versatzes, jedes Element
+// Versatz-Ketten: Quellen und Ziele je ohne Doppelte, kein Ziel zugleich Quelle desselben Versatzes, jedes Element
 // Ziel höchstens eines Versatzes und keine Kreise „A versetzt B versetzt A“. Formwerk legt Ziele immer neu an, eine
 // gültige Datei erfüllt das; eine präparierte liefe sonst bei jedem Lösen weiter (Ziel = Quelle) oder im Kreis.
 function versatzFehler(masse: SkizzenModell["masse"]): string[] {
@@ -722,26 +742,26 @@ export const Objekt = z.discriminatedUnion("art", [
     rollen: z.array(z.object({ name: z.string().regex(/^[a-z0-9-]+(\.[a-z0-9-]+)*$/), tags: z.array(Tag) })).max(256).optional(),
     rollenVerloren: z.array(z.string()).max(256).optional(),
     flaechenFarben: z.array(z.tuple([Tag, Farbe])).default([]),
-    merkmale: z.array(Merkmal).max(1000).optional(), // G12
-    basis: ShapeRef.optional(), // G12: Shape vor dem ersten Merkmal (bei Erzeuger-Körpern: Ergebnis des Erzeugers)
+    merkmale: z.array(Merkmal).max(1000).optional(),
+    basis: ShapeRef.optional(), // Shape vor dem ersten Merkmal (bei Erzeuger-Körpern: Ergebnis des Erzeugers)
     herkunft: Herkunft.optional(), // 1.1: aus einem Import
     darstellung: Darstellung.optional(), // 1.1: als Hüllkörper zeigen
   }),
   z.object({ ...gemeinsam, art: z.literal("flaeche"), shape: ShapeRef, erzeuger: Erzeuger.optional() }), // Sheet
   // `ebene`: ebene Kurve (Rechteck, Kreis …) – Kurven einer Ebene bilden zusammen die Regionen
   z.object({ ...gemeinsam, art: z.literal("kurve"), shape: ShapeRef, erzeuger: Erzeuger.optional(), ebene: EbeneSchema.optional() }),
-  // Konstruktionsebene (F11 A2): `ebene` = zuletzt abgeleitete Lage (Welt) bzw. die eingefrorene, wenn verwaist; ohne
+  // Konstruktionsebene: `ebene` = zuletzt abgeleitete Lage (Welt) bzw. die eingefrorene, wenn verwaist; ohne
   // Bezug „fixiert“. Der Bezug folgt einer Fläche (versetzt), dem Bett, einer anderen Ebene, zwei Flächen (mittig) oder
-  // einer Kante samt Bezugsfläche (winkel); `rolle`: Bezugsrolle des Erzeugers (gilt nach dem Neurechnen, wie G12).
+  // einer Kante samt Bezugsfläche (winkel); `rolle`: Bezugsrolle des Erzeugers (gilt nach dem Neurechnen, wie bei Merkmalen).
   z.object({ ...gemeinsam, art: z.literal("ebene"), ebene: EbeneSchema, groesse: zahl.positive().optional(), bezug: EbenenBezug.optional(), verwaist: z.literal(true).optional() }),
-  // Skizze (F11 B1): `ebene` = Lage (Welt), mit Bezug die zuletzt abgeleitete (wie Konstruktionsebenen); die Elemente
+  // Skizze: `ebene` = Lage (Welt), mit Bezug die zuletzt abgeleitete (wie Konstruktionsebenen); die Elemente
   // bleiben beim Nachführen in Ebenenkoordinaten gleich
   z.object({ ...gemeinsam, art: z.literal("skizze"), ebene: EbeneSchema, bezug: EbenenBezug.optional(), verwaist: z.literal(true).optional(), modell: SkizzenModell }),
   z.object({ ...gemeinsam, art: z.literal("instanz"), komponente: Id }),
   z.object({
     ...gemeinsam,
     art: z.literal("mass"), // Smart Dimension: anklicken, Zahl ändern → Direktänderung
-    // F11 B3 (additiv): „laenge“ einer geraden Kante; Körpermaße sind getriebene Direktmaße – `wert` ist der zuletzt
+    // additiv: „laenge“ einer geraden Kante; Körpermaße sind getriebene Direktmaße – `wert` ist der zuletzt
     // gemessene Stand, angezeigt wird immer live
     massArt: z.enum(["abstand", "radius", "durchmesser", "winkel", "laenge"]),
     // 1.1 (additiv): ein Punkt merkt sich, woran er gefangen wurde (werkzeuge/punktanker.ts) – Kanten-Tags, die über die
@@ -751,9 +771,9 @@ export const Objekt = z.discriminatedUnion("art", [
     ziele: z.array(z.object({ objekt: Id, tag: Tag.optional(), punkt: Vec3.optional(), anker: z.object({ art: z.enum(["ecke", "zentrum", "mitte"]), kanten: z.array(Tag).min(1).max(ANKER_KANTEN_MAX) }).optional(), verloren: z.literal(true).optional() })).min(1).max(2),
     wert: zahl.nonnegative(), // mm bzw. Grad
     position: Vec3, // wo die Beschriftung sitzt
-    bewegt: z.enum(["a", "b", "beide"]).optional(), // F11 B3: Abstand zweier Flächen – welche beim Ändern wandert (fehlt: b)
+    bewegt: z.enum(["a", "b", "beide"]).optional(), // Abstand zweier Flächen – welche beim Ändern wandert (fehlt: b)
   }),
-  // Netzkörper (G11b, Oberfläche ab W4): Dreiecksnetz statt B-Rep – STL/3MF-Import, Bild-Relief, STL-Zerleger
+  // Netzkörper: Dreiecksnetz statt B-Rep – STL/3MF-Import, Bild-Relief, STL-Zerleger
   z.object({ ...gemeinsam, art: z.literal("netz"), netz: NetzRef, erzeuger: Erzeuger.optional(), ...druckFelder, darstellung: Darstellung.optional() }),
 ]);
 export type Objekt = z.infer<typeof Objekt>;
@@ -790,7 +810,7 @@ export function masseOhneBezug(liste: readonly Objekt[]): Extract<Objekt, { art:
   return liste.filter((o): o is Extract<Objekt, { art: "mass" }> => ohne.has(o)); // in der Reihenfolge der Szene
 }
 
-// Format 3 (F13, 0.8.6): ohne Drucker – Projekt.drucker/material und die Profil-Schnappschüsse der Erzeuger entfallen.
+// Format 3 (0.8.6): ohne Drucker – Projekt.drucker/material und die Profil-Schnappschüsse der Erzeuger entfallen.
 // Gelesen werden 2 und 3: daten/migration.ts hebt 2 vor dieser Prüfung auf 3; geschrieben wird nur 3. 0.8.x lehnt 3
 // mit „beschädigt oder zu neu“ ab.
 export const PROJEKT_VERSION = 3;
@@ -811,7 +831,7 @@ export const ProjektSchema = z
     gruppen: z.array(Gruppe).default([]),
     komponenten: z.array(Komponente).default([]),
     variablen: z.array(Variable).default([]),
-    // F12 F1 (additiv, Format bleibt 3): fehlt bei älteren Projekten; geschrieben nur, wenn es Rezepte gibt
+    // additiv, Format bleibt 3: fehlt bei älteren Projekten; geschrieben nur, wenn es Rezepte gibt
     rezepte: z.array(Rezept).max(REZEPT_GRENZEN.rezepte).optional(),
   })
   .superRefine((p, ctx) => {
@@ -837,7 +857,7 @@ export const ProjektSchema = z
       if (o.art === "koerper") {
         const flaechen = new Set(o.shape.flaechenTags);
         for (const [t] of o.flaechenFarben) if (!flaechen.has(t)) fehler(`${o.id}: Flächenfarbe für unbekannte Fläche ${t}`);
-        // G12: Merkmal-Ids je Körper eindeutig; Flächen aktiver Merkmale ⊂ Tags (ein verwaistes ist nicht
+        // Merkmal-Ids je Körper eindeutig; Flächen aktiver Merkmale ⊂ Tags (ein verwaistes ist nicht
         // abgezogen, seine Flächen gibt es gerade nicht); basis nur zusammen mit Merkmalen oder Magnettaschen
         const merkmalIds = new Set<string>();
         for (const m of o.merkmale ?? []) {
@@ -856,7 +876,7 @@ export const ProjektSchema = z
       }
       if (o.art === "skizze") for (const t of skizzenModellFehler(o.modell)) fehler(`${o.id}: ${t}`);
       if ((o.art === "ebene" || o.art === "skizze") && o.bezug) {
-        // F11 A2: Anzahl der Ziele je Art; ohne `verwaist` existieren die Ziele und tragen ihren Tag (Kante bei winkel)
+        // Anzahl der Ziele je Art; ohne `verwaist` existieren die Ziele und tragen ihren Tag (Kante bei winkel)
         const b = o.bezug;
         if (b.ziele.length !== EBENEN_BEZUG_ZIELE[b.art]) fehler(`${o.id}: Ebenen-Bezug „${b.art}“ braucht ${EBENEN_BEZUG_ZIELE[b.art]} Ziel(e)`);
         if (!o.verwaist)
@@ -887,7 +907,7 @@ export const ProjektSchema = z
       }
     }
     for (const k of p.komponenten) for (const o of k.objekte) if (!objekte.has(o)) fehler(`Komponente ${k.id}: Objekt ${o} fehlt`);
-    // Ebenen-Ketten (F11 A2) ohne Kreis
+    // Ebenen-Ketten ohne Kreis
     for (const o of p.objekte) {
       if (o.art !== "ebene") continue;
       const gesehen = new Set<string>([o.id]);
@@ -953,8 +973,57 @@ function reihenfolgeWie<T>(roh: unknown, aus: T): T {
   return Object.fromEntries(eintraege) as T;
 }
 
+// Felder der Eingabe, die nach dem Prüfen fehlen – das Schema kennt sie nicht und zod streift sie ab. Als Pfade wie
+// „objekte[2].glanz“ oder „manifest.thema“; höchstens `grenze` (wer mehr braucht, zählt selbst). Offene Objekte
+// (looseObject: Erzeuger, Merkmale, Skizzenmodell …) behalten Unbekanntes und tauchen hier nicht auf. Für den Hinweis
+// „aus einer neueren Formwerk-Version“ (projektformat.ts neuerHinweis): was hier steht, schriebe Speichern nicht zurück.
+export const VERWORFEN_GRENZE = 200;
+export function verworfeneFelder(roh: unknown, geprueft: unknown, grenze = VERWORFEN_GRENZE): string[] {
+  const aus: string[] = [];
+  const gehe = (a: unknown, b: unknown, pfad: string): void => {
+    if (aus.length >= grenze) return;
+    if (Array.isArray(a)) {
+      if (Array.isArray(b) && a.length === b.length) for (let i = 0; i < a.length && aus.length < grenze; i++) gehe(a[i], b[i], `${pfad}[${i}]`);
+      return;
+    }
+    if (!schlichtesObjekt(a) || !schlichtesObjekt(b)) return;
+    for (const k of Object.keys(a)) {
+      if (aus.length >= grenze) return;
+      const hier = pfad ? `${pfad}.${k}` : k;
+      if (!Object.hasOwn(b, k)) aus.push(hier);
+      else gehe(a[k], b[k], hier);
+    }
+  };
+  gehe(roh, geprueft, "");
+  return aus;
+}
+
+// Bekannte Altlasten: Felder, die diese Version bewusst nicht mehr kennt (Format 2 → 3, „druckerfrei“ seit 0.8.6 –
+// daten/migration.ts nimmt sie aus Format-2-Dateien heraus, in einer Format-3-Datei streift sie das Schema ab). Wer
+// sie verliert, verliert nichts, was nicht schon 0.8.6 verworfen hat – darum vor verworfeneFelder herausnehmen, sonst
+// meldete ein Projekt dieser (oder einer älteren) Version „Angaben einer neueren Version“. drucker/material nur als
+// Text, wie 0.8 sie schrieb: ein Feld gleichen Namens mit anderem Aufbau (etwa ein Aussehen als Objekt) wäre neu.
+// Liefert eine Kopie ohne sie; die Eingabe bleibt, wie sie ist.
+export function ohneAltlasten(roh: unknown): unknown {
+  if (!schlichtesObjekt(roh)) return roh;
+  const text = (x: unknown) => typeof x === "string";
+  const p: Record<string, unknown> = { ...roh };
+  for (const k of ["drucker", "material"]) if (text(p[k])) delete p[k];
+  if (Array.isArray(roh.objekte)) {
+    p.objekte = roh.objekte.map((o) => {
+      if (!schlichtesObjekt(o)) return o;
+      const x: Record<string, unknown> = { ...o };
+      for (const k of ["drucker", "material"]) if (text(x[k])) delete x[k];
+      delete x.druckhilfe;
+      if (Array.isArray(o.einlagen)) x.einlagen = o.einlagen.map((e) => (schlichtesObjekt(e) && "raster" in e ? (({ raster: _r, ...rest }) => rest)(e) : e));
+      return x;
+    });
+  }
+  return p;
+}
+
 export function projektPruefen(roh: unknown): Projekt {
-  // 0.96 (Plan §13): ein neueres Projektformat ausdrücklich als „zu neu“ melden, nicht als „beschädigt“
+  // 0.96: ein neueres Projektformat ausdrücklich als „zu neu“ melden, nicht als „beschädigt“
   const zuNeu = formatZuNeuText(roh, PROJEKT_VERSION, VERSION);
   if (zuNeu) throw new ProjektFehler(zuNeu);
   const r = ProjektSchema.safeParse(roh);
@@ -964,7 +1033,7 @@ export function projektPruefen(roh: unknown): Projekt {
   throw new ProjektFehler(`Projektdatei ist beschädigt oder zu neu:\n${erste.join("\n")}${neuer ? `\n${neuer}` : ""}`);
 }
 
-// ── Listen-Parameter als JSON-Text (Plan §1.3 Nr. 3, Helfer für G7 erzeuger/param.ts) ──
+// ── Listen-Parameter als JSON-Text (Helfer für erzeuger/param.ts) ──
 // Versioniert ({"v":1,…}), kanonisch (Schlüssel sortiert, Zahlen auf höchstens 6 Nachkommastellen, −0 → 0,
 // undefined fällt weg) und höchstens LISTEN_JSON_GRENZE Bytes. Gleicher Inhalt ⇒ gleicher Text: ein Erzeuger
 // bleibt beim Speichern bitgleich, und „Enter unverändert = fertig“ ist ein Textvergleich.
@@ -972,7 +1041,7 @@ export function kanonischesJson(wert: unknown): string {
   const norm = (x: unknown, tiefe: number): unknown => {
     if (typeof x === "number") {
       if (!Number.isFinite(x)) throw new Error("Liste: Zahl ist nicht endlich");
-      // Über den Dezimaltext runden, nicht x·1e6: das liefe bei großen Zahlen über (1e303 → null, GPT-Fund W1-2)
+      // Über den Dezimaltext runden, nicht x·1e6: das liefe bei großen Zahlen über (1e303 → null)
       // und wäre nahe 2^52 nicht mehr idempotent. toFixed rundet exakt; ab 1e21 bleibt die Zahl, wie sie ist.
       const r = Number(x.toFixed(6));
       return r === 0 ? 0 : r; // auch −0

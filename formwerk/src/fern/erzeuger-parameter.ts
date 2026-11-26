@@ -1,4 +1,4 @@
-// Öffentliche Parameter, einschließlich versionierter Listen als JSON-Werte (F12 C4).
+// Öffentliche Parameter, einschließlich versionierter Listen als JSON-Werte.
 import { z } from "zod";
 import { erzeugerArten, erzeugerDef } from "../erzeuger/registry.ts";
 import type { Parameter } from "../erzeuger/typen.ts";
@@ -35,6 +35,6 @@ export function erzeugerSchemaBild(art?: string) {
     const shape = schemaObjekt(def.schema).shape ?? {};
     const standard = Object.fromEntries(Object.entries(def.schema.parse(def.vorgaben())).filter(([k]) => !shape[k]?.meta()?.intern));
     const parameter = z.toJSONSchema(z.object(Object.fromEntries(Object.entries(shape).filter(([, s]) => !(s as z.ZodType).meta()?.intern)) as z.ZodRawShape), { io: "input", unrepresentable: "any" });
-    return { art: a, version: def.version, parameter, standard, rollen: ({quader:["unten","oben","vorne","hinten","links","rechts"],zylinder:["boden","deckel","mantel"],kugel:["kugel"]} as Record<string,string[]>)[a] ?? [] };
+    return { art: a, version: def.version, parameter, standard, rollen: [...(def.rollen ?? [])] };
   });
 }

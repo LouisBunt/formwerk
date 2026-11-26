@@ -1,4 +1,4 @@
-// F12 C2: stabile Flächennamen durch Tag-Historien tragen.
+// stabile Flächennamen durch Tag-Historien tragen.
 import type { TagHistorie } from "../kern2/protokoll.ts";
 import type { SzObjekt } from "./szene.ts";
 export interface Rolle { name: string; tags: number[] }

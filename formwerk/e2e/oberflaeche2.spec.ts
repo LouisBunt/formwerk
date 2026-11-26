@@ -1,5 +1,5 @@
-// Oberfläche 2.0 (formwerk2.html) gegen fwkern: Abnahme Abschnitt 0 („öffnet die Befehlssuche“) und der
-// Tastatur-Ablauf aus Abschnitt A – Rechteck „40⇥20⏎“, Hochziehen „10⏎“, Rundung, G X „15⏎“, Undo/Redo –, dazu
+// Oberfläche 2.0 (formwerk2.html) gegen fwkern: die Befehlssuche öffnet sich, dazu der
+// Tastatur-Ablauf – Rechteck „40⇥20⏎“, Hochziehen „10⏎“, Rundung, G X „15⏎“, Undo/Redo –, dazu
 // die Bohrung per Tastatur (L, G, T, Klick, Enter → Volumen analytisch) und Getipptes zwischen zwei Befehlen.
 import { expect, test } from "@playwright/test";
 import { startZugabe } from "../src/daten/startwerte.ts";
@@ -61,12 +61,12 @@ test("Ruhender Zeiger über der Liste wählt keine Zeile: Enter nimmt den besten
   await s.seite.mouse.move(z.x + z.width / 2, z.y + z.height / 2);
   await s.seite.keyboard.press("Space");
   await expect(zeilen.nth(4)).toBeVisible();
-  await s.seite.waitForTimeout(300); // die Hover-Nachführung des Browsers kommt mit dem nächsten Bild
+  await ruhig();
   await expect(zeilen.first()).toHaveClass(/gewaehlt/);
   await s.seite.keyboard.type("e"); // viele Treffer: unter dem Zeiger steht danach eine andere Zeile
   await expect(s.seite.locator(".suche-eingabe")).toHaveValue("e");
   expect(await zeilen.count()).toBeGreaterThan(5);
-  await s.seite.waitForTimeout(300);
+  await ruhig();
   await expect(zeilen.first()).toHaveClass(/gewaehlt/);
   await expect(s.seite.locator(".suche-zeile.gewaehlt")).toHaveCount(1);
   // echte Bewegung wählt weiter die Zeile unter dem Zeiger
@@ -92,7 +92,7 @@ test("Rechteck über die Suche, „40 ⇥ 20 ⏎“ → eine Region", async () =
   await ruhig();
   const sz = await szene();
   expect(sz.befehl).toBeNull();
-  expect(sz.objekte.filter((o) => o.art === "skizze")).toHaveLength(1); // F11 B1: Rechteck = Skizze
+  expect(sz.objekte.filter((o) => o.art === "skizze")).toHaveLength(1); // Rechteck = Skizze
   expect(sz.regionen).toHaveLength(1);
   expect(sz.darstellung).toContain(sz.regionen[0].id);
 });
@@ -183,7 +183,7 @@ test("Verschieben: nur Y tippen (X bleibt leer = 0)", async () => {
   expect(k1.platzierung[12]).toBeCloseTo(k0.platzierung[12], 6);
 });
 
-// F13 D1: kein Drucker mehr – die Statusleiste zeigt rechts Raster und Fang, die rechte Spalte nur Befehl und Eigenschaften
+// Seit 0.8.6 kein Drucker mehr – die Statusleiste zeigt rechts Raster und Fang, die rechte Spalte nur Befehl und Eigenschaften
 test("Druckerfrei: Statusleiste ohne Druckerwahl, rechte Spalte mit genau zwei Reitern (Befehl, Eigenschaften)", async () => {
   await expect(s.seite.locator(".status2")).toContainText("Raster 1 cm · Fang an · Strg = aus");
   await expect(s.seite.locator('[data-testid^="drucker-wahl"]')).toHaveCount(0);
@@ -210,7 +210,7 @@ test("Strg+S speichert ein Projekt v2 (Testmodus: ohne Dialog), Markierung versc
   const datei = readdirSync(ordner).find((n) => n.endsWith(".3mf"))!;
   const teile = unzipSync(readFileSync(`${ordner}/${datei}`));
   const projekt = JSON.parse(strFromU8(teile["Metadata/formwerk.json"]));
-  expect(projekt.manifest.version).toBe(3); // Projektformat 3 seit F13 (0.8.6)
+  expect(projekt.manifest.version).toBe(3); // Projektformat 3 seit 0.8.6
   expect(projekt.objekte.some((o: { art: string }) => o.art === "koerper")).toBe(true);
   expect(Object.keys(teile).some((n) => n.startsWith("Formwerk/shapes/"))).toBe(true);
 });
@@ -271,7 +271,7 @@ test("Bohrung per Tastatur: Platte, L, G (M4), 3× T (Senkkopf), Klick auf die O
   for (let i = 0; i < 3; i++) await s.seite.keyboard.press("t");
   await expect.poll(async () => (await szene()).hinweis ?? "").toContain("Bohrung M4 Senkkopf: ebene Fläche anklicken");
   await expect(s.seite.getByTestId("befehl-info")).toContainText("Kegelsenkung");
-  await expect(s.seite.getByTestId("befehl-info")).not.toContainText("Drucker"); // F13: keine Druckerzeile mehr
+  await expect(s.seite.getByTestId("befehl-info")).not.toContainText("Drucker"); // keine Druckerzeile mehr
   await expect(s.seite.getByTestId("abschnitt-klappe-Zugaben")).toHaveAttribute("aria-expanded", "false"); // Zugaben eingeklappt
   await klickWelt(platte.mitte);
   await expect.poll(async () => (await szene()).hinweis ?? "").toContain("weitere Stellen anklicken");
@@ -301,7 +301,7 @@ test("Bohrung per Tastatur: Platte, L, G (M4), 3× T (Senkkopf), Klick auf die O
   expect((await szene()).objekte.find((x) => x.id === id)!.handle).toBe(o.handle);
 });
 
-// Fund 6 (Greifen-Prüfung): Zahlen, die getippt werden, während ein Befehl zwischen zwei Fragen rechnet, wartet
+// Zahlen, die getippt werden, während ein Befehl zwischen zwei Fragen rechnet, wartet
 // der Tipp-Puffer auf die nächste Frage – aber nur im selben Befehlslauf, sonst bestätigte „5 ⏎“ einen anderen
 test("Getipptes gehört dem Befehl, in dem getippt wurde: „5 ⏎“ während der Kern rechnet, Esc, neuer Befehl per Klick → Feld leer, nichts bestätigt", async () => {
   test.setTimeout(60_000);
@@ -324,12 +324,13 @@ test("Getipptes gehört dem Befehl, in dem getippt wurde: „5 ⏎“ während d
     await kernVerzoegern("info", 0);
   }
   await ruhig();
-  // Kreis per Klick (F14: im Band „Modellieren › Zeichnen“ der Werkstatt)
+  // Kreis per Klick (im Band „Modellieren › Zeichnen“ der Werkstatt)
   await s.seite.locator(".ansicht2-canvas").hover();
   await s.seite.keyboard.press("Escape");
   await s.seite.getByTestId("band-kurven.kreis").click();
   await expect.poll(async () => (await szene()).hinweis ?? "").toContain("Mittelpunkt");
-  await s.seite.waitForTimeout(300); // Felder und ein (falscher) Enter nach setTimeout hätten jetzt gegriffen
+  await ruhig();
+  await s.seite.evaluate(() => new Promise<void>((fertig) => requestAnimationFrame(() => requestAnimationFrame(() => fertig()))));
   await expect(s.seite.getByTestId("feld-X")).toHaveValue("");
   expect((await szene()).befehl).toBe("kurven.kreis");
   expect((await szene()).hinweis).toContain("Mittelpunkt");

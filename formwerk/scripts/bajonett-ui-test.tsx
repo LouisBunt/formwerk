@@ -15,7 +15,7 @@ anforderung.value=f;
 const html=render(<ReglerPanel f={f}/>);
 // Startwerte: Spiel 0,2 radial und axial → Axialspiel 0,2 + 0,2·√2 = 0,48, θmax 95,0°
 for(const text of ["Ø Hals","Halshöhe","Drehwinkel","Einführschräge","Deckplatte","Richtung zu","Flanke","Lage","Passung","Spiel radial (je Seite)","Spiel axial","0,48","95,0"])assert.ok(html.includes(text),text);
-for(const text of ["Probering","Schichtraster","Drucker","Profil"])assert.ok(!html.includes(text),`${text} gibt es seit F13 nicht mehr`);
+for(const text of ["Probering","Schichtraster","Drucker","Profil"])assert.ok(!html.includes(text),`${text} gibt es seit 0.8.6 nicht mehr`);
 assert.ok(html.includes('type="range"'));
 einstellen("abschnitteOffen",[]);
 assert.equal(BAJONETT_SKRIPT.beispiele?.length,2);

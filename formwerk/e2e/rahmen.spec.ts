@@ -1,4 +1,4 @@
-// App-Rahmen (F0-4, Plan §11) in der echten App: Menüleiste per Maus und Tastatur (Alt, Pfeile, Esc), Datei → Neu
+// App-Rahmen in der echten App: Menüleiste per Maus und Tastatur (Alt, Pfeile, Esc), Datei → Neu
 // zeigt das Startfenster (Leere Szene, Esc), Einstellungen (Strg+,) wirken sofort – Thema, Einheit in der Statusleiste,
 // Tastenkürzel umbelegen – und bleiben über ein Neuladen erhalten. Im Testmodus öffnet sich das Startfenster nicht
 // von selbst (sonst stünde es in jedem anderen E2E-Test im Weg).
@@ -53,6 +53,15 @@ test("Menü per Tastatur: Alt öffnet Datei, → wechselt, ↓ + Enter löst aus
   await s.seite.keyboard.press("End");
   await s.seite.keyboard.press("Enter");
   await expect(id("ueber-fenster")).toBeVisible();
+  // Nativer Kern mit Bau-Kennung (native/kern2/kennung.mjs): „Über“ nennt sie – für Fehlerberichte
+  const kennung = await s.seite.evaluate(() => window.formwerkKernKennung ?? null);
+  if (kennung) await expect(id("ueber-kern")).toContainText(`Bau ${kennung}`);
+  else await expect(id("ueber-kern")).not.toContainText("Bau");
+  // „Über“ sagt, ob die Chromium-Sandbox fehlt – so, wie Electron gestartet ist (Playwright hängt unter Linux ohne
+  // chromiumSandbox selbst --no-sandbox an)
+  const ohneSandbox = await s.app.evaluate(({ app }) => app.commandLine.hasSwitch("no-sandbox") || process.env.ELECTRON_DISABLE_SANDBOX !== undefined);
+  if (ohneSandbox) await expect(id("ueber-sandbox")).toContainText("ohne Chromium-Sandbox");
+  else await expect(id("ueber-sandbox")).toHaveCount(0);
   await s.seite.keyboard.press("Escape");
   await expect(id("ueber-fenster")).toHaveCount(0);
 });
@@ -101,8 +110,8 @@ test("Einstellungen (Strg+,) wirken sofort: Thema, Einheit/Fangschritt im Toolti
   await expect(s.seite.locator(".status2 .rechts")).toHaveAttribute("title", "Einheit Zoll · Fangschritt 0,1 in");
   await expect(s.seite.locator(".status2")).toContainText("Raster 1 cm · Fang an · Strg = aus");
   await id("einst-bereich-aussehen").click();
-  await id("einst-farbwelt-zaribo").click();
-  await expect.poll(() => s.seite.evaluate(() => document.documentElement.dataset.farbwelt)).toBe("zaribo");
+  await id("einst-farbwelt-orange").click();
+  await expect.poll(() => s.seite.evaluate(() => document.documentElement.dataset.farbwelt)).toBe("orange");
   await expect.poll(() => s.seite.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--accent").trim())).toBe("#ff7a00");
   await id("einst-maus-fusion").click();
   await expect(s.seite.locator(".leer-start2")).toContainText("Mitte schiebt");
@@ -110,7 +119,7 @@ test("Einstellungen (Strg+,) wirken sofort: Thema, Einheit/Fangschritt im Toolti
   await s.seite.reload();
   await s.seite.waitForFunction(() => window.__fw !== undefined, null, { timeout: 30_000 });
   await ruhig();
-  await expect.poll(() => s.seite.evaluate(() => document.documentElement.dataset.farbwelt)).toBe("zaribo");
+  await expect.poll(() => s.seite.evaluate(() => document.documentElement.dataset.farbwelt)).toBe("orange");
   await expect(s.seite.locator(".status2 .rechts")).toHaveAttribute("title", /^Einheit Zoll/);
   // Zurücksetzen je Bereich
   await s.seite.keyboard.press("Control+,");
@@ -126,6 +135,8 @@ test("Einstellungen (Strg+,) wirken sofort: Thema, Einheit/Fangschritt im Toolti
 test("Esc schließt die Einstellungen auch ohne Fokus im Fenster", async () => {
   await s.seite.keyboard.press("Control+,");
   await expect(id("einstellungen")).toBeVisible();
+  // Erst, wenn das Fenster den Fokus genommen hat (useEffect nach dem Zeichnen) – sonst holt es ihn unter Last nach dem blur zurück
+  await expect.poll(() => s.seite.evaluate(() => !!document.activeElement?.closest('[data-testid="einstellungen"]'))).toBe(true);
   await s.seite.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await expect.poll(() => s.seite.evaluate(() => document.activeElement === document.body)).toBe(true);
   await s.seite.keyboard.press("Escape");

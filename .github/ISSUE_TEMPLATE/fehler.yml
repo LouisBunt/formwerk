@@ -35,7 +35,7 @@ body:
     attributes:
       label: Formwerk-Version und Betriebssystem
       description: Die Version steht im Startfenster und im Menü. Dazu, ob mit nativem Kern (Paket) oder WASM (npm run dev/web).
-      placeholder: 1.0.0, CachyOS (KDE), Paket
+      placeholder: 1.2.0, Ubuntu 24.04 (GNOME), Paket
     validations:
       required: true
   - type: textarea

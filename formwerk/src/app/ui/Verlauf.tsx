@@ -1,4 +1,4 @@
-// Verlauf der Werkstatt (F14 §4, Design 2c): unten eine Leiste mit einem Chip je Geometrie-Schritt und einem Marker. Den
+// Verlauf der Werkstatt: unten eine Leiste mit einem Chip je Geometrie-Schritt und einem Marker. Den
 // Marker ziehen (oder einen Chip anklicken, ←/→ am Marker) spult zurück: Rückgängig/Wiederholen bis zu diesem Schritt in
 // einem Zug (zustand.ts zurueckspulen). Weiterarbeiten danach verwirft die gedämpften Schritte dahinter – wie nach
 // Strg+Z. Rein sind Chips, Lücken und Tasten in verlauf-leiste.ts.

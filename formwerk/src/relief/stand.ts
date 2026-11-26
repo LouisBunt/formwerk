@@ -1,8 +1,8 @@
-// Bild-Relief (BR v1, Paket W2-8 – Plan §9 „21.10. Bild-Relief vorgezogen“): gemeinsame Typen, Vorgaben, der
+// Bild-Relief (v1): gemeinsame Typen, Vorgaben, der
 // Katalog-Eintrag und der Stand der Vorschau. Leicht gehalten, damit Katalog und Vorschau-Komponente ihn laden können,
 // ohne den Befehl (und dessen Abhängigkeiten) mitzuziehen.
 //
-// Physik (Recherche 21.10.2026 über GPT mit Websuche: hueforge.wiki „Common Terms“ und FAQ, Polymaker-Wiki
+// Physik (Quellen: hueforge.wiki „Common Terms“ und FAQ, Polymaker-Wiki
 // „HueForge painting“, Snapmaker-Blog, Prusa-Hilfe „Insert pause or custom G-code at layer“):
 // - Ein HueForge-Bild wird von vorn beleuchtet betrachtet. Unten liegt das DUNKLE Filament als Basis, nach EINEM
 //   Wechsel kommt das HELLE darüber. Wo das helle dünn ist, scheint die dunkle Basis durch (dunkelgrau); mit wachsender
@@ -15,8 +15,8 @@
 // - Typische Werte: dunkle Basis ≈ 0,5 mm, Gesamthöhe 2–3 mm, Breite 100–200 mm. Die Graustufen zählen in Schichten
 //   (0,2 mm Schicht, 2 mm Relief ≈ 10 Stufen; HueForge druckt dafür oft 0,08 mm – feinere Schichten geben mehr Stufen).
 // - Lithophan (einfarbig, Gegenlicht): dunkel = dick, Mindestdicke ≈ 0,8 mm, Maximum 3–3,2 mm.
-// - Der Wechsel (F13, druckerfrei): Formwerk nennt die Wechselhöhe wie eingegeben („Farbwechsel bei Z 0,6 mm – im
-//   Slicer setzen“); den Filamentwechsel setzt Louis im Slicer auf die Schicht, die darüber beginnt – bis dahin
+// - Der Wechsel (druckerfrei): Formwerk nennt die Wechselhöhe wie eingegeben („Farbwechsel bei Z 0,6 mm – im
+//   Slicer setzen“); den Filamentwechsel setzt der Nutzer im Slicer auf die Schicht, die darüber beginnt – bis dahin
 //   dunkel, ab dort hell. Die Vorschau rechnet stufenlos (ohne Schichtraster).
 
 import { signal } from "@preact/signals";

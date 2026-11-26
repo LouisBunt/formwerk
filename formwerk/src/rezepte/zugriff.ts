@@ -1,4 +1,4 @@
-// Zugriff auf Rezepte und ihre Teile in der Szene (F12 F1/F5) – gemeinsam für den Stapel-Motor, die Fern-Methoden und die
+// Zugriff auf Rezepte und ihre Teile in der Szene – gemeinsam für den Stapel-Motor, die Fern-Methoden und die
 // Oberfläche. Ein Rezept-Teil ist ein Körper mit Erzeuger art „rezept“ (parameter: rezept, ergebnis, lage + die Werte).
 
 import { zustand } from "../app/zustand.ts";
@@ -89,7 +89,7 @@ export function rezeptSchemaBild(o: SzObjekt | undefined): { art: string; versio
   return [{ art: "rezept", version: REZEPT_VERSION, parameter: { type: "object", properties: eigenschaften, additionalProperties: false }, standard: startWerte(rezept), rollen: [] }];
 }
 
-// Lösch-Hinweis (1.0, Louis' Kleinkram-Liste): was beim Löschen von Rezept-Teilen verloren geht. Weg sind die Werte des Teils;
+// Lösch-Hinweis (1.0): was beim Löschen von Rezept-Teilen verloren geht. Weg sind die Werte des Teils;
 // das Rezept selbst bleibt im Projekt (REZEPTE, „＋“ holt ein neues Teil), Rückgängig holt das Teil zurück. Teile desselben
 // Satzes, die nicht mitgelöscht werden, bleiben stehen. null: kein Rezept-Teil dabei.
 export function loeschHinweis(s: Szene, ids: readonly string[]): string | null {

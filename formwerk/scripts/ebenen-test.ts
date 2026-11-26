@@ -1,4 +1,4 @@
-// Konstruktionsebenen (F11 A2, entwurf/funktionen/F11-praezision.md „Tests“) ohne Oberfläche, gegen WASM oder fwkern –
+// Konstruktionsebenen ohne Oberfläche, gegen WASM oder fwkern –
 // Quader 20 × 20 × 10 mit der Ecke im Ursprung, Sollwerte analytisch:
 // 1. versetzt: Oberseite +5 → n = (0,0,1), Ursprung (0,0,15); Bett −3 → z = −3; Vorauswahl, Enter = 10 mm
 // 2. mittig: Ober-/Unterseite → z = 5; Oberseite/rechte Seite → n = (−1,0,1)/√2, die Kante (20, y, 10) liegt darin
@@ -107,11 +107,11 @@ async function neueSzene() {
   await ruhe();
 }
 // Platte 20 × 20 × 10 an der Ecke (x, y) als flacher Körper mit Platzierung EINS (Rechteck hochgezogen): lokal = Welt,
-// die Ebenen-Ursprünge sind das Lot vom Welt-Ursprung. (Ein Quader-Erzeuger liegt seit F13 A3 im Rahmen seiner
+// die Ebenen-Ursprünge sind das Lot vom Welt-Ursprung. (Ein Quader-Erzeuger liegt im Rahmen seiner
 // Grundflächen-Mitte – dazu der eigene Test am Ende.)
 async function quader(x = 0, y = 0): Promise<K> {
   await bedienen("kurven.rechteck", {}, klick([x, y, 0]), tippen(20, 20));
-  const r = neueste("skizze"); // F11 B1: Rechteck = Skizze
+  const r = neueste("skizze"); // Rechteck = Skizze
   await ruhe(); // Regionen des neuen Rechtecks
   await bedienen("koerper.hochziehen", {}, tippen(10));
   const o = neueste("koerper");
@@ -322,7 +322,7 @@ await test("6 Rechteck auf der Ebene z = 15 → kurve.ebene = die Ebene; Speiche
   const id = neueste("ebene").id;
   // Klick auf die Konstruktionsebene: dort wird gezeichnet, das Raster läuft in ihren Koordinaten
   await bedienen("kurven.rechteck", {}, klick([2, 3, 15], { objekt: id }), tippen(10, 6));
-  // F11 B1: eine Skizze auf der Ebene (Bezug „ebene“), Rahmen = die Ebene
+  // eine Skizze auf der Ebene (Bezug „ebene“), Rahmen = die Ebene
   const r = neueste("skizze");
   assert.deepEqual(r.ebene, ebeneVon(id).ebene, "skizze.ebene = die Ebene");
   assert.deepEqual(r.bezug, { art: "ebene", ziele: [{ objekt: id }], versatz: 0 });
@@ -387,7 +387,7 @@ await test("7 Zeit: Ableiten (Kern-Info zwischengespeichert) p95 ≤ 30 ms", asy
   assert.ok(ebenenAnzeige.value.size > 0, "Anzeige-Daten vorhanden");
 });
 
-// ══ 8. Review 0.8.5: Neu anhängen ohne Kreis, Winkel an L/U, Esc ohne Reste, Bearbeiten ohne Bezugsfläche, Fern ═════
+// ══ 8. Randfälle: Neu anhängen ohne Kreis, Winkel an L/U, Esc ohne Reste, Bearbeiten ohne Bezugsfläche, Fern ═════
 await test("8 Neu anhängen: die Ebene selbst und eine, die ihr folgt, sind kein Bezug (kein Kreis A → B → A); danach speicherbar", async () => {
   await neueSzene();
   platte = await quader();
@@ -441,6 +441,28 @@ await test("9 Winkel an der Innenkante eines L (Schwerpunkt der Oberseite jensei
   assert.equal(g.bezug?.ziele[1].tag, await flaeche(u, [1, 0, 0], [10, 20, 5]), "Bezug = Innenwand x = 10, nicht die Stirn des rechten Schenkels");
   // Innenwand n_f = +x, sie liegt bei y < 40: t = −y → n = (√3/2, 1/2, 0)
   istEbene(g.ebene, [10, 40, 0], [SQ3 / 2, 0.5, 0], "30° an der Innenwand des U", 1e-12);
+});
+
+await test("9b Ebene versetzt ohne Bezug: die Frage sagt in „Geführt“ „Hilfsebene“, in der Werkstatt „Konstruktionsebene“", async () => {
+  const { anordnungSetzen } = await import("../src/app/ui/anordnung.ts");
+  const frage = async () => {
+    await neueSzene();
+    const lauf = starten("ebene.versetzt");
+    const a = await warteAuf(() => anforderung.value, "erste Frage");
+    const hinweis = a.hinweis;
+    abbrechen("nutzer");
+    await lauf;
+    await ruhe();
+    return hinweis;
+  };
+  try {
+    anordnungSetzen("werkstatt");
+    assert.equal(await frage(), "Fläche, Konstruktionsebene oder Boden anklicken – die Ebene liegt parallel dazu");
+    anordnungSetzen("gefuehrt");
+    assert.equal(await frage(), "Fläche, Hilfsebene oder Boden anklicken – die Ebene liegt parallel dazu");
+  } finally {
+    anordnungSetzen("werkstatt");
+  }
 });
 
 await test("10 Esc ohne Reste: versetzt und im Winkel nach dem ersten Klick – keine Vorschau, keine Zahl am Zeiger, kein Schritt", async () => {
@@ -551,7 +573,7 @@ await test("14 Winkel ziehen: das Raster gilt absolut (Zeiger 37° → 30°, 52�
   istEbene(neueste("ebene").ebene, [0, 0, 10], [0, -Math.SQRT1_2, Math.SQRT1_2], "45° gezogen", 1e-12);
 });
 
-// ══ 15. Quader-Erzeuger (F13 A3) ═════════════════════════════════════════════════════════════════════════════════
+// ══ 15. Quader-Erzeuger ══════════════════════════════════════════════════════════════════════════════════════════
 await test("15 Quader-Erzeuger: Ebene 5 über der Oberseite → Ursprung über der Grundflächen-Mitte (10, 10, 15); Höhe 12 → folgt (z = 17)", async () => {
   await neueSzene();
   await bedienen("koerper.quader", {}, klick([0, 0, 0]), tippen(20, 20), tippen(10));

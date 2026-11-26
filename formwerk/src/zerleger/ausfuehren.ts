@@ -5,7 +5,7 @@
 // 2. Jede Zelle in ihre Zusammenhangsteile zerlegen (decompose) – jedes wird ein eigenes Teil (genau ein Körper).
 // 3. Drucklage je Teil: die achsgleiche Drehung, die die größte ebene Auflage aufs Bett legt und ins nutzbare Bett
 //    passt (Gleichstand: niedriger, dann die Schnittfläche der Mittelebene, dann wie in der Szene). Schnittflächen sind
-//    eben – bei organischen Netzen liegen sie unten (Recherche c3 „Schnittfläche aufs Bett“), bei Quadern die größte
+//    eben – bei organischen Netzen liegen sie unten („Schnittfläche aufs Bett“), bei Quadern die größte
 //    Seite; die Hälften einer Platte liegen auf der Mittelebene, nicht auf der gleich großen Außenseite.
 // 4. Dübelkanäle über den Armierungs-Planer: Profil und Zugabe aus der Lochachse in Drucklage (kanalMass, „wie Szene“:
 //    waagrecht → Tropfen mit Spitze nach oben, liegend; sonst rund, stehend), Stücke als KanalStueck → stueckWerkzeug
@@ -124,7 +124,7 @@ export function auflageFlaechen(n: NetzDaten): number[] {
 }
 
 /** Drucklage (siehe Kopf, Schritt 3). `nutz`: nutzbares Bett X, Y, Z. `bevorzugt`: Richtung „unten“, die bei
- *  Gleichstand (Auflage und Höhe) vorgeht – 1.1 die Schnittfläche der Mittelebene (Recherche c3, F09 „Schnittfläche
+ *  Gleichstand (Auflage und Höhe) vorgeht – 1.1 die Schnittfläche der Mittelebene („Schnittfläche
  *  aufs Bett“; Prüffund: bei Platten lag die untere Hälfte sonst auf der gleich großen Außenseite). */
 export function drucklage(n: NetzDaten, nutz: Vec3, bevorzugt?: Vec3): Drucklage {
   const { min, max } = huelleVon(n.positionen);
@@ -221,6 +221,63 @@ function koerperZahl(m: Manifold): number {
   return n;
 }
 
+// Schalen, die sich durchdringen (zusammengesteckte STL-Modelle): jede Schale würde ein eigenes Teil, die Teile
+// überlappten, und die Bilanz merkte nichts (beide Seiten zählen die Überlappung doppelt). Vereinigung < Summe der
+// Körper → die Vereinigung zurück (1.2: selbst vereinen statt Fehler); sonst null. Getrennte oder sich nur
+// berührende Schalen haben Vereinigung = Summe. Ein Körper ist eine Außenhülle ohne die Hohlräume, die in ihr liegen
+// (ein loses Teil in einem geschlossenen Hohlraum durchdringt nichts – die Außenhülle allein wäre
+// aber massiv). Hohlraumhüllen ohne Außenhülle zählen nicht. Die Booleans laufen nur bei mehreren Körpern.
+function durchdringungVereint(M: ManifoldModul, original: Manifold, abbruch: () => void = () => {}): { vereint: Manifold; doppelt: number } | null {
+  const lebend: Manifold[] = [];
+  const neu = <T extends Manifold>(m: T): T => (lebend.push(m), m);
+  try {
+    const schalen = original.decompose().map(neu);
+    const voll = schalen.filter((x) => x.volume() > 1e-6);
+    if (voll.length < 2) return null;
+    abbruch();
+    const box = (m: Manifold) => m.boundingBox();
+    const drin = (a: ReturnType<typeof box>, b: ReturnType<typeof box>) => [0, 1, 2].every((n) => a.min[n] >= b.min[n] - 1e-9 && a.max[n] <= b.max[n] + 1e-9);
+    // Hohlräume gewendet (als Vollkörper), jeder zur kleinsten Außenhülle, in der er ganz liegt
+    const abzug = new Map<Manifold, Manifold[]>();
+    const nachGroesse = [...voll].sort((a, b) => a.volume() - b.volume());
+    for (const h of schalen.filter((x) => x.volume() < -1e-6)) {
+      const g = ausManifold(h);
+      for (let i = 0; i < g.indizes.length; i += 3) [g.indizes[i + 1], g.indizes[i + 2]] = [g.indizes[i + 2], g.indizes[i + 1]];
+      const innen = neu(alsManifold(M, g));
+      const vInnen = innen.volume();
+      const aussen = nachGroesse.find((x) => x.volume() > vInnen && drin(box(innen), box(x)) && neu(M.Manifold.intersection([x, innen])).volume() >= vInnen * (1 - 1e-6) - 1e-9);
+      if (aussen) abzug.set(aussen, [...(abzug.get(aussen) ?? []), innen]);
+    }
+    abbruch();
+    const koerper = voll.map((x) => (abzug.has(x) ? neu(M.Manifold.difference([x, ...abzug.get(x)!])) : x));
+    const summe = koerper.reduce((s, x) => s + x.volume(), 0);
+    const u = neu(M.Manifold.union(koerper));
+    const doppelt = summe - u.volume();
+    if (!(doppelt > Math.max(1e-6 * summe, 1e-3))) return null;
+    lebend.splice(lebend.indexOf(u), 1);
+    return { vereint: u, doppelt };
+  } finally {
+    for (const m of lebend) m.delete();
+  }
+}
+/** Hinweistext zu vereinten Schalen (Rechnung und Befehl) */
+export const schalenHinweis = (name: string, doppelt: number) => `„${name}“: Schalen, die sich durchdringen (${zahl(doppelt, doppelt < 10 ? 2 : 0)} mm³ doppelt), wurden vor dem Zerlegen vereint`;
+
+/** Für den Befehl, vor dem Planen: ein Netz aus Schalen, die sich durchdringen, als vereintes Netz – Plan (Dübel,
+ *  Stab, Volumen) und Rechnung sehen dann denselben Körper. `netz: null`: nichts zu vereinen; `doppelt`: das doppelt
+ *  gezählte Volumen in mm³ (für `schalenHinweis`). Wirft NetzFehler wie die Rechnung (nicht manifold). */
+export function schalenVereinen(M: ManifoldModul, netz: NetzDaten, o: { koerper?: boolean } = {}): { netz: NetzDaten | null; doppelt: number } {
+  const original = alsManifold(M, aufbereiten(netz.positionen, netz.indizes).netz, { operand: 0, nahVerschweissen: !!o.koerper });
+  let d: ReturnType<typeof durchdringungVereint> = null;
+  try {
+    d = durchdringungVereint(M, original);
+    return d ? { netz: ausManifold(d.vereint), doppelt: d.doppelt } : { netz: null, doppelt: 0 };
+  } finally {
+    d?.vereint.delete();
+    original.delete();
+  }
+}
+
 // ── Rechnung ─────────────────────────────────────────────────────────────────────────────────────────────────
 /** Zerlegen nach Plan (siehe Kopf). `netz` in Weltlage wie bei der Planung; `koerper`: tessellierter Körper (darf nah
  *  verschweißt werden). Wirft NetzFehler (nicht manifold, Speicher, abgebrochen); Befunde des Falls in `fehler`. */
@@ -235,51 +292,18 @@ export function zerlegenRechnen(M: ManifoldModul, netz: NetzDaten, plan: Zerlege
     if (o.signal?.aborted) throw new NetzFehler("abgebrochen", "Abgebrochen", { reparierbar: false });
   };
   try {
-    const original = neu(alsManifold(M, aufbereiten(netz.positionen, netz.indizes).netz, { operand: 0, nahVerschweissen: !!o.koerper }));
-    const vOriginal = original.volume();
-    // Schalen, die sich durchdringen (zusammengesteckte STL-Modelle): jede Schale würde ein eigenes Teil, die Teile
-    // überlappten, und die Bilanz merkte nichts (beide Seiten zählen die Überlappung doppelt). Vereinigung < Summe der
-    // Körper → Fehler. Getrennte oder sich nur berührende Schalen haben Vereinigung = Summe. Ein Körper ist eine
-    // Außenhülle ohne die Hohlräume, die in ihr liegen (Gegenprüfung 1.1: ein loses Teil in einem geschlossenen
-    // Hohlraum durchdringt nichts – die Außenhülle allein wäre aber massiv). Hohlraumhüllen ohne Außenhülle zählen
-    // nicht. Die zusätzlichen Booleans laufen nur bei mehreren Körpern.
+    let original = neu(alsManifold(M, aufbereiten(netz.positionen, netz.indizes).netz, { operand: 0, nahVerschweissen: !!o.koerper }));
+    // Schalen, die sich durchdringen: vereinen statt überlappender Teile (der Befehl tut das schon vor dem Planen –
+    // hier das Netz für alle anderen Aufrufer)
     {
-      const schalen = original.decompose().map(neu);
-      const voll = schalen.filter((x) => x.volume() > 1e-6);
-      if (voll.length > 1) {
-        abbruch();
-        const box = (m: Manifold) => m.boundingBox();
-        const drin = (a: ReturnType<typeof box>, b: ReturnType<typeof box>) => [0, 1, 2].every((n) => a.min[n] >= b.min[n] - 1e-9 && a.max[n] <= b.max[n] + 1e-9);
-        // Hohlräume gewendet (als Vollkörper), jeder zur kleinsten Außenhülle, in der er ganz liegt
-        const abzug = new Map<Manifold, Manifold[]>();
-        const nachGroesse = [...voll].sort((a, b) => a.volume() - b.volume());
-        for (const h of schalen.filter((x) => x.volume() < -1e-6)) {
-          const g = ausManifold(h);
-          for (let i = 0; i < g.indizes.length; i += 3) [g.indizes[i + 1], g.indizes[i + 2]] = [g.indizes[i + 2], g.indizes[i + 1]];
-          const innen = neu(alsManifold(M, g));
-          const vInnen = innen.volume();
-          const aussen = nachGroesse.find((x) => {
-            if (x.volume() <= vInnen || !drin(box(innen), box(x))) return false;
-            const gemeinsam = neu(M.Manifold.intersection([x, innen]));
-            const ganz = gemeinsam.volume() >= vInnen * (1 - 1e-6) - 1e-9;
-            weg(gemeinsam);
-            return ganz;
-          });
-          if (aussen) abzug.set(aussen, [...(abzug.get(aussen) ?? []), innen]);
-          else weg(innen);
-        }
-        abbruch();
-        const koerper = voll.map((x) => (abzug.has(x) ? neu(M.Manifold.difference([x, ...abzug.get(x)!])) : x));
-        const summe = koerper.reduce((s, x) => s + x.volume(), 0);
-        const u = neu(M.Manifold.union(koerper));
-        const doppelt = summe - u.volume();
-        weg(u);
-        for (const x of koerper) if (!voll.includes(x)) weg(x);
-        for (const l of abzug.values()) for (const x of l) weg(x);
-        if (doppelt > Math.max(1e-6 * summe, 1e-3)) fehler.push(`„${plan.name}“ besteht aus Schalen, die sich durchdringen (${zahl(doppelt, doppelt < 10 ? 2 : 0)} mm³ doppelt) – die Teile würden sich überlappen. Die Schalen erst zu einem Körper vereinen (im Ursprungsprogramm, etwa in Blender mit Boolean „Vereinigung“)`);
+      const d = durchdringungVereint(M, original, abbruch);
+      if (d) {
+        weg(original);
+        original = neu(d.vereint);
+        warnungen.push(schalenHinweis(plan.name, d.doppelt));
       }
-      for (const x of schalen) weg(x);
     }
+    const vOriginal = original.volume();
     // Stabkanal (Werkzeuge einmal): jedes muss ganz im Material liegen – der Planer prüft nur Stationen, und die
     // Summenprüfung unten (± 3 %) merkt einen Durchbruch am Kanalende nicht
     const stabWerkzeuge = (plan.stab?.werkzeuge ?? []).map((w) => {

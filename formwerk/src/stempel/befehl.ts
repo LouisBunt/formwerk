@@ -1,12 +1,13 @@
-// Stempel-Maker – Erzeuger „stempel“ über den Rahmen G1 (Befehl erzeuger.stempel, Gruppe „Erzeuger“, Suche „Stempel“;
+// Stempel-Maker – Erzeuger „stempel“ über den Erzeuger-Rahmen (Befehl erzeuger.stempel, Gruppe „Erzeuger“, Suche „Stempel“;
 // Parameter ändern mit Umschalt+E). Logik und Maße: stempel.ts. Hier: Motiv laden (Schrift, Bild, SVG), Plan mit
 // Prüfung in der Info, Bau über den Teil-Cache, Fragen fürs Panel.
-// Dateien: Bilder und SVG lesen über plattform.dateiLesen (Desktop) – in Tests über stempelHaken. Ein gelesenes Motiv
-// bleibt je Pfad für die Sitzung zwischengespeichert (Regler ändern dekodiert nicht neu); eine geänderte Datei liest
-// erst ein neuer Pfad oder ein Neustart. „testbild:schachbrett|graukeil|verlauf“ nimmt die eingebauten Bilder des
-// Reliefs (Proben, Skript-Beispiele).
+// Dateien: Bilder und SVG lesen über plattform.dateiLesen (Desktop) – in Tests über stempelHaken –, außerhalb eines
+// Laufs des Nutzers nur selbst gewählte (gewaehlt.ts, siehe lesen). Ein gelesenes Motiv bleibt je Pfad für die Sitzung
+// zwischengespeichert (Regler ändern dekodiert nicht neu); eine geänderte Datei liest erst ein neuer Pfad oder ein
+// Neustart. „testbild:schachbrett|graukeil|verlauf“ nimmt die eingebauten Bilder des Reliefs (Proben, Skript-Beispiele).
 
-import type { Feld, InfoZeile, Kontext, WahlGruppe } from "../befehle/rahmen.ts";
+import { zustand } from "../app/zustand.ts";
+import { aktiv, type Feld, type InfoZeile, type Kontext, type WahlGruppe } from "../befehle/rahmen.ts";
 import { ausfuehrungSetzen, befehl } from "../befehle/register.ts";
 import { erzeugerAusfuehrung, startParameter } from "../erzeuger/ablauf.ts";
 import { erzeugerAnmelden, erzeugerDef } from "../erzeuger/registry.ts";
@@ -23,6 +24,7 @@ import { MAX_ZEICHEN, zeilenTeilen } from "../text/textkontur.ts";
 import { EINS } from "../werkzeuge/mathe.ts";
 import { aufBreite, bildUmriss, GRIFFE, MAX_PUNKTE, SPALT_MIN, STEG_MIN, stempelBauen, StempelFehler, stempelGeometrie, type StempelGeometrie, type StempelParameter, stempelPruefen, type StempelPruefung, StempelSchema, stempelVorgaben, svgUmriss, TESTBILD } from "./stempel.ts";
 import { STEMPEL_ART, STEMPEL_BEFEHL, STEMPEL_KATALOG } from "./eintrag.ts";
+import { gewaehltMerken, selbstGewaehlt } from "./gewaehlt.ts";
 
 export const SVG_ENDUNGEN: readonly string[] = [".svg"];
 export { STEMPEL_ART, STEMPEL_BEFEHL, STEMPEL_KATALOG };
@@ -34,7 +36,36 @@ export const stempelHaken: {
   dekodieren?: (d: GewaehlteDatei) => Promise<Graubild>;
 } = {};
 const ohneFenster = () => typeof window === "undefined" || typeof document === "undefined";
-async function lesen(pfad: string, endungen: readonly string[]): Promise<GewaehlteDatei> {
+// Dateien nur auf Wunsch des Nutzers: Bild und SVG liest der Stempel in einem Lauf des Nutzers – er hat den Pfad getippt,
+// über „Wählen …“ genommen oder bearbeitet sein Teil, der Pfad steht im Panel. Formwerk merkt sich solche Pfade auf
+// diesem Rechner (gewaehlt.ts, nie im Projekt). Ein Lauf der Fernsteuerung – so spielt Formwerk auch Rezepte ab, die
+// eigenen nach einem Neustart wie eines aus einer fremden Datei, auch wenn der Nutzer das Abspielen selbst auslöst – liest
+// nur gemerkte Pfade; sonst holte ein fremdes Rezept ein Bild von der Platte als Geometrie in die Szene. Die Ablehnung
+// nennt den vollen Pfad und den Weg zur Freigabe. Eingebaute Testbilder brauchen keine Datei. (Gelesenes bleibt je Pfad
+// für die Sitzung im Zwischenspeicher, siehe unten.)
+async function lesen(pfad: string, endungen: readonly string[], feld: "bild" | "kontur"): Promise<GewaehlteDatei> {
+  if (aktiv.peek()?.quelle !== "nutzer" && !selbstGewaehlt(pfad)) throw new StempelFehler(nichtGewaehlt(pfad, feld), feld);
+  const d = await dateiHolen(pfad, endungen);
+  // Dauerhaft gemerkt wird nur, was der Nutzer selbst gewählt hat. Ein Pfad, der unverändert aus den Parametern des
+  // gewählten Stempel-Teils kommt (fremdes Projekt), wird in seinem Lauf zwar gelesen, aber nicht freigegeben.
+  if (!ausTeilParametern(pfad)) gewaehltMerken(pfad);
+  return d;
+}
+function ausTeilParametern(pfad: string): boolean {
+  const z = zustand.peek();
+  const ids = z.auswahl.objekte;
+  const o = ids.length === 1 ? z.szene.objekte.get(ids[0]) : undefined;
+  if (o?.art !== "koerper" || o.erzeuger?.art !== STEMPEL_ART) return false;
+  const p = o.erzeuger.parameter as { bild?: unknown; kontur?: unknown };
+  return [p.bild, p.kontur].some((v) => typeof v === "string" && v.trim() === pfad);
+}
+// Voller Pfad (gemerkt wird er Zeichen für Zeichen, der Name allein hilft nicht weiter) und der Weg dorthin – im
+// Rezept-Panel gibt es weder Stempel noch „Wählen …“
+function nichtGewaehlt(pfad: string, feld: "bild" | "kontur"): string {
+  const [was, motiv, name] = feld === "bild" ? ["Bilder", "Bild", "Bild"] : ["SVG-Dateien", "Kontur", "SVG-Datei"];
+  return `„${pfad}“ nicht gelesen: ${was} liest der Stempel in Rezepten und per Fernsteuerung nur, wenn du sie einmal selbst gewählt hast. So geht es: Stempel öffnen (Befehlssuche „Stempel“), Motiv „${motiv}“, bei „${name}“ auf „Wählen …“ und diese Datei nehmen – danach merkt Formwerk sie sich auf diesem Rechner${feld === "bild" ? `; ${TESTBILD}schachbrett geht immer` : ""}`;
+}
+async function dateiHolen(pfad: string, endungen: readonly string[]): Promise<GewaehlteDatei> {
   if (stempelHaken.lesen) return stempelHaken.lesen(pfad, endungen);
   if (ohneFenster()) throw new StempelFehler("Ohne Oberfläche lassen sich keine Dateien lesen – testbild:schachbrett geht immer");
   try {
@@ -64,7 +95,7 @@ function bildSofort(pfad: string): Graubild | null {
 async function bildLaden(pfad: string): Promise<Graubild> {
   const da = bildSofort(pfad);
   if (da) return da;
-  const d = await lesen(pfad, BILD_ENDUNGEN);
+  const d = await lesen(pfad, BILD_ENDUNGEN, "bild");
   const g = stempelHaken.dekodieren ? await stempelHaken.dekodieren(d) : await bildDekodieren(d.daten, d.name, d.pfad || undefined);
   bilder.set(pfad, g);
   while (bilder.size > 6) bilder.delete(bilder.keys().next().value!);
@@ -73,7 +104,7 @@ async function bildLaden(pfad: string): Promise<Graubild> {
 async function svgLaden(pfad: string): Promise<string> {
   const da = svgs.get(pfad);
   if (da !== undefined) return da;
-  const d = await lesen(pfad, SVG_ENDUNGEN);
+  const d = await lesen(pfad, SVG_ENDUNGEN, "kontur");
   const text = new TextDecoder().decode(d.daten);
   svgs.set(pfad, text);
   while (svgs.size > 12) svgs.delete(svgs.keys().next().value!);

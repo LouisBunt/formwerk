@@ -10,10 +10,10 @@
     ]
   },
   "scripts": {
-    "build": "cmake-js compile && node occt-buendeln.mjs",
+    "build": "cmake-js compile && node occt-buendeln.mjs && node kern2/kennung.mjs --schreiben build/Release/formwerk_native.node",
     "bench": "node bench.mjs",
     "bench:vertrag": "node bench-vertrag.mjs",
-    "test": "ctest --test-dir build --output-on-failure && node kern2/test.mjs && node kern2/cancellation.test.mjs",
+    "test": "node kern2/kennung.mjs --pruefen build/Release/formwerk_native.node && ctest --test-dir build --output-on-failure && node kern2/test.mjs && node kern2/cancellation.test.mjs",
     "test:asan": "cmake -S . -B build-asan -DFW_ASAN=ON -DCMAKE_BUILD_TYPE=Debug && cmake --build build-asan --target fwkern_test -j2 && ASAN_OPTIONS=detect_leaks=1 ctest --test-dir build-asan --output-on-failure",
     "test:vertrag": "node ../formwerk/scripts/vertrag-test.ts --kern=nativ"
   },

@@ -1,13 +1,13 @@
-// Halbzeug-Katalog (F9 Armierung, Plan §2.1 G17 „halbzeuge.ts F9“): Stäbe, Rohre und Gewindestangen, die als Armierung
+// Halbzeug-Katalog für die Armierung: Stäbe, Rohre und Gewindestangen, die als Armierung
 // durch Großrequisiten laufen. Rein und tief eingefroren; jede Zeile mit Quelle und `eingemessen: false` – Nennmaße sind
-// Startwerte (CFK und Holz streuen ±0,1–0,3 mm, darum misst Louis den Ø mit dem Messschieber, Feld „Ø gemessen“).
-// Genutzt von Armierung (werkzeuge/armierung-plan.ts), später Rohr-/Stativadapter (#30) und Scharnier (#17).
+// Startwerte (CFK und Holz streuen ±0,1–0,3 mm, darum den Ø mit dem Messschieber messen, Feld „Ø gemessen“).
+// Genutzt von der Armierung (werkzeuge/armierung-plan.ts).
 //
-// Werte (Spezifikation F09 §parameter, Recherche 2026-11-03 Abschnitt (a)):
+// Werte:
 // - E-Modul und Dichte: CFK pultrudiert E ≈ 140 GPa, ρ 1,55 g/cm³; Alu EN AW-6060 E 70 GPa, ρ 2,7; GFK E ≈ 40 GPa,
 //   ρ ≈ 2,0 [Annahme]; Buche E ≈ 14 GPa, ρ ≈ 0,72 [Annahme]; Stahl (Gewindestange DIN 976) E 210 GPa, ρ 7,85.
 // - Gewindestangen rechnen Masse und Steifigkeit mit dem Spannungsquerschnitt As (ISO 898-1: M6 20,1 · M8 36,6 ·
-//   M10 58,0 mm²) über einen Ersatz-Ø dS = √(4·As/π) – M8 ≈ 0,29 kg/m (F09: „≈ 0,31 kg/m“, Größenordnung passt).
+//   M10 58,0 mm²) über einen Ersatz-Ø dS = √(4·As/π) – M8 ≈ 0,29 kg/m (Schätzung ≈ 0,31 kg/m, Größenordnung passt).
 // - Klebespalt radial s: 0,20 mm (Clearwater 0,13–0,25 je Seite, MDPI 0,2), Gewindestange 0,30 (Gewindegänge).
 // - Handelslängen: CFK, Alu, GFK, Gewindestange 1000/2000, Buche 1000 (übliche Lieferlängen, DIN 976 1 m).
 // - 1.1: CFK Ø3/Ø4 und Buche Ø6 – die kleinen Stufen, auf die der STL-Zerleger bei schmalen Flächen ausweicht.
@@ -33,10 +33,10 @@ export interface Halbzeug {
 }
 
 export const WERKSTOFFE: Readonly<Record<Werkstoff, { name: string; E: number; rho: number; quelle: string }>> = Object.freeze({
-  cfk: Object.freeze({ name: "CFK", E: 140, rho: 1.55, quelle: "F09: CFK pultrudiert E ≈ 140 GPa, ρ 1,55" }),
-  alu: Object.freeze({ name: "Alu", E: 70, rho: 2.7, quelle: "F09: EN AW-6060 E 70 GPa, ρ 2,7" }),
-  gfk: Object.freeze({ name: "GFK", E: 40, rho: 2.0, quelle: "F09: GFK E ≈ 40 GPa; ρ 2,0 Annahme" }),
-  buche: Object.freeze({ name: "Buche", E: 14, rho: 0.72, quelle: "F09: Buche E ≈ 14 GPa; ρ 0,72 Annahme" }),
+  cfk: Object.freeze({ name: "CFK", E: 140, rho: 1.55, quelle: "CFK pultrudiert E ≈ 140 GPa, ρ 1,55" }),
+  alu: Object.freeze({ name: "Alu", E: 70, rho: 2.7, quelle: "EN AW-6060 E 70 GPa, ρ 2,7" }),
+  gfk: Object.freeze({ name: "GFK", E: 40, rho: 2.0, quelle: "GFK E ≈ 40 GPa; ρ 2,0 Annahme" }),
+  buche: Object.freeze({ name: "Buche", E: 14, rho: 0.72, quelle: "Buche E ≈ 14 GPa; ρ 0,72 Annahme" }),
   stahl: Object.freeze({ name: "Stahl", E: 210, rho: 7.85, quelle: "Stahl E 210 GPa, ρ 7,85 (DIN 976)" }),
 });
 
@@ -60,9 +60,9 @@ const H_STREUT = "Nennmaß – Ø mit dem Messschieber nachmessen (streut ±0,1�
 const H_PASSSTIFT = "Klein – als Passstift für dünne Teile (STL-Zerleger: Mittelebene, schmale Schnittflächen)";
 export const HALBZEUGE: Readonly<Record<string, Halbzeug>> = Object.freeze(Object.fromEntries([
   zeile("cfk-3", "CFK-Stab Ø3", "stab", "cfk", 3, 0, [1000, 2000], Q_STAB, H_PASSSTIFT),
-  zeile("cfk-4", "CFK-Stab Ø4", "stab", "cfk", 4, 0, [1000, 2000], `${Q_STAB}; Maw-Projekt Passstifte Ø4`, H_PASSSTIFT),
+  zeile("cfk-4", "CFK-Stab Ø4", "stab", "cfk", 4, 0, [1000, 2000], Q_STAB, H_PASSSTIFT),
   zeile("cfk-6", "CFK-Stab Ø6", "stab", "cfk", 6, 0, [1000, 2000], Q_STAB, H_STREUT),
-  zeile("cfk-8", "CFK-Stab Ø8", "stab", "cfk", 8, 0, [1000, 2000], `${Q_STAB}; Maw-Projekt Ø8`, H_STREUT),
+  zeile("cfk-8", "CFK-Stab Ø8", "stab", "cfk", 8, 0, [1000, 2000], Q_STAB, H_STREUT),
   zeile("cfk-10", "CFK-Stab Ø10", "stab", "cfk", 10, 0, [1000, 2000], Q_STAB, H_STREUT),
   zeile("cfk-rohr-10x8", "CFK-Rohr 10×8", "rohr", "cfk", 10, 8, [1000, 2000], Q_STAB, H_STREUT),
   zeile("cfk-rohr-12x10", "CFK-Rohr 12×10", "rohr", "cfk", 12, 10, [1000, 2000], Q_STAB, H_STREUT),

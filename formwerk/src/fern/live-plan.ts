@@ -1,4 +1,4 @@
-// Pläne fürs Vorspiel (F12 E2): aus Auswahl, Parametern und Antworten eines ändernden Aufrufs die Welt-Punkte (höchstens 3
+// Pläne fürs Vorspiel: aus Auswahl, Parametern und Antworten eines ändernden Aufrufs die Welt-Punkte (höchstens 3
 // Stopps zeigt das Vorspiel), die zu zeigenden Teile und die Erklärung für die Schrittleiste. Nur mit Live-Modus gerufen
 // (kx.live) – sonst kostet es nichts.
 import { zustand } from "../app/zustand.ts";

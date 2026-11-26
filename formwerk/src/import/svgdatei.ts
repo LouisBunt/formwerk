@@ -1,4 +1,4 @@
-// SVG-Dokument lesen (F0-2, Blender-Erkenntnis 06 §39–40): Pfade (G9b geometrie/svg.ts svgZuege – Bézier und
+// SVG-Dokument lesen (wie Blender): Pfade (geometrie/svg.ts svgZuege – Bézier und
 // Ellipsenbögen dort analytisch, als Sehnenzüge ≤ Toleranz), rect (auch gerundet), circle (exakt als Kreis, solange die
 // Abbildung ähnlich bleibt), ellipse, line, polyline, polygon; Gruppen mit transform. Maße nach CSS: 1 px = 1/96 Zoll
 // (keine 90-dpi-Altlast), physische width/height mit viewBox (preserveAspectRatio: xMidYMid meet, none) – das Ergebnis

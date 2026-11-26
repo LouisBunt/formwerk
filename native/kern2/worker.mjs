@@ -1,7 +1,8 @@
-import { parentPort } from 'node:worker_threads';
+import { parentPort, workerData } from 'node:worker_threads';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
-const addon = require(process.env.FW_ADDON_PATH || '../build/Release/formwerk_native.node');
+// Genau das Addon, das index.mjs geprüft hat (absoluter Pfad) – ein relativer FW_ADDON_PATH hieße hier etwas anderes
+const addon = require(workerData?.addon ?? (process.env.FW_ADDON_PATH || '../build/Release/formwerk_native.node'));
 const kernel = new addon.Kernel();
 const queue = [], requests = new Map();
 let running = false;
@@ -30,7 +31,7 @@ async function drain() {
       const result = await kernel.anfrageAsync(msg.art, msg.daten, msg.control);
       parentPort.postMessage({ id, ok: true, ...result, ms: performance.now() - start });
     } catch (e) {
-      parentPort.postMessage({ id, ok: false, fehler: { code: e.code || 'kern_abgestuerzt', text: e.message }, ms: performance.now() - start });
+      parentPort.postMessage({ id, ok: false, fehler: { code: e.code || 'kern_abgestuerzt', text: e.message, ...(e.details && typeof e.details === 'object' && { details: e.details }) }, ms: performance.now() - start });
     } finally {
       clearInterval(timer);
       requests.delete(id);

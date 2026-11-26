@@ -1,4 +1,4 @@
-// Fangen (F11 A1, entwurf/funktionen/F11-praezision.md „Tests“) ohne Oberfläche und ohne Kern: fang.ts mit einer
+// Fangen ohne Oberfläche und ohne Kern: fang.ts mit einer
 // Projektions-Attrappe – Kamera orthografisch von oben, 1 px = 0,1 mm, Tiefe = 1000 − z, Verdeckung über Hüllquader.
 // 1. Ecke/Mitte/Zentrum  2. Schnitt (Linie × Linie, Linie × Kreis exakt, windschief keiner)  3. Kante  4. Verdeckung
 // 5. Hilfslinien (Merkpunkt, Schnitt zweier, Verweilen ≥ 250 ms)  6. Raster in Ebenenkoordinaten  7. Ziehen mit Fang

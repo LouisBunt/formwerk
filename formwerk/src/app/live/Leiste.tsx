@@ -1,7 +1,7 @@
-// Schrittleiste „Claude arbeitet: …“ (F12 E3/E4) im Platz `data-slot="agent"` – in jeder Anordnung (Werkstatt, Werkbank,
+// Schrittleiste „Claude arbeitet: …“ im Platz `data-slot="agent"` – in jeder Anordnung (Werkstatt, Werkbank,
 // Geführt, Klassisch) über der 3D-Fläche, Farben nur aus Tokens. Zeile 1: Auftrag, Schritt, Fortschritt, Pause/Weiter,
 // Stopp, Tempo, Zeiger; darunter die Liste der Schritte mit „↶ bis hier zurück“, Übergabe-Frage, Stopp-Hinweis und
-// „Fertig“ mit „Alles zurück“. Die Fern-Sperre der Verlaufsleiste (F14) gilt auch für ↶.
+// „Fertig“ mit „Alles zurück“. Die Fern-Sperre der Verlaufsleiste gilt auch für ↶.
 import { useEffect, useState } from "preact/hooks";
 import { aktiv } from "../../befehle/rahmen.ts";
 import {
@@ -35,7 +35,7 @@ import { FERN_SPERRE } from "../ui/Verlauf.tsx";
 
 const TEMPO_NAME: Record<LiveTempo, string> = { lernen: "Lernen", normal: "Normal", schnell: "Schnell", sofort: "Sofort" };
 
-type Rueckfrage = { ziel: LiveSchritt | "alles"; louis: string[] };
+type Rueckfrage = { ziel: LiveSchritt | "alles"; nutzerSchritte: string[] };
 
 function SchrittZeile({ s, gesperrt, zurueck, tief, mehrere }: { s: LiveSchritt; gesperrt: boolean; zurueck: (s: LiveSchritt) => void; tief?: boolean; mehrere?: boolean }) {
   const [auf, setAuf] = useState(false);
@@ -113,13 +113,13 @@ export function AgentLeiste() {
   const zurueck = (s: LiveSchritt, bestaetigt = false) => {
     const r = liveZurueck(s, { bestaetigt });
     if (r.ok) return (setFrage(null), setHinweis(`Zurück zu „${s.name}“ – als neuer Schritt im Verlauf`));
-    if (r.louis) return setFrage({ ziel: s, louis: r.louis });
+    if (r.nutzerSchritte) return setFrage({ ziel: s, nutzerSchritte: r.nutzerSchritte });
     setHinweis(r.grund);
   };
   const alles = (bestaetigt = false) => {
     const r = liveAllesZurueck({ bestaetigt });
     if (r.ok) return (setFrage(null), setHinweis("Alles zurück – als neuer Schritt im Verlauf"));
-    if (r.louis) return setFrage({ ziel: "alles", louis: r.louis });
+    if (r.nutzerSchritte) return setFrage({ ziel: "alles", nutzerSchritte: r.nutzerSchritte });
     setHinweis(r.grund);
   };
   const bestaetigen = () => (frage?.ziel === "alles" ? alles(true) : frage && zurueck(frage.ziel, true));
@@ -158,9 +158,9 @@ export function AgentLeiste() {
             )}
           </span>
           <span class="agent-steuerung">
-            {/* Pause und Stopp auch zwischen zwei Aufrufen: Pause hält den nächsten an (E4) */}
+            {/* Pause und Stopp auch zwischen zwei Aufrufen: Pause hält den nächsten an */}
             {!gestoppt && (
-              <button class="agent-knopf" data-testid="agent-pause" onClick={() => (pause ? liveWeiter() : livePauseSetzen("louis"))} aria-pressed={!!pause}>
+              <button class="agent-knopf" data-testid="agent-pause" onClick={() => (pause ? liveWeiter() : livePauseSetzen("nutzer"))} aria-pressed={!!pause}>
                 {pause ? "Weiter" : "Pause"}
               </button>
             )}
@@ -170,14 +170,14 @@ export function AgentLeiste() {
               </button>
             )}
             {gestoppt && (
-              <button class="agent-knopf" data-testid="agent-freigeben" onClick={() => liveFreigeben("louis")}>
+              <button class="agent-knopf" data-testid="agent-freigeben" onClick={() => liveFreigeben("nutzer")}>
                 Claude darf weiter
               </button>
             )}
             {!kompakt && (<>
             <label class="agent-wahl">
               <span class="agent-wahl-name">Tempo</span>
-              <select data-testid="agent-tempo" value={k.tempo} onChange={(e) => liveKonfigSetzen({ tempo: (e.currentTarget as HTMLSelectElement).value as LiveTempo }, "louis")} aria-label="Tempo des Zeigers">
+              <select data-testid="agent-tempo" value={k.tempo} onChange={(e) => liveKonfigSetzen({ tempo: (e.currentTarget as HTMLSelectElement).value as LiveTempo }, "nutzer")} aria-label="Tempo des Zeigers">
                 {LIVE_TEMPOS.map((t) => (
                   <option key={t} value={t}>
                     {TEMPO_NAME[t]}
@@ -185,7 +185,7 @@ export function AgentLeiste() {
                 ))}
               </select>
             </label>
-            <button class={`agent-knopf${k.zeiger ? " an" : ""}`} data-testid="agent-zeiger-schalter" aria-pressed={k.zeiger} onClick={() => liveKonfigSetzen({ zeiger: !k.zeiger }, "louis")} title="Zeiger zeigen oder verbergen">
+            <button class={`agent-knopf${k.zeiger ? " an" : ""}`} data-testid="agent-zeiger-schalter" aria-pressed={k.zeiger} onClick={() => liveKonfigSetzen({ zeiger: !k.zeiger }, "nutzer")} title="Zeiger zeigen oder verbergen">
               Zeiger
             </button>
             <button class="agent-knopf" data-testid="agent-liste-schalter" aria-expanded={liste} onClick={() => setListe(!liste)} title="Schritte zeigen">
@@ -204,7 +204,7 @@ export function AgentLeiste() {
             {pause.grund === "auto" ? "Pausiert – du bist dran. Claude wartet, bis du „Weiter“ drückst." : "Claude wartet auf „Weiter“."}
           </div>
         )}
-        {gestoppt && !freigabe && <div class="agent-meldung" data-testid="agent-stopp-text">Louis hat Claude gestoppt – ändernde Aufrufe werden abgelehnt, bis du „Claude darf weiter“ drückst.</div>}
+        {gestoppt && !freigabe && <div class="agent-meldung" data-testid="agent-stopp-text">Du hast Claude gestoppt – ändernde Aufrufe werden abgelehnt, bis du „Claude darf weiter“ drückst.</div>}
         {freigabe && (
           <div class="agent-meldung frage" role="alertdialog" aria-label="Darf Claude weitermachen?" data-testid="agent-freigabe-frage" onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), liveFreigabeAntwort(false))}>
             <span>{freigabe.client} möchte nach deinem Stopp weitermachen – erlauben?</span>
@@ -241,7 +241,7 @@ export function AgentLeiste() {
         )}
         {frage && (
           <div class="agent-meldung frage" data-testid="agent-rueckfrage" onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), setFrage(null))}>
-            <span>Danach hast du gearbeitet: {frage.louis.slice(0, 5).join(", ")}. Trotzdem zurück?</span>
+            <span>Danach hast du gearbeitet: {frage.nutzerSchritte.slice(0, 5).join(", ")}. Trotzdem zurück?</span>
             <button class="agent-knopf" data-testid="agent-rueckfrage-ja" onClick={bestaetigen}>
               Ja, zurück
             </button>

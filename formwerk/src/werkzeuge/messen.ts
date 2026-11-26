@@ -1,4 +1,4 @@
-// Messen (Taste m, F11 B3): nachmessen, ohne etwas zu ändern – Punkt–Punkt wie bisher, dazu an angeklickten Flächen und
+// Messen (Taste m): nachmessen, ohne etwas zu ändern – Punkt–Punkt wie bisher, dazu an angeklickten Flächen und
 // Kanten Ø/Radius (Zylinderfläche, Kreiskante), Kantenlänge, Abstand paralleler Flächen bzw. Kanten und den Winkel
 // zwischen zwei Flächen oder zwei Kanten. In einer offenen Skizze misst er Skizzenteile (Linie, Kreis/Bogen, Punkte,
 // zwei Linien) wie ein Maß.
@@ -63,7 +63,7 @@ export function wahlAus(objekte: ReadonlyMap<string, SzObjekt>, skizze: SkizzenO
   }
   const objekt = q.quelle?.objekt ?? q.objekt;
   const o = objekt ? objekte.get(objekt) : undefined;
-  // 1.1 Hüllkörper (Schluss-Review): getroffen ist der gezeigte Quader bzw. die konvexe Hülle, nicht der Körper – ein
+  // 1.1 Hüllkörper: getroffen ist der gezeigte Quader bzw. die konvexe Hülle, nicht der Körper – ein
   // freier Punkt (kein Maß an einem Punkt neben dem Körper), die Messung sagt es dazu
   if ((o?.art === "koerper" || o?.art === "netz") && o.darstellung) return { art: "punkt", p: q.p, huelle: `${o.darstellung === "konvex" ? "der konvexen Hülle" : "dem Hüllquader"} von „${o.name}“` };
   if (nutzer && o?.art === "koerper" && q.fang && TEIL_FANG.has(q.fang)) {
@@ -253,7 +253,7 @@ export async function messen(k: Kontext) {
         const w = wahl(r.punkt);
         // nach einem Punkt: ein zweiter Punkt (Abstand mit Δ) oder eine Fläche/Kante eines Körpers (1.1: Abstand
         // Punkt–Fläche). Ein Skizzenteil (Punkt, Linie der offenen Skizze) zählt dort als Punkt an der Klickstelle, wie
-        // bis 1.0 – sonst lehnte „nicht mischen“ den Klick ab (Review)
+        // bis 1.0 – sonst lehnte „nicht mischen“ den Klick ab
         b = a.art === "punkt" && w.art === "skizze" ? { art: "punkt", p: r.punkt.p } : w;
         m = null;
       }

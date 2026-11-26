@@ -1,4 +1,4 @@
-// Kleiner XML-Leser für 3MF, AMF und SVG (F0-2): Node hat keinen DOMParser, und die Formate brauchen nur Elemente,
+// Kleiner XML-Leser für 3MF, AMF und SVG: Node hat keinen DOMParser, und die Formate brauchen nur Elemente,
 // Attribute und Text. Kein DTD, keine Entitäten außer den fünf vordefinierten und Zeichenreferenzen. CDATA wird als Text
 // gelesen, Kommentare und Verarbeitungsanweisungen übersprungen. Namensräume bleiben im Namen („p:path“); lokal() schneidet
 // den Präfix ab.

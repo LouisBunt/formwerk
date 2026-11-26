@@ -1,4 +1,4 @@
-// Ansicht (F13 A1) in der echten App: Strg+5 wechselt auf die Ortho-Kamera (und zurück), Ansicht → Raster blendet die
+// Ansicht in der echten App: Strg+5 wechselt auf die Ortho-Kamera (und zurück), Ansicht → Raster blendet die
 // Rasterlinien aus (die Achsen bleiben), H blendet den gewählten Quader aus (ein Verlaufsschritt), Alt+H zeigt alles
 // wieder, das Lineal zeigt in der Ansicht von oben die Marke „10“ (cm) genau über der Linie x = 100 mm (± 1 px).
 // Die Mathe dazu prüft scripts/raster-test.ts (rein).

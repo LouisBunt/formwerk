@@ -1,18 +1,18 @@
-// Umbenannte und entfallene Befehls-Ids (F12 §A3) und die Suche nach dem nächsten Treffer bei Tippfehlern – rein,
+// Umbenannte und entfallene Befehls-Ids und die Suche nach dem nächsten Treffer bei Tippfehlern – rein,
 // ohne Oberfläche: die Fern-Befehle (methoden-befehl.ts) antworten damit auf befehl_unbekannt, MCP und CLI zeigen
 // dieselben Texte. Eine Id, die es in dieser App noch gibt, gilt immer zuerst – so bleibt die Tabelle richtig, bevor
-// und nachdem F13 die Befehle umbenennt bzw. entfernt (Alias für eine Version).
+// und nachdem eine Version Befehle umbenennt bzw. entfernt (Alias für eine Version).
 //
 // Editierdistanz und Schwelle nach SolidCraft (crates/engine/src/schema/check.rs `nearest`, MIT OR Apache-2.0 –
 // NOTICE): kurze Schlüssel dürfen höchstens eine Änderung entfernt sein, längere ⌊Länge/3⌋.
 
-// Alte Id → neue Id (F13 §1.5 Nr. 4)
+// Alte Id → neue Id
 export const ALIASE: Readonly<Record<string, string>> = Object.freeze({
   "druck.passprobe": "bearbeiten.ausschnitt",
   "druck.passprobenEntfernen": "bearbeiten.ausschnitteEntfernen",
 });
 
-// Befehle, die es druckerfrei nicht mehr gibt (F13 D3) – mit dem, was stattdessen gilt
+// Befehle, die es druckerfrei nicht mehr gibt – mit dem, was stattdessen gilt
 const SLICER = "entfällt – Formwerk ist druckerfrei, das macht jetzt der Slicer";
 export const ENTFALLEN: Readonly<Record<string, string>> = Object.freeze({
   "druck.check": `${SLICER}; dicht/gültig zeigt formwerk_objekt_info`,

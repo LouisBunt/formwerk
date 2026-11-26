@@ -1,19 +1,18 @@
-// F5 Gehäuse in der echten App (Plan „Ideen 1–10“ §4.3 W2-4, W2b-3; entwurf/funktionen/F05 §10 „E2E“), nur mit Tasten
-// und Klicks wie Louis:
+// Gehäuse in der echten App, nur mit Tasten und Klicks:
 //   E1 „geh“ ⏎ ⏎ → Boden + Deckel in Drucklage, Volumen = Plan-Soll (100 × 60 × 40: 66 550,35 mm³ mit den Startwerten)
 //   E4 Strg+E ⏎ → 3MF mit 2 Objekten (prusa-slicer --info: beide dicht, falls installiert)
 //   Zug am Körper: die Befehlsleiste bleibt ruhig (kein Umbau auf „Ziehen“ und zurück, kein Höhensprung)
 //   E5 Umschalt+E → Breite 120 → beide Teile ändern sich, EIN Strg+Z – auch nach einem Outliner-Klick auf die schon
-//      gewählte Zeile (W2b-3 c: der Klick legte einen leeren Auswahl-Schritt an, Strg+Z brauchte zwei Drücke)
+//      gewählte Zeile (früher legte der Klick einen leeren Auswahl-Schritt an, Strg+Z brauchte zwei Drücke)
 //   E2 „110⇥70⇥40⏎“ → die Anforderung bleibt offen (Info 110 × 70 × 40), ⏎ → angelegt (77 807,05 mm³)
 //   E3 Öffnungen: Verschraubung, Rückwand, M16, „+ neu“ → Info „ST-M16 · … Wand 2,5 · … handfest“ (Klick auf die Wand
 //      gibt es in v1 nicht – Seite und Lage kommen aus der Seitenspalte)
-//   E6 Pi-Säulen mit Bund (seit F13 ohne Druckerwahl)
-//   E7 Abschnitt „Passung“ (F13 D2): eingeklappt, aufgeklappt Spiel 0,2 (◇ Startwert), 0,3 getippt → Info; keine Gehäuse-Probe
+//   E6 Pi-Säulen mit Bund (seit 0.8.6 ohne Druckerwahl)
+//   E7 Abschnitt „Passung“: eingeklappt, aufgeklappt Spiel 0,2 (◇ Startwert), 0,3 getippt → Info; keine Gehäuse-Probe
 //   E8 (CLI/Fern) steht in e2e/fern.spec.ts („erzeuger.gehaeuse über den Socket“).
-// Sollwerte: die analytischen Plan-Volumen (plan.ts beispielErwartet, F5 §10 Test 16/17 – unabhängig vom Kern), dazu
-// die Zahlen aus F5 als Literal.
-// Privater Build:
+// Sollwerte: die analytischen Plan-Volumen (plan.ts beispielErwartet – unabhängig vom Kern), dazu dieselben Zahlen
+// als Literal.
+// Mit eigenem Build:
 //   npx vite build --outDir /tmp/…/dist-gehaeuse && FORMWERK_DIST=/tmp/…/dist-gehaeuse npx playwright test -c e2e/playwright.config.ts e2e/gehaeuse.spec.ts
 import { expect, test } from "@playwright/test";
 import { spawnSync } from "node:child_process";
@@ -46,7 +45,7 @@ async function teile(n = 1) {
 }
 
 // Volumen und Weltlage (Platzierung ist eine reine Verschiebung) beider Teile gegen das Plan-Soll; `neu`: frisch angelegt
-// – dann auch die Hülle des Plans (bearbeitet bleibt die Lage des Satzes, F5 §10 Test 14)
+// – dann auch die Hülle des Plans (bearbeitet bleibt die Lage des Satzes)
 async function pruefen(n: number, soll: ReturnType<typeof beispielErwartet>, neu = true) {
   const { boden, deckel } = await teile(n);
   const ib = await info(boden.handle!), id = await info(deckel.handle!);
@@ -97,7 +96,7 @@ test("E1: „geh“ ⏎ ⏎ → Boden + Deckel in Drucklage, 66 550,35 mm³ (Pla
   await enter();
   await expect.poll(async () => (await szene()).befehl).toBeNull();
   const soll = beispielErwartet({});
-  expect(soll.volumen).toBeCloseTo(66_550.35, 2); // Plan-Soll für die Vorgaben 100 × 60 × 40 mit den Startwerten (F13: Spiel 0,2, Boden 2,0, Restboden 0,6)
+  expect(soll.volumen).toBeCloseTo(66_550.35, 2); // Plan-Soll für die Vorgaben 100 × 60 × 40 mit den Startwerten (Spiel 0,2, Boden 2,0, Restboden 0,6)
   const { boden, deckel } = await pruefen(1, soll);
   expect((await szene()).auswahl.objekte).toEqual([boden.id, deckel.id]);
   expect(await rueckgaengigTitel()).toBe("Rückgängig: Gehäuse");
@@ -115,7 +114,7 @@ test("E4: Strg+E ⏎ → 3MF mit 2 Objekten; PrusaSlicer meldet beide dicht (fal
   expect(pfad, text).toBeTruthy();
   const modell = strFromU8(unzipSync(readFileSync(pfad!))["3D/3dmodel.model"]);
   expect(modell.match(/<object\b/g)).toHaveLength(2);
-  expect(modell.match(/<item\b/g), "beide Objekte im <build>").toHaveLength(2); // GPT-Fund: definiert ≠ gedruckt
+  expect(modell.match(/<item\b/g), "beide Objekte im <build>").toHaveLength(2); // Definiert ≠ gedruckt
   // Als Flatpak sieht PrusaSlicer den Temp-Ordner nicht (Sandkasten) und bleibt hängen oder liest nichts – auslassen
   if (spawnSync("sh", ["-c", 'grep -qs flatpak "$(command -v prusa-slicer)"']).status === 0) return test.info().annotations.push({ type: "übersprungen", description: "prusa-slicer läuft als Flatpak (sieht die Datei nicht)" });
   const p = spawnSync("prusa-slicer", ["--info", pfad!], { encoding: "utf8", timeout: 60_000 });
@@ -168,10 +167,10 @@ test("Zug am Körper: die Befehlsleiste bleibt ruhig (kein „Ziehen“, keine H
   expect(nachher.boden.platzierung[12] - vorher[0]).toBeGreaterThan(1); // Boden und Deckel gingen mit
   expect(nachher.deckel.platzierung[12] - vorher[1]).toBeCloseTo(nachher.boden.platzierung[12] - vorher[0], 9);
   // Der Zug bleibt stehen: so ist der letzte Schritt nicht die Anlage, und „Parameter ändern“ in E5 legt einen eigenen
-  // Schritt an (direkt nach der Anlage ersetzte es deren Schritt – W2b-2, Blenders „Adjust Last Operation“)
+  // Schritt an (direkt nach der Anlage ersetzte es deren Schritt – wie Blenders „Adjust Last Operation“)
 });
 
-test("E5 + W2b-3 c: Outliner-Klick, Umschalt+E Breite 120 → beide Teile; Klick auf die schon gewählte Zeile legt keinen Schritt an – EIN Strg+Z", async () => {
+test("E5: Outliner-Klick, Umschalt+E Breite 120 → beide Teile; Klick auf die schon gewählte Zeile legt keinen Schritt an – EIN Strg+Z", async () => {
   const { boden, deckel } = await teile(1);
   await zeile(boden.id).click();
   await ruhig();
@@ -232,7 +231,7 @@ test("E3: Öffnung Verschraubung · Rückwand · M16 · „+ neu“ → Info „
   await s.seite.getByTestId("liste-teil").click();
   await s.seite.getByTestId("wahl-teil-M16").click();
   await ruhig();
-  await s.seite.getByTestId("feld-v").fill("18"); // Mitte 18 über dem Innenboden (F5 §11.2: ST-M16 hinten)
+  await s.seite.getByTestId("feld-v").fill("18"); // Mitte 18 über dem Innenboden (ST-M16 hinten)
   await s.seite.getByTestId("feld-v").press("Enter");
   await ruhig();
   await s.seite.getByTestId("wahl-oeffnung-neu").click();
@@ -244,8 +243,8 @@ test("E3: Öffnung Verschraubung · Rückwand · M16 · „+ neu“ → Info „
   expect((await szene()).objekte.length).toBe(vorher);
 });
 
-// F13: mit den Startwerten (0,4er) ist das Kernloch M2,5 maßhaltig → Säulen zum Eindrehen, ohne Bund (früher Bear CHT 1,0:
-// Einschmelzmutter mit Bund)
+// Seit 0.8.6: mit den Startwerten (0,4er) ist das Kernloch M2,5 maßhaltig → Säulen zum Eindrehen, ohne Bund (früher mit
+// einem Profil für eine 1,0-mm-Düse: Einschmelzmutter mit Bund)
 test("E6: Pi-Lochbild → 4 Säulen M2,5 zum Eindrehen (ohne Druckerwahl)", async () => {
   await expect(s.seite.locator('[data-testid^="drucker-wahl"]')).toHaveCount(0);
   await gehaeuseStarten();

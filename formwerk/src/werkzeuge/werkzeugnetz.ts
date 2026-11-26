@@ -1,4 +1,4 @@
-// Werkzeuge als Dreiecksnetz (F9 §11 „Netz (Stufe 2)“) – rein, ohne Kern. Für Netzkörper (manifold-Boolean) und den
+// Werkzeuge als Dreiecksnetz – rein, ohne Kern. Für Netzkörper (manifold-Boolean) und den
 // STL-Zerleger: dieselben Werkzeug-Daten wie werkzeugbau.ts, aber direkt als geschlossenes, nach außen gewundenes Netz.
 // Runde Querschnitte sind Polyholes: n-Eck mit Inkreis r (Umkreis r/cos(π/n)), n ein Vielfaches von 4 und so groß,
 // dass der Sehnenfehler r·(1/cos(π/n) − 1) ≤ `sehne` (Vorgabe 0,01 mm) bleibt – das Loch fällt nie kleiner aus als r.

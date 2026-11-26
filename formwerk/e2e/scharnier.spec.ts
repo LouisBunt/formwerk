@@ -1,4 +1,4 @@
-// Echte Electron-App: Kantenpaar → J → Vorschau → Paar → Parameter ändern/Undo. Seit F13 ohne Spielprobe: Spalt 0,3
+// Echte Electron-App: Kantenpaar → J → Vorschau → Paar → Parameter ändern/Undo. Seit 0.8.6 ohne Spielprobe: Spalt 0,3
 // (Passung normal) ist ein Feld mit Startwert.
 import {expect,test} from "@playwright/test";
 import {appStarten,fw,type Sitzung} from "./app.ts";
@@ -34,7 +34,7 @@ test("J öffnet den Kantenpaar-Befehl mit zwei Vorschaukörpern, Esc verwirft at
  await expect.poll(async()=>(await szene()).ansicht?.vorschau.anzahl,{timeout:60_000}).toBe(2);
  await expect(s.seite.getByTestId("befehl-panel")).toContainText("Normalspalt");await expect(s.seite.getByTestId("befehl-panel")).toContainText("Bewegung prüfen");
  expect((await szene()).objekte).toEqual(vor.objekte);
- // F7 §8 Test 24: B prüft die Bewegung im Worker – „nicht geprüft“ wechselt auf den Winkelbereich bis 180°
+ // B prüft die Bewegung im Worker – „nicht geprüft“ wechselt auf den Winkelbereich bis 180°
  await expect(s.seite.getByTestId("befehl-info")).toContainText("nicht geprüft");
  await canvas().hover();await s.seite.keyboard.press("b");
  await expect(s.seite.getByTestId("befehl-info")).toContainText("179,99",{timeout:30_000});await expect(s.seite.getByTestId("befehl-info")).toContainText("kleinster Spalt");
@@ -60,7 +60,7 @@ test("Umschalt+E öffnet gespeicherte Paarparameter; Esc ändert keinen Partner"
  await canvas().hover();await s.seite.keyboard.press("Escape");await ruhig();
  const nachher=await Promise.all(["scharnier-a","scharnier-b"].map(objekt));expect(nachher.map(o=>o.handle)).toEqual(vorher.map(o=>o.handle));
 });
-test("F13: keine Spielprobe in der Suche; Spalt 0,3 mit Startwert, Passung leicht setzt 0,4",async()=>{
+test("Keine Spielprobe in der Suche; Spalt 0,3 mit Startwert, Passung leicht setzt 0,4",async()=>{
  await canvas().hover();await s.seite.keyboard.press("Space");await s.seite.keyboard.type("Scharnier-Spielprobe");
  await expect(s.seite.getByTestId("befehlssuche")).toBeVisible();
  await expect(s.seite.getByTestId("befehlssuche").locator(".suche-zeile",{hasText:"Spielprobe"})).toHaveCount(0);

@@ -1,4 +1,4 @@
-// Kontur2D und Profilbau (Plan „Ideen 1–10“ §2.1 G9a, Paket W0-4). Sollwerte analytisch, nie aus dem Code selbst.
+// Kontur2D und Profilbau. Sollwerte analytisch, nie aus dem Code selbst.
 // 1. rein (ohne Kern): Versatz am Quadrat (spitz exakt, rund gegen Bogenformel und Sehnenfehler), Löcher und
 //    Inseln, Orientierung, Splitter, Vereinfachen, Sehnenzüge, Band, Raster
 // 2. Kern: Ring mit Loch hochziehen, Volumen analytisch; Regionen-Wahl, Ebenen, Boolean, Handles, Fehler
@@ -607,7 +607,7 @@ await test(`[${kernArt}] Ohne Löcher kein info; Versatz → hochziehen (spitz e
 });
 
 // fwkern legte in „regionen“ früher den ganzen Splitter-Stand als eigenes Handle ab (geometry.cpp, allPieces), das
-// keine Antwort nannte. Seit W0 löscht der Kern ihn selbst – beide Kerne halten genau die gemeldeten Handles.
+// keine Antwort nannte. Inzwischen löscht der Kern ihn selbst – beide Kerne halten genau die gemeldeten Handles.
 const verborgenJeRegionen = 0;
 await test(`[${kernArt}] Handles: alles gemeldet, Ergebnis + zwischen = gemeldet, nichts Eigenes verborgen`, async () => {
   const k3 = ausRingen([rechteck(0, 0, 60, 60), rechteck(10, 10, 50, 50), rechteck(20, 20, 40, 40)], "evenodd");

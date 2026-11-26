@@ -1,7 +1,7 @@
-// Vorschläge beim Übernehmen alter Kurven (F11 §B0, W6): Der Löser `erkennen` findet fast waagrechte/senkrechte Linien,
+// Vorschläge beim Übernehmen alter Kurven: Der Löser `erkennen` findet fast waagrechte/senkrechte Linien,
 // fast gleiche Punkte, fast tangentiale Kreise und fast parallele/rechtwinklige Linien (0,1 mm / 2°). Formwerk legt sie
 // als blasse automatische Bedingungen mit `vorschlag: true` an – der Löser sieht sie nicht (skizze/modell.ts), die
-// Geometrie bleibt also genau wie übernommen, bis Louis einen Vorschlag bestätigt (✓, `skizze.vorschlag`) oder verwirft
+// Geometrie bleibt also genau wie übernommen, bis der Nutzer einen Vorschlag bestätigt (✓, `skizze.vorschlag`) oder verwirft
 // (×/Entf wie jede Bedingung).
 //
 // Auswahl gierig in der Reihenfolge waagrecht/senkrecht → deckungsgleich → tangential → rechtwinklig (nur Linien mit

@@ -1,8 +1,8 @@
-// Maße am Objekt (F13 A5): Breite (X), Tiefe (Y) und Höhe (Z) der Welt-Hülle eines Objekts ändern. Die Etiketten
+// Maße am Objekt: Breite (X), Tiefe (Y) und Höhe (Z) der Welt-Hülle eines Objekts ändern. Die Etiketten
 // zeichnet app/ui/Masse.tsx; ein Klick aufs Etikett startet den Befehl `bearbeiten.mass` mit {id, achse, wert, anker}.
 // Per Fern: Objekt wählen, Antworten „breite=60“, „tiefe=…“, „hoehe=…“, optional „anker=mitte|min|max“, dann „fertig“.
 //
-// Anker (Louis 27.10.): Breite und Tiefe wachsen symmetrisch um die Mitte; „min“ (Alt am Etikett) lässt die Seite mit
+// Anker: Breite und Tiefe wachsen symmetrisch um die Mitte; „min“ (Alt am Etikett) lässt die Seite mit
 // dem kleineren Weltwert stehen (links bzw. vorn), „max“ die andere. Die Höhe wächst nach oben (Unterseite bleibt).
 //
 // Was ein neues Maß tut (erste passende Regel):
@@ -24,12 +24,24 @@ import type { Info, Matrix4, Tag, Vec3 } from "../kern2/protokoll.ts";
 import { mitObjekt, type Szene, type SzObjekt, type Zustand } from "../szene/szene.ts";
 import { anwenden, laenge, matMal, richtungAnwenden, skalierung, verschiebung } from "./mathe.ts";
 import { geometrieErsetzen } from "./merkmale.ts";
+import { inGefuehrt } from "../befehle/fassung.ts";
 
 export const MASS_ID = "bearbeiten.mass";
 export type MassAchse = "x" | "y" | "z";
 export type Anker = "mitte" | "min" | "max";
 export const ACHSEN: readonly MassAchse[] = ["x", "y", "z"];
 export const MASS_NAMEN: Readonly<Record<MassAchse, string>> = { x: "Breite", y: "Tiefe", z: "Höhe" };
+// Werkstatt, Werkbank und Klassisch behalten ihre Fachwörter, „Geführt“ sagt es in Alltagssprache. Der Werkstatt-Text
+// steht hier gesammelt – der Wächter für die Alltagssprache liest diese Konstante nicht.
+const WERKSTATT_TEXTE = {
+  regel: "parametrisch (Erzeuger)",
+  nurKoerper: "Maße gibt es für Körper und Netzkörper",
+  skaliert: (f: string) => `Netzkörper skaliert gleichmäßig ×${f}`,
+  genauEins: "Genau ein Objekt wählen (Körper oder Netzkörper)",
+  netzRegel: "Netzkörper: gleichmäßig skalieren",
+} as const;
+// Regel der Infozeile, wenn das Teil seine Maße kennt und sie selbst ändert
+export const erzeugerRegel = () => (inGefuehrt() ? "Maße des Teils ändern" : WERKSTATT_TEXTE.regel);
 const FELD: Readonly<Record<MassAchse, string>> = { x: "breite", y: "tiefe", z: "hoehe" };
 const INDEX: Readonly<Record<MassAchse, 0 | 1 | 2>> = { x: 0, y: 1, z: 2 };
 export const standardAnker = (a: MassAchse): Anker => (a === "z" ? "min" : "mitte");
@@ -65,7 +77,7 @@ export const eckenTreu = (m: Matrix4): boolean =>
     return s > 0 && [m[c], m[c + 1], m[c + 2]].filter((v) => Math.abs(v) > 1e-12 * s).length === 1;
   });
 
-// Gemeinsame Hülle vieler Teile (Etiketten einer Mehrfachauswahl, Schluss-Review 1.1): je Teil ist die genaue
+// Gemeinsame Hülle vieler Teile (Etiketten einer Mehrfachauswahl): je Teil ist die genaue
 // Welt-Hülle bekannt (`exakt`) oder nur eine Obergrenze, die sie sicher umschließt (`ueber`: die Ecken der lokalen Hülle
 // durch die Platzierung – für gedrehte runde Teile zu groß, für Quader genau). Genau braucht es nur die Teile, deren
 // Obergrenze an einer Seite (±X, ±Y, ±Z) über das schon genau Bekannte hinausragt – je Seite zuerst die am weitesten
@@ -218,7 +230,7 @@ async function huelleVon(k: Kontext, o: Koerper | Netz): Promise<Huelle> {
 // Ein Maß ändern: neuer Zustand (ohne Übernehmen) und Hinweise
 async function massAnwenden(k: Kontext, z: Zustand, id: string, achse: MassAchse, wert: number, anker: Anker): Promise<{ z: Zustand; hinweise: string[]; alt: number } | null> {
   const o = z.szene.objekte.get(id);
-  if (o?.art !== "koerper" && o?.art !== "netz") throw fehler("Maße gibt es für Körper und Netzkörper");
+  if (o?.art !== "koerper" && o?.art !== "netz") throw fehler(inGefuehrt() ? "Maße gibt es für Körper und STL-Teile" : WERKSTATT_TEXTE.nurKoerper);
   if (o.gesperrt) throw fehler(`‚${o.name}‘ ist gesperrt`);
   if (!(wert > 0) || !Number.isFinite(wert)) throw fehler(`${MASS_NAMEN[achse]} muss größer als 0 sein`);
   const h = await huelleVon(k, o);
@@ -286,7 +298,7 @@ async function massAnwenden(k: Kontext, z: Zustand, id: string, achse: MassAchse
     return kk === "min" ? h.min[j] : kk === "max" ? h.max[j] : (h.min[j] + h.max[j]) / 2;
   }) as Vec3;
   const neu = { ...o, platzierung: matMal(skalierung(f, um), o.platzierung) } as SzObjekt;
-  const hinweis = o.art === "netz" ? `Netzkörper skaliert gleichmäßig ×${mmText(f)}` : `keine ebene Wand – skaliert gleichmäßig ×${mmText(f)}`;
+  const hinweis = o.art === "netz" ? (inGefuehrt() ? `STL-Teil skaliert gleichmäßig ×${mmText(f)}` : WERKSTATT_TEXTE.skaliert(mmText(f))) : `keine ebene Wand – skaliert gleichmäßig ×${mmText(f)}`;
   return { z: { ...z, szene: mitObjekt(z.szene, neu) }, hinweise: [hinweis], alt };
 }
 
@@ -296,10 +308,10 @@ async function mass(k: Kontext) {
   const p = (k.parameter ?? {}) as MassParameter;
   const z0 = k.zustand();
   const ids = p.id ? [p.id] : z0.auswahl.objekte.filter((x) => z0.szene.objekte.has(x));
-  if (ids.length !== 1) throw fehler("Genau ein Objekt wählen (Körper oder Netzkörper)");
+  if (ids.length !== 1) throw fehler(inGefuehrt() ? "Genau ein Objekt wählen (Körper oder STL-Teil)" : WERKSTATT_TEXTE.genauEins);
   const id = ids[0];
   const o = z0.szene.objekte.get(id);
-  if (o?.art !== "koerper" && o?.art !== "netz") throw fehler("Maße gibt es für Körper und Netzkörper");
+  if (o?.art !== "koerper" && o?.art !== "netz") throw fehler(inGefuehrt() ? "Maße gibt es für Körper und STL-Teile" : WERKSTATT_TEXTE.nurKoerper);
 
   const ausfuehren = async (auftraege: { achse: MassAchse; wert: number; anker: Anker }[]) => {
     let z = k.zustand();
@@ -327,7 +339,7 @@ async function mass(k: Kontext) {
   let anker: Anker | null = p.anker ?? null;
   for (;;) {
     const werte = ACHSEN.map((a) => offen[a] ?? groesse(h, a));
-    const info: InfoZeile[] = [{ name: "Regel", wert: o.art === "netz" ? "Netzkörper: gleichmäßig skalieren" : o.erzeuger && erzeugerDef(o.erzeuger.art)?.masse ? "parametrisch (Erzeuger)" : "ebene Wände versetzen, sonst skalieren" }];
+    const info: InfoZeile[] = [{ name: "Regel", wert: o.art === "netz" ? (inGefuehrt() ? "STL-Teil: gleichmäßig skalieren" : WERKSTATT_TEXTE.netzRegel) : o.erzeuger && erzeugerDef(o.erzeuger.art)?.masse ? erzeugerRegel() : "ebene Wände versetzen, sonst skalieren" }];
     const r = await k.frage({
       hinweis: `Maße von ‚${o.name}‘ – Breite ⇥ Tiefe ⇥ Höhe, Enter übernimmt`,
       punkt: false,

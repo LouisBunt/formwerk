@@ -1,9 +1,9 @@
-// Drehen und Skalieren (F11 A3) in der echten App, Quader 40 × 20 × 5 ab dem Ursprung (Hüllenmitte (20; 10; 2,5)):
+// Drehen und Skalieren in der echten App, Quader 40 × 20 × 5 ab dem Ursprung (Hüllenmitte (20; 10; 2,5)):
 // „R 90⏎“ → exakt 90° um Z (ein Schritt, Rückgängig/Wiederholen), „S 2⏎“ → ×2 um die Unterseitenmitte, Drehring Z
 // ziehen (≈ 92° Bildwinkel → 90°, Raster 15°), mit Umschalt in 1°-Schritten (123° → 12°), Klick auf den Ring → Feld
 // → „45⏎“, Würfel ziehen → gleichmäßig skaliert auf 0,05 genau, Rechtsklick bricht ab ohne Reste.
 // Die Geometrie prüft scripts/drehen-test.ts (beide Kerne); hier geht es um Gizmo, Maus, Tasten und Felder.
-//   npx vite build --outDir /tmp/…/dist-f11 && FORMWERK_DIST=/tmp/…/dist-f11 npx playwright test -c e2e/playwright.config.ts e2e/drehen.spec.ts
+//   npx vite build --outDir /tmp/…/dist-x && FORMWERK_DIST=/tmp/…/dist-x npx playwright test -c e2e/playwright.config.ts e2e/drehen.spec.ts
 import { expect, test } from "@playwright/test";
 import { appStarten, fw, type Sitzung } from "./app.ts";
 
@@ -51,7 +51,7 @@ async function zurueck() {
   await s.seite.locator(".ansicht2-canvas").hover();
   await s.seite.keyboard.press("Control+z");
   await ruhig();
-  // Quader-Erzeuger (F13 A3): Platzierung = Rahmen der Zeichenebene an der Grundflächen-Mitte (20, 10, 0)
+  // Quader-Erzeuger: Platzierung = Rahmen der Zeichenebene an der Grundflächen-Mitte (20, 10, 0)
   expect((await quaderJetzt()).platzierung).toEqual([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 20, 10, 0, 1]);
 }
 // Am Ring `art` packen und den Zeiger um `grad` (Bildwinkel, gegen den Uhrzeiger) um den projizierten Drehpunkt führen
@@ -102,7 +102,7 @@ test("„R 90⏎“ → 90° um Z um die Hüllenmitte, exakt (10,−10,0)–(30,
   await tippen(90);
   await ruhig();
   const q = await quaderJetzt();
-  // 90° um Z durch (20, 10): T(20, 10, 0) · Rz(90°) – der Rahmen dreht sich an seiner Mitte (F13 A3)
+  // 90° um Z durch (20, 10): T(20, 10, 0) · Rz(90°) – der Rahmen dreht sich an seiner Mitte
   expect(q.platzierung).toEqual([0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 20, 10, 0, 1]);
   const h = await huelle(q);
   expect(nahe(h.min, [10, -10, 0], 1e-9) && nahe(h.max, [30, 30, 5], 1e-9), JSON.stringify(h)).toBe(true);

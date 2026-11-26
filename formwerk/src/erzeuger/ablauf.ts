@@ -1,26 +1,26 @@
 import { rollenLesen } from "../szene/rollen.ts";
 import { oeffentlicheParameter } from "../fern/kurzform.ts";
-// Gemeinsamer Ablauf der Erzeuger (Plan „Ideen 1–10“ §2.1/§2.2 G1, §1.3 Nr. 2–5, 7, 9, 12, 14–16, §5.3; Paket W1-6).
+// Gemeinsamer Ablauf der Erzeuger.
 //
 // erzeugerLauf(k, def, {bearbeite?}) – neu oder bearbeiten im Befehlsrahmen:
-// - Vorbelegung: neu = Vorgaben (Startwerte), darüber „zuletzt benutzt“ (G16 vorgabenLesen); bearbeiten = Parameter
+// - Vorbelegung: neu = Vorgaben (Startwerte), darüber „zuletzt benutzt“ (vorgabenLesen); bearbeiten = Parameter
 //   des Objekts (migriert).
-// - Fragen: Felder und Gruppen tragen den Parameternamen als Id und zeigen den aktuellen Wert (§1.3 Nr. 4: Enter
+// - Fragen: Felder und Gruppen tragen den Parameternamen als Id und zeigen den aktuellen Wert (Enter
 //   unverändert = fertig, die Gleichheitsregel macht der Rahmen). Eine Antwort, die Schema oder Plan nicht nehmen,
 //   lehnt der Befehl ab (k.ablehnen) – der letzte gültige Stand bleibt.
 // - Plan (rein) und Bau (Kern) mit Vorschau „neueste gewinnt“ (befehle/vorschau.ts): der Kern rechnet nur nach einer
-//   Antwort, nie bei Mausbewegung (§1.3 Nr. 9). Mehrere Teile zeigt die Vorschau bis G4 als EIN vereintes Handle
-//   (Behelf §1.3 Nr. 5). Überholte Vorschauen gibt der Lauf sofort frei – nach der Eigentumsregel (G5).
+//   Antwort, nie bei Mausbewegung. Mehrere Teile zeigt die Vorschau ohne Vorschau-Liste als
+//   EIN vereintes Handle (Behelf). Überholte Vorschauen gibt der Lauf sofort frei – nach der Eigentumsregel.
 // - Übernehmen als EIN Verlaufsschritt: IDs, Namen, Platzierung, Gruppe und Farben der vorhandenen Teile bleiben;
 //   Flächenfarben, Maße und Teilauswahl auf Tags, die es nicht mehr gibt, fallen mit Hinweis weg. Satz/Paar/Serie:
 //   satz {id, rolle, partner} + Szenengruppe; flache, gelöschte, mehrdeutige und gesperrte (skalierte …) Partner
 //   bleiben unangetastet und im Satz genannt, ihre Rolle entsteht nicht neu (satz.ts, satzPruefen).
-//   Bezugsflächen (G12), starre Druckeinheiten und druckOben (G15). Seit 0.8.6 ohne Profil-Schnappschuss (F13).
+//   Bezugsflächen, starre Druckeinheiten und druckOben. Seit 0.8.6 ohne Profil-Schnappschuss.
 // erzeugerAusfuehrung(def): die Ausführung für den Befehl eines Erzeugers – mit genau einem Objekt seiner Art in der
-// Auswahl bearbeitet er es (Bearbeiten-Einstieg a, §1.3 Nr. 2), k.parameter {bearbeite} bzw. {setzen} von außen.
+// Auswahl bearbeitet er es (Bearbeiten-Einstieg a), k.parameter {bearbeite} bzw. {setzen} von außen.
 // erzeugerBearbeitenAusfuehrung: „Erzeuger bearbeiten“ (Umschalt+E) verteilt nach erzeuger.art (Einstieg b).
 // erzeugerMethodenAnmelden: Fern-Methode erzeuger.setzen – Parameter setzen und ohne Dialog neu rechnen.
-// Regler-Redo (W2b-2, Blenders „Adjust Last Operation“, referenzen/blender/erkenntnisse/04 §3.1): „Parameter ändern“
+// Regler-Redo (wie Blenders „Adjust Last Operation“): „Parameter ändern“
 // direkt nach dem Lauf eines Erzeugers ersetzt dessen Verlaufsschritt statt einen neuen anzulegen (letzterErzeugerLauf).
 //
 // Teile ohne Satz: ein einzelnes Objekt entspricht dem ERSTEN Teil des Baus (der Hauptteil steht vorn). Kommen beim
@@ -76,12 +76,27 @@ export function startParameter(def: BeliebigerErzeuger): Parameter {
   return p;
 }
 
-// Plan rechnen (rein); eine Ausnahme im Plan wird zur Ablehnung
-export function planen(def: BeliebigerErzeuger, p: Parameter): PlanErgebnis<unknown> {
+// Gleiche Werte – unabhängig von der Reihenfolge der Schlüssel (ein Projekt aus der Zeit vor einem Umzug in ein
+// Plugin speichert sie in der alten Reihenfolge; „unverändert“ wurde für alte Gridfinity-Teile nie erkannt)
+export function gleicheWerte(a: Readonly<Parameter>, b: Readonly<Parameter>): boolean {
+  const ka = Object.keys(a);
+  if (ka.length !== Object.keys(b).length) return false;
+  return ka.every((k) => Object.hasOwn(b, k) && JSON.stringify(a[k]) === JSON.stringify(b[k]));
+}
+
+// Plan rechnen (rein); eine Ausnahme im Plan wird zur Ablehnung. Asynchron, seit Plugins in ihrer Zelle planen.
+// Mit normalisieren plant er die angeglichenen Werte und nennt sie in `werte` – jeder Aufrufer, der
+// die Parameter behält (Dialog, Start, setzen), arbeitet mit ihnen weiter. Ändert das Angleichen nichts, bleibt es
+// dasselbe Objekt (die Stufen-Hülle erkennt Wertesätze am Objekt).
+export async function planen(def: BeliebigerErzeuger, p: Parameter): Promise<PlanErgebnis<unknown>> {
   try {
-    return def.plan(p);
+    const q = def.normalisieren ? await def.normalisieren(p) : p;
+    const r = await def.plan(q);
+    return r.ok && q !== p ? { ...r, werte: q } : r;
   } catch (e) {
-    return { ok: false, fehler: e instanceof Error ? e.message : String(e) };
+    // Eine Absage aus normalisieren (fw.fehler mit Feld) markiert ihr Feld wie eine Absage des Plans
+    const feld = (e as { feld?: unknown } | null)?.feld;
+    return { ok: false, fehler: e instanceof Error ? e.message : String(e), ...(typeof feld === "string" && Object.hasOwn(p, feld) && { feld }) };
   }
 }
 
@@ -159,8 +174,8 @@ export interface Zuordnung {
 }
 
 // Rolle → Objekt; ein Objekt ohne Satz ist das erste Teil. Neue Rollen entstehen relativ zum ersten zugeordneten Teil –
-// außer wenn Partner verloren sind (gelöscht/flach/mehrdeutig): dann wäre nicht zu unterscheiden, ob Louis das Teil
-// gelöscht hat, und es entsteht nicht neu. Vorhandene Teile ohne Rolle im Bau entfallen.
+// außer wenn Partner verloren sind (gelöscht/flach/mehrdeutig): dann wäre nicht zu unterscheiden, ob der Nutzer das
+// Teil gelöscht hat, und es entsteht nicht neu. Vorhandene Teile ohne Rolle im Bau entfallen.
 export function teileZuordnen(ziel: SatzAufloesung | null, teile: readonly TeilErgebnis[]): { liste: Zuordnung[]; entfallen: SatzKoerper[]; ausgelassen: TeilErgebnis[]; hinweise: string[] } {
   if (!ziel) return { liste: teile.map((teil) => ({ teil, platzierung: teil.anordnung })), entfallen: [], ausgelassen: [], hinweise: [] };
   const nachRolle = new Map<string, SatzKoerper>();
@@ -225,7 +240,7 @@ export async function uebernahmeBauen(z: Zustand, def: BeliebigerErzeuger, p: Pa
   const ids = zo.liste.map((e) => e.objekt?.id ?? neueId());
   // Verlorene Partner (gelöscht, flach, mehrdeutig, gesperrt) bleiben im Satz genannt: so behält ein übrig gebliebenes
   // Teil Satz-Id und Rolle, das nächste Bearbeiten ordnet es wieder richtig zu, und die verlorene Rolle entsteht auch
-  // dann nicht neu (GPT-Fund W1-6: sonst würde ein Deckel ohne Boden beim zweiten Bearbeiten zum Boden)
+  // dann nicht neu (sonst würde ein Deckel ohne Boden beim zweiten Bearbeiten zum Boden)
   const verloren = ziel ? [...ziel.fehlend, ...ziel.flach.map((o) => o.id), ...ziel.mehrdeutig.map((o) => o.id)] : [];
   const satzId = zo.liste.length > 1 || verloren.length ? (ziel?.satzId ?? neueId("s")) : null;
   const satz = satzId ? satzFelder(zo.liste.map((e, i) => ({ id: ids[i], rolle: e.teil.rolle })), satzId) : null;
@@ -249,6 +264,7 @@ export async function uebernahmeBauen(z: Zustand, def: BeliebigerErzeuger, p: Pa
       art: def.art,
       version: def.version,
       parameter: { ...p },
+      ...(def.plugin && { plugin: { ...def.plugin } }),
       ...(satz && { satz: satz.get(ids[i])! }),
       ...(t.bezuege?.length && { bezugsFlaechen: t.bezuege.map((b) => ({ tag: b.tag, rolle: b.rolle, rahmen: b.rahmen })) }),
     };
@@ -311,7 +327,7 @@ interface Bau {
   ergebnis: BauErgebnis;
   sitzung: Sitzung; // Cache-Einträge dieses Baus (Referenzzähler)
   eigene: Set<Handle>; // Handles außerhalb des Caches (Ergebnisse, Vorschau-Vereinigung)
-  vorschau: Handle | null; // Behelf: alle Teile in Welt zu einem Handle vereint (§1.3 Nr. 5)
+  vorschau: Handle | null; // Behelf: alle Teile in Welt zu einem Handle vereint
 }
 
 async function bauen(k: Kontext, wb: Werkzeugbau, def: BeliebigerErzeuger, plan: unknown): Promise<Bau> {
@@ -351,7 +367,7 @@ function bauUebernommen(wb: Werkzeugbau, b: Bau, inSzene: ReadonlySet<Handle>) {
   void wb.freigeben(weg).catch(() => {});
 }
 
-// Behelf bis G4: alle Teile an ihrer Platzierung zu EINEM Handle (Welt) vereinen
+// Behelf ohne Vorschau-Liste: alle Teile an ihrer Platzierung zu EINEM Handle (Welt) vereinen
 async function vorschauVereinen(k: Kontext, wb: Werkzeugbau, liste: readonly Zuordnung[]): Promise<Handle> {
   const kopien: Handle[] = [];
   try {
@@ -377,7 +393,7 @@ export interface LaufOptionen {
   auswahl?: Auswahl;
 }
 
-// ── Regler-Redo (W2b-2) ────────────────────────────────────────────────────────────────────────────────────────
+// ── Regler-Redo ────────────────────────────────────────────────────────────────────────────────────────
 // Blender: Parameter ändern = Zustand vor dem Befehl wiederherstellen und mit den neuen Werten neu ausführen; das
 // ersetzt den letzten Verlaufsschritt. Hier: ein Lauf aus der Oberfläche merkt sich, was er übernommen hat (Stand
 // danach, Name des Schritts, Teile) und seine Eingaben als Daten (Parameter, Auswahl als Tags). Bearbeitet der nächste
@@ -443,7 +459,7 @@ function laufStart(k: Kontext, def: BeliebigerErzeuger, bearbeite?: string): { z
 }
 
 // Partner, die selbst nicht bearbeitbar sind (skaliert/gespiegelt, Merkmale, neuere Version), rechnet der Satz nicht
-// mit – wie flache: sie bleiben unverändert, ihre Rolle entsteht nicht neu (§1.3 Nr. 14 gilt je Teil)
+// mit – wie flache: sie bleiben unverändert, ihre Rolle entsteht nicht neu (die Regel „flach bleibt flach“ gilt je Teil)
 export function satzPruefen(ziel: SatzAufloesung, def: BeliebigerErzeuger): SatzAufloesung {
   const gesperrt = ziel.mitglieder.filter((m) => m !== ziel.objekt).map((m) => ({ m, b: bearbeitbar(m, def.art) })).filter((x) => !x.b.ok);
   if (!gesperrt.length) return ziel;
@@ -478,7 +494,7 @@ async function uebernehmen(k: Kontext, wb: Werkzeugbau, def: BeliebigerErzeuger,
   const vorigBeiStart = o.redo && ziel ? nachjustierbar(k.zustand(), def.art, ziel.objekt.id) : null;
   const zielVorher = vorigBeiStart?.vorher.szene.objekte.has(ziel!.objekt.id) ? satzPruefen(satzAufloesen(vorigBeiStart.vorher.szene, ziel!.objekt.id), def) : null;
   const bauenAuf = async (z: () => Zustand, zl: SatzAufloesung | null): Promise<Uebernahme> =>
-    // G12 (W2-1): Merkmale der bearbeiteten Teile auf das neue Ergebnis rechnen (Anker im neuen Rahmen), dann übernehmen
+    // Merkmale der bearbeiteten Teile auf das neue Ergebnis rechnen (Anker im neuen Rahmen), dann übernehmen
     merkmaleUebernehmen(k, teileZuordnen(zl, bau.ergebnis.teile).liste, bau.ergebnis, (erg) => uebernahmeBauen(z(), def, st.p, erg, zl, tagsAbfrage(k)));
   const jetzt = (): Zustand => ({ szene: k.zustand().szene, auswahl: auswahlVon(k.zustand()) });
   try {
@@ -519,6 +535,13 @@ async function uebernehmen(k: Kontext, wb: Werkzeugbau, def: BeliebigerErzeuger,
   return u;
 }
 
+// Autorenschleife: ein Plugin hat neuen Code bekommen (gleiche Erzeuger) – laufende Läufe seiner
+// Erzeuger planen mit ihren aktuellen Werten neu und bauen die Vorschau neu, ohne dass der Befehl endet
+const neuGeladenHaken = new Set<(pluginId: string) => void>();
+export function pluginNeuGeladen(pluginId: string): void {
+  for (const h of [...neuGeladenHaken]) h(pluginId);
+}
+
 // Neu oder bearbeiten mit Fragen (Befehlsleiste/Panel). Ein Schritt bei Enter, nichts bei Esc.
 export async function erzeugerLauf(k: Kontext, def: BeliebigerErzeuger, o: LaufOptionen = {}): Promise<void> {
   if (def.ausfuehren) return def.ausfuehren(k, { bearbeite: o.bearbeite });
@@ -532,16 +555,24 @@ export async function erzeugerLauf(k: Kontext, def: BeliebigerErzeuger, o: LaufO
   const wb = werkzeugbauFuer(k);
   let st: Stand | null = null;
   let grund: string | null = null;
-  {
-    const r = planen(def, start.p);
-    if (r.ok) st = { p: start.p, plan: r.plan, info: [...(r.info ?? [])], hinweise: r.hinweise ?? [] };
-    else grund = r.fehler;
-  }
   let p = start.p;
+  {
+    const r = await planen(def, start.p);
+    if (r.ok) {
+      p = r.werte ?? start.p; // angeglichen (normalisieren): z. B. Fern-Werte mit neuer Vorlage
+      st = { p, plan: r.plan, info: [...(r.info ?? [])], hinweise: r.hinweise ?? [] };
+    } else grund = r.fehler;
+  }
   // Bearbeiten ohne Änderung: keine Vorschau (das Objekt steht ja da) und Enter ohne Schritt
-  const wieVorher = (q: Parameter) => ziel !== null && !start.migriert && JSON.stringify(q) === JSON.stringify(start.p);
+  const wieVorher = (q: Parameter) => ziel !== null && !start.migriert && gleicheWerte(q, start.p);
   let bauInfo: InfoZeile[] = [];
   let bauFehler: string | null = null;
+  let fertigLaeuft = false; // Enter baut und übernimmt gerade – kein Neuplanen nach einem Code-Tausch dazwischen
+  let nachholen: ((id: string) => void) | null = null; // ein währenddessen unterdrücktes Neuplanen
+  // Neuplanen nach einem Code-Tausch, das noch unterwegs ist: Enter wartet darauf (unten) – was der alte Code geplant
+  // und gezeigt hat, wird nach dem Tausch nicht mehr übernommen
+  const neuplaene = new Set<Promise<void>>();
+  let neuplanNr = 0; // nur das jüngste Neuplanen zählt – auch sein Scheitern
 
   // Vorschau: je Stand ein Bau, die neueste gewinnt; überholte Baue gibt sie über bauVerwerfen frei
   const v = new Vorschau<Stand, Bau>(
@@ -589,6 +620,46 @@ export async function erzeugerLauf(k: Kontext, def: BeliebigerErzeuger, o: LaufO
     v.verwerfen();
     zeigen(null);
   });
+  if (def.plugin) {
+    const pluginId = def.plugin.id;
+    let vorbei = false; // Befehl zu Ende – auch ohne Abbruch (Enter): ein später Plan baut keine Vorschau mehr
+    const haken = (id: string) => {
+      if (id !== pluginId || vorbei || k.signal.aborted) return;
+      if (fertigLaeuft) return void (nachholen = haken); // nach einem gescheiterten Enter nachgeholt
+      const stand = p;
+      const nr = ++neuplanNr;
+      const lauf: Promise<void> = planen(def, stand).then(
+        (neu) => {
+          neuplaene.delete(lauf);
+          // Überholt: ein späterer Code-Tausch plant denselben Stand schon neu (der Ruf des ersten wurde abgebrochen und
+          // scheitert verspätet – er dürfte den gültigen neueren Stand nicht löschen)
+          if (nr !== neuplanNr) return;
+          if (vorbei || fertigLaeuft || p !== stand || k.signal.aborted) return; // inzwischen anders eingegeben, Enter gedrückt oder beendet: das zählt
+          if (!neu.ok) {
+            // Der neue Code lehnt diese Werte ab: die Vorschau des alten Codes gilt nicht mehr – Enter übernimmt sie
+            // nicht, die offene Frage nennt den Grund gleich
+            st = null;
+            v.verwerfen();
+            zeigen(null);
+            k.ablehnen(neu.feld ? `${neu.feld}: ${neu.fehler}` : neu.fehler);
+            return;
+          }
+          p = neu.werte ?? stand; // der neue Code gleicht womöglich anders an
+          st = { p, plan: neu.plan, info: [...(neu.info ?? [])], hinweise: neu.hinweise ?? [] };
+          bauInfo = [];
+          bauFehler = null;
+          if (!wieVorher(p)) v.setze(st);
+        },
+        () => void neuplaene.delete(lauf),
+      );
+      neuplaene.add(lauf);
+    };
+    neuGeladenHaken.add(haken);
+    k.amEnde(() => {
+      vorbei = true;
+      neuGeladenHaken.delete(haken);
+    });
+  }
 
   for (;;) {
     if (st && !wieVorher(st.p)) v.setze(st);
@@ -611,18 +682,42 @@ export async function erzeugerLauf(k: Kontext, def: BeliebigerErzeuger, o: LaufO
     });
     grund = null;
     if (a.art === "fertig") {
+      // Ein Code-Tausch plant gerade neu: erst sein Ergebnis. Ersetzt es den Stand, hat der Nutzer das Neue noch nicht
+      // gesehen – Enter übernimmt weder den Stand des alten Codes noch ungesehen den neuen
+      if (neuplaene.size) {
+        const vorher = st;
+        // Esc beendet das Warten sofort (das Neuplanen selbst läuft bis zur Antwort oder Frist des Plugins)
+        let los = () => {};
+        const abbruch = new Promise<void>((r) => (los = r));
+        k.signal.addEventListener("abort", los, { once: true });
+        try {
+          while (neuplaene.size && !k.signal.aborted) await Promise.race([Promise.all([...neuplaene]), abbruch]);
+        } finally {
+          k.signal.removeEventListener("abort", los);
+        }
+        if (k.signal.aborted) continue; // die nächste Frage endet mit dem Abbruch
+        if (st !== vorher) {
+          if (st) k.ablehnen(`${def.plugin?.name ?? def.name} wurde neu geladen – die Vorschau ist neu gerechnet, Enter übernimmt`);
+          continue; // ohne Stand hat das Neuplanen den Grund schon genannt
+        }
+      }
       if (wieVorher(p)) return; // nichts geändert – kein Schritt
       if (!st) {
         k.ablehnen("Mit diesen Werten geht es nicht – erst ein Feld ändern");
         continue;
       }
       let bau: Bau;
+      fertigLaeuft = true;
       try {
         await v.untaetig();
         bau = v.passtZu(st) ? v.uebernehmen()! : await bauen(k, wb, def, st.plan);
       } catch (e) {
+        fertigLaeuft = false;
         if (istAbbruch(e, k)) throw e;
         k.ablehnen(`${def.name} ging nicht: ${fehlerText(e)}`);
+        const n = nachholen as ((id: string) => void) | null; // im Haken gesetzt – TS sieht das nicht
+        nachholen = null;
+        if (n && def.plugin) n(def.plugin.id);
         continue;
       }
       const u = await uebernehmen(k, wb, def, st, bau, ziel, { ...(o.auswahl && { auswahl: o.auswahl }), redo: k.quelle === "nutzer", startAuswahl });
@@ -631,7 +726,7 @@ export async function erzeugerLauf(k: Kontext, def: BeliebigerErzeuger, o: LaufO
       if (hinweise.length) meldung.value = { text: hinweise.join(" · "), art: "info" };
       if (k.quelle === "nutzer") {
         try {
-          vorgabenMerken(def.befehl, st.p); // „zuletzt benutzt“ (G16, §1.3 Nr. 7)
+          vorgabenMerken(def.befehl, st.p); // „zuletzt benutzt“
         } catch {
           /* ungültige Befehls-Id: dann nicht gemerkt */
         }
@@ -643,12 +738,12 @@ export async function erzeugerLauf(k: Kontext, def: BeliebigerErzeuger, o: LaufO
       k.ablehnen(r.grund);
       continue;
     }
-    const neu = planen(def, r.p);
+    const neu = await planen(def, r.p);
     if (!neu.ok) {
       k.ablehnen(neu.feld ? `${neu.feld}: ${neu.fehler}` : neu.fehler);
       continue;
     }
-    p = r.p;
+    p = neu.werte ?? r.p;
     st = { p, plan: neu.plan, info: [...(neu.info ?? [])], hinweise: neu.hinweise ?? [] };
     bauInfo = [];
     bauFehler = null;
@@ -674,7 +769,8 @@ export class SetzenFehler extends Error {
   }
 }
 
-// Prüfen ohne Kern: Objekt, Sperren, Namen, Schema, Plan. Liefert, was der Lauf braucht – oder wirft SetzenFehler.
+// Prüfen ohne Kern und ohne Warten: Objekt, Sperren, Namen, Schema. Liefert, was der Lauf braucht – oder wirft
+// SetzenFehler. Der Plan kommt mit setzenPlanen dazu (er kann aus einer Plugin-Zelle kommen und dauert dann).
 export function setzenPruefen(szene: Szene, id: string, parameter: Readonly<Parameter>) {
   const o = szene.objekte.get(id);
   if (!o) throw new SetzenFehler({ ok: false, kuerzel: "nicht_gefunden", text: `Objekt „${id}“ gibt es nicht` });
@@ -688,10 +784,19 @@ export function setzenPruefen(szene: Szene, id: string, parameter: Readonly<Para
     const f = schemaFehler(r.error.issues);
     throw new SetzenFehler({ ok: false, kuerzel: "params", text: f.grund, ...(f.feld && { feld: f.feld }) });
   }
-  const plan = planen(def, r.data);
+  // Unverändert nur, wenn die Werte gleich bleiben und das Objekt sie schon so trägt (nicht migriert, gleiche Schlüssel)
+  const unveraendertMit = (q: Parameter) => !b.migriert && gleicheWerte(q, b.p) && gleicheWerte(b.p, b.erzeuger.parameter);
+  return { def, objekt: o, p: r.data, unveraendert: unveraendertMit(r.data), unveraendertMit };
+}
+
+// Prüfen und planen in einem: wie setzenPruefen, dazu der Plan – oder SetzenFehler mit dem Grund des Plans
+export async function setzenPlanen(szene: Szene, id: string, parameter: Readonly<Parameter>) {
+  const v = setzenPruefen(szene, id, parameter);
+  const plan = await planen(v.def, v.p);
   if (!plan.ok) throw new SetzenFehler({ ok: false, kuerzel: "befehl_fehler", text: plan.fehler, ...(plan.feld && { feld: plan.feld }) });
-  const unveraendert = !b.migriert && JSON.stringify(r.data) === JSON.stringify(b.p) && JSON.stringify(b.p) === JSON.stringify(b.erzeuger.parameter);
-  return { def, objekt: o, p: r.data, plan, unveraendert };
+  // Angeglichene Werte (normalisieren) gelten – auch für „unverändert“
+  if (plan.werte) return { ...v, p: plan.werte, unveraendert: v.unveraendertMit(plan.werte), plan };
+  return { ...v, plan };
 }
 
 // Im Befehlsrahmen: neu rechnen und als EIN Schritt übernehmen (ohne Fragen)
@@ -703,9 +808,9 @@ async function setzenLauf(k: Kontext, auftrag: SetzenAuftrag): Promise<void> {
       /* Beobachter */
     }
   };
-  let v: ReturnType<typeof setzenPruefen>;
+  let v: Awaited<ReturnType<typeof setzenPlanen>>;
   try {
-    v = setzenPruefen(k.zustand().szene, auftrag.id, auftrag.parameter);
+    v = await setzenPlanen(k.zustand().szene, auftrag.id, auftrag.parameter);
   } catch (e) {
     if (e instanceof SetzenFehler) melden(e.bericht);
     throw e;
@@ -801,7 +906,7 @@ export async function erzeugerBearbeitenAusfuehrung(k: Kontext): Promise<void> {
 }
 
 // „Erzeuger bearbeiten“ einhängen (nach katalogAnmelden; der Katalog-Eintrag „erzeuger.bearbeiten“ und die Taste
-// Umschalt+E kommen vom Integrator). Per Fern geht es über erzeuger.setzen – ohne Dialog.
+// Umschalt+E stehen in befehle/katalog.ts bzw. befehle/tasten.ts). Per Fern geht es über erzeuger.setzen – ohne Dialog.
 export function erzeugerBearbeitenAnmelden(): void {
   ausfuehrungSetzen("erzeuger.bearbeiten", erzeugerBearbeitenAusfuehrung);
   skriptSetzen("erzeuger.bearbeiten", {
@@ -821,8 +926,8 @@ const fernFehler = (b: Extract<SetzenBericht, { ok: false }>, mehr: Record<strin
   return new FernFehler("befehl_fehler", b.text, { text: b.text, stand: stand.peek(), ...(b.feld && { feld: b.feld }), ...(b.kernCode && { kernCode: b.kernCode }) });
 };
 
-// Ein Verlaufsschritt; Ids, Namen, Platzierung bleiben, Satz-Partner rechnen mit. Louis hat Vorrang (belegt).
-// Rezept-Teile (F12 F4) rechnet nicht der Erzeuger-Ablauf, sondern das erneute Abspielen ihres Rezepts – eingehängt von
+// Ein Verlaufsschritt; Ids, Namen, Platzierung bleiben, Satz-Partner rechnen mit. Der Nutzer hat Vorrang (belegt).
+// Rezept-Teile rechnet nicht der Erzeuger-Ablauf, sondern das erneute Abspielen ihres Rezepts – eingehängt von
 // fern/methoden-rezept.ts (kein Import hierher zurück: der Stapel importiert diese Datei)
 export const rezeptSetzen: { f: ((p: Params<"erzeuger.setzen">, kx: FernKontext) => Promise<ErzeugerSetzenBild>) | null } = { f: null };
 
@@ -831,7 +936,7 @@ export async function erzeugerSetzenFern(p: Params<"erzeuger.setzen">, kx: FernK
   if (vorab?.art === "koerper" && vorab.erzeuger?.art === "rezept" && rezeptSetzen.f) return rezeptSetzen.f(p, kx);
   standPruefen(p.erwarteterStand);
   befehlFrei("erzeuger.setzen");
-  // F12 E2: Louis sieht, welches Teil Claude ändert
+  // Der Nutzer sieht, welches Teil Claude ändert
   if (kx.live) await kx.live.vorspiel(await planBauen({ befehl: "erzeuger.setzen", name: "Erzeuger ändern", parameter: p.parameter, auswahl: { objekte: [p.id], teile: [] }, ohneWerkzeug: true }));
   await kernNoetig(kx);
   const o = zustand.peek().szene.objekte.get(p.id);
@@ -852,7 +957,13 @@ export async function erzeugerSetzenFern(p: Params<"erzeuger.setzen">, kx: FernK
   const v = pruefen();
   const b = befehl(v.def.befehl);
   if (!b?.ausfuehren) throw new FernFehler("nicht_gebaut", `Der Befehl „${v.def.befehl}“ von ${v.def.name} ist in dieser Oberfläche nicht eingerichtet`, { id: v.def.befehl });
-  // Während des Wartens auf den Kern kann sich etwas geändert haben – ab hier synchron bis zum Start
+  // Plan vorab: lehnt er ab, kommt der Grund als Fehler, bevor der Befehl startet (ein Plugin plant in seiner Zelle –
+  // darum hier, vor dem synchronen Teil; der Lauf plant noch einmal mit dem Stand, den er dann vorfindet)
+  {
+    const plan = await planen(v.def, v.p);
+    if (!plan.ok) throw fernFehler({ ok: false, kuerzel: "befehl_fehler", text: plan.fehler, ...(plan.feld && { feld: plan.feld }) }, { id: p.id });
+  }
+  // Während des Wartens auf Kern und Plan kann sich etwas geändert haben – ab hier synchron bis zum Start
   standPruefen(p.erwarteterStand);
   befehlFrei("erzeuger.setzen");
   pruefen();

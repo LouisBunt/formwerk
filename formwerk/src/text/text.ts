@@ -1,22 +1,22 @@
-// Text zu Objekt (Plan „Ideen 1–10“ W3-3, §9 Frage 14, §13 „0.8 Werkzeugkasten“): Erzeuger „text“ über den Rahmen G1 und
-// „Text auf Fläche“ – Befehl erzeuger.text, Taste t (§9 Frage 8, Integrator).
+// Text zu Objekt (seit 0.8): Erzeuger „text“ über den Erzeuger-Rahmen und
+// „Text auf Fläche“ – Befehl erzeuger.text, Taste t.
 //
-// Frei (nichts oder ein Text gewählt): ein neuer Körper in Drucklage mittig um den Ursprung, bearbeitbar über G1
+// Frei (nichts oder ein Text gewählt): ein neuer Körper in Drucklage mittig um den Ursprung, bearbeitbar über den Rahmen
 // (Umschalt+E, Parameter ändern, erzeuger.setzen). erhaben: Buchstaben `tiefe` hoch, optional auf einem Sockel
 // (Rundrechteck um den Text + `rand`); graviert: Sockel-Platte (0 = automatisch Tiefe + 2 mm) mit eingetieftem Text.
 // Auf Fläche (genau eine ebene Fläche gewählt): erhaben aufgesetzt bzw. graviert in diesen Körper – ein Boolean,
-// der Körper wird flach (Erzeuger und Merkmale entfallen, §1.3 Nr. 14). Lesrichtung: x = Welt-oben × Normale
+// der Körper wird flach (Erzeuger und Merkmale entfallen). Lesrichtung: x = Welt-oben × Normale
 // (Vorderseite liest sich von vorn, Oberseite von vorn nach hinten), dazu `drehung`; der Text sitzt mittig auf der
 // Fläche.
-// Regeln: Werkzeuge treten 0,5 mm aus (Gravur), Anbauten sind 0,01 mm versenkt (§1.3 Nr. 10); `fase` fast die
+// Regeln: Werkzeuge treten 0,5 mm aus (Gravur), Anbauten sind 0,01 mm versenkt; `fase` fast die
 // Oberkanten der Schrift (erhaben: Buchstaben oben, graviert: der Rand der Gravur) – Überstandsregel Fase + 0,5 mm.
-// Machbarkeit (G9b) mit festen Grenzen (Steg 0,4 · Spalt 0,4 · Wand 0,9, F13): erhaben prüft Stege (zu schmal = nicht
+// Machbarkeit mit festen Grenzen (Steg 0,4 · Spalt 0,4 · Wand 0,9): erhaben prüft Stege (zu schmal = nicht
 // machbar, mit Mindesthöhe), graviert
 // Spalte (zu schmal = Warnung) – Info-Zeilen und Hinweis beim Übernehmen.
 // Schrift: Name aus der Systemliste (Suche + Trefferliste) oder eigene Datei (Pfad, Index in Sammlungen); variable
 // Schriften mit Reglern für wght/wdth/opsz/slnt/ital (0 = Standard der Schrift), weitere Achsen als Text
 // („GRAD=50, XTRA=400“). Fehlt die Schrift, meldet der Bau das mit Namen – nie ein stiller Ersatz.
-// Katalog-Eintrag (TEXT_KATALOG) und Taste kommen vom Integrator, angemeldet wird mit textAnmelden().
+// Katalog-Eintrag (TEXT_KATALOG) und Taste stehen in befehle/katalog.ts bzw. befehle/tasten.ts, angemeldet wird mit textAnmelden().
 
 import type { Font } from "fontkit";
 import { z } from "zod";
@@ -47,8 +47,8 @@ export const TEXT_BEFEHL = "erzeuger.text";
 export const ARTEN = ["erhaben", "graviert"] as const;
 export const REGLER_ACHSEN = ["wght", "wdth", "opsz", "slnt", "ital"] as const;
 export const SCHRIFT_ENDUNGEN = [".ttf", ".otf", ".ttc", ".otc", ".woff", ".woff2"];
-export const VERSENKT = 0.01; // Anbau in Fläche/Sockel (§1.3 Nr. 10)
-export const AUSTRITT = 0.5; // Gravur-Werkzeug tritt oben aus (§1.3 Nr. 10)
+export const VERSENKT = 0.01; // Anbau in Fläche/Sockel
+export const AUSTRITT = 0.5; // Gravur-Werkzeug tritt oben aus
 export const SOCKEL_AUTO = 2; // graviert ohne Sockelangabe: Platte = Tiefe + 2 mm
 export const SOCKEL_RADIUS = 2; // Eckradius des Sockels höchstens (und höchstens der Rand)
 const MACHBARKEIT_PUNKTE = 60_000; // darüber (sehr lange Texte) keine Machbarkeit – sie würde Sekunden dauern
@@ -215,7 +215,7 @@ export interface TextGeometrie {
   satz: TextErgebnis;
   kontur: Kontur2D; // mittig um (0, 0)
   info: InfoZeile[]; // Satz: Schrift, Größe, fehlende Zeichen
-  pruefung: { info: InfoZeile[]; machbar: boolean } | null; // Machbarkeit (G9b), null = nicht gerechnet
+  pruefung: { info: InfoZeile[]; machbar: boolean } | null; // Machbarkeit, null = nicht gerechnet
   hinweise: string[]; // fürs Übernehmen
 }
 
@@ -225,7 +225,7 @@ const skaliert = (k: Kontur2D, f: number): Kontur2D => {
   return k.map((t) => ({ aussen: r(t.aussen), loecher: t.loecher.map(r) }));
 };
 
-/** Machbarkeit der Schrift (G9b): erhaben = Stege (hart), graviert = Spalte (Warnung). */
+/** Machbarkeit der Schrift: erhaben = Stege (hart), graviert = Spalte (Warnung). */
 export function textMachbarkeit(kontur: Kontur2D, art: TextParameter["art"], profil: Readonly<MachbarkeitGrenzen> = FESTE_GRENZEN, o: { kleinteile?: boolean; hoehe?: number } = {}): { info: InfoZeile[]; hinweise: string[]; machbar: boolean } {
   if (punkte(kontur) > MACHBARKEIT_PUNKTE) return { info: [{ name: "Machbarkeit", wert: "übersprungen (sehr langer Text)" }], hinweise: [], machbar: true };
   const opt = { ecken: false, kleinteil: o.kleinteile ? undefined : (false as const) };
@@ -384,7 +384,7 @@ export async function textKoerperBauen(kern: KernV2, a: KoerperAuftrag, h: BauHi
   return { handle, zwischen, historien };
 }
 
-// ── G1-Erzeuger ─────────────────────────────────────────────────────────────────────────────────────────
+// ── Erzeuger ────────────────────────────────────────────────────────────────────────────────────────────
 
 const teilName = (p: TextParameter) => `Text „${kurz(p.text)}“`;
 
@@ -709,7 +709,7 @@ async function vorladen(k: Kontext, flaeche: boolean): Promise<void> {
   }
 }
 
-// Ausführung: Schriftliste neu einlesen (neu installierte Schriften ohne Neustart), dann Fläche oder G1
+// Ausführung: Schriftliste neu einlesen (neu installierte Schriften ohne Neustart), dann Fläche oder Erzeuger
 export function textAusfuehrung() {
   const lauf = erzeugerAusfuehrung(TEXT as unknown as BeliebigerErzeuger);
   return async (k: Kontext): Promise<void> => {
@@ -724,7 +724,7 @@ export function textAusfuehrung() {
 // ── Anmelden ────────────────────────────────────────────────────────────────────────────────────────────
 
 let angemeldet = false;
-// Einmal nach katalogAnmelden (der Katalog-Eintrag TEXT_KATALOG muss stehen): Erzeuger ins Register (G1),
+// Einmal nach katalogAnmelden (der Katalog-Eintrag TEXT_KATALOG muss stehen): Erzeuger ins Register,
 // Ausführung und Skript-Hilfe an den Befehl
 export function textAnmelden(): void {
   if (angemeldet) return;

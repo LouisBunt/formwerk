@@ -1,4 +1,4 @@
-// Erzeuger-Art „rezept“ (F12 F1/F4): die Ergebnisobjekte eines Rezepts. Der Rahmen (G1) behandelt sie wie jeden Erzeuger –
+// Erzeuger-Art „rezept“: die Ergebnisobjekte eines Rezepts. Der Rahmen behandelt sie wie jeden Erzeuger –
 // bearbeitbar, Sperrgründe (skaliert, gespiegelt, neuere Version), Umschalt+E, erzeuger.setzen –, ihre Parameter sind
 // die des Rezepts (Name, Einheit, min/max, text als Tooltip). Neu berechnet wird nicht im Erzeuger-Plan, sondern durch
 // das erneute Abspielen der Schritte (fern/methoden-rezept.ts); ältere Apps kennen die Art nicht und zeigen sie „nur
@@ -8,7 +8,7 @@ import { z } from "zod";
 import { type Antwort, type Feld, type Kontext, meldung } from "../../befehle/rahmen.ts";
 import type { Rezept } from "../../daten/rezept.ts";
 import { ParamWert } from "../../daten/schema.ts";
-import { rezeptSetzenLouis, rezeptVersuch, rezeptVersuchLoeschen } from "../../fern/methoden-rezept.ts";
+import { rezeptSetzenNutzer, rezeptVersuch, rezeptVersuchLoeschen } from "../../fern/methoden-rezept.ts";
 import { instanzVon, rezepteVon, werteVon } from "../../rezepte/zugriff.ts";
 import { zustand } from "../../app/zustand.ts";
 import { werteBilden } from "../../rezepte/auswerten.ts";
@@ -79,7 +79,7 @@ async function ausfuehren(k: Kontext, o: { bearbeite?: string; setzen?: Paramete
         continue;
       }
       const fertig = { ...werte };
-      k.amEnde(() => setTimeout(() => void rezeptSetzenLouis(obj.id, fertig), 0));
+      k.amEnde(() => setTimeout(() => void rezeptSetzenNutzer(obj.id, fertig), 0));
       return;
     }
     const neu = { ...werte };

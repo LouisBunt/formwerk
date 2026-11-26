@@ -1,5 +1,5 @@
-// Dateien des Bild-Reliefs (BR v1): 3MF und STL in Drucklage – flach, Unterseite auf z = 0, mittig um den Ursprung.
-// Seit F13 (0.8.6) ohne Druckereignis in der Datei: die Wechselhöhe steht als Hinweis da („Farbwechsel bei Z 0,6 mm –
+// Dateien des Bild-Reliefs (v1): 3MF und STL in Drucklage – flach, Unterseite auf z = 0, mittig um den Ursprung.
+// Seit 0.8.6 ohne Druckereignis in der Datei: die Wechselhöhe steht als Hinweis da („Farbwechsel bei Z 0,6 mm –
 // im Slicer setzen“). Rein, ohne Kern.
 
 import { dreiMf, stlBinaer } from "../daten/dreimf.ts";

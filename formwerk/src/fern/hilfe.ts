@@ -1,4 +1,4 @@
-// Hilfe-Themen des MCP (F12 §A6) aus src/fern/hilfe/*.md – im Bündel (vite.fern.config.ts) eingebaut über
+// Hilfe-Themen des MCP aus src/fern/hilfe/*.md – im Bündel (vite.fern.config.ts) eingebaut über
 // import.meta.glob, im Repo (Node, strip-only) von der Platte gelesen. Vorbild SolidCraft `skill_reference`.
 
 import fs from "node:fs";

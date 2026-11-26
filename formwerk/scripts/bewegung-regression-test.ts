@@ -1,5 +1,5 @@
-// Unabhängige Gegenbeispiele zur F7-Bewegungsfreigabe, ohne CAD-Kern: Einschluss, Zwischenwinkel, Pfosten (F7 §8
-// Test 20, analytisch), die drehinvariante Vorauswahl gegen eine Brute-Force-Gegenprobe aller Dreieckspaare und die
+// Unabhängige Gegenbeispiele zur Bewegungsfreigabe des Scharniers, ohne CAD-Kern: Einschluss, Zwischenwinkel, Pfosten
+// (analytisch), die drehinvariante Vorauswahl gegen eine Brute-Force-Gegenprobe aller Dreieckspaare und die
 // sichere Vorausdrehung (konservatives Vorrücken) gegen dichte Abtastung.
 // node scripts/bewegung-regression-test.ts
 import assert from "node:assert/strict";
@@ -53,7 +53,7 @@ test("Mehrteilnetz: vollständig eingeschlossene zweite Komponente verhindert Fr
 });
 
 test("Zwischenwinkel: echte Durchdringung darf im Gesamtintervall nicht übersprungen werden", () => {
-  // F07: ≥0,95g gilt für die Druckstellung. In der Bewegung zählt tatsächliche
+  // Scharnier: ≥0,95g gilt für die Druckstellung. In der Bewegung zählt tatsächliche
   // Materialkollision; Plattenkontakt bei180° ist erlaubt. Dieser Fall verlangt
   // deshalb keine durchgängige g-Fuge, sondern erfasst eine echte Durchdringung.
   // 0,01125rad liegt zwischen den nominellen Abtastwinkeln0,01 und0,0125rad.
@@ -82,7 +82,7 @@ function kiste(min: Vec3, max: Vec3): NetzQuelle {
   for (let i = 0; i < p.length; i += 3) for (let k = 0; k < 3; k++) p[i + k] = m[k] + (p[i + k] - m[k]) / 2 * (max[k] - min[k]);
   return { ...n, positionen: p };
 }
-test("Pfosten (F7 §8 Test 20): Platte trifft die Pfostenkante bei 180° − atan2(h, c), rückwärts frei bis −90°", () => {
+test("Pfosten: Platte trifft die Pfostenkante bei 180° − atan2(h, c), rückwärts frei bis −90°", () => {
   // Achse = y; die Platte liegt mit ihrer Oberseite in der Ebene durch die Achse (x 1…30, z −2…0) und klappt über +z
   // nach −x. Der Pfosten (x −c−4…−c, z 0…h) wird zuerst an seiner Ecke (−c, h) getroffen.
   for (const [h, c] of [[8, 15], [10, 10], [20, 6]]) {

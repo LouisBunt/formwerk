@@ -1,11 +1,11 @@
-// Maße am Objekt (F13 A5): Etiketten an der Welt-Hülle des gewählten Objekts – Breite (X) an der kameranahen
+// Maße am Objekt: Etiketten an der Welt-Hülle des gewählten Objekts – Breite (X) an der kameranahen
 // unteren X-Kante, Tiefe (Y) an der kameranahen unteren Y-Kante, Höhe (Z) an der kameranahen senkrechten Kante, je
 // eine dünne Maßlinie 8 px nach außen versetzt. Nur im Körper-Modus, ohne laufenden Befehl, mit Ansicht → Maße an.
 // Ein Klick aufs Etikett öffnet ein Feld an Ort und Stelle (Ausdrücke wie „40+5“): Enter = bearbeiten.mass mit
 // {id, achse, wert, anker} (ein Schritt), Alt+Enter = die linke bzw. vordere Seite bleibt, Esc bricht ab, Tab springt
 // zum nächsten Etikett. Mehrere Objekte gewählt: Etiketten der gemeinsamen Hülle, nur Anzeige.
 // Die Regeln stehen in werkzeuge/masse.ts; die Etiketten rechnen nur Projektionen. Die Hülle der Auswahl kommt aus
-// masshuelle.ts (lokale Hüllen, genau nur die Teile am Rand – Schluss-Review 1.1: kein Kreislauf bei großen Auswahlen).
+// masshuelle.ts (lokale Hüllen, genau nur die Teile am Rand – kein Kreislauf bei großen Auswahlen).
 
 import type { RefObject } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -73,7 +73,7 @@ export function Masse({ ansicht }: { ansicht: RefObject<HTMLElement | null> }) {
     () => neu((n) => n + 1),
   );
   if (!h) return null;
-  if (!griffSichtbar(schnittEbene.value, h.max[2])) return null; // F14: ein Schnitt durch das Objekt – die Maße gelten dem ganzen Modell, nicht dem Rest
+  if (!griffSichtbar(schnittEbene.value, h.max[2])) return null; // ein Schnitt durch das Objekt – die Maße gelten dem ganzen Modell, nicht dem Rest
   const r = ansicht.current?.getBoundingClientRect();
   if (!r) return null;
   const kamera = a.kameraLesen().position as Vec3;
@@ -101,7 +101,7 @@ export function Masse({ ansicht }: { ansicht: RefObject<HTMLElement | null> }) {
   const was = (achse: MassAchse) => {
     const o = z.szene.objekte.get(ids[0]);
     if (o?.art === "netz") return "skaliert gleichmäßig";
-    if (abbildung?.[achse]) return `parametrisch (${abbildung[achse]!.param})`;
+    if (abbildung?.[achse]) return `ändert das Maß „${abbildung[achse]!.param}“`; // Regel 1 (werkzeuge/masse.ts): das Teil bleibt über seine Maße änderbar
     return "ebene Wände versetzen (macht flach), sonst gleichmäßig skalieren";
   };
   const uebernehmen = (achse: MassAchse, alt: boolean) => {

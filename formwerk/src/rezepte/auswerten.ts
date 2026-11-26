@@ -1,4 +1,4 @@
-// Rezepte auswerten (F12 F1/F3), rein und DOM-frei: Parameterwerte prüfen, ${…} einsetzen, jeden Schritt gegen
+// Rezepte auswerten, rein und DOM-frei: Parameterwerte prüfen, ${…} einsetzen, jeden Schritt gegen
 // StapelSchritt prüfen und die Regel „abgeschlossen“ durchsetzen (Schritte greifen nur auf Objekte zu, die das Rezept
 // selbst anlegt). Alles hier läuft ohne Kern – scheitert etwas, wird nichts abgespielt.
 
@@ -213,7 +213,8 @@ export function abgeschlossenPruefen(r: Pick<Rezept, "name" | "schritte" | "erge
 
 // ── Befehls-Allowlist ────────────────────────────────────────────────────────────────────────────────────
 // Ein Rezept aus einer fremden Datei (Regal, anderes Projekt) ist Daten, kein Programm: es darf nur Geometrie bauen – keine
-// Dateien lesen oder schreiben (datei.*, Bild-Relief, Text mit eigener Schrift), nichts an Verlauf, Ansicht oder
+// Dateien schreiben und keine lesen (datei.*, Bild-Relief, Text mit eigener Schrift; der Stempel liest nur Bilder und
+// SVG-Dateien, die der Nutzer selbst gewählt hat, stempel/gewaehlt.ts), nichts an Verlauf, Ansicht oder
 // Zwischenablage ändern. Erlaubt sind diese Befehle (Id genau oder Präfix mit Punkt) und alle Erzeuger außer text/relief.
 export const REZEPT_BEFEHLE: readonly string[] = Object.freeze([
   "kurven.", "ebene.", "koerper.", "transform.", "messen.", "netz.", "gridfinity.", "bauteile.",

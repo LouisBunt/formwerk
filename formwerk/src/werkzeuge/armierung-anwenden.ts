@@ -1,4 +1,4 @@
-// Kanal abziehen und prüfen (F9 §12) – der Anwender zum Armierungs-Planer. B-Rep: alle Werkzeuge eines Teils
+// Kanal abziehen und prüfen – der Anwender zum Armierungs-Planer. B-Rep: alle Werkzeuge eines Teils
 // körperlokal bauen (werkzeugbau.ts, Teil-Cache des Laufs) und in EINEM `boolean abziehen` vom Körper nehmen. Netz:
 // dieselben Werkzeuge als Polyhole-Netze (werkzeugnetz.ts) über den Netz-Kern (manifold, `netz/dienst.ts`) abziehen.
 // Geprüft wird danach: gültig, Zahl der Körper unverändert (ein Durchbruch, der das Teil zerteilt, fällt so auf) und
@@ -41,7 +41,7 @@ export async function kanalAbziehenKoerper(
   const ws = lokaleWerkzeuge(plan, teil, ziel.platzierung);
   const opt = { signal: o.signal };
   // Ohne Teil-Cache des Befehls (Bibliothek, Tests) baut die Funktion selbst und gibt alles Eigene wieder frei:
-  // Werkzeuge und Zwischenstände immer, das Ergebnis bei einem Prüffehler (Review Fund 7). Mit `bauen`/`belegen`
+  // Werkzeuge und Zwischenstände immer, das Ergebnis bei einem Prüffehler. Mit `bauen`/`belegen`
   // gehört alles dem Befehl (Eigentumsregel, werkzeugbau.ts).
   const eigene: Handle[] = [];
   const bauen = o.bauen ?? (async (w: Werkzeug) => {
@@ -71,7 +71,7 @@ export async function kanalAbziehenNetz(ziel: { netz: NetzDaten; platzierung: Ma
   const ws = lokaleWerkzeuge(plan, teil, ziel.platzierung);
   // je Werkzeug ein Operand: überlappende Schalen in EINEM Netz würden doppelt zählen
   // Sehnenfehler 0,01 mm in Welt-mm: körperlokal mal (lokale Einheiten je mm) – sonst wird ein skaliertes Netz zu grob
-  // (8-Eck) und die Volumenprüfung lehnt einen gültigen Plan ab (GPT-Review P2)
+  // (8-Eck) und die Volumenprüfung lehnt einen gültigen Plan ab
   const inv = starrInvers(ziel.platzierung)!;
   const jeMm = Math.hypot(inv[0], inv[1], inv[2]);
   const werkzeuge = ws.map((w) => ({ netz: werkzeugNetz(w, { sehne: SEHNE * jeMm }) }));

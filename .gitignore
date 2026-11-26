@@ -3,7 +3,6 @@ dist/
 /release/
 .ui-test/
 .e2e-ergebnisse/
-referenzen/
 native/build/
 native/build-*/
 native/.cache/
@@ -14,12 +13,7 @@ __pycache__/
 # Rust-Bau des Skizzen-Lösers
 drittanbieter/target/
 
-# private Arbeitsdateien (nie committen)
-GPT-*.md
-formwerk/.pruef/
+# lokale Prüfnotizen (z. B. .pruef/worker-stand.md aus skills/formwerk-mitmachen/WORKER.md)
 .pruef/
-design/design-2*.html
-entwurf/prompt-pfad-editor.md
-entwurf/prompt-*.md
 # node_modules auch als Symlink (ohne Schrägstrich)
 node_modules

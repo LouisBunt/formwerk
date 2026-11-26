@@ -1,15 +1,16 @@
-// STL-Zerleger (0.95, Recherche 2026-11-03 (c5)) – Raster, Schnittflächen, Dübel,
-// Drucklage, Kanäle über den Armierungs-Planer und die Bilanz. Sollwerte analytisch (Startwerte, F13 druckerfrei):
+// STL-Zerleger (0.95) – Raster, Schnittflächen, Dübel,
+// Drucklage, Kanäle über den Armierungs-Planer und die Bilanz. Sollwerte analytisch (Startwerte, druckerfrei):
 //   Loch stehend D = 8 + 0,2 + 2·0,2 = 8,60 (rund) · liegend D = 8 + 0,1 + 2·0,2 = 8,50 (Tropfen)
 //   Tropfenfläche (3π/4 + 1)·r² · Einführfase ∫₀^f π((r+f−t)² − r²) dt · Kegelspitze π r³/3
 // Abnahme: Σ V(Teile) + Σ V(Kanäle) = V(Original) ± 1e-3·V, jedes Teil passt ins Bettmaß, Teile in Drucklage.
 //   node scripts/zerleger-test.ts
 import assert from "node:assert/strict";
 import type { Vec3 } from "../src/kern2/protokoll.ts";
+import { netzDienst } from "../src/netz/dienst.ts";
 import { manifoldLaden } from "../src/netz/manifold.ts";
 import { volumen as netzVolumen } from "../src/netz/netz.ts";
-import type { NetzDaten } from "../src/netz/typen.ts";
-import { auflageFlaechen, mittelebeneUnten, teileAblegen, zerlegenRechnen } from "../src/zerleger/ausfuehren.ts";
+import { NetzFehler, type NetzDaten } from "../src/netz/typen.ts";
+import { auflageFlaechen, mittelebeneUnten, schalenHinweis, schalenVereinen, teileAblegen, zerlegenRechnen } from "../src/zerleger/ausfuehren.ts";
 import { duebelPole, duebelSetzen, duebelStufen, duennsteAchse, hauptachse2, passtGedreht, rasterPlanen, streckenAbstand, versetzteLagen, ZERLEGER_START, type ZerlegerEinstellungen, ZerlegerFehler, zerlegerPlanen, zerlegerVorbereiten } from "../src/zerleger/plan.ts";
 import { stabZaehler } from "../src/zerleger/stab.ts";
 import { HALBZEUGE } from "../src/daten/halbzeuge.ts";
@@ -103,7 +104,7 @@ const NUTZ: Vec3 = [240, 200, 210]; // Rand 5 je Seite in X/Y
 const rStehend = (d: number) => (d + STARTWERTE.zugabe.loch + 2 * 0.2) / 2;
 const rLiegend = (d: number) => (d + STARTWERTE.spiel.bohrungLiegend + 2 * 0.2) / 2;
 const ACHTECK = (r: number) => 8 * Math.tan(Math.PI / 8) * r * r;
-// Rinne in einer Fugenebene (Prüffund zerleger2): Achteck plus Längsfase f = min(0,8; (√2 − 1)·r) – je Fuge zwei
+// Rinne in einer Fugenebene (Prüffund): Achteck plus Längsfase f = min(0,8; (√2 − 1)·r) – je Fuge zwei
 // Dreiecke f² über den Seitenflächen des Achtecks (Sechseck (0, ±(r+f)) … geschnitten mit dem Achteck)
 const FASE_L = (r: number) => Math.min(ARMIERUNG_START.fase, (Math.SQRT2 - 1) * r);
 const RINNE = (r: number, fugen = 1) => ACHTECK(r) + fugen * 2 * FASE_L(r) ** 2;
@@ -121,11 +122,11 @@ function loft(profil: [number, number][], stationen: [number, number][]): NetzDa
   for (let k = 1; k + 1 < n; k++) ix.push(0, k + 1, k, e, e + k, e + k + 1);
   return { positionen: Float32Array.from(p), indizes: Uint32Array.from(ix) };
 }
-// Synthetischer Zweihänder 1400 × 60 × 12: Rauten-Querschnitt (Mitte 12 dick, Schneiden 2), ab x = 1250 zur Spitze
+// Synthetischer Rautenstab 1400 × 60 × 12: Rauten-Querschnitt (Mitte 12 dick, Schneiden 2), ab x = 1250 zur Spitze
 // auf 1/10 verjüngt. A = 60·2 + 2·(60·5/2) = 420 mm²; V = 420·1250 + 420·150·(1 + 0,1 + 0,01)/3
 const RAUTE: [number, number][] = [[-30, -1], [0, -6], [30, -1], [30, 1], [0, 6], [-30, 1]];
-const schwert = () => loft(RAUTE, [[0, 1], [1250, 1], [1400, 0.1]]);
-const V_SCHWERT = 420 * 1250 + (420 * 150 * (1 + 0.1 + 0.01)) / 3;
+const rautenstab = () => loft(RAUTE, [[0, 1], [1250, 1], [1400, 0.1]]);
+const V_RAUTENSTAB = 420 * 1250 + (420 * 150 * (1 + 0.1 + 0.01)) / 3;
 const RAUTE_INNEN = 180 / Math.sqrt(925); // Innenkreis der Raute: Abstand Mitte – Schrägkante (0, 6)–(30, 1) = 5,918
 
 function zerlegen(netz: NetzDaten, e: ZerlegerEinstellungen) {
@@ -300,6 +301,41 @@ await test("Schnitte von Hand: zu große Zelle ist ein Fehler; Ebene mit Netzpun
   pruefeAbnahme(r, 0, "verschoben");
 });
 
+// Entscheidung zur Alltagssprache: Werkstatt, Werkbank und Klassisch behalten ihre Wörter, „Geführt“ sagt „STL-Teil“
+await test("Meldungen der Planung: leeres, nicht geschlossenes Netz und Schnitt außerhalb – die Werkstatt sagt „Netz“ wie bisher, „Geführt“ „STL-Teil“", async () => {
+  const { anordnungSetzen } = await import("../src/app/ui/anordnung.ts");
+  const leer: NetzDaten = { positionen: new Float32Array(0), indizes: new Uint32Array(0) };
+  const q = quader([0, 0, 0], [100, 100, 100]);
+  const innen = { positionen: q.positionen, indizes: new Uint32Array(q.indizes) };
+  for (let t = 0; t < innen.indizes.length; t += 3) [innen.indizes[t + 1], innen.indizes[t + 2]] = [innen.indizes[t + 2], innen.indizes[t + 1]];
+  const text = (f: () => unknown) => {
+    try {
+      f();
+    } catch (e) {
+      assert.ok(e instanceof ZerlegerFehler, String(e));
+      return e.message;
+    }
+    return assert.fail("hätte werfen müssen");
+  };
+  const ausserhalb = (schnitte: number[]) => zerlegerPlanen(zerlegerVorbereiten(quader([0, 0, 0], [400, 100, 100])), { schnittart: "hand", schnitte: [schnitte, [], []], kanaele: "keine" }).hinweise.filter((h) => /außerhalb/.test(h));
+  try {
+    anordnungSetzen("werkstatt");
+    assert.equal(text(() => zerlegerVorbereiten(leer)), "Das Netz ist leer");
+    assert.equal(text(() => zerlegerVorbereiten(innen, "Probe")), "„Probe“ hat kein positives Volumen – erst „Netz reparieren“");
+    assert.equal(text(() => zerlegerVorbereiten(innen)), "„Netz“ hat kein positives Volumen – erst „Netz reparieren“", "Name ohne Angabe");
+    assert.deepEqual(ausserhalb([-5, 180, 220, 900]), ["2 Schnitte quer zu X liegen außerhalb des Netzes (0 … 400) und entfallen"]);
+    assert.deepEqual(ausserhalb([-5, 180]), ["1 Schnitt quer zu X liegt außerhalb des Netzes (0 … 400) und entfällt"]);
+    anordnungSetzen("gefuehrt");
+    assert.equal(text(() => zerlegerVorbereiten(leer)), "Das STL-Teil ist leer");
+    assert.equal(text(() => zerlegerVorbereiten(innen, "Probe")), "„Probe“ hat kein positives Volumen – erst das STL-Teil reparieren");
+    assert.equal(text(() => zerlegerVorbereiten(innen)), "„STL-Teil“ hat kein positives Volumen – erst das STL-Teil reparieren", "Name ohne Angabe");
+    assert.deepEqual(ausserhalb([-5, 180, 220, 900]), ["2 Schnitte quer zu X liegen außerhalb des STL-Teils (0 … 400) und entfallen"]);
+    assert.deepEqual(ausserhalb([-5, 180]), ["1 Schnitt quer zu X liegt außerhalb des STL-Teils (0 … 400) und entfällt"]);
+  } finally {
+    anordnungSetzen("werkstatt");
+  }
+});
+
 await test("Sperrzone (Stabkanal der Armierung) hält Dübel fern; dünne Wand → Warnung statt Dübel", () => {
   const v = zerlegerVorbereiten(quader([0, 0, 0], [400, 100, 100]));
   const zone = { von: [0, 50, 50] as Vec3, bis: [400, 50, 50] as Vec3, radius: 30 };
@@ -432,7 +468,8 @@ await test("Sperrzone aus armierungPlanen (Stabkanal CFK Ø8 längs): Dübel wei
   }
   assert.ok(z.radius > arm.mass.r + arm.w - 1e-9);
   const v = zerlegerVorbereiten(netz);
-  // Zone (Armierung Review-Fund 8): max(Achteck-Umkreis 4,3/cos 22,5° = 4,65; Rinne 4,3 + 1; Fase 4,3 + 0,8 + Überstand 0,5) + w 3 = 8,6
+  // Zone (Armierung): max(Achteck-Umkreis 4,3/cos 22,5° = 4,65; Rinne 4,3 + 1;
+  // Fase 4,3 + 0,8 + Überstand 0,5) + w 3 = 8,6
   nahe(z.radius, Math.max(4.3 / Math.cos(Math.PI / 8), 4.3 + 1, 4.3 + 0.8 + 0.5) + 3, 1e-9, "Zonenradius");
   const ohne = zerlegerPlanen(v, {});
   // Streifen 20 × 40 (y): Pole (10 | 30, 20) – Abstand 10 zur Achse < 8,6 + 6,01 → mit Zone in die Ecken (z ≠ 20)
@@ -473,7 +510,7 @@ await test("Netz-Kern-Anfrage „zerlegen“ (Worker-Logik, hier direkt): gleich
   await assert.rejects(netzDienst().anfrage("zerlegen", { netz, plan }, { signal: ab.signal }), /Abgebrochen/);
 });
 
-await test("Eingeschlossener Hohlraum neben der Schnittebene bleibt erhalten (Review P1): Σ V = V − 10³ exakt", () => {
+await test("Eingeschlossener Hohlraum neben der Schnittebene bleibt erhalten: Σ V = V − 10³ exakt", () => {
   // Quader 400 × 100 × 100 mit Hohlraum 10³ bei x 50–60 (nur in Teil 1); die Hohlraumhülle zerfällt beim decompose
   const a = M.Manifold.cube([400, 100, 100]), b = M.Manifold.cube([10, 10, 10]).translate([50, 45, 45]), d = M.Manifold.difference([a, b]);
   const netz = ausManifold(d);
@@ -492,7 +529,7 @@ await test("Eingeschlossener Hohlraum neben der Schnittebene bleibt erhalten (Re
   pruefeAbnahme(k, 4 * TROPFEN(R_LIEGEND, 20), "Hohlraum mit Dübeln");
 });
 
-await test("Schnitte von Hand dicht beieinander (Review P3): zusammengefasst, Verschieben behält die Reihenfolge", () => {
+await test("Schnitte von Hand dicht beieinander: zusammengefasst, Verschieben behält die Reihenfolge", () => {
   // Stab mit Ring bei x = 200: [200, 200,02] → 200,02 entfällt (näher als 1 mm), 200 rückt auf 200,05
   const v = zerlegerVorbereiten(stab([0, 0, 0], [400, 100, 100], 2));
   const p = zerlegerPlanen(v, { schnittart: "hand", schnitte: [[200, 200.02], [], []], kanaele: "keine" });
@@ -526,7 +563,7 @@ await test("Befehl-Helfer: Weltnetz (Platzierung, Spiegelung wendet), Schnittlag
   assert.deepEqual(lagenLesen(""), []);
   assert.equal(lagenLesen("150; x"), null);
   assert.ok(DUEBEL_IDS.includes("buche-8") && DUEBEL_IDS.includes("cfk-4") && !DUEBEL_IDS.includes("m8") && !DUEBEL_IDS.includes("cfk-rohr-10x8"));
-  // Platzhalter-Stab „armierungsstab“ (F9): Ø8, D 8,6, w 3, von x = 10 über 380 mm → Zone 10 − 8,6 … 390 + 8,6, R 4,3·√2 + 3
+  // Platzhalter-Stab „armierungsstab“: Ø8, D 8,6, w 3, von x = 10 über 380 mm → Zone 10 − 8,6 … 390 + 8,6, R 4,3·√2 + 3
   const stab = {
     id: "s1", name: "Stab", art: "koerper", handle: 1, platzierung: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], sichtbar: true, gesperrt: false, druckbar: false, flaechenFarben: [],
     erzeuger: { art: "armierungsstab", version: 1, parameter: { start: [10, 50, 50], richtung: [1, 0, 0], laenge: 380, D: 8.6, w: 3 } },
@@ -588,9 +625,9 @@ await test("Ø-Stufen (1.1): kleinere Stäbe aus dem Katalog, gleicher Werkstoff
   assert.throws(() => zerlegerPlanen(zerlegerVorbereiten(quader([0, 0, 0], [10, 10, 10])), { stab: "m8" }), ZerlegerFehler);
 });
 
-await test("Zweihänder 1400 × 60 × 12 (Raute), Bett 250 × 210 – vorher (1.0) 6 Teile hochkant ohne Dübel, jetzt Ø3 in jeder Querfuge", () => {
-  const netz = schwert();
-  nahe(netzVolumen(netz), V_SCHWERT, 1e-3, "V(Schwert)");
+await test("Rautenstab 1400 × 60 × 12, Bett 250 × 210 – vorher (1.0) 6 Teile hochkant ohne Dübel, jetzt Ø3 in jeder Querfuge", () => {
+  const netz = rautenstab();
+  nahe(netzVolumen(netz), V_RAUTENSTAB, 1e-3, "V(Rautenstab)");
   // Stand 1.0 (ohne Stufen): 1400/239 → 6 Zellen à 233,3; Querfläche Raute: Innenkreis 5,92 < R + w = 9,01 → kein Dübel
   const vorher = zerlegen(netz, { stufen: false });
   assert.deepEqual(vorher.plan.raster, [6, 1, 1]);
@@ -599,7 +636,7 @@ await test("Zweihänder 1400 × 60 × 12 (Raute), Bett 250 × 210 – vorher (1.
   assert.equal(vorher.plan.warnungen.filter((w) => /zu schmal für einen Dübel/.test(w)).length, 5);
   // keine ebene Auflage außer der 2 mm breiten Schneide: die Teile stehen 60 hoch auf der Kante
   for (const t of vorher.erg.teile) nahe(t.lage.groesse[2], 60, 1e-6, "hochkant");
-  pruefeAbnahme(vorher, 0, "Schwert 1.0");
+  pruefeAbnahme(vorher, 0, "Rautenstab 1.0");
   // Mit Stufen: Ø8 (9,01), Buche Ø6 (7,60) und Ø4 (6,18) brauchen mehr als 5,92 – Ø3: max(1,8 + 0,8; 1,75·√2) + 3 = 5,6
   const a = zerlegen(netz, {});
   assert.equal(a.erg.teile.length, 6);
@@ -609,18 +646,18 @@ await test("Zweihänder 1400 × 60 × 12 (Raute), Bett 250 × 210 – vorher (1.
   for (const d of a.plan.duebel) {
     assert.equal(d.d, 3);
     assert.equal(a.plan.stufen[d.stufe].halbzeug.id, "cfk-3");
-    assert.deepEqual(d.tiefe, [7.5, 7.5]); // 2·3 + 1,5, die Klinge ist lang genug
+    assert.deepEqual(d.tiefe, [7.5, 7.5]); // 2·3 + 1,5, die Teile sind lang genug
     nahe(d.punkt[1], 0, 0.05, "y Mitte");
     nahe(d.punkt[2], 0, 0.05, "z Mitte");
   }
   assert.deepEqual(a.plan.flaechen.map((f) => f.stufen), [[3], [3], [3], [3], [3]]);
   assert.ok(a.plan.hinweise.some((h) => /^5 Flächen quer zu X bekamen CFK-Stab Ø3 statt Buche Ø8 – zu schmal für Ø8/.test(h)), a.plan.hinweise.join(" | "));
   keinerZuSchmal(a);
-  pruefeAbnahme(a, sollKanaele(a), "Schwert Stufen");
+  pruefeAbnahme(a, sollKanaele(a), "Rautenstab Stufen");
 });
 
-await test("Zweihänder mit Mittelebene, versetzten Fugen und Stab: 13 flache Teile (6 + 7), Fugen um eine halbe Zelle versetzt, CFK Ø4 in der Mittelebene", () => {
-  const netz = schwert();
+await test("Rautenstab mit Mittelebene, versetzten Fugen und Stab: 13 flache Teile (6 + 7), Fugen um eine halbe Zelle versetzt, CFK Ø4 in der Mittelebene", () => {
+  const netz = rautenstab();
   const r = zerlegen(netz, { mittelebene: "auto", stab: "auto" });
   assert.deepEqual(r.plan.mittelebene, { achse: 2, lage: 0, auto: true, dicke: 12 });
   const L = 1400 / 6;
@@ -653,10 +690,10 @@ await test("Zweihänder mit Mittelebene, versetzten Fugen und Stab: 13 flache Te
     nahe(p[2], 0, 1e-6, "Kanal in der Mittelebene");
     nahe(p[1], 0, 0.1, "Kanal in der Mitte");
   }
-  nahe(st.kanalVon[0], 5, 0.5, "Endwand 5 am Knauf");
+  nahe(st.kanalVon[0], 5, 0.5, "Endwand 5 am dicken Ende (x = 0)");
   assert.ok(st.kanalBis[0] > 1250 && st.kanalBis[0] < 1395, String(st.kanalBis[0]));
   const lKanal = st.kanalBis[0] - st.kanalVon[0];
-  // Rinne mit Längsfase (Prüffund zerleger2, F09 §10: die Hälften liegen auf der Mittelebene – Elefantenfuß am
+  // Rinne mit Längsfase (Prüffund: die Hälften liegen auf der Mittelebene – Elefantenfuß am
   // Rinnenmund): f = min(0,8; 0,414 · 2,3 = 0,95) = 0,8 → je mm 2 · 0,8² = 1,28 mm² mehr als das Achteck
   assert.deepEqual(st.fugen, [{ achse: 2, lage: 0, mittelebene: true }]);
   nahe(st.laengsfase, 0.8, 1e-12, "Längsfase");
@@ -669,13 +706,13 @@ await test("Zweihänder mit Mittelebene, versetzten Fugen und Stab: 13 flache Te
     nahe(t.stab, (RINNE(rStehend(4)) * lauf) / 2, 1e-3 * RINNE(rStehend(4)) * 1400 + 1e-6, `Rinne Teil ${t.nr}`);
   }
   nahe(r.erg.bilanz.stabGemessen, st.volumen, 1e-3 * st.volumen, "Σ Rinnen");
-  pruefeAbnahme(r, RINNE(rStehend(4)) * lKanal, "Schwert Mittelebene");
+  pruefeAbnahme(r, RINNE(rStehend(4)) * lKanal, "Rautenstab Mittelebene");
   // Ohne versetzte Fugen: 12 Teile, beide Hälften an denselben Stellen geschnitten, kein Stab
   const g = zerlegen(netz, { mittelebene: "auto", versetzt: false });
   assert.equal(g.plan.versetzt, null);
   assert.equal(g.erg.teile.length, 12);
   assert.equal(g.plan.stab, null);
-  pruefeAbnahme(g, 0, "Schwert Mittelebene gerade");
+  pruefeAbnahme(g, 0, "Rautenstab Mittelebene gerade");
 });
 
 await test("Platte 1400 × 60 × 30 mit Mittelebene: Passstifte Buche Ø6 auf jeder Überlappung, Querfugen CFK Ø4, mit Stab weichen die Stifte aus", () => {
@@ -702,7 +739,7 @@ await test("Platte 1400 × 60 × 30 mit Mittelebene: Passstifte Buche Ø6 auf je
   }
   keinerZuSchmal(r);
   pruefeAbnahme(r, sollKanaele(r), "Platte");
-  // Drucklage (Prüffund zerleger2): Außenseite und Mittelebene sind gleich groß (116,7 × 60) – beide Hälften liegen auf
+  // Drucklage (Prüffund): Außenseite und Mittelebene sind gleich groß (116,7 × 60) – beide Hälften liegen auf
   // der Mittelebene, die untere also gewendet (unten +Z), die obere auf −Z
   for (const t of r.erg.teile) assert.deepEqual(t.lage.unten, t.max[2] <= 1e-6 ? [0, 0, 1] : [0, 0, -1], `Teil ${t.nr} liegt auf der Mittelebene`);
   // Mit Stab: CFK Ø10 (größter CFK, Wand 15 − 5,74 ≫ 3) in der Mittelebene; die Stifte halten Zone + R Abstand
@@ -751,12 +788,12 @@ await test("Mittelebene von Hand (quer zu Y) mit Schnitten von Hand: einsortiert
   pruefeAbnahme(r, 0, "Mittelebene von Hand");
 });
 
-// ── Prüffunde zerleger2 ─────────────────────────────────────────────────────────────────────────────────────
+// ── Prüffunde ───────────────────────────────────────────────────────────────────────────────────────────────
 await test("Prüffund Ø-Stufen: Löcher, die schon die Zelle zu flach macht, entfallen ohne Freiraum-Stationen; Pole je Fläche einmal", () => {
-  // Zweihänder mit Mittelebene, Hälften 6 dick: Ø8/Ø6: 6 − 3 − Kegel 4,3/3,3 < 0; CFK Ø4/Ø3 (enden flach): 6 − 3 = 3 <
+  // Rautenstab mit Mittelebene, Hälften 6 dick: Ø8/Ø6: 6 − 3 − Kegel 4,3/3,3 < 0; CFK Ø4/Ø3 (enden flach): 6 − 3 = 3 <
   // 4 + 1,5 bzw. 3 + 1,5 – kein Dübel passt, mit oder ohne Stufen. Also auch kein Querschnitt quer zu einem Loch (vorher
   // schnitt jede Stufe ihre Stationen neu durch das ganze Netz: 6- bis 17-mal so lange Planzeit)
-  const v = zerlegerVorbereiten(schwert(), "Schwert");
+  const v = zerlegerVorbereiten(rautenstab(), "Rautenstab");
   const zaehlen = (e: ZerlegerEinstellungen) => {
     const s0 = armierungZaehler.stationen;
     const p = zerlegerPlanen(v, e);
@@ -877,7 +914,7 @@ await test("Prüffund Stab: Auto-Raster mit gerader Zellenzahl schneidet durch d
 });
 
 await test("Prüffund Stab-Probe: Achsvorschlag einmal je Netz, der Kanal schneidet keinen Querschnitt neu", () => {
-  const v = zerlegerVorbereiten(schwert(), "Schwert");
+  const v = zerlegerVorbereiten(rautenstab(), "Rautenstab");
   const a0 = stabZaehler.achsen, s0 = armierungZaehler.stationen;
   const erste = zerlegerPlanen(v, { stab: "auto", mittelebene: "auto", kanaele: "keine" });
   assert.equal(erste.stab!.halbzeug.id, "cfk-4");
@@ -994,9 +1031,10 @@ await test("Stabkanal am Absatz: endet mit 5 mm Endwand vor dem Absatz (auch Aut
 });
 
 // Ein Netz aus Schalen, die sich durchdringen (Kitbash-STL): jede Schale wurde ein eigenes Teil, die Teile überlappten,
-// die Bilanz zählte auf beiden Seiten doppelt und blieb „ok“. Jetzt ein Fehler; getrennte, sich berührende Schalen
-// und Hohlräume gehen weiter durch.
-await test("Schalen, die sich durchdringen: Fehler statt überlappender Teile; berührende/getrennte Schalen und Hohlraum ohne Fehler", () => {
+// die Bilanz zählte auf beiden Seiten doppelt und blieb „ok“. 1.1 meldete das als Fehler; seit 1.2 vereint der Zerleger
+// die Schalen selbst – der Befehl vor dem Planen (`schalenVereinen`), die Rechnung als Netz darunter. Getrennte,
+// sich berührende Schalen und Hohlräume bleiben, wie sie sind.
+await test("Schalen, die sich durchdringen, werden vereint (Hinweis statt Fehler); berührende/getrennte Schalen und Hohlraum unverändert", async () => {
   const zusammen = (...netze: NetzDaten[]): NetzDaten => {
     const p: number[] = [], ix: number[] = [];
     for (const x of netze) {
@@ -1006,22 +1044,64 @@ await test("Schalen, die sich durchdringen: Fehler statt überlappender Teile; b
     }
     return { positionen: Float32Array.from(p), indizes: Uint32Array.from(ix) };
   };
-  const durch = zerlegen(zusammen(quader([0, 0, 0], [300, 50, 50]), quader([250, 0, 10], [550, 50, 60])), {});
-  assert.ok(durch.erg.fehler.some((f) => /^„Probe“ besteht aus Schalen, die sich durchdringen \(100[.,]?000 mm³ doppelt\)/.test(f)), durch.erg.fehler.join(" | ")); // 50 · 50 · 40
+  const summe = (r: ReturnType<typeof zerlegen>) => r.erg.teile.reduce((s, t) => s + t.volumen, 0);
+  const roh = zusammen(quader([0, 0, 0], [300, 50, 50]), quader([250, 0, 10], [550, 50, 60])); // 50 · 50 · 40 = 100 000 doppelt
+  const V = 2 * 300 * 50 * 50 - 100_000;
+
+  // Weg des Befehls: erst vereinen, dann planen und rechnen – Plan und Rechnung sehen denselben Körper
+  const vereint = schalenVereinen(M, roh);
+  assert.ok(vereint.netz, "vereintes Netz");
+  assert.ok(Math.abs(vereint.doppelt - 100_000) < 1, `doppelt ${vereint.doppelt}`);
+  assert.ok(Math.abs(netzVolumen(vereint.netz) - V) < 1, `V ${netzVolumen(vereint.netz)}`);
+  assert.match(schalenHinweis("Probe", vereint.doppelt), /^„Probe“: Schalen, die sich durchdringen \(100[.,]?000 mm³ doppelt\), wurden vor dem Zerlegen vereint$/);
+  const sauber = zerlegen(vereint.netz, {});
+  assert.deepEqual(sauber.erg.fehler, []);
+  assert.ok(sauber.erg.bilanz.ok);
+  assert.ok(Math.abs(sauber.plan.volumen - V) < 1, `Planvolumen ${sauber.plan.volumen}`);
+  assert.ok(!sauber.erg.warnungen.some((w) => /Schalen/.test(w)), sauber.erg.warnungen.join(" | "));
+  assert.equal(schalenVereinen(M, vereint.netz).netz, null, "zweites Vereinen: nichts mehr zu tun");
+  // derselbe Weg über den Netz-Dienst (Anfrage „schalen“)
+  const dienst = await netzDienst().anfrage("schalen", { netz: roh });
+  assert.ok(dienst.netz && Math.abs(netzVolumen(dienst.netz) - V) < 1 && Math.abs(dienst.doppelt - 100_000) < 1);
+  // … ohne Treffer kommt null zurück (kein Puffer zu übertragen), auch als tessellierter Körper
+  assert.deepEqual(await netzDienst().anfrage("schalen", { netz: quader([0, 0, 0], [150, 50, 50]), koerper: true }), { netz: null, doppelt: 0 });
+  // drei Schalen in einer Kette: zwei Überlappungen von je 100 000 mm³
+  const drei = schalenVereinen(M, zusammen(roh, quader([500, 0, 20], [800, 50, 70])));
+  assert.ok(drei.netz && Math.abs(drei.doppelt - 200_000) < 1 && Math.abs(netzVolumen(drei.netz) - (3 * 750_000 - 200_000)) < 1, `doppelt ${drei.doppelt}`);
+  // Ein offenes Netz meldet der Dienst als reparierbaren NetzFehler – nur darauf fällt der Befehl auf den alten Weg
+  // zurück (Plan am rohen Netz, genaue Meldung beim Übernehmen); Absturz und Speichermangel sind nicht reparierbar
+  const offen = { positionen: roh.positionen, indizes: roh.indizes.slice(0, -6) };
+  await assert.rejects(netzDienst().anfrage("schalen", { netz: offen }), (e) => e instanceof NetzFehler && e.reparierbar && e.art === "nicht-manifold");
+
+  // Netz darunter: die Rechnung allein (Plan noch am rohen Netz) vereint ebenfalls, mit Warnung statt Fehler
+  const durch = zerlegen(roh, { kanaele: "keine" });
+  assert.deepEqual(durch.erg.fehler, []);
+  assert.ok(durch.erg.warnungen.some((w) => /^„Probe“: Schalen, die sich durchdringen \(100[.,]?000 mm³ doppelt\), wurden vor dem Zerlegen vereint$/.test(w)), durch.erg.warnungen.join(" | "));
+  assert.ok(durch.erg.bilanz.ok);
+  assert.ok(Math.abs(summe(durch) - V) <= 1e-3 * V, `Σ Teile ${summe(durch)} statt ${V}`);
+
   for (const [was, netz] of [
     ["Fläche an Fläche", zusammen(quader([0, 0, 0], [150, 50, 50]), quader([150, 0, 0], [300, 50, 50]))],
     ["getrennt", zusammen(quader([0, 0, 0], [140, 50, 50]), quader([160, 0, 0], [300, 50, 50]))],
     ["Hohlraum", hohlkasten([0, 0, 0], [300, 60, 60], 5)],
-    // Gegenprüfung 1.1: ein loses Teil im geschlossenen Hohlraum durchdringt nichts (die Außenhülle allein wäre massiv)
+    // ein loses Teil im geschlossenen Hohlraum durchdringt nichts (die Außenhülle allein wäre massiv)
     ["loses Teil im Hohlraum", zusammen(hohlkasten([0, 0, 0], [300, 60, 60], 5), quader([100, 20, 20], [120, 40, 40]))],
   ] as [string, NetzDaten][]) {
+    assert.deepEqual(schalenVereinen(M, netz), { netz: null, doppelt: 0 }, was);
     const r = zerlegen(netz, { kanaele: "keine" });
     assert.deepEqual(r.erg.fehler, [], was);
+    assert.ok(!r.erg.warnungen.some((w) => /Schalen/.test(w)), was);
     assert.ok(r.erg.bilanz.ok, was);
   }
   // … ragt das Teil aber aus dem Hohlraum (z 5…55) in die Wand, sind es 20 · 20 · 3 = 1200 mm³ doppelt
-  const inWand = zerlegen(zusammen(hohlkasten([0, 0, 0], [300, 60, 60], 5), quader([100, 20, 20], [120, 40, 58])), { kanaele: "keine" });
-  assert.ok(inWand.erg.fehler.some((f) => /Schalen, die sich durchdringen \(1[.,]?200 mm³ doppelt\)/.test(f)), inWand.erg.fehler.join(" | "));
+  const wandNetz = zusammen(hohlkasten([0, 0, 0], [300, 60, 60], 5), quader([100, 20, 20], [120, 40, 58]));
+  const vWand = 300 * 60 * 60 - 290 * 50 * 50 + 20 * 20 * 38 - 1200;
+  const wand = schalenVereinen(M, wandNetz);
+  assert.ok(wand.netz && Math.abs(wand.doppelt - 1200) < 0.5 && Math.abs(netzVolumen(wand.netz) - vWand) < 1, `doppelt ${wand.doppelt}`);
+  const inWand = zerlegen(wandNetz, { kanaele: "keine" });
+  assert.deepEqual(inWand.erg.fehler, []);
+  assert.ok(inWand.erg.warnungen.some((w) => /Schalen, die sich durchdringen \(1[.,]?200 mm³ doppelt\)/.test(w)), inWand.erg.warnungen.join(" | "));
+  assert.ok(inWand.erg.bilanz.ok && Math.abs(summe(inWand) - vWand) <= 1e-3 * vWand, `Σ Teile ${summe(inWand)} statt ${vWand}`);
 });
 
 // Liegt p im Netz? Strahl in schiefer Richtung, Parität der Treffer (unabhängig von Planer und Rechnung)

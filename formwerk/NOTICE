@@ -11,7 +11,7 @@ lizenzen/solidcraft/).
 
   - src/fern/aliase.ts – `naechster` (der nächste erlaubte Schlüssel bei Tippfehlern, Schwelle ⌊Länge/3⌋, mindestens
     eine Änderung) nach crates/engine/src/schema/check.rs `nearest`.
-  - Ideen ohne übernommenen Code (F12 MCP 2.0): Stapel mit Rollback und Prüf-Schritten (crates/mcp tools.rs),
+  - Ideen ohne übernommenen Code (Fernsteuerung, MCP-Werkzeuge): Stapel mit Rollback und Prüf-Schritten (crates/mcp tools.rs),
     Messen mit Items (docs/mcp.md), Agenten-Zeiger (ui-egui/src/agent_cursor.rs), Wirkungsklassen der Werkzeuge,
     Hilfe-Themen im Bündel (skill_reference).
   - electron/updater.cjs (Auto-Updater, 0.96) – `pruefsummeAusListe` (SHA256SUMS-Zeilen „<hex>  <name>“ bzw.
@@ -39,10 +39,16 @@ lizenzen/solidcraft/).
 Formwerk selbst
 ===============
 
-Copyright (c) 2026 Louis (LouisBunt) und Formwerk-Mitwirkende.
+Copyright (c) 2026 LouisBunt und Formwerk-Mitwirkende.
 Lizenz: MIT OR Apache-2.0 (LICENSE-MIT, LICENSE-APACHE im Wurzelordner des Repos). Lizenzen der mitgelieferten
-Bibliotheken Dritter (u. a. OpenCascade, LGPL-2.1 mit Ausnahme) bleiben unberührt; siehe dist-lizenzen/DRITTANBIETER.txt
-im Paket und drittanbieter/.
+Bibliotheken Dritter (u. a. OpenCascade, LGPL-2.1 mit Ausnahme) bleiben unberührt; siehe im Paket unter lizenzen/:
+DRITTANBIETER.txt (npm-Bausteine, beim Paketieren gesammelt), DRITTANBIETER-RUST-NATIV.txt (Rust-Bausteine des
+Skizzen-Lösers und die nativen Abhängigkeiten des Kerns, im Repo unter drittanbieter/) sowie die Ordner opencascade/
+und solidcraft/ (im Repo unter drittanbieter/).
+
+Testdaten (scripts/daten/, tests/): eigene Entwürfe des Autors und von Formwerk selbst erzeugte Dateien (Erzeugungs-
+skripte liegen daneben, wo es sie gibt; die Dateien unter scripts/daten/0.8/ entstanden mit Formwerk 0.8), sofern eine
+Datei nichts anderes vermerkt – unter derselben Lizenz wie Formwerk.
 
 Schriftzug (src/stil/bild/wortmarke.svg): Glyphen-Umrisse aus Sedgwick Ave Display (Copyright 2017 The Sedgwick Ave
 Project Authors, https://github.com/googlefonts/sedgwickave, SIL Open Font License 1.1, npm-Paket

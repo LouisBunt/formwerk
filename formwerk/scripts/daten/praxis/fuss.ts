@@ -1,4 +1,4 @@
-// Fixture für Praxistest Nr. 3 (F12 G2): ein „Fuß“ als STL mit Y oben – Pyramidenstumpf, unten 40 × 40, oben
+// Fixture für Praxistest Nr. 3: ein „Fuß“ als STL mit Y oben – Pyramidenstumpf, unten 40 × 40, oben
 // 30 × 30, Höhe 6·√3 = 10,392 (Hülle 40 × 10,39 × 40). Volumen analytisch h/3 · (A₁ + A₂ + √(A₁A₂)).
 //   node scripts/daten/praxis/fuss.ts            prüft, dass fuss-yoben.stl zum Erzeuger passt
 //   node scripts/daten/praxis/fuss.ts --schreiben schreibt fuss-yoben.stl neu

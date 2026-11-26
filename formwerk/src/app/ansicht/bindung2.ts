@@ -2,31 +2,31 @@
 // tesselliert über den Kern (Cache je Handle), überträgt Auswahl/Hover, beantwortet Punkt-Anforderungen der
 // Befehle mit Fang (fang.ts) und setzt Klicks in Auswahl um.
 // Bedient die Fernsteuerung den Befehl, beantworten Klicks nichts und ändern die Auswahl nicht – Drehen, Schieben und
-// Zoomen bleiben frei, damit Louis zuschauen kann (kritik.md §1.2 Nr. 16: keine Sperrschicht).
+// Zoomen bleiben frei, damit der Nutzer zuschauen kann (keine Sperrschicht).
 // Dazu: Auswahl-Modus, gesperrte Objekte und Verbünde (Gruppen) an die Ansicht, Farb-Tokens beim Binden und nach
 // einem Themenwechsel (einstellungen.oberflaeche), die Größe in Weltlage für die Eigenschaften (useWeltGroesse).
 //
-// W2-6 (Plan „Ideen 1–10“):
-// - G4: Vorschau-Liste (mehrere Körper mit Matrix und Stil) und Liste der ausgeblendeten Originale.
-// - Gr3 Zeiger-Automat (greifen-synthese §3.3): die Ansicht fragt ab 4 px, die Bindung entscheidet – ferngesteuert
+// Außerdem:
+// - Vorschau-Liste (mehrere Körper mit Matrix und Stil) und Liste der ausgeblendeten Originale.
+// - Zeiger-Automat: die Ansicht fragt ab 4 px, die Bindung entscheidet – ferngesteuert
 //   oder bei einer Punktfrage bleibt es ein Klick (Loslassen beantwortet sie), während eines anderen Befehls ein
 //   Rechteck, am Griff bzw. am greifbaren Körper ein Zug (transform.ziehen, ziehen.ts), mit Umschalt/Strg ein Rechteck.
 //   Das Ende beantwortet die Punktfrage – nach dem Tippen nicht (Enter oder Klick übernimmt). Endet der Zug-Befehl
 //   (Esc, Fehler, anderer Befehl), wird der Rest des Drucks verschluckt.
 // - Anzeige-Lagen: Ziehen bewegt nur Matrizen (vorschauBewegung relativ zur angezeigten Lage, wartende Übernahmen),
 //   ein ungewählter gezogener Körper wirkt schon gewählt (vorschauAuswahl).
-// - Netzkörper (G11b): Anzeige-Netz aus dem Netz-Worker (netzanzeige.ts, gemerkt je Netz), gezeichnet wie ein Körper
+// - Netzkörper: Anzeige-Netz aus dem Netz-Worker (netzanzeige.ts, gemerkt je Netz), gezeichnet wie ein Körper
 //   (ein Draw-Call, Hover/Auswahl/Umriss/Gizmo gleich), nur als Ganzes wählbar, ohne Fangpunkte. Neu gezeichnet wird
 //   nur bei neuen Netzdaten, Verschieben setzt die Matrix.
 //
-// F11 A1 (Fangen): Fangdaten je Objekt mit Namen und Kantenpolylinien (fang.ts), exakte Kanten aus der Kern-Info bei
+// Fangen: Fangdaten je Objekt mit Namen und Kantenpolylinien (fang.ts), exakte Kanten aus der Kern-Info bei
 // Bedarf (exaktAnfordern, je Handle zwischengespeichert), Verdeckung über die Ansicht (Ansicht2.verdeckt). `zeiger.fang`
 // ist {art, text} samt Bildpunkt des Fangs (Symbol am Zeiger, App2.tsx), die Hilfslinien zeichnet die Ansicht
 // gestrichelt; Merkpunkte verfallen am Befehlsende. Ein Körperzug greift an einem eigenen Fangpunkt (greifpunkt).
-// F11 A2 (Konstruktionsebenen): gezeichnet aus app/ebenen.ts (abgeleitete Lage, Rechteck, verwaist), sichtbar über
+// Konstruktionsebenen: gezeichnet aus app/ebenen.ts (abgeleitete Lage, Rechteck, verwaist), sichtbar über
 // Auge und Ansicht → Ebenen; im Körper-Modus wählbar, Doppelklick öffnet ihren Befehl. Fixierte Ebenen (ohne Bezug)
 // zieht das Gizmo wie eine Kurve.
-// F11 A3 (Drehen/Skalieren): ein Zug am Drehring startet transform.drehen, am Würfel transform.skalieren (Druckstelle
+// Drehen/Skalieren: ein Zug am Drehring startet transform.drehen, am Würfel transform.skalieren (Druckstelle
 // als Start, gemessen im Bild – bildPunkt), ein Klick ohne Zug deren Zahlenmodus; den Sektor zeichnet die Ansicht in der
 // Achsfarbe (drehSektor). Loslassen, Rechtsklick und ein Loslassen vor der ersten Frage gelten für jeden dieser Züge.
 
@@ -40,7 +40,7 @@ import type { Handle, Info, Matrix4, Netz, Vec3 } from "../../kern2/protokoll.ts
 import { type Auswahl, auswahlErweitern, type Szene, type SzObjekt, type Teilauswahl, unterschied, verbundKarte } from "../../szene/szene.ts";
 import { anwenden, EINS, matMal } from "../../werkzeuge/mathe.ts";
 import { einstellungen, thema } from "../../zustand/einstellungen.ts";
-import { linealAn, mausPreset, orthoAn, rasterAn } from "./navigation.ts";
+import { linealAn, linksImLeeren, mausPreset, orthoAn, rasterAn } from "./navigation.ts";
 import {
   anzeigeMinZSetzen,
   ausstehendeLagen,
@@ -113,7 +113,7 @@ const ferngesteuert = () => aktiverBefehl.peek()?.quelle === "fern";
 let aktiv: Ansicht2 | null = null;
 export const aktiveAnsicht2 = () => aktiv;
 
-// Haken für Kontextmenü (G11) und Doppelklick (Gruppen, G8): die Ansicht meldet, die Pakete hängen sich an
+// Haken für Kontextmenü und Doppelklick (Gruppen): die Ansicht meldet, die Pakete hängen sich an
 let kontextHaken: KontextHook<Treffer> | null = null;
 let doppelklickHaken: DoppelklickHook<Treffer> | null = null;
 export const kontextHakenSetzen = (h: KontextHook<Treffer> | null) => void (kontextHaken = h);
@@ -202,10 +202,10 @@ function huellNetzVon(o: Extract<SzObjekt, { art: "koerper" | "netz" }>, art: "q
   return p;
 }
 
-// Ein Zug läuft (die Bindung hat ihn gestartet): sein Befehl (Ziehen, am Ring Drehen, am Würfel Skalieren – F11 A3),
+// Ein Zug läuft (die Bindung hat ihn gestartet): sein Befehl (Ziehen, am Ring Drehen, am Würfel Skalieren),
 // sein Lauf und ein Loslassen, das vor seiner ersten Frage kam
 let zugJetzt: { id: string; lauf: Promise<LaufErgebnis>; ende: { t: Treffer; mod: ZeigerMod } | null } | null = null;
-// Strich (F11 B5, Trimmen per Ziehen): Ziehen mit gedrückter Maus in einer Frage mit `strich` sammelt die Zeigerpunkte;
+// Strich (Trimmen per Ziehen): Ziehen mit gedrückter Maus in einer Frage mit `strich` sammelt die Zeigerpunkte;
 // Loslassen beantwortet die Frage mit { art: "strich" }, Esc/Rechtsklick verwerfen nur den Strich
 // Der Strich gehört zu seiner Frage (erkannt an `beantworten` – ein abgelehnter Klick ersetzt das Objekt, nicht die
 // Frage): endet sie oder kommt eine andere, verfällt er samt dem Rest des Drucks.
@@ -242,7 +242,7 @@ export function ansichtBinden2(a: Ansicht2): () => void {
     const b = a.blickRichtung?.();
     return Array.isArray(b) ? b : null;
   });
-  bildPunktSetzen((p) => a.projizieren(p)); // Drehen/Skalieren messen im Bild (F11 A3)
+  bildPunktSetzen((p) => a.projizieren(p)); // Drehen/Skalieren messen im Bild
   a.onRasterSchritt = (mm) => (rasterSchritt.value = mm);
   anzeigeMinZSetzen((ids, m) => a.minZ(ids, m)); // Drehen um X/Y: die Vorschau bleibt auf dem Boden
 
@@ -265,7 +265,7 @@ export function ansichtBinden2(a: Ansicht2): () => void {
         const b = basis(id) ?? s.objekte.get(id)?.platzierung;
         if (b && angezeigt.has(id)) lagen.set(id, matMal(bew.matrix, b));
       }
-      // Regionen (in Weltlage) gehen mit, wenn alle ihre Kurven gezogen werden (greifen-synthese §3.4)
+      // Regionen (in Weltlage) gehen mit, wenn alle ihre Kurven gezogen werden
       const gezogen = new Set(bew.ids);
       for (const r of regionen.peek()) if (r.kurven.length && r.kurven.every((id) => gezogen.has(id))) lagen.set(r.id, bew.matrix);
     }
@@ -437,7 +437,7 @@ export function ansichtBinden2(a: Ansicht2): () => void {
       a.hervorhebungSetzen(hervorhebung(vor ? { objekte: [...vor], teile: [] } : zustand.value.auswahl));
     }),
     effect(() => a.hilfslinienSetzen(hilfslinien.value)),
-    effect(() => a.farbigeLinienSetzen?.(hilfslinienFarbig.value)), // F9
+    effect(() => a.farbigeLinienSetzen?.(hilfslinienFarbig.value)),
     effect(() => a.sektorSetzen?.(drehSektor.value)),
     effect(() => {
       const p = meldung.value?.punkt;
@@ -449,7 +449,7 @@ export function ansichtBinden2(a: Ansicht2): () => void {
       if (h === null) return a.vorschauSetzen(null);
       void tessellieren(h, "vorschau").then((n) => vorschauKoerper.peek() === h && a.vorschauSetzen(n, m));
     }),
-    // G4: Vorschau-Liste – sind alle Netze schon da, sofort (Kopie folgt der Maus ohne Warten), sonst nach dem Rechnen
+    // Vorschau-Liste – sind alle Netze schon da, sofort (Kopie folgt der Maus ohne Warten), sonst nach dem Rechnen
     effect(() => {
       const liste = vorschauListe.value;
       const eintrag = (e: (typeof liste)[number], n: Netz) => ({ netz: n, matrix: e.matrix ?? null, stil: e.stil ?? ("vorschau" as const) });
@@ -494,11 +494,11 @@ export function ansichtBinden2(a: Ansicht2): () => void {
       void mausPreset.value;
       a.mausNeu();
     }),
-    // F13 A1: Ansicht → Orthografisch (Strg+5), Raster (die Linien; Achsen bleiben), Lineal
+    // Ansicht → Orthografisch (Strg+5), Raster (die Linien; Achsen bleiben), Lineal
     effect(() => a.orthoSetzen?.(orthoAn.value)),
-    // F13 A5: Maß-Etiketten folgen der Kamera
+    // Maß-Etiketten folgen der Kamera
     effect(() => void (a.onKamera = () => kameraTakt.value++)),
-    // F14 B5: Schnittregler – die Ansicht schneidet bei der Höhe; sie meldet den Höhenbereich der sichtbaren Körper, der Stand wird hineingeklemmt
+    // Schnittregler – die Ansicht schneidet bei der Höhe; sie meldet den Höhenbereich der sichtbaren Körper, der Stand wird hineingeklemmt
     effect(() => a.schnittSetzen(schnittEbene.value)),
     effect(
       () =>
@@ -536,7 +536,7 @@ export function ansichtBinden2(a: Ansicht2): () => void {
       if (strichJetzt && !strichFrage()) strichAbbrechen();
     }),
     // Konstruktionsebenen: aus der Ableitung (app/ebenen.ts); ausgeblendet über das Auge bzw. Ansicht → Ebenen
-    // Skizzen (F11 B1): Anzeige aus dem Modell (Welt-Polylinien, kein Kernaufruf), im Skizzenmodus vorn und nach
+    // Skizzen: Anzeige aus dem Modell (Welt-Polylinien, kein Kernaufruf), im Skizzenmodus vorn und nach
     // Bestimmtheit gefärbt; Fang aus dem Modell (Ecken, Linienmitten, Zentren, exakte Linien/Kreise)
     effect(() => {
       const s = zustand.value.szene;
@@ -576,7 +576,7 @@ export function ansichtBinden2(a: Ansicht2): () => void {
           }
         }
     }),
-    // Trimmen (F11 B5): das Teilstück unter dem Zeiger
+    // Trimmen: das Teilstück unter dem Zeiger
     effect(() => {
       const p = trimmHervorhebung.value;
       a.trimmSetzen?.(p);
@@ -666,10 +666,10 @@ export function ansichtBinden2(a: Ansicht2): () => void {
       return;
     }
     if (mod.doppelt) {
-      // Konstruktionsebene: ihr Befehl im Bearbeiten-Modus (F11 A2); sonst eine Ebene tiefer (Gruppen, G8)
+      // Konstruktionsebene: ihr Befehl im Bearbeiten-Modus; sonst eine Ebene tiefer (Gruppen)
       const o = t.art === "ebene" && t.objekt ? zustand.peek().szene.objekte.get(t.objekt) : undefined;
       if (o?.art === "ebene" && o.bezug) return void ebeneStarten(o);
-      // Skizze (F11 B1): Doppelklick auf ein Element öffnet sie, ins Leere verlässt den Skizzenmodus
+      // Skizze: Doppelklick auf ein Element öffnet sie, ins Leere verlässt den Skizzenmodus
       const sk = t.objekt ? zustand.peek().szene.objekte.get(t.objekt) : undefined;
       if (sk?.art === "skizze") {
         skizzeBetreten(sk.id);
@@ -682,16 +682,16 @@ export function ansichtBinden2(a: Ansicht2): () => void {
     auswahlKlick(t, mod);
   };
 
-  // Rechtsklick ohne Zug: ohne Befehl wird das Objekt darunter vorher gewählt (wie Plasticity), dann das Menü (G11)
+  // Rechtsklick ohne Zug: ohne Befehl wird das Objekt darunter vorher gewählt (wie Plasticity), dann das Menü
   a.onKontext = (t, x, y) => {
     if (ferngesteuert()) return;
-    // Bewegung (G, Umschalt+D, Zug nach dem Tippen): Rechtsklick bricht ab wie Esc (greifen-synthese §3.6)
+    // Bewegung (G, Umschalt+D, Zug nach dem Tippen): Rechtsklick bricht ab wie Esc
     if (anforderung.peek()?.zugEbene && aktiverBefehl.peek()) return void abbrechen("nutzer");
     if (!aktiverBefehl.peek() && t.objekt && !zustand.peek().auswahl.objekte.includes(t.objekt)) auswahlKlick(t, { umschalt: false, strg: false });
     kontextHaken?.(t, x, y);
   };
 
-  // ── Direkt anfassen (F13 A4/A6): Wandpfeil und Kantengriff ─────────────────────────────────────────────
+  // ── Direkt anfassen: Wandpfeil und Kantengriff ─────────────────────────────────────────────
   // Wandpfeil: im Körper-Modus über der überfahrenen ebenen oder zylindrischen Fläche des allein gewählten Körpers (nicht Netz, nicht
   // gesperrt); steht der Zeiger auf dem Pfeil selbst, bleibt er. Im Flächen-Modus fest an der ersten gewählten ebenen
   // Fläche (alle gewählten Flächen gehen mit). Kantengriff: im Kanten-Modus an der ersten gewählten Kante, wenn alle
@@ -721,7 +721,7 @@ export function ansichtBinden2(a: Ansicht2): () => void {
     // Info noch nicht da: beim Eintreffen an derselben Zeigerstelle nachholen (sonst erst bei der nächsten Bewegung)
     if (!i) return void infoVon(o.handle).then(() => letzterWandTreffer === t && !aktiverBefehl.peek() && wandUnterZeiger(t), () => {});
     const tag = t.flaeche;
-    // F11 B6: an runden Flächen steht der Pfeil radial an der Zeigerstelle – über derselben Fläche bleibt er stehen,
+    // an runden Flächen steht der Pfeil radial an der Zeigerstelle – über derselben Fläche bleibt er stehen,
     // sonst liefe er der Maus auf dem Weg zum Pfeil davon
     if (wandFlaechen.length === 1 && wandFlaechen[0].objekt === o.id && wandFlaechen[0].tag === tag) return;
     wandSetzen([{ objekt: o.id, art: "flaeche", tag }], wandZiel(i, tag, o.platzierung, t.p));
@@ -776,7 +776,7 @@ export function ansichtBinden2(a: Ansicht2): () => void {
   };
   const direktId = (g: DirektArt) => (g === "wand" ? VERSATZ_ID : "bearbeiten.rundung");
 
-  // ── Zeiger-Automat (greifen-synthese §3.3) ──────────────────────────────────────────────────────────
+  // ── Zeiger-Automat ──────────────────────────────────────────────────────────
   // Wer gezogen wird: Gizmo → die Auswahl (bzw. der schon gezogene Körper); Körper → die Auswahl, wenn er darin
   // liegt, sonst er allein (mit seiner Gruppe); Gesperrtes nie
   const gizmoIds = () => {
@@ -790,7 +790,7 @@ export function ansichtBinden2(a: Ansicht2): () => void {
     return ids.filter((x) => beweglich(z.szene, x));
   };
   const zugStarten = (p: ZugParameter | DrehParameter | SkalierParameter, id = ZIEHEN_ID): ZugEntscheidung => {
-    if (!befehl(id)?.ausfuehren) return id === ZIEHEN_ID ? "rechteck" : "klick"; // nicht angemeldet: wie vor Gr3
+    if (!befehl(id)?.ausfuehren) return id === ZIEHEN_ID ? "rechteck" : "klick"; // nicht angemeldet: wie ohne Zeiger-Automat
     const lauf = starten(id, { parameter: p });
     const z: NonNullable<typeof zugJetzt> = { id, lauf, ende: null };
     zugJetzt = z;
@@ -812,7 +812,11 @@ export function ansichtBinden2(a: Ansicht2): () => void {
       f.strich(strichJetzt.punkte);
       return "zug";
     }
-    if (f?.punkt) return "klick"; // K7: das Loslassen beantwortet die Frage (auch G: Klick setzt)
+    // Maus-Preset „einfach“: Ziehen im Leeren oder auf dem Boden dreht die Ansicht (mit Umschalt/Strg bleibt das Rechteck).
+    // Ein Klick ohne Ziehen beantwortet eine Punktfrage weiter; Ziehen auf einem Teil zieht es wie bisher.
+    const t = z.treffer;
+    if (z.art === "koerper" && (t.art === "leer" || t.art === "bett") && !f?.zug && !f?.zugEbene && linksImLeeren(mausPreset.peek(), z.mod) === "drehen") return "kamera";
+    if (f?.punkt) return "klick"; // das Loslassen beantwortet die Frage (auch G: Klick setzt)
     const b = aktiverBefehl.peek();
     if (b && !b.id.startsWith("transform.")) return "rechteck";
     if (z.art === "griff" && istDirekt(z.griff)) {
@@ -822,7 +826,7 @@ export function ansichtBinden2(a: Ansicht2): () => void {
     const griff = z.griff as GriffArt | undefined; // Wandpfeil und Kantengriff sind oben schon behandelt
     if (z.art === "griff" && griff) {
       const ids = gizmoIds();
-      // Ring → Drehen um seine Achse, Würfel → Skalieren (F11 A3): gemessen im Bild ab der Druckstelle
+      // Ring → Drehen um seine Achse, Würfel → Skalieren: gemessen im Bild ab der Druckstelle
       if (istRing(griff)) {
         if (ids.length === 0) return "klick";
         const mitte = a.auswahlMitte?.(ids);
@@ -833,17 +837,16 @@ export function ansichtBinden2(a: Ansicht2): () => void {
       if (ids.length === 0 || !basis) return "klick"; // ohne Messwert an der Startstelle kein Zug (der Griff schluckt den Druck)
       return zugStarten({ ids, basis, griff: griff, ...(z.mod.alt && { kopie: true }) });
     }
-    // Skizzenmodus (F11 B1): Punkt oder Element der aktiven Skizze ziehen (Löser)
+    // Skizzenmodus: Punkt oder Element der aktiven Skizze ziehen (Löser)
     const sk = skizzeAktiv.peek();
     if (sk && z.treffer.objekt === sk && z.treffer.kante !== undefined && !z.mod.umschalt && !z.mod.strg)
       return zugStarten({ skizze: sk, element: z.treffer.kante, start: z.treffer.p } satisfies SkizzeZiehenParameter as unknown as ZugParameter, SKIZZE_ZIEHEN_ID);
     if (z.mod.umschalt || z.mod.strg) return "rechteck"; // Auswahl ändern: Rechteck hinzufügen/entfernen, auch über Körpern
     const m = a.modus;
-    const t = z.treffer;
     if ((m !== "koerper" && m !== "kurve") || !t.objekt || t.art !== m) return "rechteck";
     const ids = greifbar(t.objekt);
     if (ids.length === 0) return "rechteck";
-    // Greifpunkt (F11 A1): ein eigener Fangpunkt der Stufe 1 im Radius um die Druckstelle – Ecke greifen, auf Ecke ziehen
+    // Greifpunkt: ein eigener Fangpunkt der Stufe 1 im Radius um die Druckstelle – Ecke greifen, auf Ecke ziehen
     const basis = greifpunkt(a, t.bildschirm, ids, z.mod, t.objekt && t.flaeche !== undefined ? { objekt: t.objekt, tag: t.flaeche } : undefined) ?? t.p;
     return zugStarten({ ids, basis, ebene: zugEbeneFuer(a.blickRichtung?.() ?? null, basis), ...(z.mod.alt && { kopie: true }) });
   };
@@ -867,10 +870,10 @@ export function ansichtBinden2(a: Ansicht2): () => void {
     if (strichAbbrechen()) return;
     if (zugJetzt && aktiverBefehl.peek()?.id === zugJetzt.id) abbrechen("nutzer");
   };
-  // Klick ohne Zug auf einen Pfeil: Zahleneingabe für diese Achse (die Auswahl bleibt, K1). Die Ebenen-Quadrate sind
+  // Klick ohne Zug auf einen Pfeil: Zahleneingabe für diese Achse (die Auswahl bleibt). Die Ebenen-Quadrate sind
   // nur zum Ziehen: sie liegen klein mitten im Körper, ein Klick dort meint fast immer den Körper – er ändert nichts
-  // (auch keine Auswahl, K1), statt überraschend eine Eingabe zu öffnen.
-  // Ring bzw. Würfel: Winkel bzw. Faktor tippen (F11 A3).
+  // (auch keine Auswahl), statt überraschend eine Eingabe zu öffnen.
+  // Ring bzw. Würfel: Winkel bzw. Faktor tippen.
   a.onGriffKlick = (g) => {
     if (ferngesteuert() || aktiverBefehl.peek()) return;
     if (istDirekt(g)) {
@@ -892,7 +895,7 @@ export function ansichtBinden2(a: Ansicht2): () => void {
 
   a.onRechteck = (p, q, mod) => {
     if (ferngesteuert()) return;
-    // Skizzenmodus (F11 B1): das Rechteck wählt Elemente der aktiven Skizze, die ganz darin liegen
+    // Skizzenmodus: das Rechteck wählt Elemente der aktiven Skizze, die ganz darin liegen
     const sk = skizzeAktiv.peek();
     const so = sk ? zustand.peek().szene.objekte.get(sk) : undefined;
     if (so?.art === "skizze") {
@@ -934,7 +937,7 @@ export function ansichtBinden2(a: Ansicht2): () => void {
   };
 }
 
-// Fixierte Konstruktionsebenen (ohne Bezug) ziehen wie Kurven; mit Bezug folgen sie ihm (F11 A2)
+// Fixierte Konstruktionsebenen (ohne Bezug) ziehen wie Kurven; mit Bezug folgen sie ihm
 const beweglich = (s: Szene, id: string) => {
   const o = s.objekte.get(id);
   return !!o && !o.gesperrt && (o.art === "koerper" || o.art === "kurve" || o.art === "netz" || ((o.art === "ebene" || o.art === "skizze") && !o.bezug));
@@ -976,7 +979,7 @@ function auswahlKlick(t: Treffer, mod: { umschalt: boolean; strg: boolean }) {
   let objekt: string | undefined;
   let teil: Teilauswahl | undefined;
   if (t.objekt) {
-    // Skizzenmodus (F11 B1): ein Klick wählt ein Element der aktiven Skizze (Teilauswahl „element“)
+    // Skizzenmodus: ein Klick wählt ein Element der aktiven Skizze (Teilauswahl „element“)
     if (t.objekt === skizzeAktiv.peek() && t.kante !== undefined) teil = { objekt: t.objekt, art: "element", tag: t.kante };
     else if (m === "flaeche" && t.art === "koerper" && t.flaeche !== undefined) teil = { objekt: t.objekt, art: "flaeche", tag: t.flaeche };
     else if (m === "kante" && t.art === "koerper" && t.kante !== undefined) teil = { objekt: t.objekt, art: "kante", tag: t.kante };
@@ -1021,7 +1024,7 @@ if (testmodus()) {
   window.__fwNetz = netzTest;
 }
 
-// ── Größe in Weltlage (Eigenschaften; greifen-synthese §3.8: „Die Größe in den Eigenschaften kommt aus weltBox“) ──
+// ── Größe in Weltlage (Eigenschaften; „Die Größe in den Eigenschaften kommt aus weltBox“) ──
 // Achsenparallel heißt: jede Spalte der Drehung hat genau einen Eintrag ≠ 0 (Vierteldrehungen, Umdrehen in die
 // Drucklage, Spiegeln, gleichmäßig skaliert). Dann bleiben die Ecken der Kern-Hülle (info, exakt) Ecken, und die
 // Hülle der acht abgebildeten Ecken ist die exakte Weltgröße – ohne Kernaufruf. Bei schrägen Drehungen wäre sie zu
@@ -1073,7 +1076,7 @@ export function netzHuelle(positionen: Float32Array, m: Matrix4): WeltHuelle | n
 const groesseVon = (b: WeltHuelle): Vec3 => [b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]];
 
 // Exakte Hülle eines Handles unter der Platzierung m: Kopie in Weltlage einbacken, dann info (min/max exakt). Die
-// Kopie gehört niemandem – das nächste Kern-Aufräumen (zustand.ts aufraeumenPlanen) gibt sie frei, kein K0-Aufruf.
+// Kopie gehört niemandem – das nächste Kern-Aufräumen (zustand.ts aufraeumenPlanen) gibt sie frei, kein eigener Freigabe-Aufruf.
 // Gemerkt je Handle und Matrix (Auswahl hin und her: ein Kernaufruf); ein Fehler wird nicht gemerkt.
 const weltHuellen = new Map<string, Promise<WeltHuelle | null>>();
 export function exakteWeltHuelle(h: Handle, m: Matrix4): Promise<WeltHuelle | null> {

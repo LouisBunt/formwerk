@@ -6,10 +6,10 @@
 #   also nicht; `npm ci` in formwerk/ genügt.
 # - Der native Kern (fwkern, native/, C++ gegen System-OCCT 7.9.3) wird hier NICHT gebaut. FORMWERK_OHNE_NATIV=1
 #   lässt alle `--kern=nativ`-Läufe weg (scripts/test-ci.mjs) und die E2E-Specs, die ihn voraussetzen, überspringen
-#   sich. Den nativen Kern prüft Louis lokal mit `npm run test:alle` vor jedem Release.
+#   sich. Den nativen Kern prüft ein Maintainer lokal mit `npm run test:alle` vor jedem Release.
 # - Geteilte Runner sind langsamer als ein Desktop: FORMWERK_ZEITFAKTOR=3 macht die Zeitgrenzen der Unit-Tests
-#   großzügiger (scripts/zeitbudget.ts); bekannte Zeit-Wackler bekommen in test:ci und in Playwright einen
-#   zweiten Versuch.
+#   großzügiger (scripts/zeitbudget.ts). In test:ci läuft jede Stufe genau einmal; nur Playwright bekommt hier
+#   einen zweiten Versuch (ein Test, der erst dann grün wird, steht im Bericht als „flaky“).
 name: CI
 
 on:

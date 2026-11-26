@@ -1,20 +1,26 @@
-// Erzeuger-Register (Plan „Ideen 1–10“ §2.1 G1, §2.2 Persistenzvertrag, §1.3 Nr. 14; Paket W1-6): art → Definition.
+// Erzeuger-Register (Persistenzvertrag): art → Definition.
 // Dazu die Regeln, wann ein Erzeuger bearbeitbar ist – eine Logik für Befehl, Fern (erzeuger.setzen) und Oberfläche:
 // - unbekannte Art oder höhere Version: nur lesen („mit neuerer Formwerk-Version erstellt“); die Daten bleiben unverändert
+//   – gehört die Art zu einem Plugin, das gerade fehlt: „Plugin ‚Vase‘ fehlt – nur lesbar“ (docs/plugins.md#fehlende-plugins)
 //   und werden beim Speichern bitgleich zurückgeschrieben (schema.ts looseObject + projektPruefen)
 // - ältere Version: über ErzeugerDef.migrieren, sonst nur lesen
 // - skaliert oder gespiegelt platziert: gesperrt – „skaliert – Skalierung zurücksetzen oder einbacken (macht flach)“
-// - mit Merkmalen (G12): nachrechenbar (werkzeuge/merkmale.ts, W2-1) – nur unbekannte oder neuere Merkmal-Arten sperren
+// - mit Merkmalen: nachrechenbar (werkzeuge/merkmale.ts) – nur unbekannte oder neuere Merkmal-Arten sperren
 // - ohne Erzeuger (flach) bzw. kein Körper: nichts zu bearbeiten
 
+import { signal } from "@preact/signals";
 import type { Erzeuger } from "../daten/schema.ts";
 import type { Matrix4 } from "../kern2/protokoll.ts";
 import type { SzObjekt } from "../szene/szene.ts";
 import { aehnlichkeit } from "../werkzeuge/bohrgeometrie.ts";
 import { merkmaleSperre } from "../werkzeuge/merkmale.ts";
 import type { BeliebigerErzeuger, ErzeugerDef, Parameter } from "./typen.ts";
+import { ALT_ARTEN } from "./alt-arten.ts";
 
 const register = new Map<string, BeliebigerErzeuger>();
+// Zählt An- und Abmeldungen (wie befehleStand im Befehlsregister): wer erzeugerDef/erzeugerLesbar beim Zeichnen liest
+// (Eigenschaften, Hinweise, Sperren), zeichnet neu, wenn ein Plugin lädt oder geht – „Plugin fehlt“ verschwindet sofort
+export const erzeugerStand = signal(0);
 
 // Einmal je Art (beim Anmelden des Pakets). Wirft bei doppelter Art oder unbrauchbarer Version.
 export function erzeugerAnmelden<P extends Parameter, Plan>(def: ErzeugerDef<P, Plan>): void {
@@ -22,22 +28,48 @@ export function erzeugerAnmelden<P extends Parameter, Plan>(def: ErzeugerDef<P, 
   if (!Number.isInteger(def.version) || def.version < 1) throw new Error(`Erzeuger „${def.art}“: Version muss eine ganze Zahl ≥ 1 sein`);
   if (register.has(def.art)) throw new Error(`Erzeuger doppelt angemeldet: ${def.art}`);
   register.set(def.art, def as unknown as BeliebigerErzeuger);
+  erzeugerStand.value++;
 }
-export const erzeugerAbmelden = (art: string) => void register.delete(art); // Tests
-export const erzeugerDef = (art: string): BeliebigerErzeuger | undefined => register.get(art);
-export const erzeugerArten = (): string[] => [...register.keys()];
+export function erzeugerAbmelden(art: string): void {
+  if (register.delete(art)) erzeugerStand.value++;
+}
+export const erzeugerDef = (art: string): BeliebigerErzeuger | undefined => (void erzeugerStand.value, register.get(art));
+export const erzeugerArten = (): string[] => (void erzeugerStand.value, [...register.keys()]);
 
-export type Sperre = "kein_erzeuger" | "kein_koerper" | "falsche_art" | "unbekannt" | "neuer" | "parameter" | "skaliert" | "gespiegelt" | "merkmale";
+export type Sperre = "kein_erzeuger" | "kein_koerper" | "falsche_art" | "unbekannt" | "plugin_fehlt" | "neuer" | "parameter" | "skaliert" | "gespiegelt" | "merkmale";
 export type Gesperrt = { ok: false; sperre: Sperre; grund: string };
 
 export const NEUERE_VERSION = "mit neuerer Formwerk-Version erstellt – nur lesbar";
 export const SKALIERT = "skaliert – Skalierung zurücksetzen oder einbacken (macht flach)";
 export const GESPIEGELT = "gespiegelt – Spiegelung zurücksetzen oder einbacken (macht flach)";
 
+// Ausgezogene Arten (früher eingebaut, jetzt in mitgelieferten Plugins): die Tabelle steht in alt-arten.ts
+export { ALT_ARTEN } from "./alt-arten.ts";
+
+/** Wie ein Erzeuger heißt, dessen Plugin fehlt: der Titel ausgezogener Arten, sonst die Art ohne Namensraum des Plugins. */
+export function erzeugerTitel(art: string): string {
+  if (Object.hasOwn(ALT_ARTEN, art) && ALT_ARTEN[art].titel) return ALT_ARTEN[art].titel!;
+  const i = art.indexOf("--");
+  return i < 0 ? art : art.slice(i + 2);
+}
+
+// Zu welchem Plugin gehört der Erzeuger – nach den eigenen Daten, sonst nach der Tabelle der ausgezogenen Arten
+export function erzeugerPlugin(e: Pick<Erzeuger, "art" | "plugin">): { id: string; name: string } | undefined {
+  if (e.plugin) return { id: e.plugin.id, name: e.plugin.name?.trim() || e.plugin.id };
+  return Object.hasOwn(ALT_ARTEN, e.art) ? ALT_ARTEN[e.art] : undefined;
+}
+
 // Kennt diese Version die Art und die Version?
-export function erzeugerLesbar(e: Pick<Erzeuger, "art" | "version">): { ok: true; def: BeliebigerErzeuger } | Gesperrt {
-  const def = register.get(e.art);
-  if (!def) return { ok: false, sperre: "unbekannt", grund: `Erzeuger „${e.art}“ ist dieser Formwerk-Version unbekannt – ${NEUERE_VERSION}` };
+export function erzeugerLesbar(e: Pick<Erzeuger, "art" | "version" | "plugin">): { ok: true; def: BeliebigerErzeuger } | Gesperrt {
+  const def = erzeugerDef(e.art);
+  const plugin = erzeugerPlugin(e);
+  if (!def) {
+    if (plugin) return { ok: false, sperre: "plugin_fehlt", grund: `Plugin „${plugin.name}“ fehlt – nur lesbar` };
+    return { ok: false, sperre: "unbekannt", grund: `Erzeuger „${e.art}“ ist dieser Formwerk-Version unbekannt – ${NEUERE_VERSION}` };
+  }
+  // Gebaut von einem anderen Plugin als dem, das die Art jetzt anmeldet (docs/plugins.md#fehlende-plugins): nie nachrechnen – auch
+  // nicht von einem eingebauten Erzeuger ohne Plugin, der später unter derselben Art käme
+  if (plugin && plugin.id !== def.plugin?.id) return { ok: false, sperre: "plugin_fehlt", grund: `Plugin „${plugin.name}“ fehlt – nur lesbar${def.plugin ? ` (die Art „${e.art}“ gehört jetzt zu „${def.plugin.name}“)` : ""}` };
   if (e.version > def.version) return { ok: false, sperre: "neuer", grund: `Erzeuger „${def.name}“ v${e.version} ${NEUERE_VERSION} (diese Version kennt v${def.version})` };
   return { ok: true, def };
 }
@@ -64,7 +96,7 @@ export function parameterLesen(def: BeliebigerErzeuger, e: Pick<Erzeuger, "versi
   return { ok: true, p: r.data, migriert };
 }
 
-// Platzierung starr (nur verschoben/gedreht)? Skaliert oder gespiegelt sperrt das Bearbeiten (§1.3 Nr. 14).
+// Platzierung starr (nur verschoben/gedreht)? Skaliert oder gespiegelt sperrt das Bearbeiten.
 export function platzierungPruefen(m: Matrix4): Gesperrt | null {
   const a = aehnlichkeit(m);
   if (!a || Math.abs(a.s - 1) > 1e-9) return { ok: false, sperre: "skaliert", grund: SKALIERT };

@@ -4,11 +4,11 @@ import * as G from "../skizze/geom2d.ts";
 import { elementeLoeschen, inSkizzeUebernehmen, type SkizzenZiel, zielFuer } from "../skizze/modus.ts";
 import { kreisZeichnen, type PolySegment, polylinieZeichnen, rechteckZeichnen, uvVon } from "../skizze/skizze.ts";
 import { type FangHinweis, fangHinweis } from "../skizze/bedingungen.ts";
-// Werkzeuge für Abschnitt A: Rechteck, Kreis, Quader, Hochziehen (mit Auto-Boolean), Rundung, Fase,
+// Grundwerkzeuge: Rechteck, Kreis, Quader, Hochziehen (mit Auto-Boolean), Rundung, Fase,
 // Verschieben, Löschen, Duplizieren, Rückgängig/Wiederholen. Jedes Werkzeug ist ein Befehl im Rahmen
 // (befehle/rahmen.ts): es fragt nach Punkten oder Zahlen, zeigt Vorschauen und übernimmt genau einen Schritt.
-// W2-1 (Plan „Ideen 1–10“): Boolean, Auto-Boolean, Rundung und Fase machen ihr Ziel flach (merkmale.ts, §1.3 Nr. 14),
-// Flächenfarben und Maße folgen den Tags; Duplizieren gibt kopierten Sätzen eine neue Satz-Id (G1 nachDuplizieren).
+// Boolean, Auto-Boolean, Rundung und Fase machen ihr Ziel flach (merkmale.ts),
+// Flächenfarben und Maße folgen den Tags; Duplizieren gibt kopierten Sätzen eine neue Satz-Id (nachDuplizieren des Erzeuger-Rahmens).
 
 import { blickRichtung, hilfslinien, konstruktionsEbene, vorschauErsetzt, vorschauKoerper, vorschauMatrix, zugAnzeige } from "../app/hilfen.ts";
 import { ebeneJetzt } from "../app/ebenen.ts";
@@ -22,7 +22,9 @@ import { erzeugerAusfuehrung } from "../erzeuger/ablauf.ts";
 import { grundkoerperAnmelden, grundRahmen, KUGEL, KUGEL_BEFEHL, QUADER, QUADER_BEFEHL, ZYLINDER, ZYLINDER_BEFEHL } from "../erzeuger/grundkoerper.ts";
 import type { BeliebigerErzeuger, Parameter } from "../erzeuger/typen.ts";
 import type { BooleanArt, Ebene, FlaechenInfo, Handle, KoerperErgebnis, Matrix4, TagHistorie, Vec3 } from "../kern2/protokoll.ts";
-import { vorgabenLesen, vorgabenMerken } from "../zustand/einstellungen.ts";
+import { anordnung } from "../app/ui/leisten.ts";
+import { einstellungen, vorgabenLesen, vorgabenMerken } from "../zustand/einstellungen.ts";
+import { inGefuehrt } from "../befehle/fassung.ts";
 import { AUF_FLAECHE, KoerperCache } from "./bohrung-ort.ts";
 import { aehnlichkeit, starrInvers } from "./bohrgeometrie.ts";
 import { koerpermassAnmelden } from "./koerpermass.ts";
@@ -36,13 +38,22 @@ import { sperrePruefen } from "../szene/sperre.ts";
 import { loeschHinweis } from "../rezepte/zugriff.ts";
 import { anwenden, aufEbene, aufEbeneProjizieren, ausEbene, einheit, EINS, kreuz, laenge, mal, matMal, minus, plus, punkt, verschiebung } from "./mathe.ts";
 import { geometrieErsetzen, uebernehmenMitHinweisen } from "./merkmale.ts";
-import { abstandMitInnen } from "./innenabstand.ts";
 import { BOOLEAN_NAMEN, booleanSzene, booleanWahl, booleanWelt, ergebnisPruefen, weltMitHistorie } from "./verbinden.ts";
 
 type Koerper = Extract<SzObjekt, { art: "koerper" }>;
 
 const basis = { platzierung: EINS, sichtbar: true, gesperrt: false };
 const fehler = (text: string) => Object.assign(new Error(text), { code: "ungueltige_eingabe" });
+// Werkstatt, Werkbank und Klassisch behalten ihre Wörter (Zeichenebene, Region, Boolean), „Geführt“ sagt es in
+// Alltagssprache (befehle/fassung.ts). Die Werkstatt-Texte stehen hier gesammelt – der Wächter für die Alltagssprache
+// liest diese Konstante nicht.
+const WERKSTATT_TEXTE = {
+  ebeneZ: (z: string, wohin: string) => `Zeichenebene auf Z = ${z} ${wohin}`,
+  ebeneVersetzt: (d: string) => `Zeichenebene um ${d} mm versetzt`,
+  region: "Region zum Hochziehen anklicken",
+  keinZiel: "Kein berührender Zielkörper für den Boolean",
+  kanteWaehlen: "Erst Kanten auswählen (Taste 3 = Kanten-Modus)", // dort heißt der Chip „Kante 3“
+} as const;
 
 function nummeriert(z: Zustand, name: string) {
   let n = 1;
@@ -74,10 +85,10 @@ function kreisPunkte(e: Ebene, m: Vec3, r: number, n = 64): Vec3[] {
   return Array.from({ length: n + 1 }, (_, i) => ausEbene(e, u + r * Math.cos((i / n) * 2 * Math.PI), v + r * Math.sin((i / n) * 2 * Math.PI)));
 }
 
-// ── Bezug Ecke | Mitte (F13 A3) ─────────────────────────────────────────────────────────────────────────────
+// ── Bezug Ecke | Mitte ─────────────────────────────────────────────────────────────────────────────
 // Quader und Rechteck: Wahlgruppe „Bezug“ (Taste M) – bei Mitte ist der erste Punkt die Mitte der Grundfläche, die
 // Gegenecke wirkt symmetrisch, getippte Breite ⇥ Tiefe gilt zentriert. Gemerkt je Befehl (Oberfläche); per Fern gilt
-// ohne Angabe „Ecke“ und nichts wird gemerkt – ein Skript hängt so nie an Louis' letzter Wahl.
+// ohne Angabe „Ecke“ und nichts wird gemerkt – ein Skript hängt so nie an der letzten Wahl des Nutzers.
 type Bezug = "ecke" | "mitte";
 interface BezugWahl {
   wert: Bezug;
@@ -114,8 +125,12 @@ function rechteckAus(e: Ebene, a: Vec3, b: Vec3, bezug: Bezug): [Vec3, Vec3] {
 }
 
 // Zweite Ecke: Klick oder „Breite ⇥ Tiefe ⏎“ (Richtung folgt der letzten Mausbewegung; bei Mitte zentriert). Liefert
-// die beiden Gegenecken des Rechtecks in der Ebene.
-async function zweiteEcke(k: Kontext, e: Ebene, a: Vec3, hinweis: string, zeigen: (l: Vec3[][]) => void, bezug?: BezugWahl): Promise<[Vec3, Vec3]> {
+// die beiden Gegenecken des Rechtecks in der Ebene. Ein Klick, der kein Rechteck ergibt (Doppelklick auf dieselbe Stelle),
+// zählt nicht: der Befehl sagt es und fragt weiter. `danach`: Felder, nach denen der Befehl gleich danach fragt (Quader:
+// Höhe) – „40 20 15“ füllt sie mit (k.frage mit `danach`). Der Zylinder kündigt nach dem Radius genauso die Höhe an („5 20“).
+export const GEGENECKE_DIESELBE = "Das war dieselbe Stelle wie die erste Ecke – klick die Gegenecke woanders hin oder tipp Breite und Tiefe";
+export const GEGENECKE_AUF_LINIE = "So wird das Rechteck nur ein Strich – klick die Gegenecke schräg daneben oder tipp Breite und Tiefe";
+async function zweiteEcke(k: Kontext, e: Ebene, a: Vec3, hinweis: string, zeigen: (l: Vec3[][]) => void, bezug?: BezugWahl, danach?: string[]): Promise<[Vec3, Vec3]> {
   let richtung: [number, number] = [1, 1];
   const art = () => bezug?.wert ?? "ecke";
   const getippt = (w: readonly (number | null)[]): [Vec3, Vec3] => {
@@ -142,23 +157,32 @@ async function zweiteEcke(k: Kontext, e: Ebene, a: Vec3, hinweis: string, zeigen
         zeichnen(rechteckAus(e, a, b, art()));
       },
       beiEingabe: (w) => zeichnen(getippt(w)),
-    });
+    }, danach && { danach });
     if (r.art === "wahl" && bezug && r.gruppe === "bezug") {
       bezug.setzen(r.wert);
       continue;
     }
-    if (r.art === "punkt") return rechteckAus(e, a, aufEbeneProjizieren(e, r.punkt.p), art());
+    if (r.art === "punkt") {
+      const [p, q] = rechteckAus(e, a, aufEbeneProjizieren(e, r.punkt.p), art());
+      const [u0, v0] = aufEbene(e, p), [u1, v1] = aufEbene(e, q);
+      const [du, dv] = [Math.abs(u1 - u0) < 1e-6, Math.abs(v1 - v0) < 1e-6];
+      if (du || dv) {
+        k.ablehnen(du && dv ? GEGENECKE_DIESELBE : GEGENECKE_AUF_LINIE);
+        continue;
+      }
+      return [p, q];
+    }
     if (r.art !== "werte") throw fehler("Zweite Ecke fehlt");
     return getippt(r.werte);
   }
 }
 
 // Ebene einer getroffenen ebenen Körperfläche (Weltkoordinaten) – dort wird dann gezeichnet (Plasticity). Eine
-// Konstruktionsebene (F11 A2) gilt wie eine ebene Fläche, mit IHREM Ursprung (das Raster läuft in ihren Koordinaten).
+// Konstruktionsebene gilt wie eine ebene Fläche, mit IHREM Ursprung (das Raster läuft in ihren Koordinaten).
 async function flaechenEbene(k: Kontext, objekt?: string, tag?: number, treffer?: Vec3): Promise<Ebene | null> {
   const o = objekt ? k.zustand().szene.objekte.get(objekt) : undefined;
   if (o?.art === "ebene") return ebeneJetzt(o.id) ?? o.ebene;
-  if (o?.art === "skizze") return o.ebene; // Klick auf ein Skizzenelement: in ihrer Ebene weiter (F11 B2)
+  if (o?.art === "skizze") return o.ebene; // Klick auf ein Skizzenelement: in ihrer Ebene weiter
   if (o?.art !== "koerper" || tag === undefined) return null;
   const f = (await k.kern.anfrage("info", { handle: o.handle }, { signal: k.signal })).flaechen.find((x) => x.tag === tag);
   return f ? ebeneAusFlaeche(o.platzierung, f, treffer) : null;
@@ -176,7 +200,7 @@ function ebeneAusFlaeche(m: Matrix4, f: FlaechenInfo, treffer?: Vec3): Ebene | n
 
 const zahlText = (v: number) => (Math.round(v * 1000) / 1000).toLocaleString("de-DE", { maximumFractionDigits: 3 }).replace("-", "−");
 
-// Startpunkt neben der Zeichenebene (F13 A3, getippt per Fern – Mausklicks liegen immer auf Ebene oder Fläche): nicht
+// Startpunkt neben der Zeichenebene (getippt per Fern – Mausklicks liegen immer auf Ebene oder Fläche): nicht
 // mehr still projizieren. 1. eine ebene Fläche eines sichtbaren Körpers durch den Punkt (± 0,001 mm, Suche wie die
 // Bohrung) → auf ihr zeichnen; 2. sonst eine Ebene parallel zur Zeichenebene durch den Punkt, mit Warnung.
 // Liegt der Punkt auf mehreren Flächen (Kante, Ecke), gewinnt die, deren Normale am meisten wie die Zeichenebene zeigt
@@ -207,13 +231,15 @@ async function ebeneAmPunkt(k: Kontext, e0: Ebene, p: Vec3): Promise<Ebene> {
   const d = punkt(minus(p, e0.ursprung), n);
   const zAchse = Math.abs(Math.abs(n[2]) - 1) < 1e-9;
   meldung.value = {
-    text: zAchse ? `Zeichenebene auf Z = ${zahlText(p[2])} ${d * n[2] > 0 ? "angehoben" : "abgesenkt"}` : `Zeichenebene um ${zahlText(d)} mm versetzt`,
+    text: inGefuehrt()
+      ? zAchse ? `Zeichenfläche auf Z = ${zahlText(p[2])} ${d * n[2] > 0 ? "angehoben" : "abgesenkt"}` : `Zeichenfläche um ${zahlText(d)} mm versetzt`
+      : zAchse ? WERKSTATT_TEXTE.ebeneZ(zahlText(p[2]), d * n[2] > 0 ? "angehoben" : "abgesenkt") : WERKSTATT_TEXTE.ebeneVersetzt(zahlText(d)),
     art: "warnung",
   };
   return { ursprung: plus(e0.ursprung, mal(n, d)), normale: e0.normale, xRichtung: e0.xRichtung };
 }
 
-// Erster Punkt eines Skizzenwerkzeugs mit eigener Wahlgruppe (F11 B4: Bogen-Art) – Ebene, Ziel-Skizze und Treffer
+// Erster Punkt eines Skizzenwerkzeugs mit eigener Wahlgruppe (Bogen-Art) – Ebene, Ziel-Skizze und Treffer
 export interface StartWahl {
   hinweis(): string;
   gruppen(): WahlGruppe[];
@@ -233,8 +259,8 @@ function zeichenEbeneSetzen(k: Kontext, e0: Ebene, e: Ebene): Ebene {
 }
 
 // Erster Punkt eines Zeichenbefehls. Trifft der Klick eine ebene Körperfläche, wird für den Rest des Befehls auf
-// ihr gezeichnet (Konstruktionsebene vorübergehend dorthin, danach zurück). `bezug`: Wahlgruppe Ecke | Mitte (A3).
-// `skizze` (F11 B1, Zeichenwerkzeuge): die Ziel-Skizze bestimmen – ihr Rahmen gilt dann als Zeichenebene `e`.
+// ihr gezeichnet (Konstruktionsebene vorübergehend dorthin, danach zurück). `bezug`: Wahlgruppe Ecke | Mitte.
+// `skizze` (Zeichenwerkzeuge): die Ziel-Skizze bestimmen – ihr Rahmen gilt dann als Zeichenebene `e`.
 async function ersterPunkt(k: Kontext, e0: Ebene, hinweis: string, bezug?: BezugWahl, skizze?: false): Promise<{ p: Vec3; e: Ebene }>;
 async function ersterPunkt(k: Kontext, e0: Ebene, hinweis: string, bezug: BezugWahl | undefined, skizze: true, extra?: StartWahl): Promise<{ p: Vec3; e: Ebene; ziel: SkizzenZiel; punkt?: Punkt }>;
 async function ersterPunkt(k: Kontext, e0: Ebene, hinweis: string, bezug?: BezugWahl, skizze = false, extra?: StartWahl): Promise<{ p: Vec3; e: Ebene; ziel?: SkizzenZiel; punkt?: Punkt }> {
@@ -268,7 +294,7 @@ async function ersterPunkt(k: Kontext, e0: Ebene, hinweis: string, bezug?: Bezug
     if (!e && k.quelle === "fern" && Math.abs(punkt(minus(r.punkt.p, e0.ursprung), einheit(e0.normale))) > 1e-6) e = await ebeneAmPunkt(k, e0, r.punkt.p);
     e ??= e0;
     if (skizze) {
-      // Skizze der Ebene (F11 B1): Bezug aus dem Treffer, Rahmen der Skizze; die Kern-Info des Körpers für das
+      // Skizze der Ebene: Bezug aus dem Treffer, Rahmen der Skizze; die Kern-Info des Körpers für das
       // Nachführen vorab holen (sonst bliebe die Skizze beim ersten Verschieben stehen)
       const o = r.punkt.objekt ? k.zustand().szene.objekte.get(r.punkt.objekt) : undefined;
       if (o?.art === "koerper") await infoVon(o.handle).catch(() => undefined);
@@ -292,7 +318,7 @@ async function rechteck(k: Kontext) {
   const [p, q] = await zweiteEcke(k, e, a, "Gegenecke setzen – oder Breite ⇥ Tiefe tippen", zeigen, bezug);
   const [u0, v0] = aufEbene(e, p), [u1, v1] = aufEbene(e, q);
   if (Math.abs(u1 - u0) < 1e-6 || Math.abs(v1 - v0) < 1e-6) throw fehler("Das Rechteck hat keine Fläche");
-  // F11 B1: in die Skizze der Ebene – 4 Linien mit geteilten Ecken, automatisch waagrecht ×2 und senkrecht ×2
+  // in die Skizze der Ebene – 4 Linien mit geteilten Ecken, automatisch waagrecht ×2 und senkrecht ×2
   inSkizzeUebernehmen(k, ziel, "Rechteck", (m) => rechteckZeichnen(m, [u0, v0], [u1, v1]), ziel && p0 ? [fangHinweis(p0, (q) => uvVon(ziel.ebene, q), uvVon(ziel.ebene, a))] : []);
 }
 
@@ -315,7 +341,7 @@ async function kreis(k: Kontext) {
 }
 
 // Polylinie: Punkte klicken (oder Länge tippen in Mausrichtung), Enter beendet offen, Klick auf den Start schließt.
-// F11 B4: `a` schaltet das nächste Segment auf einen tangentialen Bogen (und wieder zurück); Linien und Bögen teilen
+// `a` schaltet das nächste Segment auf einen tangentialen Bogen (und wieder zurück); Linien und Bögen teilen
 // ihre Punkte in der Skizze.
 async function polylinie(k: Kontext) {
   const zeigen = linienZeigen(k);
@@ -423,10 +449,10 @@ async function hoeheFragen(k: Kontext, ursprung: Vec3, n: Vec3, vorschau: (h: nu
   return h;
 }
 
-// Grundkörper (F13 A3) als Erzeuger übernehmen: Handle aus dem Bau des Erzeugers (lokal, Grundflächen-Mitte im Ursprung),
+// Grundkörper als Erzeuger übernehmen: Handle aus dem Bau des Erzeugers (lokal, Grundflächen-Mitte im Ursprung),
 // Platzierung = Rahmen der Zeichenebene am Anker
 async function grundkoerperUebernehmen(k: Kontext, def: BeliebigerErzeuger, p: Parameter, rahmen: Matrix4) {
-  const plan = def.plan(p);
+  const plan = await def.plan(p);
   if (!plan.ok) throw fehler(plan.fehler);
   const wb = werkzeugbauFuer(k);
   const sitzung = wb.sitzung();
@@ -465,7 +491,7 @@ async function quader(k: Kontext) {
   const zeigen = linienZeigen(k);
   const bezug = bezugWahl(k, QUADER_BEFEHL);
   const { p: a, e } = await ersterPunkt(k, konstruktionsEbene.peek(), "Erste Ecke der Grundfläche setzen", bezug);
-  const [p, q] = await zweiteEcke(k, e, a, "Gegenecke setzen – oder Breite ⇥ Tiefe tippen", zeigen, bezug);
+  const [p, q] = await zweiteEcke(k, e, a, "Gegenecke setzen – oder Breite ⇥ Tiefe tippen", zeigen, bezug, ["Höhe"]);
   const ecken = rechteckEcken(e, p, q);
   const [u0, v0] = aufEbene(e, ecken[0]), [u1, v1] = aufEbene(e, ecken[2]);
   const breite = Math.abs(u1 - u0), tiefe = Math.abs(v1 - v0);
@@ -488,7 +514,7 @@ async function zylinder(k: Kontext) {
     zeichenEbene: e,
     beiBewegung: (p) => zeigen([kreisPunkte(e, m, laenge(minus(aufEbeneProjizieren(e, p.p), m)))]),
     beiEingabe: (w) => w[0] && w[0] > 0 && zeigen([kreisPunkte(e, m, w[0])]),
-  });
+  }, { danach: ["Höhe"] }); // „5 20“: die Höhe gleich mit
   const radius = r.art === "punkt" ? laenge(minus(aufEbeneProjizieren(e, r.punkt.p), m)) : r.art === "werte" ? r.werte[0] : 0;
   if (!(radius > 1e-6)) throw fehler("Der Radius muss größer als 0 sein");
   const kreis = kreisPunkte(e, m, radius);
@@ -533,7 +559,11 @@ async function boolesch(k: Kontext) {
     },
     (r) => k.freigeben(r.koerper),
   );
-  v.onAenderung = (s) => (vorschauKoerper.value = s.ergebnis?.koerper ?? null);
+  // Nach Enter wird das Ergebnis das neue Teil: was dann noch aus dem Kern kommt, wird nicht mehr als Vorschau gezeigt
+  let uebernimmt = false;
+  v.onAenderung = (s) => {
+    if (!uebernimmt) vorschauKoerper.value = s.ergebnis?.koerper ?? null;
+  };
   k.amEnde(() => {
     v.verwerfen();
     vorschauKoerper.value = null;
@@ -555,6 +585,7 @@ async function boolesch(k: Kontext) {
     }
     break;
   }
+  uebernimmt = true;
   await v.untaetig();
   if (v.zustand.fehler && !v.passtZu(art)) throw v.zustand.fehler;
   const fertig = v.passtZu(art) ? v.uebernehmen()! : await k.kern.anfrage("boolean", { art, ziel: welt.ziel.handle, werkzeuge: welt.werkzeuge }, { signal: k.signal });
@@ -565,19 +596,22 @@ async function boolesch(k: Kontext) {
 }
 
 // Welche Region meint der Nutzer? Ausgewählte Region, sonst die (einzige) Region der ausgewählten Kurve, sonst Klick.
+// Gibt es keine (nichts gezeichnet, nur offene Linien), endet der Befehl sofort mit einem Satz – sonst fragte er endlos
+// nach einer Fläche, die es nicht gibt.
 async function regionWaehlen(k: Kontext): Promise<Region> {
   const rs = await regionenAktuell();
+  if (!rs.length) throw fehler("Hochziehen geht nur mit einer geschlossenen Form – verbinde das Ende mit dem Anfang oder zeichne ein Rechteck.");
   const a = k.zustand().auswahl.objekte;
   const direkt = rs.filter((r) => a.includes(r.id));
   if (direkt.length === 1) return direkt[0];
   const ueberKurve = rs.filter((r) => r.kurven.some((id) => a.includes(id)));
   if (ueberKurve.length === 1) return ueberKurve[0];
   for (;;) {
-    const r = await k.frage({ hinweis: "Region zum Hochziehen anklicken", punkt: true, felder: [], fertigErlaubt: false });
+    const r = await k.frage({ hinweis: inGefuehrt() ? "Gezeichnete Fläche zum Hochziehen anklicken" : WERKSTATT_TEXTE.region, punkt: true, felder: [], fertigErlaubt: false });
     const id = r.art === "punkt" ? r.punkt.objekt : undefined;
     const treffer = rs.find((x) => x.id === id);
     if (treffer) return treffer;
-    // F11 B7: ein Punkt ohne Region-Id (Fern „@30,20,0“) nimmt die Region, in der er liegt
+    // ein Punkt ohne Region-Id (Fern „@30,20,0“) nimmt die Region, in der er liegt
     if (r.art === "punkt" && k.quelle !== "nutzer") {
       for (const x of rs) {
         const d = await k.kern.anfrage("messen", { a: { handle: x.handle }, b: { punkt: r.punkt.p } }, { signal: k.signal });
@@ -605,10 +639,9 @@ async function autoBooleanZiel(k: Kontext, region: Region): Promise<{ ziel: Koer
       const r = await k.kern.anfrage("hochziehen", { profil: region.handle, hoehe: 0.01 * vz, richtung: region.ebene.normale, boolean: { art: "schneiden", ziel: welt } }, { signal: k.signal }).catch(() => null);
       return r ? (await k.kern.anfrage("info", { handle: r.koerper }, { signal: k.signal })).volumen : 0;
     };
-    // Region ganz im Körper (Ebene mittig, F11 B8.3) zählt als berührend: nach Push/Pull, Boolean, Rundung liegt der
-    // Körper als Compound vor, und der Kern misst dann den Abstand zum Rand statt 0 (beide Kerne) – abstandMitInnen
-    // prüft das an einem Punkt der Region (werkzeuge/innenabstand.ts)
-    const d = await abstandMitInnen(k.kern, { handle: region.handle }, { handle: welt }, { signal: k.signal });
+    // Region ganz im Körper (Ebene mittig) zählt als berührend: nach Push/Pull, Boolean, Rundung liegt der
+    // Körper als Compound vor – der Kern prüft seit 1.2 auch dort, ob die Region im Inneren liegt (messen.innen)
+    const d = await k.kern.anfrage("messen", { a: { handle: region.handle }, b: { handle: welt } }, { signal: k.signal });
     if (d.abstand > 1e-6) continue;
     return { ziel: o, welt, historie, materialSeite: (await probe(1)) > 1e-9 ? 1 : -1 };
   }
@@ -622,7 +655,7 @@ async function hochziehen(k: Kontext) {
   const mitte = info.flaechen[0]?.mitte ?? region.ebene.ursprung;
   const modus = (k.parameter as { boolean?: string } | undefined)?.boolean ?? "auto";
   const auto = modus === "neu" ? null : await autoBooleanZiel(k, region);
-  if ((modus === "vereinen" || modus === "abziehen") && !auto) throw new Error("Kein berührender Zielkörper für den Boolean");
+  if ((modus === "vereinen" || modus === "abziehen") && !auto) throw new Error(inGefuehrt() ? "Kein Teil berührt die Fläche – verbinden oder abziehen geht hier nicht" : WERKSTATT_TEXTE.keinZiel);
   const art = (h: number): BooleanArt => modus === "vereinen" || modus === "abziehen" ? modus : (Math.sign(h) === auto?.materialSeite ? "abziehen" : "vereinen");
   const rechnen = (h: number) =>
     k.kern.anfrage("hochziehen", { profil: region.handle, hoehe: h, richtung: n, boolean: auto ? { art: art(h), ziel: auto.welt } : undefined }, { signal: k.signal });
@@ -661,7 +694,7 @@ async function hochziehen(k: Kontext) {
 }
 
 // ── Kanten ─────────────────────────────────────────────────────────────────
-// F13 A6: der Kantengriff (Ansicht) startet bearbeiten.rundung mit {objekt, kanten, griff, basis, richtung}: der Wert
+// der Kantengriff (Ansicht) startet bearbeiten.rundung mit {objekt, kanten, griff, basis, richtung}: der Wert
 // folgt der Maus entlang der Winkelhalbierenden (Raster 0,5, Umschalt fein 0,1, Strg frei), C schaltet auf Fase,
 // B zurück, Loslassen übernimmt („Rundung 2 mm an 4 Kanten“). Ein Klick ohne Zug (zahl) öffnet das Feld.
 interface KantenGriffParameter {
@@ -681,7 +714,7 @@ function kantenAuswahl(k: Kontext, p?: KantenGriffParameter): { objekt: Koerper;
     return { objekt: o, kanten: p.kanten };
   }
   const teile = z.auswahl.teile.filter((t) => t.art === "kante");
-  if (teile.length === 0) throw fehler("Erst Kanten auswählen (Taste 3 = Kanten-Modus)");
+  if (teile.length === 0) throw fehler(inGefuehrt() ? "Erst eine Kante anklicken – vorher oben in der Ansicht auf „Kanten“ schalten (Taste 3)" : WERKSTATT_TEXTE.kanteWaehlen);
   const id = teile[0].objekt;
   const o = z.szene.objekte.get(id);
   if (o?.art !== "koerper") throw fehler("Die Kanten gehören zu keinem Körper");
@@ -697,7 +730,7 @@ function kantenBefehl(start: "rundung" | "fase") {
     let art = start;
     const name = () => (art === "rundung" ? "Radius" : "Breite");
     // Maße gelten in Welt-mm (Zugweg, Raster, Feld, Schrittname); der Kern rechnet lokal – bei einem skalierten Körper
-    // (F11 A3, nur gleichmäßig) also durch den Platzierungsmaßstab, wie Wand ziehen
+    // (nur gleichmäßig) also durch den Platzierungsmaßstab, wie Wand ziehen
     const skala = laenge([objekt.platzierung[0], objekt.platzierung[1], objekt.platzierung[2]]) || 1;
     const rechnen = (m: number, a = art) =>
       a === "rundung"
@@ -714,7 +747,11 @@ function kantenBefehl(start: "rundung" | "fase") {
       (r) => k.freigeben(r.koerper),
     );
     let vorschauFehler: string | null = null;
+    // Nach dem Bestätigen wird das Ergebnis das neue Teil: was dann noch aus dem Kern kommt, wird nicht mehr als
+    // Vorschau gezeigt – ihr Netz sähe niemand, und das Netz des neuen Teils wartete im Kern dahinter.
+    let uebernimmt = false;
     v.onAenderung = (s) => {
+      if (uebernimmt) return;
       vorschauKoerper.value = s.ergebnis?.koerper ?? null;
       vorschauFehler = s.fehler ? (art === "rundung" ? "Radius zu groß" : "Breite zu groß") : null;
     };
@@ -731,6 +768,7 @@ function kantenBefehl(start: "rundung" | "fase") {
     const setzen = (m: number) => m > 0 && v.setze(schluessel(m));
     const fertigMit = async (mass: number) => {
       if (!(mass > 0)) throw fehler(`${name()} muss größer als 0 sein`);
+      uebernimmt = true;
       await v.untaetig();
       const fertig = v.passtZu(schluessel(mass)) ? v.uebernehmen()! : await rechnen(mass);
       // lokal gerechnet: Platzierung bleibt, Körper wird flach, Farben folgen der Historie
@@ -860,7 +898,7 @@ async function verschiebungUebernehmen(k: Kontext, ids: string[], d: Vec3) {
       const ebene = o.ebene ? { ...o.ebene, ursprung: plus(o.ebene.ursprung, d) } : undefined;
       s = mitObjekt(s, { ...o, handle: r.handle, ebene, erzeuger: undefined });
     } else if (o.art === "ebene" || o.art === "skizze") {
-      // Konstruktionsebene (F11 A2): fixierte wandern, mit Bezug folgen sie ihm
+      // Konstruktionsebene: fixierte wandern, mit Bezug folgen sie ihm
       if (!o.bezug) s = mitObjekt(s, { ...o, ebene: { ...o.ebene, ursprung: plus(o.ebene.ursprung, d) } });
     } else s = mitObjekt(s, { ...o, platzierung: matMal(verschiebung(d), o.platzierung) } as SzObjekt);
   }
@@ -870,7 +908,7 @@ async function verschiebungUebernehmen(k: Kontext, ids: string[], d: Vec3) {
 // ── Bearbeiten ─────────────────────────────────────────────────────────────
 async function loeschen(k: Kontext) {
   const z = k.zustand();
-  // Skizzenmodus (F11 B1): gewählte Elemente, Bedingungen oder Maße der Skizze – nicht die ganze Skizze
+  // Skizzenmodus: gewählte Elemente, Bedingungen oder Maße der Skizze – nicht die ganze Skizze
   const sk = z.auswahl.teile.find((t) => t.art === "element")?.objekt;
   const r = sk ? elementeLoeschen(z.szene, z.auswahl, sk) : null;
   if (r) return k.uebernehmen(r.name, { szene: r.szene, auswahl: r.auswahl });
@@ -879,13 +917,17 @@ async function loeschen(k: Kontext) {
   const ids = z.auswahl.objekte.filter((id) => z.szene.objekte.has(id));
   if (ids.length === 0) throw fehler("Nichts ausgewählt");
   sperrePruefen(z.szene, ids, "loeschen"); // Objekt-Sperre (auch wenn die Auswahl erst im Befehl entstand)
-  k.uebernehmen(ids.length === 1 ? `${z.szene.objekte.get(ids[0])!.name} löschen` : `${ids.length} Objekte löschen`, { szene: ohneObjekte(z.szene, ids), auswahl: LEERE_AUSWAHL });
+  const name = ids.length === 1 ? z.szene.objekte.get(ids[0])!.name : "";
+  k.uebernehmen(ids.length === 1 ? `${name} löschen` : `${ids.length} Objekte löschen`, { szene: ohneObjekte(z.szene, ids), auswahl: LEERE_AUSWAHL });
   // Rezept-Teile (1.0): was verloren geht – die Werte; das Rezept bleibt, Rückgängig holt das Teil zurück
   const hinweis = loeschHinweis(z.szene, ids);
   if (hinweis) meldung.value = { text: hinweis, art: "info" };
+  // „Geführt“: nichts verschwindet wortlos – die Meldung sagt, dass es weg ist und wie es zurückkommt (die anderen Anordnungen löschen still wie gewohnt)
+  else if (anordnung(einstellungen.peek()) === "gefuehrt")
+    meldung.value = { text: ids.length === 1 ? `‚${name}‘ gelöscht – ↶ Rückgängig holt es zurück` : `${ids.length} Teile gelöscht – ↶ Rückgängig holt sie zurück`, art: "info" };
 }
 
-// Duplizieren: Kopien an gleicher Stelle. Kopierte Satz-Teile bekommen eine neue Satz-Id (G1 nachDuplizieren); bildeten die Originale die
+// Duplizieren: Kopien an gleicher Stelle. Kopierte Satz-Teile bekommen eine neue Satz-Id (nachDuplizieren des Erzeuger-Rahmens); bildeten die Originale die
 // ganze Gruppe ihres Satzes, kommt die Kopie in eine eigene Gruppe („Gehäuse 2“). Merkmale und basis bleiben (lokal).
 async function duplizieren(k: Kontext) {
   const z = k.zustand();
@@ -905,7 +947,7 @@ async function duplizieren(k: Kontext) {
   uebernehmenMitHinweisen(k, "Duplizieren", { szene: s, auswahl: nurDiese([...zuordnung.values()]) }, []);
 }
 
-// Starre Druckeinheiten (G15) der Kopien: Kopien derselben Einheit bilden eine neue gemeinsame, eine allein kopierte
+// Starre Druckeinheiten der Kopien: Kopien derselben Einheit bilden eine neue gemeinsame, eine allein kopierte
 // verliert sie (sonst hinge die Kopie im Export an der Einheit des Originals)
 function einheitenNeu(kopien: SzObjekt[]): SzObjekt[] {
   const einheit = (o: SzObjekt) => (o.art === "koerper" || o.art === "netz" ? o.einheit : undefined);
@@ -966,10 +1008,10 @@ export function grundwerkzeugeAnmelden() {
   angemeldet = true;
   ausfuehrungSetzen("kurven.rechteck", rechteck);
   ausfuehrungSetzen("kurven.kreis", kreis);
-  grundkoerperAnmelden(); // F13 A3: Quader, Zylinder, Kugel sind Erzeuger
-  pushpullAnmelden(); // F13 A4: Wand ziehen
-  koerpermassAnmelden(); // F11 B3: Körpermaße
-  masseAnmelden(); // F13 A5: Maße am Objekt
+  grundkoerperAnmelden(); // Quader, Zylinder, Kugel sind Erzeuger
+  pushpullAnmelden(); // Wand ziehen
+  koerpermassAnmelden(); // Körpermaße
+  masseAnmelden(); // Maße am Objekt
   ausfuehrungSetzen(QUADER_BEFEHL, grundBefehl(QUADER as unknown as BeliebigerErzeuger, quader));
   ausfuehrungSetzen("kurven.polylinie", polylinie);
   ausfuehrungSetzen(ZYLINDER_BEFEHL, grundBefehl(ZYLINDER as unknown as BeliebigerErzeuger, zylinder));

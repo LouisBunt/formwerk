@@ -1,4 +1,4 @@
-// Unendliches Raster am Boden (F13 A1): ersetzt das Druckbett. Ein Quad bei Z = 0 (Radius RASTER_WEITE × Kameraabstand,
+// Unendliches Raster am Boden: ersetzt das Druckbett. Ein Quad bei Z = 0 (Radius RASTER_WEITE × Kameraabstand,
 // folgt dem Ziel auf ganze 10 cm gerundet) mit einem Shader: Linien in Pixelbreite über fwidth, keine Geometrie je Zoom.
 // 1 Kästchen = 1 cm; misst ein Kästchen unter 8 px, steigt das Raster um Faktor 10 (10 cm, 1 m …). Jede Linienschar
 // (Abstand a) hat die Stärke g(a · px/mm) = clamp(log10(px/8)/2, 0, 1): 0 bei 8 px, ½ bei 80 px, 1 ab 800 px. Beim

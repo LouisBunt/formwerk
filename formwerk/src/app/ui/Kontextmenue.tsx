@@ -1,4 +1,4 @@
-// Kontextmenü (1.0, Louis' Kleinkram-Liste): Rechtsklick auf ein Objekt im Szenenbaum/Outliner oder in der Ansicht und auf
+// Kontextmenü (1.0): Rechtsklick auf ein Objekt im Szenenbaum/Outliner oder in der Ansicht und auf
 // ein Rezept im Rezept-Regal. Einträge je Objekt: Parameter ändern, Ins Regal legen (Rezept-Teile), Sperren/Entsperren,
 // Ein-/Ausblenden, Duplizieren, Löschen; je Rezept: Werte ändern, Weiteres Teil, Ins Regal legen. Gleiche Bausteine wie das
 // Menü (.m-liste, .m-zeile). Tasten: ↑/↓ wählen, Enter/Leertaste führt aus, Esc und Klick daneben schließen
@@ -6,6 +6,9 @@
 
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { signal } from "@preact/signals";
+import { auswahlLage, kontextmenueWerkzeuge } from "../../befehle/kontext.ts";
+import { anordnungAktiv } from "./anordnung.ts";
+import { alleBefehle } from "../../befehle/register.ts";
 import { aktiv } from "../../befehle/rahmen.ts";
 import { erzeugerZeile, parameterAendern } from "../../erzeuger/bearbeiten.ts";
 import { regalDa, rezeptInsRegal, rezeptTeilInsRegal, rezeptTeilNeu, rezeptWerteAendern } from "../../rezepte/aktionen.ts";
@@ -16,7 +19,7 @@ import { sperreUmschalten } from "../../werkzeuge/sperre.ts";
 import { aktionAusfuehren, kontextMenue, type KontextEintrag, type KontextTeil, nutzerStarten } from "../tastatur.ts";
 import { kernBereit, uebernehmen, zustand } from "../zustand.ts";
 import { kontextHakenSetzen } from "../ansicht/bindung2.ts";
-import { tasteFuer } from "./Befehlssuche.tsx";
+import { tippTaste } from "./Tooltip.tsx";
 
 const markiert = signal(-1);
 const nutzbar = (t: KontextTeil): t is KontextEintrag => t !== "—";
@@ -29,6 +32,37 @@ export function kontextMenueOeffnen(x: number, y: number, titel: string, eintrae
   kontextMenue.value = { x, y, titel, eintraege };
 }
 export const kontextMenueSchliessen = () => void (kontextMenue.value = null);
+
+// Werkzeuge, die zur Auswahl passen und etwas formen (Bohrung, Schale, Teile verbinden …). In „Geführt“ stehen sie ganz oben
+// und heißen wie überall dort mit ihrem Alltagsnamen; in den anderen Anordnungen folgen sie den gewohnten Einträgen. Bei genau
+// zwei gewählten Körpern gibt es das Abziehen in beide Richtungen; der zweite Eintrag ist das „Tauschen“ der Frage.
+function modellierEintraege(z: ReturnType<typeof zustand.peek>, f: boolean, fremd: boolean, gefuehrt: boolean): KontextEintrag[] {
+  const l = auswahlLage(z);
+  const aus: KontextEintrag[] = [];
+  const gesperrt = f || fremd || !kernBereit.peek();
+  const titelSperre = f ? FERN_SPERRE : fremd ? "Erst das Teil auswählen" : "";
+  const name = (b: { id: string; name: string; alltag?: string; kategorie: string }) => (gefuehrt || b.kategorie === "kombinieren" ? (b.alltag ?? b.name) : b.name);
+  const paar = l.lage === "mehrere" && l.koerper.length === 2 ? l.koerper.map((k) => z.szene.objekte.get(k)) : [];
+  for (const b of kontextmenueWerkzeuge(l, alleBefehle(), anordnungAktiv.peek())) {
+    if (b.id === "koerper.abziehen" && paar.length === 2 && paar[0] && paar[1]) {
+      const [a, c] = paar;
+      aus.push({ name: `„${c.name}“ von „${a.name}“ abziehen`, testid: "abziehen", gesperrt, titel: titelSperre, tun: () => void nutzerStarten("koerper.abziehen") });
+      aus.push({
+        name: `„${a.name}“ von „${c.name}“ abziehen`,
+        testid: "abziehen-getauscht",
+        gesperrt,
+        titel: titelSperre,
+        tun: () => {
+          const jetzt = zustand.peek();
+          const rest = jetzt.auswahl.objekte.filter((x) => x !== a.id && x !== c.id);
+          uebernehmen("Auswahl", { ...jetzt, auswahl: { objekte: [c.id, a.id, ...rest], teile: [] } }, true);
+          void nutzerStarten("koerper.abziehen");
+        },
+      });
+    } else aus.push({ name: name(b), testid: `werkzeug-${b.id}`, gesperrt, titel: titelSperre || (gefuehrt ? "" : (b.alltag ?? "")), tun: () => void nutzerStarten(b.id) });
+  }
+  return aus;
+}
 
 // Die Einträge für ein Objekt. Rechtsklick wählt es vorher (wie in Blender/Fusion), wenn es nicht schon dabei ist; gehört
 // es zu einer Mehrfachauswahl, wirken Sperren, Ein-/Ausblenden, Duplizieren und Löschen auf die ganze Auswahl (der Titel
@@ -48,16 +82,20 @@ export function objektEintraege(id: string): KontextTeil[] {
   const einGesperrter = alle.find(istGesperrt);
   const ez = o.art === "koerper" ? erzeugerZeile(z.szene, o) : null;
   const aus: KontextTeil[] = [];
-  if (ez) aus.push({ name: "Parameter ändern", testid: "parameter", taste: "⇧E", gesperrt: !ez.bearbeitbar || f, titel: f ? FERN_SPERRE : (ez.grund ?? ""), tun: () => void parameterAendern(id) });
+  if (ez) aus.push({ name: "Parameter ändern", testid: "parameter", taste: tippTaste("erzeuger.bearbeiten"), gesperrt: !ez.bearbeitbar || f, titel: f ? FERN_SPERRE : (ez.grund ?? ""), tun: () => void parameterAendern(id) });
   if (istRezeptTeil(o) && regalDa()) aus.push({ name: "Ins Regal legen", testid: "regal", gesperrt: f, titel: f ? FERN_SPERRE : "Das Rezept dieses Teils ins Rezept-Regal legen (für alle Projekte)", tun: () => void rezeptTeilInsRegal(id) });
   if (aus.length) aus.push("—");
   if (alle.some((x) => SPERRBAR.has(x.art)))
     aus.push({ name: alleGesperrt ? "Entsperren" : "Sperren", testid: "sperren", gesperrt: f, titel: f ? FERN_SPERRE : alleGesperrt ? "Wieder löschen und bewegen erlauben" : "Gegen Löschen und Bewegen sperren – auch gegen Fern/MCP", tun: () => void sperreUmschalten(ids, !alleGesperrt) });
-  aus.push({ name: o.sichtbar ? "Ausblenden" : "Einblenden", testid: "sichtbar", taste: o.sichtbar ? tasteFuer("ansicht.ausblenden") : "", gesperrt: f, titel: f ? FERN_SPERRE : "", tun: () => sichtbarSetzen(ids, !o.sichtbar) });
+  aus.push({ name: o.sichtbar ? "Ausblenden" : "Einblenden", testid: "sichtbar", taste: o.sichtbar ? tippTaste("ansicht.ausblenden") : "", gesperrt: f, titel: f ? FERN_SPERRE : "", tun: () => sichtbarSetzen(ids, !o.sichtbar) });
   aus.push("—");
-  aus.push({ name: "Duplizieren", testid: "duplizieren", taste: tasteFuer("bearbeiten.duplizieren"), gesperrt: f || auswahlFremd || !kernBereit.peek(), titel: f ? FERN_SPERRE : auswahlFremd ? WERKZEUG : "", tun: () => void nutzerStarten("bearbeiten.duplizieren") });
-  aus.push({ name: "Löschen", testid: "loeschen", taste: tasteFuer("bearbeiten.loeschen"), warn: true, gesperrt: f || auswahlFremd || !!einGesperrter || !kernBereit.peek(), titel: einGesperrter ? `„${einGesperrter.name}“ ist gesperrt – erst entsperren` : f ? FERN_SPERRE : auswahlFremd ? WERKZEUG : "", tun: () => aktionAusfuehren("bearbeiten.loeschen") });
-  return aus;
+  aus.push({ name: "Duplizieren", testid: "duplizieren", taste: tippTaste("bearbeiten.duplizieren"), gesperrt: f || auswahlFremd || !kernBereit.peek(), titel: f ? FERN_SPERRE : auswahlFremd ? WERKZEUG : "", tun: () => void nutzerStarten("bearbeiten.duplizieren") });
+  aus.push({ name: "Löschen", testid: "loeschen", taste: tippTaste("bearbeiten.loeschen"), warn: true, gesperrt: f || auswahlFremd || !!einGesperrter || !kernBereit.peek(), titel: einGesperrter ? `„${einGesperrter.name}“ ist gesperrt – erst entsperren` : f ? FERN_SPERRE : auswahlFremd ? WERKZEUG : "", tun: () => aktionAusfuehren("bearbeiten.loeschen") });
+  // Die Werkzeuge zur Auswahl stehen durch einen Trenner abgesetzt: in „Geführt“ oben, sonst unter den gewohnten Einträgen
+  const gefuehrt = anordnungAktiv.peek() === "gefuehrt";
+  const modellieren = modellierEintraege(z, f, !z.auswahl.objekte.includes(id), gefuehrt);
+  if (!modellieren.length) return aus;
+  return gefuehrt ? [...modellieren, "—", ...aus] : [...aus, "—", ...modellieren];
 }
 
 function sichtbarSetzen(ids: readonly string[], an: boolean) {
@@ -90,7 +128,7 @@ export function rezeptEintraege(rezeptId: string): KontextTeil[] {
   const teile = instanzen(z.szene, r).flatMap((i) => i.objekte);
   const b = !!aktiv.peek();
   const aus: KontextTeil[] = [
-    { name: "Werte ändern", testid: "werte", taste: "⇧E", gesperrt: !teile.length || b, tun: () => rezeptWerteAendern(teile[0]!.id) },
+    { name: "Werte ändern", testid: "werte", taste: tippTaste("erzeuger.bearbeiten"), gesperrt: !teile.length || b, tun: () => rezeptWerteAendern(teile[0]!.id) },
     { name: "Weiteres Teil", testid: "neu", gesperrt: b, tun: () => void rezeptTeilNeu(r.id) },
   ];
   if (regalDa()) aus.push({ name: "Ins Regal legen", testid: "regal", gesperrt: b, titel: "Für alle Projekte ins Rezept-Regal legen", tun: () => void rezeptInsRegal(r.id) });

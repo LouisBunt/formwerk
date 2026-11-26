@@ -1,11 +1,11 @@
-// Rundrechteck (Plan „Ideen 1–10“ §2.1 G5, F04 Helfer „RQ/FU/RU“; Paket W1-6): Rechteck mit gerundeten Ecken.
+// Rundrechteck: Rechteck mit gerundeten Ecken.
 // Im Kern exakt: vier Strecken und vier Viertelbögen (kurve linie/bogen3) → regionen → hochziehen. Das spart gegenüber
-// F04-RQ („quader + rundung der senkrechten Kanten“) die Rundung (~178 KB WASM je Prisma) und den info-Umweg für die
+// dem Weg „Quader + Rundung der senkrechten Kanten“ die Rundung (~178 KB WASM je Prisma) und den info-Umweg für die
 // Kanten-Tags, und das Volumen bleibt analytisch: (B·T − (4 − π)·r²)·H.
-// FU/RU (F04): Fase bzw. Rundung aller Kanten, die in einer Ebene liegen (Kanten-Tags aus `info`). Überstandsregel:
+// FU/RU: Fase bzw. Rundung aller Kanten, die in einer Ebene liegen (Kanten-Tags aus `info`). Überstandsregel:
 // eine Fase s nur auf Prismen, deren Seitenflächen mindestens s + 0,5 hoch sind – sonst lehnt der Kern ab.
 // Koordinaten: (u, v) in der Ebene (u längs xRichtung, v längs normale × xRichtung), Höhe längs der Normale.
-// Handles: jedes neue Handle geht sofort an `belegen`; Kurven und Regionen stehen in `zwischen` (sicherFreigeben, G5).
+// Handles: jedes neue Handle geht sofort an `belegen`; Kurven und Regionen stehen in `zwischen` (sicherFreigeben).
 
 import { type Ebene, type Handle, type Info, KernFehler, type KernV2, type KoerperErgebnis, type KurvenDef, type Tag } from "../kern2/protokoll.ts";
 import { ausEbene, einheit, kreuz, laenge, mal, minus, punkt } from "./mathe.ts";
@@ -138,9 +138,9 @@ export async function rundquaderBauen(kern: KernV2, w: RundquaderDef, o: RundBau
   return { handle: neu(k.koerper), zwischen };
 }
 
-// ── FU/RU (F04): Fase bzw. Rundung der Kanten in einer Ebene ────────────────────────────────────────────────
+// ── FU/RU: Fase bzw. Rundung der Kanten in einer Ebene ────────────────────────────────────────────────
 
-// Überstandsregel (F04): eine Fase s nur, wenn die Seitenfläche mindestens s + 0,5 hoch ist
+// Überstandsregel: eine Fase s nur, wenn die Seitenfläche mindestens s + 0,5 hoch ist
 export const UEBERSTANDSREGEL = 0.5;
 export const faseErlaubt = (seitenHoehe: number, fase: number) => seitenHoehe >= fase + UEBERSTANDSREGEL - 1e-9;
 

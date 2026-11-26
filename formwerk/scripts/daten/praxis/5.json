@@ -21,6 +21,6 @@
     { "art": "huelle", "objekt": "$b", "min": [-4, -20, 0], "max": [45, 20, 8] },
     { "art": "messen", "auftrag": { "a": { "objekt": "$a" }, "b": { "objekt": "$b" } }, "wert": "kollision", "soll": false }
   ],
-  "offen": "Spalt 0,35 und Bewegung min/max prüfen kommt mit C4 (Kontext.daten des Scharniers)",
+  "offen": "Spalt 0,35 und Bewegung min/max prüfen, sobald die Daten des Scharniers (Kontext.daten) per Fern lesbar sind",
   "budget": { "aufrufe": 2, "zeichen": 4096 }
 }

@@ -1,5 +1,6 @@
-// G5 – Werkzeugbau, Teil-Cache, Handle-Eigentum, Muster, Drehprofil, Rundrechteck, Überstand (Plan „Ideen 1–10“
-// §2.1 G5, §1.3 Nr. 10 und 15; Paket W1-6). Sollwerte analytisch, nie aus dem Code selbst.
+// Werkzeugbau, Teil-Cache, Handle-Eigentum, Drehprofil, Rundrechteck, Überstand. Sollwerte analytisch, nie aus
+// dem Code selbst. Die Muster-Helfer (werkzeuge/muster.ts) sind mit dem Drehknopf ins Plugin gezogen – Plugins bauen
+// ihre Kopien selbst.
 //   node scripts/werkzeugbau-test.ts               → 1 rein, 2 Kern (WASM), 3 Worker (PortKern + K6-Haken), dann 2 nativ
 //   node scripts/werkzeugbau-test.ts --kern=nativ  → nur 2 mit fwkern
 import assert from "node:assert/strict";
@@ -12,8 +13,6 @@ import { flaeche, rechteck, teil, abziehen as konturAbziehen } from "../src/geom
 import { type Anfragen, type Art, type Handle, KernFehler, type KernV2, type Vec3 } from "../src/kern2/protokoll.ts";
 import { lochAufbau, lochSystem, tropfenPunkte, werkzeuge as lochWerkzeuge } from "../src/werkzeuge/bohrgeometrie.ts";
 import { bogenDurch, drehprofilAusEcken, drehprofilPruefen, type DrehProfil, eckeRunden, pappusVolumen } from "../src/werkzeuge/drehprofil.ts";
-import { anwenden, istEins, verschiebung } from "../src/werkzeuge/mathe.ts";
-import { kreisMuster, linearMuster, listenMuster, musterAnwenden, musterBauen, rasterMuster } from "../src/werkzeuge/muster.ts";
 import { ebenenFase, ebenenRundung, faseErlaubt, rundrechteckFlaeche, rundrechteckKurven, rundrechteckPruefen, rundrechteckPunkte, rundrechteckStuecke, rundrechteckUmfang } from "../src/werkzeuge/rundrechteck.ts";
 import {
   achteckPunkte,
@@ -48,7 +47,7 @@ const istNahe = (ist: number, soll: number, was: string, rel = 1e-9, abs = 1e-9)
 // Fläche eines Vielecks (Schnürsenkel, Ebene u/v)
 const vieleckFlaeche = (p: readonly [number, number][]) => Math.abs(p.reduce((s, a, i) => s + a[0] * p[(i + 1) % p.length][1] - p[(i + 1) % p.length][0] * a[1], 0)) / 2;
 
-// Profile (r, z) – Sollwerte aus F03 §„Rein drehprofil-test“ und dem K1-Vertrag
+// Profile (r, z) – Sollwerte aus der Drehknopf-Referenz und dem K1-Vertrag
 const RECHTECK_RING: DrehProfil = drehprofilAusEcken([[5, 0], [10, 0], [10, 10], [5, 10]]); // 750π (K1)
 const ZYLINDER = drehprofilAusEcken([[0, 0], [7.5, 0], [7.5, 16], [0, 16]]); // π·7,5²·16 = 2827,433
 const ZYLINDER_RUND = drehprofilAusEcken([[0, 0], [7.5, 0], [7.5, 16, 1.5], [0, 16]]); // 2805,696
@@ -56,7 +55,7 @@ const KNOPF = drehprofilAusEcken([[0, 0], [11, 0], [11, 2.5], [7.5, 6], [7.5, 16
 
 // ── 1. rein ────────────────────────────────────────────────────────────────────────────────────────────────
 if (!kernArg) {
-  await test("Drehprofil: Pappus über Green – K1 750π, F03 2827,433 / 2805,696 / 3647,774, Teilwinkel", () => {
+  await test("Drehprofil: Pappus über Green – K1 750π, Drehknopf 2827,433 / 2805,696 / 3647,774, Teilwinkel", () => {
     istNahe(pappusVolumen(RECHTECK_RING), 750 * Math.PI, "Ring r 5…10, h 10");
     istNahe(pappusVolumen(RECHTECK_RING, 90), (750 * Math.PI) / 4, "90°");
     istNahe(pappusVolumen(ZYLINDER), Math.PI * 7.5 * 7.5 * 16, "Zylinder R 7,5 H 16");
@@ -133,7 +132,7 @@ if (!kernArg) {
     const a: Werkzeug = { art: "achteck", basis: [1, 2, 3], achse: [0, 0, 2], u: [1, 0, 0], r: 4.325, hoehe: 90 };
     const pk = achteckPunkte(a as Extract<Werkzeug, { art: "achteck" }>);
     istNahe(vieleckFlaeche(pk.map((p) => [p[0], p[1]] as [number, number])) * 90, werkzeugVolumen(a), "Achteck = Vieleck", 1e-12);
-    istNahe(werkzeugVolumen(a), 8 * Math.tan(Math.PI / 8) * 4.325 ** 2 * 90, "Achteck F9");
+    istNahe(werkzeugVolumen(a), 8 * Math.tan(Math.PI / 8) * 4.325 ** 2 * 90, "Achteck (Armierung)");
     // Flächen quer zu u: zwei Ecken liegen auf x = basis + r (Fläche ⊥ u)
     assert.equal(pk.filter((p) => nahe(p[0], 1 + 4.325, 0, 1e-12)).length, 2, "Achteckfläche quer zu u");
     // Tropfen und Prisma aus der Bohrung: Werkzeuge aus lochAufbau
@@ -146,26 +145,7 @@ if (!kernArg) {
     istNahe(werkzeugVolumen(prisma), ((3 * Math.sqrt(3)) / 2) * (m.mutter!.sw / Math.sqrt(3)) ** 2 * prisma.hoehe, "Sechskant", 1e-12);
   });
 
-  await test("Muster rein: linear, Raster, Kreis (voll, Teilbogen, Phase), Liste prüft starr", () => {
-    const l = linearMuster(3, [5, 0, 0], [1, 1, 0]);
-    assert.deepEqual(l.map((m) => [m[12], m[13], m[14]]), [[1, 1, 0], [6, 1, 0], [11, 1, 0]]);
-    assert.equal(rasterMuster(3, 2, [10, 0, 0], [0, 7, 0]).length, 6);
-    assert.deepEqual(rasterMuster(3, 2, [10, 0, 0], [0, 7, 0])[4].slice(12, 15), [10, 7, 0], "Zeile für Zeile");
-    const k = kreisMuster(6, { punkt: [20, 20, 0], richtung: [0, 0, 1] });
-    const p = k.map((m) => anwenden(m, [30, 20, 0]));
-    p.forEach((q, i) => {
-      istNahe(q[0], 20 + 10 * Math.cos((i * Math.PI) / 3), `Kopie ${i} bei ${i * 60}° (x)`, 0, 1e-12);
-      istNahe(q[1], 20 + 10 * Math.sin((i * Math.PI) / 3), `Kopie ${i} bei ${i * 60}° (y)`, 0, 1e-12);
-    });
-    assert.ok(istEins(k[0]), "erste Kopie ohne Phase an Ort und Stelle");
-    const t = kreisMuster(3, { punkt: [0, 0, 0], richtung: [0, 0, 1] }, { winkel: 90, phase: 10 }).map((m) => anwenden(m, [1, 0, 0]));
-    [10, 55, 100].forEach((w, i) => istNahe(Math.atan2(t[i][1], t[i][0]), (w * Math.PI) / 180, `Teilbogen ${w}°`, 0, 1e-12));
-    assert.throws(() => kreisMuster(0, { punkt: [0, 0, 0], richtung: [0, 0, 1] }), /ganze Zahl/);
-    assert.throws(() => listenMuster([[2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]]), /nicht starr/);
-    assert.equal(listenMuster([verschiebung([1, 2, 3])])[0][14], 3);
-  });
-
-  await test("Überstand-Prüfer (§1.3 Nr. 10): Bohrungswerkzeuge treten nur an den Austrittsflächen 0,5 aus, Mantel exakt", () => {
+  await test("Überstand-Prüfer: Bohrungswerkzeuge treten nur an den Austrittsflächen 0,5 aus, Mantel exakt", () => {
     const platte = quaderEbenen([0, 0, 0], [40, 40, 10]);
     const zug = startZugabe();
     // senkrecht von oben durch die Platte (T = 10), alle Typen: kein Befund
@@ -257,7 +237,7 @@ await test(`[${kernArt}] Jede Werkzeug-Art: ein gültiger Körper, Volumen analy
     assert.ok(i.gueltig && i.koerper === 1, `${name}: gültig, ein Körper`);
     istNahe(i.volumen, werkzeugVolumen(w), `${name}: Volumen`, REL);
   }
-  istNahe(werkzeugVolumen(faelle[faelle.length - 2][1]), 3647.774, "Knopf = F03-Sollwert", 0, 1e-3);
+  istNahe(werkzeugVolumen(faelle[faelle.length - 2][1]), 3647.774, "Knopf = Sollwert der Drehknopf-Referenz", 0, 1e-3);
   istNahe(flaeche(ring), 600 - 200, "Ringfläche");
   await aufraeumen();
 });
@@ -326,7 +306,7 @@ await test(`[${kernArt}] Eigentum: ohne lebend-Menge kein K0; lebend, gehalten u
   s3.uebernehmen([z]);
   assert.deepEqual(await wb3.leeren(), []);
   istNahe((await info(z)).volumen, 8, "übernommen", REL);
-  // K0 von außen auf einen ungenutzten Cache-Eintrag: der Cache vergisst ihn, der nächste Bau ist neu (GPT-Fund W1-6)
+  // K0 von außen auf einen ungenutzten Cache-Eintrag: der Cache vergisst ihn, der nächste Bau ist neu
   const wb4 = new Werkzeugbau(k);
   const s4 = wb4.sitzung();
   const w4: Werkzeug = { art: "quader", ecke: [7, 7, 7], groesse: [1, 1, 2] };
@@ -371,28 +351,46 @@ await test(`[${kernArt}] Verdrängen über der Grenze: älteste ungenutzte zuers
   eigentumEinrichten(null);
 });
 
-await test(`[${kernArt}] Muster: Kreis 6× und linear 3× als EIN Boolean, ΔV analytisch; Kopien im Cache ohne zweites einbacken`, async () => {
+await test(`[${kernArt}] Fehlerzweige von werkzeugBauen: Achteck ohne Maß, Tropfen mit 0 oder 2 Bereichen – klare Meldung, kein Handle bleibt im Kern liegen`, async () => {
   eigentumEinrichten(() => lebend);
-  const platte = await quader([0, 0, 0], [40, 40, 10]);
-  lebend.add(platte);
-  const wb = new Werkzeugbau(k);
-  const s = wb.sitzung();
-  const stift = await s.werkzeug({ art: "zylinder", basis: [30, 20, -0.5], achse: [0, 0, 1], radius: 1, hoehe: 11, rolle: "schaft" });
-  const b0 = zahl("boolean");
-  const r = await musterAnwenden(k, platte, stift, kreisMuster(6, { punkt: [20, 20, 0], richtung: [0, 0, 1] }), { cache: s });
-  assert.equal(zahl("boolean") - b0, 1, "ein Boolean");
-  istNahe((await info(r.koerper)).volumen, 16000 - 6 * Math.PI * 10, "6 Löcher r 1 durch 10", REL);
-  const e0 = zahl("einbacken");
-  const kopien = await musterBauen(k, stift, kreisMuster(6, { punkt: [20, 20, 0], richtung: [0, 0, 1] }), { cache: s });
-  assert.equal(zahl("einbacken"), e0, "zweites Mal: alle Kopien aus dem Cache");
-  assert.equal(kopien[0], stift, "Einheitsmatrix: das Werkzeug selbst");
-  assert.equal(new Set(kopien).size, 6);
-  const lin = await musterAnwenden(k, platte, stift, linearMuster(3, [0, 5, 0], [-15, -10, 0]), { cache: s });
-  istNahe((await info(lin.koerper)).volumen, 16000 - 3 * Math.PI * 10, "3 Löcher linear", REL);
-  s.abgeben();
-  await wb.leeren();
-  lebend.delete(platte);
   await aufraeumen();
+  const vorher = await handleZahl();
+  const aufgeraeumt = async (was: string) => {
+    for (let i = 0; i < 100 && (await handleZahl()) !== vorher; i++) await new Promise((r) => setTimeout(r, 20)); // das Freigeben geht asynchron
+    assert.equal(await handleZahl(), vorher, `${was}: Handles blieben liegen`);
+  };
+  const wb = new Werkzeugbau(k);
+  // Achteck: Inkreis und Höhe müssen größer als 0 sein
+  for (const [was, w] of [
+    ["Inkreis 0", { art: "achteck", basis: [0, 0, 0], achse: [0, 0, 1], u: [1, 0, 0], r: 0, hoehe: 3 }],
+    ["Inkreis negativ", { art: "achteck", basis: [0, 0, 0], achse: [0, 0, 1], u: [1, 0, 0], r: -2, hoehe: 3 }],
+    ["Höhe 0", { art: "achteck", basis: [0, 0, 0], achse: [0, 0, 1], u: [1, 0, 0], r: 4, hoehe: 0 }],
+  ] as [string, Werkzeug][]) {
+    await assert.rejects(wb.werkzeug(w), (e: Error) => e instanceof KernFehler && e.code === "ungueltige_eingabe" && /^Achteck: Inkreis und Höhe müssen größer als 0 sein/.test(e.message), was);
+  }
+  await aufgeraeumt("Achteck");
+  // Tropfen: die Fläche aus Bogen und zwei Geraden muss genau ein Bereich sein – der Kern wird hier so verbogen, dass er
+  // keinen und zwei Bereiche meldet (die echten Bereiche werden freigegeben bzw. verdoppelt)
+  const tropfen = lochWerkzeuge(lochAufbau(lochMasse("M4", "durchgang", { passung: "normal" }, startZugabe()), { T: 8, durch: true, aZ: 0, tropfen: "an" }).segmente, lochSystem([0, 0, 4], [0, -1, 0]))[0];
+  assert.equal(tropfen.art, "tropfen");
+  const verbogen = (modus: "keine" | "zwei"): KernV2 => ({
+    async anfrage<A extends Art>(art: A, daten: Anfragen[A], o?: Parameters<KernV2["anfrage"]>[2]) {
+      const r = await k.anfrage(art, daten, o);
+      if (art !== "regionen") return r;
+      const echte = (r as unknown as { regionen: Handle[] }).regionen;
+      if (modus === "keine") {
+        await k.anfrage("freigeben", { handles: echte });
+        return { ...r, regionen: [] } as never;
+      }
+      const weitere = (await k.anfrage("regionen", daten as Anfragen["regionen"], o)).regionen;
+      return { ...r, regionen: [...echte, ...weitere] } as never;
+    },
+  });
+  for (const [modus, zahl] of [["keine", 0], ["zwei", 2]] as const) {
+    await assert.rejects(new Werkzeugbau(verbogen(modus)).werkzeug(tropfen), (e: Error) => e instanceof KernFehler && e.code === "ungueltige_eingabe" && e.message === `Tropfenform ergab ${zahl} Bereiche statt einem`, `${zahl} Bereiche`);
+    await aufgeraeumt(`Tropfen mit ${zahl} Bereichen`);
+  }
+  assert.equal(wb.groesse, 0, "gescheiterte Bauten stehen nicht im Cache");
   eigentumEinrichten(null);
 });
 
@@ -410,7 +408,7 @@ await test(`[${kernArt}] Überstand ändert nichts am Maß: V(Platte ∩ Werkzeu
   await aufraeumen();
 });
 
-await test(`[${kernArt}] Rundquader + FU/RU (F04): Fase der Oberkante ΔV = s²/2·(P − 2πs/3), Rundung gültig, Überstandsregel`, async () => {
+await test(`[${kernArt}] Rundquader + FU/RU (Gridfinity): Fase der Oberkante ΔV = s²/2·(P − 2πs/3), Rundung gültig, Überstandsregel`, async () => {
   const xy = { ursprung: [0, 0, 0] as Vec3, normale: [0, 0, 1] as Vec3, xRichtung: [1, 0, 0] as Vec3 };
   const rq = (await werkzeugBauen(k, { art: "rundquader", ebene: xy, mitte: [0, 0], breite: 20, tiefe: 10, radius: 2, hoehe: 5 })).handle;
   const v0 = (await info(rq)).volumen;
@@ -478,7 +476,7 @@ if (!kernArg) {
     pk.vorNeustart = undefined;
   });
 
-  // GPT-Fund Integration W1: teilCacheLeeren meldete auch von einer Sitzung gehaltene Handles als entbehrlich – ein
+  // TeilCacheLeeren meldete auch von einer Sitzung gehaltene Handles als entbehrlich – ein
   // neustarten() mitten im Lauf hätte das Werkzeug verloren, mit dem der Befehl gleich seinen Boolean rechnet
   await test("[PortKern] K6 mitten im Lauf: von einer Sitzung gehaltene Werkzeuge bleiben gerettet und im Cache, ungenutzte nicht", async () => {
     pk.vorNeustart = teilCacheLeeren;

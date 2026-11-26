@@ -1,4 +1,4 @@
-// Werkbank (F14 §3.5, Design 2a): das Modell läuft randlos, alle Bedienelemente schweben als Inseln darüber. Hier stehen
+// Werkbank: das Modell läuft randlos, alle Bedienelemente schweben als Inseln darüber. Hier stehen
 // nur die Elemente, die es in dieser Form nur in der Werkbank gibt (Kopf-Insel, Suche, Werkzeugleiste mit Gruppe,
 // Objektkarte, Kontext-Insel, Status-Chip, Maushilfe); Modus, Ansichten und Befehlskarte sind die gemeinsamen Elemente
 // (App2.tsx), Menü, Fensterknöpfe, Szenenbaum und das Regler-Panel dieselben Bausteine wie in den anderen Anordnungen.
@@ -25,12 +25,13 @@ import { FernStatus } from "./FernStatus.tsx";
 import { pinsAn, useHinweise } from "./Gefuehrt.tsx";
 import { Fensterknoepfe, sucheTipp, useFlaechenArt } from "./Kopf.tsx";
 import { HilfeKnopf } from "./Hilfe.tsx";
+import { anordnungAktiv } from "./anordnung.ts";
 import { REITER, type ReiterId, reiterInhalt } from "./leisten.ts";
 import { kuerzel, Menueleiste } from "./Menue.tsx";
 import { menueUmschalten, useMenueAuf } from "./menueinsel.tsx";
 import { hatPanel, ReglerPanel } from "./ReglerPanel.tsx";
 import { objektSymbol } from "./symbole.ts";
-import { ART_NAME, panelAnforderung, Szenenbaum, useAuswahlObjekt, useGesamtGroesse, zahl } from "./Seiten.tsx";
+import { artName, panelAnforderung, Szenenbaum, useAuswahlObjekt, useGesamtGroesse, zahl } from "./Seiten.tsx";
 import { Wortmarke } from "./Wortmarke.tsx";
 import { usePassend, WerkzeugZeile } from "./werkzeugzeile.tsx";
 
@@ -112,12 +113,12 @@ export function Werkzeugleiste() {
     };
   }, []);
   const r = REITER.find((x) => x.id === offen);
-  const gruppen = r ? reiterInhalt(r, alle).filter((g) => !g.auswahl) : [];
+  const gruppen = r ? reiterInhalt(r, alle, anordnungAktiv.value).filter((g) => !g.auswahl) : [];
   return (
     <div class="wb-leiste" data-testid="werkzeugleiste">
       <div class="wb-insel wb-symbole" role="tablist" aria-label="Werkzeuge">
         {REITER.map((x) => {
-          const treffer = passend ? reiterInhalt(x, alle).some((g) => g.befehle.some((b) => passend.has(b.id))) : false;
+          const treffer = passend ? reiterInhalt(x, alle, anordnungAktiv.value).some((g) => g.befehle.some((b) => passend.has(b.id))) : false;
           return [
             x.id === "erzeuger" && <span key="trenner" class="wb-symbole-trenner" />,
             <button
@@ -174,7 +175,7 @@ function ObjektInfo() {
   } else if (id) {
     symbol = o?.art === "koerper" ? "▣" : o ? objektSymbol(o).zeichen : "▱";
     name = o?.name ?? "Region";
-    art = o ? ART_NAME[o.art] : "Region";
+    art = o ? artName(o.art) : "Region";
     masse = groesse;
   } else {
     symbol = "▣";
@@ -235,7 +236,7 @@ export function KontextInsel() {
   const z = zustand.value;
   const art = useFlaechenArt(z);
   if (aktiv.value) return null;
-  const v = auswahlKnoepfe(z, art).slice(0, 7);
+  const v = auswahlKnoepfe(z, art, undefined, anordnungAktiv.value).slice(0, 7);
   if (v.length === 0) return null;
   const gewaehlt = z.auswahl.objekte.length + z.auswahl.teile.length > 0;
   return (

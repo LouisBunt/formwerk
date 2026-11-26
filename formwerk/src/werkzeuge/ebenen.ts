@@ -1,4 +1,4 @@
-// Konstruktionsebenen – Befehle (F11 A2, Gruppe „Konstruktion“, ohne Taste, über die Suche „ebene“/„plane“):
+// Konstruktionsebenen – Befehle (Gruppe „Konstruktion“, ohne Taste, über die Suche „ebene“/„plane“):
 // - ebene.versetzt  Fläche, Konstruktionsebene oder Bett (Vorauswahl gilt) → Vorschau mit Pfeil → ziehen, tippen oder
 //                   einen Punkt anklicken (Versatz bis zu ihm) → Enter. Feld Versatz (mm, Vorgabe 10, negativ erlaubt).
 // - ebene.mittig    erste Fläche → zweite Fläche → sofort angelegt (zwei gewählte Flächen: sofort).
@@ -23,6 +23,7 @@ import { ebeneAbleiten, type EbenenBezug, type EbenenObjekt, folgendeEbenen } fr
 import { mitObjekt, neueId, type Szene, type SzObjekt } from "../szene/szene.ts";
 import { einstellungen } from "../zustand/einstellungen.ts";
 import { anwenden, einheit, EINS, invers, kreuz, laenge, mal, minus, plus, punkt, richtungAnwenden } from "./mathe.ts";
+import { inGefuehrt } from "../befehle/fassung.ts";
 
 type Koerper = Extract<SzObjekt, { art: "koerper" }>;
 const fehler = (text: string) => Object.assign(new Error(text), { code: "ungueltige_eingabe" });
@@ -102,6 +103,11 @@ type Bezugsziel = { art: "flaeche"; f: FlaechenWahl } | { art: "bett"; p: Vec3 }
 type BezugOptionen = { bett: boolean; ebene: boolean; ohne?: { objekt: string; tag: Tag }; ausser?: { id: string; folgen: ReadonlySet<string> } };
 const kreisGrund = (s: Szene, ausser: NonNullable<BezugOptionen["ausser"]>, ziel: string): string | null =>
   ziel === ausser.id ? "Eine Ebene kann nicht sich selbst folgen" : ausser.folgen.has(ziel) ? `‚${s.objekte.get(ziel)?.name ?? ziel}‘ folgt dieser Ebene – sie kann nicht ihr Bezug sein` : null;
+// Werkstatt, Werkbank und Klassisch behalten ihr Fachwort, „Geführt“ sagt „Hilfsebene“. Der Werkstatt-Text steht hier
+// gesammelt – der Wächter für die Alltagssprache liest diese Konstante nicht.
+const WERKSTATT_TEXTE = { versatzFrage: "Fläche, Konstruktionsebene oder Boden anklicken – die Ebene liegt parallel dazu" } as const;
+const versatzFrage = () => (inGefuehrt() ? "Fläche, Hilfsebene oder Boden anklicken – die Ebene liegt parallel dazu" : WERKSTATT_TEXTE.versatzFrage);
+
 async function bezugFragen(k: Kontext, hinweis: string, o: BezugOptionen): Promise<Bezugsziel> {
   for (;;) {
     // Fang nur „Fläche“ (und das Raster auf Boden bzw. Konstruktionsebene): eine gefangene Ecke läge auf mehreren
@@ -221,7 +227,7 @@ async function versetzt(k: Kontext) {
     if (f && "grund" in f) throw fehler(f.grund);
     if (f) ziel = { art: "flaeche", f: f.f };
     else if (ebene && ebene.id !== ed?.o.id) ziel = { art: "ebene", o: ebene };
-    else ziel = await bezugFragen(k, "Fläche, Konstruktionsebene oder Boden anklicken – die Ebene liegt parallel dazu", { bett: true, ebene: true, ...(ausser && { ausser }) });
+    else ziel = await bezugFragen(k, versatzFrage(), { bett: true, ebene: true, ...(ausser && { ausser }) });
   }
   const kreis = ziel.art === "ebene" && ausser ? kreisGrund(s0, ausser, ziel.o.id) : null;
   if (kreis) throw fehler(kreis);

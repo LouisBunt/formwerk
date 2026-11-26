@@ -46,9 +46,9 @@
   /* signals */
   --danger:#ef4444;        /* close button on hover */
   --ok:#5bbd7a;            /* status dot */
-  --achse-x:#ef4444; --achse-y:#22c55e; --achse-z:#3b82f6;   /* X/Y/Z-Chips der Objektkarte (F14) */
+  --achse-x:#ef4444; --achse-y:#22c55e; --achse-z:#3b82f6;   /* X/Y/Z-Chips der Objektkarte */
 
-  /* Claude (F12 E, Live-Modus): Zeiger, Hervorhebung, Schrittleiste – --agent gleich AGENT_FARBE (app/ansicht/pruefbild.ts),
+  /* Claude (Live-Modus): Zeiger, Hervorhebung, Schrittleiste – --agent gleich AGENT_FARBE (app/ansicht/pruefbild.ts),
      sonst nirgends benutzt. -grund trägt weiße Schrift (≥ 4,5:1), -text steht auf dunklem Grund, -bg ist die Fläche. */
   --agent:#8b5cf6;
   --agent-grund:#6d28d9;
@@ -202,7 +202,7 @@
 }
 
 
-/* ── Ansicht: Fang und Konstruktionsebenen (F11 A1/A2) ── */
+/* ── Ansicht: Fang und Konstruktionsebenen ── */
 /* farben.ts liest sie (farbenAusCss); fehlt eine, gilt dort der Standard. --ansicht-fang ist das Fangsymbol am
    Zeiger (SVG, 14 px) und die u/v-Hilfslinie, --ansicht-ebene die Konstruktionsebene (Füllung 10 %, Rahmen 70 %). */
 :root{
@@ -210,7 +210,7 @@
   --ansicht-ebene:#2dd4bf;
 }
 
-/* ── Ansicht: Skizzen (F11 B1) ── */
+/* ── Ansicht: Skizzen ── */
 /* Im Skizzenmodus: Elemente unterbestimmt (frei), voll bestimmt (fest), Konflikt bzw. das Teilstück beim Trimmen. */
 :root{
   --ansicht-skizze-frei:#7dd3fc;
@@ -218,7 +218,7 @@
   --ansicht-fehler:#f87171;
 }
 
-/* ── Ansicht: Lineal (F13 A1) ── */
+/* ── Ansicht: Lineal ── */
 /* Lineal oben (18 px) und links (22 px): Zahlen in cm (IBM Plex Mono 10 px), Teilstriche, Zeigermarke. */
 :root{
   --ansicht-lineal:#8b95a3;
@@ -226,16 +226,16 @@
   --ansicht-lineal-zeiger:#c084fc;
 }
 
-/* ── Ansicht: Maße am Objekt (F13 A5; F11 B3 nutzt sie mit) ── */
+/* ── Ansicht: Maße am Objekt (die Körpermaße nutzen sie mit) ── */
 :root{
   --ansicht-mass:#c084fc;
 }
 
-/* ── Farbwelten (F14): Vorgaben, die stil/farbwelten.ts je Welt überschreibt ── */
-/* Runde 1 (Midnight) setzt nichts davon: tokens.css selbst ist Runde 1. */
+/* ── Farbwelten: Vorgaben, die stil/farbwelten.ts je Welt überschreibt ── */
+/* Midnight setzt nichts davon: tokens.css selbst ist Midnight. */
 :root{
   --ansicht-hintergrund:var(--void);           /* Leerfarbe der 3D-Ansicht (je Welt/Nutzer überschrieben) */
-  /* Primärknopf („Anwenden“, „Exportieren“): flach in der Akzentfarbe; Runde 2 macht ihn erhaben */
+  /* Primärknopf („Anwenden“, „Exportieren“): flach in der Akzentfarbe; Lavendel macht ihn erhaben */
   --knopf-primaer-grund:var(--accent);
   --knopf-primaer-rand:var(--accent-hi);
   --knopf-primaer-text:var(--on-accent);

@@ -1,7 +1,7 @@
-// Netzkörper G11b (Plan „Ideen 1–10“ §11, F0-1) in der echten App: anlegen über die API (window.__fwNetz, wie es der
-// Import F0-2 tut), zeichnen im Netz-Worker (ein Mesh, Kantenlinien), Hover/Auswahl/Umriss/Gizmo wie bei Körpern,
+// Netzkörper in der echten App: anlegen über die API (window.__fwNetz, wie es der
+// Import tut), zeichnen im Netz-Worker (ein Mesh, Kantenlinien), Hover/Auswahl/Umriss/Gizmo wie bei Körpern,
 // Platzierung folgt, Duplizieren/Löschen/Rückgängig über Tasten, Netz-Boolean mit Reparatur-Angebot über die Suche,
-// 1 Mio. Dreiecke laden und zeichnen (Zeiten protokolliert – SwiftShader ist kein Maßstab für Louis' PC).
+// 1 Mio. Dreiecke laden und zeichnen (Zeiten protokolliert – SwiftShader ist kein Maßstab für echte Rechner).
 //   npx vite build --outDir /tmp/…/dist-x && FORMWERK_DIST=/tmp/…/dist-x npx playwright test -c e2e/playwright.config.ts e2e/netz.spec.ts
 import { expect, test } from "@playwright/test";
 import { appStarten, fw, type Sitzung } from "./app.ts";
@@ -176,7 +176,7 @@ test("Netz-Boolean über die Suche: offenes Netz → Reparatur-Angebot (R) → r
   expect((await s.seite.evaluate((id) => window.__fwNetz!.pruefung(id), offen))?.offeneKanten).toBe(4);
 });
 
-// F13 A8: Bohrung in einen Netzkörper – L, Klick oben mittig, Enter → Loch (M3 Durchgang Ø 3,6, Startwerte), dicht
+// Bohrung in einen Netzkörper – L, Klick oben mittig, Enter → Loch (M3 Durchgang Ø 3,6, Startwerte), dicht
 test("Bohrung in Netzkörper: L, Klick oben mittig, Enter → V = 8 000 − 64,8π (rel. 2e-3), dicht, bleibt Netz", async () => {
   const id = await anlegen("Klotz", WUERFEL([0, 60, 10], 20));
   await ruhig();

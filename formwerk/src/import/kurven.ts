@@ -1,4 +1,4 @@
-// Kurven aus SVG/DXF (F0-2): eben in (u, v), Datei-Einheiten. Linien, Bögen (exakt: drei Punkte), Kreise, Polylinien
+// Kurven aus SVG/DXF: eben in (u, v), Datei-Einheiten. Linien, Bögen (exakt: drei Punkte), Kreise, Polylinien
 // und Splines (interpolierend) – genau die Kurvenarten des Kerns (kern2/protokoll.ts KurvenDef). aufEbene() rechnet in mm
 // auf eine Ebene der Welt um (XY oben, XZ vorne, YZ rechts); Kurven einer Ebene bilden dort zusammen die Regionen.
 
@@ -19,7 +19,7 @@ export const EBENEN: Record<EbenenWahl, { name: string; ebene: Ebene }> = {
   yz: { name: "YZ (rechts)", ebene: { ursprung: [0, 0, 0], normale: [1, 0, 0], xRichtung: [0, 1, 0] } },
 };
 
-// Bogen aus DXF-Bulge (Blender-Erkenntnis 06 §35): halbe Sehne a, Sehnenhöhe s = a·|bulge|, Radius (s² + a²)/(2s).
+// Bogen aus DXF-Bulge (wie Blender): halbe Sehne a, Sehnenhöhe s = a·|bulge|, Radius (s² + a²)/(2s).
 // Positiver Bulge = gegen den Uhrzeigersinn von a nach b – die Bogenmitte liegt dann rechts der Sehne (Richtung a→b).
 export function bulgeBogen(a: P2, b: P2, bulge: number): Kurve2D {
   const dx = b[0] - a[0], dy = b[1] - a[1];

@@ -1,4 +1,4 @@
-// F9 Armierung in der echten App (Stufe 2, F09 §tests „E2E Stufe 2“): drei Quader per Skript, Strg+A, Leertaste
+// Armierung in der echten App: drei Quader per Skript, Strg+A, Leertaste
 // „armierung“ → Hinweis „Kanal Ø 8,6 · 3 Teile · 2 Fugen“ (offen, Startwerte), Vorschau (Kanalrohr), p → liegend 8,5,
 // d → nächster Stab ohne Neustart, Enter = ein Schritt mit Platzhalter, Strg+Z zurück, Esc ohne Schritt; Netzkörper per
 // Oberfläche; die Hilfe-Beispiele über den echten Fernsocket.

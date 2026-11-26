@@ -1,23 +1,23 @@
-// Befehls-Rahmen (Fahrplan Abschnitt A, nach Plasticity): Ein Befehl ist eine async-Funktion mit Kontext.
+// Befehls-Rahmen (nach dem Vorbild von Plasticity): Ein Befehl ist eine async-Funktion mit Kontext.
 // Er wartet auf Eingaben (Punkt in der Ansicht, Auswahl, getippte Zahlen), zeigt Vorschauen und übernimmt am
 // Ende genau einen Schritt in den Verlauf. Abbrechen (Escape, neuer Befehl) wirft `Abbruch` in den wartenden
 // Befehl; alles, was er belegt hat (Vorschau-Handles, Gizmos, Hilfslinien), räumt der Rahmen weg.
 //
 // Die Ansicht und die Befehlsleiste erfüllen die `anforderung` (Signal) – so bleibt der Rahmen ohne DOM testbar.
 //
-// Erweiterung für Bohrung und Fernsteuerung (entwurf/kritik.md §4.1, alles additiv): Optionsgruppen mit
+// Erweiterung für Bohrung und Fernsteuerung (alles additiv): Optionsgruppen mit
 // Zyklustasten, Zusatzinfo, Fang-Filter, Herkunft (Nutzer/Fern), Ablehnung einer Antwort ohne Befehlsende,
 // ein Laufergebnis aus `starten` und ereignisgesteuertes Warten auf die nächste Anforderung für Skripte.
 //
-// Rahmen-Kern G2a (entwurf/plan-ideen-1-10.md §2.1, alles additiv – vorhandene Befehle laufen unverändert):
+// Rahmen-Kern (alles additiv – vorhandene Befehle laufen unverändert):
 // - Feldarten zahl/text/schalter/regler/datei, Ort Leiste/Seite, Abschnitte, min/max/schritt, Profilwerte.
 // - Antworten { art: "feld" } (ein Feld geändert, ohne Enter) und { art: "text" } (Enter im Textfeld der Leiste).
 // - Prüfung gegen die Felder (antwortPruefen/feldAntwort, eine Logik für Oberfläche und Fern-Kurzschrift): bekanntes
 //   Feld, passende Art, min/max – sonst kommt die Antwort nicht an, die Frage zeigt den Grund.
-// - Gleichheitsregel (§1.3 Nr. 4): Enter mit unveränderten Werten = fertig – in antworten(), also für den Nutzer;
+// - Gleichheitsregel: Enter mit unveränderten Werten = fertig – in antworten(), also für den Nutzer;
 //   Skripte sagen „fertig“ ausdrücklich (ein „breite=40“ bei schon 40 beendet so nie still den Befehl).
-// - Befehls-Undo (F2-Fund F4): `rueckgaengig` nennt die Option, die Strg+Z im Befehl auslöst.
-// - Greifen-Teile (Gr2, greifen-synthese.md §4): Kontext.parameter, uebernehmen {ersetzen}, getippt/eingabe,
+// - Befehls-Undo: `rueckgaengig` nennt die Option, die Strg+Z im Befehl auslöst.
+// - Greifen-Teile: Kontext.parameter, uebernehmen {ersetzen}, getippt/eingabe,
 //   feldSchluessel, Befehl.intern, Anforderung zug/zugEbene/fangOhne/raster/feldStart, Punkt roh/fein/frei und die
 //   Hook-Typen der Ansicht (Kontextmenü, Doppelklick, Verbund).
 
@@ -50,7 +50,7 @@ export class Zeitlimit extends Error {
   }
 }
 
-// Feldarten (G2a). Ohne `art` ist ein Feld eine Zahl wie bisher. Wie ein Feld antwortet:
+// Feldarten. Ohne `art` ist ein Feld eine Zahl wie bisher. Wie ein Feld antwortet:
 //   zahl      in der Leiste: Enter schickt alle Zahlenfelder der Leiste als { art: "werte" } (wie bisher);
 //             auf der Seite (ort „seite“): Enter im Feld schickt { art: "feld" } nur für dieses Feld
 //   text      im ersten Textfeld der Leiste: Enter schickt { art: "text" } (Text-Antwort); sonst { art: "feld" }
@@ -72,21 +72,25 @@ export interface Feld {
   wert?: number; // zahl/regler: Vorgabe bzw. aktueller Wert aus der Mausbewegung (Gleichheitsregel)
   leer?: number; // gilt, wenn das Feld leer bleibt (z. B. 0 beim Verschieben: nur Y tippen geht)
   platzhalter?: string; // grauer Text im leeren Feld, z. B. „durch“ bei der Bohrtiefe
-  // ── G2a, alles optional ──
+  // ── Rahmen-Kern, alles optional ──
   id?: string; // Schlüssel für { art: "feld" } und die Fern-Kurzschrift „id=wert“; fehlt = name
   art?: FeldArt; // fehlt = „zahl“
   text?: string; // text/datei: aktueller Text bzw. Pfad (Gleichheitsregel beim Textfeld der Leiste)
   an?: boolean; // schalter: aktueller Zustand
   ort?: "leiste" | "seite"; // Befehlsleiste (Vorgabe) oder rechte Spalte (Panel)
-  abschnitt?: string; // Überschrift im Panel, z. B. „Maße“, „Deckel“ (F3, F5)
+  abschnitt?: string; // Überschrift im Panel, z. B. „Maße“, „Deckel“
   min?: number; // zahl/regler: kleinster erlaubter Wert
   max?: number; // zahl/regler: größter erlaubter Wert
   schritt?: number; // zahl/regler: Raster des Schiebers bzw. der Pfeiltasten
-  // F13 (0.8.6): fester Startwert des Parameters (daten/startwerte.ts) – die Oberfläche zeigt „◇ Startwert 0,2“, ein
+  // 0.8.6: fester Startwert des Parameters (daten/startwerte.ts) – die Oberfläche zeigt „◇ Startwert 0,2“, ein
   // Klick darauf setzt das Feld zurück (früher `profilwert`)
   startwert?: number;
   endungen?: string[]; // datei: erlaubte Endungen („.ttf“, „.otf“ …), fehlt = alle
   dialog?: { titel: string; endungen: string[] }; // datei: Knopf „Wählen …“ im Panel (Dialog nur für Bilder und SVG)
+  // Nur Oberfläche: „Geführt“ zeigt das Feld erst unter „Mehr“; die übrigen Anordnungen wie bisher. Gilt nur für Felder
+  // der rechten Spalte (ort: "seite") – Zahlenfelder der Leiste klappt die Befehlsleiste nicht ein, weil tastatur.ts
+  // die getippten Werte der Reihe nach aus den sichtbaren Feldern der Leiste liest.
+  erweitert?: true;
 }
 
 export interface Punkt {
@@ -95,19 +99,19 @@ export interface Punkt {
   objekt?: string; // getroffenes Objekt
   tag?: number; // getroffene Fläche/Kante
   normale?: Vec3; // Flächennormale am Treffer
-  // Greifen (Gr2), nur Oberfläche – Skripte geben fertige Punkte
+  // Greifen, nur Oberfläche – Skripte geben fertige Punkte
   roh?: Vec3; // Punkt vor Fang und Raster (Feinmodus rechnet damit ohne Sprung weiter)
   fein?: boolean; // Umschalt gehalten: 1/10 der Mausstrecke
   frei?: boolean; // Strg gehalten: Fang und Raster aus
-  // F11 A1, nur Oberfläche: woraus der Fang kam (Teil B leitet daraus Skizzen-Bedingungen ab), Tooltip-Text
+  // Nur Oberfläche: woraus der Fang kam (die Skizze leitet daraus Bedingungen ab), Tooltip-Text
   // („Mitte · Kante von ‚Platte‘“) und – bei Bewegungen – die Fensterkoordinaten des Zeigers (Drehen: Bildwinkel)
   quelle?: PunktQuelle;
   fangText?: string;
   bildschirm?: { x: number; y: number };
 }
 
-// Herkunft eines gefangenen Punkts (F11 §2): Punkt/Kante/Fläche eines Objekts oder eine Hilfslinie; Schnitt = Kante mit
-// `zweites`. `element` gehört den Skizzen (Teil B).
+// Herkunft eines gefangenen Punkts: Punkt/Kante/Fläche eines Objekts oder eine Hilfslinie; Schnitt = Kante mit
+// `zweites`. `element` gehört den Skizzen.
 export interface PunktQuelle {
   objekt?: string;
   art: "punkt" | "kante" | "flaeche" | "hilfslinie";
@@ -116,7 +120,7 @@ export interface PunktQuelle {
   zweites?: { objekt: string; tag?: number; element?: number };
   richtung?: Vec3;
   von?: Vec3; // Hilfslinie: ihr Ursprung (Merkpunkt bzw. voriger Punkt) – Skizzen leiten daraus waagrecht-/senkrechtPunkte ab
-  // Schnitt zweier Hilfslinien: die zweite (F11 B2 – beide werden zu Bedingungen); Hilfslinie × Kante trägt `von` der Linie
+  // Schnitt zweier Hilfslinien: die zweite (beide werden zu Bedingungen); Hilfslinie × Kante trägt `von` der Linie
   zweiteLinie?: { von: Vec3; richtung: Vec3 };
 }
 
@@ -143,6 +147,7 @@ export interface WahlGruppe {
   ort?: "leiste" | "seite"; // Befehlsleiste (Vorgabe) oder rechte Spalte (Nebensachen)
   abschnitt?: string; // Überschrift im Panel (nur ort: "seite"), wie Feld.abschnitt – ReglerPanel.tsx ordnet die Gruppe dort ein
   liste?: boolean; // 1.1: Optionen untereinander mit langen Namen (Befundliste der Kollisionsprüfung), nur ort: "seite"
+  erweitert?: true; // nur Oberfläche, wie Feld.erweitert: in „Geführt“ erst unter „Mehr“ (Leiste und rechte Spalte)
 }
 
 // Zusatzinfo als Name/Wert-Zeile (errechnete Maße mit Norm-Quelle); ohne Namen eine freie Zeile
@@ -157,11 +162,11 @@ export type Antwort =
   | { art: "fertig" } // Enter ohne Eingabe (z. B. Polylinie beenden)
   | { art: "achse"; achse: "x" | "y" | "z" } // x/y/z gedrückt (nur wenn `achsen`)
   | { art: "wahl"; wert: string; gruppe?: string } // Option aus `wahl` (ohne gruppe) oder aus einer Gruppe
-  // G2a: ein Feld geändert, ohne Enter (Regler, Schalter, Datei, Felder der Seite). `feld` = Feld.id ?? Feld.name;
+  // ein Feld geändert, ohne Enter (Regler, Schalter, Datei, Felder der Seite). `feld` = Feld.id ?? Feld.name;
   // der Wert passt zur Art (Zahl, Text/Pfad, true/false). Die Frage endet damit, der Befehl fragt neu.
   | { art: "feld"; feld: string; wert: FeldWert }
-  | { art: "text"; text: string } // G2a: Enter im Textfeld der Leiste (Text-Antwort)
-  // F11 B5 (Trimmen per Ziehen): ein Strich mit gedrückter Maus – die Zeigerpunkte des Zugs in ihrer Reihenfolge
+  | { art: "text"; text: string } // Enter im Textfeld der Leiste (Text-Antwort)
+  // Trimmen per Ziehen: ein Strich mit gedrückter Maus – die Zeigerpunkte des Zugs in ihrer Reihenfolge
   // `klicks` setzt der Befehl: dieselbe Wirkung als Klicks nacheinander (Rezepte schreiben den Strich so auf)
   | { art: "strich"; punkte: Punkt[]; klicks?: Punkt[] };
 
@@ -178,19 +183,21 @@ export interface Anforderung {
   gruppen?: WahlGruppe[]; // Optionsgruppen, je Gruppe genau eine `an`
   info?: string | InfoZeile[]; // Zusatz unter dem Hinweis bzw. rechts; einheitlich lesen mit infoZeilen()
   fang?: string[]; // erlaubte Fangarten (Werte von Punkt.fang, z. B. ["Zentrum"]); fehlt = alle
-  // F11 A1: Ebene, in der ein Zeichenbefehl zeichnet – Raster in ihren Koordinaten (relativ zu ihrem Ursprung),
+  // Ebene, in der ein Zeichenbefehl zeichnet – Raster in ihren Koordinaten (relativ zu ihrem Ursprung),
   // Hilfslinien entlang ihrer u/v. Fehlt: Raster auf der getroffenen Ebene, Hilfslinien entlang Welt-X/Y/Z
   zeichenEbene?: Ebene;
-  // F11 A1: false = keine Hilfslinien durch die Basis (Gegenecke eines Rechtecks: auf der Linie hätte es keine Fläche)
+  // false = keine Hilfslinien durch die Basis (Gegenecke eines Rechtecks: auf der Linie hätte es keine Fläche)
   basisHilfslinien?: boolean;
   quelle?: Quelle; // setzt der Rahmen: wer den Befehl gestartet hat
   // Setzt der Rahmen (k.ablehnen): die letzte Antwort passte nicht, die Frage gilt weiter
   abgelehnt?: { grund: string };
-  // Befehls-Undo (G2a, F2-Fund F4): Wert einer Option aus `wahl`, die Strg+Z während dieser Frage auslöst (z. B.
+  // Befehls-Undo: Wert einer Option aus `wahl`, die Strg+Z während dieser Frage auslöst (z. B.
   // „zurueck“ = letztes Loch weg) – statt den Befehl abzubrechen und den vorigen Szenen-Schritt zurückzunehmen.
   // Die Tastatur fragt rueckgaengigAntwort(); fehlt es, bleibt Strg+Z wie bisher.
   rueckgaengig?: string;
-  // ── Greifen (Gr2), nur Oberfläche – nicht im Fern-Abbild ──
+  // ── Greifen, nur Oberfläche – nicht im Fern-Abbild ──
+  schritt?: { nummer: number; von: number }; // „Schritt 1 von 2“ vor dem Hinweis
+  okText?: string; // Beschriftung des OK-Knopfs („Loch bohren“); fehlt = „OK“ (Leiste) bzw. „Anwenden“ (Karte)
   zug?: boolean; // Maus gedrückt: Loslassen beantwortet die Frage (Ziehen)
   zugEbene?: Ebene; // die Ansicht liefert Punkte auf dieser Ebene (Ziehen in der Ebene)
   fangOhne?: string[]; // gezogene Objekte: kein Selbsttreffer, kein Fang auf die eigenen alten Ecken
@@ -198,7 +205,7 @@ export interface Anforderung {
   feldStart?: () => number; // Feld, in das die erste getippte Ziffer springt (dominante Achse); fehlt = 0
   beiBewegung?: (p: Punkt) => void; // Vorschau während die Maus sich bewegt
   beiEingabe?: (werte: (number | null)[]) => void; // Vorschau während getippt wird
-  // F11 B5, nur Oberfläche: Ziehen mit gedrückter Maus ist hier ein Strich statt eines Klicks. Die Ansicht meldet die
+  // Nur Oberfläche: Ziehen mit gedrückter Maus ist hier ein Strich statt eines Klicks. Die Ansicht meldet die
   // Punkte des Strichs bisher (Vorschau) und beantwortet beim Loslassen mit { art: "strich" }; Esc, Rechtsklick und
   // ein verlorener Zeiger verwerfen nur den Strich (leere Liste an `strich`), die Frage gilt weiter.
   strich?: (punkte: readonly Punkt[]) => void;
@@ -219,12 +226,18 @@ export interface Kontext {
   // `ersetzen`: ersetzt den letzten eigenen Schritt dieses Laufs (ein Undo-Schritt, z. B. Duplizieren + Verschieben).
   // Hat der Lauf noch keinen Schritt, wird es ein neuer – ein Befehl schluckt nie den Schritt eines anderen.
   uebernehmen(name: string, neu: Zustand, o?: { ersetzen?: boolean }): void;
-  // Wartet auf eine Eingabe; wirft Abbruch, wenn der Befehl abgebrochen wird
-  frage(a: Omit<Anforderung, "beantworten">): Promise<Antwort>;
+  // Wartet auf eine Eingabe; wirft Abbruch, wenn der Befehl abgebrochen wird. Nur Oberfläche: `o.danach` nennt die
+  // Zahlenfelder, nach denen der Befehl gleich danach fragt (Quader: nach Breite und Tiefe die „Höhe“) – mehr Maße im
+  // letzten Feld, als Felder da sind („40 20 15“), gehen dann der Reihe nach an die nächste Frage (folgeFelder).
+  frage(a: Omit<Anforderung, "beantworten">, o?: { danach?: string[] }): Promise<Antwort>;
   // Die Antwort passt nicht (Klick neben den Körper …): die offene Frage – sonst die nächste – bekommt
   // `abgelehnt`. Der Befehl läuft weiter. Bewusst keine Fehler-Meldung: Skripte sehen die Ablehnung an der
   // Anforderung (Fern: antwort_passt_nicht) statt still ein Loch zu wenig zu bohren.
   ablehnen(grund: string): void;
+  // Die Ablehnung gilt nicht mehr (die Eingabe ist wieder gültig): die offene Frage – sonst die nächste – zeigt keinen
+  // Grund mehr. Mit `grund` nur, wenn genau dieser Grund dasteht. Optional: Kontexte, die einen Lauf nachbauen, haben es
+  // nicht.
+  ablehnungZuruecknehmen?(grund?: string): void;
   // Handle, das gerade nur der Befehl kennt (Vorschau) – Aufräumen darf es nicht freigeben
   belegen(h: Handle): void;
   freigeben(h: Handle): void;
@@ -251,8 +264,8 @@ export const aktiv = signal<{ id: string; name: string; quelle: Quelle } | null>
 export const anforderung = signal<Anforderung | null>(null);
 export const zuletzt = signal<string[]>([]); // zuletzt ausgeführte Befehle, neueste zuerst (ohne interne)
 // `punkt`: Weltpunkt, den die Ansicht als Hilfspunkt zeigt, solange die Meldung steht (z. B. Scharnier-Anschlag).
-// „warnung“ (F13 A3): etwas ist anders als verlangt, aber gegangen (z. B. Zeichenebene angehoben) – die Fernsteuerung
-// meldet sie bis F12 als „info“
+// „warnung“: etwas ist anders als verlangt, aber gegangen (z. B. Zeichenebene angehoben) – die Fernsteuerung
+// meldete sie vor Fern-Protokoll 2 als „info“
 // `fluechtig` (1.1): Fortschritt eines laufenden Befehls – steht nur in der Meldungszeile, nicht im Meldungs-Log und
 // nicht als Ereignis der Fernsteuerung (die bekommt ihn als $/fortschritt); sonst verdrängte er dort alles andere
 export const meldung = signal<{ text: string; art: "info" | "warnung" | "fehler"; punkt?: Vec3; fluechtig?: true } | null>(null);
@@ -263,7 +276,7 @@ export const MELDUNG_DAUER: Readonly<Record<"info" | "warnung" | "fehler", numbe
 export function meldungAufraeumen() {
   if (meldung.peek()) meldung.value = null;
 }
-// Getipptes in den Feldern der offenen Frage (Gr2): `eingabe` = die Zahlen wie bei beiEingabe (für das Maß-HUD),
+// Getipptes in den Feldern der offenen Frage: `eingabe` = die Zahlen wie bei beiEingabe (für das Maß-HUD),
 // `getippt` = mindestens ein Feld hat eine Zahl → Loslassen beim Ziehen wartet auf Enter. Gesetzt über die Hülle
 // um beiEingabe (jede Frage hat sie), zurück bei einer Frage mit neuem feldSchluessel und am Befehlsende.
 export const getippt = signal(false);
@@ -272,15 +285,23 @@ export const eingabe = signal<(number | null)[]>([]);
 export interface Umgebung {
   kern: () => KernV2;
   zustand: () => Zustand;
-  // `ersetzen`: den aktuellen Verlaufsschritt ersetzen statt einen neuen anzulegen (Verlauf.ersetzen, S1)
+  // `ersetzen`: den aktuellen Verlaufsschritt ersetzen statt einen neuen anzulegen (Verlauf.ersetzen)
   uebernehmen: (name: string, neu: Zustand, o?: { ersetzen?: boolean }) => void;
 }
 let umgebung: Umgebung | null = null;
 export function rahmenEinrichten(u: Umgebung) {
   umgebung = u;
 }
+// Kann ein Befehl jetzt starten? Solange die Umgebung noch keinen Kern liefert (kurz nach dem Start der App), nicht.
+export function kernDa(): boolean {
+  try {
+    return !!umgebung?.kern();
+  } catch {
+    return false;
+  }
+}
 
-// F12 F4 (Aw6): Bevor der Befehl eines Nutzers ein Ergebnis übernimmt, darf ein Haken fragen – z. B. ob eine Direkt-
+// Bevor der Befehl eines Nutzers ein Ergebnis übernimmt, darf ein Haken fragen – z. B. ob eine Direkt-
 // bearbeitung an einem Rezept-Teil als Schritt ins Rezept gehört. Der Haken gibt null (nichts zu fragen, sofort
 // übernehmen) oder ein Versprechen: „uebernehmen“ übernimmt wie sonst, „verwerfen“ übernimmt nichts (der Haken hat sich
 // selbst darum gekümmert, auch erst nach dem Ende des Befehls: nachBefehl). Gefragt wird mit k.frage – die Leiste zeigt
@@ -319,6 +340,13 @@ interface Lauf {
 }
 const herkunft = new WeakMap<Anforderung, Lauf>(); // zu welchem Lauf eine Anforderung gehört
 const abweisen = new WeakMap<Anforderung, (grund: string) => void>(); // k.ablehnen des Laufs (für antworten())
+const zuruecknehmen = new WeakMap<Anforderung, (grund: string) => void>(); // k.ablehnungZuruecknehmen des Laufs
+const folge = new WeakMap<Anforderung, readonly string[]>(); // k.frage(…, { danach })
+// Die Zahlenfelder, nach denen der Befehl nach dieser Frage gleich fragt (k.frage mit `danach`); sonst leer
+export const folgeFelder = (f: Anforderung | null): readonly string[] => (f && folge.get(f)) ?? [];
+// Grund der letzten Abweisung einer Eingabe der Oberfläche (antworten, eingabeAbweisen): Tippt der Nutzer weiter,
+// nimmt eingabeZuruecknehmen() genau ihn zurück – eine Ablehnung des Befehls bleibt stehen
+let eingabeGrundText: string | null = null;
 let juengster: Lauf | null = null;
 
 // `fertig` fehlt nur, solange der Befehl synchron anläuft (laufend steht vorher, sonst fände ein synchron
@@ -364,16 +392,35 @@ export function antworten(a: Antwort) {
   if (!f) return false;
   const r = antwortPruefen(f, a);
   if (!r.ok) {
-    abweisen.get(f)?.(r.grund);
+    eingabeAbweisen(r.grund);
     return false;
   }
   f.beantworten(a.art === "feld" ? r.antwort : gleichheitsRegel(f, r.antwort));
   return true;
 }
 
+// Die Oberfläche weist eine Eingabe ab, bevor sie beim Befehl ankommt (keine Zahl, zu viele Maße, leeres Feld): die
+// offene Frage zeigt den Grund wie bei k.ablehnen, der Befehl läuft weiter. false: keine Frage offen.
+export function eingabeAbweisen(grund: string): boolean {
+  const f = anforderung.peek();
+  const ab = f && abweisen.get(f);
+  if (!ab) return false;
+  eingabeGrundText = grund;
+  ab(grund);
+  return true;
+}
+// Der Nutzer tippt weiter: ein Grund aus eingabeAbweisen (bzw. antworten) gilt nicht mehr. Andere Gründe bleiben.
+export function eingabeZuruecknehmen(): void {
+  const f = anforderung.peek();
+  const grund = eingabeGrundText;
+  if (!f || grund === null) return;
+  eingabeGrundText = null;
+  zuruecknehmen.get(f)?.(grund); // nur, wenn genau dieser Grund noch dasteht
+}
+
 // Startet einen Befehl. Ein laufender wird vorher abgebrochen (und sein Aufräumen abgewartet). Bestehende
 // Aufrufer (`void starten(id)`) bleiben gültig; Skripte und die Fernsteuerung lesen das Ergebnis.
-// `parameter` kommt als k.parameter beim Befehl an (Gr2). Ein interner Befehl (Befehl.intern, z. B. Ziehen) wird
+// `parameter` kommt als k.parameter beim Befehl an. Ein interner Befehl (Befehl.intern, z. B. Ziehen) wird
 // nie der „jüngste“ Lauf, dem naechsteAnforderung() ohne Anker folgt – ein Skript hängt sich nicht an ihn.
 // Befehle, die die gewählten Objekte löschen bzw. bewegen (Objekt-Sperre)
 const SPERRE_VORHER: Readonly<Record<string, "loeschen" | "bewegen">> = {
@@ -437,14 +484,16 @@ async function laufen(id: string, lauf: Lauf, parameter: unknown, name?: string,
       return fehlerMelden(e);
     }
   }
-  const gegeben: Antwort[] = []; // F12 F4: die Antworten des Nutzers (für „als Schritt ins Rezept übernehmen“)
-  let uebernahmeKette: Promise<void> = Promise.resolve(); // F12 F4: gefragte Übernahmen, der Reihe nach
-  let offen: { f: Anforderung } | null = null; // die gezeigte Frage dieses Laufs (ablehnen ersetzt ihr Objekt)
+  const gegeben: Antwort[] = []; // die Antworten des Nutzers (für „als Schritt ins Rezept übernehmen“)
+  let uebernahmeKette: Promise<void> = Promise.resolve(); // gefragte Übernahmen, der Reihe nach
+  let offen: { f: Anforderung; danach?: readonly string[] } | null = null; // die gezeigte Frage dieses Laufs (ablehnen ersetzt ihr Objekt)
   let ausstehend: { grund: string } | undefined; // Ablehnung ohne offene Frage: gilt für die nächste
 
-  const zeigen = (f: Anforderung) => {
+  const zeigen = (f: Anforderung, danach?: readonly string[]) => {
     herkunft.set(f, lauf);
+    if (danach?.length) folge.set(f, danach);
     abweisen.set(f, (grund) => k.ablehnen(grund)); // k steht, bevor die erste Frage gezeigt wird
+    zuruecknehmen.set(f, (grund) => k.ablehnungZuruecknehmen!(grund));
     // Neue Felder (anderer Hinweis, andere Felder, andere Gruppenwahl): Getipptes gilt nicht mehr
     const schluessel = feldSchluessel(f);
     if (schluessel !== eingabeSchluessel) {
@@ -503,7 +552,7 @@ async function laufen(id: string, lauf: Lauf, parameter: unknown, name?: string,
           },
         );
     },
-    frage(a) {
+    frage(a, o) {
       if (steuerung.signal.aborted) return Promise.reject(abbruchAus(steuerung.signal));
       return new Promise<Antwort>((erfuellen, verwerfen) => {
         // Vergleich über `diese.f`, nicht über das erste Objekt: ablehnen() ersetzt es durch eine Kopie
@@ -515,24 +564,34 @@ async function laufen(id: string, lauf: Lauf, parameter: unknown, name?: string,
         const abbruch = () => (weg(), verwerfen(abbruchAus(steuerung.signal)));
         const abgelehnt = ausstehend ?? a.abgelehnt;
         ausstehend = undefined;
-        // Hülle um beiEingabe (Gr2): Getipptes für getippt/eingabe merken, dann die Vorschau des Befehls
+        // Hülle um beiEingabe: Getipptes für getippt/eingabe merken, dann die Vorschau des Befehls
         const beiEingabe = (w: (number | null)[]) => {
           eingabe.value = [...w];
           getippt.value = w.some((v) => v !== null);
           a.beiEingabe?.(w);
         };
-        const diese = { f: { ...a, quelle: lauf.quelle, ...(abgelehnt && { abgelehnt }), beiEingabe, beantworten: (x: Antwort) => (weg(), gegeben.push(x), erfuellen(x)) } as Anforderung };
+        const diese = { f: { ...a, quelle: lauf.quelle, ...(abgelehnt && { abgelehnt }), beiEingabe, beantworten: (x: Antwort) => (weg(), gegeben.push(x), erfuellen(x)) } as Anforderung, danach: o?.danach };
         offen = diese;
         steuerung.signal.addEventListener("abort", abbruch, { once: true });
-        zeigen(diese.f);
+        zeigen(diese.f, diese.danach);
       });
     },
     ablehnen(grund) {
       if (steuerung.signal.aborted) return;
       if (offen && anforderung.peek() === offen.f) {
         offen.f = { ...offen.f, abgelehnt: { grund } }; // neues Objekt: das Signal feuert, beantworten bleibt gleich
-        zeigen(offen.f);
+        zeigen(offen.f, offen.danach);
       } else ausstehend = { grund };
+    },
+    ablehnungZuruecknehmen(grund) {
+      if (steuerung.signal.aborted) return;
+      const passt = (x: { grund: string } | undefined) => !!x && (grund === undefined || x.grund === grund);
+      if (passt(ausstehend)) ausstehend = undefined;
+      if (offen && anforderung.peek() === offen.f && passt(offen.f.abgelehnt)) {
+        const { abgelehnt: _weg, ...ohne } = offen.f;
+        offen.f = ohne as Anforderung; // neues Objekt wie bei ablehnen: das Signal feuert, beantworten bleibt gleich
+        zeigen(offen.f, offen.danach);
+      }
     },
     belegen(h) {
       belegt.add(h);
@@ -591,7 +650,7 @@ async function laufen(id: string, lauf: Lauf, parameter: unknown, name?: string,
 // Verfolgt wird der Lauf von `seit` (sonst der zuletzt gestartete): startet zwischendurch jemand anderes einen
 // Befehl, endet der verfolgte Lauf, und es kommt null statt der Frage des fremden Befehls. Eine Anforderung,
 // die schon da ist und nicht `seit` ist, kommt sofort – auch die abgelehnte Kopie von `seit`.
-// null = der Befehl ist zu Ende (fertig, abgebrochen, überholt, Fehler) oder es läuft keiner. Interne Befehle (Gr2)
+// null = der Befehl ist zu Ende (fertig, abgebrochen, überholt, Fehler) oder es läuft keiner. Interne Befehle
 // werden nie verfolgt: ohne Anker und ohne je gestarteten normalen Lauf kommt null, auch wenn ein interner fragt.
 // Wirft Zeitlimit nach `zeitlimitMs`, Abbruch, wenn `signal` abbricht (Verbindung weg) – der Befehl läuft weiter.
 // Ein Zeitlimit über LAENGSTE_UHR (≈ 24,8 Tage, also auch Infinity) oder NaN gilt als keins.
@@ -694,7 +753,7 @@ export function infoZeilen(info: Anforderung["info"]): InfoZeile[] {
   return typeof info === "string" ? info.split("\n").filter((z) => z.trim()).map((wert) => ({ wert })) : info;
 }
 
-// ── Felder (G2a): eine Logik für Oberfläche, Fernsteuerung und Tests ──────────────────────────────────────
+// ── Felder: eine Logik für Oberfläche, Fernsteuerung und Tests ──────────────────────────────────────
 
 type MitFeldern = Pick<Anforderung, "felder">;
 
@@ -815,7 +874,7 @@ export function antwortPruefen(a: MitFeldern, antwort: Antwort): Pruefung<Antwor
 // Rundungen bekommen eine winzige Toleranz.
 const gleich = (a: number, b: number) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(b));
 
-// Gleichheitsregel (§1.3 Nr. 4): Enter mit unveränderten Werten. Bei „werte“ entspricht jede Zahl dem angezeigten
+// Gleichheitsregel: Enter mit unveränderten Werten. Bei „werte“ entspricht jede Zahl dem angezeigten
 // `wert` ihres Zahlenfelds (ein Feld ohne `wert` dem, was es leer gilt: `leer`), und kein Feld mit `wert` fehlt;
 // mindestens ein Feld zeigt einen Wert. Bei „text“ ist der Text gleich dem Text des Textfelds der Leiste.
 export function unveraendert(a: MitFeldern, antwort: Antwort): boolean {
@@ -848,7 +907,7 @@ export function rueckgaengigAntwort(a: Pick<Anforderung, "rueckgaengig" | "wahl"
   return o && !o.gesperrt ? { art: "wahl", wert } : null;
 }
 
-// Schlüssel für das Zurücksetzen der Felder (Kopf.tsx hat noch eine eigene Kopie, G2b importiert ihn von hier): nur
+// Schlüssel für das Zurücksetzen der Felder (Kopf.tsx hat noch eine eigene Kopie, das Regler-Panel importiert ihn von hier): nur
 // ein neuer Hinweis, andere Felder (Id, Name, Art, Ort) oder eine andere Gruppenwahl setzen sie auf ihre Vorgaben.
 // Werte gehören nicht dazu: eine abgelehnte Antwort (gleiche Frage, neues Objekt), eine Mausbewegung oder ein neuer
 // `wert` nach einer Feld-Antwort lassen Getipptes stehen. Als JSON, damit „|“ oder „,“ in Namen nichts vermengen.
@@ -859,8 +918,15 @@ export function feldSchluessel(f: Pick<Anforderung, "hinweis" | "felder" | "grup
   return JSON.stringify([f.hinweis, felder, gruppen]);
 }
 
-// ── Hook-Typen der Ansicht (Gr2) ─────────────────────────────────────────────────────────────────────────
-// Die Ansicht (Spur A) ruft sie, Kontextmenü, Gruppen und Erzeuger hängen sich an – die Typen stehen hier, damit
+// Felder bzw. Gruppen mit `erweitert` von den übrigen trennen (Befehlsleiste und rechte Spalte): `einklappen` = false
+// gibt alles als `sofort`, sonst stehen die erweiterten unter `mehr`; die Reihenfolge bleibt in beiden Teilen.
+export function erweitertTeilen<T extends { erweitert?: true }>(liste: readonly T[], einklappen: boolean): { sofort: T[]; mehr: T[] } {
+  if (!einklappen) return { sofort: [...liste], mehr: [] };
+  return { sofort: liste.filter((x) => !x.erweitert), mehr: liste.filter((x) => x.erweitert) };
+}
+
+// ── Hook-Typen der Ansicht ─────────────────────────────────────────────────────────────────────────
+// Die Ansicht ruft sie, Kontextmenü, Gruppen und Erzeuger hängen sich an – die Typen stehen hier, damit
 // beide Seiten sie ohne die Ansicht kennen. T ist der Treffer der Ansicht (ansicht2.ts `Treffer`).
 export interface ZeigerMod {
   umschalt: boolean;
@@ -872,7 +938,7 @@ export type DoppelklickHook<T> = (t: T, mod: ZeigerMod) => void; // Doppelklick:
 export type VerbundKarte = ReadonlyMap<string, readonly string[]>; // Objekt → alle Mitglieder seiner Gruppe
 
 // Zahleneingabe: deutsches Komma, einfache Ausdrücke (+ − × ÷ Klammern), Einheiten mm/cm/m/° werden verstanden, „%“
-// teilt durch 100 (Skalieren: „150%“ = Faktor 1,5, F11 A3). Seit 1.0 auch die Funktionen der Rezept-Ausdrücke (min max abs
+// teilt durch 100 (Skalieren: „150%“ = Faktor 1,5). Seit 1.0 auch die Funktionen der Rezept-Ausdrücke (min max abs
 // round sqrt, pi – rezepte/ausdruck.ts): in einem Funktionsaufruf trennt das Komma die Argumente wie dort („max(1,5)“ =
 // max(1; 5)); steht in der Klammer ein „;“, trennt das Semikolon und das Komma ist wieder Dezimalkomma („max(1,5; 2)“ = 2).
 // Außerhalb von Funktionen bleibt das Komma Dezimalkomma. kommaHinweis nennt den Fall für das Eingabefeld.
@@ -954,6 +1020,81 @@ export function zahlLesen(text: string): number | null {
   }
 }
 
+// Mehrere Maße in einem Feld trennen: Leerraum, „;“ oder der Buchstabe „x“ zwischen zwei Maßen – außerhalb von Klammern
+// („max(1; 5) 20“ sind zwei Maße). Eine Einheit darf mit Abstand hinter ihrer Zahl stehen („40 mm 20 mm“).
+const EINHEIT_ALLEIN = /^(mm|cm|m|°|grad|%)$/i;
+function massTeile(text: string): string[] {
+  const t = text.trim();
+  const teile: string[] = [];
+  let tiefe = 0;
+  let teil = "";
+  const ablegen = () => {
+    const x = teil.trim();
+    if (x && EINHEIT_ALLEIN.test(x) && teile.length) teile[teile.length - 1] += x;
+    else if (x) teile.push(x);
+    teil = "";
+  };
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i]!;
+    if (c === "(") tiefe++;
+    else if (c === ")") tiefe--;
+    const mal = (c === "x" || c === "X") && /[\d.)]\s*$/.test(t.slice(0, i)) && /^\s*[\d.(-]/.test(t.slice(i + 1));
+    if (tiefe === 0 && (c === " " || c === ";" || mal)) ablegen();
+    else teil += c;
+  }
+  ablegen();
+  return teile;
+}
+
+/**
+ * Die getippten Texte der Zahlenfelder der Leiste, je Feld einer: Stehen in EINEM Feld mehrere Maße („40 20“, „40x20“,
+ * „40;20“ – wie im Terminal, und wie Tour und Hilfe es sagen), füllen sie dieses und die folgenden Felder. Ein Text, der
+ * für sich schon eine Zahl oder Rechnung ist („40 + 20“, „40×20“ = 800), bleibt unberührt – was bisher galt, gilt weiter.
+ * { ok: false, feld }: dieses Feld ist weder eine Zahl noch eine passende Reihe von Maßen (zu viele für die übrigen Felder);
+ * `warum` und `text` sagen, was nicht passt (eingabeSatz macht daraus den Satz an der Leiste).
+ * `o.danach`: so viele Zahlen fragt der Befehl gleich danach (folgeFelder) – was über das letzte Feld hinausgeht,
+ * steht dann in `rest` statt abgewiesen zu werden.
+ */
+export type Verteilung = { ok: true; texte: string[]; rest: string[] } | { ok: false; feld: number; warum: "keine_zahl" | "zu_viele"; text: string };
+export function zahlenVerteilen(texte: readonly string[], o: { danach?: number } = {}): Verteilung {
+  const aus = texte.map((t) => t.trim());
+  const rest: string[] = [];
+  for (let i = 0; i < aus.length; i++) {
+    const t = aus[i]!;
+    if (t === "" || zahlLesen(t) !== null) continue;
+    const teile = massTeile(t);
+    if (teile.length < 2) return { ok: false, feld: i, warum: "keine_zahl", text: t };
+    const unsinn = teile.find((x) => zahlLesen(x) === null);
+    if (unsinn !== undefined) return { ok: false, feld: i, warum: "keine_zahl", text: unsinn };
+    const platz = aus.length - i;
+    if (teile.length > platz + (o.danach ?? 0)) return { ok: false, feld: i, warum: "zu_viele", text: t };
+    for (const [j, x] of teile.entries()) (j < platz ? (aus[i + j] = x) : rest.push(x));
+    i += teile.length - 1;
+  }
+  return { ok: true, texte: aus, rest };
+}
+
+// Namen als Aufzählung: „Breite“, „Breite und Tiefe“, „Breite, Tiefe und Höhe“
+const aufzaehlen = (namen: readonly string[]) => (namen.length < 2 ? (namen[0] ?? "") : `${namen.slice(0, -1).join(", ")} und ${namen.at(-1)}`);
+
+// Der Satz an der Leiste, wenn die Oberfläche eine Eingabe in den Zahlenfeldern abweist – was nicht geht und was
+// stattdessen zu tippen ist. `namen`: die Zahlenfelder der Leiste, `danach`: folgeFelder der Frage.
+export type EingabeFehler = { warum: "keine_zahl" | "zu_viele"; feld: number; text: string } | { warum: "fehlt"; feld: number } | { warum: "leer"; punkt: boolean };
+export function eingabeSatz(e: EingabeFehler, namen: readonly string[], danach: readonly string[] = []): string {
+  switch (e.warum) {
+    case "keine_zahl":
+      return `„${e.text}“ ist keine Zahl – tipp nur Ziffern, zum Beispiel 15`;
+    case "zu_viele": {
+      const frei = [...namen.slice(e.feld), ...danach];
+      return `Zu viele Zahlen – hier ${frei.length === 1 ? "gehört" : "gehören"} nur ${aufzaehlen(frei)} hinein`;
+    }
+    case "fehlt":
+      return `${namen[e.feld] ?? "Ein Feld"} fehlt – tipp dort eine Zahl`;
+    case "leer":
+      return `Noch keine Zahl getippt – tipp ${aufzaehlen(namen)}${e.punkt ? " oder klick in die Ansicht" : ""}`;
+  }
+}
+
 // Steht ab `von` bis zur schließenden Klammer (gleiche Tiefe) ein „;“?
 function semikolonInKlammer(t: string, von: number): boolean {
   let tiefe = 0;
@@ -968,7 +1109,7 @@ function semikolonInKlammer(t: string, von: number): boolean {
   return false;
 }
 
-// Hinweis fürs Eingabefeld (1.0, Louis: „Komma bleibt Argument-Trenner, aber sag es“): ein Funktionsaufruf ohne „;“, in dem
+// Hinweis fürs Eingabefeld (1.0; das Komma bleibt Argument-Trenner, der Hinweis sagt es): ein Funktionsaufruf ohne „;“, in dem
 // ein Komma zwischen zwei Ziffern steht, sieht nach Dezimalkomma aus, trennt aber Argumente –
 // „max(1,5) = max(1; 5) – für 1,5 schreibe 1.5“. null: nichts mehrdeutig.
 export function kommaHinweis(text: string): string | null {

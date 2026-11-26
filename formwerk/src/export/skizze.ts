@@ -1,4 +1,4 @@
-// 2D-Export SVG/DXF (F0-3) – rein. Eingang sind Polylinien in Ebenenkoordinaten (u, v in mm, Sicht von +Normale):
+// 2D-Export SVG/DXF – rein. Eingang sind Polylinien in Ebenenkoordinaten (u, v in mm, Sicht von +Normale):
 // aus Kurvenkanten, dem Rand einer ebenen Fläche oder einem Ebenenschnitt (export/skizze-export.ts sammelt sie).
 // Hier: Kanten zu Zügen verketten, Kreise erkennen (Tessellierung → exakter Kreis, damit Ø maßgenau bleibt),
 // SVG (Y nach unten, physische Größe über width/height in mm) und DXF (AC1015: LWPOLYLINE mit Bulge, ARC, CIRCLE) schreiben.

@@ -468,7 +468,7 @@ async function fernServerStarten(o = {}) {
       zeitlimitMs: a.zeitlimit,
       verbindung: { id: a.v.id, client: a.v.client, cwd: a.v.cwd },
       datei: null,
-      // F12 B5: Fortschritt als Benachrichtigung $/fortschritt {id, anteil?, text} an die Verbindung – nur solange
+      // Fortschritt als Benachrichtigung $/fortschritt {id, anteil?, text} an die Verbindung – nur solange
       // der Aufruf läuft (nach Abbruch oder Antwort nicht mehr)
       fortschritt: (anteil, text) => {
         if (a.zustand !== "laeuft") return;
@@ -537,6 +537,14 @@ async function fernServerStarten(o = {}) {
       throw new FernFehler("params", "cwd muss ein absoluter Pfad sein");
     }
     if (p.protokoll !== undefined && !Number.isInteger(p.protokoll)) throw new FernFehler("params", "protokoll muss eine ganze Zahl sein");
+    // Andere Nummer = andere Namen und Bedeutungen auf der Leitung: klar abweisen, bevor der Client angemeldet wird
+    if (p.protokoll !== undefined && p.protokoll !== FERN_PROTOKOLL) {
+      throw new FernFehler(
+        "version",
+        `Der Client spricht Fern-Protokoll ${p.protokoll}, diese Formwerk-Version (${appVersion}) Protokoll ${FERN_PROTOKOLL} – bitte App und Brücke (MCP, Skripte) auf denselben Stand bringen`,
+        { app: appVersion, protokoll: p.protokoll, erwartet: FERN_PROTOKOLL, hinweis: "Formwerk und den MCP bzw. das Skript auf dieselbe Version bringen (Formwerk neu starten, MCP-Sitzung neu verbinden)" },
+      );
+    }
     if (p.client) a.v.client = p.client;
     if (p.cwd) a.v.cwd = path.resolve(p.cwd);
     kontext.verbindung = { id: a.v.id, client: a.v.client, cwd: a.v.cwd };

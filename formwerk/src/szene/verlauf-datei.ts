@@ -1,4 +1,4 @@
-// Verlauf im Projekt (F12 B3, Louis' Antwort Aw2): Beim Speichern wandern die letzten Schritte mit ins Projekt, beim
+// Verlauf im Projekt: Beim Speichern wandern die letzten Schritte mit ins Projekt, beim
 // Öffnen ist Rückgängig wieder da. Datei `Formwerk/verlauf.json` im 3MF (neben Metadata/formwerk.json – eine ältere
 // App lässt sie einfach liegen):
 //   { version: 1, aktuell, schritte: [{ name, quelle?, client?, zeit?, nurAuswahl?, objekte?, entfernt?,
@@ -17,14 +17,14 @@
 
 import { z } from "zod";
 import { Rezept } from "../daten/rezept.ts";
-import { Gruppe, Komponente, type NetzRef, Objekt, type ShapeRef, Variable } from "../daten/schema.ts";
+import { Gruppe, Komponente, type NetzRef, Objekt, type ShapeRef, Variable, VERWORFEN_GRENZE, verworfeneFelder } from "../daten/schema.ts";
 import type { Handle } from "../kern2/protokoll.ts";
 import { type Auswahl, brauchtBasis, LEERE_AUSWAHL, type NetzDaten, type Szene, type SzObjekt, type Zustand } from "./szene.ts";
 import type { Eintrag } from "./verlauf.ts";
 
 export const VERLAUF_DATEI = "Formwerk/verlauf.json";
 const utf8 = new TextEncoder();
-// Aw2: die letzten 30 Schritte, höchstens 64 MB zusätzlich (Tests dürfen die Bytes für den Kürzen-Fall senken)
+// die letzten 30 Schritte, höchstens 64 MB zusätzlich (Tests dürfen die Bytes für den Kürzen-Fall senken)
 export const VERLAUF_GRENZEN = { schritte: 30, bytes: 64 * 2 ** 20 };
 
 const Teil = z.object({ objekt: z.string().min(1).max(256), art: z.enum(["flaeche", "kante", "element"]), tag: z.number().int().positive() });
@@ -248,6 +248,17 @@ export async function verlaufVormerken(roh: Uint8Array | undefined, h: LeseHilfe
       return { eintraege, aktuell: aktuell - von, ...(fehlen && { hinweis: `Verlauf: ${fehlen} ${fehlen === 1 ? "Schritt fehlt" : "Schritte fehlen"} in der Datei (Shapes oder Daten beschädigt) – Rückgängig reicht nur bis davor` }) };
     },
   };
+}
+
+// Was beim Speichern vom Verlauf der Datei verloren ginge, außer an seinen Objekten (die prüft der Aufrufer je Objekt
+// mit dem Objekt-Schema, app/projekt.ts): Speichern schreibt den Verlauf neu aus der Sitzung, also nur, was dieses
+// Schema kennt – an der Wurzel, an Schritten, Gruppen, Komponenten, Variablen, Rezepten und der Auswahl. `roh`: der
+// gelesene, noch ungeprüfte Inhalt von verlauf.json. Liefert die Pfade („verlauf.schritte[2].gruppen[0].farbe“,
+// höchstens `grenze`) – null, wenn das Schema den Verlauf nicht annimmt (kaputt oder ein neueres Verlaufsformat: dann
+// liest ihn diese Version gar nicht, das ist Sache des Aufrufers).
+export function verlaufVerworfen(roh: unknown, grenze = VERWORFEN_GRENZE): string[] | null {
+  const r = VerlaufDateiSchema.safeParse(roh);
+  return r.success ? verworfeneFelder(roh, r.data, grenze).map((f) => `verlauf.${f}`) : null;
 }
 
 // projektLesen merkt den gelesenen Verlauf an seiner Szene vor; laden() (app/zustand.ts) holt ihn einmal ab

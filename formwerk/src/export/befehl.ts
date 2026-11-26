@@ -1,4 +1,4 @@
-// Export-Dialog (F0-3, F13 D4): Datei → Exportieren bzw. Strg+E. Eine Frage mit Gruppen wie in Blenders
+// Export-Dialog: Datei → Exportieren bzw. Strg+E. Eine Frage mit Gruppen wie in Blenders
 // Export-Seitenleiste: Format (f, Ausklappliste aller Formate) · Was (w: Auswahl / alles Sichtbare / alles) · Einheit
 // (e, nur wo die Datei keine feste Einheit hat) · Flach legen (l, an/aus, nur 3MF/STL/OBJ/PLY/AMF) · Feinheit (n:
 // normal / fein / sehr fein, nur Netzformate) · Dateien (j: eine gemeinsame / je Objekt eine).
@@ -8,12 +8,19 @@
 // im localStorage der App (eine Bequemlichkeit: fehlt er, gelten die Vorgaben). Der Umfang richtet sich jedes Mal nach
 // der Auswahl (gewählt → Auswahl, sonst alles Sichtbare), damit kein alter „alles“-Export überrascht.
 
+import { signal } from "@preact/signals";
 import { zustand } from "../app/zustand.ts";
 import { type Kontext, meldung, type WahlGruppe } from "../befehle/rahmen.ts";
 import { type EinheitObjekt, exportEinheiten } from "../daten/exporteinheiten.ts";
 import { exportErstellen, type ExportErgebnis, exportMeldung } from "../werkzeuge/export.ts";
-import { eindeutigeNamen, EINHEIT_NAMEN, EINHEITEN, EXPORT_FORMATE, type ExportEinheit, type ExportFormat, type Feinheit, FEINHEIT_HINWEIS, FEINHEIT_NAMEN, FEINHEITEN, formatInfo, istEinheit, istExportFormat, istFeinheit } from "./formate.ts";
+import { eindeutigeNamen, EINHEIT_NAMEN, EINHEITEN, EXPORT_FORMATE, type ExportEinheit, type ExportFormat, type Feinheit, feinheitHinweis, FEINHEIT_NAMEN, FEINHEITEN, formatBeschreibung, formatInfo, istEinheit, istExportFormat, istFeinheit } from "./formate.ts";
+import type { Szene } from "../szene/szene.ts";
 import type { ExportUmfang } from "./skizze-export.ts";
+import { inGefuehrt } from "../befehle/fassung.ts";
+
+// Die Werkstatt behält ihr Wort („Netzkörper“), „Geführt“ sagt „Teile“ (befehle/fassung.ts) – der Wächter für die
+// Alltagssprache liest diese Konstante nicht
+const WERKSTATT_TEXTE = { alle: "alle Körper und Netzkörper, auch versteckte" } as const;
 
 export interface FormatWahl {
   einheit: ExportEinheit;
@@ -25,6 +32,10 @@ interface Gemerkt {
   format: ExportFormat;
   je: Partial<Record<ExportFormat, FormatWahl>>;
 }
+
+// Erfolgssignal: die Szene, deren Export zuletzt wirklich geschrieben wurde. Ein Abbruch (Esc, Speichern-Dialog zu) und ein
+// Fehler lassen es unberührt – wer wissen will, ob exportiert wurde, schließt es nicht aus dem Ende des Befehls.
+export const exportGeschrieben = signal<Szene | null>(null);
 
 const SCHLUESSEL = "formwerk.export.wahl";
 const speicher = (): Storage | undefined => (typeof window === "undefined" ? undefined : window.localStorage); // Node-Tests: keiner
@@ -87,10 +98,11 @@ function anzahlEinheiten(umfang: ExportUmfang): number {
   }
 }
 
-export function exportGruppen(format: ExportFormat, w: FormatWahl, umfang: ExportUmfang, hatAuswahl: boolean): WahlGruppe[] {
+// `erweitert`: alle Gruppen erst unter „Mehr“ zeigen (Geführt, „Für den Slicer speichern“)
+export function exportGruppen(format: ExportFormat, w: FormatWahl, umfang: ExportUmfang, hatAuswahl: boolean, o: { erweitert?: boolean } = {}): WahlGruppe[] {
   const info = formatInfo(format);
   const g: WahlGruppe[] = [
-    { id: "format", name: "Format", taste: "f", kompakt: true, optionen: EXPORT_FORMATE.map((f) => ({ wert: f.id, name: f.name, an: f.id === format, hinweis: f.beschreibung })) },
+    { id: "format", name: "Format", taste: "f", kompakt: true, optionen: EXPORT_FORMATE.map((f) => ({ wert: f.id, name: f.name, an: f.id === format, hinweis: formatBeschreibung(f) })) },
     {
       id: "umfang",
       name: "Was",
@@ -98,7 +110,7 @@ export function exportGruppen(format: ExportFormat, w: FormatWahl, umfang: Expor
       optionen: [
         { wert: "auswahl", name: "Auswahl", an: umfang === "auswahl", gesperrt: !hatAuswahl, hinweis: hatAuswahl ? "nur das Gewählte (bei SVG/DXF: Kurven, eine ebene Fläche oder eine Ebene)" : "nichts ausgewählt" },
         { wert: "sichtbar", name: "alles Sichtbare", an: umfang === "sichtbar", hinweis: info.art === "skizze" ? "alle sichtbaren Kurven" : "alle sichtbaren Teile mit „Im Export“ (Inlays nur gewählt)" },
-        { wert: "alle", name: "alles", an: umfang === "alle", hinweis: info.art === "skizze" ? "alle Kurven, auch versteckte" : "alle Körper und Netzkörper, auch versteckte" },
+        { wert: "alle", name: "alles", an: umfang === "alle", hinweis: info.art === "skizze" ? "alle Kurven, auch versteckte" : inGefuehrt() ? "alle Teile, auch versteckte" : WERKSTATT_TEXTE.alle },
       ],
     },
   ];
@@ -113,7 +125,7 @@ export function exportGruppen(format: ExportFormat, w: FormatWahl, umfang: Expor
         { wert: "an", name: "an", an: w.flach, hinweis: "je Einheit „oben“ nach oben drehen, auf z = 0 legen und in Reihen bis 300 mm mit 10 mm Abstand um den Ursprung anordnen" },
       ],
     });
-  if (info.art === "netz") g.push({ id: "feinheit", name: "Feinheit", taste: "n", optionen: FEINHEITEN.map((f) => ({ wert: f, name: FEINHEIT_NAMEN[f], an: f === w.feinheit, hinweis: FEINHEIT_HINWEIS[f] })) });
+  if (info.art === "netz") g.push({ id: "feinheit", name: "Feinheit", taste: "n", optionen: FEINHEITEN.map((f) => ({ wert: f, name: FEINHEIT_NAMEN[f], an: f === w.feinheit, hinweis: feinheitHinweis(f) })) });
   if (info.art !== "skizze")
     g.push({
       id: "dateien",
@@ -124,7 +136,17 @@ export function exportGruppen(format: ExportFormat, w: FormatWahl, umfang: Expor
         { wert: "je", name: "je Objekt eine", an: w.jeObjekt, hinweis: "je Exporteinheit (bzw. Körper) eine Datei, alle in denselben Ordner" },
       ],
     });
+  if (o.erweitert) for (const x of g) x.erweitert = true;
   return g;
+}
+
+const SLICER_OKTEXT = "Für den Slicer speichern";
+// Befehlskarte „Für den Slicer speichern“: sagt, wie viele Teile als 3MF gehen
+export function slicerHinweis(umfang: ExportUmfang): string {
+  const n = anzahlEinheiten(umfang);
+  if (n === 0) return "Nichts zu speichern – erst ein Teil bauen";
+  if (n === 1) return "Dein Teil als 3MF-Datei für den Slicer speichern";
+  return `Deine ${n} Teile als 3MF-Datei für den Slicer speichern`;
 }
 
 export function exportHinweis(format: ExportFormat, w: FormatWahl, umfang: ExportUmfang): string {
@@ -147,7 +169,7 @@ export async function dateienSpeichern(e: Pick<ExportErgebnis, "dateien">): Prom
   if (plattform.istDesktop && !pfad) return null;
   if (!rest.length) return pfad ? `Gespeichert: ${pfad}` : `${erste.name} exportiert`;
   const ordner = pfad ? pfad.slice(0, Math.max(pfad.lastIndexOf("/"), pfad.lastIndexOf("\\")) + 1) : "";
-  // Hat Louis die erste Datei im Dialog umbenannt (z. B. auf den Namen eines anderen Teils), darf keine weitere sie
+  // Hat der Nutzer die erste Datei im Dialog umbenannt (z. B. auf den Namen eines anderen Teils), darf keine weitere sie
   // überschreiben: ihr gewählter Name gilt als vergeben
   const namen = eindeutigeNamen(rest.map((d) => d.name), [pfad ? pfad.slice(ordner.length) : erste.name]);
   for (const [i, d] of rest.entries()) {
@@ -160,17 +182,23 @@ export async function dateienSpeichern(e: Pick<ExportErgebnis, "dateien">): Prom
 export async function exportBefehl(kx: Kontext) {
   const z = zustand.peek();
   const hatAuswahl = z.auswahl.objekte.length > 0 || z.auswahl.teile.length > 0;
-  let { format, wahl } = wahlLesen();
-  let umfang: ExportUmfang = hatAuswahl ? "auswahl" : "sichtbar";
+  // „Für den Slicer speichern“ (Geführt): fest 3MF, je Objekt eine Datei aus, alles Sichtbare – auch bei Auswahl
+  const slicer = (kx.parameter as { slicer?: unknown } | undefined)?.slicer === true;
+  let { format, wahl } = slicer ? { format: "3mf" as ExportFormat, wahl: { ...wahlLesen("3mf").wahl, jeObjekt: false } } : wahlLesen();
+  const startWahl = JSON.stringify(wahl);
+  let umfang: ExportUmfang = slicer ? "sichtbar" : hatAuswahl ? "auswahl" : "sichtbar";
   for (;;) {
     const plan = exportEinheiten(z.szene.objekte as ReadonlyMap<string, EinheitObjekt>, { ids: null });
+    // Im Slicer-Modus gilt die Karte nur, solange das Format 3MF bleibt; unter „Mehr“ auf ein anderes gewechselt → normaler Hinweis
+    const alsSlicer = slicer && format === "3mf";
     const r = await kx.frage({
-      hinweis: exportHinweis(format, wahl, umfang),
+      hinweis: alsSlicer ? slicerHinweis(umfang) : exportHinweis(format, wahl, umfang),
+      ...(alsSlicer && { okText: SLICER_OKTEXT }),
       punkt: false,
       felder: [],
       fertigErlaubt: true,
-      gruppen: exportGruppen(format, wahl, umfang, hatAuswahl),
-      info: [{ name: formatInfo(format).name, wert: formatInfo(format).beschreibung }, ...(formatInfo(format).art !== "skizze" && umfang === "sichtbar" ? plan.hinweise.map((wert) => ({ wert })) : [])],
+      gruppen: exportGruppen(format, wahl, umfang, hatAuswahl, slicer ? { erweitert: true } : {}),
+      info: [{ name: formatInfo(format).name, wert: formatBeschreibung(formatInfo(format)) }, ...(formatInfo(format).art !== "skizze" && umfang === "sichtbar" ? plan.hinweise.map((wert) => ({ wert })) : [])],
     });
     if (r.art === "wahl") {
       const gruppe = r.gruppe ?? (istExportFormat(r.wert) ? "format" : "");
@@ -196,9 +224,12 @@ export async function exportBefehl(kx: Kontext) {
       }
       throw f;
     }
-    wahlMerken(format, wahl);
+    // Im Slicer-Modus nur merken, wenn der Nutzer unter „Mehr“ etwas geändert hat – sonst überschreibt 3MF das Format der Werkstatt
+    const unveraendert = slicer && format === "3mf" && umfang === "sichtbar" && JSON.stringify(wahl) === startWahl;
+    if (!unveraendert) wahlMerken(format, wahl);
     const ort = await dateienSpeichern(e);
-    meldung.value = ort ? { text: exportMeldung(e, ort), art: "info" } : { text: "Export abgebrochen", art: "info" };
+    if (ort) exportGeschrieben.value = z.szene;
+    meldung.value = ort ? { text: exportMeldung(e, ort), art: "info" } : { text: "Nichts gespeichert – dein Teil ist unverändert.", art: "info" };
     return;
   }
 }

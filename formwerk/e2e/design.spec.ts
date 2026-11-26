@@ -1,5 +1,5 @@
-// Design „Formwerk Richtungen“ (F14) in der echten App: Farbwelten (B1) und Anordnungen (B2/B3) ohne Neustart.
-//   npx vite build --outDir <scratch>/dist-f14 && FORMWERK_DIST=<scratch>/dist-f14 npx playwright test -c e2e/playwright.config.ts e2e/design.spec.ts
+// Design „Formwerk Richtungen“ (0.8.7) in der echten App: Farbwelten und Anordnungen ohne Neustart.
+//   npx vite build --outDir /tmp/…/dist-x && FORMWERK_DIST=/tmp/…/dist-x npx playwright test -c e2e/playwright.config.ts e2e/design.spec.ts
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { appStarten, fw, type Sitzung } from "./app.ts";
@@ -70,9 +70,9 @@ test.afterAll(async () => {
 });
 
 let ansichtNr: number | undefined;
-let hellRunde2 = 0;
+let hellLavendel = 0;
 
-test("Frischer Nutzerordner: Farbwelt Runde 2 (Schwarz/Lavendel), 3D-Fläche schwarz, Speed-Lines da, Logo-Wortmarke", async () => {
+test("Frischer Nutzerordner: Farbwelt Schwarz & Lavendel, 3D-Fläche schwarz, Speed-Lines da, Logo-Wortmarke", async () => {
   expect(await farbwelt()).toBe("lavendel");
   expect(await variable("--accent")).toBe("#5a4cff");
   expect(await variable("--app")).toBe("#000000");
@@ -86,8 +86,8 @@ test("Frischer Nutzerordner: Farbwelt Runde 2 (Schwarz/Lavendel), 3D-Fläche sch
   await expect(id("wortmarke").locator("img.wm-logo")).toBeVisible();
   await expect(id("wortmarke").locator("img.wm-schrift")).toBeVisible(); // Schriftzug als Vektorbild, keine Schriftdatei
   expect(await id("wortmarke").locator("img.wm-schrift").evaluate((b: HTMLImageElement) => b.naturalWidth)).toBeGreaterThan(0);
-  hellRunde2 = hell(await koerperPixel());
-  expect(hellRunde2).toBeGreaterThan(300); // der Körper ist hell, kein Schwarz
+  hellLavendel = hell(await koerperPixel());
+  expect(hellLavendel).toBeGreaterThan(300); // der Körper ist hell, kein Schwarz
 });
 
 test("Speed-Lines bleiben auch in schmalen Ansichten vollständig außerhalb des Lineals", async () => {
@@ -134,7 +134,7 @@ test("Speed-Lines bleiben auch in schmalen Ansichten vollständig außerhalb des
   }
 });
 
-test("Farbwelt Runde 1 (Violett): ohne Neustart, dieselbe Ansicht, Körper dunkler, keine Speed-Lines, Raute", async () => {
+test("Farbwelt Violett: ohne Neustart, dieselbe Ansicht, Körper dunkler, keine Speed-Lines, Raute", async () => {
   const kam = await kamera();
   await einstellungenAussehen();
   await id("einst-farbwelt-midnight").click();
@@ -149,10 +149,10 @@ test("Farbwelt Runde 1 (Violett): ohne Neustart, dieselbe Ansicht, Körper dunkl
   await einstellungenZu();
   await ruhig();
   expect(await kamera()).toEqual(kam);
-  expect(hell(await koerperPixel())).toBeLessThan(hellRunde2);
+  expect(hell(await koerperPixel())).toBeLessThan(hellLavendel);
 });
 
-test("Zurück auf Runde 2; 3D-Fläche #14123f → Leerfarbe und Bildpunkt in der Ecke; je Farbwelt gemerkt", async () => {
+test("Zurück auf Schwarz & Lavendel; 3D-Fläche #14123f → Leerfarbe und Bildpunkt in der Ecke; je Farbwelt gemerkt", async () => {
   await einstellungenAussehen();
   await id("einst-farbwelt-lavendel").click();
   await expect.poll(farbwelt).toBe("lavendel");
@@ -163,7 +163,7 @@ test("Zurück auf Runde 2; 3D-Fläche #14123f → Leerfarbe und Bildpunkt in der
   const r = await s.seite.locator(".ansicht2-canvas").boundingBox();
   const [rot, gruen, blau] = await pixel(s.seite, r!.x + r!.width - 6, r!.y + r!.height - 6);
   expect([rot, gruen, blau]).toEqual([0x14, 0x12, 0x3f]);
-  // Runde 1 hat ihre eigene Fläche (Standard), Runde 2 behält #14123f
+  // Violett hat seine eigene Fläche (Standard), Schwarz & Lavendel behält #14123f
   await einstellungenAussehen();
   await id("einst-farbwelt-midnight").click();
   await expect.poll(async () => (await szene()).ansicht?.leere).toBe(0x080a0d);
@@ -200,7 +200,7 @@ test("Werkstatt (Standard): Rahmenmaße des Designs (Kopf 36, Reiter 34, Band 84
   nah((await kasten(".ort-rechts")).width, 300);
   const html = (await s.seite.evaluate(() => document.documentElement.outerHTML)).toLowerCase();
   for (const w of ["druckzeit", "druckbett", "druck-check", "filament", "slicer", "eingemessen", "bereit zum drucken"]) expect(html).not.toContain(w);
-  // Farben der Leitflächen (Runde 2): Fenster schwarz, Band = --panel, erhabener Knopf lavendel
+  // Farben der Leitflächen (Schwarz & Lavendel): Fenster schwarz, Band = --panel, erhabener Knopf lavendel
   const farbe = (sel: string, prop: string) => s.seite.locator(sel).first().evaluate((e, p) => getComputedStyle(e).getPropertyValue(p), prop);
   expect(await farbe("body", "background-color")).toBe("rgb(0, 0, 0)");
   expect(await farbe(".w-band", "background-color")).toBe("rgb(13, 13, 13)");
@@ -358,7 +358,9 @@ test("Geführt: Rahmenmaße des Designs, „Loch für M3-Schraube“ im großen 
   nah((await kasten(".ort-rechts")).width, 340);
   nah((await kasten(".gf-suche")).width, 560);
   const html = (await s.seite.evaluate(() => document.documentElement.outerHTML)).toLowerCase();
-  for (const w of ["druckzeit", "druckbett", "druck-check", "filament", "slicer", "eingemessen", "bereit zum drucken"]) expect(html).not.toContain(w);
+  // Nichts vom Drucker selbst. „Slicer“ ist in dieser Anordnung erlaubt: „Für den Slicer speichern“ nennt nur, wohin die
+  // Datei als Nächstes geht
+  for (const w of ["druckzeit", "druckbett", "druck-check", "filament", "eingemessen", "bereit zum drucken"]) expect(html).not.toContain(w);
   // Quader gewählt: Alltagsnamen („Kanten weicher machen“ erst bei Kanten), Dein Teil mit Maßen
   const q = (await szene()).objekte.find((o) => o.art === "koerper")!;
   await id(`outliner-${q.id}`).click();
@@ -392,6 +394,108 @@ test("Geführt: Rahmenmaße des Designs, „Loch für M3-Schraube“ im großen 
   expect(await fw(s.seite, (f) => f.fehler)).toEqual([]);
 });
 
+// Kleine Fenster: Mindestgröße der App freigeben, damit auch 1024 × 640 geprüft werden kann; danach zurück auf 1480 × 900
+async function fensterGroesse(b: number, h: number) {
+  await s.app.evaluate(({ BrowserWindow }, [b, h]) => {
+    const f = BrowserWindow.getAllWindows()[0];
+    f.setMinimumSize(0, 0);
+    f.setContentSize(b, h);
+  }, [b, h]);
+  await s.seite.waitForFunction(([b, h]) => window.innerWidth === b && window.innerHeight === h, [b, h]);
+  await ruhig();
+}
+async function fensterZurueck() {
+  await s.app.evaluate(({ BrowserWindow }) => {
+    const f = BrowserWindow.getAllWindows()[0];
+    f.setMinimumSize(1180, 700);
+    f.setContentSize(1480, 900);
+  });
+  await s.seite.waitForFunction(() => window.innerWidth === 1480 && window.innerHeight === 900);
+  await ruhig();
+}
+const schneiden = (a: { x: number; y: number; width: number; height: number }, b: { x: number; y: number; width: number; height: number }) =>
+  a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+
+test("Geführt, kleine Fenster: Suchfeld läuft nicht unter „Menü“, Befehlsleiste deckt den Würfel nicht, Fertige Teile behalten ihre zweite Reihe, rechts keine leere Fläche", async () => {
+  await s.seite.evaluate(() => window.__fw!.anordnungSetzen("gefuehrt"));
+  await expect(s.seite.locator(".app2")).toHaveAttribute("data-anordnung", "gefuehrt");
+  const q = (await szene()).objekte.find((o) => o.art === "koerper")!;
+  await id(`outliner-${q.id}`).click();
+  await ruhig();
+  const kasten = async (sel: string) => (await s.seite.locator(sel).first().boundingBox())!;
+  try {
+    // Fertige Teile: bei 1480 × 900 und gewähltem Teil liegt die ganze zweite Chip-Reihe im sichtbaren Teil der linken Spalte
+    const ketten = await s.seite.evaluate(() => {
+      const spalte = document.querySelector<HTMLElement>('.pnl[data-panel="werkzeuge"] .pnl-inhalt')!.getBoundingClientRect();
+      const chips = [...document.querySelectorAll<HTMLElement>('[data-testid="fertige-teile"] .gf-chip')].map((c) => c.getBoundingClientRect());
+      return { unten: spalte.bottom, chips: chips.map((c) => c.bottom) };
+    });
+    expect(ketten.chips.length).toBeGreaterThan(5);
+    expect.soft(Math.max(...ketten.chips), "letzte Chip-Reihe ganz sichtbar").toBeLessThanOrEqual(ketten.unten);
+    // Rechts: das Panel mit dem Speichern-Knopf ist nur so hoch wie sein Inhalt, keine leere Fläche darüber
+    expect.soft((await kasten('.dock-rechts .pnl[data-panel="befehl"]')).height).toBeLessThan(200);
+    for (const [b, h] of [[1180, 700], [1024, 640]] as const) {
+      await fensterGroesse(b, h);
+      // Kopfzeile: das Suchfeld endet links vom Knopf „Menü“
+      const suche = await kasten(".gf-suche");
+      const menue = await kasten('[data-testid="kopf-menue"]');
+      expect.soft(suche.x + suche.width, `Suchfeld endet vor „Menü“ bei ${b}`).toBeLessThanOrEqual(menue.x);
+      // Befehlsleiste in der höchsten Form (Export mit „Mehr“): der Würfel bleibt frei
+      await id("export-knopf").click();
+      await id("mehr").click();
+      await expect(s.seite.locator(".befehlsleiste")).toBeVisible();
+      await ruhig();
+      expect.soft(schneiden(await kasten(".befehlsleiste"), await kasten('[data-testid="wuerfel"]')), `Leiste deckt den Würfel bei ${b}`).toBe(false);
+      await s.seite.keyboard.press("Escape");
+      await expect.poll(async () => (await szene()).befehl).toBe(null);
+    }
+  } finally {
+    await fensterZurueck();
+  }
+  expect(await fw(s.seite, (f) => f.fehler)).toEqual([]);
+});
+
+test("Geführt, leere Szene: der Hinweis liegt bei Mindestgröße ganz in der Ansicht, rechts vom Lineal", async () => {
+  const t = await appStarten();
+  try {
+    await fw(t.seite, (f) => f.untaetig());
+    await t.seite.evaluate(() => window.__fw!.anordnungSetzen("gefuehrt"));
+    await expect(t.seite.locator(".app2")).toHaveAttribute("data-anordnung", "gefuehrt");
+    await expect(t.seite.getByTestId("leer-hinweis")).toBeVisible();
+    for (const [b, h] of [[1180, 700], [1024, 640]] as const) {
+      await t.app.evaluate(({ BrowserWindow }, [b, h]) => {
+        const f = BrowserWindow.getAllWindows()[0];
+        f.setMinimumSize(0, 0);
+        f.setContentSize(b, h);
+      }, [b, h]);
+      await t.seite.waitForFunction(([b, h]) => window.innerWidth === b && window.innerHeight === h, [b, h]);
+      await fw(t.seite, (f) => f.untaetig());
+      const m = await t.seite.evaluate(() => {
+        const lineal = document.querySelector('[data-testid="lineal-links"]')!.getBoundingClientRect();
+        const ansicht = document.querySelector(".ansicht2")!.getBoundingClientRect();
+        const r = document.createRange();
+        r.selectNodeContents(document.querySelector('[data-testid="leer-hinweis"]')!);
+        const z = r.getBoundingClientRect();
+        return { links: z.left, rechts: z.right, linealRechts: lineal.right, ansichtRechts: ansicht.right };
+      });
+      expect(m.links, `Hinweis links vom Lineal verdeckt bei ${b}`).toBeGreaterThanOrEqual(m.linealRechts);
+      expect(m.rechts, `Hinweis ragt rechts hinaus bei ${b}`).toBeLessThanOrEqual(m.ansichtRechts);
+    }
+  } finally {
+    await t.beenden();
+  }
+});
+
+test("Klassisch: Namen in der Werkzeugliste („Lampenschirm“) brechen nicht mitten im Wort um", async () => {
+  await s.seite.evaluate(() => window.__fw!.anordnungSetzen("klassisch"));
+  await expect(s.seite.locator(".app2")).toHaveAttribute("data-anordnung", "klassisch");
+  const name = s.seite.locator(".w-name", { hasText: /^Lampenschirm$/ });
+  await name.scrollIntoViewIfNeeded();
+  const zeilen = await name.evaluate((e) => Math.round(e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight)));
+  expect(zeilen, "ein Wort, eine Zeile").toBe(1);
+  await s.seite.evaluate(() => window.__fw!.anordnungSetzen("werkstatt"));
+});
+
 test("Hinweise: ein offenes Netz zeigt Nächster Schritt, Hinweis und Pin am Modell; Beheben repariert; in der Werkbank „Ansehen ›“ blendet den Pin ein", async () => {
   await s.seite.evaluate(() => window.__fw!.anordnungSetzen("gefuehrt"));
   await s.seite.evaluate(() => window.__fwNetz!.befehleAnmelden());
@@ -407,7 +511,7 @@ test("Hinweise: ein offenes Netz zeigt Nächster Schritt, Hinweis und Pin am Mod
   await s.seite.keyboard.press("Home"); // alles zeigen: das Netz liegt neben dem Quader
   await ruhig();
   await expect(id("naechster-schritt")).toBeVisible();
-  await expect(id("naechster-schritt-titel")).toContainText("Netz nicht dicht");
+  await expect(id("naechster-schritt-titel")).toContainText("STL-Teil nicht dicht");
   await expect(id(`hinweis-netz:${netzId}`)).toContainText("offene Kanten");
   await expect(id(`pin-netz:${netzId}`).locator(".pin-karte")).toBeVisible();
   // Werkbank: ohne Auswahl keine Karte; mit Auswahl die Hinweiszeile, der Pin erst nach „Ansehen ›“, Esc blendet ihn aus

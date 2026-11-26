@@ -1,4 +1,4 @@
-// Skizzen-Befehle (F11 B1/B4/B5): Bogen (a), Trimmen (x), In Skizze übernehmen, Skizze öffnen/fertig.
+// Skizzen-Befehle: Bogen (a), Trimmen (x), In Skizze übernehmen, Skizze öffnen/fertig.
 // Zeichnen in Skizzen machen Rechteck, Kreis und Polylinie (werkzeuge/grundwerkzeuge.ts) über skizze/modus.ts.
 //
 // - kurven.bogen: Wahlgruppe „Art“ (a schaltet weiter): 3-Punkt (Start, Ende, Punkt auf dem Bogen; Feld Radius, ⇧ =
@@ -33,7 +33,7 @@ const welt = (o: Pick<SkizzenObjekt, "ebene">, pts: readonly G.P2[]): Vec3[] => 
 // Hervorgehobenes Teilstück beim Trimmen (Welt-Polylinie), die Ansicht zeichnet es in --ansicht-fehler
 export const trimmHervorhebung = signal<readonly Float32Array[] | null>(null); // je Teilstück eine Polylinie
 
-// ── Bogen (B4) ─────────────────────────────────────────────────────────────────────────────────────────────────
+// ── Bogen ─────────────────────────────────────────────────────────────────────────────────────────────────
 type BogenArt = "dreipunkt" | "mitte" | "tangential";
 const ARTEN: readonly { wert: BogenArt; name: string; hinweis: string }[] = [
   { wert: "dreipunkt", name: "3-Punkt", hinweis: "Start, Ende, dann ein Punkt auf dem Bogen (⇧ = großer Bogen)" },
@@ -178,12 +178,12 @@ async function bogen(k: Kontext) {
   inSkizzeUebernehmen(k, start.ziel, "Bogen", (m) => bogenZeichnen(m, ergebnis, anfang !== undefined ? { start: anfang, umgekehrt: ergebnis.umgekehrt } : {}));
 }
 
-// ── Trimmen (B5) ───────────────────────────────────────────────────────────────────────────────────────────────
+// ── Trimmen ───────────────────────────────────────────────────────────────────────────────────────────────
 // Ein Klick löscht ein Teilstück, ein Strich (Ziehen) alle überstrichenen in einem Schritt. Strg+Z im Befehl nimmt den
 // letzten eigenen Trimm-Schritt zurück – steht obenauf ein fremder Schritt (Fern dazwischen), gilt das normale
 // Rückgängig mit Hinweis, und der Befehl endet.
 async function trimmenBefehl(k: Kontext) {
-  // Fern: auch die gewählte Skizze bzw. die der gewählten Elemente (F11 B7)
+  // Fern: auch die gewählte Skizze bzw. die der gewählten Elemente
   const o = skizzeZurHand(k);
   if (!o) throw fehler("Trimmen geht nur in einer Skizze – erst eine Skizze öffnen (Doppelklick)");
   const id = aenderbar(o).id;
@@ -254,7 +254,7 @@ async function trimmenBefehl(k: Kontext) {
         k.ablehnen("Der Strich trifft kein Element dieser Skizze");
         continue;
       }
-      // Rezepte schreiben den Strich als diese Klicks auf (gleichwertig, außer bei klicksGleich = false: F11 Nachtrag K1)
+      // Rezepte schreiben den Strich als diese Klicks auf (gleichwertig, außer bei klicksGleich = false)
       r.klicks = t.klicks.map((c) => ({ p: weltVon(x.ebene, c.p), objekt: id, tag: c.n }));
       schritt(t.klicks.length === 1 ? "Trimmen" : `Trimmen (${t.klicks.length} Stücke)`, t.modell, t.entfernt);
       continue;
@@ -271,7 +271,7 @@ async function trimmenBefehl(k: Kontext) {
   }
 }
 
-// ── In Skizze übernehmen (B1) ──────────────────────────────────────────────────────────────────────────────────
+// ── In Skizze übernehmen ──────────────────────────────────────────────────────────────────────────────────
 async function uebernehmenBefehl(k: Kontext) {
   const z = k.zustand();
   const kurven = z.auswahl.objekte.map((id) => z.szene.objekte.get(id)).filter((o): o is Extract<SzObjekt, { art: "kurve" }> => o?.art === "kurve" && !!o.ebene);
@@ -316,7 +316,7 @@ async function uebernehmenBefehl(k: Kontext) {
     if (alle) weg.push(o.id);
   }
   if (!b.neu.length) throw fehler(splines ? `${splines} Spline${splines === 1 ? "" : "s"} bleiben frei` : "Nichts zu übernehmen");
-  // W6: Vorschläge (fast waagrecht …) an den neuen Teilen – blass, unwirksam bis bestätigt (skizze/vorschlaege.ts)
+  // Vorschläge (fast waagrecht …) an den neuen Teilen – blass, unwirksam bis bestätigt (skizze/vorschlaege.ts)
   const neuTeile = new Set([...b.neu, ...b.neu.flatMap((n) => elementVon(b.modell, n)?.p ?? [])]);
   const v = vorschlaegeAnlegen(b.modell, neuTeile);
   let szene = mitObjekt(ohneObjekte(z.szene, weg), { ...sk, modell: v.modell });
@@ -332,7 +332,7 @@ async function uebernehmenBefehl(k: Kontext) {
   await regionenAktuell();
 }
 
-// ── Ziehen im Skizzenmodus (B1, Löser W3) ────────────────────────────────────────────────────────────────────────
+// ── Ziehen im Skizzenmodus ───────────────────────────────────────────────────────────────────────────────────
 // Die Ansicht startet ihn beim Druck auf ein Element der aktiven Skizze: nahe einem Endpunkt (15 % der Länge, höchstens
 // 2 mm) wird der Punkt gezogen, sonst das Element. Je Bild löst der Löser `ziehen` (geringste Bewegung, Bedingungen
 // gelten), die Anzeige zeigt das Modell aus skizzenVorschau ohne Kernaufruf; Loslassen = ein Schritt „Skizze ziehen“.

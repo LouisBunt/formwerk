@@ -13,7 +13,7 @@ export const RELIEF_SKRIPT: SkriptHilfe = {
   hinweise: [
     "Schwarz-Weiß (Standard): dunkles Filament unten bis zur Wechselhöhe, darüber hell – der Grauton entsteht über die Dicke des hellen Filaments (HueForge-Prinzip)",
     "wechsel gilt wie eingegeben; wechsel=0 folgt wieder der Basis",
-    "Den Farbwechsel setzt Louis im Slicer auf die erste Schicht über der Wechselhöhe – die Meldung nennt „Farbwechsel bei Z … – im Slicer setzen“",
+    "Den Farbwechsel setzt der Nutzer im Slicer auf die erste Schicht über der Wechselhöhe – die Meldung nennt „Farbwechsel bei Z … – im Slicer setzen“",
     "Noch kein Szene-Objekt: das Relief landet nur in den Dateien (die Meldung nennt Pfade, Wechselhöhe, Volumen)",
   ],
   beispiele: [

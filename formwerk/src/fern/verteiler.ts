@@ -1,4 +1,4 @@
-// Verteiler der Fernsteuerung in der Oberfläche (kritik §4.8), DOM-frei: nimmt die Aufrufe des Kleber-Ports
+// Verteiler der Fernsteuerung in der Oberfläche, DOM-frei: nimmt die Aufrufe des Kleber-Ports
 // (src/app/fernsteuerung.ts) entgegen, prüft öffentliche Params strikt mit den zod-Schemas aus protokoll.ts, hält
 // die Sperre und macht aus Ausnahmen Fehler mit Kürzel. Die Methoden melden ihre Module an (methoden-szene.ts,
 // methoden-befehl.ts, app/fernsteuerung.ts).
@@ -45,22 +45,22 @@ export interface FernKontext {
   readonly zeitlimitMs: number; // Frist des Transports (0 = unbekannt)
   // Date.now() beim Eingang in ausfuehren() – die Pause-Frist rechnet ab hier, nicht erst ab dem Ende der Schlange
   readonly eingang?: number;
-  // F12 B5: Fortschritt an den Client ($/fortschritt): anteil 0…1, fehlt er, nur Text. ausfuehren() macht ihn
+  // Fortschritt an den Client ($/fortschritt): anteil 0…1, fehlt er, nur Text. ausfuehren() macht ihn
   // monoton; ohne (Tests, alte Kleber) fällt er weg.
   readonly fortschritt?: (anteil: number | undefined, text: string) => void;
-  // F12 E: Live-Modus (fern/live.ts) – nur bei ändernden Aufrufen eines Fern-Clients mit Fenster; sonst fehlt er und
+  // Live-Modus (fern/live.ts) – nur bei ändernden Aufrufen eines Fern-Clients mit Fenster; sonst fehlt er und
   // die Methoden spielen nichts vor (Tests, unsichtbare Instanz)
   readonly live?: LiveKontext;
 }
 
-// ── Live-Modus (F12 E): Haken im Verteiler ────────────────────────────────────────────────────────────────
+// ── Live-Modus: Haken im Verteiler ────────────────────────────────────────────────────────────────
 // Welche Teile ein Aufruf zeigen soll: Objekt-Ids, Flächen- und Kanten-Tags je Objekt (wie die Hervorhebung des Prüfbilds)
 export interface LiveLeuchten {
   objekte: string[];
   flaechen: [string, number[]][];
   kanten: [string, number[]][];
 }
-// Was ein Aufruf vorspielt (E2): der Befehl (Knopf oder Suche), Welt-Punkte (höchstens 3 Stopps) und Teile
+// Was ein Aufruf vorspielt: der Befehl (Knopf oder Suche), Welt-Punkte (höchstens 3 Stopps) und Teile
 export interface LiveVorspielPlan {
   befehl: string; // Katalog-Id (oder „objekt.aendern“, „erzeuger.setzen“ …)
   name: string; // Anzeigename im Zeiger und in der Schrittleiste
@@ -76,14 +76,14 @@ export interface LiveFeld {
   name?: string;
 }
 export interface LiveKontext {
-  // E2: Werkzeug (Knopf oder Suche), Picks, Leuchten; wartet ehrlich auf das Vorspiel (Budget nach Tempo)
+  // Werkzeug (Knopf oder Suche), Picks, Leuchten; wartet ehrlich auf das Vorspiel (Budget nach Tempo)
   vorspiel(plan: LiveVorspielPlan): Promise<void>;
-  // E2: Zahlen erscheinen Zeichen für Zeichen in den Feldern (höchstens 2), erst dann gehen sie an den Befehl
+  // Zahlen erscheinen Zeichen für Zeichen in den Feldern (höchstens 2), erst dann gehen sie an den Befehl
   tippen(felder: readonly LiveFeld[], werte: readonly string[]): Promise<void>;
   // Stapel: Schritt i von n beginnt (Budget je Schritt, Haltepunkt für Pause, Notiz des Schritts); name = Name des Stapels
   // (ein Rezept heißt in der Leiste wie sein Verlaufsschritt)
   schritt(info: { text: string; index: number; von: number; notiz?: string; name?: string }): Promise<void>;
-  // E4: hier darf Louis den Aufruf anhalten (Pause/Auto-Pause); wirft pausiert/gestoppt
+  // hier darf der Nutzer den Aufruf anhalten (Pause/Auto-Pause); wirft pausiert/gestoppt
   haltepunkt(): Promise<void>;
   // Interne Probe (z. B. rezept.beenden spielt zur Probe ab, alles wird zurückgesetzt): ihre Schritte erscheinen nicht in
   // der Leiste und zählen nicht – ohne Vorspiel (f bekommt keinen LiveKontext)
@@ -91,19 +91,19 @@ export interface LiveKontext {
 }
 export interface LiveAufrufHaken {
   kx: FernKontext;
-  // Ergebnis durchreichen (ergänzt „Louis hat …“) bzw. Fehler vermerken; fehler gibt zurück, was geworfen wird (mit
-  // „Louis hat …“ in den Daten, ein Stopp als `gestoppt`)
+  // Ergebnis durchreichen (ergänzt „Der Nutzer hat …“) bzw. Fehler vermerken; fehler gibt zurück, was geworfen wird (mit
+  // „Der Nutzer hat …“ in den Daten, ein Stopp als `gestoppt`)
   ende(ergebnis: unknown): unknown;
   fehler(e: unknown): unknown;
   // Der Aufnahme-Haken (Rezept) hat die Params ersetzt (${…} ausgewertet): Notiz der Leiste neu lesen
   paramsErsetzt?(params: unknown): void;
 }
 export interface LiveHaken {
-  // E4: vor jedem ändernden Aufruf (vor der Schlange): Stopp → gestoppt, Pause → warten (höchstens 30 s, dann pausiert).
-  // Gibt zurück, was Louis währenddessen getan hat.
+  // vor jedem ändernden Aufruf (vor der Schlange): Stopp → gestoppt, Pause → warten (höchstens 30 s, dann pausiert).
+  // Gibt zurück, was der Nutzer währenddessen getan hat.
   freigabe(kx: FernKontext, methode: string): Promise<string[]>;
   beginnen(kx: FernKontext, methode: string, params: unknown, hinweise: string[]): LiveAufrufHaken;
-  // Hält Louis gerade an? Ein Aufruf, der in der Schlange stand, als er Pause drückte, wartet dann noch einmal an der Freigabe
+  // Hält der Nutzer gerade an? Ein Aufruf, der in der Schlange stand, als er Pause drückte, wartet dann noch einmal an der Freigabe
   pausiert(): boolean;
 }
 let liveHaken: LiveHaken | null = null;
@@ -111,8 +111,8 @@ export const liveHakenSetzen = (h: LiveHaken | null): void => void (liveHaken = 
 // Von der Freigabe ausgenommen (Aufräumen nach einem Stopp, Prüfbild ohne Wirkung); live.* sind nicht ändernd.
 // ansicht.bild läuft im Hauptprozess – in der Oberfläche kommt es als _intern.bild an.
 export const LIVE_AUSNAHMEN: ReadonlySet<string> = new Set(["befehl.abbrechen", "ansicht.bild", "_intern.bild"]);
-// Nur mit diesen Params ausgenommen: Aufräumen, das Louis' Arbeit nicht anrührt – verlauf.zuruecksetzen ohne auchNutzer
-// (zuruecksetzenErlaubt hält Louis' Schritte), rezept.beenden {verwerfen: true} (löst nur die Marke, die Szene bleibt).
+// Nur mit diesen Params ausgenommen: Aufräumen, das die Arbeit des Nutzers nicht anrührt – verlauf.zuruecksetzen ohne auchNutzer
+// (zuruecksetzenErlaubt hält die Schritte des Nutzers), rezept.beenden {verwerfen: true} (löst nur die Marke, die Szene bleibt).
 // Mit auchNutzer bzw. ergebnis ändert es seine Szene und hält Pause und Stopp ein.
 export const LIVE_AUSNAHMEN_WENN: Readonly<Record<string, (params: unknown) => boolean>> = {
   "verlauf.zuruecksetzen": (p) => (p as { auchNutzer?: unknown } | null)?.auchNutzer !== true,
@@ -149,10 +149,10 @@ export function internAnmelden<M extends InterneMethode>(m: M, aendert: boolean,
 
 export const angemeldet = (m: string) => tabelle.has(m);
 
-// Vor- und Nachbearbeitung je Methode (F12): Namen auflösen und kurze Ausgabe bauen für Methoden, die andere Module
+// Vor- und Nachbearbeitung je Methode: Namen auflösen und kurze Ausgabe bauen für Methoden, die andere Module
 // anmelden (erzeuger.setzen in erzeuger/ablauf.ts, _intern.dateiImport in werkzeuge/datei.ts) – so bleibt deren
 // Code, wie er ist. vor: läuft nach der Params-Prüfung (unter der Sperre), nach: mit dem Ergebnis und den Params,
-// um: um Ausführung samt nach herum (B: Probelauf – erst rechnen und berichten, dann zurücksetzen).
+// um: um Ausführung samt nach herum (Probelauf: erst rechnen und berichten, dann zurücksetzen).
 type Vor = (params: never, kx: FernKontext) => unknown;
 type Nach = (ergebnis: never, params: never, kx: FernKontext) => unknown;
 type Um = (lauf: () => Promise<unknown>, params: never, kx: FernKontext) => Promise<unknown>;
@@ -163,7 +163,7 @@ export function bearbeitungAnmelden(m: Methode | InterneMethode, b: { vor?: Vor;
 }
 export const methodenNamen = () => [...tabelle.keys()];
 
-// Haken um jeden Aufruf (F12 F2: die Aufnahme eines Rezepts zeichnet die ändernden Aufrufe eines Clients auf). vor läuft
+// Haken um jeden Aufruf (die Aufnahme eines Rezepts zeichnet die ändernden Aufrufe eines Clients auf). vor läuft
 // nach der Params-Prüfung und der Sperre, vor allem Übrigen, und darf die Params ersetzen oder mit Fehler ablehnen; nach
 // läuft mit dem Ergebnis, wenn der Aufruf gelang. Nur einer, nie in Tests der Methoden selbst gesetzt.
 export interface AufrufHaken {
@@ -183,8 +183,8 @@ export function paramsGeprueft<M extends Methode>(m: M, roh: unknown): Params<M>
 
 // ── Anzeige ──────────────────────────────────────────────────────────────────────────────────────────────
 
-// Anzeigename eines Clients (F12 §A4): hallo.client ist „formwerk-mcp/<clientInfo.name>“ bzw. „formwerk-cli“ – Louis
-// sieht „Claude“, „Codex“ oder „Terminal“. Die Leiste (Abschnitt E) zeigt damit Name und Farbe je Client.
+// Anzeigename eines Clients: hallo.client ist „formwerk-mcp/<clientInfo.name>“ bzw. „formwerk-cli“ – der
+// Nutzer sieht „Claude“, „Codex“ oder „Terminal“. Die Live-Leiste zeigt damit Name und Farbe je Client.
 export function clientAnzeige(name: string): string {
   const n = name.toLowerCase();
   if (n.startsWith("formwerk-mcp/")) {
@@ -197,7 +197,7 @@ export function clientAnzeige(name: string): string {
   return name;
 }
 
-// Die Verlaufsleiste (F14) ist gesperrt, solange die Fernsteuerung einen Befehl bedient oder ein Client etwas ändert –
+// Die Verlaufsleiste ist gesperrt, solange die Fernsteuerung einen Befehl bedient oder ein Client etwas ändert –
 // auch die Schrittleiste des Live-Modus („bis hier zurück“) hält sich daran
 export const fernGesperrt = (): boolean => aktiv.peek()?.quelle === "fern" || fernBelegt.peek() !== null;
 
@@ -250,7 +250,7 @@ async function sperren(signal: AbortSignal): Promise<() => void> {
   };
 }
 
-// ── Fortschritt (F12 B5) ─────────────────────────────────────────────────────────────────────────────────
+// ── Fortschritt ─────────────────────────────────────────────────────────────────────────────────
 
 type Fortschritt = NonNullable<FernKontext["fortschritt"]>;
 
@@ -308,11 +308,11 @@ export async function ausfuehren(methode: string, roh: unknown, kxRoh: FernKonte
     if (liveHaken && LIVE_NUR_FREIGABE.has(methode)) await liveHaken.freigabe(kx, methode); // projekt.speichern, export.datei
     return lauf(kx);
   }
-  // F12 E4: Louis kann Claude anhalten (Pause) oder stoppen – vor der Schlange, damit Louis währenddessen frei arbeitet
+  // Der Nutzer kann Claude anhalten (Pause) oder stoppen – vor der Schlange, damit er währenddessen frei arbeitet
   const haken = liveHaken && !liveAusgenommen(methode, geprueft) ? liveHaken : null;
   const hinweise = haken ? await haken.freigabe(kx, methode) : [];
   let frei = await sperren(kx.signal);
-  // Louis drückte Pause, während der Aufruf in der Schlange stand: Sperre abgeben (er arbeitet frei) und noch einmal warten
+  // Der Nutzer drückte Pause, während der Aufruf in der Schlange stand: Sperre abgeben (er arbeitet frei) und noch einmal warten
   while (haken?.pausiert()) {
     frei();
     hinweise.push(...(await haken.freigabe(kx, methode)));

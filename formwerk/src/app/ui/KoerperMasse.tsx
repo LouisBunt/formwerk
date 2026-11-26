@@ -1,4 +1,4 @@
-// Körpermaße in der Ansicht (F11 B3): jedes Maß-Objekt (`mass`) als Maßlinie mit Pfeilen und Zahl (HTML über der
+// Körpermaße in der Ansicht: jedes Maß-Objekt (`mass`) als Maßlinie mit Pfeilen und Zahl (HTML über der
 // Ansicht, IBM Plex Mono, Token --ansicht-mass). Getriebene Direktmaße: die Zahl wird immer live aus der Kern-Info
 // gemessen (werkzeuge/koerpermass.ts), nicht aus `wert`. Ein Klick auf die Zahl öffnet ein Feld an Ort und Stelle
 // (Ausdrücke wie „10+5“): Enter = messen.mass {id, wert} (ein Schritt „Maß 10 → 15 mm“), Esc bricht ab. Reine
@@ -33,7 +33,7 @@ export function KoerperMasse({ ansicht }: { ansicht: RefObject<HTMLElement | nul
   const [offen, setOffen] = useState<string | null>(null);
   const [text, setText] = useState("");
   const eingabe = useRef<HTMLInputElement | null>(null);
-  // Schluss-Review 1.1: die Infos aller gemessenen Körper zugleich halten (wie im Panel Messen)
+  // die Infos aller gemessenen Körper zugleich halten (wie im Panel Messen)
   const [halter] = useState(() => ({}));
   useEffect(() => () => infosHalten(halter, []), []);
   const info = infoLeser(halter, () => neu((n) => n + 1));
@@ -102,7 +102,7 @@ export function KoerperMasse({ ansicht }: { ansicht: RefObject<HTMLElement | nul
               }}
               onBlur={() => setOffen(null)}
             />
-            <span class="mass-was">{massName(e.mass.massArt)}: Körper folgt (Push/Pull, macht flach)</span>
+            <span class="mass-was">{massName(e.mass.massArt)}: Körper folgt (wie „Wand ziehen“, macht flach)</span>
           </div>
         ) : (
           <button

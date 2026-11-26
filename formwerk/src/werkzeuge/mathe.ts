@@ -38,7 +38,7 @@ export const anwenden = (m: Matrix4, p: Vec3): Vec3 => [
   m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14],
 ];
 
-// ── Matrizen für Greifen/Drehen/Skalieren (Gr2, greifen-technik.md §mathe) ────────────────────────────────
+// ── Matrizen für Greifen/Drehen/Skalieren ────────────────────────────────────────────────────────────
 // Nur die 3×3 anwenden (Richtungen, ohne Verschiebung)
 export const richtungAnwenden = (m: Matrix4, d: Vec3): Vec3 => [m[0] * d[0] + m[4] * d[1] + m[8] * d[2], m[1] * d[0] + m[5] * d[1] + m[9] * d[2], m[2] * d[0] + m[6] * d[1] + m[10] * d[2]];
 // Normale durch eine Platzierung: mit der inversen Transponierten (∝ Kofaktoren · Vorzeichen der Determinante) – bei
@@ -124,7 +124,7 @@ export function ohneDrehung(m: Matrix4, eps = 1e-9): number | null {
 // ganzen Zahl liegt, ganz. Ungleichmäßig
 // skalierte Matrizen (in der Szene erlaubt) behalten ihre 3×3 – nur das Runden wirkt.
 // Fast starr/gleichmäßig, gemessen am eigenen Maßstab (relativ) – anders als istStarrOderGleichmaessig, das wie
-// der Kern eine Toleranz ≥ 1e-9 absolut nimmt: dort gälte (0,001; 0,0014; 0,001) als gleichmäßig (GPT-Fund W1-2)
+// der Kern eine Toleranz ≥ 1e-9 absolut nimmt: dort gälte (0,001; 0,0014; 0,001) als gleichmäßig
 function fastGleichmaessig(m: Matrix4, rel = 1e-6): boolean {
   if (m.some((v) => !Number.isFinite(v)) || Math.abs(m[3]) > 1e-12 || Math.abs(m[7]) > 1e-12 || Math.abs(m[11]) > 1e-12 || Math.abs(m[15] - 1) > 1e-12) return false;
   const a: Vec3 = [m[0], m[1], m[2]], b: Vec3 = [m[4], m[5], m[6]], c: Vec3 = [m[8], m[9], m[10]];

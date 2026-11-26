@@ -1,8 +1,8 @@
-// Rezepte (F12 F) in der echten App: ein Rezept per Socket anlegen (wie der MCP), das Rezept-Regal in allen vier Anordnungen
+// Rezepte in der echten App: ein Rezept per Socket anlegen (wie der MCP), das Rezept-Regal in allen vier Anordnungen
 // und beiden Farbwelten (sichtbar, lesbar, im Fenster), ein weiteres Teil per Klick, das Panel (Umschalt+E, Felder aus den
 // Parametern, Wert ändern spielt neu ab), die Aufnahme mit ihrem Kennzeichen und das Regal im Nutzerordner (↥ legt die Datei an,
 // ＋ holt eine Kopie). Spricht rohes NDJSON/JSON-RPC wie fern.spec.ts.
-//   npx vite build --outDir <scratch>/dist-rezepte && FORMWERK_DIST=<scratch>/dist-rezepte npx playwright test -c e2e/playwright.config.ts e2e/rezepte.spec.ts
+//   npx vite build --outDir /tmp/…/dist-rezepte && FORMWERK_DIST=/tmp/…/dist-rezepte npx playwright test -c e2e/playwright.config.ts e2e/rezepte.spec.ts
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { createConnection, type Socket } from "node:net";

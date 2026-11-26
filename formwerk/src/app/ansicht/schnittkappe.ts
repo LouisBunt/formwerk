@@ -1,4 +1,4 @@
-// Schnitt zeichnen (F14 §5): eine Clipping-Ebene z = Schnitthöhe schneidet Körper, Netze, Kurven, Kanten und die Vorschau
+// Schnitt zeichnen: eine Clipping-Ebene z = Schnitthöhe schneidet Körper, Netze, Kurven, Kanten und die Vorschau
 // ab (alles „über“ dem Schnitt verschwindet), und die Schnittfläche wird je Körper geschlossen – per Stencil-Puffer
 // (Muster three.js webgl_clipping_stencil): Rückseiten zählen den Stencil hoch, Vorderseiten herunter, übrig bleibt
 // genau dort ein Rest, wo der Strahl im Körper steckt; dort zeichnet ein Deckel-Quad auf der Schnittebene und nullt den

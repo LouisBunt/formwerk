@@ -1,4 +1,4 @@
-// Praxistest-Suite (F12 G2): die Aufträge aus dem Praxistest vom 27.10. als Drehbücher (scripts/daten/praxis/<n>.json)
+// Praxistest-Suite: Aufträge als Drehbücher mit Aufruf- und Zeichenbudget (scripts/daten/praxis/<n>.json)
 // über den ganzen Weg – Node mit Kern (WASM, --kern=nativ), echter Verteiler, echter Transport (server.cjs auf einem
 // Temp-Socket, Hauptprozess-Methoden wie der Kleber über die _intern-Methoden), echter MCP-Server über
 // InMemoryTransport + SDK-Client. Bilder liefert eine Attrappe (PNG der verlangten Größe, die Optionen löst
@@ -7,7 +7,8 @@
 // Gezählt werden die tools/call eines Drehbuchs und die Summe seiner Textinhalte (Bilder getrennt in Pixeln) – ein
 // gerissenes Budget macht den Test rot. Geprüft wird am Modell über eigene Lese-Aufrufe außerhalb des Budgets, nie an
 // den Antworttexten (SolidCraft bench_assistant). Sollwerte analytisch bzw. aus der Normtabelle (lochMasse).
-// Drehbücher, die auf F13-Befehle oder C4 warten, laufen als „ausstehend“ mit Grund (Nr. 4 läuft seit F über formwerk_rezept).
+// Drehbücher, die auf noch fehlende Befehle warten, laufen als „ausstehend“ mit Grund (Nr. 4 läuft über
+// formwerk_rezept).
 //   node scripts/praxis-test.ts [--kern=nativ] [--kosten]   (--kosten: Ist-Werte nach src/fern/hilfe/kosten.md)
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -63,7 +64,7 @@ grundwerkzeugeAnmelden();
 (await import("../src/erzeuger/scharnier/befehl.ts")).scharnierAnmelden();
 (await import("../src/text/text.ts")).textAnmelden();
 (await import("../src/netz/befehle.ts")).netzBefehleAnmelden();
-(await import("../src/skizze/befehle.ts")).skizzenBefehleAnmelden(); // F11 B7: Skizzenbefehle fernfähig
+(await import("../src/skizze/befehle.ts")).skizzenBefehleAnmelden(); // Skizzenbefehle fernfähig
 if (!(await (await import("../src/skizze/modell.ts")).loeserLaden())) throw new Error("Löser lädt nicht");
 regionenStarten();
 (await import("../src/app/ebenen.ts")).ebenenStarten();
@@ -224,7 +225,7 @@ const SOLL: Record<string, number> = {
   // USB-C links: Rechteck 12 × 6,5 (+ Lochzugabe je Maß), Mitte 8 über dem Innenboden
   usbBreite: 12 + ZUGABE.loch,
   usbUnterkante: 8 - (6.5 + ZUGABE.loch) / 2,
-  // F11 B7 (Nr. 6): Platte 60 × 40 mit vier Ecken R 5, Bohrung konzentrisch zum Eckbogen – Ø 6,4 bei 5 hoch, Ø 6,6 bei 6
+  // Nr. 6: Platte 60 × 40 mit vier Ecken R 5, Bohrung konzentrisch zum Eckbogen – Ø 6,4 bei 5 hoch, Ø 6,6 bei 6
   halterplatte5: 5 * (2400 - 4 * (25 - (25 * Math.PI) / 4)) - 5 * Math.PI * 3.2 * 3.2,
   halterplatte6: 6 * (2400 - 4 * (25 - (25 * Math.PI) / 4)) - 6 * Math.PI * 3.3 * 3.3,
 };
@@ -246,7 +247,7 @@ interface Pruefung {
 }
 interface Drehbuch {
   nr: string;
-  quelle?: string; // „F11 B7“: nicht Teil der sechs Aufträge aus F12 G2 (ihr Gesamtbudget gilt ohne sie)
+  quelle?: string; // z. B. „Skizzen“: nicht Teil der sechs ursprünglichen Aufträge (ihr Gesamtbudget gilt ohne sie)
   aufgabe: string;
   ausstehend?: string; // Grund – läuft dann nicht
   aufrufe: { werkzeug: string; argumente: Record<string, unknown> }[];
@@ -323,7 +324,7 @@ async function pruefen(p: Pruefung, wo: string): Promise<void> {
       return;
     }
     case "skizze": {
-      // F11 B7: Freiheitsgrade (und Konflikte) einer Skizze aus objekt_info
+      // Skizze: Freiheitsgrade (und Konflikte) einer Skizze aus objekt_info
       const i = await lesen("formwerk_objekt_info", { id: p.objekt });
       const s = i.skizze as { freiheitsgrade: number; konflikte?: unknown[] } | undefined;
       assert.ok(s, `${wo}: ${String(p.objekt)} ist keine Skizze`);
@@ -373,13 +374,13 @@ for (const db of DREHBUECHER) {
   console.log(`✓ Nr. ${db.nr} ${db.aufgabe}: ${db.aufrufe.length}/${db.budget.aufrufe} Aufrufe, ${zeichen}/${db.budget.zeichen} Zeichen, ${pixel} Bildpunkte (${(performance.now() - t0).toFixed(0)} ms)`);
 }
 
-// Summe über die gelaufenen Drehbücher: höchstens ihre Budgets (Spezifikation: alle sechs ≤ 16 Aufrufe, ≤ 27 KB)
+// Summe über die gelaufenen Drehbücher: höchstens ihre Budgets (Vorgabe: alle sechs ≤ 16 Aufrufe, ≤ 27 KB)
 const gelaufen = ergebnisse.filter((e) => !e.ausstehend);
 const summe = { aufrufe: gelaufen.reduce((s, e) => s + e.aufrufe!, 0), zeichen: gelaufen.reduce((s, e) => s + e.zeichen!, 0) };
 const budgetSumme = { aufrufe: gelaufen.reduce((s, e) => s + e.budget.aufrufe, 0), zeichen: gelaufen.reduce((s, e) => s + e.budget.zeichen, 0) };
 assert.ok(summe.aufrufe <= budgetSumme.aufrufe && summe.zeichen <= budgetSumme.zeichen);
-const f12 = ergebnisse.filter((e) => !DREHBUECHER.find((d) => d.nr === e.nr)?.quelle);
-assert.ok(f12.reduce((s, e) => s + e.budget.aufrufe, 0) <= 16 && f12.reduce((s, e) => s + e.budget.zeichen, 0) <= 27 * 1024, "Budgets der Spezifikation F12 G2 (≤ 16 Aufrufe, ≤ 27 KB)");
+const sechs = ergebnisse.filter((e) => !DREHBUECHER.find((d) => d.nr === e.nr)?.quelle);
+assert.ok(sechs.reduce((s, e) => s + e.budget.aufrufe, 0) <= 16 && sechs.reduce((s, e) => s + e.budget.zeichen, 0) <= 27 * 1024, "Budgets der sechs ursprünglichen Aufträge (≤ 16 Aufrufe, ≤ 27 KB)");
 // die Fixture von Nr. 3 passt zu ihrem Erzeuger
 assert.ok(Buffer.from(fussStl()).equals(fs.readFileSync(FUSS_DATEI)), "fuss-yoben.stl passt nicht zu fuss.ts – node scripts/daten/praxis/fuss.ts --schreiben");
 
@@ -388,7 +389,7 @@ if (process.argv.includes("--kosten")) {
   const datei = path.join(HIER, "..", "src", "fern", "hilfe", "kosten.md");
   const alt = fs.readFileSync(datei, "utf8");
   const zahl = (x: number) => String(x).replace(".", ",");
-  const zeilen = ergebnisse.map((e) => `| ${e.nr} | ${e.aufgabe} | ${e.ausstehend ? `ausstehend (${e.ausstehend})` : `${e.aufrufe} Aufrufe, ${zahl(Math.round((e.zeichen! / 1024) * 10) / 10)} KB`} | ${e.budget.aufrufe} · ${zahl(Math.round((e.budget.zeichen / 1024) * 10) / 10)} KB |`);
+  const zeilen = ergebnisse.map((e) => `| ${e.nr} | ${e.aufgabe} | ${e.ausstehend ? `ausstehend (${e.ausstehend})` : `${e.aufrufe} ${e.aufrufe === 1 ? "Aufruf" : "Aufrufe"}, ${zahl(Math.round((e.zeichen! / 1024) * 10) / 10)} KB`} | ${e.budget.aufrufe} · ${zahl(Math.round((e.budget.zeichen / 1024) * 10) / 10)} KB |`);
   const tabelle = ["<!-- praxis -->", "| Nr. | Auftrag | gemessen | Budget |", "|---|---|---|---|", ...zeilen, "<!-- /praxis -->"].join("\n");
   const neu = alt.includes("<!-- praxis -->") ? alt.replace(/<!-- praxis -->[\s\S]*<!-- \/praxis -->/, tabelle) : `${alt.trimEnd()}\n\nPraxistest (scripts/praxis-test.ts, je Auftrag gemessen):\n\n${tabelle}\n`;
   fs.writeFileSync(datei, neu);

@@ -1,7 +1,7 @@
 # Messen
 
-`formwerk_messen {a, b?, art?}` rechnet an der echten Geometrie (Kern, exakt) – ohne Szenen-Schritt, Louis' Auswahl
-bleibt. Ziele: `{objekt}` (ganzer Körper), `{punkt: [x,y,z]}`, `{objekt, punkt}` (ein Punkt auf dem Körper) oder genau
+`formwerk_messen {a, b?, art?}` rechnet an der echten Geometrie (Kern, exakt) – ohne Szenen-Schritt, die Auswahl des
+Nutzers bleibt. Ziele: `{objekt}` (ganzer Körper), `{punkt: [x,y,z]}`, `{objekt, punkt}` (ein Punkt auf dem Körper) oder genau
 ein Teil wie in `auswahl.teile`: `{objekt, art, tag}`, `{objekt, art, filter, anzahl: 1}`, `{objekt, rolle}`.
 
 - **a allein:** Fläche → Inhalt, Mitte, Normale bzw. Achse und **Ø**; Kante → Länge, Ø; Körper → Volumen, Fläche,

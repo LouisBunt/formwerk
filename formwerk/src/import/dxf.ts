@@ -1,14 +1,50 @@
-// DXF lesen (F0-2, Blender-Erkenntnis 06 §34–37): ASCII-DXF als Paare aus Gruppencode und Wert. Gelesen werden LINE,
+// DXF lesen (wie in Blender): ASCII-DXF als Paare aus Gruppencode und Wert. Gelesen werden LINE,
 // CIRCLE, ARC (exakt als Bogen), LWPOLYLINE und POLYLINE/VERTEX mit Bulges (je Segment Linie oder exakter Bogen,
-// R = (s² + a²)/(2s)), SPLINE (durch die Fit-Punkte; ohne sie die NURBS-Kurve mit Gewichten ausgewertet und als
-// interpolierender Spline durch dichte Punkte – gemeldet), ELLIPSE (als Polylinie, Abweichung ≤ Toleranz) und INSERT
-// (Blöcke mit Verschiebung, Maßstab, Drehung; verschachtelt bis Tiefe 8). Objektkoordinaten (OCS, Gruppencodes 210/220/230)
+// R = (s² + a²)/(2s)), SPLINE (durch die Fit-Punkte; ohne sie die NURBS-Kurve bis Grad 25 mit Gewichten ausgewertet
+// und als interpolierender Spline durch dichte Punkte – gemeldet), ELLIPSE (als Polylinie, Abweichung ≤ Toleranz) und
+// INSERT (Blöcke mit Verschiebung, Maßstab, Drehung; verschachtelt bis Tiefe 8, alle Einfügungen zusammen begrenzt –
+// DXF_KURVEN_MAX, DXF_PUNKTE_MAX, DXF_EINTRAEGE_MAX). Objektkoordinaten (OCS, Gruppencodes 210/220/230)
 // nach der Arbitrary-Axis-Regel in Weltkoordinaten; Z wird auf die Zielebene projiziert. Einheit aus $INSUNITS
 // (0 = ohne → mm). Alles andere (TEXT, HATCH, DIMENSION …) wird gezählt und gemeldet, nicht still verworfen.
 
 import { bulgeBogen, kreisMitte, type Kurve2D, kurveGueltig, mitteBogen, type P2 } from "./kurven.ts";
 
 const fehler = (text: string) => Object.assign(new Error(text), { code: "ungueltige_eingabe" });
+
+// ── Grenzen für die ganze Zeichnung ──────────────────────────────────────────────────────────────────────────────
+// Ein Block, der Blöcke einfügt, vervielfacht sich: F Einfügungen je Stufe ergeben F^Tiefe Kurven – bei F = 10 und
+// Tiefe 8 aus einer Datei von 2 KB hundert Millionen. Vor dem Zeichnen wird darum gezählt, was herauskäme (je Block und Tiefe
+// einmal gerechnet und gemerkt, jede Einfügung zählt; Kreise und Bögen unter ungleichem Maßstab als Polylinien mit 256
+// bzw. 257 Punkten), und beim Zeichnen wird zur Sicherheit mitgezählt:
+//   DXF_KURVEN_MAX 200 000: zehnmal so viele, wie der Import auf einmal einfügt (einfuegen.ts, MAX_KURVEN 20 000) –
+//     Platz für Kurven, die als entartet wegfallen; mehr ließe sich ohnehin nicht einfügen.
+//   DXF_PUNKTE_MAX 10 Mio.: 20 000 Kurven mit je 500 Punkten; im Speicher der Oberfläche ≈ 740 MB (je Punkt ein
+//     Zahlenpaar, ≈ 74 Byte).
+//   DXF_EINTRAEGE_MAX 2 Mio.: Einträge, die das Zeichnen durchgeht – jede Einfügung und alles, was nichts zeichnet
+//     (Texte, Maße, leere, fehlende oder zu tief verschachtelte Blöcke), zählt mit; zehnmal so viele, wie Kurven gelesen
+//     werden. Ein Fächer aus leeren Blöcken ergibt keine Kurve, kostete aber jede Einfügung (20^7 aus 3 KB: Minuten);
+//     2 Mio. Einträge geht das Zeichnen in ≈ 0,3 s durch.
+// Was ein Eintrag zeichnet, ist für jede Einfügung gleich und wird ab der zweiten gemerkt – eine Einfügung kostet so
+// nur ihre Kurven und Punkte, nicht die Länge ihres Eintrags. Für einen einzelnen Eintrag:
+//   DXF_SPLINE_GRAD_MAX 25: der höchste Grad, den auch der Rechenkern (OpenCascade) kennt. Ein Spline ohne Fit-Punkte
+//     wird an bis zu 2 001 Stellen ausgewertet, jede kostet etwa Grad²/2 Schritte – Grad 2 000 aus 60 KB: Sekunden.
+//     Höhere Grade werden übersprungen und gemeldet.
+//   Ellipsen über mehr als einen Umlauf sind die ganze Ellipse (sonst 256 Punkte je Umlauf, beliebig viele).
+export const DXF_KURVEN_MAX = 200_000;
+export const DXF_PUNKTE_MAX = 10_000_000;
+export const DXF_EINTRAEGE_MAX = 2_000_000;
+export const DXF_SPLINE_GRAD_MAX = 25;
+
+const zahlText = (n: number) => n.toLocaleString("de-DE", { maximumFractionDigits: 0 });
+function zuGross(wo: string, kurven: number, punkte: number | null): Error {
+  const z = zahlText;
+  const was = punkte === null ? `mehr als ${z(DXF_KURVEN_MAX)} Kurven oder ${z(DXF_PUNKTE_MAX)} Punkte` : `${z(kurven)} Kurven mit ${z(punkte)} Punkten`;
+  return Object.assign(new Error(`„${wo}“ ist zu groß: Die Zeichnung ergäbe ${was} (ein Block, der mehrfach eingefügt ist, zählt jedes Mal). Formwerk liest höchstens ${z(DXF_KURVEN_MAX)} Kurven und ${z(DXF_PUNKTE_MAX)} Punkte aus einer Datei.`), { code: "zu_gross" });
+}
+function zuVieleEintraege(wo: string, eintraege: number): Error {
+  const z = zahlText;
+  return Object.assign(new Error(`„${wo}“ ist zu groß: Die Zeichnung hätte ${z(eintraege)} Einträge (ein Block, der mehrfach eingefügt ist, zählt jedes Mal – auch wenn er nichts zeichnet). Formwerk geht höchstens ${z(DXF_EINTRAEGE_MAX)} Einträge einer Datei durch.`), { code: "zu_gross" });
+}
 
 // $INSUNITS → mm (0 = ohne Einheit: null, der Import nimmt dann mm)
 const INSUNITS: Record<number, number> = { 1: 25.4, 2: 304.8, 3: 1609344, 4: 1, 5: 10, 6: 1000, 7: 1e6, 8: 25.4e-6, 9: 0.0254, 10: 914.4, 11: 1e-7, 12: 1e-6, 13: 1e-3, 14: 100, 15: 10000, 16: 100000 };
@@ -20,7 +56,8 @@ export interface DxfErgebnis {
 }
 
 type Paar = [number, string];
-type Entitaet = { typ: string; p: Paar[] };
+// besucht, gelesen: beim Zeichnen – ab dem zweiten Besuch gemerkt, was der Eintrag ergibt
+type Entitaet = { typ: string; p: Paar[]; besucht?: boolean; gelesen?: unknown };
 
 function paareLesen(text: string): Paar[] {
   const z = text.split(/\r?\n/);
@@ -74,16 +111,66 @@ const wert = (e: Entitaet, code: number, vorgabe = 0): number => {
 };
 const text = (e: Entitaet, code: number) => e.p.find((x) => x[0] === code)?.[1] ?? "";
 
+// Kurven und Punkte, die eine Entität (ohne INSERT) beim Zeichnen ergibt – gezählt wie zeichnen sie liest. Kreise und
+// Bögen (auch Bögen aus Bulges) bleiben unter einer ähnlichen Abbildung, was sie sind; sonst werden sie Polylinien mit
+// 256 bzw. 257 Punkten (abbilden). `aehnlichBisher`: ob alle Einfügungen darüber ähnlich bilden – ihr Produkt ist es
+// dann auch; heben sich zwei ungleiche Maßstäbe auf, zählt das hier zu viel, nie zu wenig.
+function eigenerUmfang(e: Entitaet, aehnlichBisher: boolean): [number, number] {
+  const zaehle = (code: number) => e.p.reduce((n, x) => n + (x[0] === code ? 1 : 0), 0);
+  const bulges = () => e.p.reduce((n, x) => n + (x[0] === 42 && Number(x[1]) ? 1 : 0), 0);
+  const kreisBleibt = (o: Abb) => aehnlichBisher && aehnlich(o, VORAB_GENAU);
+  // Polylinie: ohne Bulges eine Kurve; mit Bulges je Segment eine – Linie (2 Punkte) oder Bogen (3, abgetastet 257)
+  const zug = (punkte: number, zu: boolean, o: Abb): [number, number] => {
+    if (punkte < 2) return [0, 0];
+    const segs = zu ? punkte : punkte - 1;
+    const boegen = Math.min(segs, bulges());
+    return boegen ? [segs, 2 * (segs - boegen) + boegen * (kreisBleibt(o) ? 3 : 257)] : [1, punkte];
+  };
+  switch (e.typ) {
+    case "LINE":
+      return [1, 2];
+    case "CIRCLE":
+      return [1, kreisBleibt(ocs(e)) ? 1 : 256];
+    case "ARC":
+      return [1, kreisBleibt(ocs(e)) ? 3 : 257];
+    case "ELLIPSE":
+      return [1, 257];
+    case "LWPOLYLINE":
+      return zug(zaehle(10), (wert(e, 70) & 1) === 1, ocs(e, 38));
+    case "POLYLINE":
+      return wert(e, 70) & (16 | 64) ? [0, 0] : zug(e.p.reduce((n, x) => n + (x[0] === 0 && x[1] === "VERTEX" ? 1 : 0), 0), (wert(e, 70) & 1) === 1, wert(e, 70) & 8 ? EINS : ocs(e));
+    case "SPLINE": {
+      const fit = zaehle(11), ctrl = zaehle(10), grad = wert(e, 71, 3);
+      if (fit >= 2) return [1, fit + 1];
+      if (ctrl < 2 || grad > DXF_SPLINE_GRAD_MAX) return [0, 0];
+      return grad === 1 ? [1, ctrl] : [1, Math.min(2000, Math.max(16, ctrl * 8)) + 1];
+    }
+    default:
+      return [0, 0];
+  }
+}
+const punkteVon = (k: Kurve2D) => (k.art === "linie" ? 2 : k.art === "bogen" ? 3 : k.art === "kreis" ? 1 : k.punkte.length);
+
 // 2D-Abbildung (affin) für INSERT: p ↦ M·p + t
 type Abb = { a: number; b: number; c: number; d: number; tx: number; ty: number }; // [a c; b d]
 const EINS: Abb = { a: 1, b: 0, c: 0, d: 1, tx: 0, ty: 0 };
 const anw = (m: Abb, p: P2): P2 => [m.a * p[0] + m.c * p[1] + m.tx, m.b * p[0] + m.d * p[1] + m.ty];
 const nach = (m: Abb, n: Abb): Abb => ({ a: m.a * n.a + m.c * n.b, b: m.b * n.a + m.d * n.b, c: m.a * n.c + m.c * n.d, d: m.b * n.c + m.d * n.d, tx: m.a * n.tx + m.c * n.ty + m.tx, ty: m.b * n.tx + m.d * n.ty + m.ty });
 const det = (m: Abb) => m.a * m.d - m.b * m.c;
-// Ähnlichkeitsabbildung: Spalten gleich lang und senkrecht (Drehung, gleichmäßiger Maßstab, Spiegelung)
-function aehnlich(m: Abb): boolean {
+// Ähnlichkeitsabbildung: Spalten gleich lang und senkrecht (Drehung, gleichmäßiger Maßstab, Spiegelung), bis auf
+// `genau` (relativ). Die Zählung vorab prüft jede Abbildung für sich strenger (VORAB_GENAU): neun Abweichungen knapp unter
+// der Duldung des Zeichnens (8 Einfügungen und die OCS) ergäben zusammen mehr – so zählt sie nie zu wenig.
+const VORAB_GENAU = 1e-12;
+function aehnlich(m: Abb, genau = 1e-9): boolean {
   const sx = Math.hypot(m.a, m.b), sy = Math.hypot(m.c, m.d);
-  return Math.abs(sx - sy) <= 1e-9 * Math.max(sx, sy) && Math.abs(m.a * m.c + m.b * m.d) <= 1e-9 * sx * sy;
+  return Math.abs(sx - sy) <= genau * Math.max(sx, sy) && Math.abs(m.a * m.c + m.b * m.d) <= genau * sx * sy;
+}
+
+// Einfügung (INSERT) ohne Verschiebung: Drehung (Code 50, Grad) nach Maßstab (41, 42)
+function einfuegung(e: Entitaet): Abb {
+  const sx = wert(e, 41, 1), sy = wert(e, 42, 1), w = (wert(e, 50, 0) * Math.PI) / 180;
+  const cos = Math.cos(w), sin = Math.sin(w);
+  return { a: cos * sx, b: sin * sx, c: -sin * sy, d: cos * sy, tx: 0, ty: 0 };
 }
 
 // Extrusionsrichtung N (Gruppencodes 210/220/230, normiert)
@@ -202,147 +289,192 @@ export function dxfLesen(textDaten: string, wo = "DXF"): DxfErgebnis {
     }
   }
 
+  // Vor dem Zeichnen zählen (DXF_*_MAX): Umfang je Block, Tiefe und Art der Abbildung (ähnlich oder nicht) gemerkt – ein
+  // Block, der tausendfach eingefügt ist, wird einmal gerechnet und zählt tausendfach. Gleiche Regeln wie zeichnen:
+  // fehlender Block und Tiefe ≥ 8 ergeben nichts, sind aber wie jeder andere Eintrag ein Schritt des Zeichnens (dritte
+  // Zahl).
+  // Gemerkt am Block selbst, je Tiefe und Art der Abbildung – nie unter einem Text aus seinem Namen
+  const liste = entitaeten(paare, ent[0], ent[1]);
+  const gemerkt = new Map<object, [number, number, number][]>();
+  const umfang = (es: Entitaet[], tiefe: number, aehnlichBisher: boolean): [number, number, number] => {
+    let k = 0, p = 0, n = es.length;
+    for (const e of es) {
+      let u: readonly number[] | undefined;
+      if (e.typ !== "INSERT") u = eigenerUmfang(e, aehnlichBisher);
+      else {
+        const b = bloecke.get(text(e, 2));
+        if (!b || tiefe >= 8) continue;
+        const ae = aehnlichBisher && aehnlich(nach(ocs(e), einfuegung(e)), VORAB_GENAU);
+        let je = gemerkt.get(b);
+        if (!je) gemerkt.set(b, (je = []));
+        const stufe = 2 * (tiefe + 1) + (ae ? 1 : 0);
+        u = je[stufe] ??= umfang(b.e, tiefe + 1, ae);
+      }
+      k += u[0];
+      p += u[1];
+      n += u[2] ?? 0;
+    }
+    return [k, p, n];
+  };
+  const [kurvenVorab, punkteVorab, eintraegeVorab] = umfang(liste, 0, true);
+  if (kurvenVorab > DXF_KURVEN_MAX || punkteVorab > DXF_PUNKTE_MAX) throw zuGross(wo, kurvenVorab, punkteVorab);
+  if (eintraegeVorab > DXF_EINTRAEGE_MAX) throw zuVieleEintraege(wo, eintraegeVorab);
+
   const kurven: Kurve2D[] = [];
   const uebersprungen = new Map<string, number>();
   let splineGenaehert = 0;
+  let stuetzpunkte = 0; // mitgezählt beim Zeichnen
   const weg = (typ: string) => uebersprungen.set(typ, (uebersprungen.get(typ) ?? 0) + 1);
   const dazu = (k: Kurve2D, m: Abb) => {
     const x = abbilden(k, m);
-    if (kurveGueltig(x)) kurven.push(x);
+    if (!kurveGueltig(x)) return;
+    stuetzpunkte += punkteVon(x);
+    if (kurven.length >= DXF_KURVEN_MAX || stuetzpunkte > DXF_PUNKTE_MAX) throw zuGross(wo, 0, null);
+    kurven.push(x);
   };
 
-  const polylinie = (punkte: { p: P2; bulge: number }[], zu: boolean, m: Abb) => {
-    if (punkte.length < 2) return;
-    // Ohne Bulges: eine Polylinie; sonst je Segment Linie oder Bogen
+  // Was ein Eintrag zeichnet, in den Koordinaten seines Blocks: Kurven, die eigene Abbildung (OCS; null: keine) und was
+  // übersprungen wird. Für jede Einfügung gleich – ab dem zweiten Besuch gemerkt: sonst kostete jede Einfügung so viel,
+  // wie ihr Eintrag lang ist (jeder Wert gesucht, jeder Spline neu ausgewertet), vorab gezählt sind aber nur Kurven,
+  // Punkte und Einträge. Einmal Besuchtes (fast alles außerhalb von Blöcken) merkt sich nichts.
+  type Gelesen = { kurven: Kurve2D[]; eigene: Abb | null; weg: string | null; genaehert: boolean };
+  type Einfuegung = { b: { basis: P2; e: Entitaet[] } | undefined; o: Abb; t: Abb };
+  const gelesen = <T extends Gelesen | Einfuegung>(e: Entitaet, lesen: (e: Entitaet) => T): T => {
+    if (e.gelesen) return e.gelesen as T;
+    const g = lesen(e);
+    if (e.besucht) e.gelesen = g;
+    else e.besucht = true;
+    return g;
+  };
+  const nur = (kurven: Kurve2D[], eigene: Abb | null = null): Gelesen => ({ kurven, eigene, weg: null, genaehert: false });
+  const nichts = (weg: string): Gelesen => ({ kurven: [], eigene: null, weg, genaehert: false });
+
+  // Ohne Bulges: eine Polylinie; sonst je Segment Linie oder Bogen
+  const polylinie = (punkte: { p: P2; bulge: number }[], zu: boolean): Kurve2D[] => {
+    if (punkte.length < 2) return [];
     const segs = zu ? punkte.length : punkte.length - 1;
-    if (punkte.every((x, i) => x.bulge === 0 || (!zu && i === punkte.length - 1))) {
-      dazu({ art: "polylinie", punkte: punkte.map((x) => x.p), geschlossen: zu }, m);
-      return;
-    }
+    if (punkte.every((x, i) => x.bulge === 0 || (!zu && i === punkte.length - 1))) return [{ art: "polylinie", punkte: punkte.map((x) => x.p), geschlossen: zu }];
+    const aus: Kurve2D[] = [];
     for (let i = 0; i < segs; i++) {
       const a = punkte[i], b = punkte[(i + 1) % punkte.length];
-      dazu(bulgeBogen(a.p, b.p, a.bulge), m);
+      aus.push(bulgeBogen(a.p, b.p, a.bulge));
     }
+    return aus;
+  };
+
+  const eintragLesen = (e: Entitaet): Gelesen => {
+    switch (e.typ) {
+      case "LINE":
+        return nur([{ art: "linie", a: [wert(e, 10), wert(e, 20)], b: [wert(e, 11), wert(e, 21)] }]);
+      case "CIRCLE":
+        return nur([{ art: "kreis", mitte: [wert(e, 10), wert(e, 20)], radius: wert(e, 40) }], ocs(e));
+      case "ARC":
+        return nur([mitteBogen([wert(e, 10), wert(e, 20)], wert(e, 40), wert(e, 50), wert(e, 51))], ocs(e));
+      case "LWPOLYLINE": {
+        // y je Punkt: der nächste Code 20 hinter seinem Code 10 – noch offen sind immer die letzten Punkte (linear
+        // statt für jeden Punkt von vorn gesucht)
+        const punkte: { p: P2; bulge: number }[] = [];
+        let offen = 0;
+        for (const [c, v] of e.p) {
+          if (c === 10) punkte.push({ p: [Number(v), 0], bulge: 0 });
+          else if (c === 20) for (; offen < punkte.length; offen++) punkte[offen].p[1] = Number(v);
+          else if (c === 42 && punkte.length) punkte[punkte.length - 1].bulge = Number(v) || 0;
+        }
+        return nur(polylinie(punkte, (wert(e, 70) & 1) === 1), ocs(e, 38));
+      }
+      case "POLYLINE": {
+        const flags = wert(e, 70);
+        if (flags & (16 | 64)) return nichts(flags & 64 ? "POLYLINE (Polyface-Netz)" : "POLYLINE (Polygon-Netz)");
+        const punkte: { p: P2; bulge: number }[] = [];
+        let v: { p: P2; bulge: number } | null = null;
+        for (const [c, w] of e.p) {
+          if (c === 0 && w === "VERTEX") {
+            v = { p: [0, 0], bulge: 0 };
+            punkte.push(v);
+          } else if (v && c === 10) v.p = [Number(w), v.p[1]];
+          else if (v && c === 20) v.p = [v.p[0], Number(w)];
+          else if (v && c === 42) v.bulge = Number(w) || 0;
+        }
+        return nur(polylinie(punkte, (flags & 1) === 1), flags & 8 ? null : ocs(e)); // 3D-Polylinie: Weltkoordinaten
+      }
+      case "SPLINE": {
+        // y wie bei der Polylinie: der nächste Code 20 (Kontrollpunkt) bzw. 21 (Fit-Punkt) dahinter
+        const fit: P2[] = [], ctrl: P2[] = [], knoten: number[] = [], gew: number[] = [];
+        let fitOffen = 0, ctrlOffen = 0;
+        for (const [c, v] of e.p) {
+          if (c === 11) fit.push([Number(v), 0]);
+          else if (c === 10) ctrl.push([Number(v), 0]);
+          else if (c === 21) for (; fitOffen < fit.length; fitOffen++) fit[fitOffen][1] = Number(v);
+          else if (c === 20) for (; ctrlOffen < ctrl.length; ctrlOffen++) ctrl[ctrlOffen][1] = Number(v);
+          else if (c === 40) knoten.push(Number(v));
+          else if (c === 41) gew.push(Number(v));
+        }
+        const zu = (wert(e, 70) & 1) === 1;
+        if (fit.length >= 2) return nur([{ art: "spline", punkte: zu && (fit[0][0] !== fit[fit.length - 1][0] || fit[0][1] !== fit[fit.length - 1][1]) ? [...fit, fit[0]] : fit }]);
+        const grad = wert(e, 71, 3);
+        if (ctrl.length < 2 || knoten.length !== ctrl.length + grad + 1) return nichts("SPLINE (unvollständig)");
+        if (grad > DXF_SPLINE_GRAD_MAX) return nichts(`SPLINE (Grad über ${DXF_SPLINE_GRAD_MAX})`);
+        if (grad === 1) return nur([{ art: "polylinie", punkte: ctrl, geschlossen: zu }]);
+        const t0 = knoten[grad], t1 = knoten[ctrl.length];
+        const n = Math.min(2000, Math.max(16, ctrl.length * 8));
+        const punkte = Array.from({ length: n + 1 }, (_, i) => nurbsPunkt(grad, knoten, ctrl, gew, t0 + ((t1 - t0) * i) / n));
+        return { kurven: [{ art: "spline", punkte }], eigene: null, weg: null, genaehert: true };
+      }
+      case "ELLIPSE": {
+        // Mitte und Hauptachse in Weltkoordinaten; Nebenachse = (N × Hauptachse)·Verhältnis
+        const c = [wert(e, 10), wert(e, 20), wert(e, 30)];
+        const A = [wert(e, 11), wert(e, 21), wert(e, 31)];
+        const [nx, ny, nz] = normale(e);
+        const q = wert(e, 40, 1);
+        const B = [(ny * A[2] - nz * A[1]) * q, (nz * A[0] - nx * A[2]) * q, (nx * A[1] - ny * A[0]) * q];
+        let p0 = wert(e, 41, 0), p1 = wert(e, 42, 2 * Math.PI);
+        if (p1 <= p0) p1 += 2 * Math.PI;
+        if (p1 - p0 > 2 * Math.PI) p1 = p0 + 2 * Math.PI; // mehr als ein Umlauf: die ganze Ellipse
+        const zu = Math.abs(p1 - p0 - 2 * Math.PI) < 1e-9;
+        // 256 Sehnen je Umlauf: Abweichung ≤ r·(1 − cos(π/256)) ≈ 7,5·10⁻⁵·r (r = 100 mm → 0,008 mm)
+        const n = Math.max(8, Math.ceil(((p1 - p0) / (2 * Math.PI)) * 256));
+        const pt = (t: number): P2 => [c[0] + A[0] * Math.cos(t) + B[0] * Math.sin(t), c[1] + A[1] * Math.cos(t) + B[1] * Math.sin(t)];
+        const punkte = Array.from({ length: zu ? n : n + 1 }, (_, i) => pt(p0 + ((p1 - p0) * i) / n));
+        return nur(Math.hypot(A[0], A[1], A[2]) > 0 ? [{ art: "polylinie", punkte, geschlossen: zu }] : []);
+      }
+      default:
+        return nichts(e.typ);
+    }
+  };
+  // Einfügung (INSERT): p ↦ R·S·(p − basis) + einfuege, davor die OCS
+  const einfuegungLesen = (e: Entitaet): Einfuegung => {
+    const b = bloecke.get(text(e, 2));
+    if (!b) return { b, o: EINS, t: EINS };
+    const lokal = einfuegung(e);
+    const t = anw(lokal, [-b.basis[0], -b.basis[1]]);
+    return { b, o: ocs(e), t: { ...lokal, tx: t[0] + wert(e, 10), ty: t[1] + wert(e, 20) } };
   };
 
   const zeichnen = (liste: Entitaet[], m0: Abb, tiefe: number) => {
     for (const e of liste) {
-      switch (e.typ) {
-        case "LINE":
-          dazu({ art: "linie", a: [wert(e, 10), wert(e, 20)], b: [wert(e, 11), wert(e, 21)] }, m0);
-          break;
-        case "CIRCLE": {
-          const m = nach(m0, ocs(e));
-          dazu({ art: "kreis", mitte: [wert(e, 10), wert(e, 20)], radius: wert(e, 40) }, m);
-          break;
+      if (e.typ === "INSERT") {
+        const { b, o, t } = gelesen(e, einfuegungLesen);
+        if (!b || tiefe >= 8) {
+          weg(b ? "INSERT (zu tief verschachtelt)" : "INSERT (Block fehlt)");
+          continue;
         }
-        case "ARC": {
-          const m = nach(m0, ocs(e));
-          dazu(mitteBogen([wert(e, 10), wert(e, 20)], wert(e, 40), wert(e, 50), wert(e, 51)), m);
-          break;
-        }
-        case "LWPOLYLINE": {
-          const m = nach(m0, ocs(e, 38));
-          const punkte: { p: P2; bulge: number }[] = [];
-          for (let i = 0; i < e.p.length; i++) {
-            const [c, v] = e.p[i];
-            if (c === 10) punkte.push({ p: [Number(v), Number(e.p.find((x, j) => j > i && x[0] === 20)?.[1] ?? 0)], bulge: 0 });
-            else if (c === 42 && punkte.length) punkte[punkte.length - 1].bulge = Number(v) || 0;
-          }
-          polylinie(punkte, (wert(e, 70) & 1) === 1, m);
-          break;
-        }
-        case "POLYLINE": {
-          const flags = wert(e, 70);
-          if (flags & (16 | 64)) {
-            weg(flags & 64 ? "POLYLINE (Polyface-Netz)" : "POLYLINE (Polygon-Netz)");
-            break;
-          }
-          const m = flags & 8 ? m0 : nach(m0, ocs(e)); // 3D-Polylinie: Weltkoordinaten
-          const punkte: { p: P2; bulge: number }[] = [];
-          let v: { p: P2; bulge: number } | null = null;
-          for (const [c, w] of e.p) {
-            if (c === 0 && w === "VERTEX") {
-              v = { p: [0, 0], bulge: 0 };
-              punkte.push(v);
-            } else if (v && c === 10) v.p = [Number(w), v.p[1]];
-            else if (v && c === 20) v.p = [v.p[0], Number(w)];
-            else if (v && c === 42) v.bulge = Number(w) || 0;
-          }
-          polylinie(punkte, (flags & 1) === 1, m);
-          break;
-        }
-        case "SPLINE": {
-          const fit: P2[] = [], ctrl: P2[] = [], knoten: number[] = [], gew: number[] = [];
-          for (let i = 0; i < e.p.length; i++) {
-            const [c, v] = e.p[i];
-            const y = () => Number(e.p.slice(i + 1).find((x) => x[0] === c + 10)?.[1] ?? 0);
-            if (c === 11) fit.push([Number(v), y()]);
-            else if (c === 10) ctrl.push([Number(v), y()]);
-            else if (c === 40) knoten.push(Number(v));
-            else if (c === 41) gew.push(Number(v));
-          }
-          const zu = (wert(e, 70) & 1) === 1;
-          if (fit.length >= 2) {
-            const p = zu && (fit[0][0] !== fit[fit.length - 1][0] || fit[0][1] !== fit[fit.length - 1][1]) ? [...fit, fit[0]] : fit;
-            dazu({ art: "spline", punkte: p }, m0);
-            break;
-          }
-          const grad = wert(e, 71, 3);
-          if (ctrl.length < 2 || knoten.length !== ctrl.length + grad + 1) {
-            weg("SPLINE (unvollständig)");
-            break;
-          }
-          if (grad === 1) {
-            dazu({ art: "polylinie", punkte: ctrl, geschlossen: zu }, m0);
-            break;
-          }
-          const t0 = knoten[grad], t1 = knoten[ctrl.length];
-          const n = Math.min(2000, Math.max(16, ctrl.length * 8));
-          const punkte = Array.from({ length: n + 1 }, (_, i) => nurbsPunkt(grad, knoten, ctrl, gew, t0 + ((t1 - t0) * i) / n));
-          splineGenaehert++;
-          dazu({ art: "spline", punkte }, m0);
-          break;
-        }
-        case "ELLIPSE": {
-          // Mitte und Hauptachse in Weltkoordinaten; Nebenachse = (N × Hauptachse)·Verhältnis
-          const c = [wert(e, 10), wert(e, 20), wert(e, 30)];
-          const A = [wert(e, 11), wert(e, 21), wert(e, 31)];
-          const [nx, ny, nz] = normale(e);
-          const q = wert(e, 40, 1);
-          const B = [(ny * A[2] - nz * A[1]) * q, (nz * A[0] - nx * A[2]) * q, (nx * A[1] - ny * A[0]) * q];
-          let p0 = wert(e, 41, 0), p1 = wert(e, 42, 2 * Math.PI);
-          if (p1 <= p0) p1 += 2 * Math.PI;
-          const zu = Math.abs(p1 - p0 - 2 * Math.PI) < 1e-9;
-          // 256 Sehnen je Umlauf: Abweichung ≤ r·(1 − cos(π/256)) ≈ 7,5·10⁻⁵·r (r = 100 mm → 0,008 mm)
-          const n = Math.max(8, Math.ceil(((p1 - p0) / (2 * Math.PI)) * 256));
-          const pt = (t: number): P2 => [c[0] + A[0] * Math.cos(t) + B[0] * Math.sin(t), c[1] + A[1] * Math.cos(t) + B[1] * Math.sin(t)];
-          const punkte = Array.from({ length: zu ? n : n + 1 }, (_, i) => pt(p0 + ((p1 - p0) * i) / n));
-          if (Math.hypot(A[0], A[1], A[2]) > 0) dazu({ art: "polylinie", punkte, geschlossen: zu }, m0);
-          break;
-        }
-        case "INSERT": {
-          const b = bloecke.get(text(e, 2));
-          if (!b || tiefe >= 8) {
-            weg(b ? "INSERT (zu tief verschachtelt)" : "INSERT (Block fehlt)");
-            break;
-          }
-          const sx = wert(e, 41, 1), sy = wert(e, 42, 1), w = (wert(e, 50, 0) * Math.PI) / 180;
-          const cos = Math.cos(w), sin = Math.sin(w);
-          // p ↦ R·S·(p − basis) + einfuege
-          const lokal: Abb = { a: cos * sx, b: sin * sx, c: -sin * sy, d: cos * sy, tx: 0, ty: 0 };
-          const t = anw(lokal, [-b.basis[0], -b.basis[1]]);
-          const m = nach(nach(m0, ocs(e)), { ...lokal, tx: t[0] + wert(e, 10), ty: t[1] + wert(e, 20) });
-          if (det(m) === 0) break;
-          zeichnen(b.e, m, tiefe + 1);
-          break;
-        }
-        default:
-          weg(e.typ);
+        const m = nach(nach(m0, o), t);
+        // Ohne Fläche (det 0) oder über den Zahlenbereich hinaus (Maßstäbe, deren Produkt überläuft, je für sich aber
+        // gleichmäßig – vorab als Kreise gezählt): die Einfügung zeichnet nichts. Ihre Kreise würden sonst Polylinien aus
+        // 256 ungültigen Punkten, die das Zeichnen erst rechnet und dann verwirft
+        const flaeche = Math.abs(det(m));
+        if (!(flaeche > 0 && flaeche < Infinity)) continue;
+        zeichnen(b.e, m, tiefe + 1);
+        continue;
       }
+      const g = gelesen(e, eintragLesen);
+      if (g.weg) weg(g.weg);
+      if (g.genaehert) splineGenaehert++;
+      const m = g.eigene ? nach(m0, g.eigene) : m0;
+      for (const k of g.kurven) dazu(k, m);
     }
   };
-  zeichnen(entitaeten(paare, ent[0], ent[1]), EINS, 0);
+  zeichnen(liste, EINS, 0);
   if (splineGenaehert) warnungen.push(`${splineGenaehert} Splines ohne Fit-Punkte als Interpolation durch dichte Punkte übernommen`);
   if (uebersprungen.size) warnungen.push(`übersprungen: ${[...uebersprungen].map(([t, n]) => `${n}× ${t}`).join(", ")}`);
   if (!kurven.length) throw fehler(`„${wo}“ enthält keine Kurven${uebersprungen.size ? ` (nur ${[...uebersprungen.keys()].join(", ")})` : ""}`);

@@ -1,7 +1,7 @@
-// Farbsimulation und Vorschau-Geometrie des Bild-Reliefs (BR v1) – rein, ohne three.js und ohne Kern.
+// Farbsimulation und Vorschau-Geometrie des Bild-Reliefs (v1) – rein, ohne three.js und ohne Kern.
 //
 // Von oben gesehen (Schwarz-Weiß, Auflicht) zählt die Dicke d des oberen Filaments über der Wechselhöhe – stufenlos
-// (F13: ohne Schichtraster), d = max(0, h − Wechselhöhe). Mischung wie
+// (ohne Schichtraster), d = max(0, h − Wechselhöhe). Mischung wie
 // in HueForge linear bis zur Transmission Distance: α = min(1, d / TD) – α = 0 zeigt die Basis, α = 1 das obere
 // Filament. Lithophan (Gegenlicht, qualitativ): Licht · exp(−μ · (Dicke − dünnste Stelle)), μ = 1,15 /mm.
 // Wände: unter der Wechselhöhe die Basisfarbe, darüber die obere – so sieht man den einen Wechsel auch an der Kante.

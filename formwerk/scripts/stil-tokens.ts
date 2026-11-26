@@ -4,7 +4,7 @@
 // Schriftgrößen in px gehen auf die nächste --text-Stufe (höchstens 0,7 px daneben) – so wirkt die Einstellung „Schriftgröße“
 // überall; größere Ziffern (28 px, Startfenster) bleiben.
 //   node scripts/stil-tokens.ts            umwandeln (nach einem Merge erneut laufen lassen)
-//   node scripts/stil-tokens.ts --pruefen  nur zählen; Exit 1, wenn noch etwas umzuwandeln ist (scripts/stil-test.ts)
+//   node scripts/stil-tokens.ts --pruefen  nur zählen; Exit 1, wenn noch etwas umzuwandeln ist (scripts/farbwelten-test.ts)
 import { readFileSync, writeFileSync } from "node:fs";
 
 export const DATEIEN = ["app2.css", "anordnungen.css", "live.css", "update.css"].map((n) => new URL(`../src/stil/${n}`, import.meta.url));

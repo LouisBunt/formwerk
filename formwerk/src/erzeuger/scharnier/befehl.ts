@@ -1,33 +1,18 @@
-// F7: Kantenpaar → ein atomarer G1-Paarlauf mit Vorschau und gespeicherten Basen. F13 D2 (druckerfrei): Spalt, Stiftloch-
+// Kantenpaar → ein atomarer Paarlauf des Erzeuger-Rahmens mit Vorschau und gespeicherten Basen. Druckerfrei: Spalt, Stiftloch-
 // Zugabe, kleinster axialer Spalt und Mindestwand sind Parameter mit Startwert; keine Spielprobe mehr.
 import { z } from "zod";
-import type { Kontext, Feld, WahlGruppe } from "../../befehle/rahmen.ts";
-import { meldung } from "../../befehle/rahmen.ts";
-import { ausfuehrungSetzen, skriptSetzen } from "../../befehle/register.ts";
-import { ABSCHNITT_PASSUNG, spielFeld, zugabeFeld } from "../../befehle/zugaben.ts";
-import { altRasterOderStandard, altWert, altZugabe, type MigrationsKontext } from "../../daten/migration.ts";
-import type { SkriptHilfe } from "../../fern/protokoll.ts";
-import { Vorschau } from "../../befehle/vorschau.ts";
-import { ausserhalbWelt, infoFertig, infoVon, lokaleHuelleFertig } from "../../app/infos.ts";
-import { stand as standZaehler, uebernehmen as zustandUebernehmen } from "../../app/zustand.ts";
-import { vorgabenMerken } from "../../zustand/einstellungen.ts";
-import { hilfspunkte, vorschauListe, vorschauErsetztListe } from "../../app/hilfen.ts";
-import { type Handle, type Info, type KernV2, type Vec3 } from "../../kern2/protokoll.ts";
-import { mitObjekt, neueId, type SzObjekt } from "../../szene/szene.ts";
-import { bvhVon, ersterTreffer } from "../../analyse/bvh.ts";
-import type { BewegungErgebnis } from "../../analyse/bewegung.ts";
-import { bewegungPruefenAsync } from "../../analyse/bewegung-start.ts";
-import { EINS, anwenden, einheit, laenge, mal, matMal, minus, plus } from "../../werkzeuge/mathe.ts";
+import { ABSCHNITT_PASSUNG, type Befehl, type Feld, type Kontext, meldung, spielFeld, Vorschau, type WahlGruppe, zugabeFeld } from "../../api/befehl.ts";
+import { type Abmelden, registriere } from "../../api/plugin.ts";
+import { altRasterOderStandard, altWert, altZugabe, type MigrationsKontext, vorgabenMerken } from "../../api/daten.ts";
+import { antwortAnwenden, type BauErgebnis, type BauOptionen, bearbeitbar, erzeugerAusfuehrung, type ErzeugerDef, erzeugerLaufMerken, type Fragen, fragenMitWerten, kopplungAnwenden, nachjustierbar, type Parameter, platzierungPruefen, satzAufloesen, satzFelder, type SkriptHilfe, startParameter } from "../../api/erzeuger.ts";
+import { ausserhalbWelt, type BewegungErgebnis, bewegungPruefenAsync, bvhVon, ersterTreffer, hilfspunkte, infoFertig, infoVon, lokaleHuelleFertig, stand as standZaehler, uebernehmen as zustandUebernehmen, vorschauErsetztListe, vorschauListe } from "../../api/app.ts";
+import { type Handle, type Info, type KernV2, type Vec3, verdraengtFreigeben } from "../../api/kern.ts";
+import { flach, mitObjekt, neueId, type SzObjekt } from "../../api/szene.ts";
+import { anwenden, einheit, EINS, laenge, mal, matMal, minus, plus } from "../../api/mathe.ts";
 import { durchmesserAuto, PASSUNG_SPALT, SCHARNIER_START, scharnierPlan, scharnierBauen, type ScharnierQuelle } from "../../werkzeuge/scharniergeometrie.ts";
-import { flach } from "../../werkzeuge/merkmale.ts";
-import { verdraengtFreigeben } from "../../werkzeuge/werkzeugbau.ts";
-import { antwortAnwenden, fragenMitWerten, erzeugerAusfuehrung, kopplungAnwenden, nachjustierbar, erzeugerLaufMerken, startParameter } from "../ablauf.ts";
-import { bearbeitbar, erzeugerAnmelden, erzeugerDef, platzierungPruefen } from "../registry.ts";
-import { satzFelder, satzAufloesen } from "../satz.ts";
-import type { ErzeugerDef, Fragen, Parameter, BauErgebnis, BauOptionen } from "../typen.ts";
 
 type Koerper = Extract<SzObjekt, { art: "koerper" }>;
-// v2 (F13 D2): spalt ist ein Wert (Passung straff/normal/leicht setzt 0,25/0,3/0,4), dazu Zugabe am Stiftloch,
+// v2: spalt ist ein Wert (Passung straff/normal/leicht setzt 0,25/0,3/0,4), dazu Zugabe am Stiftloch,
 // kleinster axialer Spalt und Mindestwand; durchmesser/anzahl/laenge/versatz 0 = automatisch
 export const SCHARNIER_VERSION = 2;
 const SCHEMA = z.object({ durchmesser: z.number().min(0).max(40), anzahl: z.number().int().min(0).max(15), laenge: z.number().min(0), spalt: z.number().min(0.1).max(1.5), versatz: z.number().min(0).max(50), bauart: z.enum(["kegel", "stift"]), stift: z.number(), passung: z.enum(["straff", "normal", "leicht"]), lage: z.enum(["mittig", "anfang", "ende"]), tauschen: z.boolean(), quelle: z.string().meta({ intern: true }), zugabe: z.number().min(-1).max(2), axialMin: z.number().min(0.05).max(2), wand: z.number().min(0.4).max(5) });
@@ -51,7 +36,7 @@ export function scharnierParameterPlan(p: ScharnierWerte) {
 type PlanStand = Extract<ReturnType<typeof scharnierParameterPlan>, { ok: true }>["plan"];
 const mm = (n: number) => Number(n.toFixed(3)).toLocaleString("de-DE");
 export function scharnierFragen(p: ScharnierWerte): Fragen {
-  // F7 §1.2: eine Frage, Maße in der Leiste („8⇥5⏎“, Fern „8 5 _ _“). Jede Feld-Id genau einmal, sonst findet
+  // eine Frage, Maße in der Leiste („8⇥5⏎“, Fern „8 5 _ _“). Jede Feld-Id genau einmal, sonst findet
   // der Rahmen „durchmesser=…“ bzw. die Antwort eines Seitenfelds nicht mehr eindeutig (feldSuchen).
   const felder: Feld[] = [
     { id: "durchmesser", name: "Knöchel-Ø", einheit: "mm", min: 0, max: 40 }, { id: "anzahl", name: "Anzahl", einheit: "×", min: 0, max: 15 }, { id: "laenge", name: "Länge", einheit: "mm", min: 0 }, { id: "spalt", name: "Spalt", einheit: "mm", min: 0.1, max: 1.5, startwert: PASSUNG_SPALT[p.passung] },
@@ -162,7 +147,7 @@ export async function scharnierAusfuehrung(k: Kontext, optionen: { bearbeite?: s
   const vorherParameter = JSON.stringify(p);
   const editId = gewaehlt?.id;
   const vorig = gewaehlt?.art === "koerper" && gewaehlt.erzeuger?.art === "scharnier" && k.quelle === "nutzer" ? nachjustierbar(k.zustand(), "scharnier", editId) : null;
-  const { werkzeugbauFuer } = await import("../../werkzeuge/werkzeugbau.ts");
+  const { werkzeugbauFuer } = await import("../../api/kern.ts");
   const wb = werkzeugbauFuer(k);
   type VorschauBau = { bau: BauErgebnis; eigene: Handle[] };
   const bauenStand = async (st: PlanStand): Promise<VorschauBau> => {
@@ -174,7 +159,7 @@ export async function scharnierAusfuehrung(k: Kontext, optionen: { bearbeite?: s
   let ende = false, timer: ReturnType<typeof setTimeout> | undefined, bewegung: BewegungErgebnis | null = null;
   v.onAenderung = s => { if (ende || k.signal.aborted) return; if (s.ergebnis && !s.veraltet) { vorschauListe.value = s.ergebnis.bau.teile.map(t => ({ handle: t.handle, matrix, stil: "vorschau" })); vorschauErsetztListe.value = objekte.map(o => o.id); } };
   k.amEnde(() => { ende = true; clearTimeout(timer); v.verwerfen(); vorschauListe.value = []; vorschauErsetztListe.value = []; hilfspunkte.value = []; });
-  // F7 §1.4: schließt die Bewegung schon vor Ziel − 0,5°, ist der Berührpunkt (Weltlage des Paars) der Anschlag
+  // schließt die Bewegung schon vor Ziel − 0,5°, ist der Berührpunkt (Weltlage des Paars) der Anschlag
   const anschlag = (b: BewegungErgebnis | null) => b?.kontakt && b.bis < b.ziel - .5 ? anwenden(matrix, b.kontakt) : null;
   const ortText = (p: Vec3) => `x ${mm(p[0])} · y ${mm(p[1])} · z ${mm(p[2])}`;
   let r = scharnierParameterPlan(p); if (!r.ok) { k.ablehnen(r.fehler); return; }
@@ -232,7 +217,7 @@ export async function scharnierAusfuehrung(k: Kontext, optionen: { bearbeite?: s
 
 export const SCHARNIER: ErzeugerDef<ScharnierWerte, PlanStand> = { art: "scharnier", version: SCHARNIER_VERSION, befehl: "druck.scharnier", name: "Scharnier", schema: SCHEMA, vorgaben, migrieren: scharnierMigrieren, kopplung: SCHARNIER_KOPPLUNG, plan: scharnierParameterPlan, bauen, fragen: p => scharnierFragen(p), ausfuehren: scharnierAusfuehrung, mehrteilVorschau: true };
 
-// ── Migration v1 → v2 (F13 §D2) ──────────────────────────────────────────────────────────────────────────────
+// ── Migration v1 → v2 ──────────────────────────────────────────────────────────────────────────────
 // spalt 0 → passung.scharnierSpalt · f (straff 0,85 · normal 1 · leicht 1,3); zugabe ← zugabe.bohrung; axialMin ←
 // 2 · Schicht; wand ← minWand „wie gebaut“ (Kegelradius, Einbindung); durchmesser 0 → die alte Vorgabe, wenn die neue
 // Auto-Regel anders rechnet (0,5er-Düse 8, 1,0er-Düse 12).
@@ -260,7 +245,7 @@ export function scharnierMigrieren(alt: Parameter, _von: number, k?: MigrationsK
 // Freiraums. Cavalieri-Flächen für Trapez/Steg und geschnittene Dreiecke, dazu Kegel.
 // Startwerte: Mindestwand 0,9 → Kegelradius r_k = 4 − 0,9 = 3,1; Stiftloch (1,75 + 0,2)/2 = 0,975 bzw. mit Stiftspiel 0,05
 // (1,75 + 0,25)/2 = 1,0; axialer Spalt aufrunden(max(0,35·√2; 0,4); 0,05) = 0,5 → ℓ = (50 − 4·0,5)/5 = 9,6
-// Startwerte (F13): Spalt 0,3 (Passung normal), Segmentspalt aufrunden(max(0,3·√2; 0,4); 0,05) = 0,45, Wand 0,9 →
+// Startwerte: Spalt 0,3 (Passung normal), Segmentspalt aufrunden(max(0,3·√2; 0,4); 0,05) = 0,45, Wand 0,9 →
 // r_k = 4 − 0,9 = 3,1, ℓ = (50 − 4 · 0,45)/5 = 9,64, Versatz ν = ρ + Spalt + 0,5 = 4√2 + 0,8; Stiftlöcher
 // r_A = (1,75 + 0,2)/2 = 0,975, r_B = r_A + 0,025 = 1
 function hauptBeispielSoll(bauart: "kegel" | "stift") {
@@ -283,8 +268,10 @@ export const SCHARNIER_SKRIPT: SkriptHilfe = {
   })),
 };
 
-export function scharnierAnmelden(): void {
-  if (!erzeugerDef(SCHARNIER.art)) erzeugerAnmelden(SCHARNIER);
-  ausfuehrungSetzen(SCHARNIER.befehl, erzeugerAusfuehrung(SCHARNIER));
-  skriptSetzen(SCHARNIER.befehl, SCHARNIER_SKRIPT);
-}
+export const SCHARNIER_KATALOG: Befehl = {
+  id: "druck.scharnier", typ: "werkzeug", kategorie: "verbinden", kontext: { rang: 30, wenn: ["kante"] }, name: "Scharnier", gruppe: "erzeuger", symbol: "⋈", braucht: ["kante"],
+  alltag: "Gelenk anbringen", suchbegriffe: ["gelenk", "print in place", "pip", "hinge", "kegel", "stift"],
+  beschreibung: "Zwei Körper als Print-in-Place- oder Stiftscharnier verbinden, Bewegung prüfen und Paar gemeinsam ändern",
+};
+export const scharnierAnmelden = (): Abmelden =>
+  registriere({ id: "scharnier", name: "Scharnier", erzeuger: [SCHARNIER], befehle: [{ katalog: SCHARNIER_KATALOG, ausfuehrung: erzeugerAusfuehrung(SCHARNIER), skript: SCHARNIER_SKRIPT, taste: "j" }] });

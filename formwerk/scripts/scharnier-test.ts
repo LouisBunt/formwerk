@@ -1,4 +1,4 @@
-// F7: analytische Planmaße, echte BRep-Paare, BVH-Distanzen und Befehls-/G1-Verhalten.
+// Scharnier: analytische Planmaße, echte BRep-Paare, BVH-Distanzen und Verhalten von Befehl und Erzeuger.
 import assert from "node:assert/strict";
 import { durchmesserAuto, PASSUNG_SPALT, SCHARNIER_START, scharnierPlan, scharnierBauen, profilUmriss, schliesshuelle, type ScharnierQuelle, type ScharnierEingabe } from "../src/werkzeuge/scharniergeometrie.ts";
 import { bewegungPruefen } from "../src/analyse/bewegung.ts";
@@ -9,8 +9,8 @@ async function test(name: string, f: () => unknown | Promise<unknown>) { if (pro
 const nah = (ist: number, soll: number, tol = 1e-7) => assert.ok(Math.abs(ist - soll) <= tol, `${ist} ≠ ${soll}`);
 function quellen(Ha = 8, Hb = 8, s = 2, L = 50): [ScharnierQuelle, ScharnierQuelle] { return [{ id: "a", min: [-21, 0, 0], max: [-s / 2, L, Ha], kante: { typ: "linie", a: [-s / 2, 0, Ha], b: [-s / 2, L, Ha] } }, { id: "b", min: [s / 2, 0, 0], max: [21, L, Hb], kante: { typ: "linie", a: [s / 2, 0, Hb], b: [s / 2, L, Hb] } }]; }
 const base = { situation: "S1" as const, quellen: quellen(), durchmesser: 8, anzahl: 5, laenge: 40 };
-// F13 (druckerfrei): Spalt 0,3 (Passung normal), Zugabe 0,2, axialer Mindestspalt 0,4, Mindestwand 0,9 – Startwerte
-// Neuer Fall 6: Segmentspalt = aufrunden(max(0,3·√2; 0,4); 0,05) = aufrunden(0,4243) = 0,45
+// druckerfrei (0.8.6): Spalt 0,3 (Passung normal), Zugabe 0,2, axialer Mindestspalt 0,4, Mindestwand 0,9 – Startwerte
+// Segmentspalt = aufrunden(max(0,3·√2; 0,4); 0,05) = aufrunden(0,4243) = 0,45
 await test("Startwerte: g=0,3; a=0,45; ℓ=(40−4·0,45)/5=7,64; r_k=4−0,9=3,1; Grundteil hat Außenknöchel", () => { const p = scharnierPlan(base); nah(p.spalt, .3); nah(p.segmentspalt, .45); nah(p.segmentlaenge, 7.64); nah(p.kegelRadius, 3.1); assert.deepEqual(p.segmente.map(s => s.rolle), [0, 1, 0, 1, 0]); nah(p.achse[1], 5); assert.deepEqual(SCHARNIER_START, { spalt: .3, zugabe: .2, axialMin: .4, wand: .9, stift: 1.75 }); });
 await test("Passung und Parameter: straff 0,25 → a 0,4 · leicht 0,4 → a 0,6; axialMin, Wand, Zugabe frei; Ø auto 6", () => {
   assert.deepEqual(PASSUNG_SPALT, { straff: .25, normal: .3, leicht: .4 });
@@ -28,7 +28,7 @@ await test("Passung und Parameter: straff 0,25 → a 0,4 · leicht 0,4 → a 0,6
 await test("S1 hohe Kiste/flache Klappe erhält Schließhüllen-Steg", () => { const p = scharnierPlan({ ...base, quellen: quellen(30, 4, 15) }); nah(p.achse[2], 17); nah(p.teile[1].steg!, 8 / Math.SQRT2); assert.equal(p.teile[0].steg, null); });
 await test("S2 spiegelt geschlossene Klappe auf den Boden; Achshöhe=(0+34)/2", () => { const qs = quellen(30, 4); qs[1] = { id: "b", min: [-21, 0, 30], max: [-1, 50, 34], kante: { ...qs[0].kante } }; const p = scharnierPlan({ ...base, quellen: qs, situation: "S2" }); nah(p.achse[2], 17); nah(p.teile[1].oberkante, -13); nah(p.teile[1].druckMatrix[14], 34); });
 await test("Ablehnungen: gleicher Körper, gerade/parallel/waagrecht, Achstiefe, gerades n, Spalt, Überlappung, Steg", () => { assert.throws(() => scharnierPlan({ ...base, quellen: [base.quellen[0], base.quellen[0]] }), /verschiedene/); assert.throws(() => scharnierPlan({ ...base, anzahl: 4 }), /ungerade/); assert.throws(() => scharnierPlan({ ...base, spalt: NaN }), /endlich/); assert.throws(() => scharnierPlan({ ...base, quellen: quellen(2, 2) }), /tief/); assert.throws(() => scharnierPlan({ ...base, quellen: quellen(30, 4, 1) }), /Steg/); assert.throws(() => scharnierPlan({ ...base, laenge: 60 }), /kurz/); const qs = quellen(); qs[1].kante.typ = "kreis"; assert.throws(() => scharnierPlan({ ...base, quellen: qs }), /gerade/); });
-await test("F7 §8 Test 6 Schließhülle (Startwerte g 0,3 · Wand 0,9): s_min-Grenze 1,50, Steg 3,40 im Streifen, 4/30 und S2-Steg, alte Lasche → Verstoß mit Ort", () => {
+await test("Schließhülle (Startwerte g 0,3 · Wand 0,9): s_min-Grenze 1,50, Steg 3,40 im Streifen, 4/30 und S2-Steg, alte Lasche → Verstoß mit Ort", () => {
   assert.throws(() => scharnierPlan({ ...base, quellen: quellen(30, 4, 1) }), /Wandspalt 1,0 < 1,50 mm/);
   // Grenzfall genau s_min = Mindestwand + 2g = 1,50: Steg 2·(0,75 − 0,3) = 0,9 = Mindestwand, Abstand geschlossen E − b_s = g
   nah(scharnierPlan({ ...base, quellen: quellen(30, 4, 1.5) }).teile[1].steg!, .9, 1e-9);
@@ -93,7 +93,7 @@ await test("S2 Hauptfall 30/4: echte Bewegung erreicht mindestens 179,5° in hö
   const { p, b } = s2Kegel; const [a, c] = await Promise.all(b.koerper.map(handle => kern.anfrage("tessellieren", { handle, qualitaet: "export" })));
   const r = bewegungPruefen({ grund: a, klappe: c, achse: p.achse, richtung: p.richtung, spalt: .3, drehsinn: p.drehsinn });
   console.log(`  S2 Bewegung ${r.bis}° in ${r.dauer.toFixed(0)}ms (${r.pruefungen} Proben)`); assert.ok(r.bis >= 179.5);
-  // F7 §8 Test 18: Bewegung samt BVH Richtwert ≤ 1 s, harte Grenze doppelt
+  // Bewegung samt BVH Richtwert ≤ 1 s, harte Grenze doppelt
   assert.ok(r.dauer <= 2000, `Bewegungsprüfung ${r.dauer.toFixed(0)} ms > 2 s`);
 });
 await test("S1 Schließhülle beider Rollen: 30/4 und 4/30 bei 4 mm Wandspalt öffnen mindestens 179,5°", async () => {
@@ -104,7 +104,7 @@ await test("S1 Schließhülle beider Rollen: 30/4 und 4/30 bei 4 mm Wandspalt ö
     console.log(`  S1 ${ha}/${hb}: ${r.bis}° (${r.dauer.toFixed(0)} ms)`); assert.ok(r.bis >= 179.5, `${ha}/${hb}: ${r.bis}°`);
   }
 });
-await test("F7 §8 Test 12: S1 10/10 Wandspalt 1 schließt 180,00 ± 0,05° (θ_min ≤ 0); alte Lasche 30/4 blockiert bei 93,44° < 100°", async () => {
+await test("S1 10/10 Wandspalt 1 schließt 180,00 ± 0,05° (θ_min ≤ 0); alte Lasche 30/4 blockiert bei 93,44° < 100°", async () => {
   const qs: [ScharnierQuelle, ScharnierQuelle] = [{ id: "a", min: [-30, 0, 0], max: [-.5, 40, 10], kante: { typ: "linie", a: [-.5, 0, 10], b: [-.5, 40, 10] } }, { id: "b", min: [.5, 0, 0], max: [30.5, 40, 10], kante: { typ: "linie", a: [.5, 0, 10], b: [.5, 40, 10] } }];
   const bewegung = async ({ p, b }: Awaited<ReturnType<typeof baue>>) => { const [a, c] = await Promise.all(b.koerper.map(handle => kern.anfrage("tessellieren", { handle, qualitaet: "export" }))); return bewegungPruefen({ grund: a, klappe: c, achse: p.achse, richtung: p.richtung, spalt: p.spalt, drehsinn: p.drehsinn, rueckwaerts: -90 }); };
   const r = await bewegung(await baue({ ...base, quellen: qs, laenge: 36 }));
@@ -118,8 +118,8 @@ await test("F7 §8 Test 12: S1 10/10 Wandspalt 1 schließt 180,00 ± 0,05° (θ_
   console.log(`  alte Lasche 30/4: ${alt.von}° … ${alt.bis}° (analytisch ${soll}°)`); assert.ok(alt.bis < 100, `alte Lasche schließt bis ${alt.bis}°`); assert.equal(alt.frei, false);
   nah(altBau.p.teile[1].reichweite, 14 - 4 * Math.SQRT2, 1e-9); assert.ok(Math.abs(alt.bis - soll) <= .05, `${alt.bis}° ≠ ${soll}°`);
 });
-await test("F7 §8 Test 18 Leistung: Platte 60×80×4 mit Rundung 1,5 und 64 Löchern auf Kiste 60×80×30 (S2) – Vorschau, Bewegung samt BVH, messen im Zeitbudget", async () => {
-  // Richtwerte F7 §8: Vorschau ≤ 4 s WASM bzw. ≤ 2 s nativ, Bewegung samt BVH ≤ 1 s, messen ≤ 0,5 s; harte Grenze je doppelt.
+await test("Leistung: Platte 60×80×4 mit Rundung 1,5 und 64 Löchern auf Kiste 60×80×30 (S2) – Vorschau, Bewegung samt BVH, messen im Zeitbudget", async () => {
+  // Richtwerte: Vorschau ≤ 4 s WASM bzw. ≤ 2 s nativ, Bewegung samt BVH ≤ 1 s, messen ≤ 0,5 s; harte Grenze je doppelt.
   // Unter Last wird eine Überschreitung genau einmal wiederholt, die Grenze nie gelockert.
   const richt = { vorschau: kernArt === "nativ" ? 2000 : 4000, bewegung: 1000, messen: 500 };
   const platte = async () => {
@@ -129,7 +129,7 @@ await test("F7 §8 Test 18 Leistung: Platte 60×80×4 mit Rundung 1,5 und 64 Lö
     const loecher: Handle[] = [];
     for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) loecher.push((await kern.anfrage("primitiv", { def: { art: "zylinder", basis: [3.75 + 7.5 * i, 5 + 10 * j, 29], achse: [0, 0, 1], radius: 1.5, hoehe: 6 } })).koerper);
     const h = (await kern.anfrage("boolean", { art: "abziehen", ziel: rund, werkzeuge: loecher })).koerper, fertig = await kern.anfrage("info", { handle: h });
-    // 6 Plattenflächen + 12 Kantenrundungen + 8 Eckkugeln + 64 Bohrungen = 90 Flächen (F7 §14: „≈ 90 Flächen“)
+    // 6 Plattenflächen + 12 Kantenrundungen + 8 Eckkugeln + 64 Bohrungen = 90 Flächen
     assert.equal(fertig.flaechen.length, 90); assert.ok(fertig.gueltig); assert.equal(fertig.koerper, 1);
     return h;
   };
@@ -159,7 +159,7 @@ await kern.anfrage("aufraeumen", { lebend: [] });
 
 
 // Vollständiger Fernrahmen: echte Kantenfindung, Befehl, Vorschau, Übernahme,
-// gespeicherte G1-Daten und atomare Änderung des Paars.
+// gespeicherte Erzeuger-Daten und atomare Änderung des Paars.
 const { kernSetzen, rueckgaengig, wiederholen, zustand } = await import("../src/app/zustand.ts");
 const { katalogAnmelden } = await import("../src/befehle/katalog.ts");
 const { grundwerkzeugeAnmelden } = await import("../src/werkzeuge/grundwerkzeuge.ts");
@@ -195,24 +195,24 @@ async function hilfe(id: string, beispiel: import("../src/fern/protokoll.ts").Sk
 }
 let letztesPaar: string[] = [];
 for (const [i, b] of SCHARNIER_SKRIPT.beispiele.entries()) await test(`Fern-Hauptbeispiel ${i + 1}: S2-Kantenfindung, analytisches Volumen und Welthülle`, async () => { const r = await hilfe("druck.scharnier", b); letztesPaar = r.geaendert; });
-await test("G1-Paar: Quelle Version 1, ohne Profil-Schnappschuss, ein Undo/Redo für beide Körper und neue S2-Drucklage", async () => {
+await test("Erzeuger-Paar: Quelle Version 1, ohne Profil-Schnappschuss, ein Undo/Redo für beide Körper und neue S2-Drucklage", async () => {
   const vorher = letztesPaar.map(id => zustand.peek().szene.objekte.get(id)!);
-  for (const o of vorher) { assert.equal(o.art, "koerper"); if (o.art !== "koerper") continue; assert.ok(!Object.hasOwn(o.erzeuger ?? {}, "profil"), "ohne Profil-Schnappschuss (F13)"); assert.equal(o.erzeuger?.art, "scharnier"); assert.equal(o.basisHandle, undefined); const q = JSON.parse(String(o.erzeuger!.parameter.quelle)); assert.equal(q.version, 1); assert.ok(q.brep.every((b: string) => b.includes("CASCADE Topology"))); }
-  // Vor dem Scharnier waren es die Quader des Aufbaus – seit F13 A3 Quader-Erzeuger
+  for (const o of vorher) { assert.equal(o.art, "koerper"); if (o.art !== "koerper") continue; assert.ok(!Object.hasOwn(o.erzeuger ?? {}, "profil"), "ohne Profil-Schnappschuss (druckerfrei)"); assert.equal(o.erzeuger?.art, "scharnier"); assert.equal(o.basisHandle, undefined); const q = JSON.parse(String(o.erzeuger!.parameter.quelle)); assert.equal(q.version, 1); assert.ok(q.brep.every((b: string) => b.includes("CASCADE Topology"))); }
+  // Vor dem Scharnier waren es die Quader des Aufbaus – heute Quader-Erzeuger
   rueckgaengig(); for (const id of letztesPaar) { const o = zustand.peek().szene.objekte.get(id); assert.equal(o?.art === "koerper" ? o.erzeuger?.art : null, "quader"); }
   wiederholen(); for (const [i, id] of letztesPaar.entries()) assert.equal(zustand.peek().szene.objekte.get(id), vorher[i]);
 });
-await test("G1 Fern erzeuger.setzen ersetzt beide Partner gemeinsam; Undo stellt beide wieder her", async () => {
+await test("Fern erzeuger.setzen ersetzt beide Partner gemeinsam; Undo stellt beide wieder her", async () => {
   const vorher = letztesPaar.map(id => zustand.peek().szene.objekte.get(id)!);
   const r = await fern("erzeuger.setzen", { id: letztesPaar[0], parameter: { durchmesser: 10 } }); assert.deepEqual(new Set(r.geaendert), new Set(letztesPaar));
   for (const id of letztesPaar) { const o = zustand.peek().szene.objekte.get(id); assert.equal(o?.art === "koerper" ? o.erzeuger?.parameter.durchmesser : 0, 10); }
   rueckgaengig(); for (const [i, id] of letztesPaar.entries()) assert.equal(zustand.peek().szene.objekte.get(id), vorher[i]);
 });
-await test("Projekt Speichern/Laden bewahrt beide G1-BREP-Basen und den Parametersatz", async () => {
+await test("Projekt Speichern/Laden bewahrt beide BREP-Basen des Erzeugers und den Parametersatz", async () => {
   const vorher = zustand.peek(), daten = await projektSchreiben(vorher), sz = await projektLesen(daten);
   for (const id of letztesPaar) { const alt = vorher.szene.objekte.get(id), neu = sz.objekte.get(id); assert.equal(alt?.art, "koerper"); assert.equal(neu?.art, "koerper"); if (alt?.art !== "koerper" || neu?.art !== "koerper") continue; assert.deepEqual(neu.erzeuger, alt.erzeuger); const a = await kern.anfrage("info", { handle: alt.handle }), b = await kern.anfrage("info", { handle: neu.handle }); nah(a.volumen, b.volumen, a.volumen * 1e-6); }
 });
-await test("F7 §1.4 Anschlag vor dem Ziel: Pfosten 2 mm hoch, 10 mm hinter der Achse stoppt bei 180° − atan2(2, 10); Kontakt als Hilfspunkt und Warnung", async () => {
+await test("Anschlag vor dem Ziel: Pfosten 2 mm hoch, 10 mm hinter der Achse stoppt bei 180° − atan2(2, 10); Kontakt als Hilfspunkt und Warnung", async () => {
   const { uebernehmen } = await import("../src/app/zustand.ts"), { mitObjekt } = await import("../src/szene/szene.ts");
   const { hilfspunkte } = await import("../src/app/hilfen.ts"), { meldung } = await import("../src/befehle/rahmen.ts"), { EINS } = await import("../src/werkzeuge/mathe.ts");
   const { ansichtBinden2 } = await import("../src/app/ansicht/bindung2.ts");

@@ -1,8 +1,8 @@
-// Prüfbilder über den Socket (F12 D4) gegen das echte Electron: Ortho mit mm/px (Kantenlänge im Bild = Maß / mm/px),
+// Prüfbilder über den Socket gegen das echte Electron: Ortho mit mm/px (Kantenlänge im Bild = Maß / mm/px),
 // Hervorhebung in der Agentenfarbe ohne die Auswahl anzufassen, Schnitt mit gefüllter Schnittfläche, Kacheln mit
 // eigener Kamera, Isolieren, Lineal/Gitter/Maße, das Gelenk eines Scharniers nur fürs Bild, dazu ansicht.anzeige
-// (Hervorhebung in Louis' Ansicht, Ortho/Raster als Einstellung) und protokoll.lesen. Spricht rohes NDJSON wie
-// fern.spec.ts. Mit privatem Build:
+// (Hervorhebung in der sichtbaren Ansicht, Ortho/Raster als Einstellung) und protokoll.lesen. Spricht rohes NDJSON wie
+// fern.spec.ts. Mit eigenem Build:
 //   npx vite build --outDir dist-x && FORMWERK_DIST=dist-x npx playwright test -c e2e/playwright.config.ts e2e/fern-bild.spec.ts
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -100,7 +100,7 @@ function hellerBereich(p: { breite: number; hoehe: number; daten: number[] }, ac
   return max - min + 1;
 }
 
-test.describe("Prüfbilder über den Socket (F12 D4)", () => {
+test.describe("Prüfbilder über den Socket", () => {
   test.describe.configure({ mode: "serial" });
   let app: ElectronApplication;
   let seite: Page;
@@ -153,7 +153,7 @@ test.describe("Prüfbilder über den Socket (F12 D4)", () => {
     expect(Math.abs(breite - 40 / k.mmProPixel)).toBeLessThanOrEqual(2);
     expect(Math.abs(hellerBereich(p, "y") - 10 / k.mmProPixel)).toBeLessThanOrEqual(2);
     expect(await d.rufen("ansicht.kamera")).toEqual(kameraVorher);
-    // aktuell bleibt perspektivisch (wie Louis' Ansicht)
+    // aktuell bleibt perspektivisch (wie die sichtbare Ansicht)
     expect((await d.rufen("ansicht.bild", { breite: 64, hoehe: 48 })).kacheln![0]!.projektion).toBe("perspektive");
   });
 
@@ -208,7 +208,7 @@ test.describe("Prüfbilder über den Socket (F12 D4)", () => {
     expect((await d.rufen("ansicht.bild", { breite: 64, hoehe: 48, projektion: "perspektive", lineal: true })).warnungen?.[0]).toMatch(/nur in ortho/);
   });
 
-  test("ansicht.anzeige: Hervorhebung in Louis' Ansicht (kein Schritt), Ortho/Raster als Einstellung; protokoll.lesen", async () => {
+  test("ansicht.anzeige: Hervorhebung in der sichtbaren Ansicht (kein Schritt), Ortho/Raster als Einstellung; protokoll.lesen", async () => {
     test.setTimeout(60_000);
     const stand = (await d.rufen("szene.lesen")).stand;
     const a = await d.rufen("ansicht.anzeige", { hervorheben: [{ objekt: quader }], dauerS: 1 });
@@ -245,7 +245,7 @@ test.describe("Prüfbilder über den Socket (F12 D4)", () => {
     const ha = hellerBereich(await pixel(seite, auf.png!), "y") * auf.kacheln![0]!.mmProPixel;
     expect(ha).toBeGreaterThan(hz + 20);
     // Maße beim Gelenk: der Rahmen gehört zur gedrehten Klappe – er reicht bis zur Oberkante des geöffneten Deckels
-    // (Review D: vorher kam er aus der Lage vor dem Drehen)
+    // (vorher kam er aus der Lage vor dem Drehen)
     const mitMassen = await pixel(seite, (await d.rufen("ansicht.bild", { ansicht: "rechts", bett: false, gelenk: { satz: deckel, winkel: 90 }, masse: true })).png!);
     const oben = (p: { breite: number; hoehe: number; daten: number[] }, passt: (r: number, g: number, b: number) => boolean) => {
       for (let y = 0; y < p.hoehe; y++) for (let x = 0; x < p.breite; x++) {

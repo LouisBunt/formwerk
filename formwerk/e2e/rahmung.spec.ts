@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { appStarten, fw } from "./app.ts";
 
-// F13 A1: kein Druckbett mehr – „Alles zeigen“ richtet sich nur nach den Objekten; die leere Szene zeigt 20 × 20 cm um
+// Seit 0.8.6 kein Druckbett mehr – „Alles zeigen“ richtet sich nur nach den Objekten; die leere Szene zeigt 20 × 20 cm um
 // den Ursprung
 test("Alles zeigen: leere Szene 20 × 20 cm um den Ursprung; ein importierter Kleinkörper füllt das Bild mit Rand", async () => {
   const s = await appStarten();

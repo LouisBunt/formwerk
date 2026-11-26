@@ -1,6 +1,6 @@
-// Schnittregler der Werkstatt (F14 B5): Quader 20 × 20 × 20, Schnitt bei Z = 10 → von oben die Schnittfläche in der
+// Schnittregler der Werkstatt: Quader 20 × 20 × 20, Schnitt bei Z = 10 → von oben die Schnittfläche in der
 // Schnittfarbe, Klicks über dem Schnitt gehen durch, STL-Export und Fern-Bild bleiben ganz, ganz oben am Regler = aus.
-//   npx vite build --outDir <scratch>/dist-f14 && FORMWERK_DIST=<scratch>/dist-f14 npx playwright test -c e2e/playwright.config.ts e2e/schnitt.spec.ts
+//   npx vite build --outDir /tmp/…/dist-x && FORMWERK_DIST=/tmp/…/dist-x npx playwright test -c e2e/playwright.config.ts e2e/schnitt.spec.ts
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
@@ -60,7 +60,6 @@ test.beforeAll(async () => {
   await ruhig();
   await s.seite.keyboard.press("Control+7"); // von oben
   await ruhig();
-  await s.seite.waitForTimeout(600);
 });
 test.afterAll(async () => {
   await s?.beenden();
@@ -86,11 +85,10 @@ test("Schnitt bei Z = 10: von oben die Schnittfläche in der Schnittfarbe, Etike
   await ruhig();
   await expect.poll(async () => (await schnitt()).deckel).toBe(1);
   expect((await schnitt()).z).toBe(10);
-  await s.seite.waitForTimeout(300);
   await expect(id("schnitt-etikett")).toContainText("Schnitt bei Z = 10,0 mm");
   const p = await welt([10, 10, 10]);
   const kappe = await pixel(s.seite, p.x, p.y);
-  // Runde 2: Schnittfarbe #5a4cff – die Fläche ist blauviolett, deutlich anders als die helle Oberseite
+  // Schwarz & Lavendel: Schnittfarbe #5a4cff – die Fläche ist blauviolett, deutlich anders als die helle Oberseite
   expect(abstand(kappe, oben)).toBeGreaterThan(60);
   expect(kappe[2]).toBeGreaterThan(kappe[0] + 40);
   // der Regler steht in der Mitte (ein Wert von etwa 500 von 1000)
@@ -107,7 +105,6 @@ test("Klick auf die Schnittfläche trifft den Körper (Punkt auf der Schnitteben
   await expect.poll(async () => (await szene()).auswahl.objekte).toEqual([]);
   await s.seite.keyboard.press("Control+1"); // von vorne: der obere Teil ist weg
   await ruhig();
-  await s.seite.waitForTimeout(800);
   await klickWelt([10, 0, 15]); // über dem Schnitt: leer
   expect((await szene()).auswahl.objekte).toEqual([]);
   await klickWelt([10, 0, 5]); // darunter: der Körper
@@ -115,7 +112,6 @@ test("Klick auf die Schnittfläche trifft den Körper (Punkt auf der Schnitteben
   await s.seite.keyboard.press("Escape");
   await s.seite.keyboard.press("Control+7");
   await ruhig();
-  await s.seite.waitForTimeout(500);
 });
 
 test("Fern-Bild/Vorschaubild zeigen nie einen Schnitt; der Schnitt bleibt danach stehen", async () => {

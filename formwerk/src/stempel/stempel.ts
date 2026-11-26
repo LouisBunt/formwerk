@@ -1,24 +1,23 @@
-// Stempel-Maker (Plan „Ideen 1–10“ W5-6 ST, Release 0.95; Wunsch Louis fahrplan.md 18.10. abends; Recherche
-// entwurf/recherche/2026-11-03-095-recherche.md Abschnitt (b)) – die Logik: Motiv → gespiegeltes Relief auf einer
-// Grundplatte mit Griff, als B-Rep-Körper über den Kern (Erzeuger G1, Befehl in befehl.ts).
+// Stempel-Maker (seit 0.95) – die Logik: Motiv → gespiegeltes Relief auf einer
+// Grundplatte mit Griff, als B-Rep-Körper über den Kern (Erzeuger-Rahmen, Befehl in befehl.ts).
 //
 // Motiv (lesbar, so wie der Abdruck auf dem Papier aussehen soll; x rechts, y oben, mm, mittig um (0, 0)):
 // - Text: Textkontur aus src/text (Schrift, Versalhöhe) – dieselbe Satz-Logik wie „Text“.
 // - Bild: Graubild (src/relief/bild.ts) → Schwellwert → Umriss per Marching Squares auf den Pixelmitten (bilineare
 //   Iso-Linie, Sattel nach dem Mittelwert der vier Ecken). Rand des Bildes = Hintergrund, darum schließt jeder Umriss
-//   genau am Bildrand. Danach Krümel unter 2 × 2 Pixel weg (Fallstrick b4.4) und Punkte auf 0,02 mm vereinfacht.
+//   genau am Bildrand. Danach Krümel unter 2 × 2 Pixel weg (Bildrauschen) und Punkte auf 0,02 mm vereinfacht.
 // - Kontur: SVG-Datei (src/import/svgdatei.ts), geschlossene Pfade/Formen, Füllung even-odd (Inseln bleiben Inseln).
-// Spiegeln GENAU EINMAL (Fallstrick b4.2): in 2D x ↦ −x, danach Ringe neu orientiert (außen CCW, Löcher CW) – ein
-// Spiegel kehrt die Umlaufrichtung um (b4.1). Die Oberseite des Reliefs zeigt in Drucklage (Relief oben) also das
-// Spiegelbild; umgedreht aufs Papier gedrückt liest sich der Abdruck richtig.
-// Aufbau in Drucklage (Griff unten auf dem Bett, Stempelfläche oben – Recherche b3 „Druckrichtung“):
+// Spiegeln GENAU EINMAL (zweimal gespiegelt wäre der Abdruck seitenverkehrt): in 2D x ↦ −x, danach Ringe neu
+// orientiert (außen CCW, Löcher CW) – ein Spiegel kehrt die Umlaufrichtung um. Die Oberseite des Reliefs zeigt in
+// Drucklage (Relief oben) also das Spiegelbild; umgedreht aufs Papier gedrückt liest sich der Abdruck richtig.
+// Aufbau in Drucklage (Griff unten auf dem Bett, Stempelfläche oben):
 //   z 0 … g        Griff (Knauf: Stiel Ø d – höchstens so breit wie die Platte –, oben ein 45°-Kragen bis knapp unter
 //                  den Plattenrand; „ohne“ bzw. Platte zu klein: g = 0)
 //   z g … g+t      Grundplatte (Rechteck mit Eckradius oder rund), Motiv-Hülle + Rand je Seite
-//   z g+t … g+t+h  Relief (Motiv gespiegelt), 0,01 mm in die Platte versenkt (b4.6, koplanare Booleans)
+//   z g+t … g+t+h  Relief (Motiv gespiegelt), 0,01 mm in die Platte versenkt (keine koplanaren Booleans)
 // Volumen V = A_Platte·t + A_Motiv·h + V_Griff mit V_Griff = π·r²·h_Stiel + π·h_Kragen·(r² + r·R + R²)/3 – exakt für
 // B-Rep aus Polygonen, Zylinder und Kegel (scripts/stempel-test.ts rechnet nach).
-// Steg- und Spaltprüfung (Recherche b3/b5, F13 druckerfrei): Grenzen aus der Linienbreite der Startwerte –
+// Steg- und Spaltprüfung (druckerfrei): Grenzen aus der Linienbreite der Startwerte –
 // STARTWERTE.grenze.wand ist 2 × Linie 0,45. Steg (erhabener Strich) unter 2 Linien = zu fein (hart, fällt im Druck
 // weg), unter 1,2 mm = Warnung (druckbar, im Abdruck zart – stamp3d „Striche ≥ 1,2 mm“); Spalt (Luft zwischen
 // Reliefteilen und zum Plattenrand) unter 2 Linien = Warnung (läuft beim Drucken bzw. Stempeln zu). Beide Grenzen
@@ -44,12 +43,12 @@ import type { BauHilfe, Gebaut } from "../werkzeuge/werkzeugbau.ts";
 // ── Grenzen und Startwerte ─────────────────────────────────────────────────────────────────────────────────
 
 export const LINIE = STARTWERTE.grenze.wand / 2; // 0,45 mm – Startwert-Tabelle: wand = 2 × Linie 0,45
-export const STEG_MIN = 2 * LINIE; // 0,9 – schmaler fällt ein Strich im Druck weg (Recherche b3: 2 × Linienbreite)
+export const STEG_MIN = 2 * LINIE; // 0,9 – schmaler fällt ein Strich im Druck weg (2 × Linienbreite)
 export const STEG_WARNUNG = 1.2; // mm – stamp3d: Striche ≥ 1,2 mm (FDM 0,4er), darunter zart im Abdruck
-export const SPALT_MIN = 2 * LINIE; // 0,9 – engere Spalte laufen beim Drucken und Stempeln zu (b3 [A])
-export const RELIEF_BEREICH: readonly [number, number] = [0.6, 3]; // mm, sonst Warnung (b5)
-export const RAND_MIN = 2; // mm Rand Motiv ↔ Plattenkante (b3), darunter Warnung
-export const VERSENKT = 0.01; // Relief und Griff tauchen so tief in die Platte (b4.6, §1.3 Nr. 10)
+export const SPALT_MIN = 2 * LINIE; // 0,9 – engere Spalte laufen beim Drucken und Stempeln zu
+export const RELIEF_BEREICH: readonly [number, number] = [0.6, 3]; // mm, sonst Warnung
+export const RAND_MIN = 2; // mm Rand Motiv ↔ Plattenkante, darunter Warnung
+export const VERSENKT = 0.01; // Relief und Griff tauchen so tief in die Platte (keine koplanaren Booleans)
 export const KRAGEN_ABSTAND = 1; // mm: der Griff-Kragen endet so weit innerhalb der Platte
 export const GRIFF_MIN = 4; // mm Ø: dünner wird kein Griff (Schema-Minimum)
 export const VEREINFACHEN = 0.02; // mm: größte Abweichung beim Ausdünnen der Bild-Umrisse
@@ -93,7 +92,7 @@ export type StempelParameter = z.infer<typeof StempelSchema>;
 export function stempelVorgaben(schrift = ""): StempelParameter {
   return {
     quelle: "text", text: "STEMPEL", suche: "", schrift, hoehe: 8, bild: "", schwelle: 0.5, invertieren: false, glaetten: 0, aufloesung: 10, kontur: "", breite: 40,
-    // Relief 2 mm (Tinte TPU 1,5–2, Wachs/Seife 2–3 – Recherche b3), Platte 3, Rand 3 (≥ 2)
+    // Relief 2 mm (Tinte TPU 1,5–2, Wachs/Seife 2–3), Platte 3, Rand 3 (≥ 2)
     relief: 2, platte: 3, rand: 3, form: "rechteck", ecke: 2, griff: "knauf", griffDurchmesser: 20, griffHoehe: 30,
     minSteg: STEG_MIN, minSpalt: SPALT_MIN,
   };
@@ -245,7 +244,7 @@ export function bildUmriss(bild: Pick<Graubild, "breite" | "hoehe" | "grau">, o:
 export function svgUmriss(text: string, wo = "SVG"): { kontur: Kontur2D; offen: number; warnungen: string[] } {
   const r = svgDokumentLesen(text, wo);
   // Je Element (path, rect, circle …) für sich even-odd füllen, dann vereinigen: getrennte Formen überdecken sich wie in
-  // SVG, statt sich gegenseitig Löcher zu schneiden (Review Fund 2)
+  // SVG, statt sich gegenseitig Löcher zu schneiden
   const jeElement = new Map<number, Ring[]>();
   let offen = 0;
   r.kurven.forEach((k, i) => {
@@ -452,7 +451,7 @@ export async function stempelBauen(kern: KernV2, geo: StempelGeometrie, h: BauHi
   return { handle: r.koerper[0], zwischen };
 }
 
-/** Windung außen (b5): tesselliert wie der Export, verschweißt und prüft das Netz (src/netz). */
+/** Windung außen: tesselliert wie der Export, verschweißt und prüft das Netz (src/netz). */
 export async function stempelNetzPruefen(kern: KernV2, handle: Handle, signal?: AbortSignal): Promise<NetzPruefung> {
   const n = await kern.anfrage("tessellieren", { handle, qualitaet: "export" }, { signal });
   return pruefen(aufbereiten(n.positionen, n.indizes).netz);

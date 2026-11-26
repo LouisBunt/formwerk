@@ -1,4 +1,4 @@
-// F11 B7: Skript-Hilfen der Skizzenbefehle (Fern/MCP) – jedes Beispiel ist zugleich ein Test (fern-befehl-test,
+// Skript-Hilfen der Skizzenbefehle (Fern/MCP) – jedes Beispiel ist zugleich ein Test (fern-befehl-test,
 // fern-ausgabe-test). Skizzen und ihre Elemente: Ein neues Rechteck auf dem Boden ist „Skizze 1“ mit den Punkten 1–4
 // ((0,0) (40,0) (40,20) (0,20) für 40 × 20 ab dem Ursprung) und den Linien 5 (unten), 6 (rechts), 7 (oben), 8 (links);
 // eine Polylinie zählt ebenso Punkte, dann Linien. Die Nummern zeigt objekt.info der Skizze (skizze.elemente) bzw.
@@ -6,7 +6,7 @@
 // „@mitte|Skizze 1|5“, als Teil mit {objekt: "Skizze 1", art: "element", tag: 5 | tags | filter}.
 import type { SkriptHilfe } from "../fern/protokoll.ts";
 
-const SKIZZE = "Die Skizze kommt aus der Auswahl: auswahl {objekte: [skizze]} oder ihre Elemente {teile: [{objekt, art: \"element\", tag|filter}]} – im Skizzenmodus in Louis' Fenster die offene";
+const SKIZZE = "Die Skizze kommt aus der Auswahl: auswahl {objekte: [skizze]} oder ihre Elemente {teile: [{objekt, art: \"element\", tag|filter}]} – im Skizzenmodus im Fenster des Nutzers die offene";
 const KLICK = "Ein Element anklicken: „@x,y,z|Skizze 1|n“ (ein Punkt auf Element n) oder „@mitte|Skizze 1|n“ – die Nummern nennt objekt.info der Skizze";
 const RECHTECK = { id: "kurven.rechteck", antworten: ["@0,0,0", "40 20"], auswaehlen: true }; // Skizze 1: Punkte 1–4, Linien 5–8
 const LINIE = (von: string, nach: string, auswaehlen = true) => ({ id: "kurven.polylinie", antworten: [von, nach, "fertig"], auswaehlen });
@@ -81,7 +81,7 @@ export const SKIZZEN_SKRIPTE: Record<string, SkriptHilfe> = {
       { aufbau: [RECHTECK], antworten: [], parameter: { element: { objekt: "Skizze 1", art: "element", tag: 5 }, abstand: 2, seite: "innen" }, ergebnis: "Rechteck 40 × 20 um 2 mm nach innen versetzt", erwartet: { geaendert: 1, regionen: 2, min: [0, 0, 0], max: [40, 20, 0] } },
     ],
   },
-  // K2: Maß getrieben/treibend – fernfähig über ein gewähltes Maß bzw. parameter {mass}
+  // Maß getrieben/treibend – fernfähig über ein gewähltes Maß bzw. parameter {mass}
   "skizze.getrieben": {
     vorher: "Ein Maß einer Skizze wählen: auswahl {teile: [{objekt: \"Skizze 1\", art: \"element\", tag: n}]} – die Nummer nennt objekt.info (detail voll) bzw. teile.suchen {art: \"element\", filter: {typ: \"mass\"}}",
     ablauf: ["Keine Fragen – ein treibendes Maß wird getrieben (nur Anzeige, in Klammern), ein getriebenes treibend, wenn das widerspruchsfrei geht"],
@@ -104,12 +104,12 @@ export const SKIZZEN_SKRIPTE: Record<string, SkriptHilfe> = {
   },
   "skizze.oeffnen": {
     fern: false,
-    ablauf: ["Skizzenmodus ist eine Ansicht in Louis' Fenster – per Fern nehmen die Skizzenbefehle die Skizze aus der Auswahl (objekte oder Elemente)"],
+    ablauf: ["Skizzenmodus ist eine Ansicht im Fenster des Nutzers – per Fern nehmen die Skizzenbefehle die Skizze aus der Auswahl (objekte oder Elemente)"],
     beispiele: [],
   },
   "skizze.fertig": {
     fern: false,
-    ablauf: ["Verlässt den Skizzenmodus in Louis' Fenster – per Fern nicht nötig"],
+    ablauf: ["Verlässt den Skizzenmodus im Fenster des Nutzers – per Fern nicht nötig"],
     beispiele: [],
   },
 };

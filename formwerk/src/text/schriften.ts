@@ -1,4 +1,4 @@
-// Schriftkatalog des Renderers (Text zu Objekt, Plan „Ideen 1–10“ W3-3 und §9 Frage 14): Liste der Systemschriften
+// Schriftkatalog des Renderers (Text zu Objekt): Liste der Systemschriften
 // (Desktop: electron/schriften.cjs über das Preload; Browser: queryLocalFonts), eigene Schriftdateien, Suche, Auflösen
 // eines gespeicherten Namens und das Öffnen mit fontkit (dynamisch geladen – das Paket kommt erst mit dem
 // Text-Befehl in den Speicher).

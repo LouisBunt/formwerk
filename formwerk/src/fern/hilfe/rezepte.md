@@ -1,6 +1,6 @@
 # Rezepte
 
-Ein Rezept ist ein gespeicherter Stapel mit benannten Maßen. Louis (Umschalt+E, Rezept-Regal) oder du ändern danach
+Ein Rezept ist ein gespeicherter Stapel mit benannten Maßen. Der Nutzer (Umschalt+E, Rezept-Regal) oder du ändern danach
 nur noch die Werte – Formwerk spielt die Schritte neu ab, Id, Name, Farbe und Lage des Teils bleiben.
 
 ```json
@@ -13,6 +13,8 @@ nur noch die Werte – Formwerk spielt die Schritte neu ab, Id, Name, Farbe und 
  "ergebnis": ["$aussen"]}
 ```
 
+- **Namen:** Parameter heißen aus Buchstaben (a–z, A–Z), Ziffern, `_`, der erste ein Buchstabe (`innenbreite`, `lochD`); kein `-`,
+  Leerzeichen, Umlaut. `anlegen` legt das Teil zugleich an.
 - **Ausdrücke:** in Zahlen und Texten `${…}` mit `+ − * / ( )`, `min max abs round sqrt`, `pi` und den Parameternamen;
   Dezimalpunkt, Komma trennt Argumente (`max(1,5)` ist max(1; 5) – für 1,5 schreibe 1.5); `−`, `×`, `÷` gelten als `-`, `*`, `/`. `round(x, n)` mit ganzem n von −15 bis
   15, Beträge bis 1e15, `pi` ist kein Parametername. Kein Code. Unbekannter Name oder Division durch 0 → `params` mit

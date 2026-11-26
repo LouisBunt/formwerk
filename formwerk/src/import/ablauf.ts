@@ -1,4 +1,4 @@
-// Befehl „datei.importieren“ für alle Formate (Plan „Ideen 1–10“ §11, Paket F0-2). Wege: Datei → Importieren / Strg+I
+// Befehl „datei.importieren“ für alle Formate. Wege: Datei → Importieren / Strg+I
 // (Dateidialog mit Filtern, mehrere Dateien), Ziehen und Ablegen aufs Fenster (ziehen.ts), Startfenster-Knopf, Fern-Methode
 // datei.importieren {pfad, …Optionen}. Je Datei: erkennen (Endung + Kopf) → lesen (mit Fortschritt, Esc bricht ab) →
 // kurzer Dialog wie Blender (nur Oberfläche: Einheit, Maßstab, Achse oben, auf den Boden, Ablage, Mehrteil, Ebene,
@@ -175,7 +175,7 @@ async function importieren(k: Kontext) {
       const g = await dateiLesen(k, d, { fortschritt, info, weiter, signal });
       weiter();
       const f = g.format;
-      // Gemerkte Wahl nur mit Dialog (Louis sieht sie dort) – Fern und Tests bleiben bei Vorgabe + Parametern
+      // Gemerkte Wahl nur mit Dialog (der Nutzer sieht sie dort) – Fern und Tests bleiben bei Vorgabe + Parametern
       const o: ImportOptionen = { ...vorgabeOptionen(f), ...(dialog ? gemerkteOptionen(f, vorgabenLesen(BEFEHL)) : {}) };
       if (v?.optionen) {
         const r = optionenPruefen(f, v.optionen);
@@ -291,7 +291,7 @@ export async function dateienImportieren(dateien: Auftrag["dateien"], o: { quell
   throw new Abbruch(lauf.grund ?? (o.signal?.aborted ? abbruchVon(o.signal).grund : "nutzer"));
 }
 
-// Eine Datei (bisherige Schnittstelle aus W0-6): Ergebnis der Datei, Fehler als Ausnahme
+// Eine Datei (bisherige Schnittstelle): Ergebnis der Datei, Fehler als Ausnahme
 export async function dateiImportieren(datei: ImportDatei, o: { quelle?: Quelle; signal?: AbortSignal; dialog?: boolean; optionen?: Record<string, unknown> } = {}): Promise<ImportErgebnis> {
   const b = await dateienImportieren([datei], o);
   if (!b.ergebnisse[0]) throw new Error("Import ohne Ergebnis beendet");
@@ -313,7 +313,7 @@ const FERN_OPTIONEN = ["einheit", "massstab", "achse", "aufsBett", "ablage", "te
 /**
  * Oberflächen-Seite der Fern-Methode datei.importieren {pfad, erwarteterStand?, einheit?, massstab?, achse?, aufsBett?,
  * ablage?, teile?, ebene?, bildBreite?}: den Pfad hat der Transport geprüft, die Datei der Kleber gelesen; die Params hat
- * _intern.pruefen schon mit dem zod-Schema geprüft. Läuft als Befehl mit quelle „fern“ – ohne Dialog, Louis sieht den
+ * _intern.pruefen schon mit dem zod-Schema geprüft. Läuft als Befehl mit quelle „fern“ – ohne Dialog, der Nutzer sieht den
  * Import und kann ihn mit Esc abbrechen. Ein Bild wird Referenzbild (Relief: relief.bild).
  */
 export async function importFern(roh: unknown, kx: FernKontext): Promise<ImportBild> {
@@ -329,7 +329,7 @@ export async function importFern(roh: unknown, kx: FernKontext): Promise<ImportB
   befehlFrei("Importieren");
   standPruefen(erwartet as number | undefined);
   await kernNoetig(kx);
-  // Während des Wartens auf den Kern kann Louis etwas begonnen haben – starten() bräche es sonst ab
+  // Während des Wartens auf den Kern kann der Nutzer etwas begonnen haben – starten() bräche es sonst ab
   befehlFrei("Importieren");
   standPruefen(erwartet as number | undefined);
   try {

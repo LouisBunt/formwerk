@@ -11,7 +11,7 @@
   "kerne": {
     "wasm": {
       "fehler": "Desktop-Kern",
-      "notiz": "Kern-Vertrag flaechenVersetzen: Kugeln, Kegel und Tori versetzt nur fwkern über BRepOffset_MakeOffset, der WASM-Adapter meldet nicht_unterstuetzt (kein eigener OCCT-WASM-Bau, F11 offene Frage 1)"
+      "notiz": "Kern-Vertrag flaechenVersetzen: Kugeln, Kegel und Tori versetzt nur fwkern über BRepOffset_MakeOffset, der WASM-Adapter meldet nicht_unterstuetzt (kein eigener OCCT-WASM-Bau)"
     }
   },
   "form": {"kugel": "R"}

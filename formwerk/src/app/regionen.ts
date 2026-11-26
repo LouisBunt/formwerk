@@ -1,7 +1,7 @@
 // Regionen (Plasticity-Prinzip): alle ebenen Kurven einer Ebene zerlegen sich gegenseitig in geschlossene
 // Bereiche. Regionen werden nicht gespeichert, sondern aus der Szene abgeleitet und je Ebene zwischengespeichert.
 // Ids: „region:<Ebene>:<Nr>“ – sie leben, solange sich die Kurven dieser Ebene nicht ändern.
-// Skizzen (F11 B1) gehören dazu: ihre Elemente (Kern-Kurven aus skizze/kurven.ts, je Modell und Ebene zwischen-
+// Skizzen gehören dazu: ihre Elemente (Kern-Kurven aus skizze/kurven.ts, je Modell und Ebene zwischen-
 // gespeichert) und die freien Kurven derselben Ebene bilden die Regionen gemeinsam; `kurven` nennt dann die Skizze.
 
 import { effect, signal } from "@preact/signals";

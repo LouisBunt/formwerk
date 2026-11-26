@@ -1,14 +1,14 @@
-// F2 Eurorack-Panel v1 (Plan „Ideen 1–10“ §4.3 W2-5; entwurf/funktionen/F02 Endfassung §12). Sollwerte analytisch
-// bzw. aus F2 (Probe 3: K1 18 971,2 · K2 11 349,7246 · K3 17 972,4188 · K4 2 501,8501 · K5 9 347,3845), nie aus dem
-// Kern selbst.
-//   1. rein: Breite, Befestigung, Dicke und Migration v1 → v2 (F13), Rippen samt Aussparung, Prüfregeln hart/weich als Tabelle, Raster,
-//      Matrizen, Bauteilliste (G7-JSON), Plan-Ablehnungen mit Feld, Überstand der Werkzeuge, Skript-Hilfe, Katalog
-//   2. Kern: K1–K5 rel. 1e-9, gültig, 1 Körper, Hülle, Frontfläche −Z bei z = 0, Lochzylinder, Netzprüfung (dicht,
+// Eurorack-Panel v1. Sollwerte analytisch bzw. aus einer unabhängigen Nachrechnung der Referenzfälle (Volumen in mm³:
+// Blindplatte 18 971,2 · Referenz 8 TE 11 349,7246 · Klinkenplatte 17 972,4188 · Schmalplatte 2 501,8501 · Probeleiste 9 347,3845), nie aus dem Kern selbst.
+//   1. rein: Breite, Befestigung, Dicke und Migration v1 → v2 (druckerfrei), Rippen samt Aussparung, Prüfregeln
+//      hart/weich als Tabelle, Raster, Matrizen, Bauteilliste (JSON), Plan-Ablehnungen mit Feld, Überstand der
+//      Werkzeuge, Skript-Hilfe, Katalog
+//   2. Kern: die fünf Referenzfälle rel. 1e-9, gültig, 1 Körper, Hülle, Frontfläche −Z bei z = 0, Lochzylinder, Netzprüfung (dicht,
 //      0 mm² Überhang), 20 Neubauten (gleich, Handles zurück, WASM-Heap), Bauzeit
-//   3. Befehl über den Rahmen und G1: neu (1 Schritt, Name, Erzeuger v2, Drucklage), Blindplatte sofort,
+//   3. Befehl über den Befehls- und den Erzeuger-Rahmen: neu (1 Schritt, Name, Erzeuger v2, Drucklage), Blindplatte sofort,
 //      Ablehnungen (Schienenzone, neben dem Panel), Klick mit Raster, Tasten, Aufnehmen/Verwerfen (Volumen + Loch),
 //      Bearbeiten unverändert = kein Schritt, 8 → 12 TE (minX bleibt), Esc ohne Reste, Ersetzen räumt Farben/Maße,
-//      skaliert gesperrt, Speichern/Laden, Fern erzeuger.setzen, Umschalt+E (G1-Fragen), Netzprüfung der Szene,
+//      skaliert gesperrt, Speichern/Laden, Fern erzeuger.setzen, Umschalt+E (Fragen des Erzeugers), Netzprüfung der Szene,
 //      Skript-Beispiele wie per Fern
 //   node scripts/eurorack-test.ts               → rein + Kern (WASM), danach Kern nativ (eigener Prozess)
 //   node scripts/eurorack-test.ts --kern=nativ  → rein + Kern (fwkern)
@@ -85,11 +85,11 @@ const test = async (name: string, f: () => void | Promise<void>) => {
 const nahe = (ist: number, soll: number, rel = 1e-6, abs = 1e-9) => Math.abs(ist - soll) <= abs + rel * Math.abs(soll);
 const istNahe = (ist: number, soll: number, was: string, rel = 1e-6, abs = 1e-9) => assert.ok(nahe(ist, soll, rel, abs), `${was}: ist ${ist}, soll ${soll}`);
 
-// F2 (Probe 3) rechnete mit dem damaligen Zaribo-Profil: Platte 2,0 schichtgerecht → 1,95, Lochzugabe 0,25. Seit F13
-// sind beide Parameter (Dicke wie eingegeben, Zugabe mit Startwert 0,2) – die F2-Referenzfälle setzen sie ausdrücklich,
-// damit ihre Sollwerte unverändert bleiben.
-const F2_REFERENZ: Partial<EurorackParameter> = { dicke: 1.95, zugabe: 0.25 };
-const AUS: Partial<EurorackParameter> = { zugabe: 0 }; // Zugaben aus (technische Abnahme F2)
+// Die Referenzfälle rechneten mit dem damaligen 0.8-Profil zaribo-cht0.5: Platte 2,0 schichtgerecht → 1,95, Lochzugabe
+// 0,25. Seit 0.8.6 (druckerfrei) sind beide Parameter (Dicke wie eingegeben, Zugabe mit Startwert 0,2) – die
+// Referenzfälle setzen sie ausdrücklich, damit ihre Sollwerte unverändert bleiben.
+const REFERENZ: Partial<EurorackParameter> = { dicke: 1.95, zugabe: 0.25 };
+const AUS: Partial<EurorackParameter> = { zugabe: 0 }; // Zugaben aus (technische Abnahme)
 const par = (p: Partial<EurorackParameter> = {}): EurorackParameter => ({ ...eurorackVorgaben(), ...p });
 function planVon(p: Partial<EurorackParameter> = {}): EurorackPlan {
   const r = eurorackPlan(par(p));
@@ -110,19 +110,19 @@ function masse(p: Partial<EurorackParameter> = {}): PanelMasse {
 const B = (typ: Bauteil["typ"], x: number, y: number, drehung: Bauteil["drehung"] = 0, d?: number): Bauteil => (typ === "loch" ? { typ, x, y, drehung, d: d ?? 3.2 } : { typ, x, y, drehung });
 const liste = (...b: Bauteil[]) => bauteileText(b);
 
-// Referenzfälle aus F2 §7 (Probe 3)
-const K1 = () => planVon({ te: 12, kantenFase: 0, lochFase: 0, ...AUS });
-const K2_BAUTEILE = [B("klinke", 10.01, 21.07), B("klinke", 30.33, 21.07), B("klinke", 10.01, 36.31), B("klinke", 30.33, 36.31), B("poti9", 10.01, 89.65), B("poti9", 30.33, 89.65)];
-const K2 = () => planVon({ te: 8, rippen: "seiten", bauteile: liste(...K2_BAUTEILE), ...F2_REFERENZ });
-const K3 = () => planVon({ te: 12, kantenFase: 0, lochFase: 0, bauteile: liste(B("klinke", 30.33, 15)), ...AUS });
-const K4 = () => planVon({ te: 2, kantenFase: 0, lochFase: 0, rippen: "aus", ...AUS });
-const K5 = () => planVon(vorlageAnwenden("probeleiste", par(F2_REFERENZ)));
-// K5 mit den LED-Löchern der F2-Endfassung (3,0 / 5,0 ohne Spiel = freies Loch) – reproduziert Probe 3 genau
-const K5_F2 = () => planVon({ te: 6, ...F2_REFERENZ, bauteile: liste(B("loch", 15.09, 21.07, 0, 3), B("loch", 15.09, 33.77, 0, 5), B("klinke", 15.09, 49.01), B("poti9", 15.09, 66.79), B("kipp", 15.09, 87.11)) });
+// Referenzfälle (unabhängig nachgerechnet)
+const blind12 = () => planVon({ te: 12, kantenFase: 0, lochFase: 0, ...AUS });
+const REFERENZ8_BAUTEILE = [B("klinke", 10.01, 21.07), B("klinke", 30.33, 21.07), B("klinke", 10.01, 36.31), B("klinke", 30.33, 36.31), B("poti9", 10.01, 89.65), B("poti9", 30.33, 89.65)];
+const referenz8 = () => planVon({ te: 8, rippen: "seiten", bauteile: liste(...REFERENZ8_BAUTEILE), ...REFERENZ });
+const klinke12 = () => planVon({ te: 12, kantenFase: 0, lochFase: 0, bauteile: liste(B("klinke", 30.33, 15)), ...AUS });
+const schmal2 = () => planVon({ te: 2, kantenFase: 0, lochFase: 0, rippen: "aus", ...AUS });
+const probeleiste = () => planVon(vorlageAnwenden("probeleiste", par(REFERENZ)));
+// Probeleiste mit den LED-Löchern der ersten Fassung (3,0 / 5,0 ohne Spiel = freies Loch) – reproduziert die Nachrechnung genau
+const probeleisteErst = () => planVon({ te: 6, ...REFERENZ, bauteile: liste(B("loch", 15.09, 21.07, 0, 3), B("loch", 15.09, 33.77, 0, 5), B("klinke", 15.09, 49.01), B("poti9", 15.09, 66.79), B("kipp", 15.09, 87.11)) });
 
 // ── 1. rein ─────────────────────────────────────────────────────────────────────────────────────────────────
 
-await test("F2 rein Breite: TE·5,08 − 0,3 → 2/6/8/12/48/84/104 TE = 9,86/30,18/40,34/60,66/243,54/426,42/528,02; ohne Bettgrenze (F13), 105 TE lehnt das Schema ab; streng steigend", () => {
+await test("rein Breite: TE·5,08 − 0,3 → 2/6/8/12/48/84/104 TE = 9,86/30,18/40,34/60,66/243,54/426,42/528,02; ohne Bettgrenze (druckerfrei), 105 TE lehnt das Schema ab; streng steigend", () => {
   assert.deepEqual([2, 6, 8, 12, 48, 84, 104].map((te) => panelBreite(te)), [9.86, 30.18, 40.34, 60.66, 243.54, 426.42, 528.02]);
   for (const te of [48, 49, 84, 104]) {
     const r = panelMasse(par({ te }));
@@ -134,7 +134,7 @@ await test("F2 rein Breite: TE·5,08 − 0,3 → 2/6/8/12/48/84/104 TE = 9,86/30
   for (let te = 3; te <= 104; te++) assert.ok(panelBreite(te) > panelBreite(te - 1));
 });
 
-await test("F2 rein Befestigung: 8 TE (7,45|3) und (7,45|125,5); 10 TE rechts 43,01; 12 TE 53,17; Abstand n·5,08; 2 TE mittig 4,93 rund", () => {
+await test("rein Befestigung: 8 TE (7,45|3) und (7,45|125,5); 10 TE rechts 43,01; 12 TE 53,17; Abstand n·5,08; 2 TE mittig 4,93 rund", () => {
   const xy = (te: number, p: Partial<EurorackParameter> = {}) => befestigungen(masse({ te, ...p })).map((b) => [b.x, b.y]);
   assert.deepEqual(xy(8), [[7.45, 3], [7.45, 125.5]]);
   assert.deepEqual(xy(10), [[7.45, 3], [7.45, 125.5], [43.01, 3], [43.01, 125.5]]);
@@ -150,16 +150,16 @@ await test("F2 rein Befestigung: 8 TE (7,45|3) und (7,45|125,5); 10 TE rechts 43
   assert.equal(masse({ zugabe: 0.45 }).befestigungD, 3.65);
   assert.equal(masse(AUS).befestigungD, 3.2);
   assert.deepEqual(befestigungen(masse())[0], { x: 7.45, y: 3, r: 1.7, laenge: 2.4 });
-  assert.deepEqual(befestigungen(masse(F2_REFERENZ))[0], { x: 7.45, y: 3, r: 1.725, laenge: 2.4 });
+  assert.deepEqual(befestigungen(masse(REFERENZ))[0], { x: 7.45, y: 3, r: 1.725, laenge: 2.4 });
   assert.equal(befestigungen(masse({ loecher: "rund" }))[0].laenge, 0, "rund wählbar");
 });
 
-// Migration v1 → v2 (F13 §D2): die Schnappschüsse wie in 0.8 (Schicht, erste Schicht, Lochzugabe des Profils)
+// Migration v1 → v2 (druckerfrei): die Schnappschüsse wie in 0.8 (Schicht, erste Schicht, Lochzugabe des Profils)
 const alt = (drucker: string, schicht: number, ersteSchicht: number, bohrung: number, zugabenAus = false): MigrationsKontext => ({
   profil: { drucker, material: "PLA", preset: "standard", zugabenAus, werte: { schicht, ersteSchicht, "zugabe.bohrung": bohrung }, herkunft: {} },
 });
 const ZARIBO_08 = alt("zaribo-cht0.5", 0.25, 0.2, 0.25), BEAR_10_08 = alt("bear-cht1.0", 0.5, 0.3, 0.45);
-await test("F2 rein Dicke (F13): wie eingegeben, nie unter 1,6; Migration v1 – schichtgerecht Zaribo 2,0 → 1,95, 2,5 → 2,45, 1,6 → 1,7; Bear 1,0 2,0 → 1,8, 1,6 → 1,8; aus = Nennmaß; Zugabe wie gebaut", () => {
+await test("rein Dicke (druckerfrei): wie eingegeben, nie unter 1,6; Migration v1 – schichtgerecht zaribo-cht0.5 2,0 → 1,95, 2,5 → 2,45, 1,6 → 1,7; bear-cht1.0 2,0 → 1,8, 1,6 → 1,8; aus = Nennmaß; Zugabe wie gebaut", () => {
   assert.equal(masse({ dicke: 2.0 }).t, 2.0);
   assert.equal(masse({ dicke: 2.45 }).t, 2.45);
   assert.ok(!EurorackSchema.safeParse(par({ dicke: 1.5 })).success, "unter 1,6");
@@ -179,16 +179,16 @@ await test("F2 rein Dicke (F13): wie eingegeben, nie unter 1,6; Migration v1 –
   assert.ok(EurorackSchema.safeParse(mig(2.0, ZARIBO_08)).success, "migriert = gültige v2-Parameter");
 });
 
-await test("F2 rein Rippen: Blindplatte 12 TE 701,472 mm² (Mittelrippe); Rahmen 6 TE 432,256; Seiten 8 TE 353,6; K3 513,792 (Querbalken-Schnitt 10,0)", () => {
-  const blind = K1();
+await test("rein Rippen: Blindplatte 12 TE 701,472 mm² (Mittelrippe); Rahmen 6 TE 432,256; Seiten 8 TE 353,6; Klinkenplatte 513,792 (Querbalken-Schnitt 10,0)", () => {
+  const blind = blind12();
   istNahe(blind.soll.rippenFlaeche, 701.472, "Blindplatte 12 TE");
   assert.ok(blind.mittelrippe);
   const r6 = planVon({ te: 6 });
   istNahe(r6.soll.rippenFlaeche, 432.256, "Rahmen 6 TE");
   assert.ok(!r6.mittelrippe, "B 30,18 < 38: keine Mittelrippe");
   istNahe(planVon({ te: 8, rippen: "seiten" }).soll.rippenFlaeche, 353.6, "Seiten 8 TE");
-  const k3 = K3();
-  istNahe(k3.soll.rippenFlaeche, 513.792, "K3");
+  const k3 = klinke12();
+  istNahe(k3.soll.rippenFlaeche, 513.792, "Klinkenplatte");
   assert.ok(!k3.mittelrippe, "mit Bauteil keine Mittelrippe");
   const quer = k3.rippen.filter((r) => r.y0 === 9 && r.y1 === 10.6);
   assert.equal(quer.length, 2, "unterer Querbalken in zwei Stücke geteilt");
@@ -197,11 +197,12 @@ await test("F2 rein Rippen: Blindplatte 12 TE 701,472 mm² (Mittelrippe); Rahmen
   assert.equal(planVon({ rippenHoehe: 0 }).masse.h, 0, "Rippe 0 = keine Rippen");
 });
 
-await test("F2 rein Aussparung: freies Loch Ø 3 bei (3,5|60), 8 TE Seiten → linke Rippe geteilt, Lücke 6,25, kein Rest < 3,2", () => {
+await test("rein Aussparung: freies Loch Ø 3 bei (3,5|60), 8 TE Seiten → linke Rippe geteilt, Lücke 6,25, kein Rest < 3,2", () => {
   const pl = planVon({ te: 8, rippen: "seiten", bauteile: liste(B("loch", 3.5, 60, 0, 3)) });
   const links = pl.rippen.filter((r) => r.x0 === 1.2);
   assert.equal(links.length, 2);
-  // F13: Lochzugabe 0,2 (Startwert), Mindeststeg 0,9 (zwei Linien, fest) – früher Zaribo 0,25 / 1,0 → 6,25
+  // druckerfrei: Lochzugabe 0,2 (Startwert), Mindeststeg 0,9 (zwei Linien, fest) – früher (zaribo-cht0.5)
+  // 0,25 / 1,0 → 6,25
   istNahe(links[1].y0 - links[0].y1, 6, "Lücke = (3 + 0,2) + 2·0,9 + 2·0,5");
   assert.ok(pl.rippen.every((r) => r.y1 - r.y0 >= 3.2 - 1e-9 && r.x1 - r.x0 >= 1.6 - 1e-9), "kein Splitter");
   // Reste unter 2·Rippenbreite entfallen: Loch bei y = 14 schneidet 11 … 17 – unten blieben nur 2,0
@@ -209,9 +210,9 @@ await test("F2 rein Aussparung: freies Loch Ø 3 bei (3,5|60), 8 TE Seiten → l
   assert.deepEqual(kurz.rippen.filter((r) => r.x0 === 1.2).map((r) => [r.y0, r.y1]), [[17, 119.5]], "Reststück 9,0 … 11 entfällt");
 });
 
-// Prüfregeln als Tabelle (F2 §5, Katalog G17). Abweichungen zur F2-Tabelle kommen vom Katalog und sind vermerkt.
-await test("F2 rein Prüfregeln hart/weich als Tabelle (F2-Referenz: 8 TE, t 1,95, Zugabe 0,25)", () => {
-  const m = masse(F2_REFERENZ);
+// Prüfregeln als Tabelle (Bauteilkatalog). Abweichungen zur ersten Regeltabelle kommen vom Katalog und sind vermerkt.
+await test("rein Prüfregeln hart/weich als Tabelle (Referenz: 8 TE, t 1,95, Zugabe 0,25)", () => {
+  const m = masse(REFERENZ);
   const mitAnderen = (andere: Bauteil[], k: Bauteil) => pruefen(m, andere.map((b) => bauteilMasse(b, m)), k);
   const faelle: [string, Bauteil[], Bauteil, string | RegExp][] = [
     ["Klinke y = 5", [], B("klinke", 20, 5), "schiene"],
@@ -242,18 +243,18 @@ await test("F2 rein Prüfregeln hart/weich als Tabelle (F2-Referenz: 8 TE, t 1,9
     return r.ok ? "" : r.grund;
   };
   assert.match(g([], B("klinke", 20, 5)), /^Schienenzone – Klinke reicht bis y = -1,48 \(frei ist 8 … 120,5\)/);
-  assert.match(g([B("klinke", 15, 60)], B("klinke", 22, 60)), /^Steg – zwischen Klinke und Klinke 1 bleiben 0,55 < 0,9 mm/); // Mindeststeg 0,9 fest (F13)
+  assert.match(g([B("klinke", 15, 60)], B("klinke", 22, 60)), /^Steg – zwischen Klinke und Klinke 1 bleiben 0,55 < 0,9 mm/); // Mindeststeg 0,9 fest (druckerfrei)
   assert.match(g([B("klinke", 15, 60)], B("klinke", 23, 60)), /^Körper überlappen – Klinke und Klinke 1 hinter der Platte \(1 × 12,48 mm\)/);
   assert.match(g([], B("loch", 7.45, 7)), /^Befestigung/);
   // ohne Warnung: Klinke frei in der Mitte
   assert.deepEqual(mitAnderen([], B("klinke", 20, 60)), { ok: true, warnungen: [] });
-  // Gewinde-Reserve der Klinke erst über tMax 3,0 (Katalog; F2 schätzte 2,0): Dicke 3,2 → t 3,2
-  const dick = masse({ ...F2_REFERENZ, dicke: 3.2 });
+  // Gewinde-Reserve der Klinke erst über tMax 3,0 (Katalog; die erste Regeltabelle schätzte 2,0): Dicke 3,2 → t 3,2
+  const dick = masse({ ...REFERENZ, dicke: 3.2 });
   assert.equal(dick.t, 3.2);
   const rk = pruefen(dick, [], B("klinke", 20, 60));
   assert.ok(rk.ok && rk.warnungen.some((w) => /^Gewinde-Reserve – Platte 3,2 > Klinke ≈3/.test(w)), JSON.stringify(rk));
   assert.equal(gewindeBereich(einbauteil("klinke"))?.tMax, 3);
-  // Maßhaltigkeit (Linienbreite eines Druckers) gibt es seit F13 nicht mehr: LED 3 ohne Warnung
+  // Maßhaltigkeit (Linienbreite eines Druckers) gibt es seit 0.8.6 (druckerfrei) nicht mehr: LED 3 ohne Warnung
   const rz = pruefen(m, [], B("led3", 20, 60));
   assert.ok(rz.ok && !rz.warnungen.some((w) => /Maßhaltigkeit/.test(w)), JSON.stringify(rz));
   // Knopf ↔ Knopf und Schraubkopf: mit den Katalogmaßen verhindern Körper-, Mutter- und Schienenregel beides immer
@@ -266,8 +267,8 @@ await test("F2 rein Prüfregeln hart/weich als Tabelle (F2-Referenz: 8 TE, t 1,9
   assert.equal(FRONT.poti9.knopf, 11);
 });
 
-await test("F2 rein Liste: jedes Bauteil gegen die vorigen; Plan nennt Feld und Bauteil; TE kleiner → Bauteil außerhalb", () => {
-  const ok = layoutPruefen(masse(F2_REFERENZ), K2_BAUTEILE);
+await test("rein Liste: jedes Bauteil gegen die vorigen; Plan nennt Feld und Bauteil; TE kleiner → Bauteil außerhalb", () => {
+  const ok = layoutPruefen(masse(REFERENZ), REFERENZ8_BAUTEILE);
   assert.ok(ok.ok && ok.masse.length === 6);
   planFehler({ te: 8, bauteile: liste(B("klinke", 20, 60), B("klinke", 27, 60)) }, "bauteile", /^Bauteil 2 \(Klinke bei 27 \| 60\): Steg/);
   // Bearbeiten 12 → 8 TE: die Klinke bei x = 50 liegt dann außerhalb
@@ -275,17 +276,17 @@ await test("F2 rein Liste: jedes Bauteil gegen die vorigen; Plan nennt Feld und 
   planFehler({ bauteile: "kaputt" }, "bauteile", /JSON/);
 });
 
-await test("F2 rein Raster: 8 TE, Ursprung Mitte → x = 20,17 ± k·2,54, y = 64,25 ± k·2,54; Raster 1 → ±k; aus → frei", () => {
+await test("rein Raster: 8 TE, Ursprung Mitte → x = 20,17 ± k·2,54, y = 64,25 ± k·2,54; Raster 1 → ±k; aus → frei", () => {
   const m = masse();
   assert.deepEqual(rasterFang(10.3, 21.2, "2.54", m), [10.01, 21.07]);
   assert.deepEqual(rasterFang(30.0, 36.0, "2.54", m), [30.33, 36.31]);
   assert.deepEqual(rasterFang(10.3, 21.2, "1", m), [10.17, 21.25]);
   assert.deepEqual(rasterFang(10.3, 21.2, "aus", m), [10.3, 21.2]);
-  for (const [x, y] of K2_BAUTEILE.map((b) => [b.x, b.y])) assert.deepEqual(rasterFang(x + 0.4, y - 0.4, "2.54", m), [x, y], "K2 liegt auf dem Raster");
+  for (const [x, y] of REFERENZ8_BAUTEILE.map((b) => [b.x, b.y])) assert.deepEqual(rasterFang(x + 0.4, y - 0.4, "2.54", m), [x, y], "Referenz 8 TE liegt auf dem Raster");
 });
 
-await test("F2 rein Matrizen: Drucklage det +1, Arbeitslage A·(Front −Z) = +Z, A·(B − x, y, 0) = (x, y, t + h)", () => {
-  const pl = K2();
+await test("rein Matrizen: Drucklage det +1, Arbeitslage A·(Front −Z) = +Z, A·(B − x, y, 0) = (x, y, t + h)", () => {
+  const pl = referenz8();
   const m = pl.masse;
   const A = arbeitslage(m);
   const det = A[0] * (A[5] * A[10] - A[6] * A[9]) - A[4] * (A[1] * A[10] - A[2] * A[9]) + A[8] * (A[1] * A[6] - A[2] * A[5]);
@@ -304,8 +305,8 @@ await test("F2 rein Matrizen: Drucklage det +1, Arbeitslage A·(Front −Z) = +Z
   assert.deepEqual(e.ursprung, [100, -30, m.t + m.h]);
 });
 
-await test("F2 rein Bauteilliste (G7-JSON): Rundreise stabil; unbekannter Typ, > 200 Einträge, Ø am falschen Typ, Version > 1 → Fehler", () => {
-  const t = liste(...K2_BAUTEILE);
+await test("rein Bauteilliste (JSON): Rundreise stabil; unbekannter Typ, > 200 Einträge, Ø am falschen Typ, Version > 1 → Fehler", () => {
+  const t = liste(...REFERENZ8_BAUTEILE);
   assert.equal(bauteileText(bauteileLesen(t)), t);
   assert.ok(t.startsWith('{"bauteile":[') && t.endsWith('],"v":1}'), t);
   const schema = (bauteile: string) => EurorackSchema.safeParse(par({ bauteile }));
@@ -323,22 +324,22 @@ await test("F2 rein Bauteilliste (G7-JSON): Rundreise stabil; unbekannter Typ, >
   assert.equal(p.bauteile, '{"bauteile":[{"drehung":0,"typ":"klinke","x":10.2,"y":20}],"v":1}');
 });
 
-await test("F2 rein Volumen analytisch = Probe 3: K1 18 971,2 · K2 11 349,7246 · K3 17 972,4188 · K4 2 501,8501 · K5 (F2-LED) 9 347,3845", () => {
-  istNahe(K1().soll.volumen, 18971.2002, "K1", 0, 1e-4);
-  istNahe(K2().soll.volumen, 11349.7246, "K2", 0, 1e-4);
-  istNahe(K3().soll.volumen, 17972.4188, "K3", 0, 1e-4);
-  istNahe(K4().soll.volumen, 2501.8501, "K4", 0, 1e-4);
-  istNahe(K5_F2().soll.volumen, 9347.3845, "K5 mit den LED-Ø der Endfassung", 0, 1e-4);
+await test("rein Volumen analytisch = Nachrechnung: Blindplatte 18 971,2 · Referenz 8 TE 11 349,7246 · Klinkenplatte 17 972,4188 · Schmalplatte 2 501,8501 · Probeleiste (erste LED-Löcher) 9 347,3845", () => {
+  istNahe(blind12().soll.volumen, 18971.2002, "Blindplatte", 0, 1e-4);
+  istNahe(referenz8().soll.volumen, 11349.7246, "Referenz 8 TE", 0, 1e-4);
+  istNahe(klinke12().soll.volumen, 17972.4188, "Klinkenplatte", 0, 1e-4);
+  istNahe(schmal2().soll.volumen, 2501.8501, "Schmalplatte", 0, 1e-4);
+  istNahe(probeleisteErst().soll.volumen, 9347.3845, "Probeleiste mit den LED-Ø der ersten Fassung", 0, 1e-4);
   // Teilformeln: Kantenfase und Lochfase gegen eine unabhängige Rechnung
   istNahe(kantenFaseVolumen(0.4, 40.34, 128.5), 0.08 * 2 * (40.34 + 128.5) - (4 * 0.064) / 3, "Kantenfase");
   const r = 3.225, q = 0.3, R = r + q;
   istNahe(lochFaseVolumen(r, q), (Math.PI * q * (R * R + R * r + r * r)) / 3 - Math.PI * r * r * q, "Lochfase");
-  istNahe(K2().bauteile[0].r, 3.225, "Klinke 6 + 0,2 + 0,25");
-  istNahe(K2().bauteile[4].r, 3.725, "Poti 7 + 0,2 + 0,25");
+  istNahe(referenz8().bauteile[0].r, 3.225, "Klinke 6 + 0,2 + 0,25");
+  istNahe(referenz8().bauteile[4].r, 3.725, "Poti 7 + 0,2 + 0,25");
 });
 
-await test("F2 rein Überstand der Werkzeuge (§1.3 Nr. 10): Löcher treten 0,5 aus, Lochfase 0,01, Rippen 0,05 versenkt, nichts deckungsgleich", () => {
-  for (const pl of [K1(), K2(), K5()]) {
+await test("rein Überstand der Werkzeuge: Löcher treten 0,5 aus, Lochfase 0,01, Rippen 0,05 versenkt, nichts deckungsgleich", () => {
+  for (const pl of [blind12(), referenz8(), probeleiste()]) {
     const m = pl.masse;
     const platte = quaderEbenen([0, 0, 0], [m.B, m.H, m.t]);
     for (const w of pl.werkzeuge) {
@@ -351,11 +352,11 @@ await test("F2 rein Überstand der Werkzeuge (§1.3 Nr. 10): Löcher treten 0,5 
   }
 });
 
-await test("F2 rein Skript-Hilfe: ≥ 2 Beispiele mit Sollwerten = Plan; F2-§2-Beispiel; Katalog-Eintrag", () => {
+await test("rein Skript-Hilfe: ≥ 2 Beispiele mit Sollwerten = Plan; Beispiel mit zwei Klinken und Poti; Katalog-Eintrag", () => {
   assert.ok(EURORACK_SKRIPT.beispiele.length >= 2);
   assert.deepEqual(EURORACK_SKRIPT.beispiele[0].antworten, ["8", "bauteil=klinke", "10,2 20", "30,2 20", "bauteil=poti9", "20,2 70", "fertig", "fertig"]);
   const plaene = [
-    planVon({ te: 8, bauteile: liste(B("klinke", 10.2, 20), B("klinke", 30.2, 20), B("poti9", 20.2, 70)) }), // Startwerte (F13)
+    planVon({ te: 8, bauteile: liste(B("klinke", 10.2, 20), B("klinke", 30.2, 20), B("poti9", 20.2, 70)) }), // Startwerte (druckerfrei)
     planVon({ te: 12 }),
     planVon(vorlageAnwenden("probeleiste", par())),
   ];
@@ -368,7 +369,7 @@ await test("F2 rein Skript-Hilfe: ≥ 2 Beispiele mit Sollwerten = Plan; F2-§2-
   assert.equal(EURORACK_KATALOG.gruppe, "erzeuger");
   for (const s of ["euro", "eurorack", "panel", "frontplatte", "faceplate"]) assert.ok(EURORACK_KATALOG.suchbegriffe.includes(s) || EURORACK_KATALOG.name.toLowerCase().includes(s), s);
   assert.equal(EURORACK.art, EURORACK_ART);
-  assert.match(EURORACK.kurz(par({ bauteile: liste(...K2_BAUTEILE) })), /^8 TE · 6 Bauteile · Rippen Rahmen$/);
+  assert.match(EURORACK.kurz(par({ bauteile: liste(...REFERENZ8_BAUTEILE) })), /^8 TE · 6 Bauteile · Rippen Rahmen$/);
 });
 
 // ── 2. Kern ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -403,8 +404,8 @@ async function mitBau<T>(pl: EurorackPlan, f: (h: Handle) => Promise<T>): Promis
   }
 }
 
-await test(`[${kernArt}] F2 K1–K5 analytisch rel. 1e-9, gültig, 1 Körper, Hülle B × H × (t + h), minZ 0, eine Frontfläche −Z bei z = 0`, async () => {
-  for (const [name, pl] of [["K1", K1()], ["K2", K2()], ["K3", K3()], ["K4", K4()], ["K5", K5()], ["K5-F2", K5_F2()]] as const) {
+await test(`[${kernArt}] die Referenzfälle analytisch rel. 1e-9, gültig, 1 Körper, Hülle B × H × (t + h), minZ 0, eine Frontfläche −Z bei z = 0`, async () => {
+  for (const [name, pl] of [["Blindplatte", blind12()], ["Referenz 8 TE", referenz8()], ["Klinkenplatte", klinke12()], ["Schmalplatte", schmal2()], ["Probeleiste", probeleiste()], ["Probeleiste (erste Fassung)", probeleisteErst()]] as const) {
     await mitBau(pl, async (h) => {
       const i = await info(h);
       assert.ok(i.gueltig && i.koerper === 1, `${name}: gültig, 1 Körper`);
@@ -414,7 +415,7 @@ await test(`[${kernArt}] F2 K1–K5 analytisch rel. 1e-9, gültig, 1 Körper, H�
       assert.ok(nahe(i.max[0] - i.min[0], m.B, 0, 1e-7) && nahe(i.max[1] - i.min[1], m.H, 0, 1e-7), `${name} Hülle`);
       const front = i.flaechen.filter((f) => f.ebene && f.ebene.normale[2] < -1 + 1e-9 && Math.abs(f.ebene.ursprung[2]) < 1e-9);
       assert.equal(front.length, 1, `${name}: genau eine Frontfläche`);
-      if (name === "K2") {
+      if (name === "Referenz 8 TE") {
         const zyl = i.flaechen.filter((f) => f.typ === "zylinder" && f.achse && Math.abs(Math.abs(f.achse.richtung[2]) - 1) < 1e-9);
         const radien = zyl.map((f) => Math.round(f.achse!.radius * 1e6) / 1e6).sort();
         assert.deepEqual(radien.filter((r) => r > 3), [3.225, 3.225, 3.225, 3.225, 3.725, 3.725], "6 Lochzylinder ∥ Z");
@@ -423,10 +424,10 @@ await test(`[${kernArt}] F2 K1–K5 analytisch rel. 1e-9, gültig, 1 Körper, H�
   }
 });
 
-// F13: ohne Druck-Check – dieselben Netzprüfungen direkt (geschlossen, keine Überhänge über 44,5°, Unterkante z = 0);
-// die Wandstärke prüft die Planung (weichPruefen, Abschnitt oben)
-await test(`[${kernArt}] F2 Netzprüfung K1–K5: dicht, keine Überhänge (44,5°), auf dem Boden`, async () => {
-  for (const [name, pl] of [["K1", K1()], ["K2", K2()], ["K3", K3()], ["K4", K4()], ["K5", K5()]] as const) {
+// druckerfrei: ohne Druck-Check – dieselben Netzprüfungen direkt (geschlossen, keine Überhänge über 44,5°,
+// Unterkante z = 0); die Wandstärke prüft die Planung (weichPruefen, Abschnitt oben)
+await test(`[${kernArt}] Netzprüfung der Referenzfälle: dicht, keine Überhänge (44,5°), auf dem Boden`, async () => {
+  for (const [name, pl] of [["Blindplatte", blind12()], ["Referenz 8 TE", referenz8()], ["Klinkenplatte", klinke12()], ["Schmalplatte", schmal2()], ["Probeleiste", probeleiste()]] as const) {
     await mitBau(pl, async (h) => {
       const n = await netzPruefen(kern, h);
       assert.deepEqual([n.offeneKanten, n.falschOrientiert], [0, 0], `${name}: dicht`);
@@ -436,12 +437,12 @@ await test(`[${kernArt}] F2 Netzprüfung K1–K5: dicht, keine Überhänge (44,5
   }
 });
 
-// F2 §12 „< +10 MB für 20 Neubauten“. Bis Restpunkt 0.8 wuchs der WASM-Heap mit jedem Bau (≈ 180 KB je Boolean,
+// Anforderung „< +10 MB für 20 Neubauten“. Bis Restpunkt 0.8 wuchs der WASM-Heap mit jedem Bau (≈ 180 KB je Boolean,
 // ≈ 275 KB je BRepCheck: OpenCascade gab die Daten der Algorithmen bei delete() nicht frei, ≈ +27 MB für 20 Bauten) und
 // war hier nur je Bau begrenzt. Seit Clear() vor dem Löschen und dem Leeren der BRepCheck-Karte (wasmkern.ts) gilt die
 // Anforderung selbst; dazu bleibt KEIN Handle übrig.
-await test(`[${kernArt}] F2 20 Neubauten: gleiches Volumen und gleiche Flächenzahl, Handles zurück${kernArt === "wasm" ? ", WASM-Heap < +10 MB (F2 §12)" : ""}; Bau-Ziel < 0,3 s (Median)`, async () => {
-  const pl = K2();
+await test(`[${kernArt}] 20 Neubauten: gleiches Volumen und gleiche Flächenzahl, Handles zurück${kernArt === "wasm" ? ", WASM-Heap < +10 MB" : ""}; Bau-Ziel < 0,3 s (Median)`, async () => {
+  const pl = referenz8();
   const h0 = (await status()).handles;
   const heap0 = (await status()).heap ?? 0;
   const zeiten: number[] = [];
@@ -460,17 +461,18 @@ await test(`[${kernArt}] F2 20 Neubauten: gleiches Volumen und gleiche Flächenz
   const heap = (await status()).heap;
   if (kernArt === "wasm" && heap !== undefined) {
     console.log(`  WASM-Heap +${((heap - heap0) / 1048576).toFixed(1)} MB für 20 Bauten`);
-    assert.ok(heap - heap0 < 10 * 1048576, `Heap +${((heap - heap0) / 1048576).toFixed(1)} MB für 20 Neubauten (F2 §12: < +10 MB)`);
+    assert.ok(heap - heap0 < 10 * 1048576, `Heap +${((heap - heap0) / 1048576).toFixed(1)} MB für 20 Neubauten (Anforderung: < +10 MB)`);
   }
   zeiten.sort((a, b) => a - b);
   const median = zeiten[10];
-  console.log(`  Bau K2: Median ${median.toFixed(0)} ms, max ${zeiten[19].toFixed(0)} ms`);
-  assert.ok(median < 300, `Bau-Ziel < 0,3 s (§5.4): ${median.toFixed(0)} ms`);
+  console.log(`  Bau Referenz 8 TE: Median ${median.toFixed(0)} ms, max ${zeiten[19].toFixed(0)} ms`);
+  assert.ok(median < 300, `Bau-Ziel < 0,3 s: ${median.toFixed(0)} ms`);
 });
 
-// F2 §12 Kern: „Handle-Zählung nach 20 schnellen Setzungen mit Abbruch“. Jeder Bau wird beim n-ten Kern-Aufruf
-// abgebrochen (n = 1 … 6, also mitten im Lauf); die Aufräum-Aufrufe laufen ohne Signal. Danach muss jedes Handle frei sein.
-await test(`[${kernArt}] F2 20 schnelle Setzungen mit Abbruch: jeder Bau mitten im Lauf abgebrochen, kein Handle übrig`, async () => {
+// Anforderung an den Kern: „Handle-Zählung nach 20 schnellen Setzungen mit Abbruch“. Jeder Bau wird beim n-ten
+// Kern-Aufruf abgebrochen (n = 1 … 6, also mitten im Lauf); die Aufräum-Aufrufe laufen ohne Signal. Danach muss jedes
+// Handle frei sein.
+await test(`[${kernArt}] 20 schnelle Setzungen mit Abbruch: jeder Bau mitten im Lauf abgebrochen, kein Handle übrig`, async () => {
   const h0 = (await status()).handles;
   let abgebrochen = 0;
   for (let i = 0; i < 20; i++) {
@@ -486,7 +488,7 @@ await test(`[${kernArt}] F2 20 schnelle Setzungen mit Abbruch: jeder Bau mitten 
     const wb = new Werkzeugbau(k);
     const s = wb.sitzung();
     try {
-      await eurorackTeileBauen(k, K2(), { cache: s, signal: ac.signal });
+      await eurorackTeileBauen(k, referenz8(), { cache: s, signal: ac.signal });
     } catch {
       abgebrochen++;
     } finally {
@@ -497,16 +499,16 @@ await test(`[${kernArt}] F2 20 schnelle Setzungen mit Abbruch: jeder Bau mitten 
   assert.equal(abgebrochen, 20, "jeder der 20 Bauten wurde abgebrochen");
   assert.equal((await status()).handles, h0, "keine Handles übrig");
   // danach ein ungestörter Bau: gleiches Volumen wie der Soll
-  await mitBau(K2(), async (h) => istNahe(await volumen(h), K2().soll.volumen, "nach Abbrüchen", 1e-9));
+  await mitBau(referenz8(), async (h) => istNahe(await volumen(h), referenz8().soll.volumen, "nach Abbrüchen", 1e-9));
 });
 
-// ── 3. Befehl (Rahmen + G1) ─────────────────────────────────────────────────────────────────────────────────
+// ── 3. Befehl (Befehls- und Erzeuger-Rahmen) ────────────────────────────────────────────────────────────────
 
 katalogAnmelden();
 grundwerkzeugeAnmelden();
 erzeugerBearbeitenAnmelden();
 erzeugerMethodenAnmelden();
-if (!befehl(EURORACK_BEFEHL)) befehlAnmelden(EURORACK_KATALOG); // bis der Integrator den Katalog-Eintrag einträgt
+if (!befehl(EURORACK_BEFEHL)) befehlAnmelden(EURORACK_KATALOG); // falls der Katalog den Eintrag nicht schon hat
 eurorackAnmelden();
 eurorackAnmelden(); // zweimal: nichts doppelt
 assert.equal(befehl(EURORACK_BEFEHL)?.skript, EURORACK_SKRIPT);
@@ -581,18 +583,18 @@ const infoWert = (name: string) => {
   return Array.isArray(i) ? i.find((z) => z.name === name)?.wert : undefined;
 };
 
-await test(`[${kernArt}] F2 neu: Panel → Bauteile → Zusammenfassung = EIN Schritt „Eurorack-Panel 8 TE“; Erzeuger v2, Drucklage mittig, Volumen = Soll`, async () => {
+await test(`[${kernArt}] neu: Panel → Bauteile → Zusammenfassung = EIN Schritt „Eurorack-Panel 8 TE“; Erzeuger v2, Drucklage mittig, Volumen = Soll`, async () => {
   neueSzene();
   const lauf = starten(EURORACK_BEFEHL);
   let f = await warteAuf(() => anforderung.value, "Schritt 1");
   assert.match(f.hinweis, /TE ⇥ Dicke ⇥ Rippe ⇥ Abzug/);
   assert.equal(infoWert("Dicke"), "2 mm · Lochzugabe 0,2 (Befestigung Ø 3,4)");
   assert.equal(infoWert("Befestigung"), "2 × Langloch 3,4 × 5,8");
-  assert.equal(infoWert("Profil"), undefined, "seit F13 ohne Profil-Zeile");
+  assert.equal(infoWert("Profil"), undefined, "seit 0.8.6 (druckerfrei) ohne Profil-Zeile");
   f = (await antwort(tippen(8)))!;
   assert.match(f.hinweis, /^Klinke setzen – Klick oder X ⇥ Y/);
   assert.ok(f.punkt && f.fertigErlaubt && Array.isArray(f.fang) && f.fang.length === 0);
-  // Tasten der Schleife (F2 §2): kein Konflikt, nichts reserviert
+  // Tasten der Schleife: kein Konflikt, nichts reserviert
   const t = anforderungsTasten({ ...f, wahl: [{ wert: "zurueck", name: "x", taste: "Rücktaste" }] });
   for (const k of ["k", "p", "Umschalt+p", "d", "l", "Umschalt+l", "s", "o", "r", "Umschalt+r", "n", "Umschalt+n", "Rücktaste"]) assert.ok(t.has(k), `Taste ${k}`);
   await antwort(tippen(10.2, 20));
@@ -610,7 +612,7 @@ await test(`[${kernArt}] F2 neu: Panel → Bauteile → Zusammenfassung = EIN Sc
   const [o] = koerperListe();
   assert.equal(o.name, "Eurorack-Panel 8 TE");
   assert.deepEqual([o.erzeuger?.art, o.erzeuger?.version], [EURORACK_ART, 2]);
-  assert.ok(!Object.hasOwn(o.erzeuger ?? {}, "profil"), "ohne Profil-Schnappschuss (F13)");
+  assert.ok(!Object.hasOwn(o.erzeuger ?? {}, "profil"), "ohne Profil-Schnappschuss (druckerfrei)");
   assert.deepEqual(o.druckOben, [0, 0, 1]);
   assert.equal(o.druckbar, true);
   assert.deepEqual(bauteileLesen(o.erzeuger!.parameter.bauteile as string).map((b) => [b.typ, b.x, b.y]), [["klinke", 10.2, 20], ["klinke", 30.2, 20], ["poti9", 20.2, 70]]);
@@ -620,7 +622,7 @@ await test(`[${kernArt}] F2 neu: Panel → Bauteile → Zusammenfassung = EIN Sc
   istNahe(pl.soll.volumen, EURORACK_SKRIPT.beispiele[0].erwartet!.volumen!, "wie das Skript-Beispiel", 0, 1e-4);
   assert.match(meldung.value?.text ?? "", /Gewinde-Reserve/, "Warnungen bleiben als Meldung");
   assert.deepEqual(Object.keys(einstellungen.value.befehlsVorgaben[EURORACK_BEFEHL] ?? {}).includes("bauteile"), false, "Bauteile nicht gemerkt");
-  assert.equal(einstellungen.value.befehlsVorgaben[EURORACK_BEFEHL]?.te, 8, "Panel-Werte gemerkt (G16)");
+  assert.equal(einstellungen.value.befehlsVorgaben[EURORACK_BEFEHL]?.te, 8, "Panel-Werte gemerkt (zuletzt benutzt)");
   aufgeraeumt("neu");
   // Rückgängig/Wiederholen
   assert.ok(rueckgaengig());
@@ -631,7 +633,7 @@ await test(`[${kernArt}] F2 neu: Panel → Bauteile → Zusammenfassung = EIN Sc
   await ruhe();
 });
 
-await test(`[${kernArt}] F2 Vorlage Blindplatte: Enter übernimmt sofort; 12 TE Zugabe 0, Dicke 2, ohne Fasen = 18 971,2 mm³ (technische Abnahme)`, async () => {
+await test(`[${kernArt}] Vorlage Blindplatte: Enter übernimmt sofort; 12 TE Zugabe 0, Dicke 2, ohne Fasen = 18 971,2 mm³ (technische Abnahme)`, async () => {
   neueSzene();
   const r = await bedienen(EURORACK_BEFEHL, wahl("vorlage", "blindplatte"), { art: "feld", feld: "zugabe", wert: 0 }, { art: "feld", feld: "kantenFase", wert: 0 }, { art: "feld", feld: "lochFase", wert: 0 }, tippen(12, 2));
   assert.deepEqual(r.schritte, ["Eurorack-Panel 12 TE"]);
@@ -642,7 +644,7 @@ await test(`[${kernArt}] F2 Vorlage Blindplatte: Enter übernimmt sofort; 12 TE 
   await ruhe();
 });
 
-await test(`[${kernArt}] F2 Ablehnungen: Schienenzone und Befestigung mit Grund, Bauteilzahl gleich; Klick neben die Front → „neben dem Panel“; Klick rastet ein`, async () => {
+await test(`[${kernArt}] Ablehnungen: Schienenzone und Befestigung mit Grund, Bauteilzahl gleich; Klick neben die Front → „neben dem Panel“; Klick rastet ein`, async () => {
   neueSzene();
   const lauf = starten(EURORACK_BEFEHL);
   await antwort(fertig); // Schritt 1 unverändert → Bauteile
@@ -670,7 +672,7 @@ await test(`[${kernArt}] F2 Ablehnungen: Schienenzone und Befestigung mit Grund,
   await ruhe();
 });
 
-await test(`[${kernArt}] F2 Klick-Raster und Aufnehmen: Klick in ein Loch nimmt auf, Klick setzt neu, Rücktaste verwirft, Enter legt zurück`, async () => {
+await test(`[${kernArt}] Klick-Raster und Aufnehmen: Klick in ein Loch nimmt auf, Klick setzt neu, Rücktaste verwirft, Enter legt zurück`, async () => {
   neueSzene();
   const lauf = starten(EURORACK_BEFEHL);
   await antwort(fertig);
@@ -697,7 +699,7 @@ await test(`[${kernArt}] F2 Klick-Raster und Aufnehmen: Klick in ein Loch nimmt 
 });
 
 let panelId = "";
-await test(`[${kernArt}] F2 Bearbeiten (Panel gewählt + Befehl): Poti aufnehmen und verwerfen → Volumen steigt genau um Loch + Lochfase; gleiche Id, EIN Schritt; Esc stellt her`, async () => {
+await test(`[${kernArt}] Bearbeiten (Panel gewählt + Befehl): Poti aufnehmen und verwerfen → Volumen steigt genau um Loch + Lochfase; gleiche Id, EIN Schritt; Esc stellt her`, async () => {
   neueSzene();
   await bedienen(EURORACK_BEFEHL, fertig, tippen(10.01, 21.07), wahl("bauteil", "poti9"), tippen(20.17, 70.6), wahl("bauteil", "klinke"), tippen(30.33, 21.07), fertig, fertig);
   const [o] = koerperListe();
@@ -740,9 +742,9 @@ await test(`[${kernArt}] F2 Bearbeiten (Panel gewählt + Befehl): Poti aufnehmen
   await ruhe();
 });
 
-// Gutachten W2-5, Fund 1: Live-Eingabe 12 TE, Vorschau abwarten, zurück auf 8 TE und Enter innerhalb der Ruhezeit.
+// Regression: Live-Eingabe 12 TE, Vorschau abwarten, zurück auf 8 TE und Enter innerhalb der Ruhezeit.
 // Die Vorschau muss den übernommenen Stand zeigen (B = 40,34), nicht den verworfenen Zwischenstand (60,66).
-await test(`[${kernArt}] F2 Live-Eingabe zurückgenommen, Enter in der Ruhezeit: Vorschau = übernommene 8 TE (40,34 mm)`, async () => {
+await test(`[${kernArt}] Live-Eingabe zurückgenommen, Enter in der Ruhezeit: Vorschau = übernommene 8 TE (40,34 mm)`, async () => {
   waehlen([]); // kein gewähltes Panel, sonst bearbeitet der Befehl es (Einstieg a); die Szene bleibt für die Folgetests
   const lauf = starten(EURORACK_BEFEHL);
   const f = await warteAuf(() => anforderung.value, "Panel");
@@ -769,7 +771,7 @@ await test(`[${kernArt}] F2 Live-Eingabe zurückgenommen, Enter in der Ruhezeit:
   await ruhe();
 });
 
-await test(`[${kernArt}] F2 Bearbeiten 8 → 12 TE: Welt-minX bleibt, Volumen = Soll; Fern erzeuger.setzen; Umschalt+E (G1-Fragen) ändert die Rippen`, async () => {
+await test(`[${kernArt}] Bearbeiten 8 → 12 TE: Welt-minX bleibt, Volumen = Soll; Fern erzeuger.setzen; Umschalt+E (Fragen des Erzeugers) ändert die Rippen`, async () => {
   const o = objekt(panelId);
   const minX = (await info(o.handle)).min[0] + o.platzierung[12];
   waehlen([o.id]);
@@ -777,7 +779,7 @@ await test(`[${kernArt}] F2 Bearbeiten 8 → 12 TE: Welt-minX bleibt, Volumen = 
   const o12 = objekt(panelId);
   assert.equal((await info(o12.handle)).min[0] + o12.platzierung[12], minX, "Panel wächst nach +X");
   istNahe(await volumen(o12.handle), panelPlan(o12).soll.volumen, "12 TE", 1e-9);
-  // Fern erzeuger.setzen (G1, ohne Dialog)
+  // Fern erzeuger.setzen (ohne Dialog)
   const kx = (): FernKontext => ({ methode: "erzeuger.setzen", signal: new AbortController().signal, client: { id: 7, name: "test", cwd: null }, zeitlimitMs: 0 });
   const s = (await ausfuehren("erzeuger.setzen", { id: panelId, parameter: { te: 10, rippen: "seiten" } }, kx())) as { geaendert: string[] };
   assert.deepEqual(s.geaendert, [panelId]);
@@ -804,7 +806,7 @@ await test(`[${kernArt}] F2 Bearbeiten 8 → 12 TE: Welt-minX bleibt, Volumen = 
   await ruhe();
 });
 
-await test(`[${kernArt}] F2 Ersetzen räumt Flächenfarben und Maße; skaliert → Bearbeiten gesperrt; Speichern/Laden behält die Bauteile`, async () => {
+await test(`[${kernArt}] Ersetzen räumt Flächenfarben und Maße; skaliert → Bearbeiten gesperrt; Speichern/Laden behält die Bauteile`, async () => {
   const o = objekt(panelId);
   const i = await info(o.handle);
   const tag = i.flaechen[0].tag;
@@ -825,7 +827,7 @@ await test(`[${kernArt}] F2 Ersetzen räumt Flächenfarben und Maße; skaliert �
   waehlen([panelId]);
   await bedienen(EURORACK_BEFEHL, tippen(8), wahl("bauteil", "led5"), tippen(10.01, 100), fertig, fertig);
   istNahe(await volumen(objekt(panelId).handle), panelPlan(objekt(panelId)).soll.volumen, "nach Laden", 1e-9);
-  // skaliert: gesperrt (G1 §1.3 Nr. 14)
+  // skaliert: gesperrt (wie bei jedem Erzeuger)
   const x = objekt(panelId);
   uebernehmen("skalieren", { szene: mitObjekt(zustand.value.szene, { ...x, platzierung: matMal(skalierung(1.1), x.platzierung) }), auswahl: { objekte: [x.id], teile: [] } });
   assert.equal(bearbeitbar(objekt(panelId), EURORACK_ART).ok, false);
@@ -837,7 +839,7 @@ await test(`[${kernArt}] F2 Ersetzen räumt Flächenfarben und Maße; skaliert �
   await ruhe();
 });
 
-await test(`[${kernArt}] F2 zweites Panel rechts neben der Szene; Netzprüfung der Szene: dicht, keine Überhänge, auf dem Boden`, async () => {
+await test(`[${kernArt}] zweites Panel rechts neben der Szene; Netzprüfung der Szene: dicht, keine Überhänge, auf dem Boden`, async () => {
   neueSzene();
   await bedienen(EURORACK_BEFEHL, fertig, fertig, fertig);
   const a = koerperListe()[0];
@@ -851,10 +853,11 @@ await test(`[${kernArt}] F2 zweites Panel rechts neben der Szene; Netzprüfung d
   assert.equal(b.platzierung[13], a.platzierung[13], "vorn bündig");
   waehlen([]);
   await bedienen(EURORACK_BEFEHL, fertig, fertig, fertig);
-  // zuletzt benutzt (G16): der dritte Start übernimmt die 4 TE von b; der Name „Eurorack-Panel 4 TE“ ist schon vergeben → „… 2“
+  // zuletzt benutzt: der dritte Start übernimmt die 4 TE von b; der Name „Eurorack-Panel 4 TE“ ist schon vergeben → „… 2“
   const c = koerperListe().find((o) => o.id !== a.id && o.id !== b.id)!;
   assert.equal(c.name, "Eurorack-Panel 4 TE 2", "zuletzt benutzt 4 TE, Name schon vergeben → … 2");
-  // Start mit {bearbeite} (so ruft auch der G1-Haken ErzeugerDef.lauf): Enter, Enter, Enter ohne Änderung = kein Schritt
+  // Start mit {bearbeite} (so ruft auch der Bearbeiten-Haken des Erzeuger-Rahmens ErzeugerDef.lauf): Enter, Enter,
+  // Enter ohne Änderung = kein Schritt
   const lauf = starten(EURORACK_BEFEHL, { parameter: { bearbeite: a.id } });
   assert.match((await warteAuf(() => anforderung.value, "Bearbeiten über {bearbeite}")).hinweis, /^Eurorack-Panel bearbeiten/);
   for (let i = 0; i < 3; i++) await antwort(fertig);
@@ -868,7 +871,7 @@ await test(`[${kernArt}] F2 zweites Panel rechts neben der Szene; Netzprüfung d
   await ruhe();
 });
 
-await test(`[${kernArt}] F2 Skript-Beispiele wie per Fern ausgelegt: Volumen und Hülle wie erwartet, nichts gemerkt`, async () => {
+await test(`[${kernArt}] Skript-Beispiele wie per Fern ausgelegt: Volumen und Hülle wie erwartet, nichts gemerkt`, async () => {
   for (const b of EURORACK_SKRIPT.beispiele) {
     neueSzene();
     grundeinstellung();

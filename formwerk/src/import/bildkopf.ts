@@ -1,4 +1,4 @@
-// Bildgröße und Auflösung aus dem Dateikopf (F0-2): PNG (IHDR, pHYs), JPEG (SOFn, JFIF-Dichte), WebP (VP8, VP8L, VP8X).
+// Bildgröße und Auflösung aus dem Dateikopf: PNG (IHDR, pHYs), JPEG (SOFn, JFIF-Dichte), WebP (VP8, VP8L, VP8X).
 // Rein, ohne Dekodieren – für die Vorgabe der Breite in mm beim Referenzbild (mit DPI aus der Datei maßstäblich).
 
 export interface BildKopf {

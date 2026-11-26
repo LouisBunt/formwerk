@@ -4,8 +4,10 @@ import { join, extname, resolve } from "node:path";
 import { createServer } from "node:http";
 import { appStarten, fw, type Sitzung } from "./app.ts";
 
-// Ohne nativen Kern (CI: FORMWERK_OHNE_NATIV=1) gibt es hier nichts zu prüfen – die App rechnet dann mit WASM.
-test.skip(process.env.FORMWERK_OHNE_NATIV === "1", "nativer Kern nicht gebaut (FORMWERK_OHNE_NATIV=1)");
+// Ohne nativen Kern (CI: FORMWERK_OHNE_NATIV=1) entfallen die Tests des Kern-Hosts – die App rechnet dann mit WASM.
+// Der Browser-Test (WASM-Worker ohne Preload) braucht keinen nativen Kern und läuft immer.
+const OHNE_NATIV = process.env.FORMWERK_OHNE_NATIV === "1";
+const GRUND = "nativer Kern nicht gebaut (FORMWERK_OHNE_NATIV=1)";
 
 let s: Sitzung;
 test.beforeAll(async () => {
@@ -15,6 +17,7 @@ test.beforeAll(async () => {
 test.afterAll(async () => { await s?.beenden(); });
 
 test("Port: nativ, Rundung, TypedArrays, Fortschritt und Roundtrip", async () => {
+  test.skip(OHNE_NATIV, GRUND);
   const r = await fw(s.seite, async f => {
     const k = f.kern!;
     const status = await k.anfrage("status", {});
@@ -38,6 +41,12 @@ test("Port: nativ, Rundung, TypedArrays, Fortschritt und Roundtrip", async () =>
     };
   });
   expect(r.status.kern).toBe("nativ");
+  // Der Kern-Host ist abgeschottet: kein Prozessstart, kein Netz, kein Verbinden, Schreiben nur in seinen Ordnern, Lesen
+  // nur dort und bei System und Programm
+  if (process.platform === "linux") {
+    expect(r.status.abschottung).toMatchObject({ noNewPrivs: true, seccomp: true, lesen: true, probe: { prozess: "gesperrt", netz: "gesperrt", verbinden: "gesperrt", datagramm: "gesperrt", signal: "gesperrt", prozessinfo: "gesperrt", rechte: "gesperrt", schreiben: "gesperrt", lesen: "gesperrt" } });
+    expect(r.status.abschottung?.landlock ?? 0).toBeGreaterThanOrEqual(1);
+  }
   expect(r.typisiert).toBe(true);
   expect(r.dreiecke).toBeGreaterThan(12);
   expect(r.volumen).toBeCloseTo(24000 - (25 - Math.PI * 25 / 4) * 20, 5);
@@ -46,6 +55,7 @@ test("Port: nativ, Rundung, TypedArrays, Fortschritt und Roundtrip", async () =>
 });
 
 test("Abbruch vorab, während Anfrage und spät: keine Ergebnis-Handles", async () => {
+  test.skip(OHNE_NATIV, GRUND);
   const r = await fw(s.seite, async f => {
     const k = f.kern!;
     await k.anfrage("aufraeumen", { lebend: [] });
@@ -73,6 +83,7 @@ test("Abbruch vorab, während Anfrage und spät: keine Ergebnis-Handles", async 
 });
 
 test("kill -9: bestätigte Handles + Tags bleiben, offene Anfragen scheitern, Neustart < 3 s", async () => {
+  test.skip(OHNE_NATIV, GRUND);
   const vorher = await fw(s.seite, async f => {
     const k = f.kern!;
     await k.anfrage("aufraeumen", { lebend: [] });
@@ -141,12 +152,14 @@ test("kill -9: bestätigte Handles + Tags bleiben, offene Anfragen scheitern, Ne
 });
 
 test("Neuladen bekommt einen neuen Port und normalen Startstatus", async () => {
+  test.skip(OHNE_NATIV, GRUND);
   await s.seite.reload();
   await s.seite.waitForFunction(() => !!window.__fw?.kern);
   expect((await fw(s.seite, f => f.kern!.anfrage("status", {}))).kern).toBe("nativ");
 });
 
 test("fremde Herkunft bekommt keinen Kern-Port", async () => {
+  test.skip(OHNE_NATIV, GRUND);
   const ok = await s.seite.evaluate(async () => {
     let port = false;
     const frame = document.createElement("iframe");
@@ -178,7 +191,9 @@ test("Browser: derselbe Client vor WASM-Worker, Abbruch verwirft Handles", async
   const port = (server.address() as { port: number }).port;
   const neu = s.app.waitForEvent("window");
   await s.app.evaluate(({ BrowserWindow }, url) => {
-    const w = new BrowserWindow({ show: false, webPreferences: { contextIsolation: true, nodeIntegration: false } });
+    // Eigene Sitzung: die der App lädt seit den Plugin-Zellen nur noch Eigenes (app:, electron/zelle.cjs ladenErlaubt) –
+    // eine http-Seite wie hier käme in der Standard-Sitzung zu Recht nie an
+    const w = new BrowserWindow({ show: false, webPreferences: { contextIsolation: true, nodeIntegration: false, partition: "kern-webtest" } });
     void w.loadURL(url);
   }, `http://127.0.0.1:${port}/`);
   const seite = await neu;
@@ -231,6 +246,7 @@ test("Browser: derselbe Client vor WASM-Worker, Abbruch verwirft Handles", async
 });
 
 test("normales Beenden leert den Sitzungsordner", async () => {
+  test.skip(OHNE_NATIV, GRUND);
   const ordner = await s.app.evaluate(({ app }) => app.getPath("userData"));
   await fw(s.seite, async f => {
     const q = (await f.kern!.anfrage("primitiv", { def: { art: "quader", ecke: [0, 0, 0], groesse: [10, 10, 10] } })).koerper;

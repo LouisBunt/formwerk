@@ -1,4 +1,4 @@
-// Schnittregler der Ansicht (F14 §5): Etikett „Schnitt bei Z = … mm“ (Klick: Wert tippen) und der senkrechte Regler.
+// Schnittregler der Ansicht: Etikett „Schnitt bei Z = … mm“ (Klick: Wert tippen) und der senkrechte Regler.
 // Ganz oben = aus; darunter schneidet er das Modell bei dieser Höhe auf (Innenansicht). Die Ansicht zeichnet den Schnitt
 // (ansicht/schnittkappe.ts); hier steht nur die Bedienung. Rein sind Bereich, Rasten und Texte in ansicht/schnitt.ts.
 import { useEffect, useRef, useState } from "preact/hooks";

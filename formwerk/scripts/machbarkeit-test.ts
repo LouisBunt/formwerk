@@ -1,7 +1,7 @@
-// SVG-Pfad, Pol der Unzugänglichkeit und Machbarkeit (Plan „Ideen 1–10“ §2.1 G9b, Paket W2-3) – rein, ohne Kern.
+// SVG-Pfad, Pol der Unzugänglichkeit und Machbarkeit – rein, ohne Kern.
 // Sollwerte analytisch (Flächen, Innenkreise, Breiten aus der Geometrie, Bézier-Flächen per exakter Gauß-Quadratur),
-// nie aus dem Code selbst. Abnahme W2-3: Steg 0,4 bei Düse 0,5 → nicht machbar; Spalt 0,4 bei Düse 0,5 → Warnung.
-// Seit F13 (druckerfrei) prüft Formwerk mit festen Grenzen (Steg 0,4 · Spalt 0,4 · Wand 0,9); die Verfahrens-Tests
+// nie aus dem Code selbst. Abnahme: Steg 0,4 bei Düse 0,5 → nicht machbar; Spalt 0,4 bei Düse 0,5 → Warnung.
+// Seit 0.8.6 (druckerfrei) prüft Formwerk mit festen Grenzen (Steg 0,4 · Spalt 0,4 · Wand 0,9); die Verfahrens-Tests
 // laufen mit den früheren Grenzsätzen der 0,5er- und 1,0er-Düse als Zahlen weiter.
 //   node scripts/machbarkeit-test.ts
 import assert from "node:assert/strict";
@@ -29,8 +29,8 @@ const streifen = (b: number, l = 20, x0 = 0, y0 = 0): Kontur2D => teil(rechteck(
 const punkteSortiert = (k: Kontur2D) => alleRinge(k).flat().map(([x, y]) => `${x},${y}`).sort();
 
 // Grenzsätze wie früher aus den Profilen (0,96 × Düse, 1,0 × Düse, 2 Linien)
-const ZARIBO = { stegMin: 0.48, spaltMin: 0.5, minWand: 1, duese: 0.5 }; // Düse 0,5 (Linie 0,5)
-const BEAR1 = { stegMin: 0.96, spaltMin: 1, minWand: 2.1, duese: 1 }; // Düse 1,0 (Linie 1,05), F8-R4 „Bear“
+const DUESE_05 = { stegMin: 0.48, spaltMin: 0.5, minWand: 1, duese: 0.5 }; // Düse 0,5 (Linie 0,5)
+const DUESE_10 = { stegMin: 0.96, spaltMin: 1, minWand: 2.1, duese: 1 }; // Düse 1,0 (Linie 1,05)
 const OHNE_KLEINTEIL = { kleinteil: false } as const; // schmale Streifen haben Innenkreis-Ø < 2 (Kleinteil, weich)
 
 // ── 1. SVG-Pfad ─────────────────────────────────────────────────────────────
@@ -57,7 +57,7 @@ await test("SVG schreiben: „M x y L … Z“ je Ring, Normalform-Kontur", () =
   assert.ok(/^M [^MZ]+Z M [^MZ]+Z$/.test(t), t);
 });
 
-await test("SVG R7: Kontur → Pfadtext → Kontur verlustfrei (Fläche, Ringe, jede Ecke) und als ParamWert gültig", () => {
+await test("SVG: Kontur → Pfadtext → Kontur verlustfrei (Fläche, Ringe, jede Ecke) und als ParamWert gültig", () => {
   // Quadrat mit Loch, Insel im Loch und ein Kreis-Teil (Sehnenzug, krumme Koordinaten auf dem Raster)
   const k = vereinigen(teil(rechteck(0, 0, 40, 40), [rechteck(10, 10, 30, 30)]), teil(rechteck(15, 15, 25, 25)), teil(kreis([60, 20], 7.3)));
   const text = svgSchreiben(k);
@@ -227,7 +227,7 @@ await test("polylabel: Quadrat, Rechteck, L-Form, Ring – Innenkreis analytisch
   assert.equal(polLabel([]), null, "leere Kontur");
 });
 
-await test("polylabel: eigene Abstandsfunktion (F9 Freiraum), langer Streifen bricht ab", () => {
+await test("polylabel: eigene Abstandsfunktion (Freiraum), langer Streifen bricht ab", () => {
   const p = polLabelMit((q) => 3 - Math.hypot(q[0] - 1, q[1] - 2), { min: [-5, -5], max: [8, 8] });
   istNahe(p.radius, 3, "Kreis r 3", 1e-3);
   istNahe(Math.hypot(p.punkt[0] - 1, p.punkt[1] - 2), 0, "Mitte (1,2)", 1e-3);
@@ -243,7 +243,7 @@ await test("polylabel: eigene Abstandsfunktion (F9 Freiraum), langer Streifen br
   wirft(() => polLabelMit(() => 0, { min: [0, 0], max: [1, 1] }, 0), "Genauigkeit 0");
 });
 
-await test("Regression (GPT-Review W2-3, Fund 2): polylabel sucht nur im Rechteck", () => {
+await test("Regression: polylabel sucht nur im Rechteck", () => {
   // steigende Funktion: das Maximum im Rechteck [0,10]×[0,6] liegt am Rand x = 10 – nicht dahinter
   const p = polLabelMit(([x]) => x, { min: [0, 0], max: [10, 6] });
   assert.ok(p.punkt[0] <= 10 && p.punkt[0] >= 0 && p.punkt[1] >= 0 && p.punkt[1] <= 6, `im Rechteck: ${p.punkt}`);
@@ -255,10 +255,10 @@ await test("Regression (GPT-Review W2-3, Fund 2): polylabel sucht nur im Rechtec
 });
 
 // ── 3. Machbarkeit ──────────────────────────────────────────────────────────
-await test("Abnahme W2-3: Steg 0,4 bei Düse 0,5 → nicht machbar", () => {
-  assert.equal(ZARIBO.duese, 0.5);
-  istNahe(ZARIBO.stegMin, 0.48, "stegMin = 0,96 × Düse");
-  const e = machbarkeit({ steg: streifen(0.4) }, ZARIBO);
+await test("Abnahme: Steg 0,4 bei Düse 0,5 → nicht machbar", () => {
+  assert.equal(DUESE_05.duese, 0.5);
+  istNahe(DUESE_05.stegMin, 0.48, "stegMin = 0,96 × Düse");
+  const e = machbarkeit({ steg: streifen(0.4) }, DUESE_05);
   assert.equal(e.stufe, "nicht_machbar");
   assert.equal(e.machbar, false);
   const b = e.befunde[0];
@@ -268,14 +268,14 @@ await test("Abnahme W2-3: Steg 0,4 bei Düse 0,5 → nicht machbar", () => {
   istNahe(b.breite, 0.4, "gemessene Breite", 2e-3);
   assert.equal(b.grenze, 0.48);
   assert.ok(b.text.includes("0,40 < 0,48"), b.text);
-  assert.ok(!/Düse|Zaribo|Bear/.test(b.text), `ohne Druckerherkunft (F13): ${b.text}`);
+  assert.ok(!/Düse|Zaribo|Bear/.test(b.text), `ohne Druckerherkunft (druckerfrei): ${b.text}`);
   istNahe(flaeche(b.bereich), 0.4 * 20, "markiert den ganzen Streifen", 1e-6);
   assert.equal(e.befunde.filter((x) => x.art === "bahnen").length, 0, "kein doppelter Befund „unter 2 Bahnen“");
 });
 
-await test("Abnahme W2-3: Spalt 0,4 bei Düse 0,5 → Warnung (machbar)", () => {
-  istNahe(ZARIBO.spaltMin, 0.5, "spaltMin = 1,0 × Düse");
-  const e = machbarkeit({ spalt: streifen(0.4) }, ZARIBO);
+await test("Abnahme: Spalt 0,4 bei Düse 0,5 → Warnung (machbar)", () => {
+  istNahe(DUESE_05.spaltMin, 0.5, "spaltMin = 1,0 × Düse");
+  const e = machbarkeit({ spalt: streifen(0.4) }, DUESE_05);
   assert.equal(e.stufe, "warnung");
   assert.equal(e.machbar, true);
   assert.equal(e.befunde.length, 1);
@@ -285,20 +285,20 @@ await test("Abnahme W2-3: Spalt 0,4 bei Düse 0,5 → Warnung (machbar)", () => 
   istNahe(b.breite, 0.4, "gemessene Breite", 2e-3);
   assert.ok(b.text.includes("0,40 < 0,50") && b.text.startsWith("Spalt zu schmal"), b.text);
   // Steg und Spalt zusammen: getrennt geprüft, Steg 0,6 hält, Spalt 0,4 warnt
-  const beide = machbarkeit({ steg: streifen(0.6), spalt: streifen(0.4, 20, 0, 5) }, ZARIBO, { bahnen: false, kleinteil: false });
+  const beide = machbarkeit({ steg: streifen(0.6), spalt: streifen(0.4, 20, 0, 5) }, DUESE_05, { bahnen: false, kleinteil: false });
   assert.deepEqual(beide.befunde.map((x) => `${x.art}:${x.stufe}`), ["spalt:weich"]);
 });
 
 await test("Grenzen: Steg genau stegMin hält, knapp darunter nicht; Spalt ebenso", () => {
-  assert.equal(machbarkeit({ steg: streifen(0.48) }, ZARIBO, { bahnen: false, ...OHNE_KLEINTEIL }).stufe, "ok", "0,48 = Grenze");
-  assert.equal(machbarkeit({ steg: streifen(0.479) }, ZARIBO, { bahnen: false, ...OHNE_KLEINTEIL }).stufe, "nicht_machbar", "0,479");
-  assert.equal(machbarkeit({ spalt: streifen(0.5) }, ZARIBO).stufe, "ok", "Spalt 0,5");
-  assert.equal(machbarkeit({ spalt: streifen(0.499) }, ZARIBO).stufe, "warnung", "Spalt 0,499");
-  assert.deepEqual(machbarkeit({}, ZARIBO), { stufe: "ok", machbar: true, befunde: [], grenzen: { steg: 0.48, spalt: 0.5, bahnen: 1 } });
+  assert.equal(machbarkeit({ steg: streifen(0.48) }, DUESE_05, { bahnen: false, ...OHNE_KLEINTEIL }).stufe, "ok", "0,48 = Grenze");
+  assert.equal(machbarkeit({ steg: streifen(0.479) }, DUESE_05, { bahnen: false, ...OHNE_KLEINTEIL }).stufe, "nicht_machbar", "0,479");
+  assert.equal(machbarkeit({ spalt: streifen(0.5) }, DUESE_05).stufe, "ok", "Spalt 0,5");
+  assert.equal(machbarkeit({ spalt: streifen(0.499) }, DUESE_05).stufe, "warnung", "Spalt 0,499");
+  assert.deepEqual(machbarkeit({}, DUESE_05), { stufe: "ok", machbar: true, befunde: [], grenzen: { steg: 0.48, spalt: 0.5, bahnen: 1 } });
 });
 
-await test("F8-R4 eckentolerant: Quadrat 20×20 ohne Fund, 90°-Ecken nie gemeldet", () => {
-  for (const p of [ZARIBO, BEAR1]) {
+await test("eckentolerant: Quadrat 20×20 ohne Fund, 90°-Ecken nie gemeldet", () => {
+  for (const p of [DUESE_05, DUESE_10]) {
     const e = machbarkeit({ steg: teil(rechteck(0, 0, 20, 20)), spalt: teil(rechteck(30, 0, 50, 20)) }, p);
     assert.deepEqual(e.befunde, [], `Düse ${p.duese}: keine Befunde`);
   }
@@ -308,35 +308,35 @@ await test("F8-R4 eckentolerant: Quadrat 20×20 ohne Fund, 90°-Ecken nie gemeld
   assert.deepEqual(breitePruefen(teil(rechteck(0, 0, 5, 5)), 2), []);
 });
 
-await test("F8-R4 Streifen 1,5 / 0,8 / 0,4: Zaribo und Bear (1,0) mit Bahnen-Warnung", () => {
-  const stufen = (b: number, p: typeof ZARIBO) => machbarkeit({ steg: streifen(b) }, p, OHNE_KLEINTEIL).befunde.map((x) => `${x.art}:${x.stufe}`);
-  assert.deepEqual(stufen(1.5, ZARIBO), [], "1,5 Zaribo ruhig (≥ 2 × 0,5)");
-  assert.deepEqual(stufen(1.5, BEAR1), ["bahnen:weich"], "1,5 Bear: unter 2 Bahnen (< 2,1)");
-  assert.deepEqual(stufen(0.8, BEAR1), ["steg:hart"], "0,8 Bear verschwindet (< 0,96), keine Doppelmeldung");
-  assert.deepEqual(stufen(0.8, ZARIBO), ["bahnen:weich"], "0,8 Zaribo: hält, aber unter 2 Bahnen (< 1,0)");
-  assert.deepEqual(stufen(0.4, ZARIBO), ["steg:hart"], "0,4 Zaribo hart");
-  const b = machbarkeit({ steg: streifen(1.5) }, BEAR1).befunde[0];
+await test("Streifen 1,5 / 0,8 / 0,4: Düse 0,5 und Düse 1,0 mit Bahnen-Warnung", () => {
+  const stufen = (b: number, p: typeof DUESE_05) => machbarkeit({ steg: streifen(b) }, p, OHNE_KLEINTEIL).befunde.map((x) => `${x.art}:${x.stufe}`);
+  assert.deepEqual(stufen(1.5, DUESE_05), [], "1,5 bei Düse 0,5 ruhig (≥ 2 × 0,5)");
+  assert.deepEqual(stufen(1.5, DUESE_10), ["bahnen:weich"], "1,5 bei Düse 1,0: unter 2 Bahnen (< 2,1)");
+  assert.deepEqual(stufen(0.8, DUESE_10), ["steg:hart"], "0,8 bei Düse 1,0 verschwindet (< 0,96), keine Doppelmeldung");
+  assert.deepEqual(stufen(0.8, DUESE_05), ["bahnen:weich"], "0,8 bei Düse 0,5: hält, aber unter 2 Bahnen (< 1,0)");
+  assert.deepEqual(stufen(0.4, DUESE_05), ["steg:hart"], "0,4 bei Düse 0,5 hart");
+  const b = machbarkeit({ steg: streifen(1.5) }, DUESE_10).befunde[0];
   istNahe(b.breite, 1.5, "Bahnen-Befund misst 1,5", 2e-3);
   assert.equal(b.grenze, 2.1);
 });
 
-await test("F8-R4 Hals 0,6 zwischen zwei Quadraten (Bear): zerfällt, Engstelle gemessen", () => {
+await test("Hals 0,6 zwischen zwei Quadraten (Düse 1,0): zerfällt, Engstelle gemessen", () => {
   const hantel = vereinigen(teil(rechteck(0, 0, 5, 5)), teil(rechteck(7, 0, 12, 5)), teil(rechteck(4, 2.2, 8, 2.8)));
-  const e = machbarkeit({ steg: hantel }, BEAR1, { bahnen: false });
+  const e = machbarkeit({ steg: hantel }, DUESE_10, { bahnen: false });
   assert.equal(e.stufe, "nicht_machbar");
   const b = e.befunde[0];
   assert.equal(b.grund, "zerfaellt");
   istNahe(b.breite, 0.6, "Halsbreite", 2e-3);
   assert.ok(b.ort[0] > 5 && b.ort[0] < 7 && nahe(b.ort[1], 2.5, 0.05), `Markierung im Hals: ${b.ort}`);
   assert.ok(b.text.includes("Engstelle 0,60 < 0,96"), b.text);
-  // dieselbe Hantel am Zaribo (0,48): hält
-  assert.equal(machbarkeit({ steg: hantel }, ZARIBO, { bahnen: false }).machbar, true);
+  // dieselbe Hantel mit Düse 0,5 (0,48): hält
+  assert.equal(machbarkeit({ steg: hantel }, DUESE_05, { bahnen: false }).machbar, true);
 });
 
-await test("F8-R4 Inselsteg 0,9 im Ring (Bear): Fehlstelle > b² ist hart", () => {
+await test("Inselsteg 0,9 im Ring (Düse 1,0): Fehlstelle > b² ist hart", () => {
   // Rahmen 10×10, Loch so, dass die rechte Wand nur 0,9 breit ist (sonst 3)
   const ring = teil(rechteck(0, 0, 10, 10), [rechteck(3, 3, 9.1, 7)]);
-  const e = machbarkeit({ steg: ring }, BEAR1, { bahnen: false });
+  const e = machbarkeit({ steg: ring }, DUESE_10, { bahnen: false });
   assert.equal(e.stufe, "nicht_machbar");
   const b = e.befunde.find((x) => x.stufe === "hart")!;
   assert.equal(b.grund, "fehlstelle", "zusammenhängend (C-Form), aber große Fehlstelle");
@@ -345,10 +345,10 @@ await test("F8-R4 Inselsteg 0,9 im Ring (Bear): Fehlstelle > b² ist hart", () =
   assert.ok(b.ort[0] > 9.1 && b.ort[0] < 10, `Markierung in der dünnen Wand: ${b.ort}`);
 });
 
-await test("F8-R4 Dreieck mit 30°-Spitze: nur weich (spitze Ecke), ecken: false schweigt", () => {
+await test("Dreieck mit 30°-Spitze: nur weich (spitze Ecke), ecken: false schweigt", () => {
   const h = 10 / Math.tan((15 * Math.PI) / 180);
   const dreieck = teil([[0, 0], [20, 0], [10, h]]);
-  const e = machbarkeit({ steg: dreieck }, BEAR1, { bahnen: false, kleinteil: false });
+  const e = machbarkeit({ steg: dreieck }, DUESE_10, { bahnen: false, kleinteil: false });
   assert.equal(e.machbar, true);
   assert.equal(e.stufe, "warnung");
   assert.ok(e.befunde.every((x) => x.grund === "ecke" && x.stufe === "weich"), JSON.stringify(e.befunde.map((x) => x.grund)));
@@ -363,25 +363,25 @@ await test("F8-R4 Dreieck mit 30°-Spitze: nur weich (spitze Ecke), ecken: false
   const spitze = e.befunde.find((x) => x.ort[1] > h - 3)!;
   istNahe(spitze.flaeche, sollSpitze, "Fehlstelle an der Spitze", 2e-3);
   assert.ok(spitze.flaeche < 0.96 * 0.96, "kleiner als b² → weich");
-  assert.deepEqual(machbarkeit({ steg: dreieck }, BEAR1, { bahnen: false, kleinteil: false, ecken: false }).befunde, []);
+  assert.deepEqual(machbarkeit({ steg: dreieck }, DUESE_10, { bahnen: false, kleinteil: false, ecken: false }).befunde, []);
 });
 
 await test("Kleinteile: Fläche < 4 mm² oder Innenkreis Ø < 2 mm (weich), abschaltbar", () => {
-  const k = (kt: Kontur2D) => machbarkeit({ steg: kt }, ZARIBO).befunde.map((x) => `${x.art}:${x.grund}`);
+  const k = (kt: Kontur2D) => machbarkeit({ steg: kt }, DUESE_05).befunde.map((x) => `${x.art}:${x.grund}`);
   assert.deepEqual(k(teil(rechteck(0, 0, 1.5, 1.5))), ["kleinteil:flaeche"], "1,5 × 1,5 = 2,25 mm²");
   assert.deepEqual(k(teil(rechteck(0, 0, 2.5, 2.5))), [], "2,5 × 2,5: Fläche 6,25, Ø 2,5");
   assert.deepEqual(k(teil(rechteck(0, 0, 1.8, 5))), ["kleinteil:innenkreis"], "1,8 × 5: Fläche 9, aber Ø 1,8");
-  const b = machbarkeit({ steg: teil(rechteck(0, 0, 1.8, 5)) }, ZARIBO).befunde[0];
+  const b = machbarkeit({ steg: teil(rechteck(0, 0, 1.8, 5)) }, DUESE_05).befunde[0];
   istNahe(b.breite, 1.8, "Innenkreis-Ø", 2e-3);
-  assert.deepEqual(machbarkeit({ steg: teil(rechteck(0, 0, 1.5, 1.5)) }, ZARIBO, { kleinteil: false }).befunde, []);
+  assert.deepEqual(machbarkeit({ steg: teil(rechteck(0, 0, 1.5, 1.5)) }, DUESE_05, { kleinteil: false }).befunde, []);
 });
 
 await test("Mehrere Teile: nur das schmale wird gemeldet, Teil-Index und Reihenfolge (hart zuerst)", () => {
   const k = vereinigen(streifen(2, 10), streifen(0.3, 10, 0, 5), streifen(1.5, 10, 0, 10));
-  const e = machbarkeit({ steg: k, spalt: streifen(0.45, 10, 20, 0) }, ZARIBO, OHNE_KLEINTEIL);
+  const e = machbarkeit({ steg: k, spalt: streifen(0.45, 10, 20, 0) }, DUESE_05, OHNE_KLEINTEIL);
   assert.deepEqual(e.befunde.map((x) => `${x.art}:${x.stufe}`), ["steg:hart", "spalt:weich"]);
   // mit Kleinteil-Prüfung: der 1,5-Streifen (Innenkreis Ø 1,5) warnt, der 2,0-Streifen (Ø genau 2) nicht
-  const mit = machbarkeit({ steg: k }, ZARIBO).befunde.filter((x) => x.art === "kleinteil");
+  const mit = machbarkeit({ steg: k }, DUESE_05).befunde.filter((x) => x.art === "kleinteil");
   assert.equal(mit.length, 1);
   istNahe(mit[0].breite, 1.5, "Ø des 1,5-Streifens", 2e-3);
   const hart = e.befunde[0];
@@ -389,9 +389,9 @@ await test("Mehrere Teile: nur das schmale wird gemeldet, Teil-Index und Reihenf
   istNahe(flaeche([versetzen(k, 0)[hart.teil]]), 3, "teil zeigt auf ihn (Normalform)", 1e-6);
 });
 
-await test("Optionen: Grenzen aus dem Aufruf (F8 Klemm-Sperre); feste Grenzen (F13) Steg 0,4 · Spalt 0,4 · Wand 0,9", () => {
-  // Klemm-Sperre: r = Schwelle/2 → Steg-Grenze 1,6 (Zaribo); ein 1,5er Streifen ist dann hart
-  const e = machbarkeit({ steg: streifen(1.5) }, ZARIBO, { stegMin: 1.6 });
+await test("Optionen: Grenzen aus dem Aufruf (Klemm-Sperre); feste Grenzen (druckerfrei) Steg 0,4 · Spalt 0,4 · Wand 0,9", () => {
+  // Klemm-Sperre: r = Schwelle/2 → Steg-Grenze 1,6 (Düse 0,5); ein 1,5er Streifen ist dann hart
+  const e = machbarkeit({ steg: streifen(1.5) }, DUESE_05, { stegMin: 1.6 });
   assert.equal(e.stufe, "nicht_machbar");
   assert.equal(e.grenzen.steg, 1.6);
   // feste Grenzen (Standard): ein 0,4er Steg hält, 0,399 nicht; Spalt 0,4 ruhig, darunter Warnung; 2 Bahnen 0,9
@@ -402,23 +402,23 @@ await test("Optionen: Grenzen aus dem Aufruf (F8 Klemm-Sperre); feste Grenzen (F
   assert.equal(machbarkeit({ spalt: streifen(0.4) }).stufe, "ok", "Spalt 0,4");
   assert.equal(machbarkeit({ spalt: streifen(0.39) }).stufe, "warnung", "Spalt 0,39");
   assert.deepEqual(machbarkeit({ steg: streifen(0.8) }, undefined, OHNE_KLEINTEIL).befunde.map((x) => `${x.art}:${x.stufe}`), ["bahnen:weich"], "0,8 < 2 Bahnen 0,9");
-  assert.throws(() => machbarkeit({ steg: streifen(1) }, ZARIBO, { stegMin: NaN }), KonturFehler);
+  assert.throws(() => machbarkeit({ steg: streifen(1) }, DUESE_05, { stegMin: NaN }), KonturFehler);
   assert.throws(() => breitePruefen(streifen(1), -1), KonturFehler);
   assert.deepEqual(breitePruefen(streifen(1), 0), [], "Breite 0 prüft nichts");
 });
 
 await test("Spalt mit Engstelle: Warnung „Engstelle“, nie hart", () => {
   const schlitz = vereinigen(teil(rechteck(0, 0, 4, 4)), teil(rechteck(6, 0, 10, 4)), teil(rechteck(3, 1.8, 7, 2.2)));
-  const e = machbarkeit({ spalt: schlitz }, ZARIBO);
+  const e = machbarkeit({ spalt: schlitz }, DUESE_05);
   assert.equal(e.stufe, "warnung");
   assert.equal(e.befunde[0].grund, "zerfaellt");
   istNahe(e.befunde[0].breite, 0.4, "Engstelle", 2e-3);
   assert.ok(e.befunde[0].text.includes("Engstelle 0,40 < 0,50"), e.befunde[0].text);
 });
 
-await test("F8-R4b Mindestgröße: Streifen 0,8 Bear/Bear Kleb (s 0,275) → f ≈ 1,544", () => {
+await test("Mindestgröße: Streifen 0,8, Tasche und Einleger mit Düse 1,0, Sitz Kleb (s 0,275) → f ≈ 1,544", () => {
   const s = 0.275;
-  const f = mindestFaktor((f) => machbarkeit({ steg: versetzen(streifen(0.8 * f, 20 * f), -s / 2) }, BEAR1, { bahnen: false, kleinteil: false }).machbar);
+  const f = mindestFaktor((f) => machbarkeit({ steg: versetzen(streifen(0.8 * f, 20 * f), -s / 2) }, DUESE_10, { bahnen: false, kleinteil: false }).machbar);
   // machbar ⇔ 0,8·f − s ≥ 0,96 (bis auf eine Rasterstufe je Seite) → f ≥ 1,235/0,8 = 1,54375
   assert.ok(f !== null && f >= (0.96 + s - 2e-4) / 0.8 && f <= (0.96 + s) / 0.8 + 0.01 + 1e-9, `f = ${f}`);
   assert.equal(mindestFaktor(() => true), 1, "schon bei 1 machbar");
@@ -434,7 +434,7 @@ await test("Leistung: Text-ähnliche Kontur (40 Teile mit Löchern) unter 1 s", 
   }
   const k = vereinigen(...teile);
   const t0 = performance.now();
-  const e = machbarkeit({ steg: k }, ZARIBO);
+  const e = machbarkeit({ steg: k }, DUESE_05);
   const ms = performance.now() - t0;
   assert.equal(e.machbar, true, "Ringbreite 0,9 > 0,48");
   assert.equal(e.befunde.filter((b) => b.art === "bahnen").length, 40, "je Ring „unter 2 Bahnen“ (0,9 < 1,0)");

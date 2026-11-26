@@ -2,7 +2,7 @@
 // Formwerk-Setup-<v>.run aus einem nachgebauten release/ (AppImage-Attrappe = Shell-Skript) bauen und in ein
 // temporäres HOME installieren – still, mit kdialog-/zenity-Attrappen und im Terminal; Upgrade, Downgrade-Schutz,
 // Deinstallieren (nichts bleibt außer Einstellungen und Fremdem), manipulierte Nutzlast, systemweit nur mit
-// pkexec-Attrappe (FORMWERK_SETUP_TEST=1 – ohne Attrappe gibt es im Test gar kein pkexec). Nie Louis' HOME, nie
+// pkexec-Attrappe (FORMWERK_SETUP_TEST=1 – ohne Attrappe gibt es im Test gar kein pkexec). Nie das echte HOME, nie
 // echtes pkexec/pacman, nie ein echter Dialog (DISPLAY zeigt ins Leere). Läuft mit `npm run test:installer`.
 //   --echt: zusätzlich mit dem echten release/Formwerk-<v>.AppImage (nach npm run paket): installieren,
 //           formwerk-cli über das Node im AppImage (APPIMAGE_EXTRACT_AND_RUN, ohne FUSE), deinstallieren
@@ -19,7 +19,7 @@ const FORMWERK = join(HIER, "..");
 const SETUP_SKRIPT = "./setup-bauen.mjs";
 const ARCHIV_SKRIPT = "./archiv-paket.mjs";
 const RELEASE_SKRIPT = "./release.mjs";
-const { setupBauen, kopfBauen, setupName, desktopText } = await import(SETUP_SKRIPT);
+const { setupBauen, kopfBauen, setupName, desktopText, PLUGIN_MIME, MIME_XML } = await import(SETUP_SKRIPT);
 const { archivAnlegen } = await import(ARCHIV_SKRIPT);
 const { kernBauen } = await import(RELEASE_SKRIPT);
 const ECHT = process.argv.includes("--echt");
@@ -42,7 +42,7 @@ const ordner = (name: string) => {
 const ATTRAPPEN = ordner("attrappen");
 // pkexec-Attrappe: schreibt ihre Argumente ins Protokoll; STUB_RC → endet sofort mit diesem Code (126 = Passwort
 // abgebrochen); STUB_TAUSCH=1 → tauscht das Paket ($5) „während der Passwortabfrage“; sonst führt sie den Befehl als
-// Louis aus (/bin/sh -c ROOT_SKRIPT … bzw. pacman -R) – pacman ist dabei immer die Attrappe darunter.
+// aufrufenden Nutzer aus (/bin/sh -c ROOT_SKRIPT … bzw. pacman -R) – pacman ist dabei immer die Attrappe darunter.
 writeFileSync(join(ATTRAPPEN, "pkexec"), `#!/bin/sh
 { printf 'pkexec'; for a in "$@"; do printf '\\037%s' "$a"; done; printf '\\036'; } >> "$STUB_LOG"
 [ -n "\${STUB_RC:-}" ] && exit "$STUB_RC"
@@ -172,14 +172,14 @@ try {
     assert.equal(d.length, b95.kopfBytes + b95.nutzlast.bytes);
     assert.equal(sha(d.subarray(b95.kopfBytes)), b95.nutzlast.sha256);
     const liste = spawnSync("tar", ["-t", "-f", "-"], { input: d.subarray(b95.kopfBytes), encoding: "utf8" }).stdout.split("\n").filter(Boolean).sort();
-    for (const x of ["nutzlast/Formwerk-0.95.0.AppImage", "nutzlast/formwerk-0.95.0-x86_64.pacman", "nutzlast/fern/formwerk-cli.mjs", "nutzlast/formwerk.desktop", "nutzlast/formwerk-deinstallieren.desktop", "nutzlast/icons/256x256.png", "nutzlast/lizenzen/HINWEISE.txt", "nutzlast/lizenzen/solidcraft/LICENSE-MIT", "nutzlast/VERSION"])
+    for (const x of ["nutzlast/Formwerk-0.95.0.AppImage", "nutzlast/formwerk-0.95.0-x86_64.pacman", "nutzlast/fern/formwerk-cli.mjs", "nutzlast/formwerk.desktop", "nutzlast/formwerk-deinstallieren.desktop", "nutzlast/formwerk-mime.xml", "nutzlast/icons/256x256.png", "nutzlast/lizenzen/HINWEISE.txt", "nutzlast/lizenzen/solidcraft/LICENSE-MIT", "nutzlast/VERSION"])
       assert.ok(liste.includes(x), `${x} fehlt in der Nutzlast`);
     // Kopf-Vorlage: Platzhalter genau einmal, Länge bleibt beim Einsetzen gleich
     assert.throws(() => kopfBauen("#!/bin/sh\n", { version: "1.0", sha256: "a".repeat(64), bytes: 1, testhaken: true }), /genau einmal/);
     assert.throws(() => kopfBauen("#!/bin/sh\n", { version: "1.0", sha256: "a".repeat(64), bytes: 1 }), /Testhaken-Markierungen/);
     const k = kopfBauen("@@VERSION@@ @@NUTZLAST_SHA256@@ @@NUTZLAST_BYTES@@ @@PAKET_SHA256@@\nK=@@KOPF_BYTES@@\n", { version: "1.0", sha256: "b".repeat(64), bytes: 7, testhaken: true });
     assert.equal(Number(/K=(\d+)/.exec(k)![1]), Buffer.byteLength(k));
-    assert.match(desktopText(pkg), /^MimeType=model\/3mf;$/m);
+    assert.match(desktopText(pkg), /^MimeType=model\/3mf;application\/x-formwerk-plugin;$/m);
     assert.match(desktopText(pkg), /^Exec=@EXEC@ %F$/m);
     assert.match(desktopText(pkg), /^InitialPreference=0$/m); // KDE: Slicer bleibt Standard für .3mf
     assert.match(desktopText(pkg), /^StartupWMClass=formwerk$/m);
@@ -196,6 +196,16 @@ try {
     assert.match(p.aus, /Nutzlast in Ordnung/);
     assert.equal(ausfuehren(b95.datei, ["--gibts-nicht"]).code, 1);
     assert.equal(ausfuehren(b95.datei, ["--art", "irgendwo", "--still"]).code, 1);
+  });
+  await test("pacman-Paket: build.linux.fileAssociations nennt application/x-formwerk-plugin für .fwplugin (electron-builder legt daraus die MIME-XML an) – nur unter linux", () => {
+    assert.equal(PLUGIN_MIME, "application/x-formwerk-plugin");
+    const fa = [pkg.build?.linux?.fileAssociations ?? []].flat();
+    const f = fa.find((x: { mimeType?: string }) => x.mimeType === PLUGIN_MIME);
+    assert.ok(f, "build.linux.fileAssociations ohne application/x-formwerk-plugin");
+    assert.deepEqual([f.ext].flat(), ["fwplugin"]);
+    assert.ok(f.name && f.description, "name und description (description wird der Kommentar der MIME-XML)");
+    assert.equal(pkg.build.fileAssociations, undefined, "nicht global – Windows bleibt außen vor");
+    assert.equal(pkg.build.win?.fileAssociations, undefined, "nicht unter build.win");
   });
 
   // ── Manipulierte Nutzlast ────────────────────────────────────────────────────────────────────────────────────
@@ -243,7 +253,7 @@ try {
   const vorher = baum(heim);
   const p = pfade(heim);
 
-  await test("Still „Für mich“: AppImage, Starter, CLI, Deinstallierer, Startmenü (öffnet .3mf), Icons, installation.txt – ohne pkexec", () => {
+  await test("Still „Für mich“: AppImage, Starter, CLI, Deinstallierer, Startmenü (öffnet .3mf und .fwplugin), Dateityp .fwplugin, Icons, installation.txt – ohne pkexec", () => {
     const r = ausfuehren(b95.datei, ["--still"], { heim });
     assert.equal(r.code, 0, r.fehler);
     assert.match(r.aus, /Formwerk 0\.95\.0 ist installiert/);
@@ -257,7 +267,7 @@ try {
     }
     const desk = readFileSync(p.desktop, "utf8");
     assert.match(desk, new RegExp(`^Exec="${join(p.bin, "formwerk").replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}" %F$`, "m"));
-    assert.match(desk, /^MimeType=model\/3mf;$/m);
+    assert.match(desk, /^MimeType=model\/3mf;application\/x-formwerk-plugin;$/m);
     assert.match(desk, /^InitialPreference=0$/m);
     assert.ok(!existsSync(join(heim, ".config/mimeapps.list")) && !existsSync(join(heim, ".local/share/applications/mimeapps.list")), "kein Standard gesetzt");
     assert.match(readFileSync(join(heim, ".local/share/applications/formwerk-deinstallieren.desktop"), "utf8"), /^Exec=".*formwerk-deinstallieren"$/m);
@@ -265,18 +275,33 @@ try {
       const v = spawnSync("desktop-file-validate", [p.desktop, join(heim, ".local/share/applications/formwerk-deinstallieren.desktop")], { encoding: "utf8" });
       assert.equal(v.status, 0, v.stdout + v.stderr);
     }
-    assert.ok(!existsSync(p.mime), "kein eigener MIME-Typ (model/3mf kommt aus shared-mime-info)");
-    if (hat("update-desktop-database")) assert.match(readFileSync(join(heim, ".local/share/applications/mimeinfo.cache"), "utf8"), /^model\/3mf=.*formwerk\.desktop;/m);
+    // model/3mf kommt aus shared-mime-info; eigener Typ nur für Plugin-Pakete: ~/.local/share/mime/packages/formwerk.xml
+    const xml = join(p.mime, "packages/formwerk.xml");
+    const xmlText = readFileSync(xml, "utf8");
+    assert.match(xmlText, /<mime-type type="application\/x-formwerk-plugin">/);
+    assert.match(xmlText, /<glob pattern="\*\.fwplugin"\/>/);
+    assert.match(xmlText, /<sub-class-of type="application\/zip"\/>/);
+    assert.match(xmlText, /<comment>Formwerk-Plugin<\/comment>/);
+    assert.equal(xmlText, MIME_XML);
+    assert.equal(statSync(xml).mode & 0o777, 0o644);
+    assert.deepEqual(readdirSync(join(p.mime, "packages")), ["formwerk.xml"]);
+    // die Datenbank daraus (update-mime-database) ordnet *.fwplugin dem Typ zu
+    if (hat("update-mime-database")) assert.match(readFileSync(join(p.mime, "globs2"), "utf8"), /^\d+:application\/x-formwerk-plugin:\*\.fwplugin$/m);
+    if (hat("update-desktop-database")) {
+      const cache = readFileSync(join(heim, ".local/share/applications/mimeinfo.cache"), "utf8");
+      assert.match(cache, /^model\/3mf=.*formwerk\.desktop;/m);
+      assert.match(cache, /^application\/x-formwerk-plugin=formwerk\.desktop;$/m);
+    }
     const m = readFileSync(p.manifest, "utf8");
     assert.match(m, /^art=nutzer$/m);
     assert.match(m, /^version=0\.95\.0$/m);
     const dateien = m.split("\n").filter((z) => z.startsWith("datei=")).map((z) => z.slice(6));
     for (const d of dateien) assert.ok(existsSync(d) && d.startsWith(`${heim}/`), d);
-    assert.ok(dateien.includes(p.manifest) && dateien.includes(p.appimage) && dateien.includes(p.desktop));
-    // Bin- und applications-Ordner gab es schon → nicht als „angelegt“ gemerkt
+    assert.ok(dateien.includes(p.manifest) && dateien.includes(p.appimage) && dateien.includes(p.desktop) && dateien.includes(xml));
+    // Bin- und applications-Ordner gab es schon → nicht als „angelegt“ gemerkt; den MIME-Ordner legt das Setup an
     const angelegt = m.split("\n").filter((z) => z.startsWith("ordner=")).map((z) => z.slice(7));
     assert.ok(!angelegt.includes(p.bin) && !angelegt.includes(join(heim, ".local/share/applications")));
-    assert.ok(angelegt.includes(p.ziel));
+    assert.ok(angelegt.includes(p.ziel) && angelegt.includes(p.mime) && angelegt.includes(join(p.mime, "packages")));
     // Der installierte Setup-Kopf ist genau der Kopf (ohne Nutzlast)
     assert.equal(readFileSync(join(p.ziel, "formwerk-setup.sh")).length, b95.kopfBytes);
     assert.equal(readFileSync(join(heim, ".config/Formwerk/einstellungen.json"), "utf8"), '{"farbwelt":"frost"}');
@@ -330,12 +355,13 @@ try {
     assert.equal(r.status, 0, r.stderr);
     assert.match(r.stdout, /Formwerk ist entfernt/);
     const jetzt = baum(heim);
-    // Nur noch, was vorher da war (Einstellungen, anderes.desktop, anderes) – plus höchstens das von
-    // update-desktop-database erneuerte mimeinfo.cache neben dem fremden Eintrag
-    assert.deepEqual(jetzt.filter((x) => !vorher.includes(x) && x !== ".local/share/applications/mimeinfo.cache"), []);
+    // Nur noch, was vorher da war (Einstellungen, anderes.desktop, anderes) – plus höchstens die von
+    // update-desktop-database erneuerten Caches neben dem fremden Eintrag (mimeinfo.cache, ab 0.29 auch intent.cache)
+    const caches = ["mimeinfo.cache", "intent.cache"].map((c) => `.local/share/applications/${c}`);
+    assert.deepEqual(jetzt.filter((x) => !vorher.includes(x) && !caches.includes(x)), []);
     assert.deepEqual(vorher.filter((x) => !jetzt.includes(x)), []);
     assert.ok(!existsSync(p.ziel) && !existsSync(p.mime) && !existsSync(join(heim, ".local/share/icons")) && !existsSync(join(heim, ".local/opt")));
-    if (existsSync(join(heim, ".local/share/applications/mimeinfo.cache"))) assert.ok(!readFileSync(join(heim, ".local/share/applications/mimeinfo.cache"), "utf8").includes("formwerk"));
+    for (const c of caches) if (existsSync(join(heim, c))) assert.ok(!readFileSync(join(heim, c), "utf8").includes("formwerk"), `${c} nennt Formwerk nicht mehr`);
     // Noch einmal: nichts installiert → Fehler, nichts kaputt
     const z = ausfuehren(b95.datei, ["--deinstallieren", "--still"], { heim });
     assert.equal(z.code, 1);
@@ -348,6 +374,95 @@ try {
     const r = ausfuehren(b95.datei, ["--deinstallieren", "--still"], { heim: h });
     assert.equal(r.code, 0, r.fehler);
     assert.deepEqual(baum(h), [".config", ".config/Formwerk", ".config/Formwerk/einstellungen.json"]);
+  });
+  const FREMD = '<?xml version="1.0" encoding="UTF-8"?>\n<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">\n  <mime-type type="application/x-fremd">\n    <comment>Fremd</comment>\n    <glob pattern="*.fremd"/>\n  </mime-type>\n</mime-info>\n';
+  await test("Dateityp neben fremden MIME-Typen: Deinstallieren lässt die fremde XML samt (aufgefrischter) Datenbank – vorher da oder später dazugekommen; Unbekanntes bleibt auch", () => {
+    const umd = hat("update-mime-database");
+    const globs = (h: string) => readFileSync(join(pfade(h).mime, "globs2"), "utf8");
+    const fremdBleibt = (h: string) => {
+      const m = pfade(h).mime;
+      assert.equal(readFileSync(join(m, "packages/fremd.xml"), "utf8"), FREMD, "fremde XML bleibt");
+      assert.ok(!existsSync(join(m, "packages/formwerk.xml")));
+      if (!umd) return;
+      assert.match(globs(h), /^\d+:application\/x-fremd:\*\.fremd$/m, "Datenbank bleibt");
+      assert.ok(!globs(h).includes("fwplugin"), "… und ist aufgefrischt");
+      assert.ok(existsSync(join(m, "mime.cache")) && existsSync(join(m, "application/x-fremd.xml")) && !existsSync(join(m, "application/x-formwerk-plugin.xml")));
+    };
+    // a) fremde XML samt Datenbank schon vor dem Setup: den MIME-Ordner legt das Setup nicht an, danach alles wie vorher
+    const a = ordner("heim-mime-vorher");
+    mkdirSync(join(pfade(a).mime, "packages"), { recursive: true });
+    writeFileSync(join(pfade(a).mime, "packages/fremd.xml"), FREMD);
+    if (umd) assert.equal(spawnSync("update-mime-database", [pfade(a).mime]).status, 0);
+    const vorherA = baum(a);
+    assert.equal(ausfuehren(b95.datei, ["--still"], { heim: a }).code, 0);
+    assert.ok(!readFileSync(pfade(a).manifest, "utf8").includes(`ordner=${pfade(a).mime}`), "MIME-Ordner gab es schon");
+    if (umd) assert.match(globs(a), /^\d+:application\/x-formwerk-plugin:\*\.fwplugin$/m);
+    assert.equal(ausfuehren(b95.datei, ["--deinstallieren", "--still"], { heim: a }).code, 0);
+    fremdBleibt(a);
+    assert.deepEqual(baum(a), vorherA);
+    // b) MIME-Ordner vom Setup angelegt, danach legt ein anderes Programm seine XML dazu: bleibt, Rest des Setups weg
+    const b = ordner("heim-mime-danach");
+    assert.equal(ausfuehren(b95.datei, ["--still"], { heim: b }).code, 0);
+    assert.ok(readFileSync(pfade(b).manifest, "utf8").split("\n").includes(`ordner=${pfade(b).mime}`), "MIME-Ordner vom Setup angelegt");
+    writeFileSync(join(pfade(b).mime, "packages/fremd.xml"), FREMD);
+    if (umd) assert.equal(spawnSync("update-mime-database", [pfade(b).mime]).status, 0);
+    assert.equal(ausfuehren(b95.datei, ["--deinstallieren", "--still"], { heim: b }).code, 0);
+    fremdBleibt(b);
+    assert.deepEqual(baum(b).filter((x) => !x.startsWith(".local/share/mime")), [".local", ".local/share"]);
+    // c) Unbekanntes im vom Setup angelegten MIME-Ordner: bleibt, und mit ihm die (aufgefrischte) Datenbank
+    const c = ordner("heim-mime-notiz");
+    assert.equal(ausfuehren(b95.datei, ["--still"], { heim: c }).code, 0);
+    writeFileSync(join(pfade(c).mime, "notiz.txt"), "bleibt");
+    assert.equal(ausfuehren(b95.datei, ["--deinstallieren", "--still"], { heim: c }).code, 0);
+    assert.equal(readFileSync(join(pfade(c).mime, "notiz.txt"), "utf8"), "bleibt");
+    assert.ok(!existsSync(join(pfade(c).mime, "packages")), "leeres packages/ des Setups weg");
+    if (umd) assert.ok(!globs(c).includes("fwplugin"));
+    // d) update-mime-database beim Deinstallieren weg (Attrappe tut nichts): die alte Datenbank ist trotzdem nur Erzeugtes
+    if (umd) {
+      const d = ordner("heim-mime-ohne");
+      assert.equal(ausfuehren(b95.datei, ["--still"], { heim: d }).code, 0);
+      assert.ok(existsSync(join(pfade(d).mime, "application/x-formwerk-plugin.xml")));
+      const ohne = ordner("ohne-umd");
+      writeFileSync(join(ohne, "update-mime-database"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+      assert.equal(ausfuehren(b95.datei, ["--deinstallieren", "--still"], { heim: d, pfadVorn: ohne }).code, 0);
+      assert.deepEqual(baum(d), []);
+    }
+  });
+  await test("MIME-Ordner als Symlink nach draußen (vor oder nach der Installation): das Setup legt dort nichts ab, liest nichts neu ein, löscht nichts", () => {
+    // Datenbank draußen mit Marker in globs2 – ein neues Einlesen würde ihn überschreiben
+    const draussen = () => {
+      const e = join(ordner("mime-draussen"), "mime");
+      mkdirSync(join(e, "packages"), { recursive: true });
+      writeFileSync(join(e, "packages/fremd.xml"), FREMD);
+      if (hat("update-mime-database")) assert.equal(spawnSync("update-mime-database", [e]).status, 0);
+      writeFileSync(join(e, "globs2"), `${existsSync(join(e, "globs2")) ? readFileSync(join(e, "globs2"), "utf8") : ""}# Marker\n`);
+      return e;
+    };
+    const stand = (d: string) => baum(d).map((x) => (lstatSync(join(d, x)).isFile() ? `${x}=${readFileSync(join(d, x), "utf8")}` : x));
+    // a) schon vor der Installation: kein Dateityp, Installation trotzdem fertig
+    const a = ordner("heim-mime-link");
+    const ea = draussen();
+    const vorherA = stand(ea);
+    mkdirSync(join(a, ".local/share"), { recursive: true });
+    symlinkSync(ea, pfade(a).mime);
+    const r = ausfuehren(b95.datei, ["--still"], { heim: a });
+    assert.equal(r.code, 0, r.fehler);
+    assert.ok(existsSync(pfade(a).desktop));
+    assert.ok(!readFileSync(pfade(a).manifest, "utf8").includes(pfade(a).mime), "nichts unter dem Symlink gemerkt");
+    assert.deepEqual(stand(ea), vorherA, "Datenbank draußen unberührt (Installieren)");
+    assert.equal(ausfuehren(b95.datei, ["--deinstallieren", "--still"], { heim: a }).code, 0);
+    assert.deepEqual(stand(ea), vorherA, "Datenbank draußen unberührt (Deinstallieren)");
+    assert.deepEqual(baum(a), [".local", ".local/share", ".local/share/mime"]);
+    // b) nach der Installation ersetzt: das Manifest nennt Ordner und XML unter dem Symlink
+    const b = ordner("heim-mime-link2");
+    assert.equal(ausfuehren(b95.datei, ["--still"], { heim: b }).code, 0);
+    rmSync(pfade(b).mime, { recursive: true });
+    const eb = draussen();
+    const vorherB = stand(eb);
+    symlinkSync(eb, pfade(b).mime);
+    assert.equal(ausfuehren(b95.datei, ["--deinstallieren", "--still"], { heim: b }).code, 0);
+    assert.deepEqual(stand(eb), vorherB, "Datenbank draußen unberührt");
+    assert.deepEqual(baum(b), [".local", ".local/share", ".local/share/mime"]);
   });
   await test("Sonderzeichen im HOME (Leerzeichen, & | % ' $): Desktop-Eintrag gültig, Starter läuft, Deinstallieren sauber", () => {
     const h = join(ordner("sonder"), "Lou is & | 100% 'x' $y");
@@ -540,7 +655,7 @@ try {
     assert.deepEqual(baum(unsinn.heim), []);
   });
 
-  // ── Release-Review: Nutzlast-Liste, Abbruch mittendrin, XDG_DATA_HOME, Testhaken ──────────────────────────────
+  // ── Nutzlast-Liste, Abbruch mittendrin, XDG_DATA_HOME, Testhaken ──────────────────────────────
   // .run aus einem selbst gebauten tar (mit passendem Hash – geprüft wird dann die Liste)
   const runAusTar = (tarDatei: string) => {
     const tar = readFileSync(tarDatei);
@@ -679,7 +794,7 @@ try {
       const r = ausfuehren(s.datei, ["--still"], { heim: h });
       assert.equal(r.code, 0, r.fehler);
       const lz = join(pfade(h).ziel, "lizenzen");
-      for (const x of ["opencascade/LICENSE_LGPL_21.txt", "opencascade/OCCT_LGPL_EXCEPTION.txt", "opencascade/NOTICE", "DRITTANBIETER.txt", "LICENSES.chromium.html.gz", "LICENSE.electron.txt"]) assert.ok(existsSync(join(lz, x)), x);
+      for (const x of ["opencascade/LICENSE_LGPL_21.txt", "opencascade/OCCT_LGPL_EXCEPTION.txt", "opencascade/NOTICE", "DRITTANBIETER.txt", "DRITTANBIETER-RUST-NATIV.txt", "LICENSES.chromium.html.gz", "LICENSE.electron.txt"]) assert.ok(existsSync(join(lz, x)), x);
       assert.ok(statSync(join(lz, "LICENSES.chromium.html.gz")).size < 5 * 1024 * 1024, "Chromium-Lizenzen gepackt");
       assert.match(readFileSync(join(lz, "HINWEISE.txt"), "utf8"), /opencascade\/[\s\S]*DRITTANBIETER\.txt/);
       const tmp = ordner("tmp");

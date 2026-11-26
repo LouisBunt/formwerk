@@ -1,4 +1,4 @@
-// Farben der 3D-Ansicht als Tokens (greifen-synthese.md §3.2, Gr1) und die Tönung der Körper.
+// Farben der 3D-Ansicht als Tokens und die Tönung der Körper.
 // - Tokens: `--ansicht-*` aus dem CSS (fehlt einer, gilt der Akzent bzw. der Standard). Ansicht2.farbenSetzen färbt
 //   damit Gizmo, Bettachsen, Kanten, Töne und Umriss neu; das spätere Themen-Paket setzt nur die Variablen.
 // - Tönung: Hover und Auswahl eines ganzen Körpers laufen nur über Uniforms (Materialfarbe als Faktor auf die
@@ -22,12 +22,12 @@ export interface AnsichtFarben {
   auswahlTon: number; // Tönung der Auswahl
   umrissHover: number;
   umrissAuswahl: number;
-  beruehrung: number; // für Fang/Ablegen (G10), Vorschau-Ziel und -Werkzeug (G5b)
+  beruehrung: number; // für Fang/Ablegen, Vorschau-Ziel und -Werkzeug
   ziel: number;
   werkzeug: number;
-  fang: number; // F11 A1: Fangsymbol am Zeiger, u/v-Hilfslinien
-  ebene: number; // F11 A2: Konstruktionsebenen (Füllung 10 %, Rahmen 70 %)
-  // F14 (Farbwelten): bisher fest eingebaut
+  fang: number; // Fangsymbol am Zeiger, u/v-Hilfslinien
+  ebene: number; // Konstruktionsebenen (Füllung 10 %, Rahmen 70 %)
+  // Farbwelten: bisher fest eingebaut
   koerper: number; // Grundfarbe eines Körpers ohne eigene Farbe
   kante: number; // Kanten ohne Hervorhebung
   rasterFein: number;
@@ -37,10 +37,10 @@ export interface AnsichtFarben {
   vorschau: number; // Kanten der Vorschau
   hilfe: number; // Hilfslinien
   kurve: number;
-  skizzeFrei: number; // F11 B1: Skizzenelemente im Skizzenmodus – unterbestimmt
+  skizzeFrei: number; // Skizzenelemente im Skizzenmodus – unterbestimmt
   skizzeFest: number; // … voll bestimmt
   fehler: number; // … Konflikt; Trimmen-Hervorhebung
-  schnitt: number; // F14 B5: Schnittfläche des Schnittreglers
+  schnitt: number; // Schnittfläche des Schnittreglers
   lichtStaerke: number; // Zahl, kein Farbwert (--ansicht-licht-staerke)
 }
 
@@ -193,7 +193,7 @@ export const hoverArt = (h: Hover): HoverArt | null => (!h.objekt ? null : h.kan
 
 export function hoverZiel(modus: AuswahlModus, t: { art: string; objekt?: string; flaeche?: Tag; kante?: Tag }): Hover {
   if (!t.objekt) return {};
-  if (t.art === "ebene") return modus === "koerper" ? { objekt: t.objekt } : {}; // Konstruktionsebene (F11 A2)
+  if (t.art === "ebene") return modus === "koerper" ? { objekt: t.objekt } : {}; // Konstruktionsebene
   if (t.art !== "koerper") return t.art === "kurve" || t.art === "region" ? { objekt: t.objekt } : {};
   if (modus === "kurve") return {};
   if (modus === "flaeche" && t.flaeche !== undefined) return { objekt: t.objekt, flaeche: t.flaeche };
@@ -204,7 +204,7 @@ export function hoverZiel(modus: AuswahlModus, t: { art: string; objekt?: string
 // ── Tönung eines Körpers ───────────────────────────────────────────────
 export type Ton = "auswahl" | "hover" | null;
 
-export const KOERPER_GRUND = STANDARD_FARBEN.koerper; // Eckpunktfarbe eines Körpers ohne Hervorhebung (Runde 1; die Farbwelt setzt --ansicht-koerper)
+export const KOERPER_GRUND = STANDARD_FARBEN.koerper; // Eckpunktfarbe eines Körpers ohne Hervorhebung (Grundfarben; die Farbwelt setzt --ansicht-koerper)
 export const KANTE_GRUND = STANDARD_FARBEN.kante;
 export const KANTEN_BREITE = { grund: 1.4, hover: 2.2, auswahl: 2.6 } as const; // px
 // anteil: so weit geht die Grundfarbe zum Ton (wie bisher: Hover 50 %, Auswahl 65 %); leuchten: emissive-Anteil des
@@ -292,7 +292,7 @@ export class KoerperFaerbung {
     return this.flaechenMalen(flaechen, f, stand) || neuGemalt;
   }
 
-  // Objektfarbe bleibt auch nach Hover und Flächenauswahl erhalten (F8); null = die Grundfarbe der Farbwelt. Wirkt im
+  // Objektfarbe bleibt auch nach Hover und Flächenauswahl erhalten; null = die Grundfarbe der Farbwelt. Wirkt im
   // nächsten setzen().
   grundfarbeSetzen(farbe: number | null) {
     this.eigene = farbe;

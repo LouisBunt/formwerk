@@ -1,13 +1,26 @@
-// Netz-Grundlagen ohne WASM (G11a): exakt verschweißen und aufräumen, Kanten-Tabelle, Manifold-Prüfung, Volumen,
+// Netz-Grundlagen ohne WASM: exakt verschweißen und aufräumen, Kanten-Tabelle, Manifold-Prüfung, Volumen,
 // Hülle, Teile, Transformieren. Läuft im Netz-Worker und in Node (Tests), ohne DOM und ohne three.js.
 //
-// Verschweißen bitgenau wie Blenders STL-Import (Erkenntnis 05 §1.2): gleiche Float32-Bits = gleicher Punkt,
+// Verschweißen bitgenau wie Blenders STL-Import: gleiche Float32-Bits = gleicher Punkt,
 // +0 = −0, NaN nie. Exporter wiederholen dieselben Zahlen, darum reicht das fast immer – und manifold-3d erwartet
 // genau das. Degenerierte und gleichsinnig doppelte Dreiecke fallen weg, gegensinnige Duplikate (innere Doppelwand
 // zweier sich berührender Körper) werden nur gezählt, nicht still gelöscht. Alles in Typed Arrays und offenen
 // Hash-Tabellen: 1 Mio. Dreiecke als Suppe (3 Mio. Punkte) in deutlich unter einer Sekunde.
 
+import { inGefuehrt } from "../befehle/fassung.ts";
 import { type Aufbereitung, GRENZE_DREIECKE, GRENZE_PUNKTE, NetzFehler, type NetzDaten, type NetzPruefung } from "./typen.ts";
+
+// Werkstatt, Werkbank und Klassisch behalten ihre Wörter, „Geführt“ sagt „STL-Teil“ (befehle/fassung.ts). Die
+// Werkstatt-Texte stehen hier gesammelt – der Wächter für die Alltagssprache liest diese Konstante nicht.
+const WERKSTATT_TEXTE = {
+  koordinaten: (n: number) => `Netz ungültig: ${n} Koordinaten sind keine ganze Zahl Punkte`,
+  indizes: (n: number) => `Netz ungültig: ${n} Indizes sind keine ganze Zahl Dreiecke`,
+  suppe: "Netz ungültig: Dreieckssuppe braucht drei Punkte je Dreieck",
+  zuGross: (dreiecke: string, grenze: string) => `Netz zu groß: ${dreiecke} Dreiecke (höchstens ${grenze}) – vorher im Slicer oder in Blender ausdünnen`,
+  keineDreiecke: "Das Netz enthält keine Dreiecke",
+  nachInnen: "Windung nach innen (negatives Volumen)",
+  verdreht: ["Kante mit verdrehter Windung", "Kanten mit verdrehter Windung"],
+} as const;
 
 const zweierPotenz = (n: number) => 2 ** Math.ceil(Math.log2(Math.max(16, n)));
 
@@ -22,13 +35,17 @@ function bits(x: number): number {
 const mischen = (a: number, b: number, c: number) => (Math.imul(a, 0x9e3779b1) ^ Math.imul(b, 0x85ebca77) ^ Math.imul(c, 0xc2b2ae3d)) >>> 0;
 
 export function laengenPruefen(positionen: ArrayLike<number>, indizes?: ArrayLike<number>) {
-  if (positionen.length % 3 !== 0) throw new NetzFehler("ungueltig", `Netz ungültig: ${positionen.length} Koordinaten sind keine ganze Zahl Punkte`);
+  if (positionen.length % 3 !== 0) throw new NetzFehler("ungueltig", inGefuehrt() ? `Das STL-Teil ist ungültig: ${positionen.length} Koordinaten gehen nicht in ganze Punkte auf` : WERKSTATT_TEXTE.koordinaten(positionen.length));
   const punkte = positionen.length / 3;
-  if (indizes && indizes.length % 3 !== 0) throw new NetzFehler("ungueltig", `Netz ungültig: ${indizes.length} Indizes sind keine ganze Zahl Dreiecke`);
+  if (indizes && indizes.length % 3 !== 0) throw new NetzFehler("ungueltig", inGefuehrt() ? `Das STL-Teil ist ungültig: ${indizes.length} Indizes gehen nicht in ganze Dreiecke auf` : WERKSTATT_TEXTE.indizes(indizes.length));
   const dreiecke = indizes ? indizes.length / 3 : punkte / 3;
-  if (!indizes && punkte % 3 !== 0) throw new NetzFehler("ungueltig", "Netz ungültig: Dreieckssuppe braucht drei Punkte je Dreieck");
+  if (!indizes && punkte % 3 !== 0) throw new NetzFehler("ungueltig", inGefuehrt() ? "Das STL-Teil ist ungültig: Jedes Dreieck braucht drei Punkte" : WERKSTATT_TEXTE.suppe);
   if (dreiecke > GRENZE_DREIECKE || punkte > GRENZE_PUNKTE)
-    throw new NetzFehler("zu-gross", `Netz zu groß: ${dreiecke.toLocaleString("de-DE")} Dreiecke (höchstens ${GRENZE_DREIECKE.toLocaleString("de-DE")}) – vorher im Slicer oder in Blender ausdünnen`, { reparierbar: false });
+    throw new NetzFehler(
+      "zu-gross",
+      inGefuehrt() ? `STL-Teil zu groß: ${dreiecke.toLocaleString("de-DE")} Dreiecke (höchstens ${GRENZE_DREIECKE.toLocaleString("de-DE")}) – vorher im Slicer oder in Blender ausdünnen` : WERKSTATT_TEXTE.zuGross(dreiecke.toLocaleString("de-DE"), GRENZE_DREIECKE.toLocaleString("de-DE")),
+      { reparierbar: false },
+    );
 }
 
 // Exakt verschweißen und aufräumen. Ohne `indizes` ist die Eingabe eine Dreieckssuppe (Punkte 3i, 3i+1, 3i+2).
@@ -131,7 +148,7 @@ export function aufbereiten(positionen: ArrayLike<number>, indizes?: ArrayLike<n
     ix[3 * behalten + 2] = c;
     behalten++;
   }
-  if (behalten === 0) throw new NetzFehler("leer", t === 0 ? "Das Netz enthält keine Dreiecke" : `Kein gültiges Dreieck übrig (${t} gelesen: ${degeneriert} entartet, ${nichtEndlich} mit ungültigen Zahlen, ${indexFehler} mit falschem Index)`, { reparierbar: false });
+  if (behalten === 0) throw new NetzFehler("leer", t === 0 ? (inGefuehrt() ? "Das STL-Teil enthält keine Dreiecke" : WERKSTATT_TEXTE.keineDreiecke) : `Kein gültiges Dreieck übrig (${t} gelesen: ${degeneriert} entartet, ${nichtEndlich} mit ungültigen Zahlen, ${indexFehler} mit falschem Index)`, { reparierbar: false });
   // 3. Lose Punkte entfernen (Reihenfolge des ersten Auftretens in den Dreiecken)
   const neuNr = new Int32Array(neu).fill(-1);
   let m = 0;
@@ -308,16 +325,16 @@ export function pruefen(n: NetzDaten, kt: KantenTabelle = kantenTabelle(n.indize
 
 // Kurztext für Meldungen: was an einem Netz nicht stimmt (leer, wenn geschlossen)
 export function maengelText(p: Pick<NetzPruefung, "offeneKanten" | "mehrfachKanten" | "falscheKanten" | "geschlossen" | "volumen">): string {
-  if (p.geschlossen) return p.volumen < 0 ? "Windung nach innen (negatives Volumen)" : "";
+  if (p.geschlossen) return p.volumen < 0 ? (inGefuehrt() ? "Flächen zeigen nach innen" : WERKSTATT_TEXTE.nachInnen) : "";
   const z = (n: number, eins: string, viele: string) => (n ? `${n.toLocaleString("de-DE")} ${n === 1 ? eins : viele}` : null);
-  return [z(p.offeneKanten, "offene Kante", "offene Kanten"), z(p.mehrfachKanten, "Kante mit mehr als zwei Flächen", "Kanten mit mehr als zwei Flächen"), z(p.falscheKanten, "Kante mit verdrehter Windung", "Kanten mit verdrehter Windung")]
+  return [z(p.offeneKanten, "offene Kante", "offene Kanten"), z(p.mehrfachKanten, "Kante mit mehr als zwei Flächen", "Kanten mit mehr als zwei Flächen"), inGefuehrt() ? z(p.falscheKanten, "Kante mit gegeneinander zeigenden Flächen", "Kanten mit gegeneinander zeigenden Flächen") : z(p.falscheKanten, ...WERKSTATT_TEXTE.verdreht)]
     .filter(Boolean)
     .join(", ");
 }
 
 // ── Transformieren ────────────────────────────────────────────────────────────────────────────────────────
 // Matrix spaltenweise (three.js). Gespiegelt (det < 0): Windung drehen, sonst zeigte das Netz nach innen
-// (Erkenntnis 05 §1.3). Rechnet in double, speichert Float32.
+// (wie Blender). Rechnet in double, speichert Float32.
 export function transformieren(n: NetzDaten, m: readonly number[]): NetzDaten {
   const p = n.positionen;
   const q = new Float32Array(p.length);

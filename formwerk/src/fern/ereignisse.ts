@@ -1,9 +1,9 @@
-// Ereignisse der Oberfläche für die Fernsteuerung (F12 B1/B5). DOM-frei wie methoden-szene.ts.
+// Ereignisse der Oberfläche für die Fernsteuerung. DOM-frei wie methoden-szene.ts.
 // - Ringpuffer der letzten RING Zustände (Stand → Identität je Objekt): szene.lesen {seit} nennt, was sich seitdem
-//   geändert hat und wer es war – so sieht ein Agent, was Louis inzwischen getan hat. Gemerkt wird je Objekt nur
+//   geändert hat und wer es war – so sieht ein Agent, was der Nutzer inzwischen getan hat. Gemerkt wird je Objekt nur
 //   eine Nummer für seine Identität (Objekte sind unveränderlich), nie die Objekte selbst: der Puffer hält keine
 //   Netze oder Szenen fest, die der Verlauf längst losgelassen hat.
-// - Ereignisliste (Stand, Befehl, Meldung, Projekt; Live folgt mit E) mit fortlaufender Nummer: ereignisse.warten
+// - Ereignisliste (Stand, Befehl, Meldung, Projekt, Live) mit fortlaufender Nummer: ereignisse.warten
 //   hält einen Aufruf, bis ein passendes Ereignis kommt (Long-Poll) – lesend, frei, ohne Polling.
 // - Fortschritt: Teilbereiche für die Schritte eines Stapels (teilFortschritt; monoton macht ihn der Verteiler).
 
@@ -144,8 +144,8 @@ export async function ereignisseWarten(p: Params<"ereignisse.warten">, signal: A
   return { ereignisse: teil, letzte: mehr ? teil.at(-1)!.nr : Math.max(seit, letzteNr), stand: stand.peek(), ...(mehr && { mehr: true as const }) };
 }
 
-// Wartet, bis Louis' Befehl endet – höchstens sekunden (warteBisFrei an befehl/stapel). true: frei.
-export function bisLouisFertig(sekunden: number, signal: AbortSignal): Promise<boolean> {
+// Wartet, bis der Befehl des Nutzers endet – höchstens sekunden (warteBisFrei an befehl/stapel). true: frei.
+export function bisNutzerFertig(sekunden: number, signal: AbortSignal): Promise<boolean> {
   const laeuft = () => aktiv.peek()?.quelle === "nutzer";
   if (!laeuft()) return Promise.resolve(true);
   if (!(sekunden > 0)) return Promise.resolve(false);

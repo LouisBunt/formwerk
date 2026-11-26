@@ -3,12 +3,17 @@
 // zur Achse projiziert („oben“ = Druckrichtung, dorthin zeigen Tropfenspitze und Sechskant-Ecke), v = Achse × u.
 // t ist der Abstand entlang der Achse; t < 0 liegt vor der Fläche (Überstand, damit keine Werkzeugfläche
 // genau in einer Fläche des Ziels liegt). Druckhilfen: Tropfenform bei Achsen flacher als 45°, Opferschicht
-// unter flachen Taschen, die zum Bett zeigen (kritik §2). Aus den Segmenten werden Kern-taugliche Werkzeuge
+// unter flachen Taschen, die zum Bett zeigen. Aus den Segmenten werden Kern-taugliche Werkzeuge
 // im Koordinatensystem des Lochsystems: Welt oder – nach systemAbbilden(sys, starrInvers(M)) – Körper-lokal.
 
 import { KOPF_TYPEN, type LochMasse, type LochTyp, zahl as mm } from "../daten/normteile.ts";
 import type { Ebene, Matrix4, Vec3 } from "../kern2/protokoll.ts";
 import { anwenden, einheit, kreuz, laenge, mal, minus, plus, punkt } from "./mathe.ts";
+import { inGefuehrt } from "../befehle/fassung.ts";
+
+// Die Werkstatt behält ihr Wort („Flächennormale“), „Geführt“ sagt es in Alltagssprache (befehle/fassung.ts) – der
+// Wächter für die Alltagssprache liest diese Konstante nicht
+const WERKSTATT_TEXTE = { ohneRichtung: "Die Flächennormale ist 0" } as const;
 
 export const UEBERSTAND = 0.5; // mm vor der Fläche bzw. hinter dem Austritt
 export const NEIGUNG_TROPFEN = Math.SQRT1_2; // |a·Z| < 0,707: Achse flacher als 45° → Decke hängt über → Tropfen
@@ -239,7 +244,7 @@ export interface LochSystem {
 // `x` = Vorgabe für u bei senkrechter Achse (z. B. xRichtung der Kern-Ebene), sonst Welt-X bzw. -Y.
 export function lochSystem(p: Vec3, normale: Vec3, optionen: { oben?: Vec3; x?: Vec3 } = {}): LochSystem {
   const achse = einheit(mal(normale, -1));
-  if (laenge(achse) === 0) throw new BohrFehler("Die Flächennormale ist 0");
+  if (laenge(achse) === 0) throw new BohrFehler(inGefuehrt() ? "Die Fläche hat hier keine Richtung – eine andere Stelle anklicken" : WERKSTATT_TEXTE.ohneRichtung);
   const oben = einheit(optionen.oben ?? [0, 0, 1]);
   const aZ = punkt(achse, oben);
   const senkrecht = (w: Vec3) => einheit(minus(w, mal(achse, punkt(w, achse))));
@@ -277,7 +282,7 @@ export function aehnlichkeit(m: Matrix4): { s: number; gespiegelt: boolean } | n
 }
 
 // Inverse einer Ähnlichkeitsabbildung: L⁻¹ = Lᵀ/s², Verschiebung −L⁻¹·t. Null bei ungleichmäßiger Skalierung
-// oder Scherung – solche Platzierungen lehnt die Bohrung ab (kritik §1.2 Nr. 4).
+// oder Scherung – solche Platzierungen lehnt die Bohrung ab.
 export function starrInvers(m: Matrix4): Matrix4 | null {
   const a = aehnlichkeit(m);
   if (!a) return null;
@@ -301,7 +306,7 @@ export function systemAbbilden(sys: LochSystem, m: Matrix4): LochSystem {
 }
 
 // ── Werkzeuge für den Kern ─────────────────────────────────────────────────
-// zylinder/kegel entsprechen den Kern-Primitiven (kegel: radius1 bei basis, P3). prisma: geschlossene
+// zylinder/kegel entsprechen den Kern-Primitiven (kegel: radius1 bei basis). prisma: geschlossene
 // Polylinie `punkte` in `ebene` um `hoehe` entlang `richtung` hochziehen. tropfen: kurve bogen3(bogen) +
 // zwei Linien zur Spitze → regionen(ebene) → hochziehen; `punkte` ist das Vieleck als Rückfall.
 export type Werkzeug =

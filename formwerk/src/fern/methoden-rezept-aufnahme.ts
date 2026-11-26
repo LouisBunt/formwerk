@@ -1,8 +1,8 @@
-// Rezept aufnehmen (F12 F2): `rezept.aufnehmen {name, parameter}` – danach zeichnet Formwerk die ändernden Aufrufe DIESES
+// Rezept aufnehmen: `rezept.aufnehmen {name, parameter}` – danach zeichnet Formwerk die ändernden Aufrufe DIESES
 // Clients (befehl, stapel, objekt, erzeuger) mit ihren Argumenten auf; ${…} wird beim Ausführen schon ausgewertet (mit den
 // Startwerten), gespeichert wird der unausgewertete Schritt. `rezept.beenden {ergebnis, verwerfen?}` macht daraus das
 // Rezept: die Ergebnisobjekte werden Rezept-Teile, Zwischenobjekte verschwinden, alles ein Verlaufsschritt „Rezept ‚Name‘“.
-// Louis' eigene Schritte gehören nicht dazu. Objekte der Aufnahme heißen im Rezept $Alias (als, sonst automatisch $o1 …;
+// Eigene Schritte des Nutzers gehören nicht dazu. Objekte der Aufnahme heißen im Rezept $Alias (als, sonst automatisch $o1 …;
 // ohne eigenen Namen merkt sich der Schritt den Namen, den das Objekt hatte – darum stimmen die Rollen-Präfixe der
 // Werkzeugkörper beim späteren Abspielen). Tags werden Rollen bzw. Abfragen (rezept-bezug.ts); ein fremdes Objekt wird
 // vor dem Aufruf abgelehnt, nichts ändert sich.
@@ -16,7 +16,7 @@ import { rezepteVon } from "../rezepte/zugriff.ts";
 import type { Szene } from "../szene/szene.ts";
 import { neueId, unterschied } from "../szene/szene.ts";
 import { Abbruch, meldung } from "../befehle/rahmen.ts";
-import { abbilden, abspielen, alsFernFehler, louisKontext, parameterDefinitionen } from "./methoden-rezept.ts";
+import { abbilden, abspielen, alsFernFehler, nutzerKontext, parameterDefinitionen } from "./methoden-rezept.ts";
 import { ereignisMelden } from "./ereignisse.ts";
 import { fernHerkunft } from "./marken.ts";
 import { befehlFrei, objektRef } from "./methoden-szene.ts";
@@ -80,24 +80,24 @@ function aufnahmeLoesen() {
   meldeStatus();
 }
 
-// louis: Louis beendet die Aufnahme selbst (Knopf in der Leiste, aufnahmeBeendenLouis) – der Schritt gehört dann ihm.
-// Nur ein Beenden zugleich (Louis' Knopf und Claudes rezept.beenden könnten sich sonst überholen); solange es läuft,
+// vomNutzer: der Nutzer beendet die Aufnahme selbst (Knopf in der Leiste, aufnahmeBeendenNutzer) – der Schritt gehört
+// dann ihm. Nur ein Beenden zugleich (sein Knopf und Claudes rezept.beenden könnten sich sonst überholen); solange es läuft,
 // nimmt die Aufnahme keine weiteren Schritte an (vorAufruf).
 let beendetGerade = false;
-export async function rezeptBeendenFern(p: Params<"rezept.beenden">, kx: FernKontext, louis = false): Promise<RezeptBild> {
+export async function rezeptBeendenFern(p: Params<"rezept.beenden">, kx: FernKontext, vomNutzer = false): Promise<RezeptBild> {
   if (aufnahme && beendetGerade) throw new FernFehler("belegt", `Die Aufnahme „${aufnahme.name}“ wird gerade beendet`, { client: aufnahme.client });
   beendetGerade = true;
   try {
-    return await beendenIntern(p, kx, louis);
+    return await beendenIntern(p, kx, vomNutzer);
   } finally {
     beendetGerade = false;
   }
 }
-async function beendenIntern(p: Params<"rezept.beenden">, kx: FernKontext, louis: boolean): Promise<RezeptBild> {
+async function beendenIntern(p: Params<"rezept.beenden">, kx: FernKontext, vomNutzer: boolean): Promise<RezeptBild> {
   if (!aufnahme) throw new FernFehler("nicht_gefunden", "Es läuft keine Aufnahme – rezept.aufnehmen {name, parameter} startet eine", { was: "aufnahme" });
   const a = aufnahme;
-  const herkunft = louis ? { quelle: "nutzer" as const } : fernHerkunft(kx);
-  if (!louis && a.clientId !== kx.client.id) throw new FernFehler("verboten", `Die Aufnahme „${a.name}“ gehört ${a.client} – nur sie kann sie beenden`, { client: a.client });
+  const herkunft = vomNutzer ? { quelle: "nutzer" as const } : fernHerkunft(kx);
+  if (!vomNutzer && a.clientId !== kx.client.id) throw new FernFehler("verboten", `Die Aufnahme „${a.name}“ gehört ${a.client} – nur sie kann sie beenden`, { client: a.client });
   if (p.verwerfen) {
     aufnahmeLoesen();
     return { ok: true, aktion: "beenden", verworfen: true, stand: stand() } as RezeptBild;
@@ -108,7 +108,7 @@ async function beendenIntern(p: Params<"rezept.beenden">, kx: FernKontext, louis
     if (!ergebnis.length) throw new FernFehler("params", "ergebnis fehlt – die Aliase der Ergebnisobjekte, z. B. [\"$halter\"]", { probleme: [{ pfad: "ergebnis", text: "angeben" }] });
     if (!a.schritte.length) throw new FernFehler("params", "Nichts aufgezeichnet – erst mit formwerk_befehl, formwerk_stapel … arbeiten", {});
     const seit = schritteSeitMarke(a.marke);
-    if (seit === null) throw new FernFehler("verboten", "Louis hat bis vor die Aufnahme zurückgenommen oder ein anderes Projekt geöffnet – die Aufnahme ist hinfällig (rezept.beenden {verwerfen: true})");
+    if (seit === null) throw new FernFehler("verboten", "Der Nutzer hat bis vor die Aufnahme zurückgenommen oder ein anderes Projekt geöffnet – die Aufnahme ist hinfällig (rezept.beenden {verwerfen: true})");
     const rezept = Rezept.parse({
       id: neueId("r"),
       name: a.name,
@@ -156,7 +156,7 @@ async function beendenIntern(p: Params<"rezept.beenden">, kx: FernKontext, louis
     const warnungen = [...a.warnungen, ...abgebildet.warnungen];
     mitHerkunft(herkunft, () => uebernehmen(`Rezept ‚${rezept.name}‘`, abgebildet.zustand));
     if (!nutzer) mitHerkunft(herkunft, () => markeZusammenfassen(m, `Rezept ‚${rezept.name}‘`));
-    else warnungen.push("Louis hat zwischendurch gearbeitet – die Schritte stehen einzeln im Verlauf");
+    else warnungen.push("Der Nutzer hat zwischendurch gearbeitet – die Schritte stehen einzeln im Verlauf");
     const szene = zustand.peek().szene;
     const kurz = abgebildet.ids.map((id) => szene.objekte.get(id)!).filter(Boolean);
     const { objekteKurz } = await import("./kurzform.ts");
@@ -167,20 +167,20 @@ async function beendenIntern(p: Params<"rezept.beenden">, kx: FernKontext, louis
   }
 }
 
-// ── Louis beendet die Aufnahme (Knopf „Aufnahme beenden“, RezeptRegal.tsx) ───────────────────────────────
+// ── Der Nutzer beendet die Aufnahme (Knopf „Aufnahme beenden“, RezeptRegal.tsx) ──────────────────────────
 // speichern: wie rezept.beenden ohne ergebnis – das zuletzt angelegte Objekt wird das Rezept-Teil, eine Probe läuft vorher;
 // sonst verwerfen (nichts gespeichert, die Objekte bleiben stehen). Der aufnehmende Client erfährt es über ereignisse.warten
 // und beim nächsten Aufruf (dann läuft keine Aufnahme mehr). Rückgabe: die Meldung (auch bei Fehler: dann läuft sie weiter).
-export const aufnahmeBeendetLouis = signal(false); // läuft gerade (Knöpfe aus)
-export async function aufnahmeBeendenLouis(speichern: boolean): Promise<{ ok: boolean; text: string }> {
+export const aufnahmeBeendetNutzer = signal(false); // läuft gerade (Knöpfe aus)
+export async function aufnahmeBeendenNutzer(speichern: boolean): Promise<{ ok: boolean; text: string }> {
   const a = aufnahme;
   if (!a) return { ok: false, text: "Es läuft keine Aufnahme" };
-  if (aufnahmeBeendetLouis.peek()) return { ok: false, text: "Die Aufnahme wird gerade beendet" };
-  aufnahmeBeendetLouis.value = true;
+  if (aufnahmeBeendetNutzer.peek()) return { ok: false, text: "Die Aufnahme wird gerade beendet" };
+  aufnahmeBeendetNutzer.value = true;
   try {
-    const r = await rezeptBeendenFern({ ...(!speichern && { verwerfen: true }) } as Params<"rezept.beenden">, louisKontext(), true);
+    const r = await rezeptBeendenFern({ ...(!speichern && { verwerfen: true }) } as Params<"rezept.beenden">, nutzerKontext(), true);
     const text = speichern ? `Rezept ‚${a.name}‘ gespeichert – ${(r as { schritte?: number }).schritte ?? a.schritte.length} Schritte, das Teil steht unter REZEPTE` : `Aufnahme „${a.name}“ verworfen – nichts gespeichert, die Objekte bleiben stehen`;
-    ereignisMelden("live", "nutzer", speichern ? `Louis hat die Aufnahme „${a.name}“ beendet (gespeichert)` : `Louis hat die Aufnahme „${a.name}“ verworfen`, { client: a.client });
+    ereignisMelden("live", "nutzer", speichern ? `Der Nutzer hat die Aufnahme „${a.name}“ beendet (gespeichert)` : `Der Nutzer hat die Aufnahme „${a.name}“ verworfen`, { client: a.client });
     meldung.value = { text, art: "info" };
     return { ok: true, text };
   } catch (e) {
@@ -188,7 +188,7 @@ export async function aufnahmeBeendenLouis(speichern: boolean): Promise<{ ok: bo
     meldung.value = { text, art: "fehler" };
     return { ok: false, text };
   } finally {
-    aufnahmeBeendetLouis.value = false;
+    aufnahmeBeendetNutzer.value = false;
   }
 }
 

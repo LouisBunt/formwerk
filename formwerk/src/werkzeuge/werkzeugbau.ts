@@ -1,37 +1,37 @@
-// Werkzeugbau, Teil-Cache und Handle-Eigentum (Plan „Ideen 1–10“ §2.1 G5, §1.3 Nr. 10 und 15; Paket W1-6).
+// Werkzeugbau, Teil-Cache und Handle-Eigentum.
 //
 // Werkzeuge sind reine Daten (Art und Maße im Koordinatensystem des Ziels); werkzeugBauen macht daraus EIN Kern-Handle.
-// Arten: zylinder, kegel, prisma, tropfen (bohrgeometrie.ts, aus P10 herausgelöst), quader, rundquader (rundrechteck.ts),
-// achteck (Inkreis r, Flächen quer zu u und v – F9 „offen“), umriss (Kontur2D über profilbau.ts) und drehprofil
-// ((r, z)-Kontur, drehprofil.ts, K1). Zwischenstände (Kurven, Regionen) gehen nach dem Bau gleich über sicherFreigeben.
+// Arten: zylinder, kegel, prisma, tropfen (bohrgeometrie.ts, aus der Bohrung herausgelöst), quader, rundquader (rundrechteck.ts),
+// achteck (Inkreis r, Flächen quer zu u und v – „offen“ für die Armierung), umriss (Kontur2D über profilbau.ts) und drehprofil
+// ((r, z)-Kontur, drehprofil.ts, Kern-Methode drehen). Zwischenstände (Kurven, Regionen) gehen nach dem Bau gleich über sicherFreigeben.
 //
 // Teil-Cache (Werkzeugbau): je Schlüssel EIN Handle – ein zweites gleiches Werkzeug kostet keinen Kernaufruf. Er lebt
-// einen Befehlslauf (werkzeugbauFuer(k): Handles über k.belegen, am Laufende leeren; F4/F7: kein globaler Pin). Der
+// einen Befehlslauf (werkzeugbauFuer(k): Handles über k.belegen, am Laufende leeren; kein globaler Pin). Der
 // Referenzzähler zählt Sitzungen (eine Sitzung = ein Bau bzw. eine Vorschau): Was eine Sitzung genommen hat, bleibt,
 // bis sie es abgibt. Über der Grenze verdrängt der Cache Einträge mit Zähler 0, die ältesten zuerst, und gibt sie frei.
 // Ein Eintrag, dessen Handle in Szene oder Verlauf gegangen ist (Sitzung.uebernehmen – eine Serie teilt sich so ein
 // Handle), wird nie freigegeben, nur vergessen.
 //
-// Handle-Eigentum (§1.3 Nr. 15): belegt (ein laufender Befehl hat es erzeugt) · im Cache (mit Zähler) · übernommen
+// Handle-Eigentum: belegt (ein laufender Befehl hat es erzeugt) · im Cache (mit Zähler) · übernommen
 // (Szene, Verlauf mit allen Undo/Redo-Ständen, Merkmal-Basen, Regionen). K0 `freigeben` nur über sicherFreigeben: es gibt
 // nur frei, was weder in der lebend-Menge (eigentumEinrichten, die Oberfläche liefert Szene ∪ Verlauf ∪ Regionen) noch in
 // einem Cache mit Zähler > 0 bzw. übernommen steht. Ohne eingerichtete lebend-Menge gibt es NICHTS frei – dann räumt nur
 // `aufraeumen` je Epoche (so bleibt alles beim Alten, solange die Oberfläche die Menge nicht nennt, z. B. in Tests ohne
-// sie). Ein direkter K0-Aufruf aus Befehlen ist verboten (Gutachter-Prüfpunkt).
-// K6: vor dem Speicher-Neustart leert teilCacheLeeren() alle Teil-Caches; die genannten Handles rettet K6 nicht.
+// sie). Ein direkter K0-Aufruf (freigeben) aus Befehlen ist verboten.
+// vor dem Speicher-Neustart leert teilCacheLeeren() alle Teil-Caches; die genannten Handles rettet der Speicher-Neustart (K6) nicht.
 //
-// Überstand (§1.3 Nr. 10): Werkzeugkanten liegen nie tangential oder deckungsgleich zu Körperflächen; Überstand gibt es
+// Überstand: Werkzeugkanten liegen nie tangential oder deckungsgleich zu Körperflächen; Überstand gibt es
 // nur, wo ein Werkzeug durch eine Fläche austritt (offene Enden 0,5 mm nach außen, Anbauten 0,01 mm versenkt);
 // maßgebende Flächen (Bohrungsmantel, Taschenwand) wachsen nie radial. ueberstandPruefen prüft das rein (Tests).
 
 import type { Kontext } from "../befehle/rahmen.ts";
-import { flaeche, type Kontur2D } from "../geometrie/kontur2d.ts";
+import { flaeche, grenzen, type Kontur2D } from "../geometrie/kontur2d.ts";
 import { konturHochziehen } from "../geometrie/profilbau.ts";
 import { type Ebene, type Handle, KernFehler, type KernV2, type KurvenDef, type Vec3 } from "../kern2/protokoll.ts";
 import { istHandle } from "../kern2/umschreiben.ts";
 import { handlesVon } from "../szene/szene.ts";
 import type { Werkzeug as LochWerkzeug } from "./bohrgeometrie.ts";
-import { type DrehProfil, drehprofilBauen, type DrehSystem, pappusVolumen } from "./drehprofil.ts";
+import { bogenDurch, type DrehProfil, drehprofilBauen, type DrehSystem, pappusVolumen } from "./drehprofil.ts";
 import { einheit, kreuz, laenge, mal, minus, plus, punkt } from "./mathe.ts";
 import { rundquaderBauen, rundrechteckFlaeche } from "./rundrechteck.ts";
 
@@ -71,8 +71,278 @@ export function achteckPunkte(w: Extract<Werkzeug, { art: "achteck" }>): Vec3[] 
   });
 }
 
+// ── Angleich fast achsparalleler Werkzeuge ────────────────────────────────────────────
+// Liegt eine Werkzeugfläche fast, aber nicht genau parallel zu einer Hauptachse – etwa eine um 0,002° aus der
+// Senkrechten geneigte Seite eines Prismas –, schneidet sie einen Zylinder längs dieser Achse in einer Ellipse mit
+// kilometerlanger Halbachse. Beide Kerne (OpenCascade) finden die Schnittkurve dann je nach Lage nicht und lassen das
+// Werkzeug ganz weg: abziehen ändert nichts, schneiden ist leer, vereinen verliert sogar den Körper (gemessen am
+// Deko-Lampenschirm und im Fenster 2e-5 … 3e-5 rad an einem Rohr; vertrag-test „Prisma 0,002°“). Darum stellt
+// werkzeugBauen solche Richtungen und Kanten vor dem Bau genau achsparallel – nur unterhalb der Modelliergenauigkeit:
+// - Neigung bis ANGLEICH_WINKEL = 1e-3 rad (0,057°): so grob legen beide Kerne nach jedem Boolean benachbarte Flächen
+//   zusammen (SimplifyResult mit Winkeltoleranz 1e-3) – eine kleinere Neigung gilt dort ohnehin als keine;
+// - kein Punkt des Werkzeugs wandert mehr als ANGLEICH_VERSATZ = 1e-4 mm: die Rasterweite aller Konturen
+//   (kontur2d PRAEZISION), das Zehnfache der Fuzzy-Toleranz der Booleans (1e-5), ein Zehntel der feinsten Anzeige
+//   (0,001 mm) und ein Zwanzigstel der feinsten Export-Toleranz (sehrFein 0,002 mm) – kein angezeigtes Maß und kein
+//   exportiertes Netz ändert sich. Das Budget gilt für alles zusammen: Profil und Richtung eines Prismas (auch das
+//   Ende der Hochzieh-Richtung), Normale und X-Richtung einer Ebene, Achse und u bzw. x. Gemessen wird an Punkten, deren
+//   Hülle das Werkzeug einschließt (Ecken, Ecken der Hülle im eigenen System, Vieleck um den Kreis des Tropfenbogens) –
+//   dazwischen mittelt sich die Verschiebung (affin bzw. linear zwischen Ecken), die größte liegt also an einem von
+//   ihnen. Passen beide Teile zusammen nicht, wird nur der erste angeglichen, sonst nur der zweite, sonst nichts
+//   (ersterImBudget).
+// Größere Neigungen sind gewollt und bleiben; scheitert der Kern an ihnen, meldet er es (Spurprüfung im Boolean).
+// Angeglichen werden Achsen und Richtungen (fast verschwindende Anteile → 0) und die Kanten ebener Prismenprofile
+// (fast achsparallel → genau, die Ecken einer Kante teilen dann die Lage quer zur Achse). Umriss-Konturen behalten
+// ihre Kanten (Bögen hängen an den Ecken), nur ihre Ebene wird angeglichen.
+export const ANGLEICH_WINKEL = 1e-3; // rad
+export const ANGLEICH_VERSATZ = 1e-4; // mm
+const SIN_ANGLEICH = Math.sin(ANGLEICH_WINKEL);
+
+// Richtung mit fast verschwindenden Anteilen (|Anteil| ≤ sin ANGLEICH_WINKEL · Länge) → genau 0; die übrigen Anteile
+// bleiben (die Kerne normieren Richtungen selbst), nur ein einzelner verbleibender wird genau ±Länge (eine
+// Einheitsrichtung also genau ±1). sehne: Abstand zwischen alter und neuer Einheitsrichtung. null: nichts
+// anzugleichen oder Winkel zu groß – die Verschiebung prüft der Aufrufer.
+function richtungRund(d: Vec3): { neu: Vec3; sehne: number } | null {
+  const l = laenge(d);
+  if (!(l > 0 && Number.isFinite(l))) return null;
+  const klein = d.map((x) => x !== 0 && Math.abs(x) <= SIN_ANGLEICH * l);
+  if (!klein.includes(true)) return null;
+  const g = d.map((x, i) => (klein[i] ? 0 : x)) as Vec3;
+  if (!(laenge(g) > 0)) return null;
+  const rund = Math.abs(l - Math.round(l)) <= 1e-12 * l ? Math.round(l) : l;
+  const neu: Vec3 = g.filter((x) => x !== 0).length === 1 ? (g.map((x) => (x === 0 ? 0 : Math.sign(x) * rund)) as Vec3) : g;
+  const sehne = laenge(minus(einheit(neu), mal(d, 1 / l)));
+  return 2 * Math.asin(Math.min(1, sehne / 2)) <= ANGLEICH_WINKEL ? { neu, sehne } : null;
+}
+// Werkzeug, das sich nur um einen Punkt dreht (Zylinder, Kegel, Vieleck-Normale): reichweite = größter Abstand eines
+// Werkzeugpunkts vom Drehpunkt – er wandert höchstens reichweite mal die Sehne
+function richtungGleich(d: Vec3, reichweite: number): Vec3 | null {
+  const g = richtungRund(d);
+  return g && reichweite * g.sehne <= ANGLEICH_VERSATZ ? g.neu : null;
+}
+const groesster = (punkte: readonly Vec3[], um: Vec3) => punkte.reduce((m, p) => Math.max(m, laenge(minus(p, um))), 0);
+const weiteste = (vorher: readonly Vec3[], nachher: readonly Vec3[]) => vorher.reduce((m, p, i) => Math.max(m, laenge(minus(nachher[i], p))), 0);
+// Erster Vorschlag (beide Teile, nur der erste, nur der zweite), bei dem kein Punkt mehr als ANGLEICH_VERSATZ wandert;
+// `punkte` liefert die einschließenden Punkte eines Vorschlags in derselben Reihenfolge wie `vorher`
+function ersterImBudget<T>(vorschlaege: readonly (T | null)[], punkte: (x: T) => Vec3[], vorher: readonly Vec3[]): T | null {
+  for (const v of vorschlaege) if (v !== null && weiteste(vorher, punkte(v)) <= ANGLEICH_VERSATZ) return v;
+  return null;
+}
+// Punkt (u, v, Höhe) im System einer Ebene wie rundrechteck.ts und profilbau.ts: X senkrecht zur Normale projiziert,
+// Y = Normale × X
+function imSystem(e: Ebene, [u, v, h]: Vec3): Vec3 {
+  const n = einheit(e.normale), x = einheit(minus(e.xRichtung, mal(n, punkt(e.xRichtung, n))));
+  return plus(e.ursprung, plus(mal(x, u), plus(mal(kreuz(n, x), v), mal(n, h))));
+}
+// Ecken des Quaders [u0, u1] × [v0, v1] × [h0, h1] (im System einer Ebene)
+const quaderEcken = (u0: number, u1: number, v0: number, v1: number, h0: number, h1: number): Vec3[] => [u0, u1].flatMap((u) => [v0, v1].flatMap((v) => [h0, h1].map((h): Vec3 => [u, v, h])));
+// Ecken des n-Ecks, das den ganzen Kreis durch a, m, b umschließt (Umkreis r / cos(π/n)): ihre Hülle enthält den
+// Kreis samt Bogen (leer, wenn die Punkte auf einer Geraden liegen)
+function kreisDurch(a: Vec3, m: Vec3, b: Vec3, n: number): Vec3[] {
+  const p = minus(a, b), q = minus(m, b), pq = kreuz(p, q), l2 = punkt(pq, pq);
+  if (!(l2 > 1e-24 * punkt(p, p) * punkt(q, q))) return [];
+  const mitte = plus(b, mal(kreuz(minus(mal(q, punkt(p, p)), mal(p, punkt(q, q))), pq), 1 / (2 * l2)));
+  const r = laenge(minus(a, mitte)) / Math.cos(Math.PI / n), e1 = einheit(minus(a, mitte)), e2 = kreuz(einheit(pq), e1);
+  return Array.from({ length: n }, (_, i) => plus(mitte, plus(mal(e1, r * Math.cos((2 * Math.PI * i) / n)), mal(e2, r * Math.sin((2 * Math.PI * i) / n)))));
+}
+// Punkt auf die Ebene durch `um` mit Normale n (Einheitsvektor) projizieren
+const aufEbene = (p: Vec3, um: Vec3, n: Vec3): Vec3 => minus(p, mal(n, punkt(minus(p, um), n)));
+// Mittel gleicher Werte bleibt genau der Wert (sonst rundete (a + a + a) / 3 manchmal daneben)
+const mittel = (x: readonly number[]) => (x.every((v) => v === x[0]) ? x[0] : x.reduce((s, v) => s + v, 0) / x.length);
+
+// Ebenes Vieleck (Prismenprofil): erst die Normale (aus den Ecken, Newell) angleichen – Drehung um den Schwerpunkt der
+// Ecken, Ecken außerhalb der neuen Ebene darauf projiziert –, dann jede fast zu einer Hauptachse parallele Kante genau
+// parallel, nur für Achsen genau in der Ebene: Ecken, die solche Kanten verbinden, bekommen in den beiden anderen
+// Koordinaten das Mittel (das bleibt in der Ebene, weil deren Normale längs der Achse 0 hat). Jede Ecke wandert
+// insgesamt höchstens ANGLEICH_VERSATZ. Nicht ebene oder entartete Vielecke bleiben, wie sie sind (das prüft der Kern).
+function vieleckGleich(punkte: readonly Vec3[]): { punkte: Vec3[]; normale: Vec3; gedreht: boolean } | null {
+  if (punkte.length < 3) return null;
+  const mitte = mal(punkte.reduce<Vec3>((s, p) => plus(s, p), [0, 0, 0]), 1 / punkte.length);
+  const groesse = Math.max(1, groesster(punkte, mitte));
+  const s = vektorFlaeche(punkte);
+  if (!(laenge(s) > 1e-12 * groesse * groesse)) return null;
+  let n = einheit(s);
+  if (punkte.some((p) => Math.abs(punkt(minus(p, mitte), n)) > 1e-9 * groesse)) return null; // nicht eben
+  const ps = punkte.map((p) => [...p] as Vec3);
+  const versatz = ps.map(() => 0);
+  let gedreht = false, geaendert = false;
+  const ng = richtungGleich(n, groesster(punkte, mitte));
+  if (ng) {
+    n = einheit(ng);
+    ps.forEach((p, i) => {
+      const d = punkt(minus(p, mitte), n);
+      if (Math.abs(d) <= 1e-12 * groesse) return; // liegt schon in der Ebene (Rundung)
+      ps[i] = minus(p, mal(n, d));
+      versatz[i] = Math.abs(d);
+      gedreht = geaendert = true;
+    });
+  }
+  for (let k = 0; k < 3; k++) {
+    if (n[k] !== 0) continue; // Achse k liegt nicht genau in der Ebene
+    const [j, l] = [(k + 1) % 3, (k + 2) % 3];
+    const eltern = ps.map((_, i) => i);
+    const wurzel = (i: number): number => (eltern[i] === i ? i : (eltern[i] = wurzel(eltern[i])));
+    for (let i = 0; i < ps.length; i++) {
+      const b = (i + 1) % ps.length, e = minus(ps[b], ps[i]), le = laenge(e);
+      if (le > 0 && Math.hypot(e[j], e[l]) <= SIN_ANGLEICH * le) eltern[wurzel(i)] = wurzel(b);
+    }
+    const klassen = new Map<number, number[]>();
+    ps.forEach((_, i) => klassen.set(wurzel(i), [...(klassen.get(wurzel(i)) ?? []), i]));
+    for (const g of klassen.values()) {
+      if (g.length < 2) continue;
+      const mj = mittel(g.map((i) => ps[i][j])), ml = mittel(g.map((i) => ps[i][l]));
+      const weg = g.map((i) => Math.hypot(ps[i][j] - mj, ps[i][l] - ml));
+      if (weg.every((d) => d === 0) || g.some((i, x) => versatz[i] + weg[x] > ANGLEICH_VERSATZ)) continue;
+      g.forEach((i, x) => {
+        ps[i][j] = mj;
+        ps[i][l] = ml;
+        versatz[i] += weg[x];
+      });
+      geaendert = true;
+    }
+  }
+  return geaendert ? { punkte: ps, normale: n, gedreht } : null;
+}
+
+// Ebene (Normale, X-Richtung) angleichen, gedreht um ihren Ursprung: die Normale, die X-Richtung danach senkrecht zur
+// neuen Normale und selbst angeglichen (Drehung in der Ebene). `ecken`: Ecken der Werkzeughülle im System der Ebene
+// (u, v, Höhe) – alle zusammen höchstens ANGLEICH_VERSATZ. null: unverändert.
+function ebeneGleich(e: Ebene, ecken: readonly Vec3[]): Ebene | null {
+  const ng = richtungRund(e.normale);
+  const n = ng && einheit(ng.neu);
+  const mitN: Ebene | null = ng && n && { ursprung: e.ursprung, normale: ng.neu, xRichtung: einheit(minus(e.xRichtung, mal(n, punkt(e.xRichtung, n)))) };
+  const mitX = (b: Ebene): Ebene | null => {
+    const xg = richtungRund(b.xRichtung);
+    return xg && { ...b, xRichtung: einheit(xg.neu) };
+  };
+  return ersterImBudget([mitN && mitX(mitN), mitN, mitX(e)], (b) => ecken.map((q) => imSystem(b, q)), ecken.map((q) => imSystem(e, q)));
+}
+
+type Art<A extends WerkzeugArt> = Extract<Werkzeug, { art: A }>;
+
+// Werkzeug mit fast achsparallelen Richtungen und Kanten → genau achsparallel (siehe oben); unverändert: dasselbe Objekt
+export function werkzeugAngleichen(w: Werkzeug): Werkzeug {
+  switch (w.art) {
+    case "zylinder": {
+      const a = richtungGleich(w.achse, Math.hypot(w.hoehe, w.radius));
+      return a ? { ...w, achse: a } : w;
+    }
+    case "kegel": {
+      const a = richtungGleich(w.achse, Math.hypot(w.hoehe, Math.max(w.radius1, w.radius2)));
+      return a ? { ...w, achse: a } : w;
+    }
+    case "quader":
+      return w;
+    case "prisma": {
+      // Profil (Ecken unten) und Richtung zusammen: gemessen an den Ecken unten und am Ende der Hochzieh-Richtung
+      const v = vieleckGleich(w.punkte);
+      const r = richtungRund(w.richtung)?.neu ?? null;
+      const ecken = (punkte: readonly Vec3[], richtung: Vec3) => [...punkte, ...punkte.map((p) => plus(p, mal(einheit(richtung), w.hoehe)))];
+      type Vorschlag = { v: typeof v; r: Vec3 | null };
+      const g = ersterImBudget<Vorschlag>([v && r && { v, r }, v && { v, r: null }, r && { v: null, r }], (x) => ecken(x.v?.punkte ?? w.punkte, x.r ?? w.richtung), ecken(w.punkte, w.richtung));
+      if (!g) return w;
+      const punkte = g.v?.punkte ?? w.punkte;
+      // Die Ebene (nur Beschreibung, gebaut wird aus den Ecken) dreht mit, wenn sie das Profil beschrieb
+      const n0 = laenge(w.ebene.normale) > 0 ? einheit(w.ebene.normale) : null;
+      const mit = g.v?.gedreht && n0 && Math.abs(punkt(n0, g.v.normale)) > 1 - 1e-6;
+      const ebene = mit ? { ...w.ebene, ursprung: aufEbene(w.ebene.ursprung, punkte[0], g.v!.normale), normale: punkt(n0, g.v!.normale) < 0 ? mal(g.v!.normale, -1) : g.v!.normale } : w.ebene;
+      return { ...w, ebene, punkte, richtung: g.r ?? w.richtung };
+    }
+    case "achteck": {
+      // Achse und u zusammen: gemessen an den acht Ecken unten und oben
+      if (!(w.r > 0) || !(w.hoehe > 0)) return w; // ungültig – das meldet werkzeugBauen
+      const ecken = (x: Art<"achteck">): Vec3[] => {
+        try {
+          const p = achteckPunkte(x), d = mal(einheit(x.achse), x.hoehe);
+          return [...p, ...p.map((q) => plus(q, d))];
+        } catch {
+          return Array.from({ length: 16 }, (): Vec3 => [Infinity, Infinity, Infinity]); // Achse ∥ u: nie im Budget
+        }
+      };
+      const vorher = ecken(w);
+      if (!vorher.every((p) => p.every(Number.isFinite))) return w; // Achse und u fallen zusammen – meldet werkzeugBauen
+      const a = richtungRund(w.achse)?.neu;
+      const mitA: Art<"achteck"> | null = a ? { ...w, achse: a, u: minus(w.u, mal(einheit(a), punkt(w.u, einheit(a)))) } : null;
+      const mitU = (b: Art<"achteck">): Art<"achteck"> | null => {
+        const u = richtungRund(b.u)?.neu;
+        return u ? { ...b, u } : null;
+      };
+      return ersterImBudget([mitA && mitU(mitA), mitA, mitU(w)], ecken, vorher) ?? w;
+    }
+    case "tropfen": {
+      // Ebene (alle Punkte auf die neue projiziert) und Richtung zusammen: gemessen an den Punkten, am 32-Eck um den
+      // ganzen Kreis des Bogens (schließt ihn ein) und je am Ende der Hochzieh-Richtung
+      const o = w.ebene.ursprung;
+      const alle = [w.bogen.a, w.bogen.m, w.bogen.b, w.spitze, ...w.punkte, ...kreisDurch(w.bogen.a, w.bogen.m, w.bogen.b, 32)];
+      const ng = richtungRund(w.ebene.normale)?.neu ?? null;
+      const r = richtungRund(w.richtung)?.neu ?? null;
+      type Vorschlag = { n: Vec3 | null; r: Vec3 | null };
+      const punkteVon = (x: Vorschlag) => {
+        const auf = (p: Vec3) => (x.n ? aufEbene(p, o, einheit(x.n)) : p), d = mal(einheit(x.r ?? w.richtung), w.hoehe);
+        return alle.flatMap((p) => [auf(p), plus(auf(p), d)]);
+      };
+      const g = ersterImBudget<Vorschlag>([ng && r && { n: ng, r }, ng && { n: ng, r: null }, r && { n: null, r }], punkteVon, punkteVon({ n: null, r: null }));
+      if (!g) return w;
+      if (!g.n) return { ...w, richtung: g.r! };
+      const n = einheit(g.n), auf = (p: Vec3) => aufEbene(p, o, n);
+      return {
+        ...w,
+        ebene: { ursprung: o, normale: g.n, xRichtung: einheit(minus(w.ebene.xRichtung, mal(n, punkt(w.ebene.xRichtung, n)))) },
+        bogen: { a: auf(w.bogen.a), m: auf(w.bogen.m), b: auf(w.bogen.b) },
+        spitze: auf(w.spitze),
+        punkte: w.punkte.map(auf),
+        richtung: g.r ?? w.richtung,
+      };
+    }
+    case "rundquader": {
+      const [mu, mv] = w.mitte;
+      const e = ebeneGleich(w.ebene, quaderEcken(mu - w.breite / 2, mu + w.breite / 2, mv - w.tiefe / 2, mv + w.tiefe / 2, 0, w.hoehe));
+      return e ? { ...w, ebene: e } : w;
+    }
+    case "umriss": {
+      const g = grenzen(w.kontur) ?? { min: [0, 0], max: [0, 0] };
+      const e = ebeneGleich(w.ebene, quaderEcken(g.min[0], g.max[0], g.min[1], g.max[1], 0, w.hoehe));
+      return e ? { ...w, ebene: e } : w;
+    }
+    case "drehprofil": {
+      if (!w.system) return w; // Standard: Z-Achse, genau
+      // Achse und x zusammen: gemessen an den Ecken des Quaders um den Drehkörper (|r| ≤ rmax, z von z0 bis z1; Bögen
+      // mit ihrem ganzen Kreis) im System (x, Achse × x, Achse)
+      let rmax = 0, z0 = Infinity, z1 = -Infinity;
+      const nimm = (r: number, z: number) => {
+        rmax = Math.max(rmax, Math.abs(r));
+        z0 = Math.min(z0, z);
+        z1 = Math.max(z1, z);
+      };
+      let vor = w.profil.start;
+      nimm(...vor);
+      for (const s of w.profil.segmente) {
+        if (s.art === "bogen") {
+          const b = bogenDurch(vor, s.ueber, s.nach);
+          if (b) for (const dz of [-b.radius, b.radius]) nimm(Math.abs(b.mitte[0]) + b.radius, b.mitte[1] + dz);
+          nimm(...s.ueber);
+        }
+        nimm(...s.nach);
+        vor = s.nach;
+      }
+      const ecken = quaderEcken(-rmax, rmax, -rmax, rmax, z0, z1);
+      const punkteVon = (s: DrehSystem) => ecken.map((q) => imSystem({ ursprung: s.ursprung, normale: s.achse, xRichtung: s.x }, q));
+      const a = richtungRund(w.system.achse)?.neu;
+      const mitA: DrehSystem | null = a ? { ...w.system, achse: a, x: einheit(minus(w.system.x, mal(einheit(a), punkt(w.system.x, einheit(a))))) } : null;
+      const mitX = (b: DrehSystem): DrehSystem | null => {
+        const x = richtungRund(b.x)?.neu;
+        return x ? { ...b, x } : null;
+      };
+      const g = ersterImBudget([mitA && mitX(mitA), mitA, mitX(w.system)], punkteVon, punkteVon(w.system));
+      return g ? { ...w, system: g } : w;
+    }
+  }
+}
+
 // Werkzeug → ein Kern-Handle (Körper). Prüft die Maße nicht neu – das tun Planer und Kern (ungueltige_eingabe).
-export async function werkzeugBauen(kern: KernV2, w: Werkzeug, o: BauHilfe = {}): Promise<Gebaut> {
+// Fast achsparallele Werkzeuge werden vorher angeglichen (werkzeugAngleichen); Cache-Schlüssel und Sollvolumen
+// (werkzeugSchluessel, werkzeugVolumen) bleiben bei den Daten des Aufrufers.
+export async function werkzeugBauen(kern: KernV2, eingabe: Werkzeug, o: BauHilfe = {}): Promise<Gebaut> {
+  const w = werkzeugAngleichen(eingabe);
   const opt = { signal: o.signal };
   const zwischen: Handle[] = [];
   const neu = (h: Handle) => {
@@ -98,7 +368,7 @@ export async function werkzeugBauen(kern: KernV2, w: Werkzeug, o: BauHilfe = {})
       if (!(w.r > 0) || !(w.hoehe > 0)) throw fehler("Achteck: Inkreis und Höhe müssen größer als 0 sein");
       return { handle: await ziehen(await kurve({ art: "polylinie", punkte: achteckPunkte(w), geschlossen: true }), w.hoehe, einheit(w.achse)), zwischen };
     case "tropfen": {
-      // Exakt: Bogen unten herum + zwei Geraden zur Spitze → Region → hochziehen (Sonde bohrung.md §0)
+      // Exakt: Bogen unten herum + zwei Geraden zur Spitze → Region → hochziehen (Sonde)
       const kurven = [
         await kurve({ art: "bogen3", a: w.bogen.a, m: w.bogen.m, b: w.bogen.b }),
         await kurve({ art: "linie", a: w.bogen.b, b: w.spitze }),
@@ -123,7 +393,7 @@ export async function werkzeugBauen(kern: KernV2, w: Werkzeug, o: BauHilfe = {})
   }
 }
 
-// Cache-Schlüssel: die Werkzeugdaten selbst (gleiche Zahlen ⇒ gleiches Werkzeug). Mit Rolle, wie bisher in P10.
+// Cache-Schlüssel: die Werkzeugdaten selbst (gleiche Zahlen ⇒ gleiches Werkzeug). Mit Rolle, wie bisher in der Bohrung.
 export const werkzeugSchluessel = (w: Werkzeug): string => `w|${JSON.stringify(w)}`;
 
 // Analytisches Volumen (mm³) – Sollwert für Tests, nie aus dem Kern
@@ -161,7 +431,7 @@ function vektorFlaeche(p: readonly Vec3[]): Vec3 {
 // ── Handle-Eigentum ────────────────────────────────────────────────────────────────────────────────────────
 
 let lebendQuelle: (() => Iterable<Handle>) | null = null;
-const caches = new Set<Werkzeugbau>(); // Teil-Caches mit Einträgen (für sicherFreigeben und K6)
+const caches = new Set<Werkzeugbau>(); // Teil-Caches mit Einträgen (für sicherFreigeben und den Speicher-Neustart)
 
 // Die lebend-Menge (Szene ∪ Verlauf mit allen Ständen ∪ Merkmal-Basen ∪ Regionen) einrichten – einmal in der
 // Oberfläche (app/zustand.ts), in Tests nach Bedarf; null nimmt sie weg (dann gibt sicherFreigeben nichts frei).
@@ -183,15 +453,15 @@ export async function sicherFreigeben(kern: KernV2, handles: Iterable<Handle>, o
   const frei = kandidaten.filter((h) => !schutz.has(h));
   if (!frei.length) return [];
   // Ungenutzte Cache-Einträge dieser Handles vorher vergessen – sonst lieferte ein späterer Treffer ein totes Handle
-  // (GPT-Fund W1-6)
+  //
   const weg = new Set(frei);
   for (const c of caches) c.entfernen(weg);
   await kern.anfrage("freigeben", { handles: frei });
   return frei;
 }
 
-// K6 (kern2/client.ts vorNeustart): alle Teil-Caches leeren. Zurück kommen die Handles, die K6 nicht retten muss –
-// nur solche, die nach §1.3 Nr. 15 frei sein dürften (nicht übernommen, nicht lebend). Ohne lebend-Quelle: keine.
+// kern2/client.ts vorNeustart: alle Teil-Caches leeren. Zurück kommen die Handles, die der Speicher-Neustart
+// nicht retten muss – nur solche, die nach der Eigentumsregel frei sein dürften (nicht übernommen, nicht lebend). Ohne lebend-Quelle: keine.
 export function teilCacheLeeren(): Handle[] {
   const weg: Handle[] = [];
   for (const c of [...caches]) weg.push(...c.vergessen());
@@ -403,10 +673,10 @@ export class Werkzeugbau implements TeilCache {
     return this.freigeben(weg);
   }
 
-  // K6: vergessen ohne K0 (der alte Worker geht ohnehin). Zurück: was K6 nicht retten muss – alles Nicht-Übernommene
+  // vergessen ohne K0 (der alte Worker geht ohnehin). Zurück: was K6 nicht retten muss – alles Nicht-Übernommene
   // ohne Sitzung. Von einer Sitzung gehaltene Einträge (neustarten() mitten im Lauf) bleiben samt Handle im Cache; K6
   // rettet sie, weil der Aufrufer belegte Handles lebend nennt (aufraeumen). Läuft noch ein Bau, bleiben auch die
-  // übrigen eigenen Handles ungenannt – welche davon seine Zwischenstände sind, weiß nur der Bau (GPT-Fund Integration W1).
+  // übrigen eigenen Handles ungenannt – welche davon seine Zwischenstände sind, weiß nur der Bau.
   vergessen(): Handle[] {
     const laeuft = [...this.eintraege.values()].some((e) => e.handle === undefined);
     const weg = new Set(laeuft ? [] : this.eigene);
@@ -452,7 +722,7 @@ export function verdraengtFreigeben(k: Kontext, handles: Iterable<Handle>): Prom
   return sicherFreigeben(k.kern, hs, { lebend: handlesVon(k.zustand().szene) }).catch(() => []);
 }
 
-// ── Überstand-Prüfer (§1.3 Nr. 10, rein) ───────────────────────────────────────────────────────────────────
+// ── Überstand-Prüfer (rein) ───────────────────────────────────────────────────────────────────
 
 export interface KoerperEbene {
   punkt: Vec3; // ein Punkt der Fläche

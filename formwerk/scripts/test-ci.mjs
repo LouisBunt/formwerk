@@ -13,11 +13,12 @@
 //   npm run test:ci -- --nur=gehaeuse,vase  nur Stufen, deren Befehl eines der Wörter enthält
 //   npm run test:ci -- --liste              nur zeigen, was liefe
 //
-// Bekannte Zeit-Wackler (Zeitgrenzen auf geteilten Runnern) bekommen einen zweiten Versuch; FORMWERK_ZEITFAKTOR
-// (scripts/zeitbudget.ts) macht ihre Grenzen zusätzlich großzügiger.
+// Jede Stufe läuft genau einmal: Zeitgrenzen gleichen die Last selbst aus (scripts/zeitbudget.ts), FORMWERK_ZEITFAKTOR
+// macht sie auf geteilten Runnern zusätzlich großzügiger.
 import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { pruefen as kernPruefen } from '../../native/kern2/kennung.mjs'
 
 const ordner = fileURLToPath(new URL('..', import.meta.url))
 const paket = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
@@ -29,10 +30,8 @@ const ADDON = process.env.FW_ADDON_PATH ?? fileURLToPath(new URL('../../native/b
 const ohneNativ = process.env.FORMWERK_OHNE_NATIV === '1' || !existsSync(ADDON)
 const imCi = Boolean(process.env.CI)
 
-// Stufen, die auf geteilten Runnern an Zeitgrenzen wackeln: ein zweiter Versuch, mit Hinweis.
-const WACKLER = ['scripts/gehaeuse-test.ts', 'scripts/drehknopf-test.ts', 'scripts/greifen-test.ts', 'scripts/skizze-test.ts', 'scripts/loeser-test.ts']
 // Zusätze nur in der CI: text-test prüft sonst jede installierte Systemschrift (Korpus) – auf dem Runner sind das
-// andere Schriften als auf Louis' Rechner; der Rest des Tests läuft gleich.
+// andere Schriften als auf einem Arbeitsrechner; der Rest des Tests läuft gleich.
 const CI_ZUSATZ = { 'scripts/text-test.ts': ['--ohne-korpus'] }
 // Zusätze in jedem test:ci-Lauf: die Referenzteile-Prüfung (Oracle) ohne OpenSCAD – die CI hat es nicht, und lokal hinge
 // das Ergebnis sonst davon ab, ob es installiert ist. Den nativen Kern lässt sie bei FORMWERK_OHNE_NATIV=1 selbst aus.
@@ -58,6 +57,7 @@ const laufen = []
 const weg = []
 for (const stufe of alle) {
   if (ohneNativ && /--kern=nativ\b/.test(stufe)) weg.push([stufe, 'nativer Kern'])
+  else if (/kennung\.mjs --pruefen\b/.test(stufe)) weg.push([stufe, 'Kern-Prüfung steht am Anfang dieses Laufs'])
   else if (flag('--ohne-typecheck') && /^tsc --noEmit\b/.test(stufe)) weg.push([stufe, 'Typprüfung eigener Schritt'])
   else if (nur.length && !nur.some((w) => stufe.includes(w))) continue
   else laufen.push(stufe)
@@ -72,11 +72,29 @@ function mitZusatz(stufe) {
   return stufe
 }
 
+// --nur ohne Treffer ist ein Tippfehler, kein grüner Lauf („0/0 Stufen grün“ sähe aus wie bestanden)
+if (nur.length && laufen.length === 0) {
+  const nativ = weg.filter(([stufe, grund]) => grund === 'nativer Kern' && nur.some((w) => stufe.includes(w)))
+  console.error(`test:ci: --nur=${nur.join(',')} trifft keine Stufe${nativ.length ? ` ohne nativen Kern (${nativ.length} passende brauchen ihn)` : ''}. Gesucht wird im Befehl der Stufe, also im Dateinamen (z. B. vase, rahmen-ui) – alle Stufen zeigt: npm run test:ci -- --liste`)
+  process.exit(1)
+}
+
 console.log(`test:ci – ${laufen.length} Stufen${ohneNativ ? ` (ohne nativen Kern: ${process.env.FORMWERK_OHNE_NATIV === '1' ? 'FORMWERK_OHNE_NATIV=1' : 'kein Addon gebaut'})` : ''}`)
 for (const [stufe, grund] of weg) console.log(`  ⏭ übersprungen (${grund}): ${stufe}`)
 if (flag('--liste')) {
   for (const stufe of laufen) console.log(`  • ${mitZusatz(stufe)}`)
   process.exit(0)
+}
+
+// Mit nativem Kern: nur einer, der aus den Quellen dieses Baums gebaut ist (native/kern2/kennung.mjs) – sonst liefen
+// alle nativen Stufen gegen alte Kern-Semantik (in Worktrees zeigt native/build oft auf einen älteren Bau)
+if (!ohneNativ) {
+  const kern = kernPruefen(ADDON)
+  if (!kern.ok) {
+    console.error(`\ntest:ci: ${kern.text}\n(Ohne nativen Kern prüfen: FORMWERK_OHNE_NATIV=1 npm run test:ci)`)
+    process.exit(1)
+  }
+  console.log(`  nativer Kern ${kern.kennung?.slice(0, 12) ?? '(ohne Kennung)'}${kern.ungeprueft ? ' – UNGEPRÜFT (FW_KERN_UNGEPRUEFT=1)' : ' passt zu den Quellen'}: ${kern.addon}`)
 }
 
 const bin = fileURLToPath(new URL('../node_modules/.bin', import.meta.url))
@@ -85,16 +103,11 @@ const rot = []
 const t0 = Date.now()
 for (const stufe of laufen) {
   const befehl = mitZusatz(stufe)
-  const versuche = WACKLER.some((w) => stufe.includes(w)) ? 2 : 1
-  let ok = false
-  for (let v = 1; v <= versuche && !ok; v++) {
-    if (v > 1) console.log(`\n⚠ bekannter Zeit-Wackler – zweiter Versuch: ${befehl}`)
-    console.log(`\n▶ ${befehl}`)
-    const t = Date.now()
-    const r = spawnSync('sh', ['-c', befehl], { cwd: ordner, env, stdio: 'inherit' })
-    ok = r.status === 0
-    console.log(`${ok ? '✔' : '✖'} ${befehl} (${((Date.now() - t) / 1000).toFixed(1)} s)`)
-  }
+  console.log(`\n▶ ${befehl}`)
+  const t = Date.now()
+  const r = spawnSync('sh', ['-c', befehl], { cwd: ordner, env, stdio: 'inherit' })
+  const ok = r.status === 0
+  console.log(`${ok ? '✔' : '✖'} ${befehl} (${((Date.now() - t) / 1000).toFixed(1)} s)`)
   if (!ok) {
     rot.push(befehl)
     if (flag('--sofort')) break

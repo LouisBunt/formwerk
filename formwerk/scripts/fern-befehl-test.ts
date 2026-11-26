@@ -2,7 +2,7 @@
 // Aufrufe gehen wie vom Kleber durch den Verteiler (strenge Params, Sperre). Jedes Beispiel der Skript-Hilfe
 // (src/befehle/skript.ts) läuft als Test und trifft Anzahl, Volumen, Hüllquader und Regionen; dazu die Fehlerpfade:
 // antworten_fehlen (Kern-Handles danach wie vorher), antwort_passt_nicht (Form, k.ablehnen, Punkt neben der Fläche),
-// belegt, Abbruch durch Louis, offenLassen + befehl.antworten, Frist, Zeitlimit, Verbindung weg, Abbruch mitten im
+// belegt, Abbruch durch den Nutzer, offenLassen + befehl.antworten, Frist, Zeitlimit, Verbindung weg, Abbruch mitten im
 // Kernrechnen, eine werfende Vorschau, erwarteterStand nach dem Warten, Auswahl-Vorgabe als eigener Schritt.
 //   node scripts/fern-befehl-test.ts [--kern=nativ]
 import assert from "node:assert/strict";
@@ -40,21 +40,22 @@ grundwerkzeugeAnmelden();
 (await import("../src/werkzeuge/transform.ts")).transformAnmelden();
 (await import("../src/werkzeuge/export.ts")).exportAnmelden();
 bohrungAnmelden();
+(await import("../src/werkzeuge/loch.ts")).lochAnmelden(); // rundes Loch
 (await import("../src/erzeuger/magnet/befehl.ts")).magnetAnmelden();
 (await import("../src/erzeuger/bajonett/befehl.ts")).bajonettAnmelden();
 (await import("../src/erzeuger/scharnier/befehl.ts")).scharnierAnmelden();
-(await import("../src/erzeuger/vase/befehl.ts")).vaseAnmelden();
+await (await import("./zellen-plugin.ts")).zellenPluginLaden("vase"); // die Vase ist ein Zell-Plugin (plugins/vase)
 (await import("../src/stempel/befehl.ts")).stempelAnmelden();
 (await import("../src/erzeuger/inlay/befehl.ts")).inlayAnmelden();
 (await import("../src/erzeuger/gehaeuse/befehl.ts")).gehaeuseAnmelden();
 (await import("../src/relief/befehl.ts")).reliefAnmelden();
-(await import("../src/erzeuger/gridfinity/befehl.ts")).gridfinityAnmelden();
+await (await import("./zellen-plugin.ts")).zellenPluginLaden("gridfinity"); // Zell-Plugin (plugins/gridfinity)
 (await import("../src/werkzeuge/ausschnitt.ts")).ausschnittAnmelden();
-(await import("../src/werkzeuge/armierung.ts")).armierungAnmelden(); // F9
-(await import("../src/werkzeuge/ebenen.ts")).ebenenBefehleAnmelden(); // F11 A2: Konstruktionsebenen
+(await import("../src/werkzeuge/armierung.ts")).armierungAnmelden(); // Armierung
+(await import("../src/werkzeuge/ebenen.ts")).ebenenBefehleAnmelden(); // Konstruktionsebenen
 (await import("../src/zerleger/befehl.ts")).zerlegerAnmelden(); // 0.95 STL-Zerleger
 (await import("../src/werkzeuge/kollision.ts")).kollisionAnmelden(); // 1.1 Kollisionen prüfen
-(await import("../src/skizze/befehle.ts")).skizzenBefehleAnmelden(); // F11 B7: Skizzenbefehle fernfähig
+(await import("../src/skizze/befehle.ts")).skizzenBefehleAnmelden(); // Skizzenbefehle fernfähig
 if (!(await (await import("../src/skizze/modell.ts")).loeserLaden())) throw new Error("Löser lädt nicht");
 regionenStarten();
 (await import("../src/app/ebenen.ts")).ebenenStarten();
@@ -161,7 +162,7 @@ async function huelle(r: BefehlErgebnis): Promise<{ min: Vec3; max: Vec3 }> {
   const max: Vec3 = [-Infinity, -Infinity, -Infinity];
   for (const id of [...r.neu, ...r.geaendert]) {
     const o = zustand.peek().szene.objekte.get(id)!;
-    if (o.art === "mass") continue; // F11 B3: ein Maß-Objekt hat keine Geometrie
+    if (o.art === "mass") continue; // ein Maß-Objekt hat keine Geometrie
     const g = await objektGeometrie(o);
     assert.ok(g, `${id}: ohne Geometrie`);
     for (let i = 0; i < 3; i++) {
@@ -225,7 +226,7 @@ await test("Skript-Hilfe: jeder gebaute Befehl hat skript oder fern:false, Beisp
     assert.ok(beispiel.erwartet, `${name}: ohne erwartet ist das Beispiel kein Test`);
     // Anzahl und Volumen allein merken vertauschte Achsen, falsche Radien oder offene statt geschlossene Züge nicht
     const e = beispiel.erwartet;
-    // Konstruktionsebenen haben keine Hülle – ihr Beispiel nennt Ursprung und Normale (F11 A2)
+    // Konstruktionsebenen haben keine Hülle – ihr Beispiel nennt Ursprung und Normale
     if ((e.neu ?? 0) > 0 || (e.geaendert ?? 0) > 0) assert.ok((e.min && e.max) || e.ebene, `${name}: erzeugt oder ändert etwas – Hüllquader (min/max) bzw. Ebene fehlt`);
     if (id.startsWith("kurven.")) assert.ok(e.regionen !== undefined, `${name}: Kurven-Beispiel ohne regionen`);
   }
@@ -263,8 +264,8 @@ async function beispielAusfuehren(id: string, b: SkriptBeispiel): Promise<Befehl
   return befehlRufen({ id, ...(b.parameter ? { parameter: b.parameter } : { antworten: b.antworten }), ...(auswahl && { auswahl }) });
 }
 
-// Gemerkte Wahl wie nach Louis' letzter Bohrung (Tropfen an, Gegenseite, M8 grob …): die Beispiele müssen trotzdem
-// stimmen – sie setzen alles, was zählt, selbst
+// Gemerkte Wahl wie nach einer früheren Bohrung im Fenster (Tropfen an, Gegenseite, M8 grob …): die Beispiele müssen
+// trotzdem stimmen – sie setzen alles, was zählt, selbst
 bohrungMerken({ groesse: "M8", typ: "zylinderkopf", passung: "lose", seite: "gegenueber", mutter: true, tropfen: "an", ende: "alles" });
 for (const { id, nr, beispiel } of alleBeispiele()) {
   await test(`Beispiel ${id} #${nr + 1}: ${beispiel.ergebnis}`, async () => {
@@ -304,7 +305,7 @@ for (const { id, nr, beispiel } of alleBeispiele()) {
 }
 
 // Die Bohrung hat EINE Frage in Schleife: ein Ort daneben darf ein Skript nicht still mit einem Loch weniger
-// durchlaufen lassen (kritik §1.2 Nr. 12) – und offen gelassen zeigt die Frage Gruppen und Maße wie die Leiste
+// durchlaufen lassen – und offen gelassen zeigt die Frage Gruppen und Maße wie die Leiste
 await test("Bohrung per Fern: Ort daneben → antwort_passt_nicht (art befehl, nichts gebohrt); offen: Gruppen, Info, zurueck, fertig", async () => {
   await neueSzene();
   const platte = (await befehlRufen({ id: "koerper.quader", antworten: ["@0,0,0", "20 20", "10"] })).neu[0];
@@ -361,7 +362,8 @@ await test("Punkt auf einer Körperfläche: Kurve liegt in der Fläche, Hochzieh
   const r = await befehlRufen({ id: "kurven.rechteck", antworten: [`@5,5,10|${platte}|${oben.tags[0]}`, "5 5"] });
   assert.ok(nahe(r.objekte[0].ebene!.ursprung[2], 10), "Rechteck nicht auf der Oberseite");
   const h = await befehlRufen({ id: "koerper.hochziehen", antworten: ["3"], auswahl: { objekte: r.neu } });
-  // F11 B1: die Skizze der Oberseite folgt der neuen Geometrie (Bezug auf den Nachfolger der Fläche) und zählt mit
+  // Skizze auf der Fläche: die Skizze der Oberseite folgt der neuen Geometrie (Bezug auf den Nachfolger der Fläche) und
+  // zählt mit
   assert.deepEqual([h.neu, h.geaendert], [[], [platte, ...r.neu]], "auf der Fläche: mit der Platte vereint");
   assert.ok(nahe(await volumen(h), 4000 + 75));
   // Region-Id aus dem Ergebnis gleich als Punkt (ohne Auswahl fragt Hochziehen nach der Region)
@@ -373,7 +375,7 @@ await test("Punkt auf einer Körperfläche: Kurve liegt in der Fläche, Hochzieh
   // Punkt daneben: Hochziehen fragt erneut nach der Region – die Höhe passt dann nicht (nichts geht still durch)
   const d = await fehler("befehl.ausfuehren", { id: "koerper.hochziehen", antworten: ["@100,100,0", "10"], auswahl: { objekte: [] } }, "antwort_passt_nicht");
   assert.equal(d.daten.index, 1);
-  assert.match(d.daten.anforderung.hinweis, /Region/);
+  assert.match(d.daten.anforderung.hinweis, /Region/); // Werkstatt-Wort („Geführt“: „Gezeichnete Fläche“)
   aufgeraeumt("Fläche");
 });
 
@@ -592,7 +594,7 @@ await test("Vorbedingungen: unbekannt (mit Vorschlag), verboten (stattdessen), n
   assert.equal((await fehler("befehl.ausfuehren", { id: "datei.exportieren" }, "verboten")).daten.stattdessen, "export.datei");
   assert.equal((await fehler("befehl.ausfuehren", { id: "bearbeiten.rueckgaengig" }, "verboten")).daten.stattdessen, "verlauf.rueckgaengig");
   assert.equal("stattdessen" in (await fehler("befehl.ausfuehren", { id: "ansicht.leistungsHud" }, "verboten")).daten, false);
-  // Nicht gebaut: eine nur hier angemeldete Id ohne Ausführung (seit F11 A3 ist transform.drehen gebaut)
+  // Nicht gebaut: eine nur hier angemeldete Id ohne Ausführung (transform.drehen ist inzwischen gebaut)
   befehlAnmelden({ id: "test.spaeter", name: "spaeter", suchbegriffe: [], gruppe: "messen", typ: "werkzeug", kategorie: "bearbeiten", symbol: "·", beschreibung: "Test", nichtInLeiste: true });
   assert.equal((await fehler("befehl.ausfuehren", { id: "test.spaeter" }, "nicht_gebaut")).daten.id, "test.spaeter");
   assert.equal((await fehler("befehl.ausfuehren", { id: "koerper.quader", erwarteterStand: 1 }, "stand_veraltet")).daten.stand, stand.peek());
@@ -608,7 +610,7 @@ await test("Vorbedingungen: unbekannt (mit Vorschlag), verboten (stattdessen), n
   aufgeraeumt("Vorbedingungen");
 });
 
-await test("erwarteterStand gilt beim Start: ändert Louis die Szene, während der Aufruf auf den Kern wartet → stand_veraltet", async () => {
+await test("erwarteterStand gilt beim Start: ändert der Nutzer die Szene, während der Aufruf auf den Kern wartet → stand_veraltet", async () => {
   await neueSzene();
   await befehlRufen({ id: "koerper.quader", antworten: ["@0,0,0", "20 20", "10"] });
   const s = stand.peek();
@@ -617,7 +619,7 @@ await test("erwarteterStand gilt beim Start: ändert Louis die Szene, während d
   try {
     await schlaf(20);
     assert.equal(aktiv.peek(), null, "noch nicht gestartet");
-    assert.ok(rueckgaengig(), "Louis: Rückgängig-Knopf (kein Befehl aktiv, also kein Wächter)");
+    assert.ok(rueckgaengig(), "Nutzer: Rückgängig-Knopf (kein Befehl aktiv, also kein Wächter)");
   } finally {
     kernBereit.value = true;
   }
@@ -654,7 +656,7 @@ await test("Auswahl-Vorgabe ist ein eigener Schritt: scheitert der Befehl danach
   aufgeraeumt("Auswahl-Schritt");
 });
 
-await test("Louis hat Vorrang: sein Befehl → belegt (Auswahl bleibt); laufendenAbbrechen bricht ihn mit „fern“ ab", async () => {
+await test("Der Nutzer hat Vorrang: sein Befehl → belegt (Auswahl bleibt); laufendenAbbrechen bricht ihn mit „fern“ ab", async () => {
   await neueSzene();
   const nutzer = starten("kurven.rechteck");
   for (let i = 0; i < 100 && !anforderung.peek(); i++) await schlaf(2);
@@ -662,7 +664,7 @@ await test("Louis hat Vorrang: sein Befehl → belegt (Auswahl bleibt); laufende
   const b = await fehler("befehl.ausfuehren", { id: "koerper.quader", antworten: ["@0,0,0", "10", "10"], auswahl: { objekte: [] } }, "belegt");
   assert.deepEqual(b.daten.befehl, { id: "kurven.rechteck", name: "Rechteck", quelle: "nutzer" });
   assert.match(b.daten.hinweis, /laufendenAbbrechen/);
-  assert.equal(aktiv.peek()?.id, "kurven.rechteck", "Louis' Befehl läuft weiter");
+  assert.equal(aktiv.peek()?.id, "kurven.rechteck", "der Befehl des Nutzers läuft weiter");
   assert.equal(zustand.peek().auswahl, auswahlVorher, "die Auswahl-Vorgabe wird erst nach der Prüfung gesetzt");
   const r = await befehlRufen({ id: "koerper.quader", antworten: ["@0,0,0", "10", "10"], laufendenAbbrechen: true });
   assert.equal(r.neu.length, 1);
@@ -731,21 +733,21 @@ await test("offenLassen: passt eine Antwort nicht oder lehnt der Befehl ab → w
   aufgeraeumt("offen abgelehnt");
 });
 
-await test("Abbruch durch Louis: Esc beendet offenen und laufenden Fernbefehl; ein neuer Befehl von ihm ebenso", async () => {
+await test("Abbruch durch den Nutzer: Esc beendet offenen und laufenden Fernbefehl; ein neuer Befehl von ihm ebenso", async () => {
   await neueSzene();
   await befehlRufen({ id: "koerper.quader", antworten: ["@0,0,0"], offenLassen: true });
   abbrechen("nutzer"); // Esc in tastatur.ts
   await bisFrei("Esc");
   assert.equal(fernOffen.peek(), null);
   const m = await rufen("meldungen.lesen");
-  assert.ok(m.meldungen.some((x) => x.quelle === "fern" && x.text.includes("Louis (Esc)")), "steht in den Meldungen");
+  assert.ok(m.meldungen.some((x) => x.quelle === "fern" && x.text.includes("Nutzer (Esc)")), "steht in den Meldungen");
   const e = await fehler("befehl.antworten", { antworten: ["60 40", "5"] }, "abgebrochen");
   assert.deepEqual([e.daten.durch, e.daten.verbraucht], ["nutzer", 1]);
   await fehler("befehl.antworten", { antworten: ["5"] }, "nicht_gefunden"); // nur einmal gemeldet
   assert.equal(zustand.peek().szene.objekte.size, 0);
 
   await befehlRufen({ id: "koerper.quader", antworten: ["@0,0,0"], offenLassen: true });
-  const nutzer = starten("kurven.kreis"); // Louis startet etwas anderes
+  const nutzer = starten("kurven.kreis"); // der Nutzer startet etwas anderes
   for (let i = 0; i < 200 && aktiv.peek()?.id !== "kurven.kreis"; i++) await schlaf(2);
   assert.equal(aktiv.peek()?.quelle, "nutzer");
   assert.equal(fernSteuert.peek(), null);
@@ -769,7 +771,7 @@ await test("Abbruch durch Louis: Esc beendet offenen und laufenden Fernbefehl; e
 });
 
 // Esc über die echte Tastatur (app/tastatur.ts) statt abbrechen() direkt. Ferngesteuert zeigt Kopf.tsx keine
-// Ausklappliste; steht offeneListe noch (Louis hatte sie aufgeklappt), darf das erste Esc nicht erst die
+// Ausklappliste; steht offeneListe noch (der Nutzer hatte sie aufgeklappt), darf das erste Esc nicht erst die
 // unsichtbare Liste schließen – sonst täte es für ihn scheinbar nichts. Gegenprobe: selbst bedient schließt das
 // erste Esc nur die Liste, erst das zweite bricht ab.
 await test("Esc bei offener Ausklappliste: ferngesteuert bricht schon das erste ab, selbst bedient schließt es die Liste", async () => {
@@ -891,7 +893,7 @@ await test("Abbruch mitten im Kernrechnen (Boolean mit 20 Zylindern): abgebroche
   assert.equal(await handleZahl("nachher"), handles, "Vorschau- und Welt-Handles im Kern nicht freigegeben");
 });
 
-await test("befehl.abbrechen: nur Fernbefehle, nie Louis'; ein fremder Client erfährt es beim nächsten befehl.antworten", async () => {
+await test("befehl.abbrechen: nur Fernbefehle, nie die des Nutzers; ein fremder Client erfährt es beim nächsten befehl.antworten", async () => {
   await neueSzene();
   assert.deepEqual(await rufen("befehl.abbrechen"), { abgebrochen: false, befehl: null });
   const nutzer = starten("kurven.kreis");
@@ -956,12 +958,12 @@ await test("Nutzer-Starts bleiben ohne Fern-Anzeige", async () => {
 });
 
 
-// ══ F11 B7: Skizzen fernfähig ════════════════════════════════════════════════════════════════════════════
+// ══ Skizzen fernfähig ════════════════════════════════════════════════════════════════════════════════════
 type SkizzeKurz = { freiheitsgrade: number; status: string; text: string; anzahl: { elemente: number; bedingungen: number; masse: number }; elemente: { n: number; typ: string; a?: number[]; b?: number[]; mitte?: number[]; radius?: number }[]; konflikte?: unknown[] };
 const skizzeInfo = async (ref = "Skizze 1") => ((await rufen("objekt.info", { id: ref, detail: "kurz" })) as unknown as { skizze: SkizzeKurz }).skizze;
 const el = (tag: number | number[], objekt = "Skizze 1") => (Array.isArray(tag) ? { objekt, art: "element", tags: tag } : { objekt, art: "element", tag });
 
-await test("B7 teile.suchen art element: Typ, extrem, naechsteZu, Länge; falsche Filter und Nummern", async () => {
+await test("Skizze: teile.suchen art element: Typ, extrem, naechsteZu, Länge; falsche Filter und Nummern", async () => {
   await neueSzene();
   await befehlRufen({ id: "kurven.rechteck", antworten: ["@0,0,0", "40 20"] });
   const t = await rufen("teile.suchen", { objekt: "Skizze 1", art: "element", filter: { typ: "linie" } });
@@ -975,7 +977,7 @@ await test("B7 teile.suchen art element: Typ, extrem, naechsteZu, Länge; falsch
   const ohne = await rufen("teile.suchen", { art: "element", filter: { typ: "linie", richtung: [1, 0, 0] } });
   assert.deepEqual(ohne.treffer.map((x) => [x.tag, x.typ, x.laenge]), [[5, "linie", 40], [7, "linie", 40]]);
   assert.ok(ohne.treffer.every((x) => x.objekt), "ohne objekt: Treffer tragen ihre Skizze");
-  // Richtung mit eigener Winkeltoleranz (Review): eine um 3° geneigte Linie trifft nur mit 5°
+  // Richtung mit eigener Winkeltoleranz: eine um 3° geneigte Linie trifft nur mit 5°
   await befehlRufen({ id: "kurven.polylinie", antworten: ["@0,30,0", `@20,${30 + 20 * Math.tan((3 * Math.PI) / 180)},0`, "fertig"] });
   assert.equal((await rufen("teile.suchen", { art: "element", filter: { typ: "linie", richtung: [1, 0, 0], z: 0, in: { min: [-1, 29, -1], max: [21, 32, 1] } } })).anzahl, 0);
   assert.equal((await rufen("teile.suchen", { art: "element", filter: { typ: "linie", richtung: [1, 0, 0], winkelToleranz: 5, in: { min: [-1, 29, -1], max: [21, 32, 1] } } })).anzahl, 1);
@@ -988,10 +990,10 @@ await test("B7 teile.suchen art element: Typ, extrem, naechsteZu, Länge; falsch
   await fehler("auswahl.setzen", { teile: [el(99)] }, "nicht_gefunden");
   const d = await fehler("befehl.ausfuehren", { id: "skizze.bedingung", auswahl: { objekte: ["Skizze 1"] }, antworten: ["art=waagrecht", "@1,1,0|Skizze 1|99", "fertig"] }, "antwort_passt_nicht");
   assert.match(d.daten.grund, /Element 99 gibt es in „Skizze 1“/);
-  aufgeraeumt("B7 teile.suchen");
+  aufgeraeumt("Skizze teile.suchen");
 });
 
-await test("B7 objekt.info einer Skizze: Status, Freiheitsgrade, Elemente in Welt; auswahl.setzen und Ergebnis zeigen Elemente", async () => {
+await test("Skizze: objekt.info einer Skizze: Status, Freiheitsgrade, Elemente in Welt; auswahl.setzen und Ergebnis zeigen Elemente", async () => {
   await neueSzene();
   await befehlRufen({ id: "kurven.rechteck", antworten: ["@0,0,0", "40 20"] });
   const s = await skizzeInfo();
@@ -1006,10 +1008,10 @@ await test("B7 objekt.info einer Skizze: Status, Freiheitsgrade, Elemente in Wel
   const a = await rufen("auswahl.setzen", { teile: [el([5, 6])] });
   assert.deepEqual(a.auswahl.teile.map((t) => [t.art, t.tag]), [["element", 5], ["element", 6]]);
   await rufen("auswahl.setzen", { modus: "leeren" });
-  aufgeraeumt("B7 objekt.info");
+  aufgeraeumt("Skizze objekt.info");
 });
 
-await test("B7 Halterplatte per Fern: fest + Maße (Teile, dann Wert) → voll bestimmt, Ecken R5, Bohrung konzentrisch Ø 6,4, Maß ändern, Bedingung löschen → +1", async () => {
+await test("Skizze: Halterplatte per Fern: fest + Maße (Teile, dann Wert) → voll bestimmt, Ecken R5, Bohrung konzentrisch Ø 6,4, Maß ändern, Bedingung löschen → +1", async () => {
   await neueSzene();
   await befehlRufen({ id: "kurven.rechteck", antworten: ["@0,0,0", "58 39"] });
   await befehlRufen({ id: "skizze.bedingung", parameter: { art: "fest", elemente: el(1) } });
@@ -1049,10 +1051,10 @@ await test("B7 Halterplatte per Fern: fest + Maße (Teile, dann Wert) → voll b
   const gleich = voll.skizze.bedingungen.find((b) => b.art === "gleich")!;
   await befehlRufen({ id: "bearbeiten.loeschen", auswahl: { teile: [el(gleich.n)] } });
   assert.equal((await skizzeInfo()).freiheitsgrade, 1);
-  aufgeraeumt("B7 Halterplatte");
+  aufgeraeumt("Skizze Halterplatte");
 });
 
-await test("B7 Widerspruch per Fern: waagrecht an einer senkrechten Linie → befehl_fehler, Skizze unverändert; Versatz über parameter", async () => {
+await test("Skizze: Widerspruch per Fern: waagrecht an einer senkrechten Linie → befehl_fehler, Skizze unverändert; Versatz über parameter", async () => {
   await neueSzene();
   await befehlRufen({ id: "kurven.rechteck", antworten: ["@0,0,0", "40 20"] });
   const vorher = [...zustand.peek().szene.objekte.values()][0]!;
@@ -1060,10 +1062,10 @@ await test("B7 Widerspruch per Fern: waagrecht an einer senkrechten Linie → be
   assert.match(f.text, /widerspricht|schon bestimmt/);
   assert.equal(zustand.peek().szene.objekte.get(vorher.id), vorher, "Skizze unverändert (nur die Auswahl ist ein Schritt)");
   await fehler("befehl.ausfuehren", { id: "kurven.versatz", parameter: { element: { objekt: "Skizze 1", art: "flaeche", tag: 1 }, abstand: 2 } }, "nicht_gefunden"); // eine Skizze hat keine Flächen
-  aufgeraeumt("B7 Widerspruch");
+  aufgeraeumt("Skizze Widerspruch");
 });
 
-await test("B7 Fern adressiert Skizze B, während Louis Skizze A offen hat: B wird geändert, A bleibt", async () => {
+await test("Skizze: Fern adressiert Skizze B, während der Nutzer Skizze A offen hat: B wird geändert, A bleibt", async () => {
   await neueSzene();
   await befehlRufen({ id: "kurven.rechteck", antworten: ["@0,0,0", "40 20"] }); // Skizze 1 auf dem Boden
   const q = (await befehlRufen({ id: "koerper.quader", antworten: ["@100,0,0", "20 20", "10"] })).neu[0]!;
@@ -1080,10 +1082,10 @@ await test("B7 Fern adressiert Skizze B, während Louis Skizze A offen hat: B wi
   assert.equal(zustand.peek().szene.objekte.get(a!.id), a, "die offene Skizze bleibt");
   const s2 = (await rufen("objekt.info", { id: b!.id })) as unknown as { skizze: { bedingungen: { art: string }[] } };
   assert.deepEqual(s2.skizze.bedingungen.map((x) => x.art), ["waagrecht"]);
-  aufgeraeumt("B7 adressiert");
+  aufgeraeumt("Skizze adressiert");
 });
 
-await test("Review f11-rest: messen.mass per parameter mit Elementen zweier Skizzen → params-Fehler, nichts geändert", async () => {
+await test("messen.mass per parameter mit Elementen zweier Skizzen → params-Fehler, nichts geändert", async () => {
   await neueSzene();
   await befehlRufen({ id: "kurven.rechteck", antworten: ["@0,0,0", "40 20"] });
   const q = (await befehlRufen({ id: "koerper.quader", antworten: ["@100,0,0", "20 20", "10"] })).neu[0]!;
@@ -1094,10 +1096,10 @@ await test("Review f11-rest: messen.mass per parameter mit Elementen zweier Skiz
   const f = await fehler("befehl.ausfuehren", { id: "messen.mass", parameter: { teile: [el(5, a!.id), { objekt: b!.id, art: "element", filter: { typ: "linie" } }], wert: 30 } }, "params");
   assert.match(f.text, /einer Skizze|derselben Skizze/);
   assert.equal(zustand.peek().szene, vorher, "nichts geändert");
-  aufgeraeumt("Review f11-rest zwei Skizzen");
+  aufgeraeumt("zwei Skizzen");
 });
 
-await test("B7 skizze.uebernehmen per Fern: freie Dreiecks-Kurve → Skizze mit 3 Linien", async () => {
+await test("Skizze: skizze.uebernehmen per Fern: freie Dreiecks-Kurve → Skizze mit 3 Linien", async () => {
   await neueSzene();
   const h = (await k().anfrage("kurve", { def: { art: "polylinie", punkte: [[0, 0, 0], [30, 0, 0], [0, 20, 0]], geschlossen: true } })).kurve;
   const frei = { id: "frei1", name: "Polylinie 1", art: "kurve", handle: h, platzierung: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], sichtbar: true, gesperrt: false, ebene: { ursprung: [0, 0, 0], normale: [0, 0, 1], xRichtung: [1, 0, 0] } } as const;
@@ -1111,10 +1113,10 @@ await test("B7 skizze.uebernehmen per Fern: freie Dreiecks-Kurve → Skizze mit 
   const s = await skizzeInfo(r.neu[0]!);
   assert.deepEqual(s.elemente.map((e) => e.typ), ["linie", "linie", "linie"]);
   assert.equal(r.regionen?.length, 1);
-  aufgeraeumt("B7 uebernehmen");
+  aufgeraeumt("Skizze uebernehmen");
 });
 
-await test("Zusammenführung f11-rest: teile.suchen kennzeichnet W6-Vorschläge (vorschlag: true), wirksame Bedingungen nicht", async () => {
+await test("Zusammenspiel: teile.suchen kennzeichnet die Vorschläge von skizze.uebernehmen (vorschlag: true), wirksame Bedingungen nicht", async () => {
   await neueSzene();
   const h = (await k().anfrage("kurve", { def: { art: "polylinie", punkte: [[0, 0, 0], [40, 0.5, 0], [40.3, 20, 0], [0, 20.2, 0]], geschlossen: true } })).kurve;
   const frei = { id: "frei1", name: "Polylinie 1", art: "kurve", handle: h, platzierung: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], sichtbar: true, gesperrt: false, ebene: { ursprung: [0, 0, 0], normale: [0, 0, 1], xRichtung: [1, 0, 0] } } as const;
@@ -1132,10 +1134,10 @@ await test("Zusammenführung f11-rest: teile.suchen kennzeichnet W6-Vorschläge 
   await befehlRufen({ id: "kurven.rechteck", antworten: ["@100,0,0", "40 20"] });
   const fest = await rufen("teile.suchen", { art: "element", filter: { typ: "bedingung", regel: "waagrecht" } });
   assert.ok(fest.treffer.some((t) => !t.vorschlag), "Rechteck: wirksame waagrecht ohne Kennzeichen");
-  aufgeraeumt("Zusammenführung Vorschläge");
+  aufgeraeumt("Vorschläge");
 });
 
-await test("K2 per Fern: teile.suchen findet Bedingungen und Maße (typ, regel, naechsteZu); messen.mass mit parameter (Skizze, Körper); skizze.getrieben → +1 Freiheitsgrad", async () => {
+await test("Skizzenmaße per Fern: teile.suchen findet Bedingungen und Maße (typ, regel, naechsteZu); messen.mass mit parameter (Skizze, Körper); skizze.getrieben → +1 Freiheitsgrad", async () => {
   await neueSzene();
   await befehlRufen({ id: "kurven.rechteck", antworten: ["@0,0,0", "40 20"] });
   // ohne typ bleibt die Suche bei Punkten und Elementen
@@ -1147,7 +1149,7 @@ await test("K2 per Fern: teile.suchen findet Bedingungen und Maße (typ, regel, 
   assert.ok(ohneMass.treffer.every((t) => ["punkt", "linie"].includes(t.typ)), "nicht: {typ} holt keine Bedingungen dazu");
   const waag = await rufen("teile.suchen", { objekt: "Skizze 1", art: "element", filter: { typ: "bedingung", regel: "waagrecht" } });
   assert.equal(waag.treffer.length, 2, "unten und oben waagrecht");
-  // Review masse: regel ohne typ bedingung/mass ist ein Fehler statt still 0 Treffer
+  // regel ohne typ bedingung/mass ist ein Fehler statt still 0 Treffer
   await fehler("teile.suchen", { objekt: "Skizze 1", art: "element", filter: { regel: "waagrecht" } }, "params");
   await fehler("teile.suchen", { objekt: "Skizze 1", art: "element", filter: { oder: [{ typ: "linie" }, { regel: "waagrecht" }] } }, "params");
   // Maß per parameter: Länge der unteren Linie 50, dann Ø über parameter am Körper
@@ -1158,7 +1160,7 @@ await test("K2 per Fern: teile.suchen findet Bedingungen und Maße (typ, regel, 
   assert.deepEqual([masse.treffer[0]!.art, masse.treffer[0]!.wert, masse.treffer[0]!.refs], ["laenge", 50, [5]]);
   const naechst = await rufen("teile.suchen", { objekt: "Skizze 1", art: "element", filter: { typ: "mass", naechsteZu: masse.treffer[0]!.mitte } });
   assert.deepEqual(naechst.tags, masse.tags);
-  // Review masse: ein oder-Zweig ohne typ bedingung/mass holt keine Regeln dazu; regel unter typ gilt auch in nicht
+  // ein oder-Zweig ohne typ bedingung/mass holt keine Regeln dazu; regel unter typ gilt auch in nicht
   const oder = await rufen("teile.suchen", { objekt: "Skizze 1", art: "element", filter: { oder: [{ typ: "mass" }, { z: 0 }] } });
   assert.ok(!oder.treffer.some((t) => t.typ === "bedingung"), `oder {z} ohne Bedingungen: ${oder.treffer.map((t) => t.typ).join(",")}`);
   assert.equal(oder.treffer.filter((t) => t.typ === "mass").length, 1);
@@ -1184,7 +1186,7 @@ await test("K2 per Fern: teile.suchen findet Bedingungen und Maße (typ, regel, 
   const h = (await objektGeometrie(zustand.peek().szene.objekte.get(q.id)!))!;
   assert.deepEqual([h.min[2], h.max[2]].map((x) => Math.round(x * 1e6) / 1e6), [-2, 12]);
   await fehler("befehl.ausfuehren", { id: "messen.mass", parameter: { teile: { objekt: q.id, art: "flaeche", filter: { typ: "eben" } }, wert: 5 } }, "params"); // sechs Flächen
-  // Review masse: Körperteile per parameter, während Louis eine Skizze offen hat → trotzdem das Körpermaß
+  // Körperteile per parameter, während der Nutzer eine Skizze offen hat → trotzdem das Körpermaß
   await befehlRufen({ id: "kurven.rechteck", antworten: ["@40,0,0", "10 10"] });
   const sk = [...zustand.peek().szene.objekte.values()].find((o) => o.art === "skizze")!;
   const { skizzeAktiv } = await import("../src/skizze/modus.ts");
@@ -1197,10 +1199,10 @@ await test("K2 per Fern: teile.suchen findet Bedingungen und Maße (typ, regel, 
   }
   const h2 = (await objektGeometrie(zustand.peek().szene.objekte.get(q.id)!))!;
   assert.deepEqual([h2.min[2], h2.max[2]].map((x) => Math.round(x * 1e6) / 1e6), [-2, 14]);
-  aufgeraeumt("K2 Fern");
+  aufgeraeumt("Skizzenmaße Fern");
 });
 
-await test("Zerleger per Fern (Prüffund zerleger2): Optionen in beliebiger Reihenfolge, Ablage plant nicht neu", async () => {
+await test("Zerleger per Fern (Prüffund): Optionen in beliebiger Reihenfolge, Ablage plant nicht neu", async () => {
   const { zerlegerZaehler } = await import("../src/zerleger/plan.ts");
   const platte = async () => {
     await neueSzene();
@@ -1225,6 +1227,33 @@ await test("Zerleger per Fern (Prüffund zerleger2): Optionen in beliebiger Reih
   assert.equal(oft, einmal);
   assert.equal(einmal, 2); // Start und kanaele=keine
   aufgeraeumt("Zerleger Ablage");
+});
+
+await test("Parameter-Schema als Kurztext: Felder mit Typ, Pflicht/Vorgabe und Grenzen statt 19 k JSON-Schema; Befehle ohne Schema werden genannt", async () => {
+  const { kurzfassung } = await import("../src/fern/client.ts");
+  const r = (await rufen("befehle.liste", { ids: ["koerper.zylinder", "koerper.bohrung", "koerper.boolean"], detail: "schema" })) as unknown as { befehle: { id: string; parameter: unknown }[]; ohneSchema?: string[] };
+  // die JSON-Antwort bleibt wie sie war (parameter = JSON-Schema); neu nur die Liste der Befehle ohne Schema
+  assert.deepEqual(r.befehle.map((b) => b.id), ["koerper.zylinder", "koerper.bohrung"]);
+  assert.equal(typeof r.befehle[0]!.parameter, "object");
+  assert.deepEqual(r.ohneSchema, ["koerper.boolean"]);
+  const text = kurzfassung("befehle.liste", r).join("\n");
+  assert.ok(text.length < 2500, `kurz: ${text.length} Zeichen (JSON: ${JSON.stringify(r).length})`);
+  assert.ok(JSON.stringify(r).length > 3 * text.length, "der Kurztext ist deutlich kürzer als das JSON-Schema");
+  // je Feld eine Zeile: Name, Typ mit Grenzen, Pflicht/optional
+  assert.match(text, /^koerper\.zylinder\b/m);
+  assert.match(text, /^ +hoehe +Zahl +Pflicht/m);
+  assert.match(text, /^ +radius +Zahl >0 ≤10000 +optional/m);
+  assert.match(text, /^ +mitte +\[Zahl, Zahl, Zahl\] +Pflicht/m);
+  assert.match(text, /^ +groesse +"M2"\|"M2\.5"\|"M3"/m, "Auswahlwerte stehen im Typ");
+  assert.match(text, /^ +tiefe +"durch" \| Zahl >0 ≤10000 +optional/m);
+  assert.match(text, /koerper\.boolean: kein parameter-Schema/);
+  // detail hilfe nennt die Felder von „parameter“ mit (Ablauf und Parameternamen in einer Antwort)
+  const h = (await rufen("befehle.liste", { ids: ["bearbeiten.fase"], detail: "hilfe" })) as unknown as { befehle: { id: string; felder?: string[] }[] };
+  assert.ok(h.befehle[0]!.felder?.some((f) => /^ *kanten /.test(f)) && h.befehle[0]!.felder.some((f) => /^ *breite +Zahl >0/.test(f)), `felder: ${JSON.stringify(h.befehle[0]!.felder)}`);
+  assert.match(kurzfassung("befehle.liste", h).join("\n"), /parameter \(befehl … --parameter JSON\):\n +kanten .*\n +breite +Zahl >0/);
+  // ohne ids keine Liste „ohneSchema“ (bei einer Suche wären es hunderte)
+  const suche = (await rufen("befehle.liste", { suche: "zylinder", detail: "schema" })) as unknown as { ohneSchema?: string[] };
+  assert.equal(suche.ohneSchema, undefined);
 });
 
 console.log(`\nAlle ${n} Fern-Befehl-Tests bestanden (Kern: ${kernArt}).`);

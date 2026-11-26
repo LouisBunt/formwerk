@@ -1,4 +1,4 @@
-// Skript-Hilfe je Befehl (entwurf/fern.md §3.4, kritik §4.8): Voraussetzung, Antwortfolge und Beispiele für
+// Skript-Hilfe je Befehl (docs/fernsteuerung.md#befehle-finden): Voraussetzung, Antwortfolge und Beispiele für
 // Terminal und MCP (befehle.liste liefert sie mit). Jedes Beispiel ist zugleich ein Test (scripts/fern-befehl-test.ts):
 // frische Szene, Aufbau, die Antworten, dann `erwartet` – stimmt eine Hilfe nicht mehr mit dem Befehl überein, fällt
 // das dort auf und nicht erst bei einem LLM, das ihr folgt. Darum nennt jedes Beispiel, das etwas erzeugt oder
@@ -13,16 +13,13 @@
 
 import { lochMasse } from "../daten/normteile.ts";
 import { startZugabe } from "../daten/startwerte.ts";
-import { MAGNET_SKRIPT } from "../erzeuger/magnet/skript.ts";
-import { BAJONETT_SKRIPT } from "../erzeuger/bajonett/befehl.ts";
-import { SCHARNIER_SKRIPT } from "../erzeuger/scharnier/befehl.ts";
-import { VASE_SKRIPT } from "../erzeuger/vase/skript.ts";
 import { STEMPEL_SKRIPT } from "../stempel/skript.ts";
 import type { SkriptBeispiel, SkriptHilfe } from "../fern/protokoll.ts";
 import { AUSSCHNITT_SKRIPT, AUSSCHNITTE_ENTFERNEN_SKRIPT } from "../werkzeuge/ausschnitt-plan.ts";
 import { ARMIERUNG_SKRIPT } from "../werkzeuge/armierung-skript.ts";
 import { RELIEF_SKRIPT } from "../relief/skript.ts";
 import { SKIZZEN_SKRIPTE, SKIZZENMASS_ABLAUF, SKIZZENMASS_BEISPIELE } from "../skizze/skript.ts";
+import { angemeldetePlugins } from "../plugins/anmeldung.ts";
 import { befehl, skriptSetzen } from "./register.ts";
 import { ZERLEGER_SKRIPT } from "../zerleger/skript.ts";
 import { KOLLISION_SKRIPT } from "../werkzeuge/kollision-skript.ts";
@@ -30,7 +27,7 @@ import { UMWANDELN_SKRIPT } from "../umwandeln/skript.ts";
 
 // Wiederkehrende Zeilen
 const ERSTER_PUNKT = "„@x,y,z“ auf der Konstruktionsebene (Boden, Z = 0) – auf einer ebenen Körperfläche „@x,y,z|objekt|tag“ (der Rest des Befehls liegt dann in dieser Fläche) – oder „X Y“ getippt";
-// F13 A3: ein Startpunkt neben der Zeichenebene wird nicht mehr still projiziert
+// ein Startpunkt neben der Zeichenebene wird nicht mehr still projiziert
 const NEBEN_DER_EBENE = "Liegt der erste Punkt neben der Zeichenebene, zeichnet Formwerk auf der ebenen Körperfläche durch ihn (± 0,001 mm) – sonst auf einer parallelen Ebene durch ihn und meldet das als Warnung („Zeichenebene auf Z = 4 angehoben“)";
 const BEZUG = "Optional zuerst „bezug=mitte“: der erste Punkt ist dann die Mitte der Grundfläche, getippte Breite/Tiefe gelten zentriert (Standard „ecke“; per Fern nicht gemerkt)";
 const OHNE_MAUS = "Getippte Maße zeigen ohne Maus nach +X/+Y der Ebene – für andere Richtungen die Gegenecke als Punkt angeben";
@@ -43,7 +40,7 @@ const KANTEN = "Kanten eines Körpers auswählen: auswahl {teile: [{objekt, art:
 const quader = (ecke: string, masse: string, hoehe: string, auswaehlen = true) => ({ id: "koerper.quader", antworten: [ecke, masse, hoehe], auswaehlen });
 const WUERFEL = quader("@0,0,0", "10 10", "10"); // 1000 mm³
 const PLATTE = quader("@0,0,0", "20 20", "10"); // 4000 mm³
-const QUADER_40 = quader("@0,0,0", "40 20", "5"); // 4000 mm³ (Drehen/Skalieren, F11 A3)
+const QUADER_40 = quader("@0,0,0", "40 20", "5"); // 4000 mm³ (Drehen/Skalieren)
 const OBERE_VORDERKANTE = { art: "kante" as const, filter: { typ: "linie" as const, z: 10, extrem: "vorne" as const } }; // y = 0, z = 10, 20 lang
 const OBERSEITE = { art: "flaeche" as const, filter: { extrem: "oben" as const } }; // z = 10
 
@@ -51,7 +48,7 @@ const OBERSEITE = { art: "flaeche" as const, filter: { extrem: "oben" as const }
 // Norm + Zugabe (Startwerte) – wie die Werkzeuge in bohrgeometrie.ts sie aufbauen
 const ZUGABE = startZugabe(); // Startwerte (daten/startwerte.ts): Loch 0,2 · Senkung 0,25 · Einschmelz 0,1
 const M3_DURCH = lochMasse("M3", "durchgang", { passung: "normal" }, ZUGABE);
-const M5_DURCH = lochMasse("M5", "durchgang", { passung: "normal" }, ZUGABE); // 5,5 + 0,2 (Wand ziehen, F13 A4)
+const M5_DURCH = lochMasse("M5", "durchgang", { passung: "normal" }, ZUGABE); // 5,5 + 0,2 (Wand ziehen)
 const M3_SENK = lochMasse("M3", "senkkopf", { passung: "normal" }, ZUGABE);
 const M3_EINSATZ = lochMasse("M3", "einschmelz", { passung: "normal" }, ZUGABE);
 const MM = (x: number) => String(Math.round(x * 100) / 100).replace(".", ",");
@@ -86,12 +83,8 @@ const tief = <T>(x: T): T => {
 };
 
 const BESTAND: Record<string, SkriptHilfe> = {
-  ...SKIZZEN_SKRIPTE, // F11 B7: Bogen, Trimmen, Bedingung, Ecke, Versatz, In Skizze übernehmen
-  "druck.magnet": MAGNET_SKRIPT,
-  "druck.bajonett": BAJONETT_SKRIPT,
-  "druck.scharnier": SCHARNIER_SKRIPT,
-  "druck.armierung": ARMIERUNG_SKRIPT, // F9
-  "erzeuger.vase": VASE_SKRIPT,
+  ...SKIZZEN_SKRIPTE, // Bogen, Trimmen, Bedingung, Ecke, Versatz, In Skizze übernehmen
+  "druck.armierung": ARMIERUNG_SKRIPT,
   "erzeuger.stempel": STEMPEL_SKRIPT, // 0.95 Stempel-Maker
   // ── Kurven ────────────────────────────────────────────────────────────────────────────────────────────
   "kurven.rechteck": {
@@ -134,6 +127,7 @@ const BESTAND: Record<string, SkriptHilfe> = {
       { antworten: ["0 0", "@20,10,0", "@0,0,15"], ergebnis: "Quader 20 × 10 × 15 mm, Gegenecke und Höhe als Punkte", erwartet: { neu: 1, volumen: 3000, min: [0, 0, 0], max: [20, 10, 15] } },
       { antworten: ["bezug=mitte", "@0,0,0", "40 20", "10"], ergebnis: "Quader 40 × 20 × 10 um den Ursprung (Mitte der Grundfläche)", erwartet: { neu: 1, volumen: 8000, min: [-20, -10, 0], max: [20, 10, 10] } },
       { antworten: ["@0,0,4", "40 20", "10"], ergebnis: "Startpunkt bei Z = 4 in leerer Szene: die Zeichenebene geht mit (Warnung), Quader Z 4 … 14", erwartet: { neu: 1, volumen: 8000, min: [0, 0, 4], max: [40, 20, 14], meldung: "Zeichenebene auf Z = 4 angehoben" } },
+      { antworten: ["@0,0,0", "40 20", "15"], ergebnis: "Quader 40 × 20 × 15 mm (die Maße der Anleitung in der Hilfe)", erwartet: { neu: 1, volumen: 12_000, min: [0, 0, 0], max: [40, 20, 15] } },
     ],
   },
   "koerper.zylinder": {
@@ -160,7 +154,7 @@ const BESTAND: Record<string, SkriptHilfe> = {
   },
   "koerper.hochziehen": {
     vorher: "Eine geschlossene Kurve oder ihre Region auswählen (auswahl {objekte: [kurve]}) – ohne Auswahl fragt der Befehl nach der Region",
-    ablauf: ["Nur ohne passende Auswahl: Punkt in der Region „@x,y,z|region:…“ (Id aus szene.lesen) oder ein Punkt in ihrer Fläche „@x,y,z“ (F11: eine Skizze mit Bohrung hat zwei Regionen – der Punkt wählt die richtige) – trifft er keine, kommt dieselbe Frage noch einmal", HOEHE],
+    ablauf: ["Nur ohne passende Auswahl: Punkt in der Region „@x,y,z|region:…“ (Id aus szene.lesen) oder ein Punkt in ihrer Fläche „@x,y,z“ (eine Skizze mit Bohrung hat zwei Regionen – der Punkt wählt die richtige) – trifft er keine, kommt dieselbe Frage noch einmal", HOEHE],
     hinweise: ["Berührt die Region einen Körper (Rechteck auf seiner Fläche), wird nach außen vereint und hinein abgezogen – die Ergebnisse nennen ihn unter geaendert"],
     beispiele: [
       {
@@ -238,27 +232,27 @@ const BESTAND: Record<string, SkriptHilfe> = {
     ],
   },
 
-  "koerper.inlay": {
-    vorher: "Geschlossene Kurven oder Regionen auf einer waagrechten Körperfläche auswählen; I an Grundkörper oder Inlay bearbeitet gespeicherte Parameter",
-    ablauf: ["Ohne Vorauswahl: Regionen anklicken und fertig", "Seitenfelder als name=wert; Tiefe, Überstand und Spalt als Zahlenliste; fertig übernimmt als einen Schritt"],
-    hinweise: ["Spalt je Seite (Fuge): sitz=klemm|kleb|lose setzt 0,1 / 0,15 / 0,25, danach frei änderbar (spalt=…)", "Tiefe und Überstand gelten wie eingegeben (Tiefe mindestens 0,4, Restboden 0,6). Umschalt+E ändert Parameter auch nach Löschen der Kurven."],
+  "koerper.loch": {
+    vorher: "Ein Körper mit ebener Fläche",
+    ablauf: [
+      "Ort: „@x,y,z“ auf einer ebenen Körperfläche oder „@x,y,z|objekt|tag“ – ein weiterer Ort ersetzt den ersten",
+      "Durchmesser als Zahl (mm) oder „durchmesser=6“; mit Ort bohrt die Zahl sofort, „fertig“ bohrt mit dem angezeigten Durchmesser",
+    ],
+    hinweise: [
+      "Immer durchgehend bis zur Gegenseite, Durchmesser 0,1 … 500 mm (Start 5 mm, nicht gemerkt); Tiefe, Normmaße und Senkungen hat koerper.bohrung",
+      "Achse flacher als 45° (seitliche Fläche): Tropfenform mit Spitze nach Szenen-Z – mehr Volumen als ein Zylinder gleichen Durchmessers",
+      "Rollen wie bei der Bohrung: bohrung-<n>.wand",
+    ],
     beispiele: [
       {
-        aufbau: [quader("@0,0,0", "20 20", "9.95", false), { id: "kurven.rechteck", antworten: ["@5,6,0", "8 6"], auswaehlen: true }, { id: "transform.verschieben", antworten: ["_ _ 9.95"] }],
-        antworten: ["sitz=kleb", "1 0 0", "fertig"],
-        // 20·20·9,95 − Tasche 8·6·1 + Einleger 8·6·(1 + 0) = 3980 (Spalt 0: Tasche = Einleger)
-        ergebnis: "Tasche 8 × 6 × 1 und bündiger Einleger 1 mm; bewusst Spalt 0 als Maßbeispiel",
-        erwartet: { neu: 1, geaendert: 1, volumen: 3980, min: [0, 0, 0], max: [20, 20, 9.95] },
-      },
-      {
-        aufbau: [quader("@0,0,0", "20 20", "9.95", false), { id: "kurven.rechteck", antworten: ["@4,5,0", "10 8"], auswaehlen: true }, { id: "transform.verschieben", antworten: ["_ _ 9.95"] }],
-        antworten: ["sitz=lose", "1 0.25 0", "fertig"],
-        // 20·20·9,95 − Tasche 10·8·1 + Einleger 10·8·(1 + 0,25) = 4000; Oberkante 9,95 + 0,25
-        ergebnis: "Tasche 10 × 8 × 1 und erhabener Einleger 1,25 mm, Oberkante 10,2 mm",
-        erwartet: { neu: 1, geaendert: 1, volumen: 4000, min: [0, 0, 0], max: [20, 20, 10.2] },
+        aufbau: [quader("@0,0,0", "40 20", "15")],
+        antworten: ["@20,10,15", "6"],
+        ergebnis: "Quader mit Loch Ø 6 durch",
+        erwartet: { geaendert: 1, volumen: 40 * 20 * 15 - Math.PI * 9 * 15, min: [0, 0, 0], max: [40, 20, 15] },
       },
     ],
   },
+
   "koerper.bohrung": {
     vorher: "Ein Körper mit ebener Fläche – Kreis-Kurven auf ihr, vorher ausgewählt (auswahl {objekte: [kreis …]}), werden zu Lochorten (ihre Mittelpunkte)",
     ablauf: [
@@ -268,12 +262,12 @@ const BESTAND: Record<string, SkriptHilfe> = {
     ],
     hinweise: [
       "Erst typ, dann die übrigen Gruppen: welche es gibt, hängt vom Typ ab (seite nur bei Kopf, Mutter, Einschmelz; mutter nur bei Kopftypen; passung nicht bei gewinde) – befehl.anforderung zeigt die Gruppen",
-      "Formwerk merkt sich die letzte Wahl (auch Louis' Wahl in der Oberfläche) – alles, was zählt, ausdrücklich setzen (die Beispiele setzen auch tropfen: „an“ machte senkrechte Löcher zu Tropfen)",
+      "Formwerk merkt sich die letzte Wahl (auch die Wahl des Nutzers in der Oberfläche) – alles, was zählt, ausdrücklich setzen (die Beispiele setzen auch tropfen: „an“ machte senkrechte Löcher zu Tropfen)",
       "Maße = Norm + Zugabe (Startwerte Loch 0,2 · Senkung 0,25 · Einschmelz 0,1 · Kernloch 0, gemerkt mit der letzten Wahl); die Info der Anforderung nennt sie, z. B. „Ø3,6 (ISO 273 mittel 3,4 + 0,2)“. Die Volumen der Beispiele gelten für die Startwerte",
       "Ort daneben, nicht eben, anderer Körper, Loch passt nicht (Einsatz länger als die Wand …): antwort_passt_nicht mit Grund – mit offenLassen bleibt der Befehl offen und befehl.antworten geht weiter",
       "Einschmelzmuttern: ruthex Standard; Sacklochtiefe mindestens die Einsatzlänge (M3: 5,7 mm), Vorschlag mit „ende=tiefe“ ohne Zahl",
       "Druckrichtung = Szenen-Z: Tropfenform bei Achsen flacher als 45°, Opferschicht (0,2 mm) über Taschen, die zum Boden zeigen",
-      "Netzkörper (F13 A8): Ort als „@x,y,z|<netz-id>“ auf einer ebenen Stelle des Netzes – z. B. Netz-Würfel 20 (x, y −10 … 10, z 0 … 20), „groesse=M3“, „typ=durchgang“, „@0,0,20|<id>“, „fertig“ → V = 8 000 − 64,8π ≈ 7 796,4 mm³; das Ergebnis bleibt ein Netzkörper; gekrümmt/kantig → „Fläche am Punkt nicht eben“",
+      "Netzkörper: Ort als „@x,y,z|<netz-id>“ auf einer ebenen Stelle des Netzes – z. B. Netz-Würfel 20 (x, y −10 … 10, z 0 … 20), „groesse=M3“, „typ=durchgang“, „@0,0,20|<id>“, „fertig“ → V = 8 000 − 64,8π ≈ 7 796,4 mm³; das Ergebnis bleibt ein Netzkörper; gekrümmt/kantig → „Fläche am Punkt nicht eben“",
     ],
     beispiele: [
       {
@@ -304,7 +298,7 @@ const BESTAND: Record<string, SkriptHilfe> = {
   },
 
   // ── Bearbeiten ────────────────────────────────────────────────────────────────────────────────────────
-  // F13 A4: Wand ziehen (Push/Pull eben)
+  // Wand ziehen (Push/Pull eben)
   "bearbeiten.versatz": {
     vorher: "Flächen wählen (eben oder rund): teile.suchen {objekt, art: \"flaeche\", filter, auswaehlen: true} oder auswahl {teile: [{objekt, art: \"flaeche\", tag}]} – mehrere auch über Körper hinweg. Ohne Auswahl fragt der Befehl nach Flächen („@x,y,z|objekt|tag“, dann „fertig“)",
     ablauf: [
@@ -349,7 +343,7 @@ const BESTAND: Record<string, SkriptHilfe> = {
       },
     ],
   },
-  // F13 A5: Maße am Objekt
+  // Maße am Objekt
   "bearbeiten.mass": {
     vorher: AUSWAHL_OBJEKTE + " – genau ein Körper oder Netzkörper",
     ablauf: [
@@ -372,7 +366,7 @@ const BESTAND: Record<string, SkriptHilfe> = {
       },
     ],
   },
-  // F13 A7: Spiegeln, Muster, Schale
+  // Spiegeln, Muster, Schale
   "transform.spiegeln": {
     vorher: AUSWAHL_OBJEKTE + " – Körper, Netzkörper, Kurven",
     ablauf: [
@@ -477,7 +471,7 @@ const BESTAND: Record<string, SkriptHilfe> = {
       { aufbau: [WUERFEL], antworten: [], ergebnis: "Liegt schon: nichts geändert, nur eine Meldung", erwartet: { geaendert: 0, meldung: "Liegt schon auf dem Boden" } },
     ],
   },
-  // F11 A3 – Quader 40 × 20 × 5 ab dem Ursprung (Hüllenmitte (20, 10, 2,5), Unterseitenmitte (20, 10, 0))
+  // Quader 40 × 20 × 5 ab dem Ursprung (Hüllenmitte (20, 10, 2,5), Unterseitenmitte (20, 10, 0))
   "transform.drehen": {
     vorher: AUSWAHL_OBJEKTE,
     ablauf: [
@@ -509,7 +503,7 @@ const BESTAND: Record<string, SkriptHilfe> = {
     ],
   },
 
-  // ── Konstruktionsebenen (F11 A2) ──────────────────────────────────────────────────────────────────────
+  // ── Konstruktionsebenen ──────────────────────────────────────────────────────────────────────
   "ebene.versetzt": {
     vorher: "Optional eine ebene Fläche (auswahl {teile: [{objekt, art: \"flaeche\", filter}]}) oder eine Ebene auswählen – dann entfällt die erste Antwort",
     ablauf: [
@@ -518,7 +512,7 @@ const BESTAND: Record<string, SkriptHilfe> = {
     ],
     hinweise: ["Die Ebene folgt ihrem Bezug (Körper verschoben, gedreht, geändert); fällt die Fläche weg, verwaist sie und bleibt, wo sie war (objekt.info: bezug, verwaist)", "Auf einer Ebene zeichnen: der erste Punkt „@x,y,z|ebene-id“"],
     beispiele: [
-      { aufbau: [PLATTE], antworten: ["@10,10,10", "5"], ergebnis: "Ebene 5 mm über der Oberseite der Platte (z = 15)", erwartet: { neu: 1, ebene: { ursprung: [10, 10, 15], normale: [0, 0, 1] } } }, // Ursprung = Lot von der Grundflächen-Mitte der Platte (Quader-Erzeuger, F13 A3)
+      { aufbau: [PLATTE], antworten: ["@10,10,10", "5"], ergebnis: "Ebene 5 mm über der Oberseite der Platte (z = 15)", erwartet: { neu: 1, ebene: { ursprung: [10, 10, 15], normale: [0, 0, 1] } } }, // Ursprung = Lot von der Grundflächen-Mitte der Platte (Quader-Erzeuger)
       { aufbau: [PLATTE], teile: { art: "flaeche", filter: { extrem: "rechts" } }, antworten: ["-4"], ergebnis: "Ebene 4 mm innerhalb der rechten Seite (x = 16), Fläche vorher gewählt", erwartet: { neu: 1, ebene: { ursprung: [16, 10, 0], normale: [1, 0, 0] } } },
       { antworten: ["@30,30,0", "-3"], ergebnis: "Ebene 3 mm unter dem Boden", erwartet: { neu: 1, ebene: { ursprung: [0, 0, -3], normale: [0, 0, 1] } } },
     ],
@@ -553,13 +547,13 @@ const BESTAND: Record<string, SkriptHilfe> = {
       { aufbau: [PLATTE, { id: "koerper.bohrung", antworten: ["groesse=M5", "typ=durchgang", "passung=normal", "tropfen=auto", "@10,10,10", "fertig"] }], teile: { art: "flaeche", filter: { typ: "zylinder" } }, antworten: [], ergebnis: `Bohrung Ø${MM(M5_DURCH.schaft.d)} mit Radius`, erwartet: { neu: 0, meldung: `Durchmesser Ø ${MM(M5_DURCH.schaft.d)} mm · Radius` } },
     ],
   },
-  // F11 B3: Körpermaß (Smart Dimension)
+  // Körpermaß (Smart Dimension)
   "messen.mass": {
     vorher: "Ein oder zwei Teile EINES Körpers wählen: auswahl {teile: [{objekt, art: \"flaeche\"|\"kante\", filter|tag}]} – zwei parallele ebene Flächen (Abstand), eine Zylinderfläche bzw. Kreiskante (Ø), eine gerade Kante (Länge), zwei schräge Flächen (Winkel). Ohne Auswahl fragt der Befehl nach Klicks („@x,y,z|objekt|tag“, nach einem Teil „fertig“)",
     ablauf: [
       "Optional „bewegt=b|a|beide“ (Abstand: zweite, erste oder beide Flächen je Δ/2) bzw. „art=durchmesser|radius“, dann den neuen Wert in mm („15“) – ändert den Körper per Push/Pull und legt das Maß an, EIN Schritt „Maß 10 → 15 mm“",
       "„fertig“ ohne Zahl legt nur das Maß an (Anzeige, folgt dem Körper); Winkel, Kantenlänge und Kreiskanten ohne Zylinderfläche sind nur Anzeige",
-      SKIZZENMASS_ABLAUF, // F11 B7: dieselbe Id bemaßt Skizzen
+      SKIZZENMASS_ABLAUF, // dieselbe Id bemaßt Skizzen
     ],
     hinweise: [
       "Körpermaße sind getriebene Direktmaße: die Zahl wird immer live gemessen; der Körper wird flach (Erzeuger: lieber erzeuger.setzen)",
@@ -598,8 +592,8 @@ const BESTAND: Record<string, SkriptHilfe> = {
     "Beispiel: datei.importieren {pfad: \"gehaeuse.stp\", erwarteterStand: 12} → relativ zum Arbeitsordner; hat sich die Szene seit Stand 12 geändert, kommt stand_veraltet und nichts wird eingefügt",
     "Terminal: formwerk-cli import <pfad> – Format aus Endung und Dateikopf; kaputte Datei → befehl_fehler, Szene unverändert",
   ]),
-  "datei.imSlicer": fern("export.datei", "export.datei {pfad} schreibt die 3MF – den Slicer startet Formwerk nur für Louis (Datei → Im Slicer öffnen)"),
-  "objekt.sperren": fern("objekt.aendern", "objekt.aendern {ids, gesperrt: true} sperrt gegen Löschen und Bewegen – entsperren kann nur Louis"),
+  "datei.imSlicer": fern("export.datei", "export.datei {pfad} schreibt die 3MF – den Slicer startet Formwerk nur für den Nutzer (Datei → Im Slicer öffnen)"),
+  "objekt.sperren": fern("objekt.aendern", "objekt.aendern {ids, gesperrt: true} sperrt gegen Löschen und Bewegen – entsperren kann nur der Nutzer"),
   "datei.speichern": fern("projekt.speichern", "projekt.speichern {pfad?, ueberschreiben?} – ohne Dateidialog"),
   "datei.speichernUnter": fern("projekt.speichern", "projekt.speichern {pfad, ueberschreiben?} – ohne Dateidialog"),
   "datei.exportieren": fern("export.datei", "export.datei {pfad, ids?, format?, einheit?, flach?, feinheit?} – 3MF/STL/OBJ/PLY/AMF/GLB/glTF/STEP/IGES/BREP/SVG/DXF ohne Dateidialog; flach: true = jedes Teil flach gelegt (Vorgabe aus), feinheit normal/fein/sehr fein für die Netzformate; hinweise nennen Geometrie (z. B. Magnettaschen-Höhe) und offene Netze"),
@@ -609,7 +603,7 @@ const BESTAND: Record<string, SkriptHilfe> = {
   "bearbeiten.ausschnitteEntfernen": AUSSCHNITTE_ENTFERNEN_SKRIPT,
   "relief.bild": RELIEF_SKRIPT,
   "ansicht.alles": fern("ansicht.kamera", "ansicht.kamera {einpassen: true}"),
-  "ansicht.leistungsHud": fern(undefined, "Nur eine Anzeige in Louis' Fenster – per Fern nicht nötig"),
+  "ansicht.leistungsHud": fern(undefined, "Nur eine Anzeige im Fenster des Nutzers – per Fern nicht nötig"),
   "ansicht.huellkoerper": {
     vorher: "Körper oder Netzkörper auswählen (auswahl.setzen; eine Gruppe über ihre Mitglieder)",
     ablauf: ["Zeigen als: „quader“ (Hüllquader), „konvex“ (grobe konvexe Hülle) oder „normal“ – „fertig“ nimmt die Vorgabe (sind schon alle Hüllkörper: normal, sonst quader)"],
@@ -617,15 +611,16 @@ const BESTAND: Record<string, SkriptHilfe> = {
     beispiele: [],
     ohneBeispiel: "ändert keine Geometrie (die Beispiel-Prüfung misst Hüllen neuer Körper) – geprüft in scripts/baugruppe-test.ts",
   },
-  "ansicht.schnitt": fern(undefined, "Nur eine Ansicht in Louis' Fenster (Schnittregler) – Export und Projekt bleiben ganz, Bilder zeigen nie einen Schnitt"),
-  "hilfe.zeigen": fern(undefined, "Nur ein Fenster in Louis' Oberfläche – Agenten lesen stattdessen formwerk_hilfe {thema}"),
-  "hilfe.einfuehrung": fern(undefined, "Nur eine Tour in Louis' Oberfläche – per Fern nicht nötig"),
+  "ansicht.schnitt": fern(undefined, "Nur eine Ansicht im Fenster des Nutzers (Schnittregler) – Export und Projekt bleiben ganz, Bilder zeigen nie einen Schnitt"),
+  "hilfe.zeigen": fern(undefined, "Nur ein Fenster in der Oberfläche des Nutzers – Agenten lesen stattdessen formwerk_hilfe {thema}"),
+  "hilfe.einfuehrung": fern(undefined, "Nur eine Tour in der Oberfläche des Nutzers – per Fern nicht nötig"),
+  "app.plugins": fern(undefined, "Plugins schaltet, installiert und entfernt nur der Nutzer selbst (Einstellungen → Plugins) – per Fern nicht"),
   "druck.zerleger": ZERLEGER_SKRIPT, // 0.95 STL-Zerleger
   "messen.kollisionen": KOLLISION_SKRIPT, // 1.1 Kollisionen prüfen
   "netz.umwandeln": UMWANDELN_SKRIPT, // 0.96 STL → echter Körper
 } satisfies Record<string, SkriptHilfe>;
 
-// ── F12 C3/C4: ergänzende Fern-Beispiele (F13-Befehle bleiben die Geometriequelle) ─────────────────────────────
+// ── Ergänzende Fern-Beispiele (die Befehle bleiben die Geometriequelle) ───────────────────────────────────────────
 const PARAMETER_BEISPIELE: Record<string, SkriptBeispiel[]> = {
   "koerper.quader": [
     { antworten: [], parameter:{ecke:[0,0,0],groesse:[20,20,10]}, ergebnis:"Quader aus Weltparametern", erwartet:{neu:1,volumen:4000,min:[0,0,0],max:[20,20,10]} },
@@ -657,9 +652,12 @@ BESTAND["netz.schneiden"] = { vorher:"Ein Netzkörper auswählen", ablauf:["Achs
 for (const [id, beispiele] of Object.entries(PARAMETER_BEISPIELE)) BESTAND[id] = { ...BESTAND[id], beispiele:[...BESTAND[id].beispiele,...beispiele] };
 export const SKRIPTE: Readonly<Record<string,SkriptHilfe>> = tief(BESTAND);
 
-// Alle Beispiele mit ihrem Befehl (für Tests und Dokumentation)
+// Alle Beispiele mit ihrem Befehl (für Tests und Dokumentation): die des Kerns und dahinter die der gerade
+// angemeldeten Plugins – deren Hilfen stehen am Befehl, nicht in SKRIPTE
 export function alleBeispiele(): { id: string; nr: number; beispiel: SkriptBeispiel }[] {
-  return Object.entries(SKRIPTE).flatMap(([id, s]) => s.beispiele.map((beispiel, nr) => ({ id, nr, beispiel })));
+  const plugins = angemeldetePlugins().flatMap((p) => p.befehle).filter((id) => !(id in SKRIPTE));
+  const hilfen: [string, SkriptHilfe | undefined][] = [...Object.entries(SKRIPTE), ...plugins.map((id): [string, SkriptHilfe | undefined] => [id, befehl(id)?.skript])];
+  return hilfen.flatMap(([id, s]) => (s?.beispiele ?? []).map((beispiel, nr) => ({ id, nr, beispiel })));
 }
 
 // Hängt die Hilfen an die angemeldeten Befehle (nach katalogAnmelden). Mehrfach aufrufbar; Hilfen zu Befehlen,

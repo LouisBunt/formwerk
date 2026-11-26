@@ -7,7 +7,7 @@ const fs = require("node:fs");
 const fsp = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
-const crypto = require("node:crypto");
+const atomar = require("../atomar.cjs");
 const { FernFehler, GRENZEN } = require("./methoden.cjs");
 
 const ENDUNGEN = Object.freeze({
@@ -21,9 +21,9 @@ const IMMER_GESPERRT = Object.freeze(["/proc", "/sys", "/dev"]);
 const PFAD_MAX = 4096;
 const NAME_MAX = 255;
 
-const { O_WRONLY, O_RDONLY, O_CREAT, O_EXCL, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
-// Dateisysteme ohne harte Links (FAT, manche FUSE): dort bleibt nur Prüfen + Umbenennen
-const OHNE_LINKS = new Set(["EPERM", "ENOTSUP", "EOPNOTSUPP", "EXDEV", "ENOSYS", "EMLINK"]);
+const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
+// Dateisysteme ohne harte Links (FAT, manche FUSE): dort bleibt nur Nachsehen + Umbenennen (atomar.cjs)
+const { OHNE_LINKS } = atomar;
 
 const unzulaessig = (text, daten) => new FernFehler("pfad_unzulaessig", text, daten);
 
@@ -124,46 +124,44 @@ async function ordnerUnveraendert(eltern) {
 }
 
 /**
- * Atomar schreiben: Temp-Datei exklusiv und ohne Symlink-Folgen im Zielordner, dann umbenennen. Ohne
- * `ueberschreiben` per hartem Link – der schlägt fehl, wenn das Ziel inzwischen entstanden ist (kein TOCTOU).
- * `ziel` muss einen echten Elternordner haben (Ergebnis von pfadPruefen). o.ueberschreiben · o.modus (0o644)
+ * Atomar und durchgeschrieben schreiben (atomar.cjs): Temp-Datei exklusiv und ohne Symlink-Folgen im Zielordner, fsync,
+ * dann umbenennen (ersetzt auch einen Symlink selbst, statt ihm zu folgen), fsync des Ordners. Ohne `ueberschreiben`
+ * per hartem Link – der schlägt fehl, wenn das Ziel inzwischen entstanden ist (kein TOCTOU; ohne harte Links bleibt
+ * ein winziges Rennen zwischen Nachsehen und Umbenennen, atomar.cjs).
+ * `ziel` muss einen echten Elternordner haben (Ergebnis von pfadPruefen). o.ueberschreiben · o.modus (0o644, für eine
+ * neue Datei; eine ersetzte behält ihre Rechte) · o.vorEinsetzen: läuft, wenn die neue Datei vollständig bereitliegt
  */
 async function atomarSchreiben(ziel, daten, o = {}) {
   const ueberschreiben = o.ueberschreiben === true;
   const eltern = path.dirname(ziel);
   await ordnerUnveraendert(eltern);
-  // Temp-Name unabhängig vom Zielnamen: der darf bis NAME_MAX lang sein, ein Anhang daran sprengte die Grenze
-  const tmp = path.join(eltern, `.formwerk-${process.pid}-${crypto.randomBytes(6).toString("hex")}.tmp`);
-  const datei = await fsp.open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, o.modus ?? 0o644);
   try {
-    try {
-      await datei.writeFile(daten);
-      await datei.sync();
-    } finally {
-      await datei.close();
-    }
-    await ordnerUnveraendert(eltern);
-    if (ueberschreiben) {
-      await fsp.rename(tmp, ziel); // ersetzt auch einen Symlink selbst, statt ihm zu folgen
-      return;
-    }
-    try {
-      await fsp.link(tmp, ziel);
-    } catch (e) {
-      if (e.code === "EEXIST") throw existiertFehler(ziel);
-      if (!OHNE_LINKS.has(e.code)) throw e;
-      // Dateisystem ohne harte Links: Namen erst exklusiv reservieren (O_EXCL schlägt fehl, wenn etwas da ist),
-      // dann die fertige Temp-Datei über die eigene, leere Reservierung schieben
-      try {
-        await (await fsp.open(ziel, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, o.modus ?? 0o644)).close();
-      } catch (r) {
-        if (r.code === "EEXIST") throw existiertFehler(ziel);
-        throw r;
-      }
-      await fsp.rename(tmp, ziel);
-    }
-  } finally {
-    await fsp.unlink(tmp).catch(() => {});
+    await atomar.atomarSchreiben(ziel, daten, {
+      modus: o.modus ?? 0o644,
+      exklusiv: !ueberschreiben,
+      vorEinsetzen: async () => {
+        await ordnerUnveraendert(eltern);
+        await o.vorEinsetzen?.();
+      },
+    });
+  } catch (e) {
+    if (!ueberschreiben && e?.code === "EEXIST") throw existiertFehler(ziel);
+    throw e;
+  }
+}
+
+/**
+ * Wie atomarSchreiben, für die Fern-Methoden: scheitert das Schreiben am Datenträger (voll, keine Rechte, Ordner weg),
+ * wird daraus ein FernFehler befehl_fehler mit Klartext (data.text, data.pfad, data.fsCode) statt „intern“ – das Ziel
+ * ist dann unverändert. FernFehler (Pfad unzulässig, Datei existiert) gehen unverändert durch.
+ */
+async function dateiSchreiben(ziel, daten, o = {}) {
+  try {
+    await atomarSchreiben(ziel, daten, o);
+  } catch (e) {
+    if (e instanceof FernFehler) throw e;
+    const text = await atomar.schreibMeldung(ziel, e);
+    throw new FernFehler("befehl_fehler", text, { text, pfad: ziel, ...(typeof e?.code === "string" && { fsCode: e.code }) });
   }
 }
 
@@ -212,4 +210,4 @@ async function dateiLesen(pfad, o = {}) {
   }
 }
 
-module.exports = { ENDUNGEN, IMMER_GESPERRT, OHNE_LINKS, atomarSchreiben, dateiLesen, pfadPruefen };
+module.exports = { ENDUNGEN, IMMER_GESPERRT, OHNE_LINKS, atomarSchreiben, dateiLesen, dateiSchreiben, pfadPruefen };

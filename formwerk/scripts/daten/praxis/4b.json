@@ -1,7 +1,7 @@
 {
   "nr": "4b",
   "aufgabe": "Innenbreite 85 an einem flachen Halter",
-  "ausstehend": "F13: Maß am Objekt ändern (Körpermaß-Befehl), Rollen links/rechts aus C2",
+  "ausstehend": "Maß am Objekt ändern (Körpermaß-Befehl), Rollen links/rechts",
   "aufrufe": [],
   "pruefungen": [],
   "budget": { "aufrufe": 2, "zeichen": 2048 }

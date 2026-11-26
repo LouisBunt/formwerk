@@ -1,4 +1,4 @@
-// Ablage und Anordnung (G8 im Plan „Ideen 1–10“; F13 D4 ohne Druckbett): Exporteinheiten flach in Reihen um den
+// Ablage und Anordnung (ohne Druckbett): Exporteinheiten flach in Reihen um den
 // Ursprung legen, Ausschnitte und Importe rechts neben der Szene ablegen, Flachlage (Fläche nach ±Z mit kleinstem
 // Drehwinkel). Angeordnet werden EXPORTEINHEITEN, nicht einzelne Körper: eine Einheit ist starr (Print-in-Place-Paar …)
 // und bekommt genau eine Matrix; ihre Hülle bildet der Aufrufer (huelle). Rein, ohne Kern.
@@ -15,7 +15,7 @@ export interface Box {
   max: Vec3;
 }
 export interface Einheit extends Box {
-  id: string; // Exporteinheit (G15 `einheit`) oder Körper-Id, wenn er allein steht
+  id: string; // Exporteinheit (`einheit`) oder Körper-Id, wenn er allein steht
 }
 export interface Platz {
   id: string;
@@ -42,7 +42,7 @@ export function huelle(boxen: readonly Box[]): Box {
 const plus = (a: Vec3, b: Vec3): Vec3 => [glatt(a[0] + b[0]), glatt(a[1] + b[1]), glatt(a[2] + b[2])];
 const gedrehteBox = (b: Box): Box => ({ min: [-b.max[1], b.min[0], b.min[2]], max: [-b.min[1], b.max[0], b.max[2]] });
 
-// Ausschnitte und Importe rechts neben der Szene ablegen (F1 §4.11): eine Reihe ab x = x_max + Lücke, vorn bündig mit
+// Ausschnitte und Importe rechts neben der Szene ablegen: eine Reihe ab x = x_max + Lücke, vorn bündig mit
 // der Szene (y = y_min), Abstand zwischen den Stücken, alle z-min 0. Ohne Szene beginnt die Reihe im Ursprung.
 export function ablageRechts(szene: Box | null, einheiten: readonly Einheit[], o: { abstand: number; luecke?: number }): Platz[] {
   let x = szene ? szene.max[0] + (o.luecke ?? 15) : 0;
@@ -54,7 +54,7 @@ export function ablageRechts(szene: Box | null, einheiten: readonly Einheit[], o
   });
 }
 
-// Exporteinheiten flach angeordnet (F13 D4 „Flach legen“, Export, STL-Zerleger): Reihen von links nach rechts, höchstens
+// Exporteinheiten flach angeordnet („Flach legen“, Export, STL-Zerleger): Reihen von links nach rechts, höchstens
 // `breite` mm lang (Vorgabe 300), neue Reihe dahinter (+Y), Reihenfolge wie übergeben; danach die ganze Belegung mittig
 // um den Ursprung (XY), z-min jeder Einheit 0. Eine Einheit, die allein breiter ist, bekommt ihre eigene Reihe. Mit
 // drehen (Vorgabe aus) liegt eine Einheit, die breiter als die Reihe ist, um 90° gedreht, wenn sie so hineinpasst.
@@ -102,8 +102,8 @@ export function anordnen(einheiten: readonly Einheit[], o: AnordnenOptionen): An
   return { plaetze, reihen: reihe };
 }
 
-// Flachlage (G15): Drehung, die die Richtung n (z. B. `druckOben` eines Körpers, lokal) auf +Z bzw. −Z legt, mit dem
-// kleinsten Winkel (Drehachse n × Ziel, Rodrigues). Genau entgegengesetzt: 180° um X (wie F1 „umgedreht“).
+// Flachlage: Drehung, die die Richtung n (z. B. `druckOben` eines Körpers, lokal) auf +Z bzw. −Z legt, mit dem
+// kleinsten Winkel (Drehachse n × Ziel, Rodrigues). Genau entgegengesetzt: 180° um X („umgedreht“).
 // Ohne Verschiebung – danach z-min auf 0 (anordnen).
 export function flachMatrix(n: Vec3, ziel: 1 | -1 = 1): Matrix4 {
   const l = Math.hypot(n[0], n[1], n[2]);

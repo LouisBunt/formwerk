@@ -10,7 +10,7 @@ import type { Handle, KernV2, Vec3 } from "../src/kern2/protokoll.ts";
 let anzahl = 0;
 async function test(name: string, f: () => unknown | Promise<unknown>) { try { await f(); anzahl++; console.log(`✓ ${name}`); } catch (e) { console.error(`✗ ${name}`); throw e; } }
 const nah = (a: number, b: number, tol = 1e-7) => assert.ok(Math.abs(a - b) <= tol, `${a} ≠ ${b}`);
-// F13 (druckerfrei): Spiel auf den Ø, Luft über dem Magneten und Decke sind Parameter mit Startwert – kein Profil
+// druckerfrei (0.8.6): Spiel auf den Ø, Luft über dem Magneten und Decke sind Parameter mit Startwert – kein Profil
 const m = MAGNETE["8x3"];
 const START = { spiel: SPIEL_START.eingeschlossen, luft: LUFT_START.eingeschlossen, decke: DECKE_START };
 const plan = (h = 10, e: Partial<MagnetPlanEingabe> = {}) => magnetPlan({ magnet: m, art: "eingeschlossen", zFlaeche: h, ...START, ...e });
@@ -18,7 +18,7 @@ await test("Hersteller-Schnappschuss: drei Größen, Varianten, Quellen, ungepr�
   assert.deepEqual(Object.values(MAGNETE).filter(m => !m.ungeprueft).map(m => [m.d, m.h, m.toleranz, m.maxTemp]), [[6,2,.1,80],[8,3,.1,80],[10,3,.1,65],[10,3,.1,80]]);
   for (const m of Object.values(MAGNETE).filter(m => !m.ungeprueft)) assert.match(m.quelle, /^https:\/\/www.supermagnete.de\/scheibenmagnete-neodym\//);
   assert.equal(Object.values(MAGNETE).filter(m => m.ungeprueft).length, 9);
-  for (const m of Object.values(MAGNETE)) assert.ok(!("eingemessen" in m), `${m.id}: eingemessen gibt es seit F13 nicht mehr`);
+  for (const m of Object.values(MAGNETE)) assert.ok(!("eingemessen" in m), `${m.id}: eingemessen gibt es seit 0.8.6 nicht mehr`);
   for (const m of Object.values(MAGNETE).filter(m => m.ungeprueft)) { assert.equal(m.haftkraftN, undefined); assert.match(m.quelle, /beim Kauf prüfen/); }
   assert.equal(eigenerMagnet(12, 3).ungeprueft, true); assert.throws(() => eigenerMagnet(0, 3));
 });
@@ -27,7 +27,7 @@ await test("Startwerte je Art: Spiel pressen 0,2 · eingeschlossen 0,3 · kleben
   assert.deepEqual(LUFT_START, { pressen: .1, eingeschlossen: .3, kleben: .2 });
   assert.equal(DECKE_START, .4); assert.equal(WAND_START, .9);
 });
-// Neuer Fall 3 (F13 §D2): 8×3 eingeschlossen → Ø 8 + 0,3 = 8,3, Tiefe 3 + 0,1 + 0,3 = 3,4 (wie 0.8 mit dem 0,4er-Profil),
+// Startwerte (druckerfrei): 8×3 eingeschlossen → Ø 8 + 0,3 = 8,3, Tiefe 3 + 0,1 + 0,3 = 3,4 (wie 0.8 mit dem 0,4er-Profil),
 // Decke 0,4 → Oberkante Tasche bei 10 − 0,4 = 9,6, Boden 9,6 − 3,4 = 6,2; Pause bei Z 9,6
 await test("8×3 eingeschlossen mit Startwerten: Ø 8,3 × 3,4, Decke 0,4, Pause bei Z = Oberkante Tasche", () => {
   const q = plan();
@@ -69,16 +69,16 @@ const box=async(size:Vec3=[40,40,10],ecke:Vec3=[0,0,0])=>(await kern.anfrage("pr
 const baut=async(basis:Handle,p=plan(),orte:Vec3[]=[[10,10,10],[30,10,10],[30,30,10],[10,30,10]],sockel=false,n:Vec3=[0,0,1],innen=false)=>magnetBauen(kern,{basis,plan:p,orte,normale:n,zFlaeche:10,sockel,wand:WAND_START,innen,druckOben:n,paar:"test-paar"},{signal:new AbortController().signal,belegen:()=>{}});
 // Startwerte: vier Taschen Ø 8,3 × 3,4 → V = 16000 − 4·π·4,15²·3,4
 const V4OHNE = 4*Math.PI*4.15**2*3.4, V4 = 16000-V4OHNE;
-await test("M3 echte vier Taschen (Startwerte): analytisches Volumen, ein Körper, Einlagen mit Spiel/Luft/Decke",async()=>{
+await test("Echte vier Taschen (Startwerte): analytisches Volumen, ein Körper, Einlagen mit Spiel/Luft/Decke",async()=>{
   const r=await baut(await box());const i=await kern.anfrage("info",{handle:r.handle}); assert.ok(i.gueltig);assert.equal(i.koerper,1);nah(i.volumen,V4,.002);
   for(const e of r.einlagen){const q=Einlage.parse(JSON.parse(JSON.stringify(e)));assert.equal(q.eingeschlossen,true);assert.equal(q.parameter.text,"Magnete+Kleber 4x8x3");assert.equal(q.markierung,"aussen");nah(q.parameter.dTasche as number,8.3);nah(q.parameter.luft as number,.3);nah(q.parameter.abdeckung as number,.4);nah(q.oben,-.4);nah(q.unten,-3.8);}
   // eine größere Decke rückt die Tasche nach unten, das Volumen bleibt
   const d=await baut(await box(),plan(10,{decke:1}));nah((await kern.anfrage("info",{handle:d.handle})).volumen,V4,.002);nah(d.einlagen[0].oben,-1);
 });
-await test("M5: zu nah am Rand / überlappendeTaschen sauber abgelehnt",async()=>{
+await test("Zu nah am Rand / überlappendeTaschen sauber abgelehnt",async()=>{
   const h=await box();await assert.rejects(()=>baut(h,plan(),[[2,10,10]]),/Rand oder Boden/);await assert.rejects(()=>baut(h,plan(),[[10,10,10],[11,10,10]]),/überlappen/);
 });
-await test("M11: Kästchen80×60×30, Sockel auto greift nur bei fehlendemMaterial",async()=>{
+await test("Kästchen80×60×30, Sockel auto greift nur bei fehlendemMaterial",async()=>{
   const a=await box([80,60,30]),innen=await box([75.2,55.2,28.1],[2.4,2.4,2.4]);
   const shell=(await kern.anfrage("boolean",{art:"abziehen",ziel:a,werkzeuge:[innen]})).koerper;
   const rS=4.15+WAND_START,orte:Vec3[]=[[rS,rS,30],[80-rS,rS,30],[80-rS,60-rS,30],[rS,60-rS,30]]; // Taschenradius + Mindestwand 0,9
@@ -88,7 +88,7 @@ await test("M11: Kästchen80×60×30, Sockel auto greift nur bei fehlendemMateri
   // Vollplatte benötigt keine Sockel; auto darf Maße und Volumen nicht verändern.
   const voll=await baut(await box(),plan(),undefined,true);nah((await kern.anfrage("info",{handle:voll.handle})).volumen,V4,.002);
 });
-await test("M4/M6: Deckel umgedreht; Einlage und Polung bleiben körperlokal",async()=>{
+await test("Deckel umgedreht; Einlage und Polung bleiben körperlokal",async()=>{
   const p=plan(5),basis=await box([40,40,5],[0,0,20]);
   // Deckel 5 dick: Oberkante Tasche 5 − 0,4 = 4,6, Boden 4,6 − 3,4 = 1,2 – umgedreht gedruckt liegt die Pause bei Z 4,6
   nah(p.pause!.z,4.6);nah(p.unten,1.2);
@@ -101,9 +101,9 @@ const {kernSetzen,zustand,rueckgaengig}=await import("../src/app/zustand.ts");ke
 (await import("../src/befehle/katalog.ts")).katalogAnmelden();(await import("../src/werkzeuge/grundwerkzeuge.ts")).grundwerkzeugeAnmelden();(await import("../src/erzeuger/magnet/befehl.ts")).magnetAnmelden();
 (await import("../src/erzeuger/ablauf.ts")).erzeugerMethodenAnmelden();
 (await import("../src/fern/methoden-szene.ts")).methodenSzeneAnmelden();(await import("../src/fern/methoden-befehl.ts")).methodenBefehlAnmelden();
-const {ausfuehren}=await import("../src/fern/verteiler.ts"),{SKRIPTE}=await import("../src/befehle/skript.ts"),{objektGeometrie}=await import("../src/fern/methoden-szene.ts");
+const {ausfuehren}=await import("../src/fern/verteiler.ts"),{MAGNET_SKRIPT}=await import("../src/erzeuger/magnet/skript.ts"),{objektGeometrie}=await import("../src/fern/methoden-szene.ts");
 const rufen=(m:string,p:Record<string,unknown>)=>ausfuehren(m as never,p as never,{methode:m,signal:new AbortController().signal,client:{id:1,name:"magnet-test",cwd:null},zeitlimitMs:0});
-for(const [nr,e] of SKRIPTE["druck.magnet"].beispiele.entries()) await test(`Skript-Hilfe #${nr+1}: ausführen,analytischprüfen,einUndo,Parameterändern`,async()=>{
+for(const [nr,e] of MAGNET_SKRIPT.beispiele.entries()) await test(`Skript-Hilfe #${nr+1}: ausführen,analytischprüfen,einUndo,Parameterändern`,async()=>{
   await rufen("projekt.neu",{verwerfen:true});for(const a of e.aufbau??[]) await rufen("befehl.ausfuehren",a);
   const vorher=[...zustand.peek().szene.objekte.values()].find(o=>o.art==="koerper")!;const v0=(await objektGeometrie(vorher))!.volumen;
   const r=await rufen("befehl.ausfuehren",{id:"druck.magnet",antworten:e.antworten}) as {neu:string[];geaendert:string[]};assert.equal(r.neu.length,e.erwartet!.neu);assert.equal(r.geaendert.length,e.erwartet!.geaendert);
@@ -116,25 +116,25 @@ for(const [nr,e] of SKRIPTE["druck.magnet"].beispiele.entries()) await test(`Skr
   rueckgaengig();nah((await objektGeometrie(zustand.peek().szene.objekte.get(vorher.id)!))!.volumen,v0);assert.equal((zustand.peek().szene.objekte.get(vorher.id) as typeof o).einlagen,undefined);
 });
 
-await test("M4 echtes Gegenstück: parallele Projektion, Polung, atomare Parameteränderung und zwei Pausen-Hinweise", async () => {
+await test("Echtes Gegenstück: parallele Projektion, Polung, atomare Parameteränderung und zwei Pausen-Hinweise", async () => {
   await rufen("projekt.neu",{verwerfen:true});
   const a=await rufen("befehl.ausfuehren",{id:"koerper.quader",antworten:["@0,0,0","60 40","20"]}) as {neu:string[]};
   const b=await rufen("befehl.ausfuehren",{id:"koerper.quader",antworten:["@0,0,20","60 40","5"]}) as {neu:string[]};
-  // F13 A3: „@0,0,20“ liegt auf der Oberseite von A – B entsteht dort (Z 20 … 25), vorher wurde er still auf den Boden
-  // gelegt und erst hier aufgesetzt
+  // Quader-Erzeuger: „@0,0,20“ liegt auf der Oberseite von A – B entsteht dort (Z 20 … 25), vorher wurde er still auf
+  // den Boden gelegt und erst hier aufgesetzt
   const bg=(await objektGeometrie(zustand.peek().szene.objekte.get(b.neu[0])!))!;nah(bg.min[2],20);nah(bg.max[2],25);
   const r=await rufen("befehl.ausfuehren",{id:"druck.magnet",antworten:["a=ecken","g=8x3","t=eingeschlossen","u=magnet",{punkt:[30,20,20],objekt:a.neu[0]},"fertig",{punkt:[30,20,20],objekt:b.neu[0]},"fertig"]}) as {geaendert:string[]};
   assert.equal(r.geaendert.length,2);
   const ao=zustand.peek().szene.objekte.get(a.neu[0])!,bo=zustand.peek().szene.objekte.get(b.neu[0])!;assert.equal(ao.art,"koerper");assert.equal(bo.art,"koerper");if(ao.art!=="koerper"||bo.art!=="koerper")return;
   nah((await objektGeometrie(ao))!.volumen,48000-V4OHNE,.003);nah((await objektGeometrie(bo))!.volumen,12000-V4OHNE,.003);
   assert.ok(ao.einlagen!.every(e=>e.markierung==="aussen"));assert.ok(bo.einlagen!.every(e=>e.markierung==="innen"));assert.deepEqual(bo.druckOben,[0,0,-1]);
-  // Info statt Pause im 3MF (F13): beide Teile nennen „Pause bei Z … = Oberkante Tasche – im Slicer setzen“
+  // Info statt Pause im 3MF (druckerfrei): beide Teile nennen „Pause bei Z … = Oberkante Tasche – im Slicer setzen“
   const meld=(await import("../src/befehle/rahmen.ts")).meldung.peek()?.text??"";
   assert.match(meld,/Pause: bei Z 19,6 = Oberkante Tasche \(Teil A\) – im Slicer setzen/,meld);
   assert.match(meld,/Pause: bei Z 4,6 = Oberkante Tasche \(Teil B umgedreht\) – im Slicer setzen/,meld);
-  const er=await(await import("../src/werkzeuge/export.ts")).exportErstellen("3mf",[ao,bo],{flach:true}); // F13 D4: Flach legen ist aus der Vorgabe
+  const er=await(await import("../src/werkzeuge/export.ts")).exportErstellen("3mf",[ao,bo],{flach:true}); // Flach legen ist aus der Vorgabe
   for (const e of er.einheiten) nah(e.min[2], 0);
-  // F13: ohne Druck-Check – in Drucklage (Deckel umgedreht) beide Teile dicht; überhängend sind genau die vier
+  // druckerfrei: ohne Druck-Check – in Drucklage (Deckel umgedreht) beide Teile dicht; überhängend sind genau die vier
   // Taschendecken der eingeschlossenen Magnete (Brücken, π·r² je Tasche – das Netz-Vieleck liegt knapp darunter)
   for(const o of [ao,bo]){const ein=er.einheiten.find(e=>e.teile.includes(o.id));const m=ein?matMal(ein.matrix,o.platzierung):o.platzierung;const c=await netzPruefen(kern,o.handle,m);assert.deepEqual([c.offeneKanten,c.falschOrientiert],[0,0],o.name);
    const decken=o.einlagen!.filter(e=>e.eingeschlossen),soll=decken.reduce((s,e)=>s+Math.PI*e.radius!**2,0);assert.equal(c.ueberhangFlaechen,decken.length,`${o.name}: Überhang ${c.ueberhangMm2} mm²`);assert.ok(c.ueberhangMm2<=soll+1e-6&&c.ueberhangMm2>=soll*.99,`${o.name}: ${c.ueberhangMm2} ≠ ${soll}`);}
@@ -149,8 +149,8 @@ await test("M4 echtes Gegenstück: parallele Projektion, Polung, atomare Paramet
   assert.equal(meldung.peek(),null,`keine Fehlermeldung: ${JSON.stringify(meldung.peek())}`);assert.equal(aktiv.peek(),null);
   assert.equal(zustand.peek().szene,vorPaar.szene);assert.equal(stand.peek(),standVor);
 });
-// F13-Befund: 0.8 schrieb die Basis der Magnettaschen nicht ins Projekt – nach dem Öffnen ließen sie sich nicht mehr
-// ändern (Neubau aus dem schon gebohrten Körper: „Hohlraum unter Magnetort“). Jetzt geht die Basis mit.
+// Befund beim Umstieg auf 0.8.6: 0.8 schrieb die Basis der Magnettaschen nicht ins Projekt – nach dem Öffnen ließen sie
+// sich nicht mehr ändern (Neubau aus dem schon gebohrten Körper: „Hohlraum unter Magnetort“). Jetzt geht die Basis mit.
 await test("Speichern/Laden: die Basis geht mit, Spiel ändern nach dem Laden rechnet aus ihr (Volumen analytisch)",async()=>{
   await rufen("projekt.neu",{verwerfen:true});
   const q=await rufen("befehl.ausfuehren",{id:"koerper.quader",antworten:["@0,0,0","40 40","10"]}) as {neu:string[]};

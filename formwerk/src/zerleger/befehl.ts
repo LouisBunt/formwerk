@@ -19,18 +19,19 @@ import { HALBZEUGE, HALBZEUG_IDS, istHalbzeugId } from "../daten/halbzeuge.ts";
 import { STARTWERTE } from "../daten/startwerte.ts";
 import type { Matrix4, Vec3 } from "../kern2/protokoll.ts";
 import { netzDienst } from "../netz/dienst.ts";
+import { NetzFehler } from "../netz/typen.ts";
 import { netzObjekt, type NetzObjekt } from "../netz/objekte.ts";
 import type { NetzDaten } from "../netz/typen.ts";
 import { mitObjekt, neueId, ohneObjekte, type Szene, type SzObjekt } from "../szene/szene.ts";
 import { zahl } from "../werkzeuge/armierung-plan.ts";
 import { anwenden } from "../werkzeuge/mathe.ts";
 import { vorgabenLesen, vorgabenMerken } from "../zustand/einstellungen.ts";
-import { teileAblegen } from "./ausfuehren.ts";
+import { schalenHinweis, teileAblegen } from "./ausfuehren.ts";
 import { type MittelebeneWahl, type Schnittart, type Schnitte, type Sperrzone, stifteText, ZERLEGER_START, type ZerlegerEinstellungen, type ZerlegerPlan, zerlegerPlanen, type ZerlegerVorbereitung, zerlegerVorbereiten } from "./plan.ts";
 import { STAB_IDS, stabOrt } from "./stab.ts";
 
 export const ZERLEGER_BEFEHL = "druck.zerleger";
-export const ARMIERUNGSSTAB = "armierungsstab"; // Erzeuger-Art des Platzhalter-Stabs der Armierung (F9)
+export const ARMIERUNGSSTAB = "armierungsstab"; // Erzeuger-Art des Platzhalter-Stabs der Armierung
 
 type Teil = Extract<SzObjekt, { art: "koerper" | "netz" }>;
 export type Ablage = "drucklage" | "zusammen";
@@ -144,7 +145,8 @@ async function zerleger(k: Kontext) {
   if (k.quelle === "nutzer" || k.vorgaben === "zuletzt") werte = werteAus(werte, vorgabenLesen(ZERLEGER_BEFEHL));
   let id: string | null = z0.auswahl.objekte.find((x) => istTeil(z0.szene.objekte.get(x)) && !istStab(z0.szene.objekte.get(x))) ?? null;
 
-  let vorb: { schluessel: string; v: ZerlegerVorbereitung; koerper: boolean } | null = null;
+  // doppelt > 0: das Netz bestand aus Schalen, die sich durchdringen, und wurde vor dem Planen vereint (1.2)
+  let vorb: { schluessel: string; v: ZerlegerVorbereitung; koerper: boolean; doppelt: number } | null = null;
   let plan: ZerlegerPlan | null = null, planFehler: string | null = null;
   // Letzter Plan und seine Eingaben: Antworten, die ihn nicht ändern (Ablage, abgelehnte Eingaben), planen nicht neu
   // (Prüffund: jede Antwort plante synchron im Hauptthread neu, mit Stab ≈ 1 s auch bei Taste l)
@@ -229,7 +231,19 @@ async function zerleger(k: Kontext) {
       try {
         if (vorb?.schluessel !== schluessel) {
           const lokal: NetzDaten = o.art === "koerper" ? await k.kern.anfrage("tessellieren", { handle: o.handle, qualitaet: "export" }, { signal: k.signal }) : o.netz;
-          vorb = { schluessel, v: zerlegerVorbereiten(weltNetz(lokal, o.platzierung), o.name), koerper: o.art === "koerper" };
+          const welt = weltNetz(lokal, o.platzierung);
+          // Schalen, die sich durchdringen (zusammengesteckte STL): erst vereinen – sonst hält der Plan die
+          // Überlappung für außen (keine Dübel, kein Stab durch die Fuge) und zählt ihr Volumen doppelt. Ein Netz,
+          // das Manifold nicht nimmt, plant wie bisher und scheitert erst beim Übernehmen mit der genauen Meldung.
+          let vereint: { netz: NetzDaten | null; doppelt: number } = { netz: null, doppelt: 0 };
+          try {
+            vereint = await netzDienst().anfrage("schalen", { netz: welt, koerper: o.art === "koerper" }, { signal: k.signal });
+          } catch (e) {
+            // nur der Fehler des Netzes selbst (offen, ungültige Punkte) fällt auf den alten Weg zurück – Absturz
+            // oder Speichermangel werden gemeldet und nicht gemerkt (nächste Eingabe versucht es neu)
+            if (k.signal.aborted || !(e instanceof NetzFehler) || !e.reparierbar) throw e;
+          }
+          vorb = { schluessel, v: zerlegerVorbereiten(vereint.netz ?? welt, o.name), koerper: !vereint.netz && o.art === "koerper", doppelt: vereint.netz ? vereint.doppelt : 0 };
         }
         plan = zerlegerPlanen(vorb.v, { ...einstellungen, signal: k.signal });
       } catch (e) {
@@ -239,7 +253,7 @@ async function zerleger(k: Kontext) {
       geplant = { eingaben, plan, fehler: planFehler };
     }
     hilfslinien.value = plan?.vorschau ?? []; // Schnittebenen, Dübelkreise
-    hilfslinienFarbig.value = (plan?.fugen ?? []).map((punkte) => ({ punkte, farbe: "fuge" as const })); // Schnittkonturen grün (Armierung F9)
+    hilfslinienFarbig.value = (plan?.fugen ?? []).map((punkte) => ({ punkte, farbe: "fuge" as const })); // Schnittkonturen grün (wie bei der Armierung)
   }
 
   // ── Fragen ──
@@ -336,6 +350,7 @@ async function zerleger(k: Kontext) {
     if (sz) z.push({ name: "Sperrzonen", wert: `${sz} Stabkanal${sz === 1 ? "" : "äle"} der Armierung` });
     for (const w of p.warnungen) z.push({ name: "Warnung", wert: w });
     for (const h of p.hinweise) z.push({ name: "Hinweis", wert: h });
+    if (vorb?.doppelt) z.push({ name: "Hinweis", wert: schalenHinweis(p.name, vorb.doppelt) });
     return z;
   }
 
@@ -455,7 +470,7 @@ async function zerleger(k: Kontext) {
     const teileText = `„${o.name}“ in ${neu.length} Teile zerlegt (${werte.ablage === "drucklage" ? "in Drucklage" : "wie geschnitten"})`;
     const duebel = p.kanaele === "duebel" && p.duebel.length ? stifteText(p) : "";
     const stab = p.stab ? `Stab ${p.stab.halbzeug.name} × ${zahl(p.stab.laenge, 0)} mm (${p.stab.zuschnitt})` : "";
-    meldung.value = { text: [teileText, duebel, stab, ...warn.map((w) => `Warnung: ${w}`)].filter(Boolean).join(" · "), art: warn.length ? "warnung" : "info" };
+    meldung.value = { text: [teileText, duebel, stab, v.doppelt ? schalenHinweis(p.name, v.doppelt) : "", ...warn.map((w) => `Warnung: ${w}`)].filter(Boolean).join(" · "), art: warn.length ? "warnung" : "info" };
     return true;
   }
 }

@@ -1,4 +1,4 @@
-// Hilfe-Fenster (1.0, Hilfe-Strang): F1, „?“ im Kopf, Hilfe-Menü oder die Befehlssuche („Hilfe“). Rechts am Rand, nicht
+// Hilfe-Fenster (1.0): F1, „?“ im Kopf, Hilfe-Menü oder die Befehlssuche („Hilfe“). Rechts am Rand, nicht
 // modal – man liest und arbeitet weiter. Oben die Suche über alle Abschnitte, darunter die Abschnitte Erste Schritte,
 // Werkzeuge (aus dem Katalog), Tastenkürzel (aus der wirksamen Belegung), Drucken, Fernsteuerung/MCP (app/hilfe/inhalt.ts).
 // Kontext: F1 bei laufendem Werkzeug (oder über einem Werkzeug-Knopf) springt auf dessen Eintrag und hebt ihn hervor.
@@ -8,13 +8,15 @@ import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import "../../stil/hilfe.css";
 import { aktiv } from "../../befehle/rahmen.ts";
-import { alleBefehle, befehl } from "../../befehle/register.ts";
+import { alleBefehle, befehl, beschreibungIn } from "../../befehle/register.ts";
 import { tastenFuer } from "../../befehle/tasten.ts";
 import { belegung, einstellungen } from "../../zustand/einstellungen.ts";
 import { PRESET_NAMEN } from "../ansicht/navigation.ts";
 import { ABSCHNITTE, type AbschnittId, type HilfeEintrag, hilfeEintraege, hilfeSuchen, platzhalterTaste, textFlach, textTeile } from "../hilfe/inhalt.ts";
 import { hilfeOffen, hilfeSchliessen, hilfeZeigen, tourStarten } from "../hilfe/zustand.ts";
+import { uebungStarten } from "../hilfe/uebung.ts";
 import { einstellungenZeigen, nutzerStarten } from "../tastatur.ts";
+import { anordnungAktiv } from "./anordnung.ts";
 import { tasteAnzeige } from "./ReglerPanel.tsx";
 
 // „?“-Knopf für die Köpfe der Anordnungen; Tooltip aus dem Katalog (hilfe.zeigen)
@@ -75,6 +77,19 @@ function Eintrag({ e, an }: { e: HilfeEintrag; an: boolean }) {
           <HilfeText text={e.text} />
         </p>
       )}
+      {e.schritte && (
+        <div class="h-anleitung" data-testid={`hilfe-anleitung-${e.befehl}`}>
+          <span class="h-anleitung-titel">So geht's in „Geführt“:</span>
+          <ol class="h-schritte">
+            {e.schritte.map((t, i) => (
+              <li key={i}>
+                <HilfeText text={t} />
+              </li>
+            ))}
+          </ol>
+          {e.beispiel && <p class="h-beispiel">Beispiel: {e.beispiel}</p>}
+        </div>
+      )}
       {(e.bald || startbar || e.aktion) && (
         <div class="h-aktionen">
           {e.bald && <span class="h-bald">kommt bald</span>}
@@ -87,6 +102,11 @@ function Eintrag({ e, an }: { e: HilfeEintrag; an: boolean }) {
           {e.aktion === "tour" && (
             <button type="button" class="primaer h-klein" data-testid="hilfe-tour" onClick={() => tourStarten()}>
               Einführung starten
+            </button>
+          )}
+          {e.aktion === "uebung" && (
+            <button type="button" class="primaer h-klein" data-testid="hilfe-uebung" onClick={() => (hilfeSchliessen(), uebungStarten())}>
+              Übung starten
             </button>
           )}
         </div>
@@ -110,19 +130,26 @@ function Liste({ eintraege, markiert, mitAbschnitt }: { eintraege: readonly Hilf
 
 export function HilfeFenster() {
   const ziel = hilfeOffen.value;
-  const [suche, setSuche] = useState("");
+  const [suche, setSuche] = useState(ziel?.suche ?? "");
   const [abschnitt, setAbschnitt] = useState<AbschnittId>(ziel?.abschnitt ?? "erste-schritte");
   const liste = useRef<HTMLDivElement>(null);
   const eingabe = useRef<HTMLInputElement>(null);
   const bel = belegung.value;
   const maus = PRESET_NAMEN[einstellungen.value.maus].text;
-  const alle = useMemo(() => hilfeEintraege({ befehle: alleBefehle(), belegung: bel, finden: befehl, anzeige: tasteAnzeige, maus }), [bel, maus, ziel?.mal]);
+  // Die Schritte „So geht's in „Geführt““ nennen Knöpfe, die es nur dort gibt: die anderen Anordnungen zeigen sie weder noch finden sie sie.
+  // „Geführt“ beschreibt die Werkzeuge in Alltagssprache (befehle/alltag.ts), die übrigen im Wortlaut des Katalogs.
+  const mitAnleitung = anordnungAktiv.value === "gefuehrt";
+  const alle = useMemo(() => {
+    const befehle = mitAnleitung ? alleBefehle().map((b) => ({ ...b, beschreibung: beschreibungIn(b, "gefuehrt") })) : alleBefehle();
+    const eintraege = hilfeEintraege({ befehle, belegung: bel, finden: befehl, anzeige: tasteAnzeige, maus });
+    return mitAnleitung ? eintraege : eintraege.map(({ schritte: _s, beispiel: _b, ...rest }) => rest);
+  }, [bel, maus, ziel?.mal, mitAnleitung]);
   const { taste, name } = useTasten();
   // Neues Ziel (F1, Knopf, Kontext): Abschnitt wählen, Suche leeren
   useLayoutEffect(() => {
     if (!ziel) return;
     setAbschnitt(ziel.abschnitt);
-    setSuche("");
+    setSuche(ziel.suche ?? "");
   }, [ziel?.mal]);
   // … dann zum Eintrag rollen (sonst nach oben) und die Suche fokussieren
   // (Der Effekt läuft verzögert. Ist die Hilfe bis dahin schon wieder zu oder woanders, nichts tun: sonst nähme er den

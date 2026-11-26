@@ -1,10 +1,10 @@
-// Listen-Parameter der Erzeuger (Plan „Ideen 1–10“ §1.3 Nr. 3, §2.1 G7; Paket W1-6). Bauteile, Öffnungen,
+// Listen-Parameter der Erzeuger. Bauteile, Öffnungen,
 // Ohren-Zusätze … stehen in v1 als JSON-Text im ParamWert – das Projektschema ändert sich dafür nicht.
 // Der Text ist versioniert ({"v": 1, …}), kanonisch (Schlüssel sortiert, Zahlen auf höchstens 6 Nachkommastellen) und
 // höchstens 64 KB groß (schema.ts listenJson). Gleicher Inhalt ⇒ gleicher Text: Speichern bleibt bitgleich, und
 // „Enter unverändert = fertig“ ist ein Textvergleich.
 // Lesen: v kleiner → migrieren (ListenDef.migrieren), v größer → „nur lesbar“ (der Erzeuger lässt sich dann nicht
-// bearbeiten, seine Daten bleiben unverändert und werden bitgleich zurückgeschrieben – G1, registry.ts).
+// bearbeiten, seine Daten bleiben unverändert und werden bitgleich zurückgeschrieben – registry.ts).
 // listenParam(def) ist der zod-Baustein für ein Erzeuger-Schema: nimmt jeden gültigen JSON-Text der Liste (auch nicht
 // kanonisch, auch eine ältere Version) und liefert ihn kanonisch in der aktuellen Version.
 
@@ -28,7 +28,7 @@ const istObjekt = (x: unknown): x is Record<string, unknown> => typeof x === "ob
 
 // Kanonischer JSON-Text der Liste in der aktuellen Version. Wirft bei ungültigem Inhalt oder über 64 KB – und wenn
 // erst das Runden auf 6 Nachkommastellen den Inhalt ungültig macht (r = 1e-7 > 0 wird 0): gespeichert wird nur, was
-// sich auch wieder lesen lässt (GPT-Fund W1-6).
+// sich auch wieder lesen lässt.
 export function listeSchreiben<T extends ListenInhalt>(def: ListenDef<T>, wert: T): string {
   if (Object.hasOwn(wert, "v")) throw new Error("Liste: der Inhalt darf kein eigenes „v“ haben – die Version setzt listeSchreiben");
   const r = def.schema.safeParse(wert);

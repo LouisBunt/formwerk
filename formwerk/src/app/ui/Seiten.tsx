@@ -2,10 +2,10 @@
 // Szenenbaum und das Menüband. Rechte Spalte: Eigenschaften der Auswahl und –
 // solange ein Befehl Felder oder Gruppen mit ort:"seite" hat (Bohrung: Ende, Seite, Mutter, Tropfen …; Erzeuger:
 // Maße, Regler, Schalter nach Abschnitten) – der Reiter „Befehl“ mit dem Regler-Panel (ReglerPanel.tsx).
-// R2 (Paket W2-7, erzeuger/bearbeiten.ts): Eigenschaften „Erzeuger · Gehäuse · … · Parameter ändern“ (gesperrt mit
+// Bearbeiten (erzeuger/bearbeiten.ts): Eigenschaften „Erzeuger · Gehäuse · … · Parameter ändern“ (gesperrt mit
 // Grund), Merkmale (verwaist: neu platzieren oder löschen); Outliner-Doppelklick öffnet den Erzeuger, Marken zeigen
 // parametrisch/verwaist.
-// F11 A2: Konstruktionsebenen – Bezug, Versatz bzw. Winkel, Zustand (folgt/verwaist/fixiert), „Neu anhängen“ und
+// Konstruktionsebenen – Bezug, Versatz bzw. Winkel, Zustand (folgt/verwaist/fixiert), „Neu anhängen“ und
 // „Fixieren“; Doppelklick (Outliner wie Ansicht) öffnet ihren Befehl im Bearbeiten-Modus.
 
 import { objektSymbol } from "./symbole.ts";
@@ -16,6 +16,8 @@ import { useEffect, useMemo, useState } from "preact/hooks";
 import { aktiv, type Anforderung, starten } from "../../befehle/rahmen.ts";
 import { BEDINGUNG_SYMBOLE, bedingungText, MASS_NAMEN, zahlText } from "../../skizze/bedingungen.ts";
 import { alleBefehle } from "../../befehle/register.ts";
+import { anordnungAktiv } from "./anordnung.ts";
+import { inGefuehrt } from "../../befehle/fassung.ts";
 import { kategorienInhalt } from "./leisten.ts";
 import type { Info } from "../../kern2/protokoll.ts";
 import { mitObjekt, type SzObjekt, type Zustand } from "../../szene/szene.ts";
@@ -27,7 +29,8 @@ import { netzBerichtVon, type NetzObjekt } from "../../netz/objekte.ts";
 import { netzDienst } from "../../netz/dienst.ts";
 import type { NetzPruefung } from "../../netz/typen.ts";
 import { regionen } from "../regionen.ts";
-import { nutzerStarten } from "../tastatur.ts";
+import { einstellungenZeigen, nutzerStarten } from "../tastatur.ts";
+import { paketWaehlen, pluginUmschalten, regalListe } from "../../plugins/regal.ts";
 import { k, kernBereit, uebernehmen, zustand } from "../zustand.ts";
 import { ebenenAnzeige } from "../ebenen.ts";
 import { ebeneFixieren, ebeneStarten } from "../../werkzeuge/ebenen.ts";
@@ -45,7 +48,7 @@ import {
   parameterAendern,
 } from "../../erzeuger/bearbeiten.ts";
 import { tasteFuer } from "./Befehlssuche.tsx";
-import { hatPanel, letzteFrage, ReglerPanel } from "./ReglerPanel.tsx";
+import { hatPanel, letzteFrage, ReglerPanel, sucheTaste } from "./ReglerPanel.tsx";
 import { rezeptTeilInsRegal } from "../../rezepte/aktionen.ts";
 import { istGesperrt, SPERRBAR } from "../../szene/sperre.ts";
 import { sperreUmschalten } from "../../werkzeuge/sperre.ts";
@@ -53,7 +56,7 @@ import { objektKontext } from "./Kontextmenue.tsx";
 
 export function Werkzeuge() {
   const laufend = aktiv.value?.id;
-  const links = kategorienInhalt(alleBefehle());
+  const links = kategorienInhalt(alleBefehle(), undefined, anordnungAktiv.value);
   return (
     <section class="werkzeuge2" data-testid="werkzeuge" data-variante="klassisch">
       {links.map(({ kategorie, name, befehle: bs }) => {
@@ -98,7 +101,7 @@ function sichtbarUmschalten(z: Zustand, o: SzObjekt, fern: boolean) {
   if (fern) return;
   uebernehmen(o.sichtbar ? `${o.name} ausblenden` : `${o.name} einblenden`, { ...z, szene: mitObjekt(z.szene, { ...o, sichtbar: !o.sichtbar } as SzObjekt) });
 }
-// Einstieg (d): Erzeuger bzw. Ebene öffnen; Skizze (F11 B1): Skizzenmodus
+// Einstieg (d): Erzeuger bzw. Ebene öffnen; Skizze: Skizzenmodus
 const objektDoppelklick = (o: SzObjekt, e: MouseEvent, fern: boolean) => (e.preventDefault(), fern || void (o.art === "ebene" ? o.bezug && ebeneStarten(o) : o.art === "skizze" ? skizzeBetreten(o.id) : outlinerDoppelklick(o.id)));
 
 // Schloss (Objekt-Sperre, szene/sperre.ts): gesperrt immer zu sehen, sonst erst beim Überfahren der Zeile bzw. mit Fokus
@@ -133,6 +136,9 @@ const kontext = (o: SzObjekt, e: MouseEvent, fern: boolean) => {
   if (!fern) objektKontext(o.id, e.clientX, e.clientY);
 };
 
+// Wort der Werkstatt für die gezeichneten Flächen (Zahl in der Titelzeile) – steht hier, damit der Wächter für
+// „Geführt“ nur den eigenen Text liest
+export const REGIONEN_WORT = "Regionen";
 export function Outliner() {
   const z = zustand.value;
   const objekte = [...z.szene.objekte.values()];
@@ -141,9 +147,9 @@ export function Outliner() {
     <section class="outliner" data-testid="outliner">
       <div class="w-titel">
         SZENE <span class="zahl">{objekte.length}</span>
-        {regionen.value.length > 0 && <span class="zahl">· {regionen.value.length} Regionen</span>}
+        {regionen.value.length > 0 && <span class="zahl">· {regionen.value.length} {REGIONEN_WORT}</span>}
       </div>
-      {objekte.length === 0 && <div class="leer-hinweis">Noch leer – Leertaste drücken und „Rechteck“ oder „Quader“ wählen.</div>}
+      {objekte.length === 0 && <div class="leer-hinweis">Noch leer – {sucheTaste()} drücken und „Rechteck“ oder „Quader“ wählen.</div>}
       <ul>
         {objekte.map((o) => {
           const marke = outlinerMarke(z.szene, o);
@@ -170,7 +176,7 @@ export function Outliner() {
                 title={o.sichtbar ? "Ausblenden" : "Einblenden"}
                 disabled={fern}
                 onClick={(e) => (e.stopPropagation(), sichtbarUmschalten(z, o, fern))}
-                onDblClick={(e) => e.stopPropagation()} // zweimal ein-/ausblenden ist kein Doppelklick auf die Zeile (GPT-Fund W2-7)
+                onDblClick={(e) => e.stopPropagation()} // zweimal ein-/ausblenden ist kein Doppelklick auf die Zeile
                 data-testid={`auge-${o.id}`}
               >
                 {o.sichtbar ? "◉" : "○"}
@@ -183,11 +189,15 @@ export function Outliner() {
   );
 }
 
-// Szenenbaum der Werkstatt (F14 §3.2, Design 2c): je Objekt eine Zeile (▾ · Symbol · Name · Marke · Auge); das gewählte
+// Das Wort der Werkstatt für das Teil, das die Maße eines Körpers führt – „Geführt“ sagt „Maße“ (der Wächter liest diese Konstante nicht)
+const ERZEUGER_WORT = "Erzeuger";
+
+// Szenenbaum der Werkstatt: je Objekt eine Zeile (▾ · Symbol · Name · Marke · Auge); das gewählte
 // Objekt ist aufgeklappt (Klick auf ▾/▸ stellt um, gilt für die Sitzung) und zeigt seine Kinder: den Erzeuger („◈ Gehäuse
 // · Erzeuger“) und die Merkmale (Symbol · Name · ×Orte). Klick wählt das Objekt, Doppelklick wie im Outliner.
 const aufgeklappt = signal<ReadonlyMap<string, boolean>>(new Map());
 export function Szenenbaum({ titel = "SZENE" }: { titel?: string } = {}) {
+  const gefuehrt = anordnungAktiv.value === "gefuehrt";
   const z = zustand.value;
   const objekte = [...z.szene.objekte.values()];
   const fern = aktiv.value?.quelle === "fern";
@@ -195,9 +205,9 @@ export function Szenenbaum({ titel = "SZENE" }: { titel?: string } = {}) {
     <section class="szenenbaum outliner" data-testid="outliner">
       <div class="sb-titel">
         {titel} <span class="zahl">{objekte.length}</span>
-        {regionen.value.length > 0 && <span class="zahl">· {regionen.value.length} Regionen</span>}
+        {regionen.value.length > 0 && <span class="zahl">· {regionen.value.length} {gefuehrt ? "gezeichnete Flächen" : REGIONEN_WORT}</span>}
       </div>
-      {objekte.length === 0 && <div class="leer-hinweis">Noch leer – Leertaste drücken und „Rechteck“ oder „Quader“ wählen.</div>}
+      {objekte.length === 0 && <div class="leer-hinweis">Noch leer – {sucheTaste()} drücken und „Rechteck“ oder „Quader“ wählen.</div>}
       <ul>
         {objekte.map((o) => {
           const marke = outlinerMarke(z.szene, o);
@@ -249,10 +259,10 @@ export function Szenenbaum({ titel = "SZENE" }: { titel?: string } = {}) {
               {offen && (
                 <ul class="sb-kinder">
                   {ez && (
-                    <li class="sb-kind" data-testid={`sb-erzeuger-${o.id}`} title={ez.grund ?? `Erzeuger: ${ez.kurz || ez.name}`} onClick={() => fern || void objektWaehlen(z, o.id, new MouseEvent("click"), fern)} onDblClick={(e) => objektDoppelklick(o, e, fern)}>
+                    <li class="sb-kind" data-testid={`sb-erzeuger-${o.id}`} title={ez.grund ?? `${gefuehrt ? "Maße des Teils ändern" : ERZEUGER_WORT}: ${ez.kurz || ez.name}`} onClick={() => fern || void objektWaehlen(z, o.id, new MouseEvent("click"), fern)} onDblClick={(e) => objektDoppelklick(o, e, fern)}>
                       <span class="sb-kind-symbol">◈</span>
                       <span class="sb-kind-name">{ez.name}</span>
-                      <span class="sb-kind-wert leise">Erzeuger</span>
+                      <span class="sb-kind-wert leise">{gefuehrt ? "Maße" : ERZEUGER_WORT}</span>
                     </li>
                   )}
                   {mz.map((m) => (
@@ -276,7 +286,7 @@ export const zahl = (v: number, s = 2) => v.toLocaleString("de-DE", { maximumFra
 
 const FERN_GESPERRT = "Gesperrt, solange ein Terminal-/MCP-Client einen Befehl bedient – erst Esc";
 
-// „Im Export“ (Feld druckbar, F13 D4): aus = nur noch ausdrücklich gewählt im Export und nicht im Slicer-Netz des Projekts
+// „Im Export“ (Feld druckbar): aus = nur noch ausdrücklich gewählt im Export und nicht im Slicer-Netz des Projekts
 function imExportUmschalten(o: Extract<SzObjekt, { art: "koerper" | "netz" }>) {
   const z = zustand.peek();
   const an = o.druckbar === false;
@@ -312,9 +322,29 @@ function NetzEigenschaften({ o, fern }: { o: NetzObjekt; fern: boolean }) {
         <dd data-testid="netz-zustand">{b ? `${b.geschlossen ? "dicht" : "offen"} · ${zahl(b.offeneKanten, 0)} offene Kanten · ${zahl(b.mehrfachKanten, 0)} Mehrfachkanten · ${zahl(b.falscheKanten, 0)} falsche Kanten` : fehler === o.netz ? "Prüfung fehlgeschlagen" : "wird geprüft …"}</dd>
       </dl>
       <div class="e-knoepfe">
-        <button class="chip" data-testid="netz-reparieren" data-befehl="netz.reparieren" disabled={fern} title={fern ? FERN_GESPERRT : "Netzkörper reparieren"} onClick={() => void nutzerStarten("netz.reparieren")}>Reparieren</button>
-        <button class="chip" data-testid="netz-schneiden" data-befehl="netz.schneiden" disabled={fern} title={fern ? FERN_GESPERRT : "Netzkörper an einer Ebene schneiden"} onClick={() => void nutzerStarten("netz.schneiden")}>Schneiden</button>
+        <button class="chip" data-testid="netz-reparieren" data-befehl="netz.reparieren" disabled={fern} title={fern ? FERN_GESPERRT : inGefuehrt() ? "STL-Teil reparieren" : WERKSTATT_TEXTE.reparieren} onClick={() => void nutzerStarten("netz.reparieren")}>Reparieren</button>
+        <button class="chip" data-testid="netz-schneiden" data-befehl="netz.schneiden" disabled={fern} title={fern ? FERN_GESPERRT : inGefuehrt() ? "STL-Teil an einer Ebene schneiden" : WERKSTATT_TEXTE.schneiden} onClick={() => void nutzerStarten("netz.schneiden")}>Schneiden</button>
       </div>
+    </div>
+  );
+}
+
+// Gesperrt, weil das Plugin fehlt (docs/plugins.md#fehlende-plugins): ist es nur aus → „Einschalten“; nicht da → „Installieren …“;
+// da, aber kaputt oder es startet nicht → Einstellungen → Plugins (dort steht der Grund). Kein automatischer Download.
+function PluginFehlt({ p, fern }: { p: { id: string; name: string }; fern: boolean }) {
+  const eintrag = regalListe.value?.find((x) => x.id === p.id);
+  const knopf = (testid: string, text: string, tun: () => void) => (
+    <button class="chip" data-testid={testid} disabled={fern} title={fern ? FERN_GESPERRT : text} onClick={tun}>
+      {text}
+    </button>
+  );
+  return (
+    <div class="e-knoepfe">
+      {eintrag && !eintrag.ungueltig && !eintrag.aktiv
+        ? knopf("erzeuger-plugin-an", `„${eintrag.name}“ einschalten`, () => void pluginUmschalten(eintrag, true))
+        : eintrag
+          ? knopf("erzeuger-plugin-regal", "Plugins öffnen", () => einstellungenZeigen("plugins"))
+          : knopf("erzeuger-plugin-installieren", `„${p.name}“ installieren …`, () => void paketWaehlen())}
     </div>
   );
 }
@@ -343,6 +373,7 @@ function ErzeugerAbschnitt({ id, e, fern }: { id: string; e: ErzeugerZeile; fern
           {e.grund}
         </div>
       )}
+      {e.pluginFehlt && <PluginFehlt p={e.pluginFehlt} fern={fern} />}
       <div class="e-knoepfe">
         <button
           class="chip"
@@ -363,9 +394,9 @@ function ErzeugerAbschnitt({ id, e, fern }: { id: string; e: ErzeugerZeile; fern
   );
 }
 
-// Konstruktionsebene (F11 A2): Bezug, Wert, Zustand; „Neu anhängen“ fragt den Bezug neu, „Fixieren“ nimmt ihn weg
+// Konstruktionsebene: Bezug, Wert, Zustand; „Neu anhängen“ fragt den Bezug neu, „Fixieren“ nimmt ihn weg
 const BEZUG_NAME: Record<string, string> = { flaeche: "Fläche", bett: "Boden", ebene: "Ebene", mitte: "mittig zwischen", winkel: "Kante" };
-// Skizze (F11 B1): Inhalt, Status (Löser), Bezug und „Skizze öffnen“
+// Skizze: Inhalt, Status (Löser), Bezug und „Skizze öffnen“
 function SkizzenAbschnitt({ o, fern }: { o: Extract<SzObjekt, { art: "skizze" }>; fern: boolean }) {
   const s = zustand.value.szene;
   void skizzenStand.value;
@@ -394,7 +425,7 @@ function SkizzenAbschnitt({ o, fern }: { o: Extract<SzObjekt, { art: "skizze" }>
   );
 }
 
-// F11 B2/B3: alle Bedingungen (Filter „nur automatische“) und Maße mit Löschknopf je Zeile; Maße getrieben umschaltbar
+// alle Bedingungen (Filter „nur automatische“) und Maße mit Löschknopf je Zeile; Maße getrieben umschaltbar
 const nurAutomatische = signal(false);
 function SkizzenRegeln({ o, fern }: { o: Extract<SzObjekt, { art: "skizze" }>; fern: boolean }) {
   const m = o.modell;
@@ -504,7 +535,7 @@ function EbenenAbschnitt({ o, fern }: { o: EbenenObjekt; fern: boolean }) {
   );
 }
 
-// Merkmale (G12): verwaiste deaktiviert erhalten – „verwaist – neu platzieren oder löschen“
+// Merkmale: verwaiste deaktiviert erhalten – „verwaist – neu platzieren oder löschen“
 function MerkmalAbschnitt({ id, liste, fern }: { id: string; liste: MerkmalZeile[]; fern: boolean }) {
   return (
     <div class="e-abschnitt" data-testid="e-merkmale">
@@ -548,7 +579,12 @@ function MerkmalAbschnitt({ id, liste, fern }: { id: string; liste: MerkmalZeile
   );
 }
 
-export const ART_NAME: Record<string, string> = { koerper: "Körper", kurve: "Kurve", flaeche: "Fläche", ebene: "Ebene", instanz: "Instanz", mass: "Maß", netz: "Netzkörper", skizze: "Skizze" };
+// Name der Objektart (Eigenschaften, Werkbank, „Dein Teil“ in „Geführt“). Ein importiertes Netz heißt in „Geführt“
+// „STL-Teil“, in Werkstatt, Werkbank und Klassisch weiter „Netzkörper“ (befehle/fassung.ts) – artName wählt
+export const ART_NAME: Record<string, string> = { koerper: "Körper", kurve: "Kurve", flaeche: "Fläche", ebene: "Ebene", instanz: "Instanz", mass: "Maß", netz: "STL-Teil", skizze: "Skizze" };
+// Werkstatt-Wörter für Netze (der Wächter für die Alltagssprache liest diese Konstante nicht)
+const WERKSTATT_TEXTE = { netz: "Netzkörper", reparieren: "Netzkörper reparieren", schneiden: "Netzkörper an einer Ebene schneiden" } as const;
+export const artName = (art: string): string => (art !== "netz" ? ART_NAME[art] : inGefuehrt() ? ART_NAME.netz : WERKSTATT_TEXTE.netz);
 
 // Maße, Volumen, Oberfläche, Topologie und „Im Export“ als Liste (Klassisch mit der Art davor, Werkstatt unter „MASSE“)
 function MasseListe({ o, info, groesse, fern, mitArt }: { o: SzObjekt | undefined; info: Info | null; groesse: ReturnType<typeof useWeltGroesse>; fern: boolean; mitArt: boolean }) {
@@ -557,7 +593,7 @@ function MasseListe({ o, info, groesse, fern, mitArt }: { o: SzObjekt | undefine
       {mitArt && (
         <>
           <dt>Art</dt>
-          <dd>{o ? ART_NAME[o.art] : "Region"}</dd>
+          <dd>{o ? artName(o.art) : "Region"}</dd>
         </>
       )}
       {groesse && (
@@ -604,9 +640,9 @@ function MasseListe({ o, info, groesse, fern, mitArt }: { o: SzObjekt | undefine
   );
 }
 
-// Eigenschaften der Auswahl. `form`: „klassisch“ (Liste) oder „werkstatt“ (F14 §3.2: Kopf mit Name und Unterzeile,
+// Eigenschaften der Auswahl. `form`: „klassisch“ (Liste) oder „werkstatt“ (Kopf mit Name und Unterzeile,
 // Werte-Raster der Erzeugerfelder, Abschnitt MASSE, darunter Erzeuger, Merkmale, Netz/Ebene)
-// Das eine gewählte Objekt mit seiner Kern-Info und der Größe in Weltlage (A1/Gr6: exakt auch bei gedrehten Körpern);
+// Das eine gewählte Objekt mit seiner Kern-Info und der Größe in Weltlage (exakt auch bei gedrehten Körpern);
 // Eigenschaften, Objektkarte (Werkbank) und „Dein Teil“ (Geführt) lesen dasselbe
 export function useAuswahlObjekt() {
   const z = zustand.value;
@@ -691,7 +727,7 @@ export function Eigenschaften({ form = "klassisch" }: { form?: "klassisch" | "we
       <section class="eigenschaften eig-werkstatt" data-testid="eigenschaften">
         <div class="eig-kopf">
           <span class="eig-name" data-testid="eig-name">{o?.name ?? "Region"}</span>
-          <span class="eig-unter" data-testid="eig-unter">{ez ? `Erzeuger · ${ez.name}${ez.bearbeitbar ? " · Werte ändern baut neu" : ""}` : o ? ART_NAME[o.art] : "Region"}</span>
+          <span class="eig-unter" data-testid="eig-unter">{ez ? `Erzeuger · ${ez.name}${ez.bearbeitbar ? " · Werte ändern baut neu" : ""}` : o ? artName(o.art) : "Region"}</span>
         </div>
         {werte.length > 0 && (
           <div class="eig-werte" data-testid="eig-werte">

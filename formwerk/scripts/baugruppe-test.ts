@@ -1,4 +1,4 @@
-// Große Baugruppen (1.1, Strang „baugruppe“): Info-Speicher nach Größe und Hüllen-Vorfilter, Ortssuche mit 300 Körpern
+// Große Baugruppen (1.1): Info-Speicher nach Größe und Hüllen-Vorfilter, Ortssuche mit 300 Körpern
 // ohne O(n)-Kern-Anfragen, Speichern ohne Slicer-Netz für unbearbeitete Importe, STEP-Struktur (Namen, Baugruppen,
 // gemeinsame Geometrie) aus selbst gebauten Baugruppen-Dateien. Sollwerte analytisch (Quader, Lagen der Instanzen).
 //   node scripts/baugruppe-test.ts [--kern=nativ]
@@ -277,6 +277,9 @@ await test("Inlay-Tasche in einem Import: herkunft.bearbeitet wie bei jeder Geom
 // ══ STEP-Struktur ═══════════════════════════════════════════════════════════════════════════════════════════
 
 const stepVon = async (h: Handle) => new TextDecoder().decode((await roh.anfrage("exportieren", { format: "step", handles: [h] })).daten);
+// Die Teile unten entstehen roh am Kern vorbei; ein Aufräumen, das der Test davor geplant hat, kennt sie nicht und gäbe
+// sie unter Last frei, bevor der Export sie liest – erst abwarten
+await ruhe();
 const teilA = await stepVon(await quader([10, 20, 30])); // A: 10 × 20 × 30
 const teilB = await stepVon(await quader([4, 4, 4])); // B: 4 × 4 × 4
 // Kopf: B bei (50,0,0), A im Ursprung, zweimal das Modul (A um 90° um Z, B bei (0,30,0)) – einmal verschoben, einmal
@@ -326,7 +329,7 @@ await test("STEP-Struktur lesen: 6 Instanzen aus 2 Definitionen, Pfade, Lagen; Z
   for (const zoll of [false, true]) nah(stepStrukturLesen(new TextEncoder().encode(baugruppeSchreiben({ A: teilA, B: teilB }, kopf, { zoll, unsicherheit: 0.04 })))!.unsicherheit, 0.04, 1e-9, `Unsicherheit (zoll ${zoll})`);
 });
 
-await test("STEP-Struktur aus fremden Dateien (Reviews 1.1): riesige Nummern, Raute-Ketten, Zyklen, offene Aufzählung, tiefe Klammern – keine Struktur statt Hänger", () => {
+await test("STEP-Struktur aus fremden Dateien: riesige Nummern, Raute-Ketten, Zyklen, offene Aufzählung, tiefe Klammern – keine Struktur statt Hänger", () => {
   const lies = (t: string) => stepStrukturLesen(new TextEncoder().encode(t));
   const gut = baugruppeSchreiben({ A: teilA, B: teilB }, kopf);
   const mit = (zusatz: string) => gut.replace("ENDSEC;\nEND-ISO", `${zusatz}\nENDSEC;\nEND-ISO`);
@@ -569,7 +572,7 @@ await test("Baugruppe im Projekt: Teile ohne „Im Export“ fehlen im Slicer-Ne
   assert.equal(await slicerObjekte(), 2);
 });
 
-await test("Baugruppe, deren Zuordnung scheitert (flacher Weg): Namen nach der Datei, trotzdem Bezug ohne „Im Export“", async () => {
+await test("Baugruppe, deren Zuordnung scheitert (flacher Weg): Namen nach der Datei, trotzdem Bezug ohne „Im Export“; fwkern liest den Baum selbst", async () => {
   laden(alsZustand(leereSzene()));
   infosVergessen();
   // Kantenenden 0,2 mm neben den Ecken der Datei (weit über jeder Toleranz): die Struktur ist da, zuordnen lässt sie sich nicht
@@ -577,9 +580,11 @@ await test("Baugruppe, deren Zuordnung scheitert (flacher Weg): Namen nach der D
   try {
     const e = await dateiImportieren({ name: "kopf.step", daten: new TextEncoder().encode(baugruppeSchreiben({ A: teilA, B: teilB }, kopf)) }, { quelle: "fern", optionen: { ablage: "datei", aufsBett: false } });
     const ks = e.koerper.map((x) => zustand.peek().szene.objekte.get(x.id)!) as Extract<SzObjekt, { art: "koerper" }>[];
-    assert.deepEqual(ks.map((o) => o.name), ["kopf 1", "kopf 2", "kopf 3", "kopf 4", "kopf 5", "kopf 6"]);
+    // 1.2: der native Kern liefert die Struktur mit (XCAF) – da gibt es nichts zuzuordnen, also auch nichts, das scheitert
+    const kern = kernArt === "nativ";
+    assert.deepEqual(ks.map((o) => o.name), kern ? ["B 1", "A 1", "A 2", "B 2", "A 3", "B 3"] : ["kopf 1", "kopf 2", "kopf 3", "kopf 4", "kopf 5", "kopf 6"]);
     assert.ok(ks.every((o) => o.druckbar === false), "Im Export aus");
-    assert.equal(zustand.peek().szene.gruppen.length, 0);
+    assert.equal(zustand.peek().szene.gruppen.length, kern ? 3 : 0);
   } finally {
     infoVersatz = 0;
     infosVergessen();
@@ -588,6 +593,7 @@ await test("Baugruppe, deren Zuordnung scheitert (flacher Weg): Namen nach der D
 
 await test("lageHinweis im Import-Ergebnis je Instanz in Weltlage: stehende Platte (z → +X) heißt achse = x", async () => {
   laden(alsZustand(leereSzene()));
+  await ruhe(); // das Aufräumen nach laden darf den eigenen Quader (roh, außerhalb der Szene) nicht mitnehmen
   const platte = await stepVon(await quader([40, 30, 2]));
   const rahmen: Knoten = { name: "Rahmen", kinder: [{ teil: "Platte", ort: { p: [0, 0, 0] } }, { teil: "Platte", ort: { p: [100, 0, 0], z: [1, 0, 0], x: [0, 1, 0] } }] };
   const e = await dateiImportieren({ name: "rahmen.step", daten: new TextEncoder().encode(baugruppeSchreiben({ Platte: platte }, rahmen)) }, { quelle: "fern", optionen: { ablage: "datei", aufsBett: false } });
@@ -634,7 +640,7 @@ await test("Hülle einer gedrehten Zweit-Instanz (runder Körper, schräg geroll
 
 
 
-// Gegenprüfung 1.1: die genaue Hülle wurde je Instanz neu gerechnet (60 gleich liegende Räder: 60 × einbacken + info).
+// die genaue Hülle wurde je Instanz neu gerechnet (60 gleich liegende Räder: 60 × einbacken + info).
 // Sie hängt nur an Handle und Drehung – eine Rechnung, der Rest wird verschoben.
 await test("Hüllen gedrehter Instanzen: 60 gleich liegende Räder eines Handles kosten eine Kern-Rechnung, alle min/max genau", async () => {
   laden(alsZustand(leereSzene()));
@@ -719,6 +725,31 @@ await test("Befehl „Hüllkörper zeigen“: Wahl je Auswahl, ein Schritt; Ente
   uebernehmen("Auswahl weg", { ...zustand.peek(), auswahl: { objekte: [], teile: [] } });
   const f = await stapel({ schritte: [{ befehl: "ansicht.huellkoerper", antworten: ["quader"] }] }).catch((e: Error) => e);
   assert.match(JSON.stringify(f instanceof Error ? { text: f.message } : f), /erst Körper/);
+});
+
+// Entscheidung zur Alltagssprache: Werkstatt, Werkbank und Klassisch behalten ihre Wörter, „Geführt“ sagt es im Alltag
+await test("Hüllkörper ohne Auswahl und die Wahl „normal“: die Werkstatt sagt Netzkörper, Szenenbaum und „Das echte Netz“ wie bisher, „Geführt“ STL-Teil, Teileliste und „Die echte Form“", async () => {
+  await ruhe();
+  const { anordnungSetzen } = await import("../src/app/ui/anordnung.ts");
+  const { fachwoerterIn } = await import("../src/befehle/woerter.ts");
+  const { normalHinweis } = await import("../src/werkzeuge/huellkoerper.ts");
+  uebernehmen("Auswahl weg", { ...zustand.peek(), auswahl: { objekte: [], teile: [] } });
+  const text = async () => {
+    const f = await stapel({ schritte: [{ befehl: "ansicht.huellkoerper", antworten: ["quader"] }] }).catch((e: Error) => e);
+    return JSON.stringify(f instanceof Error ? { text: f.message } : f);
+  };
+  try {
+    anordnungSetzen("werkstatt");
+    assert.match(await text(), /Hüllkörper: erst Körper oder Netzkörper wählen \(eine Gruppe im Szenenbaum wählt ihre Teile\)/);
+    assert.equal(normalHinweis(), "Das echte Netz");
+    anordnungSetzen("gefuehrt");
+    const t = await text();
+    assert.match(t, /Hüllkörper: erst Körper oder STL-Teil wählen \(eine Gruppe in der Teileliste wählt ihre Teile\)/);
+    assert.equal(normalHinweis(), "Die echte Form");
+    assert.deepEqual(fachwoerterIn(t + normalHinweis()), []);
+  } finally {
+    anordnungSetzen("werkstatt");
+  }
 });
 
 await test("Grobe Detailstufe einer Kugel (Ecken-Raster): ein Bruchteil der Dreiecke, nur vorhandene Ecken, Form bleibt", async () => {

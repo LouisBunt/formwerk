@@ -1,19 +1,17 @@
-// F5 Gehäuse – Bau (Kern-Anfragen über den Teil-Cache G5; entwurf/funktionen/F05 Endfassung §4.0–4.4, §6; Plan
-// „Ideen 1–10“ W2-4). Kein neuer Kernbedarf: Rundquader und Profile (kurve/regionen/hochziehen), fase, primitiv,
+// Gehäuse – Bau (Kern-Anfragen über den Teil-Cache). Kein neuer Kernbedarf: Rundquader und Profile (kurve/regionen/hochziehen), fase, primitiv,
 // boolean, einbacken, info.
 //
 // Je Teil ein `vereinen` mit allen Anbauten und ein `abziehen` mit allen Werkzeugen (Regel 2); die Bodenfase sitzt nur
 // am nackten Grundkörper (Regel 1). Der Deckel braucht vorher ein `abziehen` am Rand allein (Ausklinkungen an Domen und
 // Kerben und die Innenkontur treten oben 0,5 aus – an der fertigen Platte schnitten sie hinein).
 // Jeder Zwischenstand ist ein Eintrag im Teil-Cache (Schlüssel = seine Plandaten): gleiche Teile ohne Kernaufruf,
-// Eigentum nach §1.3 Nr. 15 (der Rahmen übernimmt, was in die Szene geht; der Rest geht am Laufende).
-// Die Endkörper prüft `info` (gültig, genau 1 Körper, §4.1 Nr. 6); leere Ergebnisse nur über volumen/koerper (Regel 5).
+// Handle-Eigentum (der Rahmen übernimmt, was in die Szene geht; der Rest geht am Laufende).
+// Die Endkörper prüft `info` (gültig, genau 1 Körper); leere Ergebnisse nur über volumen/koerper (Regel 5).
 
-import { type Handle, type Info, KernFehler, type KernV2, type KurvenDef, type Primitiv, type Vec3 } from "../../kern2/protokoll.ts";
-import { anwenden, ausEbene, einheit, kreuz, laenge, mal, minus, punkt, richtungAnwenden } from "../../werkzeuge/mathe.ts";
-import { ebenenFase } from "../../werkzeuge/rundrechteck.ts";
-import type { BauHilfe, Gebaut, TeilCache } from "../../werkzeuge/werkzeugbau.ts";
-import type { BauErgebnis, BauOptionen, Bezug, TeilErgebnis } from "../typen.ts";
+import { type BauHilfe, type Gebaut, type Handle, type Info, KernFehler, type KernV2, type KurvenDef, type Primitiv, type TeilCache, type Vec3 } from "../../api/kern.ts";
+import { anwenden, ausEbene, einheit, kreuz, laenge, mal, minus, punkt, richtungAnwenden } from "../../api/mathe.ts";
+import { ebenenFase } from "../../api/geometrie.ts";
+import type { BauErgebnis, BauOptionen, Bezug, TeilErgebnis } from "../../api/erzeuger.ts";
 import { type GehaeusePlan, type GehWerkzeug, type P2, type ProfilWerkzeug, wandRahmen } from "./plan.ts";
 
 export const DRUCK_OBEN: Vec3 = [0, 0, 1]; // lokal = Drucklage (Anordnung steckt im Körper, siehe plan.ts)
@@ -70,7 +68,7 @@ export async function profilBauen(kern: KernV2, w: ProfilWerkzeug, h: BauHilfe =
   return { handle: neu((await kern.anfrage("hochziehen", { profil, hoehe: w.hoehe, richtung: n }, opt)).koerper), zwischen };
 }
 
-// Werkzeug aus dem Cache: G5-Arten über cache.werkzeug, Profile als eigener Eintrag
+// Werkzeug aus dem Cache: Werkzeug-Arten über cache.werkzeug, Profile als eigener Eintrag
 export function werkzeugHandle(kern: KernV2, cache: TeilCache, w: GehWerkzeug): Promise<Handle> {
   return w.art === "profil" ? cache.teil(schluessel("profil", w), (h) => profilBauen(kern, w, h)) : cache.werkzeug(w);
 }
@@ -135,11 +133,11 @@ export async function gehaeuseTeileBauen(kern: KernV2, pl: GehaeusePlan, o: { ca
   return { schale, bodenRoh, boden, platte, rand, deckelRoh, deckelEinbau, deckel, werkzeugeBoden, werkzeugeDeckel, anbauten };
 }
 
-// G12: Bezugsflächen der waagrechten Seiten (dort sitzen Inlay-Taschen): Rahmen mittig im Teil, u längs der Breite,
+// Bezugsflächen der waagrechten Seiten (dort sitzen Inlay-Taschen): Rahmen mittig im Teil, u längs der Breite,
 // n = u × v nach außen. Rahmen in Einbaulage, beim Deckel mit pl.deckel.druck in die Drucklage gebracht – so folgt ein
 // Merkmal seiner Fläche, wenn der Deckel beim Bearbeiten woanders hin rückt. Jede ebene Fläche dieser Ebene mit
 // dieser Normale trägt die Rolle (der Deckel hat innen zwei: in und vor dem Zentrierrand).
-// F11 A2: dazu die vier Außenwände des Bodens („wand-links“ …, Rahmen wie wandRahmen: u von außen gesehen nach rechts,
+// dazu die vier Außenwände des Bodens („wand-links“ …, Rahmen wie wandRahmen: u von außen gesehen nach rechts,
 // v = Z, mittig in der Wand) – Konstruktionsebenen an einer Wand folgen ihr, wenn sich Breite oder Tiefe ändern.
 const X: Vec3 = [1, 0, 0], Y: Vec3 = [0, 1, 0], Z: Vec3 = [0, 0, 1], MINUS_Y: Vec3 = [0, -1, 0];
 const WAENDE = ["links", "rechts", "vorne", "hinten"] as const;

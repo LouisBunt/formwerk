@@ -16,6 +16,21 @@ import { matMal, skalierung } from "../werkzeuge/mathe.ts";
 import { sicherFreigeben } from "../werkzeuge/werkzeugbau.ts";
 import type { UmwandelnOptionen } from "./analyse.ts";
 import type { UmwandelnBericht, UmwandelnErgebnis } from "./rechnen.ts";
+import { inGefuehrt } from "../befehle/fassung.ts";
+
+// Werkstatt, Werkbank und Klassisch behalten ihre Wörter (Kern, Netz, BRepCheck), „Geführt“ sagt es in Alltagssprache
+// (befehle/fassung.ts). Die Werkstatt-Texte stehen hier gesammelt – der Wächter für die Alltagssprache liest diese
+// Konstante nicht.
+const WERKSTATT_TEXTE = {
+  liest: (flaechen: string) => `Kern liest und prüft ${flaechen}`,
+  lehntAb: (grund: string) => `der Kern lehnt den Körper ab (BRepCheck: ${grund})`,
+  misst: "Kern misst den Körper",
+  fertig: "Kern fertig",
+  ungueltig: "der Körper ist laut BRepCheck ungültig",
+  anzahl: (ist: number, soll: number) => `${ist} statt ${soll} Volumenkörper – nicht geschlossen`,
+  volumen: (v: string, netz: string, toleranz: string) => `Volumen ${v} mm³ weicht vom Netz (${netz} mm³) um mehr als ${toleranz} mm³ ab`,
+  skaliert: (name: string, spalten: string) => `„${name}“ ist ungleichmäßig skaliert (${spalten}) – so lässt sich das Netz nicht in einen Körper umwandeln`,
+} as const;
 
 type NetzObjekt = Extract<SzObjekt, { art: "netz" }>;
 type KoerperObjekt = Extract<SzObjekt, { art: "koerper" }>;
@@ -84,26 +99,31 @@ async function bauen(kern: KernV2, r: UmwandelnErgebnis, signal?: AbortSignal, m
   let handles: Handle[];
   const flaechen = `${r.bericht.flaechen.toLocaleString("de-DE")} Flächen`;
   try {
-    melden?.(0, `Kern liest und prüft ${flaechen}`);
-    const p = kern.anfrage("importieren", { format: "brep", daten: new TextEncoder().encode(r.brep) }, { signal, onFortschritt: (x) => melden?.(0.8 * x, `Kern liest und prüft ${flaechen}`) });
+    const liest = inGefuehrt() ? `Formwerk liest und prüft ${flaechen}` : WERKSTATT_TEXTE.liest(flaechen);
+    melden?.(0, liest);
+    const p = kern.anfrage("importieren", { format: "brep", daten: new TextEncoder().encode(r.brep) }, { signal, onFortschritt: (x) => melden?.(0.8 * x, liest) });
     handles = (await abbrechbar(p, signal, (x) => void sicherFreigeben(kern, x.koerper).catch(() => []))).koerper;
   } catch (e) {
     const code = e instanceof KernFehler ? e.code : (e as { code?: string })?.code;
     if (code === "geometrie_fehlgeschlagen" || code === "ungueltige_eingabe")
-      throw new NetzFehler("unbekannt", `der Kern lehnt den Körper ab (BRepCheck: ${e instanceof Error ? e.message : String(e)})`, { reparierbar: false });
+      throw new NetzFehler("unbekannt", inGefuehrt() ? `die Prüfung lehnt den Körper ab (${e instanceof Error ? e.message : String(e)})` : WERKSTATT_TEXTE.lehntAb(e instanceof Error ? e.message : String(e)), { reparierbar: false });
     throw e;
   }
   const infos: Info[] = [];
   try {
-    melden?.(0.8, "Kern misst den Körper");
+    melden?.(0.8, inGefuehrt() ? "Formwerk misst den Körper" : WERKSTATT_TEXTE.misst);
     for (const h of handles) infos.push(await abbrechbar(kern.anfrage("info", { handle: h }, { signal }), signal, () => {}));
-    melden?.(1, "Kern fertig");
+    melden?.(1, inGefuehrt() ? "Körper fertig" : WERKSTATT_TEXTE.fertig);
     const v = infos.reduce((s, i) => s + i.volumen, 0), solids = infos.reduce((s, i) => s + i.koerper, 0);
     const b = r.bericht;
-    if (!infos.every((i) => i.gueltig && i.art === "koerper")) throw new NetzFehler("unbekannt", "der Körper ist laut BRepCheck ungültig", { reparierbar: false });
-    if (solids !== b.koerper) throw new NetzFehler("unbekannt", `${solids} statt ${b.koerper} Volumenkörper – nicht geschlossen`, { reparierbar: false });
+    if (!infos.every((i) => i.gueltig && i.art === "koerper")) throw new NetzFehler("unbekannt", inGefuehrt() ? "der Körper ist laut Prüfung ungültig" : WERKSTATT_TEXTE.ungueltig, { reparierbar: false });
+    if (solids !== b.koerper) throw new NetzFehler("unbekannt", inGefuehrt() ? `${solids} statt ${b.koerper} Körper – nicht geschlossen` : WERKSTATT_TEXTE.anzahl(solids, b.koerper), { reparierbar: false });
     if (!(Math.abs(v - b.volumenNetz) <= b.volumenToleranz))
-      throw new NetzFehler("unbekannt", `Volumen ${v.toFixed(3)} mm³ weicht vom Netz (${b.volumenNetz.toFixed(3)} mm³) um mehr als ${b.volumenToleranz.toPrecision(2)} mm³ ab`, { reparierbar: false });
+      throw new NetzFehler(
+        "unbekannt",
+        inGefuehrt() ? `Volumen ${v.toFixed(3)} mm³ weicht vom STL-Teil (${b.volumenNetz.toFixed(3)} mm³) um mehr als ${b.volumenToleranz.toPrecision(2)} mm³ ab` : WERKSTATT_TEXTE.volumen(v.toFixed(3), b.volumenNetz.toFixed(3), b.volumenToleranz.toPrecision(2)),
+        { reparierbar: false },
+      );
     return { handles, infos, bericht: r.bericht };
   } catch (e) {
     // Beim Abbruch nicht auf die Freigabe warten: sie steht in der Kern-Reihe hinter der laufenden info
@@ -130,7 +150,10 @@ export function netzImWeltmass(o: Pick<NetzObjekt, "netz" | "platzierung" | "nam
   const det = m[0] * (m[5] * m[10] - m[6] * m[9]) - m[4] * (m[1] * m[10] - m[2] * m[9]) + m[8] * (m[1] * m[6] - m[2] * m[5]);
   const s = Math.cbrt(Math.abs(det));
   if (!(s > 1e-9) || !Number.isFinite(s)) return `„${o.name}“ hat eine entartete Platzierung`;
-  if (spalten.some((l) => Math.abs(l - s) > 1e-6 * s)) return `„${o.name}“ ist ungleichmäßig skaliert (${spalten.map((l) => l.toLocaleString("de-DE", { maximumFractionDigits: 4 })).join(" × ")}) – so lässt sich das Netz nicht in einen Körper umwandeln`;
+  if (spalten.some((l) => Math.abs(l - s) > 1e-6 * s)) {
+    const masse = spalten.map((l) => l.toLocaleString("de-DE", { maximumFractionDigits: 4 })).join(" × ");
+    return inGefuehrt() ? `„${o.name}“ ist ungleichmäßig skaliert (${masse}) – so lässt sich das STL-Teil nicht in einen Körper umwandeln` : WERKSTATT_TEXTE.skaliert(o.name, masse);
+  }
   if (Math.abs(s - 1) <= 1e-9) return { netz: o.netz, platzierung: m, massstab: 1 };
   let w = weltNetze.get(o.netz.positionen);
   if (w?.s !== s) {

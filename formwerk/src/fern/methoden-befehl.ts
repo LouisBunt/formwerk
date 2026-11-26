@@ -1,26 +1,27 @@
 import { parameterAnmelden, parameterAufloesen } from "./parameter.ts";
-// Fern-Befehle (kritik §4.8, entwurf/fern.md §3.2): befehl.ausfuehren startet einen Befehl des Rahmens mit der Quelle
-// „fern“ und beantwortet seine Fragen der Reihe nach mit Skript-Antworten (Kurzschrift: antwort.ts) – wie Louis, der
-// klickt und tippt. befehl.antworten führt einen offen gelassenen weiter, befehl.anforderung liest die offene Frage,
+// Fern-Befehle (docs/fernsteuerung.md#kurzschrift, #offen-lassen): befehl.ausfuehren startet einen Befehl des Rahmens
+// mit der Quelle „fern“ und beantwortet seine Fragen der Reihe nach mit Skript-Antworten (Kurzschrift: antwort.ts) –
+// wie ein Nutzer, der klickt und tippt. befehl.antworten führt einen offen gelassenen weiter, befehl.anforderung liest die offene Frage,
 // befehl.abbrechen beendet ihn. DOM-frei wie methoden-szene.ts (Node-Test: scripts/fern-befehl-test.ts).
 //
 // Skripte verlieren nichts still: fehlt eine Antwort, passt eine nicht oder lehnt der Befehl sie ab (k.ablehnen,
 // z. B. Lochort neben dem Körper), bricht der Befehl ab – nichts übernommen – und der Fehler beschreibt die offene
 // Frage samt passender Kurzschrift, damit sich ein LLM selbst korrigieren kann. Mit offenLassen bleibt er stattdessen
-// offen („wartet“), bis befehl.antworten, befehl.abbrechen, die Frist oder Louis ihn beendet.
+// offen („wartet“), bis befehl.antworten, befehl.abbrechen, die Frist oder der Nutzer ihn beendet.
 //
-// Louis hat Vorrang: läuft sein Befehl, antwortet befehl.ausfuehren mit „belegt“ (abbrechen nur mit
+// Der Nutzer hat Vorrang: läuft sein Befehl, antwortet befehl.ausfuehren mit „belegt“ (abbrechen nur mit
 // laufendenAbbrechen); Esc oder ein neuer Befehl von ihm beenden einen Fernbefehl. Ein offener Fernbefehl gehört
 // seiner Verbindung und endet mit ihr (fernClientsMelden).
 //
-// v2 (F12): ausgabe kurz/ids (kurzform.ts), die Auswahl nimmt Namen und Abfragen (TeilBezug), unbekannte Ids
-// nennen die drei nächsten bzw. ihren neuen Namen (aliase.ts). B: befehlAusfuehrenFern ist die interne Ausführung –
-// der Stapel ruft sie unter seiner schon gehaltenen Sperre; warteBisFrei wartet auf Louis, pruefen ist ein Probelauf.
+// v2: ausgabe kurz/ids (kurzform.ts), die Auswahl nimmt Namen und Abfragen (TeilBezug), unbekannte Ids
+// nennen die drei nächsten bzw. ihren neuen Namen (aliase.ts). befehlAusfuehrenFern ist die interne Ausführung – der
+// Stapel ruft sie unter seiner schon gehaltenen Sperre; warteBisFrei wartet auf den Nutzer, pruefen ist ein Probelauf.
 
 import { regionen, regionenAktuell } from "../app/regionen.ts";
 import { kernBereit, stand, zustand } from "../app/zustand.ts";
 import { Abbruch, abbrechen, aktiv, type Anforderung, anforderung, type Antwort, feldId, leistenZahlen, type LaufErgebnis, meldung, naechsteAnforderung, starten } from "../befehle/rahmen.ts";
-import { alleBefehle, type Befehl, befehl } from "../befehle/register.ts";
+import { alleBefehle, type Befehl, befehl, beschreibungIn } from "../befehle/register.ts";
+import { inGefuehrt } from "../befehle/fassung.ts";
 import { skriptAnmelden } from "../befehle/skript.ts";
 import type { Ebene, Matrix4 } from "../kern2/protokoll.ts";
 import { type Szene, type Teilauswahl, unterschied, type Zustand } from "../szene/szene.ts";
@@ -29,7 +30,7 @@ import { anwenden, einheit, kreuz, laenge, mal, minus, punkt as skalar } from ".
 import { aehnlicheIds, antwortenInId, type IdAufloesung, idAufloesen } from "./aliase.ts";
 import { anforderungBild, antwortAuslegen, type Auslegung } from "./antwort.ts";
 import type { BefehlKurz } from "./ergebnisse.ts";
-import { bisLouisFertig } from "./ereignisse.ts";
+import { bisNutzerFertig } from "./ereignisse.ts";
 import { anforderungKurz, infoTexte, objekteKurz } from "./kurzform.ts";
 import { probelauf } from "./marken.ts";
 import { elementOrt, elementPruefen } from "./skizzen.ts";
@@ -74,16 +75,16 @@ const nachzumelden = new Map<number, FernLauf>();
 
 const DURCH_TEXT: Record<AbbruchDurch, string> = {
   client: "Verbindung bzw. Client",
-  nutzer: "Louis (Esc)",
-  neuer_befehl: "Louis hat einen anderen Befehl gestartet",
+  nutzer: "Nutzer (Esc)",
+  neuer_befehl: "Der Nutzer hat einen anderen Befehl gestartet",
   zeitlimit: "Zeitlimit",
   ende: "Formwerk wird beendet",
   fern: "Fernsteuerung",
   frist: "Frist ohne befehl.antworten abgelaufen",
-  live_stopp: "Louis hat Claude gestoppt",
+  live_stopp: "Der Nutzer hat Claude gestoppt",
 };
 const istDurch = (g: unknown): g is AbbruchDurch => typeof g === "string" && Object.hasOwn(DURCH_TEXT, g);
-// Ohne bekannten Grund (Kern-Abbruch nach einem Neustart …) gilt der Nutzer als Auslöser – wie fern.md §3.2
+// Ohne bekannten Grund (Kern-Abbruch nach einem Neustart …) gilt der Nutzer als Auslöser (durch: „nutzer“)
 const durchAus = (r: LaufErgebnis): AbbruchDurch => (r.status === "ueberholt" ? "neuer_befehl" : istDurch(r.grund) ? r.grund : "nutzer");
 
 function anzeigen() {
@@ -98,7 +99,7 @@ function nochOffen(f: Anforderung): Anforderung | null {
   return jetzt && jetzt.beantworten === f.beantworten ? jetzt : null;
 }
 
-// Nur den eigenen, noch laufenden Fernbefehl abbrechen – nie einen, den Louis inzwischen gestartet hat
+// Nur den eigenen, noch laufenden Fernbefehl abbrechen – nie einen, den der Nutzer inzwischen gestartet hat
 function fernAbbrechen(s: FernLauf, grund: AbbruchDurch) {
   if (!s.ergebnis && aktiv.peek()?.quelle === "fern") abbrechen(grund);
 }
@@ -173,7 +174,7 @@ function mitSignal<T>(p: Promise<T>, signal: AbortSignal): Promise<T> {
 
 interface Aufruf {
   readonly signal: AbortSignal;
-  readonly live?: LiveKontext; // F12 E: Vorspiel und Zahlen-Tippen
+  readonly live?: LiveKontext; // Vorspiel und Zahlen-Tippen
   readonly zeitlimitMs?: number;
   eigeneFrist: boolean; // das zeitlimitMs aus den Params ist abgelaufen (nicht das des Transports)
   schluss(): void;
@@ -218,8 +219,8 @@ function bezug(a: SkriptAntwort): string | undefined {
   return typeof a === "object" && "punkt" in a ? a.objekt : undefined;
 }
 
-// Ein Objekt-Name im Punkt („@x,y,z|Platte|7“, {punkt, objekt: "Platte"}) wird zur Id, wenn er eindeutig ist (F12
-// §2.4) – sonst bleibt die Antwort, wie sie ist, und die Auslegung meldet das unbekannte Objekt
+// Ein Objekt-Name im Punkt („@x,y,z|Platte|7“, {punkt, objekt: "Platte"}) wird zur Id, wenn er eindeutig ist –
+// sonst bleibt die Antwort, wie sie ist, und die Auslegung meldet das unbekannte Objekt
 function nameZuId(a: SkriptAntwort): SkriptAntwort {
   const ref = bezug(a);
   if (ref === undefined || objektDa(ref) || ref.startsWith("region:")) return a;
@@ -255,7 +256,7 @@ const r6 = (v: number) => {
   const x = Math.round(v * 1e6) / 1e6;
   return Object.is(x, -0) ? 0 : x;
 };
-// Textzeilen: Dezimalkomma, nie Tausendertrenner („1092“, nicht „1.092“ – F12 §2.5)
+// Textzeilen: Dezimalkomma, nie Tausendertrenner („1092“, nicht „1.092“)
 const mmText = (v: number) => String(Math.round(v * 1000) / 1000 + 0).replace(".", ",");
 
 // Punkt auf einem Objekt mit Tag – wie ein Klick auf diese Fläche. Gibt es den Tag? (sonst zeichnete der Befehl still
@@ -267,7 +268,7 @@ const mmText = (v: number) => String(Math.round(v * 1000) / 1000 + 0).replace(".
 async function rollenPunkt(a: SkriptAntwort, kx: FernKontext): Promise<SkriptAntwort> {
   if (typeof a !== "string" || !a.startsWith("@")) return a;
   const [ort, ref, rolle] = a.slice(1).split("|");
-  // F11 B7: „@mitte|Skizze 1|5“ – Mitte von Linie/Bogen, Kreismitte bzw. der Punkt; „@zentrum|…|n“ Kreis-/Bogenmitte
+  // „@mitte|Skizze 1|5“ – Mitte von Linie/Bogen, Kreismitte bzw. der Punkt; „@zentrum|…|n“ Kreis-/Bogenmitte
   const sk = ref && rolle && /^[1-9]\d*$/.test(rolle) ? zustand.peek().szene.objekte.get(ref.trim()) : undefined;
   if (sk?.art === "skizze" && ort) {
     const p = elementOrt(sk, Number(rolle), ort.trim());
@@ -290,7 +291,7 @@ async function punktVervollstaendigen(a: Extract<Antwort, { art: "punkt" }>, sig
   const p = a.punkt;
   const o = p.objekt !== undefined && p.tag !== undefined ? zustand.peek().szene.objekte.get(p.objekt) : undefined;
   if (o?.art === "skizze") {
-    // F11 B7: „@x,y,z|skizze|n“ trifft Punkt bzw. Element n – gibt es die Nummer nicht, klickte der Befehl ins Leere
+    // „@x,y,z|skizze|n“ trifft Punkt bzw. Element n – gibt es die Nummer nicht, klickte der Befehl ins Leere
     try {
       elementPruefen(o, p.tag!, false);
     } catch (e) {
@@ -330,7 +331,7 @@ async function ergebnisBauen(s: FernLauf, status: "fertig" | "wartet", extra: { 
   const vorher = s.vorher.szene;
   const { neu, geaendert, entfernt } = unterschied(vorher, z.szene);
   // Regionen nur, wenn sich Kurven geändert haben – dann alle danach (Ids gelten bis zur nächsten Kurvenänderung)
-  const kurve = (sz: Szene, id: string) => sz.objekte.get(id)?.art === "kurve" || sz.objekte.get(id)?.art === "skizze"; // F11 B1: Skizzen bilden Regionen mit
+  const kurve = (sz: Szene, id: string) => sz.objekte.get(id)?.art === "kurve" || sz.objekte.get(id)?.art === "skizze"; // Skizzen bilden Regionen mit
   const kurvenAnders = neu.some((id) => kurve(z.szene, id)) || geaendert.some((id) => kurve(z.szene, id) || kurve(vorher, id)) || entfernt.some((id) => kurve(vorher, id));
   const rs = kurvenAnders && kernBereit.peek() ? await (signal ? mitSignal(regionenAktuell(), signal) : regionenAktuell()).catch(() => regionen.peek()) : null;
   return {
@@ -453,7 +454,7 @@ async function antwortenGeben(s: FernLauf, antworten: readonly SkriptAntwort[], 
         const { folge } = await abbrechenUndWarten(s);
         throw new FernFehler("antwort_passt_nicht", `Antwort ${i + 1} passt nicht: ${x.grund} – „${s.b.name}“ abgebrochen, ${folge}`, { index: i, grund: x.grund, art: "form", anforderung: anf });
       }
-      // F12 E2: die Zahlen erscheinen erst Zeichen für Zeichen in den Feldern, dann gehen sie an den Befehl
+      // die Zahlen erscheinen erst Zeichen für Zeichen in den Feldern, dann gehen sie an den Befehl
       if (aufruf.live) await antwortTippen(aufruf.live, f, x.antwort);
       // Noch dieselbe Frage? (Esc in der Lücke)
       const jetzt = nochOffen(f);
@@ -474,7 +475,7 @@ async function antwortenGeben(s: FernLauf, antworten: readonly SkriptAntwort[], 
     if (!(aufruf.signal.aborted && e instanceof Abbruch)) {
       // Die Fehler oben räumen vor dem Werfen auf – der Lauf ist dann zu Ende. Unerwartetes, solange er noch läuft
       // (eine Vorschau wirft in beiEingabe, die Regionen scheitern …), darf ihn nicht ohne Frist offen hängen lassen:
-      // Louis' Tastatur nur Esc, alle anderen Clients „belegt“, befehl.antworten fände ihn nicht
+      // der Tastatur des Nutzers nur Esc, alle anderen Clients „belegt“, befehl.antworten fände ihn nicht
       if (s.ergebnis) throw e;
       if (s.offen) clearTimeout(s.offen.uhr);
       s.offen = null;
@@ -512,7 +513,7 @@ async function antwortTippen(live: LiveKontext, f: Anforderung, a: Antwort): Pro
 
 // ── Vorbedingungen ───────────────────────────────────────────────────────────────────────────────────────
 
-// Läuft ein Befehl? Ein Fernbefehl → belegt. Einer von Louis → belegt, außer auf ausdrücklichen Wunsch abbrechen.
+// Läuft ein Befehl? Ein Fernbefehl → belegt. Einer des Nutzers → belegt, außer auf ausdrücklichen Wunsch abbrechen.
 async function platzMachen(abbrechenErlaubt: boolean, kx: FernKontext): Promise<void> {
   const a = aktiv.peek();
   if (!a) return;
@@ -526,9 +527,9 @@ async function platzMachen(abbrechenErlaubt: boolean, kx: FernKontext): Promise<
     });
   }
   if (!abbrechenErlaubt) {
-    throw new FernFehler("belegt", `„${a.name}“ läuft gerade – Louis bedient ihn`, {
+    throw new FernFehler("belegt", `„${a.name}“ läuft gerade – der Nutzer bedient ihn`, {
       befehl: laufBildVon(a),
-      hinweis: "Warten, bis Louis fertig ist (status zeigt befehl) – laufendenAbbrechen: true nur auf seinen ausdrücklichen Wunsch",
+      hinweis: "Warten, bis der Nutzer fertig ist (status zeigt befehl) – laufendenAbbrechen: true nur auf seinen ausdrücklichen Wunsch",
     });
   }
   abbrechen("fern");
@@ -562,7 +563,7 @@ function befehlUnbekannt(id: string, a: Exclude<IdAufloesung, { ok: true }>): Fe
 
 // ── Ausgabe ──────────────────────────────────────────────────────────────────────────────────────────────
 
-// Kurz (F12 §2.5): neue/geänderte Objekte mit Hülle und Volumen, die offene Frage nur zum Antworten, Infozeilen der
+// Kurz: neue/geänderte Objekte mit Hülle und Volumen, die offene Frage nur zum Antworten, Infozeilen der
 // letzten Frage; ids: nur Ids. voll (Standard der Methode): BefehlErgebnis wie bisher.
 export async function befehlAusgabe(r: BefehlErgebnis, ausgabe: Ausgabe | undefined, letzte: Anforderung | null): Promise<BefehlErgebnis | BefehlKurz> {
   if (ausgabe === undefined || ausgabe === "voll") return r;
@@ -609,7 +610,7 @@ function laufBeobachten(s: FernLauf) {
 
 // befehl.ausfuehren ohne Verteiler (der Stapel ruft es unter seiner Sperre): Befehl starten, Antworten geben,
 // Ergebnis bzw. Fehler wie die Methode
-// F12 F4: Rezept-Teile direkt bearbeiten fragt (Aw6) – wer das Teil flach machen würde, braucht rezept: uebernehmen | loesen.
+// Rezept-Teile direkt bearbeiten fragt – wer das Teil flach machen würde, braucht rezept: uebernehmen | loesen.
 // Der Haken (fern/methoden-rezept.ts) umschließt den Lauf; ohne Rezepte in der Szene kostet er nichts. Eingehängt statt
 // importiert: das Rezept-Modul braucht den Stapel, und der braucht diese Datei.
 export type BefehlLauf = (p: Params<"befehl.ausfuehren">, kx: FernKontext) => Promise<BefehlErgebnis>;
@@ -628,7 +629,7 @@ async function befehlAusfuehrenKern(p: Params<"befehl.ausfuehren">, kx: FernKont
   const aufgeloest = idAufloesen(p.id, (id) => befehl(id) !== undefined);
   if (!aufgeloest.ok) throw befehlUnbekannt(p.id, aufgeloest);
   const b = befehl(aufgeloest.id)!;
-  // Interne Befehle (Ziehen mit der Maus …) startet nur die Oberfläche (Gr2) – befehle.liste zeigt sie nicht
+  // Interne Befehle (Ziehen mit der Maus …) startet nur die Oberfläche – befehle.liste zeigt sie nicht
   if (b.intern) throw new FernFehler("verboten", `„${b.name}“ ist ein interner Befehl der Oberfläche und geht nicht über befehl.ausfuehren`, {});
   if (b.skript?.fern === false) {
     const statt = b.skript.stattdessen;
@@ -638,22 +639,23 @@ async function befehlAusfuehrenKern(p: Params<"befehl.ausfuehren">, kx: FernKont
   const roh = { ...p, id: b.id };
   p = await parameterAufloesen(roh, kx);
   standPruefen(p.erwarteterStand);
-  // F12 B5: läuft Louis' Befehl, so lange auf ihn warten – danach erst belegt
-  if (p.warteBisFrei) await bisLouisFertig(p.warteBisFrei, kx.signal);
+  // läuft ein Befehl des Nutzers, so lange auf ihn warten – danach erst belegt
+  if (p.warteBisFrei) await bisNutzerFertig(p.warteBisFrei, kx.signal);
   const abbrechenErlaubt = p.laufendenAbbrechen === true;
   await platzMachen(abbrechenErlaubt, kx);
   await kernNoetig(kx);
   let vorgabe = p.auswahl ? await auswahlAufloesen(p.auswahl, kx) : null;
-  // F12 E2: Werkzeug zeigen (Knopf oder Suche), Picks, Leuchten – bevor der Befehl startet. Louis' Eingriff hält hier an.
+  // Werkzeug zeigen (Knopf oder Suche), Picks, Leuchten – bevor der Befehl startet. Ein Eingriff des Nutzers hält hier an.
   const standVorspiel = stand.peek();
-  if (kx.live) await kx.live.vorspiel(await planBauen({ befehl: b.id, name: b.name, beschreibung: b.beschreibung, parameter: p.parameter, antworten: p.antworten, auswahl: vorgabe ?? zustand.peek().auswahl, tippt: (p.antworten?.length ?? 0) > 0 }));
-  // Louis hat an der Pause gearbeitet: Auswahl, Welt-Punkte und Parameter neu beziehen (Tags gelten nur bis zur nächsten
+  // die Live-Leiste zeigt die Beschreibung im Fenster des Nutzers: in „Geführt“ in Alltagssprache (befehle/alltag.ts)
+  if (kx.live) await kx.live.vorspiel(await planBauen({ befehl: b.id, name: b.name, beschreibung: inGefuehrt() ? beschreibungIn(b, "gefuehrt") : b.beschreibung, parameter: p.parameter, antworten: p.antworten, auswahl: vorgabe ?? zustand.peek().auswahl, tippt: (p.antworten?.length ?? 0) > 0 }));
+  // Der Nutzer hat an der Pause gearbeitet: Auswahl, Welt-Punkte und Parameter neu beziehen (Tags gelten nur bis zur nächsten
   // Änderung) – scheitert das, nennt der Fehler seine Arbeit (live.ts)
   if (kx.live && stand.peek() !== standVorspiel) {
     p = await parameterAufloesen(roh, kx);
     vorgabe = p.auswahl ? await auswahlAufloesen(p.auswahl, kx) : null;
   }
-  // Während des Wartens (Kern, Prüfen) kann Louis etwas begonnen haben – ab hier synchron bis zum Start
+  // Während des Wartens (Kern, Prüfen) kann der Nutzer etwas begonnen haben – ab hier synchron bis zum Start
   await platzMachen(abbrechenErlaubt, kx);
   if (kx.signal.aborted) throw kx.signal.reason instanceof Abbruch ? kx.signal.reason : new Abbruch("client");
   // … oder die Szene geändert (Rückgängig-Knopf, Gizmo, Outliner – ohne laufenden Befehl greift kein Wächter):
@@ -740,7 +742,7 @@ export function methodenBefehlAnmelden(): void {
     return { befehl: befehlLaufBild(), anforderung: b, fernOffen: fernOffenBild() };
   });
 
-  // Frei (an der Schlange vorbei): beendet auch einen Fernbefehl, dessen Aufruf gerade läuft. Nie einen von Louis.
+  // Frei (an der Schlange vorbei): beendet auch einen Fernbefehl, dessen Aufruf gerade läuft. Nie einen des Nutzers.
   methodeAnmelden("befehl.abbrechen", async (_p, kx) => {
     const a = befehlLaufBild();
     if (!a || a.quelle !== "fern") return { abgebrochen: false, befehl: a };

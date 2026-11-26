@@ -1,4 +1,4 @@
-// Ausschnitt (F13 D3, früher Passprobe F1/W1-5) und Box-Schnitt (G18: werkzeuge/boxschnitt.ts): rein und gegen den Kern
+// Ausschnitt (früher Passprobe) und Box-Schnitt (werkzeuge/boxschnitt.ts): rein und gegen den Kern
 // wie vom Nutzer bzw. per Fern bedient, dazu die Skript-Beispiele über den Fern-Verteiler. Sollwerte analytisch.
 //   1. Platte 40×40×10 mit Bohrung Ø 6 mittig, Stelle Lochrand, Box 14 × 14 × 12 um die Lochachse → 14·14·10 − 9π·10
 //   2. zwei sich berührende Körper → zwei Stücke
@@ -267,8 +267,8 @@ async function platteMitLoch(r = 1.75, hoehe = 10): Promise<{ id: string; zyl: n
   return { id: einfuegen("Platte", h), zyl: i.flaechen.find((f) => f.typ === "zylinder")!.tag, oben: i.flaechen.find((f) => f.ebene && f.ebene.normale[2] > 0.99 && Math.abs(f.ebene.ursprung[2] - hoehe) < 1e-9)!.tag, rand };
 }
 
-// ── G18 Kern ──
-await test("G18 boxSchneiden: Volumen exakt, leer = null, Wiederholversuch +0,05 (Haken), zweimal gescheitert wirft; inWelt", async () => {
+// ── Box-Schnitt im Kern ──
+await test("boxSchneiden: Volumen exakt, leer = null, Wiederholversuch +0,05 (Haken), zweimal gescheitert wirft; inWelt", async () => {
   neu();
   const w = await quader([0, 0, 0], [40, 40, 40]);
   const r = await boxSchneiden(K(), w, B([10, 10, 10], [30, 30, 30]));
@@ -488,7 +488,7 @@ await test("Netzkörper: Box-Schnitt über den Netz-Kern – das Stück bleibt e
   uebernehmen("Netz", { szene: mitObjekt(zustand.peek().szene, o), auswahl: LEERE_AUSWAHL });
   const l = await starte();
   const f = await sag(l, ...boxA([5, 5, -2], [25, 25, 6]));
-  assert.match(infoText(f), /Netzplatte: 2,4 cm³ · Netz/);
+  assert.match(infoText(f), /Netzplatte: 2,4 cm³ · Netz/); // Werkstatt-Wort („Geführt“: „· STL-Teil“)
   await sag(l, FERTIG);
   const r = await l.ende;
   assert.deepEqual(r.schritte, ["Ausschnitt (1 Teil)"]);

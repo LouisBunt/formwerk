@@ -1,4 +1,4 @@
-// Große Baugruppen in der echten App (1.1, Strang „baugruppe“): eine STEP-Platine mit 301 Körpern aus 3 Definitionen
+// Große Baugruppen in der echten App (1.1): eine STEP-Platine mit 301 Körpern aus 3 Definitionen
 // (Platte + 12 × Reihe mit je 15 Widerständen und 10 Kondensatoren) per Fern importieren → Namen, Gruppen, 3 gemeinsame
 // Netze in der Ansicht; Größen-Culling (aus der Ferne ohne Netz bzw. ohne Kanten); „Hüllkörper zeigen“ über die
 // Befehlssuche (Enter = Hüllquader, ein Schritt, Strg+Z), konvexe Hülle per Fern; Speichern ohne Slicer-Netz der

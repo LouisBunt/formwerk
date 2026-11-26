@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Danke für die Idee! Größere Vorhaben lassen sich gut vorher in den Discussions besprechen.
+        Danke für die Idee! Größere Vorhaben besprechen wir am besten erst hier im Issue, bevor Code entsteht.
         _English is fine._
   - type: textarea
     id: ziel

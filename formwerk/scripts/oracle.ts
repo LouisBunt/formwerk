@@ -1,4 +1,4 @@
-// Referenzteile-Prüfung („Oracle“, Plan Ideen 1–10 §12): jeder Fall in tests/oracle/<nn-name>/ ist ein Teil in
+// Referenzteile-Prüfung („Oracle“): jeder Fall in tests/oracle/<nn-name>/ ist ein Teil in
 // Formwerks eigenem Ablauf (rezept.json) mit analytischen Sollwerten (erwartet.json). Dieser Läufer spielt jeden Fall
 // headless in beiden Kernen ab (je Kern ein Arbeiter-Prozess, scripts/oracle/arbeiter.ts), vergleicht Körperzahl,
 // Volumen, Fläche, Schwerpunkt, Hülle und Flächenzahl, gleicht die Form gegen ein Referenznetz ab (manifold-3d aus dem
@@ -334,7 +334,7 @@ async function pruefen(t0: number, faelle: Fall[], kerne: Kern[], ohneKern: Lauf
     }
   }
   const lauf: Lauf = {
-    zeit: new Date().toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" }),
+    zeit: new Date().toLocaleString("de-DE", { dateStyle: "short" }),
     formwerk: JSON.parse(readFileSync(join(FORMWERK, "package.json"), "utf8")).version,
     kerne: kernZeiten,
     ohneKern,

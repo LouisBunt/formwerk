@@ -1,4 +1,4 @@
-// G4 Vorschau-Liste (Plan „Ideen 1–10“ W2-6) in der echten Ansicht: ein Prüfbefehl (nur Testmodus, angemeldet über
+// Vorschau-Liste in der echten Ansicht: ein Prüfbefehl (nur Testmodus, angemeldet über
 // window.__fwBefehlAnmelden) baut drei Vorschaukörper im Kern, belegt sie und setzt vorschauListe (Matrizen, Stile) und
 // vorschauErsetztListe (zwei Originale) über window.__fwVorschau. Geprüft: 3 Vorschaukörper mit ihren Matrizen, 2
 // Originale ausgeblendet, Bildzeit mit den drei Körpern (Zusatz < 4 ms; SwiftShader-Werte werden protokolliert), nach
@@ -41,9 +41,19 @@ async function quader(x: number, y: number) {
   await ruhig();
 }
 
-// Median der Bildzeit über die letzten Bilder (Ring von 240) nach einer Wartezeit
-async function bildMs(warten: number) {
-  await s.seite.waitForTimeout(warten);
+// Median der Bildzeit über die letzten Bilder (Ring von 240): gelesen wird erst, wenn der Ring nur noch Bilder enthält,
+// die nach dem Aufruf gezeichnet wurden – Werte aus der Zeit davor (anderer Szenenstand) gehen nicht ein
+const BILDER_IM_RING = 240;
+async function bildMs() {
+  await s.seite.evaluate(
+    (n) =>
+      new Promise<void>((fertig) => {
+        let gezaehlt = 0;
+        const bild = () => (++gezaehlt >= n ? fertig() : requestAnimationFrame(bild));
+        requestAnimationFrame(bild);
+      }),
+    BILDER_IM_RING + 2,
+  );
   return fw(s.seite, (f) => f.leistung().bildMs);
 }
 
@@ -55,7 +65,7 @@ test.afterAll(async () => {
   await s?.beenden();
 });
 
-test("G4: 3 Vorschaukörper mit Matrizen, 2 Originale ausgeblendet; Zusatz-Bildzeit < 4 ms; nach Esc alle Handles frei", async () => {
+test("3 Vorschaukörper mit Matrizen, 2 Originale ausgeblendet; Zusatz-Bildzeit < 4 ms; nach Esc alle Handles frei", async () => {
   test.setTimeout(90_000);
   await quader(0, 0);
   await s.seite.locator(".ansicht2-canvas").hover();
@@ -98,7 +108,7 @@ test("G4: 3 Vorschaukörper mit Matrizen, 2 Originale ausgeblendet; Zusatz-Bildz
   });
   await ruhig();
   const h0 = await handles();
-  const ohne = await bildMs(4000);
+  const ohne = await bildMs();
 
   await s.seite.keyboard.press("Space");
   await s.seite.keyboard.type("vorschauprobe");
@@ -110,7 +120,7 @@ test("G4: 3 Vorschaukörper mit Matrizen, 2 Originale ausgeblendet; Zusatz-Bildz
   expect(v.stile).toEqual(["vorschau", "ziel", "vorschau"]);
   expect([...v.ausgeblendet].sort()).toEqual([a.id, b.id].sort());
   expect(await handles()).toBe(h0 + 3);
-  const mit = await bildMs(4000);
+  const mit = await bildMs();
   console.log(`Bildzeit (SwiftShader, Median/p95 ms): ohne ${ohne.median.toFixed(2)}/${ohne.p95.toFixed(2)} · mit 3 Vorschaukörpern ${mit.median.toFixed(2)}/${mit.p95.toFixed(2)}`);
   expect(mit.median - ohne.median).toBeLessThan(4);
   await s.seite.screenshot({ path: ".e2e-ergebnisse/vorschau-liste.png" });

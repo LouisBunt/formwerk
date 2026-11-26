@@ -1,9 +1,9 @@
-// Kontur2D – ebene Flächen mit Löchern, rein in TS (Plan „Ideen 1–10“ §2.1 G9a). Dünne Hülle um clipper2-ts:
+// Kontur2D – ebene Flächen mit Löchern, rein in TS. Dünne Hülle um clipper2-ts:
 // Nur diese Datei kennt Clipper, alle Ein- und Ausgaben sind eigene Typen – ein Austausch der Bibliothek
-// (Plan §7 Risiko 15) bleibt so auf diese Datei beschränkt. Läuft ohne Kern und ohne WASM (auch unter Windows).
+// bleibt so auf diese Datei beschränkt. Läuft ohne Kern und ohne WASM (auch unter Windows).
 //
 // Raster: Clipper2 rechnet auf Ganzzahlen exakt. Jede Koordinate wird darum auf PRAEZISION = 1e-4 mm gerundet
-// (4 Nachkommastellen wie das SVG-Format in G9b). Das liegt weit unter der Druckauflösung, aber über der
+// (4 Nachkommastellen wie das SVG-Format in geometrie/svg.ts). Das liegt weit unter der Druckauflösung, aber über der
 // Kern-Toleranz (nativ 1e-7, WASM-Fuzzy 1e-6): Ecken, die Clipper trennt, hält auch der Kern auseinander.
 //
 // Normalform (Ergebnis jeder Operation hier): Teile sind disjunkt, außen gegen den Uhrzeigersinn (positive
@@ -328,7 +328,7 @@ export interface SplitterOptionen {
 }
 /** Splitter entfernen: ganze Teile und ganze Löcher, die überall dünner als `minBreite` oder kleiner als
  *  `minFlaeche` sind (Reste nahezu deckungsgleicher Kanten nach Booleans). Ein dünner Hals zwischen zwei
- *  dicken Stellen bleibt – das zu melden ist Sache der Machbarkeit (G9b), nicht dieses Aufräumens.
+ *  dicken Stellen bleibt – das zu melden ist Sache der Machbarkeit, nicht dieses Aufräumens.
  *  Ein Loch, das wegfällt, wird gefüllt; das übrige Teil bleibt Punkt für Punkt unverändert. */
 export function splitterEntfernen(k: Kontur2D, o: SplitterOptionen = {}): Kontur2D {
   const minBreite = o.minBreite ?? 0, minFlaeche = o.minFlaeche ?? 0;

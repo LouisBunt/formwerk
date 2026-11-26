@@ -1,23 +1,23 @@
-// F2 Eurorack-Panel – reiner Teil (Plan „Ideen 1–10“ §4.3 W2-5; entwurf/funktionen/F02 Endfassung §3–§6, §12):
-// Rack-Maße des Pults, Parameter-Schema samt Bauteilliste (G7-JSON), Maße, Befestigung, Rippen mit
+// Eurorack-Panel – reiner Teil:
+// Rack-Maße, Parameter-Schema samt Bauteilliste (Listen-JSON), Maße, Befestigung, Rippen mit
 // Aussparung, Prüfregeln hart/weich, Raster, Hilfslinien, Vorlagen, Arbeitslage, Werkzeuge in Drucklage und das
 // analytische Volumen für die Tests. Ohne Kern und ohne Oberfläche; eurorack.ts baut und bedient damit.
 //
-// Koordinaten (F2 §6.1):
+// Koordinaten:
 // - Panel-System: x von links in der Frontansicht, y von unten, Ursprung an der linken unteren Frontecke.
 // - Körper-System (Kern) = Drucklage: x' = B − x, y' = y, z' = Tiefe ab Front; Platte z' ∈ [0, t], Rippen
 //   z' ∈ [t − 0,05, t + h]; die Frontfläche liegt bei z' = 0 mit Normale −Z (auf den Boden). Das ist R_y(180°) plus
 //   Verschiebung um B – det +1, keine Spiegelung.
 // - Arbeitslage (nur Vorschau, Front oben): A = T(B, 0, t + h) · R_y(180°), also (x', y', z') → (B − x', y', t + h − z').
 //
-// Bauteilmaße kommen aus dem gemeinsamen Katalog (daten/einbauteile.ts, G17, §1.3 Nr. 13) – Loch, Körper hinter der
+// Bauteilmaße kommen aus dem gemeinsamen Katalog (daten/einbauteile.ts) – Loch, Körper hinter der
 // Platte, Mutter, Scheibe, Gewinde-Reserve. Was der Katalog nicht führt (Knopf-Ø, empfohlener Abstand), steht hier in
-// FRONT mit Quelle. Wo der Katalog von den Schätzwerten der F2-Endfassung abweicht (Klinke tMax 3,0 statt 2,0, Poti 9
+// FRONT mit Quelle. Wo der Katalog von früheren Schätzwerten abweicht (Klinke tMax 3,0 statt 2,0, Poti 9
 // mit Scheibe tMax 1,85, Körper bis zur Anschlussreihe), gilt der Katalog; die Tests nennen das.
 //
 // Prüfreihenfolge (hart, die erste nennt den Grund): außerhalb → Befestigung → Schienenzone → Steg → Körper überlappen
-// → Mutter. Abweichung von F2 §5 (Schienenzone vor Befestigung): Die Befestigung liegt in der Schienenzone; mit der
-// F2-Reihenfolge käme „Befestigung“ nie vor – ein Klick aufs Befestigungsloch soll aber genau das sagen.
+// → Mutter. Die Befestigung kommt vor der Schienenzone: Sie liegt in der Schienenzone; mit der umgekehrten Reihenfolge
+// käme „Befestigung“ nie vor – ein Klick aufs Befestigungsloch soll aber genau das sagen.
 
 import { z } from "zod";
 import type { InfoZeile } from "../befehle/rahmen.ts";
@@ -37,35 +37,35 @@ export const EURORACK_ART = "eurorack-panel";
 export const EURORACK_BEFEHL = "druck.eurorack";
 export const EURORACK_NAME = "Eurorack-Panel";
 
-// ── Rack und Pult (Quellen: Doepfer A-100; Louis' eurorack_pult.py = „Pult“; sdiy.info) ─────────────────────────
+// ── Rack (Quellen: Doepfer A-100, sdiy.info; dazu Erfahrungswerte für gedruckte Panels) ─────────────────────────
 
 export const TE = 5.08; // Doepfer A-100: 1 TE = 1 HP = 0,2″
-export const PANEL_H = 128.5; // 3U-Frontplatte (Doepfer; Pult PANEL_H)
-export const ABZUG_VORGABE = 0.3; // Pult blindplatte_2d: Breite TE·5,08 − 0,3 (Doepfer real 0,08–0,48)
-export const LOCH_X = 7.45; // Pult: erstes Befestigungsloch 7,45 von links (Doepfer-Skizze 7,5 erst mit v1.1)
-export const LOCH_RAND = 3.0; // Pult LOCH_RAND: Lochmitte 3,0 von oben bzw. unten
-export const LANGLOCH = 2.4; // Pult: Langloch-Mittellinie 2,4 waagrecht (LineString ±1,2, buffer 1,6)
-export const BEFESTIGUNG_D = 3.2; // Pult: M3-Durchgang 3,2 (+ Lochzugabe)
-export const VIER_LOECHER_AB = 10; // Pult: ab 10 TE vier Löcher (te >= 10)
-export const RUND_UNTER = 15; // F2 §6.6: unter 15 mm Breite ein rundes Loch, mittig
-export const SCHIENEN_ZONE = 8.0; // Pult SCHIENE_INNEN: lichte Weite 112,5 zwischen den Schienen
+export const PANEL_H = 128.5; // 3U-Frontplatte (Doepfer A-100)
+export const ABZUG_VORGABE = 0.3; // Breite TE·5,08 − 0,3 (Doepfer real 0,08–0,48)
+export const LOCH_X = 7.45; // erstes Befestigungsloch 7,45 von links (Doepfer-Skizze 7,5 erst mit v1.1)
+export const LOCH_RAND = 3.0; // Lochmitte 3,0 von oben bzw. unten
+export const LANGLOCH = 2.4; // Langloch-Mittellinie 2,4 waagrecht (± 1,2, Enden r 1,6)
+export const BEFESTIGUNG_D = 3.2; // M3-Durchgang 3,2 (+ Lochzugabe)
+export const VIER_LOECHER_AB = 10; // ab 10 TE vier Löcher (te >= 10)
+export const RUND_UNTER = 15; // unter 15 mm Breite ein rundes Loch, mittig
+export const SCHIENEN_ZONE = 8.0; // lichte Weite 112,5 zwischen den Schienen
 export const PLATINEN_ZONE = 10.25; // sdiy.info: Platine ≤ 108 hoch – nur Warnung
 export const SCHRAUBKOPF_FREI = 7.0; // DIN 7985 M3 dk 5,6 + Spiel (Erfahrungswert, nur Warnung)
-export const SCHRAUBE_TEXT = "M3×8 Linsenkopf + Vierkantmutter DIN 562 (Pult)"; // Pult: KANAL_LIPPE 2,0, Mutter 5,5 × 1,8
-export const RIPPE_EINZUG = 1.2; // Pult: Rippen seitlich 1,2 eingezogen
-export const RIPPE_Y0 = SCHIENEN_ZONE + 1; // Pult: Rippen y ∈ [Zone + 1; H − Zone − 1] = [9,0; 119,5]
-export const RIPPE_BREITE_MIN = 1.6; // Pult BLINDPLATTE_RIPPE_B; sonst minWand (2 Linien)
+export const SCHRAUBE_TEXT = "M3×8 Linsenkopf + Vierkantmutter DIN 562"; // Mutter 5,5 × 1,8 im Schienenkanal (Lippe 2,0)
+export const RIPPE_EINZUG = 1.2; // Rippen seitlich 1,2 eingezogen
+export const RIPPE_Y0 = SCHIENEN_ZONE + 1; // Rippen y ∈ [Zone + 1; H − Zone − 1] = [9,0; 119,5]
+export const RIPPE_BREITE_MIN = 1.6; // Rippen der Blindplatte; sonst minWand (2 Linien)
 export const RIPPE_IN_PLATTE = 0.05; // Rippen reichen 0,05 in die Platte (keine koplanaren Flächen)
-export const MITTELRIPPE_AB = 38; // F2 §6.2: Mittelrippe nur ohne Bauteile ab B ≥ 38 (= Pult-Blindplatte)
-export const AUSSPARUNG = 0.5; // F2 §3: Körper-Rechteck + 0,5 je Seite schneidet die Rippe aus
-export const KOERPER_UEBERLAPP_MAX = 0.2; // F2 Gutachten Fund 9: darüber hart abgelehnt
-export const MUTTER_SPIEL = 0.3; // F2 Gutachten Fund 9: Mutter-Hülle = Eckmaß/2 + 0,3
+export const MITTELRIPPE_AB = 38; // Mittelrippe nur ohne Bauteile ab B ≥ 38 (Blindplatte)
+export const AUSSPARUNG = 0.5; // Körper-Rechteck + 0,5 je Seite schneidet die Rippe aus
+export const KOERPER_UEBERLAPP_MAX = 0.2; // darüber hart abgelehnt
+export const MUTTER_SPIEL = 0.3; // Mutter-Hülle = Eckmaß/2 + 0,3
 export const RASTER = 2.54; // 0,1″, Ursprung Panelmitte (1 TE = 2 × 2,54)
-export const DICKE_MIN = 1.6; // F2 §3: Platte nicht unter 1,6
-export const MIN_WAND = STARTWERTE.grenze.wand; // 0,9 = zwei Linien (Stege, Rand, Rippen ohne Pult-Maß)
+export const DICKE_MIN = 1.6; // Platte nicht unter 1,6
+export const MIN_WAND = STARTWERTE.grenze.wand; // 0,9 = zwei Linien (Stege, Rand, Rippen ohne eigenes Maß)
 export const EURORACK_VERSION = 2;
 export const BAUTEILE_MAX = 200;
-export const LOCH_VORGABE = 3.2; // freies Loch: Vorgabe-Ø (F2 §4)
+export const LOCH_VORGABE = 3.2; // freies Loch: Vorgabe-Ø
 export const FASE_ABSTAND = 0.1; // Lochfase und Kantenfase berühren sich nie (Rand ≥ Kantenfase + 0,1)
 const KREIS_TEILE = 32; // Hilfslinien
 
@@ -76,7 +76,7 @@ export type BauteilTyp = (typeof EURORACK_TYPEN)[number];
 export const DREHUNGEN = [0, 90, 180, 270] as const;
 export type Drehung = (typeof DREHUNGEN)[number];
 
-// Name, Taste im Befehl (F2 §2 Schritt 2) und Katalog-Zeile (G17)
+// Name, Taste im Befehl und Katalog-Zeile
 export const TYP_INFO: Readonly<Record<BauteilTyp, { name: string; taste: string; katalog: EinbauteilId | null }>> = {
   klinke: { name: "Klinke", taste: "k", katalog: "klinke" },
   poti9: { name: "Poti 9 mm", taste: "p", katalog: "poti9" },
@@ -88,17 +88,17 @@ export const TYP_INFO: Readonly<Record<BauteilTyp, { name: string; taste: string
   loch: { name: "Freies Loch", taste: "o", katalog: null },
 };
 
-// Front-Maße, die der Katalog nicht führt (F2-Daten, Endfassung §4 – Erfahrungswerte ≈): Knopf-Ø der üblichen Knöpfe
+// Front-Maße, die der Katalog nicht führt (Erfahrungswerte ≈): Knopf-Ø der üblichen Knöpfe
 // und der empfohlene Mittenabstand (Finger, Stecker). 0 = kein Knopf bzw. keine Empfehlung.
 export const FRONT: Readonly<Record<BauteilTyp, { knopf: number; abstand: number; quelle: string }>> = {
-  klinke: { knopf: 0, abstand: 12, quelle: "F2 §4: Abstand ≥ 12 empfohlen (bequem 15)" },
-  poti9: { knopf: 11, abstand: 14, quelle: "F2 §4: Knopf ≈ 11, Abstand Knopf + 3" },
-  poti16: { knopf: 15, abstand: 20, quelle: "F2 §4: Knopf ≈ 15, Abstand ≥ 20" },
-  drehgeber: { knopf: 12, abstand: 20, quelle: "F2 §4: Knopf ≈ 12, Abstand ≥ 20" },
-  led3: { knopf: 0, abstand: 5, quelle: "F2 §4: Abstand ≥ 5" },
-  led5: { knopf: 0, abstand: 7, quelle: "F2 §4: Abstand ≥ 7" },
-  kipp: { knopf: 0, abstand: 12, quelle: "F2 §4: Abstand 12–15" },
-  loch: { knopf: 0, abstand: 0, quelle: "F2 §4: freies Loch ohne Empfehlung" },
+  klinke: { knopf: 0, abstand: 12, quelle: "Erfahrungswert: Abstand ≥ 12 empfohlen (bequem 15)" },
+  poti9: { knopf: 11, abstand: 14, quelle: "Erfahrungswert: Knopf ≈ 11, Abstand Knopf + 3" },
+  poti16: { knopf: 15, abstand: 20, quelle: "Erfahrungswert: Knopf ≈ 15, Abstand ≥ 20" },
+  drehgeber: { knopf: 12, abstand: 20, quelle: "Erfahrungswert: Knopf ≈ 12, Abstand ≥ 20" },
+  led3: { knopf: 0, abstand: 5, quelle: "Erfahrungswert: Abstand ≥ 5" },
+  led5: { knopf: 0, abstand: 7, quelle: "Erfahrungswert: Abstand ≥ 7" },
+  kipp: { knopf: 0, abstand: 12, quelle: "Erfahrungswert: Abstand 12–15" },
+  loch: { knopf: 0, abstand: 0, quelle: "freies Loch ohne Empfehlung" },
 };
 
 // ── Parameter (Erzeuger „eurorack-panel“ v1) ────────────────────────────────────────────────────────────────
@@ -141,12 +141,12 @@ export const EurorackSchema = z.object({
 });
 export type EurorackParameter = z.infer<typeof EurorackSchema>;
 
-// F2 §3: 8 TE, Dicke 2,0, Zugabe 0,2, Rahmen 5,0 hoch, Langloch, Fasen 0,4 / 0,3, keine Bauteile
+// 8 TE, Dicke 2,0, Zugabe 0,2, Rahmen 5,0 hoch, Langloch, Fasen 0,4 / 0,3, keine Bauteile
 export function eurorackVorgaben(): EurorackParameter {
   return { te: 8, abzug: ABZUG_VORGABE, dicke: 2, zugabe: STARTWERTE.zugabe.loch, rippen: "rahmen", rippenHoehe: 5, loecher: "langloch", kantenFase: 0.4, lochFase: 0.3, bauteile: KEINE_BAUTEILE };
 }
 
-// Migration v1 → v2 (F13 §D2): zugabe ← zugabe.bohrung „wie gebaut“; schichtgerecht → die gedruckte Dicke (nächste
+// Migration v1 → v2: zugabe ← zugabe.bohrung „wie gebaut“; schichtgerecht → die gedruckte Dicke (nächste
 // Schichtgrenze, nicht unter der Grenze über 1,6) als neue Dicke
 export function eurorackMigrieren(alt: Parameter, _von: number, k?: MigrationsKontext): Parameter {
   const { schichtgerecht, ...rest } = alt;
@@ -213,7 +213,7 @@ export function panelMasse(p: EurorackParameter): Masse {
   };
 }
 
-// ── Befestigung (Pult) ──────────────────────────────────────────────────────────────────────────────────────
+// ── Befestigung ─────────────────────────────────────────────────────────────────────────────────────────────
 
 export interface Befestigung {
   x: number;
@@ -276,7 +276,7 @@ export function bauteilMasse(b: Bauteil, m: Pick<PanelMasse, "zugabe" | "minWand
   const info = TYP_INFO[b.typ];
   if (b.typ === "loch") {
     const d = b.d ?? LOCH_VORGABE;
-    const lochD = r6(d + m.zugabe); // ohne Spiel (F2 §4)
+    const lochD = r6(d + m.zugabe); // ohne Spiel
     const seite = lochD + 2 * m.minWand; // impliziter Körper: keine Rippen-Splitter
     return {
       bauteil: b, name: `Loch Ø ${mm(d)}`, lochD, r: lochD / 2, nenn: d,
@@ -308,7 +308,7 @@ export function bauteilMasse(b: Bauteil, m: Pick<PanelMasse, "zugabe" | "minWand
 // Front-Hüllkreis (Knopf bzw. Mutter/Scheibe) – Hilfslinie und Schraubkopf-Warnung
 export const frontR = (b: Pick<BauteilMasse, "knopfR" | "mutterR" | "r">): number => Math.max(b.knopfR, b.mutterR, b.r);
 
-// ── Prüfregeln (F2 §5) ──────────────────────────────────────────────────────────────────────────────────────
+// ── Prüfregeln ──────────────────────────────────────────────────────────────────────────────────────
 
 export type Regel = "aussen" | "befestigung" | "schiene" | "steg" | "koerper" | "mutter";
 export type Pruefung = { ok: true; warnungen: string[] } | { ok: false; regel: Regel; grund: string };
@@ -401,7 +401,7 @@ export function layoutPruefen(m: PanelMasse, liste: readonly Bauteil[]): { ok: t
   return { ok: true, masse, warnungen };
 }
 
-// ── Rippen mit Aussparung (F2 §6.2) ─────────────────────────────────────────────────────────────────────────
+// ── Rippen mit Aussparung ─────────────────────────────────────────────────────────────────────────
 
 interface Balken {
   laengs: boolean; // längs y (Längsbalken) – sonst längs x (Querbalken)
@@ -454,7 +454,7 @@ export const rippenFlaeche = (rs: readonly Rechteck[]): number => rs.reduce((s, 
 
 export const RASTER_WAHL = ["2.54", "1", "aus"] as const;
 export type RasterWahl = (typeof RASTER_WAHL)[number];
-// Nur Klicks rasten ein – getippte Werte bleiben exakt (F2 §12)
+// Nur Klicks rasten ein – getippte Werte bleiben exakt
 export function rasterFang(x: number, y: number, raster: RasterWahl, m: Pick<PanelMasse, "B" | "H">): [number, number] {
   if (raster === "aus") return [x, y];
   const r = Number(raster);
@@ -477,7 +477,7 @@ export function kreisLinie(x: number, y: number, r: number, n = KREIS_TEILE): Li
 }
 export const rechteckLinie = (r: Rechteck): Linie2 => [[r.x0, r.y0], [r.x1, r.y0], [r.x1, r.y1], [r.x0, r.y1], [r.x0, r.y0]];
 
-// Fest gezeichnet (F2 §2): Umriss, Mittellinie, Schienenzone als Zickzack-Band, Platinenzone, Schraubkopf-Kreise Ø 7,
+// Fest gezeichnet: Umriss, Mittellinie, Schienenzone als Zickzack-Band, Platinenzone, Schraubkopf-Kreise Ø 7,
 // TE-Teilung als 2-mm-Striche an Ober- und Unterkante; dazu die gesetzten Bauteile (Loch und Front-Hülle)
 export function hilfslinienPanel(m: PanelMasse, bauteile: readonly BauteilMasse[]): Linie2[] {
   const { B, H } = m;
@@ -511,11 +511,11 @@ export function geistLinien(k: BauteilMasse): Linie2[] {
   return l;
 }
 
-// ── Vorlagen (F2 §2, §13) ───────────────────────────────────────────────────────────────────────────────────
+// ── Vorlagen ───────────────────────────────────────────────────────────────────────────────────
 
 export const VORLAGEN = ["leer", "blindplatte", "probeleiste"] as const;
 export type Vorlage = (typeof VORLAGEN)[number];
-// Probeleiste 6 TE (F2 §13): 5 Löcher in der Mitte, von unten nach oben LED 3, LED 5, Klinke, M7 (Poti/Drehgeber),
+// Probeleiste 6 TE: 5 Löcher in der Mitte, von unten nach oben LED 3, LED 5, Klinke, M7 (Poti/Drehgeber),
 // Kippschalter ¼″ – bestätigt Lochmaße und Breite vor dem ersten Panel
 export const PROBELEISTE_Y: readonly [BauteilTyp, number][] = [["led3", 21.07], ["led5", 33.77], ["klinke", 49.01], ["poti9", 66.79], ["kipp", 87.11]];
 export function vorlageAnwenden(v: Vorlage, p: EurorackParameter): EurorackParameter {
@@ -571,7 +571,7 @@ export function sollVolumen(m: PanelMasse, bef: readonly Befestigung[], bauteile
   return { platte, kantenFase, befestigung, loecher, lochFasen, rippenFlaeche: flaecheR, rippen: rippenV, volumen: platte - kantenFase - befestigung - loecher - lochFasen + rippenV };
 }
 
-// Werkzeuge in Drucklage (Körper-System). Überstand nur, wo ein Werkzeug austritt (§1.3 Nr. 10): 0,5 vor der Front und
+// Werkzeuge in Drucklage (Körper-System). Überstand nur, wo ein Werkzeug austritt: 0,5 vor der Front und
 // hinter der Platte bzw. Rippe; die Lochfase beginnt 0,01 vor der Front (Kegel r + q + 0,01 → r bei q).
 export function lochWerkzeugeFuer(m: PanelMasse, b: Pick<BauteilMasse, "r" | "bauteil">): Werkzeug[] {
   const segmente: Segment[] = [{ form: "zylinder", r: b.r, von: -UEBERSTAND, bis: m.t + m.h + UEBERSTAND, rolle: "schaft" }];
@@ -650,7 +650,7 @@ export function eurorackPlan(p: EurorackParameter): PlanErgebnis<EurorackPlan> {
   };
 }
 
-// Kurzfassung für die Eigenschaften (R2 erzeugerKurz)
+// Kurzfassung für die Eigenschaften (erzeugerKurz)
 export function eurorackKurz(p: EurorackParameter): string {
   let n = 0;
   try {
@@ -661,8 +661,8 @@ export function eurorackKurz(p: EurorackParameter): string {
   return `${p.te} TE · ${n === 1 ? "1 Bauteil" : `${n} Bauteile`} · Rippen ${p.rippen === "rahmen" ? "Rahmen" : p.rippen === "seiten" ? "Seiten" : "aus"}`;
 }
 
-// ── Skript-Hilfe (Fern, §1.3 Nr. 6; jedes Beispiel ist ein Test in fern-befehl-test und eurorack-test) ──────────
-// Volumen mit den Startwerten (F13): t 2,0, Lochzugabe 0,2 (Befestigung r 1,7), Fasen 0,4/0,3, Rahmen 5,0 hoch; das
+// ── Skript-Hilfe (Fern; jedes Beispiel ist ein Test in fern-befehl-test und eurorack-test) ──────────
+// Volumen mit den Startwerten: t 2,0, Lochzugabe 0,2 (Befestigung r 1,7), Fasen 0,4/0,3, Rahmen 5,0 hoch; das
 // neue Panel liegt ohne Szene mittig um den Ursprung (Front unten, z 0 … t + h = 7,0). Rechenweg (sollVolumen):
 // V = B·H·t − Kantenfase − Σ Befestigung·t − Σ (πr²t + Lochfase) + Rippenfläche·5, z. B. Blindplatte 12 TE:
 // 60,66·128,5·2 − (0,16·189,16 − 4·0,4³/3) − 4·(π·1,7² + 2·1,7·2,4)·2 + 701,472·5 = 18928,8861.
@@ -679,12 +679,12 @@ export const EURORACK_SKRIPT: SkriptHilfe = {
   beispiele: [
     {
       antworten: ["8", "bauteil=klinke", "10,2 20", "30,2 20", "bauteil=poti9", "20,2 70", "fertig", "fertig"],
-      ergebnis: "Eurorack-Panel 8 TE mit zwei Klinken und einem Poti 9 mm (F2 §2), Rahmen-Rippen, Front auf dem Boden",
+      ergebnis: "Eurorack-Panel 8 TE mit zwei Klinken und einem Poti 9 mm, Rahmen-Rippen, Front auf dem Boden",
       erwartet: { neu: 1, volumen: 12377.6971, min: [-20.17, -64.25, 0], max: [20.17, 64.25, 7] },
     },
     {
       antworten: ["vorlage=blindplatte", "12"],
-      ergebnis: "Blindplatte 12 TE wie im Pult (Rahmen mit Mittelrippe), Enter übernimmt sofort",
+      ergebnis: "Blindplatte 12 TE (Rahmen mit Mittelrippe), Enter übernimmt sofort",
       erwartet: { neu: 1, volumen: 18928.8861, min: [-30.33, -64.25, 0], max: [30.33, 64.25, 7] },
     },
     {

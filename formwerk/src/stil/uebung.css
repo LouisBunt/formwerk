@@ -1,0 +1,16 @@
+/* Mitmach-Übung „Dein erstes Teil“ (app/ui/Uebung.tsx): kleine Karte links unten über der Ansicht, ein Rahmen um das
+   Ziel des Schritts. Nichts dunkelt ab, nichts fängt Klicks außer den Knöpfen der Karte. */
+.uebung-rahmen { position: fixed; z-index: 39; pointer-events: none; border-radius: var(--r-8); border: 2px solid var(--accent-hi); box-shadow: 0 0 16px var(--accent-border); }
+.uebung-karte {
+  position: fixed; z-index: 40; left: 16px; bottom: 48px; width: min(340px, calc(100vw - 32px)); pointer-events: auto;
+  background: var(--panel); border: 1px solid var(--accent-border); border-radius: 10px; padding: 12px 14px 10px;
+  color: var(--text-soft); box-shadow: 0 16px 40px rgba(0, 0, 0, .5); font-size: var(--text-9);
+}
+.uebung-kopf { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--dim); font-size: var(--text-7); letter-spacing: var(--track-label); text-transform: uppercase; }
+.uebung-text { margin: 8px 0 0; line-height: var(--leading-body); color: var(--text); }
+.uebung-knoepfe { display: flex; justify-content: flex-end; margin-top: 10px; }
+.uebung-knoepfe button { font: inherit; background: var(--raised); border: 1px solid var(--border); border-radius: var(--r-7); padding: 4px 12px; color: var(--text); cursor: pointer; }
+.uebung-knoepfe button:hover { background: var(--raised-2); }
+.uebung-knoepfe button.primaer { background: var(--accent-bg); border-color: var(--accent-border); font-weight: var(--weight-demi); }
+.uebung-grund { color: var(--accent-hi); font-weight: var(--weight-demi); }
+.uebung-zusatz { color: var(--text-soft); }

@@ -1,4 +1,4 @@
-// Netzkörper G11a + G11b (Plan „Ideen 1–10“ §2.1 G11, §10 „Netzkörper-Reparatur“, §11 Fundament F0-1).
+// Netzkörper und ihre Reparatur.
 // Rein (ohne OCCT-Kern): Verschweißen/Aufräumen, Kanten-Prüfung, Volumen, Reparaturkette, manifold-3d (Boolean,
 // Ebenen-Schnitt), Anzeige-Aufbereitung, Grenzen, 1 Mio. Dreiecke. Mit Kern (WASM bzw. --kern=nativ): Körper ↔ Netz,
 // Szene (anlegen, Boolean, reparieren, schneiden, Undo), Speichern/Laden bitgleich, Druck-Check und Export am Netz.
@@ -12,7 +12,7 @@ import { k, kernSetzen, laden, rueckgaengig, uebernehmen, wiederholen, zustand }
 import type { KernV2, Vec3 } from "../src/kern2/protokoll.ts";
 import { anzeigeNetz } from "../src/netz/anzeigenetz.ts";
 import { netzDienst } from "../src/netz/dienst.ts";
-import { manifoldLaden, manifoldMasse, netzBoolean as mfBoolean, netzEbenenSchnitt } from "../src/netz/manifold.ts";
+import { fehlerUebersetzen, manifoldLaden, manifoldMasse, netzBoolean as mfBoolean, netzEbenenSchnitt } from "../src/netz/manifold.ts";
 import { aufbereiten, laengenPruefen, maengelText, pruefen, transformieren, volumen } from "../src/netz/netz.ts";
 import { netzAnlegen, netzBerichtVon, netzBoolean, netzObjekt, netzReparieren, netzSchneiden, type NetzObjekt } from "../src/netz/objekte.ts";
 import { reparieren } from "../src/netz/reparatur.ts";
@@ -163,7 +163,7 @@ await test("Reparaturkette: Innenflächen (gegensinniges Paar zweier Tetraeder) 
   assert.ok(r4.bericht.schritte.nahGeschweisst >= 1 && r4.bericht.nachher.geschlossen && r4.bericht.nachher.punkte === 8);
 });
 
-await test("Review-Funde: Hohlraum bleibt negativ (20³ − 10³ = 7000), flaches T-Stoß-Dreieck aufgelöst (dicht, 8000), Loch neben verdrehtem Dreieck gefüllt, Duplikat je Windung", () => {
+await test("Hohlraum bleibt negativ (20³ − 10³ = 7000), flaches T-Stoß-Dreieck aufgelöst (dicht, 8000), Loch neben verdrehtem Dreieck gefüllt, Duplikat je Windung", () => {
   // 1. Würfel mit Hohlraum (innere Hülle gegensinnig): gültig, Reparatur ändert nichts am Vorzeichen
   const aussen = quaderSuppe([-10, -10, -10], [10, 10, 10]);
   const innen = quaderSuppe([-5, -5, -5], [5, 5, 5]);
@@ -346,6 +346,102 @@ await test(`[${kernArt}] Fehler je Operand: offenes Netz im Boolean → „„De
   assert.equal(volumen(netzVon(a)), 8000 + 8000 - 1000);
 });
 
+// Entscheidung zur Alltagssprache: Werkstatt, Werkbank und Klassisch behalten ihre Wörter, „Geführt“ sagt „STL-Teil“
+await test(`[${kernArt}] Meldungen: die Werkstatt sagt Netzkörper, Netz, Normale und Netz-Kern wie bisher, „Geführt“ sagt „STL-Teil“ – falsche Auswahl, Schnitt daneben, Mängel und Rechenfehler`, async () => {
+  const { anordnungSetzen } = await import("../src/app/ui/anordnung.ts");
+  leer();
+  const id = await netzAnlegen("Würfel", quaderSuppe([-10, -10, -10], [10, 10, 10]));
+  const text = async (f: () => Promise<unknown>) => {
+    try {
+      await f();
+    } catch (e) {
+      return (e as Error).message;
+    }
+    return assert.fail("hätte werfen müssen");
+  };
+  const textVon = (f: () => unknown) => {
+    try {
+      f();
+    } catch (e) {
+      return (e as Error).message;
+    }
+    return assert.fail("hätte werfen müssen");
+  };
+  const meldungen = async () => ({
+    fehler: [
+      await text(() => netzReparieren([])),
+      await text(() => netzSchneiden("gibt-es-nicht", { punkt: [0, 0, 0], normale: [0, 0, 1] })),
+      await text(() => netzSchneiden(id, { punkt: [0, 0, 500], normale: [0, 0, 1] })),
+      await text(() => netzBoolean("vereinen", [id])),
+      await text(() => netzBoolean("vereinen", [id, "gibt-es-nicht"])),
+    ],
+    roh: [
+      fehlerUebersetzen(Object.assign(new Error("x"), { code: "ResultTooLarge" })).message,
+      fehlerUebersetzen(new RangeError("Array buffer allocation failed")).message,
+      fehlerUebersetzen(new Error("kaputt")).message,
+      fehlerUebersetzen(Object.assign(new Error("x"), { code: "NonFiniteVertex" }), 0).message,
+      fehlerUebersetzen(Object.assign(new Error("x"), { code: "NotManifold" })).message,
+    ],
+    weitere: [
+      textVon(() => mfBoolean(M, "vereinen", [{ netz: welded(quaderSuppe([0, 0, 0], [1, 1, 1])) }])),
+      textVon(() => netzEbenenSchnitt(M, welded(quaderSuppe([0, 0, 0], [1, 1, 1])), { normale: [0, 0, 0], abstand: 0 })),
+      textVon(() => aufbereiten(new Float32Array(0))),
+      textVon(() => laengenPruefen(new Float32Array(10))),
+      maengelText({ geschlossen: true, volumen: -5, offeneKanten: 0, mehrfachKanten: 0, falscheKanten: 0 }),
+      maengelText({ geschlossen: false, volumen: 0, offeneKanten: 1, mehrfachKanten: 2, falscheKanten: 3 }),
+    ],
+  });
+  try {
+    anordnungSetzen("werkstatt");
+    const w = await meldungen();
+    assert.deepEqual(w.fehler, [
+      "Kein Netzkörper gewählt",
+      "Nur Netzkörper lassen sich so schneiden",
+      "Die Ebene schneidet das Netz nicht",
+      "Mindestens zwei Körper oder Netze wählen – das erste ist das Ziel",
+      "Objekt gibt-es-nicht gibt es nicht",
+    ]);
+    assert.deepEqual(w.roh.slice(0, 3), ["Das Ergebnis ist zu groß für den Netz-Kern", "Der Speicher des Netz-Kerns reicht nicht – kleinere Netze verwenden oder die App neu starten", "Netz-Kern: kaputt"]);
+    assert.match(w.roh[3], /^Eingang 1 enthält ungültige Punkte/);
+    assert.match(w.roh[4], /^Das Netz ist nicht geschlossen/);
+    assert.deepEqual(w.weitere, [
+      "Ein Boolean braucht mindestens zwei Netze",
+      "Die Schnittebene braucht eine Normale",
+      "Das Netz enthält keine Dreiecke",
+      "Netz ungültig: 10 Koordinaten sind keine ganze Zahl Punkte",
+      "Windung nach innen (negatives Volumen)",
+      "1 offene Kante, 2 Kanten mit mehr als zwei Flächen, 3 Kanten mit verdrehter Windung",
+    ]);
+    anordnungSetzen("gefuehrt");
+    const g = await meldungen();
+    assert.deepEqual(g.fehler, [
+      "Kein STL-Teil gewählt",
+      "Nur STL-Teile lassen sich so schneiden",
+      "Die Ebene schneidet das STL-Teil nicht",
+      "Mindestens zwei Körper oder STL-Teile wählen – das erste ist das Ziel",
+      "Objekt gibt-es-nicht gibt es nicht",
+    ]);
+    assert.deepEqual(g.roh.slice(0, 3), [
+      "Das Ergebnis ist zu groß zum Rechnen mit STL-Teilen",
+      "Der Speicher reicht nicht für die Rechnung – kleinere STL-Teile verwenden oder Formwerk neu starten",
+      "Rechnung mit STL-Teilen fehlgeschlagen: kaputt",
+    ]);
+    assert.match(g.roh[3], /^Teil 1 enthält ungültige Punkte/);
+    assert.match(g.roh[4], /^Das STL-Teil ist nicht geschlossen/);
+    assert.deepEqual(g.weitere, [
+      "Zum Verbinden oder Abziehen braucht es mindestens zwei STL-Teile",
+      "Die Schnittebene braucht eine Richtung",
+      "Das STL-Teil enthält keine Dreiecke",
+      "Das STL-Teil ist ungültig: 10 Koordinaten gehen nicht in ganze Punkte auf",
+      "Flächen zeigen nach innen",
+      "1 offene Kante, 2 Kanten mit mehr als zwei Flächen, 3 Kanten mit gegeneinander zeigenden Flächen",
+    ]);
+    for (const t of [...g.fehler, ...g.roh, ...g.weitere]) assert.ok(!/Netz|Normale|Kern|Boolean|Windung/.test(t), `Fachwort in „${t}“`);
+  } finally {
+    anordnungSetzen("werkstatt");
+  }
+});
+
 await test(`[${kernArt}] Netz schneiden (Weltebene, gedrehte Platzierung): zwei Netzkörper „… oben/unten“ mit 2000 + 6000 mm³, Original weg`, async () => {
   leer();
   const id = await netzAnlegen("Würfel", quaderSuppe([-10, -10, -10], [10, 10, 10]), undefined, { platzierung: matMal(verschiebung([0, 0, 10]), drehung([0, 0, 1], 90)) });
@@ -496,7 +592,7 @@ await test(`[${kernArt}] Speichern/Laden gleich: Netz bitgleich, Platzierung, Na
   assert.deepEqual(nochmal[netze[0]], teile[netze[0]]);
 });
 
-// F13: ohne Druck-Check – dieselben Netzprüfungen direkt (analyse/netz.ts: geschlossen, Überhang 44,5°)
+// druckerfrei: ohne Druck-Check – dieselben Netzprüfungen direkt (analyse/netz.ts: geschlossen, Überhang 44,5°)
 await test(`[${kernArt}] Netzprüfung: dichter Würfel → dicht; offener Würfel → 4 offene Kanten; T-Form hat Überhang`, async () => {
   const netzVon = () => [...zustand.peek().szene.objekte.values()].find((o) => o.art === "netz")!.netz!;
   const pruefen = () => {

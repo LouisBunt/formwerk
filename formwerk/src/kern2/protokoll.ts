@@ -1,6 +1,8 @@
-// Kern-Protokoll v2 – der eingefrorene Vertrag zwischen Oberfläche und Rechenkern (Fahrplan Abschnitt 0).
-// Zwei Implementierungen müssen ihn identisch erfüllen: der WASM-Adapter (replicad/OpenCascade, Abschnitt A)
-// und der native Kern fwkern (C++/N-API im utilityProcess, Track K). Geprüft durch scripts/vertrag-test.ts.
+// Kern-Protokoll v2 – der eingefrorene Vertrag zwischen Oberfläche und Rechenkern.
+// Zwei Implementierungen müssen ihn identisch erfüllen: der WASM-Adapter (replicad/OpenCascade)
+// und der native Kern fwkern (C++/N-API im utilityProcess). Geprüft durch scripts/vertrag-test.ts.
+// Kürzel in Kommentaren, Namen und Tests: K0 = `freigeben`, K1 = `drehen`, K2 = Fuzzy-Angleich der Booleans,
+// K6 = Speicher-Neustart des WASM-Workers mit Handle-Erhalt (kern2/client.ts).
 //
 // Grundsätze
 // - Shapes leben nur im Kern. Die Oberfläche hält Handles (Zahlen) und gibt nicht mehr gebrauchte per
@@ -26,6 +28,19 @@ export type Vec3 = [number, number, number];
 // 16 Werte, spaltenweise wie three.js (Matrix4.elements). Erlaubt: starr, gespiegelt, gleichmäßig skaliert
 // (letzte Zeile 0 0 0 1). Ungleichmäßige Skalierung/Scherung → ungueltige_eingabe (später ggf. gp_GTrsf).
 export type Matrix4 = number[];
+// Baum einer STEP-Baugruppe aus dem Kern (importieren mit struktur). koerper enthält dann jede Geometrie nur einmal
+// (in der Lage ihres ersten Vorkommens), instanzen jedes Vorkommen in Dateireihenfolge. Namen roh aus der Datei.
+// Jedes Teil ist einzeln geprüft: ein ungültiges fällt heraus (beschaedigt zählt seine Vorkommen), der Rest kommt.
+export interface ImportStruktur {
+  instanzen: {
+    koerper: number; // Index in koerper
+    name: string; // Produktname des Teils
+    pfad: { name: string; instanz: string }[]; // Baugruppen darüber, oberste zuerst: Produkt- und Instanzname
+    knoten: string[]; // je Ebene von pfad ein eindeutiger Schlüssel der Baugruppen-Instanz
+    lage?: Matrix4; // zusätzliche Platzierung zum Handle (Wᵢ · W₀⁻¹); fehlt beim ersten Vorkommen
+  }[];
+  beschaedigt?: number;
+}
 
 export interface Ebene {
   ursprung: Vec3;
@@ -92,7 +107,7 @@ export interface FlaechenInfo {
   // (und damit das Vorzeichen des Halbwinkels), darf je Kern verschieden sein – beschrieben ist derselbe Kegel.
   // Ausnahme WASM-Adapter: Torus fehlt (gp_Torus ist im WASM-Build nicht gebunden); den Kegel rechnet er aus
   // Flächenpunkten nach, darf ihn aber wie früher auslassen.
-  // F11 B6, additiv: bohrung – nur Zylinder (beide Kerne): true, wenn die Fläche Luft umschließt (Bohrung, Außennormale
+  // Additiv: bohrung – nur Zylinder (beide Kerne): true, wenn die Fläche Luft umschließt (Bohrung, Außennormale
   // zeigt zur Achse), false bei Bolzen und Mänteln; Push/Pull + macht eine Bohrung kleiner, einen Bolzen dicker.
   achse?: { punkt: Vec3; richtung: Vec3; radius: number; halbwinkel?: number; kleinerRadius?: number; bohrung?: boolean };
   kugel?: { mitte: Vec3; radius: number }; // garantiert bei „kugel“
@@ -121,7 +136,7 @@ export interface Info {
 }
 
 // Netzqualität: Sehnenfehler relativ zur Hüllquader-Diagonale (auf eine Zweierpotenz gerundet) – vorschau 2e-3,
-// anzeige 5e-4, export 2e-4 (Winkel 12° bzw. 8°); für den Export additiv (F13 D4): fein = min(export; 0,01 mm) mit 5°,
+// anzeige 5e-4, export 2e-4 (Winkel 12° bzw. 8°); für den Export additiv: fein = min(export; 0,01 mm) mit 5°,
 // sehrFein = min(export; 0,002 mm) mit 3°
 export type Qualitaet = "vorschau" | "anzeige" | "export" | "fein" | "sehrFein";
 
@@ -141,6 +156,9 @@ export type FehlerCode =
   | "geometrie_fehlgeschlagen" // OpenCascade hat kein (gültiges) Ergebnis geliefert
   | "abgebrochen"
   | "nicht_unterstuetzt" // dieser Kern kann das (noch) nicht
+  // Der Kern ist abgestürzt. Aus dem WASM-Worker zusätzlich details.beschaedigt: true (ein Trap oder Stapelüberlauf in
+  // OpenCascade – dieser Worker rechnet nicht mehr, PortKern ersetzt ihn), bei gescheitertem
+  // Selbsttest auch details.selbsttest: true
   | "kern_abgestuerzt";
 
 export interface Fehler {
@@ -161,32 +179,41 @@ export interface Anfragen {
   fase: { koerper: Handle; kanten: Tag[]; breite: number };
   einbacken: { handle: Handle; matrix: Matrix4 };
   tessellieren: { handle: Handle; qualitaet: Qualitaet };
-  info: { handle: Handle };
+  // frisch (additiv): rechnet neu, auch wenn der Kern das Ergebnis für dieses Shape schon kennt. Ohne frisch darf ein
+  // Kern ein gemerktes Ergebnis liefern (Shapes sind unveränderlich) – es ist dasselbe. Für Prüfungen, die genau das
+  // belegen sollen: dass eine Anfrage ihre Eingabe nicht verändert hat.
+  info: { handle: Handle; frisch?: boolean };
+  // Exakte Hülle eines Handles – mit matrix die Hülle der so bewegten Form (Welthülle eines gedrehten Teils), ohne
+  // dass ein Handle entsteht. Billig gegenüber info (keine Flächen-/Kantenlisten, kein Volumen). Leere Form: 0/0.
+  huelle: { handle: Handle; matrix?: Matrix4 };
   messen: { a: MessZiel; b: MessZiel };
-  schreiben: { handle: Handle; format?: "brep-text" | "brep-bin" }; // ohne Angabe: Standard des Kerns
+  // ohne Angabe: Standard des Kerns (nativ brep-bin, WASM brep-text); brep-bin schreiben beide ohne Dreiecksnetz
+  schreiben: { handle: Handle; format?: "brep-text" | "brep-bin" };
   // Tags in der Reihenfolge von TopExp_Explorer (eindeutige Teilformen, wie TopTools_IndexedMapOfShape).
   // Fehlen sie, gibt es frische Tags; passt die Anzahl nicht → ungueltige_eingabe.
   // Der Kern setzt danach seinen Tag-Zähler über das Maximum, damit neue Tags nie kollidieren.
-  // K6, additiv: `handle` legt das Shape unter genau dieser Nummer ab (Wiederherstellung nach einem Worker-Neustart,
-  // Plan §2.3). Erlaubt sind nur Nummern ab dem Handle-Zähler – eine Nummer darunter war in dieser Sitzung schon
+  // K6, additiv: `handle` legt das Shape unter genau dieser Nummer ab (Wiederherstellung nach einem Worker-Neustart).
+  // Erlaubt sind nur Nummern ab dem Handle-Zähler – eine Nummer darunter war in dieser Sitzung schon
   // vergeben, und Handle-Nummern kommen nie zweimal vor (Netz- und Info-Caches der Oberfläche hängen daran) –, sonst
   // ungueltige_eingabe. Danach steht der Zähler auf handle + 1. fwkern ignoriert das Feld (K6 ist nur für WASM; der
   // native Host hat sein Journal) – PortKern erkennt das an der Antwort und schreibt dann selbst um.
   lesen: { daten: Uint8Array; format: string; flaechenTags?: Tag[]; kantenTags?: Tag[]; handle?: Handle };
-  // F0-K, additiv: IGES und BREP. Je Solid ein Handle (frische Tags); ohne Solid das Ganze als ein Handle. IGES nur aus
+  // Additiv: IGES und BREP. Je Solid ein Handle (frische Tags); ohne Solid das Ganze als ein Handle. IGES nur aus
   // Flächen (Typ 144) wird vernäht, geschlossene Schalen werden Solids. BREP liest Text (BRepTools) und binär (BinTools,
   // erkannt am Dateikopf). Kaputte/abgeschnittene IGES- und BREP-Dateien → ungueltige_eingabe. IGES kann nur fwkern
   // (der WASM-Build hat keinen IGES-Übersetzer) – WASM antwortet nicht_unterstuetzt.
-  importieren: { format: "step" | "iges" | "brep"; daten: Uint8Array };
+  // 1.2, additiv: struktur = true (nur STEP, nur fwkern – XCAF; der WASM-Kern übergeht das Feld) liefert zu einer
+  // Baugruppe den Baum mit, siehe ImportStruktur. Dateien ohne Baugruppe antworten wie ohne das Feld.
+  importieren: { format: "step" | "iges" | "brep"; daten: Uint8Array; struktur?: boolean };
   // brep = Textformat (BRepTools) eines Compounds aus allen Handles; iges = Volumenkörper als MSBO (Typ 186), Einheit mm
   exportieren: { format: "step" | "stl" | "iges" | "brep"; handles: Handle[]; matrizen?: Matrix4[] };
   aufraeumen: { lebend: Handle[] };
-  // Absturz-Journal des nativen Hosts (fahrplan Track K, Stufe „Host“), additiv: bestätigte Handles für die
+  // Absturz-Journal des nativen Hosts, additiv: bestätigte Handles für die
   // Wiederherstellung sichern. WASM hält sie nur im Speicher. (Hieß früher „K2“ – K2 ist jetzt der Fuzzy-Angleich.)
   sichern: { handles: Handle[] };
   // K0, additiv: Handles sofort freigeben, idempotent – unbekannte oder schon freigegebene zählen nicht als Fehler,
   // danach liefert jede Anfrage darauf „nicht_gefunden“. Nur für belegte, nie übernommene Handles oder Cache-Einträge
-  // mit Zähler 0 (Handle-Eigentum, Plan §1.3 Nr. 15). Befehle rufen das nie direkt, sondern über sicherFreigeben (G5);
+  // mit Zähler 0 (Handle-Eigentum). Befehle rufen das nie direkt, sondern über sicherFreigeben;
   // alles, was Szene oder Verlauf übernommen haben, räumt nur `aufraeumen` ab.
   freigeben: { handles: Handle[] };
   // K1, additiv: ein ebenes Profil um eine Achse drehen (Drehknopf, Bajonett, Vase). Profil = Fläche, Region oder
@@ -200,21 +227,21 @@ export interface Anfragen {
   // die Startfläche den Tag der Profilfläche, die Endfläche bekommt einen neuen Tag ohne Herkunft.
   // WASM = nativ (Volumen rel. 1e-6) gilt für Profile aus Strecken, Kreisen, Bögen und Ellipsen. Spline-Profile
   // weichen ab, weil schon kurve „spline“ verschieden gebaut wird (WASM approximiert mit 1e-4, fwkern interpoliert;
-  // gemessen rel. 1,35e-3) – erst nach dem Angleich (Ticket vor VA/G5 drehprofil) gilt die Gleichheit auch dort.
+  // gemessen rel. 1,35e-3) – erst nach einem Angleich der Spline-Kurven gilt die Gleichheit auch dort.
   drehen: { profil: Handle; achse: { punkt: Vec3; richtung: Vec3 }; winkel?: number; start?: number };
   // K6, additiv (nur WASM): ein neuer Worker setzt die Nummern des alten fort. Hebt den Handle- bzw. Tag-Zähler
   // mindestens auf den angegebenen Wert (= nächste freie Nummer), senkt nie – sonst kämen Handle-Nummern oder Tags
   // zweimal vor. Ohne Felder nur lesen. Ergebnis: die Zähler danach. fwkern: nicht_unterstuetzt (der native Host
   // setzt seine Nummern aus dem Journal fort). PortKern ruft das im Neustart selbst; Befehle nie.
   zaehler: { handle?: Handle; tag?: Tag };
-  // F13 A4 (Vertrag aus F11 B6, in 0.8.6 nur ebene Flächen), additiv: jede Fläche wandert um `abstand` (mm) entlang
+  // Additiv (in 0.8.6 nur ebene Flächen): jede Fläche wandert um `abstand` (mm) entlang
   // ihrer Außennormalen – + = Material dazu –, die Nachbarflächen werden verlängert oder gekürzt. Mehrere Flächen
   // nacheinander, jede um denselben Abstand. Historie: versetzte und angepasste Flächen behalten ihre Tags (t → [t]),
   // die Kanten der versetzten Fläche ebenso; neu entstehende Flächen stehen in erzeugtAus.
   // Weg in beiden Kernen, solange alle Nachbarflächen senkrecht stehen (eben mit |n·n'| ≤ VERSATZ_SENKRECHT, Zylinder
   // mit Achse ∥ n): Prisma der Fläche, vereinen (+) bzw. abziehen (−), koplanare Flächen vereint. Schräge Nachbarn:
   // fwkern über BRepOffset_MakeOffset, WASM nicht_unterstuetzt „schräge Nachbarflächen gehen nur im Desktop-Kern“.
-  // F11 B6 (0.9), rund: ein voller Zylinder (Bohrung, Bolzen) zwischen Planflächen ⟂ Achse an seinen beiden Enden
+  // Rund (seit 0.9): ein voller Zylinder (Bohrung, Bolzen) zwischen Planflächen ⟂ Achse an seinen beiden Enden
   // bekommt in beiden Kernen den Radius r ∓ abstand (Bohrung + = kleiner, Bolzen + = dicker), über ein Rohr zwischen
   // altem und neuem Radius; Fläche und Kreiskanten behalten ihre Tags. Alles andere Runde (Kegel, Kugel, Torus,
   // Teilzylinder, Zylinder mit schrägen oder runden Nachbarn): fwkern über BRepOffset_MakeOffset, WASM
@@ -222,7 +249,7 @@ export interface Anfragen {
   // Fehler: ungueltige_eingabe bei Abstand 0, keiner Fläche, unbekanntem Tag einer Kante und wenn eine Fläche
   // verschwände („Die Fläche verschwindet – höchstens −4 mm“, details.grenze; bei Zylindern Radius ≤ 0).
   flaechenVersetzen: { koerper: Handle; flaechen: Tag[]; abstand: number };
-  // F13 A7, additiv: Schale mit Wandstärke `dicke` (mm). Die Flächen `offen` werden entfernt (mindestens eine), die
+  // Additiv: Schale mit Wandstärke `dicke` (mm). Die Flächen `offen` werden entfernt (mindestens eine), die
   // Wand wächst nach innen oder außen (BRepOffsetAPI_MakeThickSolid, Join = Intersection: scharfe Ecken). Außenflächen
   // behalten ihre Tags, die Innenflächen stehen in erzeugtAus mit ihrer Außenfläche. Fehler: ungueltige_eingabe ohne
   // offene Fläche („mindestens eine Fläche öffnen“), bei dicke ≤ 0 und „Wand zu dick“ (innen: dicke ≥ halbe kleinste
@@ -241,14 +268,26 @@ export const DREHEN_TOLERANZ = 1e-6;
 // Abstand darüber ist echt: eine Profilkante 5e-7 neben der Achse ergibt eine Haarbohrung mit diesem Radius statt
 // eines Vollkörpers. Erzeuger setzen Radien nahe 0 darum selbst auf genau 0.
 export const DREHEN_ACHSE = 1e-7;
-// flaechenVersetzen (F13 A4): eine Nachbarfläche gilt als senkrecht, wenn |n·n'| höchstens so groß ist (beide Kerne)
+// flaechenVersetzen: eine Nachbarfläche gilt als senkrecht, wenn |n·n'| höchstens so groß ist (beide Kerne)
 export const VERSATZ_SENKRECHT = 1e-9;
+
+// Abschottung des nativen Kern-Hosts (nur über den Host, nur Linux): was beim Start gesetzt wurde und was die Probe sah
+export interface Abschottung {
+  aus?: true;
+  noNewPrivs?: boolean;
+  seccomp?: boolean;
+  landlock?: number;
+  lesen?: boolean;
+  fehler?: string[];
+  ioUring?: number;
+  probe?: Partial<Record<"prozess" | "netz" | "verbinden" | "datagramm" | "signal" | "prozessinfo" | "rechte" | "schreiben" | "lesen", "gesperrt" | "offen">>;
+}
 
 export interface Ergebnisse {
   // K6, additiv (nur WASM): heap = Größe des WASM-Speichers in Bytes (wächst nur, ein neuer Worker beginnt klein);
   // zaehler = die nächsten freien Nummern. Ein neuer Worker übernimmt sie (Anfrage `zaehler`), damit keine Nummer
   // zweimal vorkommt.
-  status: { kern: "wasm" | "nativ"; version: string; protokoll: number; handles: number; heap?: number; zaehler?: { handle: Handle; tag: Tag } };
+  status: { kern: "wasm" | "nativ"; version: string; protokoll: number; handles: number; heap?: number; zaehler?: { handle: Handle; tag: Tag }; abschottung?: Abschottung };
   primitiv: { koerper: Handle };
   kurve: { kurve: Handle };
   regionen: { regionen: Handle[] };
@@ -259,11 +298,14 @@ export interface Ergebnisse {
   einbacken: { handle: Handle; historie: TagHistorie };
   tessellieren: Netz;
   info: Info;
-  messen: { abstand: number; pa: Vec3; pb: Vec3 };
+  huelle: { min: Vec3; max: Vec3 };
+  // innen: Ein Ziel liegt im Inneren eines Volumenkörpers des anderen (ganzes Handle) – Abstand 0, pa = pb = ein
+  // Eckpunkt des inneren Ziels. Ein Teil im Hohlraum eines Körpers liegt außen.
+  messen: { abstand: number; pa: Vec3; pb: Vec3; innen?: true };
   // format z. B. "brep-text" oder "brep-bin"; die Tags gehören ins Projekt, damit sie das Laden überleben
   schreiben: { daten: Uint8Array; format: string; flaechenTags: Tag[]; kantenTags: Tag[] };
   lesen: { handle: Handle };
-  importieren: { koerper: Handle[] };
+  importieren: { koerper: Handle[]; struktur?: ImportStruktur };
   exportieren: { daten: Uint8Array };
   aufraeumen: { freigegeben: number; verbleibend: number };
   sichern: { gesichert: number };

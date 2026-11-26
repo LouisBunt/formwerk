@@ -1,10 +1,13 @@
-// Inhalt des Hilfe-Fensters (1.0, Hilfe-Strang) ohne Oberfläche: fünf Abschnitte, durchsuchbar.
+// Inhalt des Hilfe-Fensters (1.0) ohne Oberfläche: fünf Abschnitte, durchsuchbar.
 //   Erste Schritte · Drucken · Fernsteuerung   kurze Texte in Alltagssprache (hier)
 //   Werkzeuge                                    aus dem Befehlskatalog (Name, Alltagsname, Beschreibung, Taste)
 //   Tastenkürzel                                 aus der wirksamen Belegung (Standard + eigene, befehle/tasten.ts)
 // Tasten stehen in den Texten nie fest: `{befehl.id}` wird beim Zeigen zur Taste, die gerade gebunden ist (ohne Taste:
 // „Name“ über die Suche). So stimmt die Hilfe auch nach dem Umbelegen.
+// „Erste Schritte“ und „Drucken“ liest ein Einsteiger: dort steht kein Fachwort (befehle/woerter.ts ist der Maßstab,
+// scripts/alltagssprache-test.ts prüft es) – wer das Fachwort kennt, findet den Eintrag über `suchbegriffe`.
 
+import { anleitungFuer } from "../../befehle/anleitungen.ts";
 import { type Befehl, KATEGORIEN, normal } from "../../befehle/register.ts";
 import type { Belegung, Ebene } from "../../befehle/tasten.ts";
 import { THEMA_ZWECK, THEMEN } from "../../fern/hilfe-themen.ts";
@@ -29,8 +32,10 @@ export interface HilfeEintrag {
   befehl?: string; // Werkzeug: „Starten“ im Fenster; Kontext-Hilfe (F1) springt hierher
   tasten?: string[]; // Anzeige-Tasten (Werkzeuge, Kürzel)
   bald?: true; // noch nicht gebaut
-  aktion?: "tour" | "einstellungen-tasten"; // Knopf im Eintrag
+  aktion?: "tour" | "einstellungen-tasten" | "uebung"; // Knopf im Eintrag
   suchbegriffe?: string[];
+  schritte?: string[]; // Werkzeuge mit Anleitung: die Schritte in „Geführt“ (Texte mit Platzhaltern, befehle/anleitungen.ts)
+  beispiel?: string; // … und ihr geprüftes Beispiel
 }
 
 // Namen der Tasten-Aktionen ohne Katalog-Eintrag (app/tastatur.ts AKTIONEN, Befehls-Ebene des Rahmens)
@@ -124,21 +129,24 @@ export const textFlach = (text: string, taste: (id: string) => string, name: (id
 function ersteSchritte(maus: string): HilfeEintrag[] {
   const e = (id: string, titel: string, text: string, rest: Partial<HilfeEintrag> = {}): HilfeEintrag => ({ id: `erste:${id}`, abschnitt: "erste-schritte", titel, text, ...rest });
   return [
-    e("aufbau", "So ist Formwerk aufgebaut", "Oben suchst du Befehle und findest die Werkzeuge, links stehen deine Teile (Szenenbaum), rechts die Eigenschaften der Auswahl. In der Mitte liegt das Modell auf einem endlosen Raster: ein Kästchen ist 1 cm. Die Anordnung wählst du unter Einstellungen → Aussehen.", { suchbegriffe: ["oberfläche", "layout", "anordnung", "raster"] }),
-    e("suche", "Befehl suchen", "{befehle.suchen} öffnet die Befehlssuche. Tipp einfach, was du vorhast – „Rechteck“, „Loch M3“, auch englisch wie „fillet“. Enter startet den Befehl, Esc schließt die Suche.", { suchbegriffe: ["suche", "befehl", "palette", "finden"] }),
+    e("aufbau", "So ist Formwerk aufgebaut", "Oben suchst du Befehle und findest die Werkzeuge, links stehen deine Teile, rechts die Eigenschaften der Auswahl. In der Mitte liegt das Modell auf einem endlosen Raster: ein Kästchen ist 1 cm. Die Anordnung wählst du unter Einstellungen → Aussehen.", { suchbegriffe: ["oberfläche", "layout", "anordnung", "raster", "teileliste", "szenenbaum"] }),
+    e("suche", "Befehl suchen", "{befehle.suchen} öffnet die Befehlssuche. Tipp einfach, was du vorhast – „Rechteck“, „Loch M3“, auch englisch wie „box“. Enter startet den Befehl, Esc schließt die Suche.", { suchbegriffe: ["suche", "befehl", "palette", "finden"] }),
     e("ansicht", "Ansicht bewegen", `Maus: ${maus}. {ansicht.alles} zeigt alles, {ansicht.aufAuswahl} holt die Auswahl heran, {ansicht.iso} {ansicht.vorne} {ansicht.oben} sind die Standardansichten.`, { suchbegriffe: ["drehen", "zoomen", "kamera", "maus", "navigation"] }),
-    e("erstes-teil", "Das erste Teil", "Zeichne ein Rechteck auf den Boden: erste Ecke klicken, zweite Ecke klicken – oder gleich die Maße tippen („40 20“) und Enter. Dann die Fläche hochziehen ({koerper.hochziehen}): Höhe tippen, Enter. Fertige Teile wie Quader, Gehäuse oder Gridfinity-Behälter findest du unter „Erzeuger“ und in der Suche.", { suchbegriffe: ["anfangen", "start", "rechteck", "hochziehen", "push pull", "quader"] }),
+    e("erstes-teil", "Das erste Teil", "Zeichne ein Rechteck auf den Boden: erste Ecke klicken, zweite Ecke klicken – oder gleich die Maße tippen („40 20“) und Enter. Dann die Fläche hochziehen ({koerper.hochziehen}): Höhe tippen, Enter. Fertige Teile wie Quader, Gehäuse oder Gridfinity-Behälter findest du unter „Fertige Teile“ (Werkstatt: „Erzeuger“) und in der Suche.", { suchbegriffe: ["anfangen", "start", "rechteck", "hochziehen", "push pull", "quader"] }),
+    e("buchstaben", "Die Buchstaben neben den Einstellungen", "Neben vielen Einstellungen in den Karten steht ein Buchstabe, auch unter „Mehr“ beim Speichern für den Slicer (zum Beispiel F oder W). Das ist eine Abkürzung für die Tastatur: Tippst du ihn, solange du nicht in einem Feld schreibst, wählt er die Einstellung; bei einer Gruppe schaltet er zur nächsten Möglichkeit, mit Umschalt zur vorigen. Du kommst auch ohne sie ans Ziel – jede Einstellung lässt sich anklicken.", { suchbegriffe: ["buchstabe", "taste", "mehr", "kürzel", "abkürzung", "einstellung", "karte"] }),
+    e("masse-aendern", "Maße eines Teils später ändern", "Quader, Zylinder, Gehäuse, Drehknopf und die anderen fertigen Teile merken sich ihre Maße. Klick das Teil an und drück {erzeuger.bearbeiten} oder doppelklick es in der Liste „Deine Teile“ (Werkstatt: „Szene“): dann änderst du Breite, Tiefe, Höhe und die übrigen Einstellungen, und das Teil wird neu gebaut.", { suchbegriffe: ["maße ändern", "größe ändern", "einstellungen", "parameter", "erzeuger", "doppelklick", "nachträglich"] }),
+    e("uebung", "Übung: Dein erstes Teil", "Mach mit: Quader bauen, ein Loch bohren, für den Slicer speichern. Die Übung zeigt dir, wo du klicken musst, und wartet, bis du jeden Schritt selbst gemacht hast.", { aktion: "uebung", suchbegriffe: ["übung", "üben", "lernen", "anfänger", "tutorial", "mitmachen"] }),
     e("auswahl", "Auswählen", "Klick wählt, ⇧ nimmt dazu, Strg nimmt weg, Ziehen wählt im Rechteck. {auswahl.modusKoerper} {auswahl.modusFlaeche} {auswahl.modusKante} {auswahl.modusKurve} schalten auf Körper, Fläche, Kante oder Kurve. {auswahl.aufheben} hebt die Auswahl auf.", { suchbegriffe: ["wählen", "markieren", "fläche", "kante"] }),
     e("zahlen", "Zahlen tippen", "Läuft ein Werkzeug, gehen getippte Zahlen direkt in sein Feld – ohne vorher hineinzuklicken. {befehl.naechstesFeld} springt ins nächste Feld, {befehl.bestaetigen} übernimmt, {befehl.abbrechen} bricht ab. Beim Verschieben sperren {befehl.achseX} {befehl.achseY} {befehl.achseZ} die Achse.", { suchbegriffe: ["maß", "eingabe", "wert", "genau", "exakt"] }),
-    e("verlauf", "Rückgängig und Speichern", "{bearbeiten.rueckgaengig} nimmt den letzten Schritt zurück, {bearbeiten.wiederholen} holt ihn wieder. {datei.speichern} speichert das Projekt als 3MF; Autosave sichert zusätzlich alle paar Minuten im Nutzerordner.", { suchbegriffe: ["undo", "zurück", "sichern", "save"] }),
-    e("tour", "Einführung", "Die kurze Tour zeigt dir in sechs Schritten die wichtigsten Stellen: Suche, Zeichnen, Hochziehen, Szenenbaum, Export und diese Hilfe.", { aktion: "tour", suchbegriffe: ["tour", "einführung", "rundgang", "intro"] }),
+    e("verlauf", "Rückgängig und Speichern", "{bearbeiten.rueckgaengig} nimmt den letzten Schritt zurück, {bearbeiten.wiederholen} holt ihn wieder. {datei.speichern} speichert das Projekt als 3MF – zum Weiterbearbeiten, mit allen Einstellungen deiner Teile. Die Datei für den Slicer ist etwas anderes: die schreibt der Export, in „Geführt“ der Knopf „Für den Slicer speichern“, sonst „Exportieren“ ({datei.exportieren}). Autosave sichert zusätzlich alle paar Minuten im Nutzerordner.", { suchbegriffe: ["undo", "zurück", "sichern", "save"] }),
+    e("tour", "Einführung", "Die kurze Tour zeigt dir in sechs Schritten die wichtigsten Stellen: Suche, Zeichnen, Hochziehen, Teileliste, Export und diese Hilfe.", { aktion: "tour", suchbegriffe: ["tour", "einführung", "rundgang", "intro"] }),
   ];
 }
 
 function drucken(): HilfeEintrag[] {
   const e = (id: string, titel: string, text: string, rest: Partial<HilfeEintrag> = {}): HilfeEintrag => ({ id: `drucken:${id}`, abschnitt: "drucken", titel, text, ...rest });
   return [
-    e("export", "Exportieren für den Slicer", "{datei.exportieren} öffnet den Export. 3MF ist für Slicer die beste Wahl (Millimeter, je Teil ein Objekt), STL geht überall. Ohne Auswahl gehen alle sichtbaren Teile mit, bei denen „Im Export“ an ist.", { befehl: "datei.exportieren", suchbegriffe: ["slicer", "stl", "3mf", "orca", "prusa", "export"] }),
+    e("export", "Für den Slicer speichern", "Der große Knopf rechts unten heißt in „Geführt“ „Für den Slicer speichern“: Eine Karte fragt, wohin die 3MF-Datei mit allen sichtbaren Teilen soll; was du sonst einstellen kannst, steht unter „Mehr“. In den anderen Anordnungen heißt er „Exportieren“ ({datei.exportieren}) und fragt nach dem Format. 3MF ist für Slicer die beste Wahl (Millimeter, je Teil ein Objekt), STL geht überall. Ohne Auswahl gehen alle sichtbaren Teile mit, bei denen „Im Export“ an ist. Das Projekt (zum Weiterbearbeiten) und die Datei für den Slicer (zum Drucken) sind zweierlei: {datei.speichern} sichert das Projekt, der Export schreibt die Druckdatei.", { befehl: "datei.exportieren", suchbegriffe: ["slicer", "stl", "3mf", "orca", "prusa", "export"] }),
     e("drucker", "Kein Drucker eingestellt", "Formwerk kennt keinen Drucker: Maße gelten genau so, wie du sie eingibst. Spiel und Passungen (Loch +0,2 mm, Spiel 0,2 mm …) sind normale Felder mit Startwert. Gleicht dein Slicer schon etwas aus, stell das Feld auf 0.", { suchbegriffe: ["passung", "toleranz", "spiel", "zugabe", "düse"] }),
     e("flach", "Flach aufs Bett", "{transform.aufBett} legt die Auswahl auf den Boden (Z = 0). Im Export legt „Flach legen“ (l) jedes Teil auf seine größte Fläche – die Szene bleibt dabei, wie sie ist.", { befehl: "transform.aufBett", suchbegriffe: ["bett", "boden", "auflegen", "drucklage"] }),
     e("feinheit", "Glatte Rundungen", "Netzformate (3MF, STL, OBJ …) gehen in „normal“, „fein“ oder „sehr fein“ hinaus (n im Export). Feiner heißt glattere Rundungen und größere Dateien.", { suchbegriffe: ["auflösung", "facetten", "fein", "qualität"] }),
@@ -171,6 +179,11 @@ export function werkzeugEintraege(befehle: readonly Befehl[], tasten: (id: strin
         const aus: HilfeEintrag = { id: `befehl:${b.id}`, abschnitt: "werkzeuge", titel: b.name, gruppe: k.name, unter: [alltag, k.name].filter(Boolean).join(" · "), text: b.beschreibung, symbol: b.symbol, befehl: b.id, suchbegriffe: b.suchbegriffe };
         if (t.length) aus.tasten = t;
         if (!(b.ausfuehren || b.direkt)) aus.bald = true;
+        const a = anleitungFuer(b.id);
+        if (a) {
+          aus.schritte = a.schritte.map((x) => x.text);
+          aus.beispiel = a.beispiel.text;
+        }
         return aus;
       }),
   );
@@ -213,7 +226,7 @@ export function hilfeSuchen(eintraege: readonly HilfeEintrag[], anfrage: string,
   if (!woerter.length) return [...eintraege];
   const bewertet = eintraege.flatMap((e) => {
     const titel = glatt(e.titel);
-    const rest = glatt([e.unter ?? "", flach(e.text), ...(e.tasten ?? []), ...(e.suchbegriffe ?? []), e.befehl ?? ""].join(" "));
+    const rest = glatt([e.unter ?? "", flach(e.text), ...(e.tasten ?? []), ...(e.suchbegriffe ?? []), e.befehl ?? "", ...(e.schritte ?? []).map(flach), e.beispiel ?? ""].join(" "));
     let punkte = 0;
     for (const w of woerter) {
       if (titel.split(" ").some((x) => x.startsWith(w))) punkte += 3;

@@ -9,6 +9,7 @@
 // lassen sich fokussieren und mit den Pfeiltasten verschieben. Ansicht → Panels und die Befehlssuche öffnen/schließen.
 
 import { masseVon, messenDa } from "./MessenPanel.tsx";
+import { REGIONEN_WORT } from "./Seiten.tsx";
 import { computed, signal } from "@preact/signals";
 import { type ComponentChildren, Fragment } from "preact";
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
@@ -149,7 +150,7 @@ function zusatz(id: PanelId): string | null {
   if (id === "szene") {
     const n = zustand.value.szene.objekte.size;
     const r = regionen.value.length;
-    return r > 0 ? `${n} · ${r} Regionen` : String(n);
+    return r > 0 ? `${n} · ${r} ${anordnungAktiv.value === "gefuehrt" ? "gezeichnete Flächen" : REGIONEN_WORT}` : String(n);
   }
   if (id === "rezepte") return String(rezepteVon(zustand.value.szene).length);
   if (id === "messen") return String(masseVon(zustand.value.szene.objekte).length);

@@ -1,4 +1,4 @@
-// STL-Zerleger 1.1 – Armierungsstab durch die Fugen (Louis' Maw-Schwert: Ø-8-Stab längs in der Mittelebene). Rein,
+// STL-Zerleger 1.1 – Armierungsstab durch die Fugen (z. B. ein Ø-8-Stab längs in der Mittelebene). Rein,
 // ohne Kern. Der Armierungs-Planer (werkzeuge/armierung-plan.ts) rechnet am ungeteilten Netz:
 // 1. Achse: achseVorschlagen (Hauptachse + Pole der Unzugänglichkeit) – einmal je Netz, sie hängt weder von der
 //    Mittelebene noch von den Schnitten ab. Liegt der Stab in Fugenebenen (Mittelebene, Längsfugen, siehe 4.), wird
@@ -13,11 +13,11 @@
 //    Er liegt auf derselben Geraden über demselben Material wie die Probe: dieselben Stationen, die Querschnitte kommen
 //    aus ihrem Zwischenspeicher (ArmEinstellungen.stationen) – das Netz wird nur einmal je Gerade geschnitten.
 //    Werkzeuge (Welt), Volumen analytisch, Sperrzone für die Dübel, Stablänge = Kanal − 2 · Klebekammer.
-// 4. Längsfugen (Prüffund zerleger2): Schnittebenen parallel zum Kanal (|a·n| < LAENGS_GRENZE, wie die Armierung)
+// 4. Längsfugen (Prüffund): Schnittebenen parallel zum Kanal (|a·n| < LAENGS_GRENZE, wie die Armierung)
 //    sieht der Planer am ungeteilten Netz nicht. Je Zelle wird die Wand vom Kanal zu ihren inneren Grenzen gemessen;
 //    bleibt weniger als w, kommt der Stab in die nächste solche Fuge (je Achse eine) und wird neu geplant. Geht das
 //    nicht (schon eine Fuge dieser Achse), ist es ein Fehler.
-// 5. In Fugenebenen (Mittelebene, Längsfuge) bekommt die Rinne die Längsfase (F09 §10: Sechseck am Rinnenmund gegen
+// 5. In Fugenebenen (Mittelebene, Längsfuge) bekommt die Rinne die Längsfase (Sechseck am Rinnenmund gegen
 //    den Elefantenfuß – die Hälften liegen auf der Schnittfläche), das Achteck richtet sich mit seinen Flächen nach der
 //    Fuge aus. Volumen je Fuge + 2·f² je mm (zwei Dreiecke über den Seitenflächen des Achtecks).
 // 6. Nachlese 1.1.1: Die Wand zur Haut rechnet den Querschnitt, der wirklich abgezogen wird – das nach der Fuge

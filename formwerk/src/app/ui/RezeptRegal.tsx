@@ -1,5 +1,5 @@
-// Rezept-Regal (F12 F5, Louis' Antwort Aw5): die Rezepte des Projekts und – projektübergreifend im Nutzerordner – die
-// Vorlagen im Regal. Louis ändert die Werte eines Rezept-Teils über sein Panel (Umschalt+E); hier holt er ein weiteres Teil,
+// Rezept-Regal: die Rezepte des Projekts und – projektübergreifend im Nutzerordner – die Vorlagen im Regal. Die Werte
+// eines Rezept-Teils ändert der Nutzer über sein Panel (Umschalt+E); hier holt er ein weiteres Teil,
 // legt ein Rezept ins Regal oder ein Regal-Rezept ins Projekt. Eine Komponente für alle Anordnungen:
 //   spalte   Werkstatt und Klassisch: Block in der rechten Spalte
 //   gefuehrt Geführt: „Meine Rezepte“ im Stil der Fertigen Teile
@@ -7,7 +7,7 @@
 // Farben nur aus Tokens (stil/anordnungen.css, .rz-*), darum in beiden Farbwelten lesbar.
 import { signal } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { aufnahmeBeendenLouis, aufnahmeBeendetLouis, aufnahmeStatus } from "../../fern/methoden-rezept-aufnahme.ts";
+import { aufnahmeBeendenNutzer, aufnahmeBeendetNutzer, aufnahmeStatus } from "../../fern/methoden-rezept-aufnahme.ts";
 import { rezeptKontextOeffnen } from "./Kontextmenue.tsx";
 import { regalBeschaeftigt, regalDa, regalErsetzenFrage, regalFehler, regalLaden, regalListe, rezeptInsRegal, rezeptTeilNeu, rezeptWerteAendern } from "../../rezepte/aktionen.ts";
 import { instanzen, rezepteVon } from "../../rezepte/zugriff.ts";
@@ -125,10 +125,10 @@ export function Aufnahmekennzeichen({ ort = "regal" }: { ort?: "regal" | "leiste
   const erster = useRef<HTMLButtonElement>(null);
   useEffect(() => void (frage && erster.current?.focus()), [frage]); // Fokus in die Frage: Esc und Enter wirken gleich
   if (!a) return null;
-  const laeuft = aufnahmeBeendetLouis.value;
-  const ende = (speichern: boolean) => void aufnahmeBeendenLouis(speichern).then((r) => r.ok && setFrage(false));
+  const laeuft = aufnahmeBeendetNutzer.value;
+  const ende = (speichern: boolean) => void aufnahmeBeendenNutzer(speichern).then((r) => r.ok && setFrage(false));
   return (
-    <span class="rz-aufnahme" data-testid={ort === "regal" ? "rezept-aufnahme" : "rezept-aufnahme-leiste"} title={`${a.client} nimmt das Rezept „${a.name}“ auf – ${a.schritte} Schritt(e) bisher; Louis' eigene Schritte gehören nicht dazu`}>
+    <span class="rz-aufnahme" data-testid={ort === "regal" ? "rezept-aufnahme" : "rezept-aufnahme-leiste"} title={`${a.client} nimmt das Rezept „${a.name}“ auf – ${a.schritte} Schritt(e) bisher; deine eigenen Schritte gehören nicht dazu`}>
       <span class="rz-punkt" aria-hidden="true">●</span> Aufnahme „{a.name}“ · {a.schritte}
       {!frage ? (
         <button type="button" class="rz-knopf klein" data-testid={`aufnahme-beenden-${ort}`} disabled={laeuft} title="Aufnahme beenden – als Rezept speichern oder verwerfen" onClick={() => setFrage(true)}>

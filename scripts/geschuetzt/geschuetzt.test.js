@@ -33,7 +33,10 @@ function fake(world = {}) {
         createLabel: rec('createLabel'),
         addLabels: rec('addLabels'),
         createComment: rec('comment'),
-        listComments: async () => ({ data: (world.comments || []).map((body) => ({ body })) }),
+        // Kommentare des Bots als Text, fremde als { body, user }
+        listComments: async () => ({
+          data: (world.comments || []).map((c) => (typeof c === 'string' ? { body: c, user: { login: 'github-actions[bot]', type: 'Bot' } } : c)),
+        }),
       },
     },
   };
@@ -107,6 +110,15 @@ test('steht der Hinweis schon da, wird nicht erneut markiert (Label von Hand ent
   const { github, calls } = fake({ files: ['native/a.cpp'], comments: [g.MARKE + '\nDanke …'] });
   assert.match(await g.handlePull({ github, context: pr() }), /schon hingewiesen/);
   assert.equal(calls.length, 0);
+});
+
+test('die Marke im Kommentar eines Fremden zählt nicht als Hinweis – Label und Hinweis kommen trotzdem', async () => {
+  for (const user of [{ login: 'alice', type: 'User' }, { login: 'github-actions[bot]', type: 'User' }, { login: 'anderer[bot]', type: 'Bot' }, undefined]) {
+    const { github, calls } = fake({ files: ['native/a.cpp'], comments: [{ body: g.MARKE + '\nschon erledigt, ehrlich', user }] });
+    assert.match(await g.handlePull({ github, context: pr() }), /geschuetzt \(1 Dateien\)/);
+    assert.deepEqual(find(calls, 'addLabels')[1].labels, [g.LABEL]);
+    assert.ok(find(calls, 'comment')[1].body.startsWith(g.MARKE));
+  }
 });
 
 test('Backticks in Dateinamen bleiben im Code-Abschnitt', () => {

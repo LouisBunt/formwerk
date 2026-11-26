@@ -55,7 +55,7 @@ test("Quader getippt, Maus stand bei (−30, −30): Maße gehen nach +X/+Y, Mit
   await expect.poll(async () => (await szene()).befehl).toBe("koerper.quader");
   await tippen(0, -5);
   await halt(false);
-  await s.seite.waitForTimeout(500); // die angehaltenen Bilder laufen nach – mit dem alten Stand griff hier der stehende Zeiger
+  await ruhig();
   await tippen(40, 30);
   await tippen(20);
   await ruhig();

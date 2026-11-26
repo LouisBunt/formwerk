@@ -1,11 +1,11 @@
-// Titelleiste (Wortmarke, Menüleiste, Fensterknöpfe – F0-4) und Befehlsleiste (laufender Befehl, Hinweis mit Zusatzinfo,
+// Titelleiste (Wortmarke, Menüleiste, Fensterknöpfe) und Befehlsleiste (laufender Befehl, Hinweis mit Zusatzinfo,
 // Eingabefelder, Optionen und Optionsgruppen, OK/Abbrechen – ohne Befehl: die Kontextleiste und der Weg zur Suche).
 // Felder und Gruppen mit ort:"seite" zeigt die rechte Spalte (ReglerPanel.tsx).
-// Kontextleiste (F13 A2, befehle/kontext.ts, erzeuger/bearbeiten.ts auswahlKnoepfe): höchstens 9 Werkzeuge zur Auswahl
+// Kontextleiste (befehle/kontext.ts, erzeuger/bearbeiten.ts auswahlKnoepfe): höchstens 9 Werkzeuge zur Auswahl
 // aus den Katalog-Daten, ab zwei Körpern Vereinen U, Abziehen von ‚Ziel‘, Schneiden vorn, bei einem Erzeuger
 // „Parameter ändern“; ohne Auswahl Rechteck, Kreis, Polylinie, Ebene versetzt, Messen. Ein Klick startet das Werkzeug.
 //
-// Felder der Leiste (G2a): Zahlenfelder (.feld – tastatur.ts tippt hinein und schickt sie mit Enter als „werte“),
+// Felder der Leiste: Zahlenfelder (.feld – tastatur.ts tippt hinein und schickt sie mit Enter als „werte“),
 // das erste Textfeld (Enter schickt „text“, Gleichheitsregel im Rahmen) und alle übrigen Arten über die
 // Bedienelemente des Panels (Regler, Schalter, Datei, weitere Textfelder: antworten ohne Enter mit „feld“).
 
@@ -16,6 +16,9 @@ import {
   aktiv,
   type Anforderung,
   anforderung,
+  eingabeZuruecknehmen,
+  erweitertTeilen,
+  folgeFelder,
   type Feld,
   feldArt,
   feldId,
@@ -25,6 +28,7 @@ import {
   leistenZahlen,
   kommaHinweis,
   zahlLesen,
+  zahlenVerteilen,
 } from "../../befehle/rahmen.ts";
 import { befehl } from "../../befehle/register.ts";
 import { auswahlKnoepfe } from "../../erzeuger/bearbeiten.ts";
@@ -34,6 +38,7 @@ import { VERSION } from "../../version.ts";
 import { nutzerStarten, offeneListe, tippPufferNehmen, VORSCHLAG_LISTE } from "../tastatur.ts";
 import { projektName, ungespeichert } from "../projekt.ts";
 import { kannVor, kannZurueck, kernBereit, rueckgaengig, schrittName, sucheOffen, wiederholen, zustand } from "../zustand.ts";
+import { anordnungAktiv } from "./anordnung.ts";
 import { kuerzel, Menueleiste } from "./Menue.tsx";
 import { vorschlaegePassend } from "./leisten.ts";
 import { Wortmarke } from "./Wortmarke.tsx";
@@ -42,9 +47,7 @@ import { infoFertig, infosHalten, infoVon } from "../infos.ts";
 import type { FlaechenArt } from "../../befehle/kontext.ts";
 import type { Zustand } from "../../szene/szene.ts";
 import { HilfeKnopf } from "./Hilfe.tsx";
-import { tastenFuer } from "../../befehle/tasten.ts";
-import { belegung } from "../../zustand/einstellungen.ts";
-import { bereichText, FeldSteuerung, feldAnzeige, GruppeAuswahl, LeistenText, letzteFrage, okDruecken, OptionKnopf, schrittWert, StartwertKnopf, tasteAnzeige, zahlText } from "./ReglerPanel.tsx";
+import { bereichText, FeldSteuerung, feldAnzeige, GruppeAuswahl, LeistenText, letzteFrage, mehrOffen, okDruecken, OptionKnopf, schrittWert, StartwertKnopf, sucheTaste, sucheTasten, zahlText } from "./ReglerPanel.tsx";
 
 // Bisher von hier geholt – die Bedienelemente wohnen jetzt bei den Feldern im Regler-Panel
 export { GruppeAuswahl, tasteAnzeige } from "./ReglerPanel.tsx";
@@ -53,7 +56,7 @@ export { GruppeAuswahl, tasteAnzeige } from "./ReglerPanel.tsx";
 // rueckgaengig() bräche den Fernbefehl still ab und änderte den Verlauf unter ihm. Erst Esc, dann rückgängig.
 const FERN_SPERRE = "Gesperrt, solange ein Terminal-/MCP-Client einen Befehl bedient – erst Esc";
 
-// Titelleiste (F0-4): Wortmarke · Menüleiste (Datei, Bearbeiten, Ansicht, Hilfe) · Rückgängig/Wiederholen als
+// Titelleiste: Wortmarke · Menüleiste (Datei, Bearbeiten, Ansicht, Hilfe) · Rückgängig/Wiederholen als
 // Schnellknöpfe · Projektname mit ● für ungespeichert · Fensterknöpfe (die Suche sitzt in der Befehlsleiste). Doppelklick maximiert.
 export function Titelleiste() {
   const fern = aktiv.value?.quelle === "fern";
@@ -102,10 +105,10 @@ export function Fensterknoepfe() {
 
 // Tooltip der Suchknöpfe: was sie tun und alle Tasten dafür (wirksame Belegung) – „Leertaste / Strg+K“
 export function sucheTipp(): Record<string, string> {
-  return { "data-tip-name": "Befehl suchen", "data-tip-taste": tastenFuer(belegung.value, "befehle.suchen").map(tasteAnzeige).join(" / "), "data-tip": "Tippen, was du vorhast – auch englisch. Enter startet den Befehl." };
+  return { "data-tip-name": "Befehl suchen", "data-tip-taste": sucheTasten().join(" / "), "data-tip": "Tippen, was du vorhast – auch englisch. Enter startet den Befehl." };
 }
 
-// Kopf der Werkstatt (F14 §3.4, Design 2c): Wortmarke mit Version · Menü · „Projekt ●“ in der Mitte · Suchfeld ·
+// Kopf der Werkstatt: Wortmarke mit Version · Menü · „Projekt ●“ in der Mitte · Suchfeld ·
 // Fensterknöpfe. Rückgängig/Wiederholen stehen im Verlauf unten (Verlauf.tsx), nicht hier.
 export function Kopf() {
   return (
@@ -164,11 +167,11 @@ function Felder({ f, fern, rechnet }: { f: Anforderung; fern: boolean; rechnet: 
       const eingabe = enter ? puffer.slice(0, -1) : puffer;
       eingabe.split("\t").forEach((t, i) => i < zahlen.length && t !== "" && (werte[feldId(zahlen[i])] = t));
       // ohne Enter zeigt die Vorschau gleich das Getippte („R 45“: der Körper steht schon bei 45°, nicht bei 0°)
-      if (!enter && Object.keys(werte).length)
-        live.beiEingabe?.(zahlen.map((z) => {
-          const s = werte[feldId(z)] ?? feldAnzeige(z);
-          return s.trim() ? zahlLesen(s) : null;
-        }));
+      if (!enter && Object.keys(werte).length) {
+        const texte = zahlen.map((z) => werte[feldId(z)] ?? feldAnzeige(z));
+        const verteilt = zahlenVerteilen(texte, { danach: folgeFelder(live).length });
+        live.beiEingabe?.((verteilt.ok ? verteilt.texte : texte).map((s) => (s.trim() ? zahlLesen(s) : null)));
+      }
       zeitgeber = setTimeout(() => {
         if (aktiv.peek() !== lauf || anforderung.peek() !== live) return; // inzwischen andere Frage/anderer Befehl – kein Fokus, kein Enter
         const felder = [...document.querySelectorAll<HTMLInputElement>(".befehlsleiste .feld input")];
@@ -193,11 +196,12 @@ function Felder({ f, fern, rechnet }: { f: Anforderung; fern: boolean; rechnet: 
     const neu = { ...werte, [feldId(x)]: t };
     setGetippt({ schluessel, lauf, werte: neu });
     el.classList.remove("falsch");
+    eingabeZuruecknehmen(); // der Satz zur abgewiesenen Eingabe gilt nicht mehr, sobald weiter getippt wird
     // Vorschau während getippt wird: die Zahlenfelder der Leiste der Reihe nach (wie „werte“)
-    f.beiEingabe?.(zahlen.map((z) => {
-      const s = neu[feldId(z)] ?? feldAnzeige(z);
-      return s.trim() ? zahlLesen(s) : null;
-    }));
+    // („40 20“ in einem Feld gilt schon hier für dieses und die folgenden – rahmen.ts zahlenVerteilen)
+    const texte = zahlen.map((z) => neu[feldId(z)] ?? feldAnzeige(z));
+    const verteilt = zahlenVerteilen(texte, { danach: folgeFelder(f).length });
+    f.beiEingabe?.((verteilt.ok ? verteilt.texte : texte).map((s) => (s.trim() ? zahlLesen(s) : null)));
   };
   // Zahlenfeld: Enter = bestätigen (tastatur.ts liest alle Zahlenfelder), ↑/↓ mit `schritt`; der Rest gehört dem Feld
   const zahlTaste = (e: KeyboardEvent, x: Feld) => {
@@ -235,7 +239,7 @@ function Felder({ f, fern, rechnet }: { f: Anforderung; fern: boolean; rechnet: 
                 onInput={(e) => tippen(x, (e.target as HTMLInputElement).value, e.target as HTMLInputElement)}
                 onKeyDown={(e) => zahlTaste(e, x)}
                 // Mit Tab (tastatur.ts) ins Feld, das noch den Wert des Befehls zeigt: alles markieren, damit „110⇥70⇥40⏎“
-                // die Werte ersetzt statt anzuhängen (F5 E2: sonst „6070“). Getipptes bleibt unmarkiert (Puffer, Rücksprung).
+                // die Werte ersetzt statt anzuhängen (sonst „6070“). Getipptes bleibt unmarkiert (Puffer, Rücksprung).
                 onFocus={(e) => werte[id] === undefined && (e.currentTarget as HTMLInputElement).select()}
               />
               {x.einheit && <span class="feld-einheit">{x.einheit}</span>}
@@ -285,7 +289,7 @@ function InfoZeile({ f }: { f: Anforderung }) {
   );
 }
 
-// Wer den Befehl bedient: „ferngesteuert von claude-code“ – Louis sieht, wessen Befehl läuft, und dass Esc ihn beendet
+// Wer den Befehl bedient: „ferngesteuert von claude-code“ – der Nutzer sieht, wessen Befehl läuft, und dass Esc ihn beendet
 function FernHinweis({ id }: { id: string }) {
   const s = fernSteuert.value;
   const client = s?.befehl === id ? s.client : null;
@@ -311,7 +315,7 @@ const VERSTECKT = { position: "absolute", width: "1px", height: "1px", overflow:
 export function useFlaechenArt(z: Zustand): FlaechenArt {
   const [, neu] = useState(0);
   const handles = [...new Set(z.auswahl.teile.filter((t) => t.art === "flaeche").map((t) => z.szene.objekte.get(t.objekt)).flatMap((o) => (o && "handle" in o ? [o.handle] : [])))];
-  // Schluss-Review 1.1: alle zugleich halten – sonst verdrängten sich große Körper und die Leiste fragte im Kreis
+  // alle zugleich halten – sonst verdrängten sich große Körper und die Leiste fragte im Kreis
   const [halter] = useState(() => ({}));
   useEffect(() => () => infosHalten(halter, []), []);
   infosHalten(halter, handles);
@@ -332,7 +336,7 @@ export function useFlaechenArt(z: Zustand): FlaechenArt {
 function LeereLeiste({ kinder }: { kinder?: ComponentChildren }) {
   const z = zustand.value;
   const art = useFlaechenArt(z);
-  const v = auswahlKnoepfe(z, art);
+  const v = auswahlKnoepfe(z, art, undefined, anordnungAktiv.value);
   const gewaehlt = z.auswahl.objekte.length + z.auswahl.teile.length > 0;
   // 1.1: eine Zeile – was nicht passt, steht hinter „+N ▾“ (vorschlaegePassend). Gemessen wird mit allen Knöpfen
   // (passend = null), danach stehen nur die passenden da; neue Vorschläge oder eine neue Breite messen neu.
@@ -376,7 +380,7 @@ function LeereLeiste({ kinder }: { kinder?: ComponentChildren }) {
   return (
     <div ref={leiste} class={`befehlsleiste leer${kinder ? " ruhig" : ""}`} data-testid="kontextleiste">
       <button class="suche-knopf" data-befehl-suche onClick={() => (sucheOffen.value = true)} {...sucheTipp()}>
-        ⌕ Suche <kbd>Leertaste</kbd>
+        ⌕ Suche {sucheTaste() && <kbd>{sucheTaste()}</kbd>}
       </button>
       {v.length > 0 && <span class="v-titel">{gewaehlt ? "Passt zur Auswahl:" : "Zeichnen:"}</span>}
       {v.slice(0, n).map((b) => knopf(b))}
@@ -402,7 +406,7 @@ function LeereLeiste({ kinder }: { kinder?: ComponentChildren }) {
 }
 const MEHR_BREITE = 4.6; // em, Knopf „+N ▾“ (folgt Schriftgröße und UI-Skalierung; reicht für zweistellige N)
 
-// Ruhige Leiste (greifen-synthese „Risiken“, W2-Restpunkt): ein interner Befehl mit einer Zug-Frage (transform.ziehen,
+// Ruhige Leiste: ein interner Befehl mit einer Zug-Frage (transform.ziehen,
 // Maustaste gedrückt bzw. der Zug rechnet noch) baut die Leiste nicht auf „Ziehen“ um und gleich wieder zurück – sonst
 // flackert sie bei jedem Zug (mit Höhensprung durch die zweite Zeile). Eine Ablehnung steht dann in der ruhigen Leiste;
 // der Zahlenmodus am Gizmo-Pfeil (zug: false) braucht das sichtbare Feld und zeigt die volle Leiste. Ferngesteuert gibt
@@ -431,7 +435,7 @@ export function Befehlsleiste({ form = "leiste" }: { form?: "leiste" | "karte" }
           <Felder f={lf} fern={fern} rechnet={!f} />
         </span>
         {f?.abgelehnt && (
-          <span class="b-abgelehnt" role="alert" data-testid="abgelehnt">
+          <span class="b-abgelehnt" role="alert" title={f.abgelehnt.grund} data-testid="abgelehnt">
             ✕ {f.abgelehnt.grund}
           </span>
         )}
@@ -439,7 +443,9 @@ export function Befehlsleiste({ form = "leiste" }: { form?: "leiste" | "karte" }
     );
     return form === "karte" ? <div class={`befehlsleiste karte ruhig${f?.abgelehnt ? " abgelehnt" : ""}`} data-testid="kontextleiste">{kinder}</div> : <LeereLeiste kinder={kinder} />;
   }
-  const leiste = (lf?.gruppen ?? []).filter((g) => g.ort !== "seite");
+  // Gruppen mit `erweitert` stehen nur in „Geführt“ hinter „Mehr“ (Werkstatt und Klassisch zeigen alles)
+  const { sofort: leiste, mehr } = erweitertTeilen((lf?.gruppen ?? []).filter((g) => g.ort !== "seite"), anordnungAktiv.value === "gefuehrt");
+  const mehrAuf = mehrOffen.value;
   const wahl = lf?.wahl && (
     <span class="wahl">
       {lf.wahl.map((w) => (
@@ -454,9 +460,14 @@ export function Befehlsleiste({ form = "leiste" }: { form?: "leiste" | "karte" }
       </span>
       {fern && <FernHinweis id={a.id} />}
       <span class="b-text">
+        {lf?.schritt && (
+          <span class="b-schritt" data-testid="schritt">
+            Schritt {lf.schritt.nummer} von {lf.schritt.von}
+          </span>
+        )}
         <span class="b-hinweis" data-testid="hinweis" title={f?.hinweis}>{f?.hinweis ?? "rechnet …"}</span>
         {f?.abgelehnt ? (
-          <span class="b-abgelehnt" role="alert" data-testid="abgelehnt">
+          <span class="b-abgelehnt" role="alert" title={f.abgelehnt.grund} data-testid="abgelehnt">
             ✕ {f.abgelehnt.grund}
           </span>
         ) : (
@@ -464,12 +475,21 @@ export function Befehlsleiste({ form = "leiste" }: { form?: "leiste" | "karte" }
         )}
       </span>
       {lf && <Felder f={lf} fern={fern} rechnet={!f} />}
-      {leiste.length > 0 ? (
+      {leiste.length > 0 || mehr.length > 0 ? (
         // Mit Gruppen eine eigene zweite Zeile (Bohrung: Größe, Typ, Passung …), damit der Hinweis Platz behält
         <span class="b-optionen">
           {leiste.map((g) => (
             <GruppeAuswahl key={g.id} g={g} fern={fern} />
           ))}
+          {mehr.length > 0 && (
+            <button type="button" class="mehr-knopf" data-testid="mehr" aria-expanded={mehrAuf} onClick={() => (mehrOffen.value = !mehrAuf)}>
+              {mehrAuf ? "Weniger ▴" : "Mehr ▾"}
+            </button>
+          )}
+          {mehrAuf &&
+            mehr.map((g) => (
+              <GruppeAuswahl key={g.id} g={g} fern={fern} />
+            ))}
           {wahl}
         </span>
       ) : (
@@ -477,11 +497,11 @@ export function Befehlsleiste({ form = "leiste" }: { form?: "leiste" | "karte" }
       )}
       <span class="b-knoepfe">
         {lf && (lf.felder.length > 0 || lf.fertigErlaubt) && (
-          <button class="ok" onClick={okDruecken} disabled={fern}>
-            {form === "karte" ? "Anwenden" : "OK"} <kbd>Enter</kbd>
+          <button class="ok" data-testid="befehl-ok" onClick={okDruecken} disabled={fern}>
+            {lf.okText ?? (form === "karte" ? "Anwenden" : "OK")} <kbd>Enter</kbd>
           </button>
         )}
-        <button class="abbrechen" onClick={abbrechen}>
+        <button class="abbrechen" data-testid="befehl-abbrechen" onClick={abbrechen}>
           Abbrechen <kbd>Esc</kbd>
         </button>
       </span>

@@ -1,4 +1,4 @@
-// Vorschau des Bild-Reliefs (BR v1): eigener kleiner three.js-Canvas als Überlagerung unten links in der Ansicht,
+// Vorschau des Bild-Reliefs (v1): eigener kleiner three.js-Canvas als Überlagerung unten links in der Ansicht,
 // solange „relief.bild“ ein Bild hat (reliefVorschau aus stand.ts). Rechnet nach Regler-Ruhe (RUHE_MS) mit höchstens
 // VORSCHAU_BUDGET Dreiecken neu – Farbsimulation aus simulation.ts: unten die Basisfarbe bis zur Wechselhöhe, darüber
 // das obere Filament, von oben der Grauton über dessen Dicke (bzw. Lithophan im Gegenlicht). Keine Kern-Aufrufe.
@@ -11,7 +11,7 @@ import { planen, type ReliefPlan } from "./plan.ts";
 import { FARBE_DUNKEL, FARBE_HELL, FARBE_LICHT, type Rgb, vorschauGeometrie } from "./simulation.ts";
 import { reliefVorschau, VORSCHAU_BUDGET, type VorschauStand } from "./stand.ts";
 
-export const RUHE_MS = 300; // Regler-Ruhe vor dem Neuberechnen (Plan: 250–350 ms)
+export const RUHE_MS = 300; // Regler-Ruhe vor dem Neuberechnen (Zielbereich 250–350 ms)
 type Ansicht = "3d" | "oben";
 
 const css = (c: Rgb) => `rgb(${c.map((x) => Math.round(x * 255)).join(",")})`;

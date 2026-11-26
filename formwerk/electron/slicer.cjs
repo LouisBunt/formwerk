@@ -1,7 +1,7 @@
 // „Im Slicer öffnen“ (1.0): Slicer finden und mit der 3MF starten. Gesucht wird in dieser Reihenfolge – erst der gewählte
 // (src/daten/slicer.ts, Standard OrcaSlicer), dann die übrigen, zuletzt das Standardprogramm für .3mf:
 //   PATH (which), Flatpak, dann lose AppImages nur aus ~/Applications, ~/.local/bin und ~/.local/opt (eine Ebene
-//   tief; die neueste gewinnt) – nie aus ~/Downloads o. Ä., wo jedes Programm eine Datei ablegen kann (Release-Review).
+//   tief; die neueste gewinnt) – nie aus ~/Downloads o. Ä., wo jedes Programm eine Datei ablegen kann.
 //   „eigen“: ein Programm mit absolutem Pfad (ausführbare Datei), gewählt im nativen Dialog.
 // Gestartet wird ohne Shell (spawn, detached), die Datei ist das einzige Argument. PATH wird ohne Kindprozess durchsucht,
 // `flatpak info` läuft mit Zeitlimit, damit ein hängendes flatpak den Hauptprozess nicht blockiert.
@@ -54,7 +54,7 @@ function ausfuehrbar(p) {
 }
 
 // Lose AppImages nur in festen Programmordnern (nicht rekursiv; ~/.local/opt eine Ebene tief) – die zuletzt geänderte
-// gewinnt. Bewusst nicht ~/Downloads, ~/bin, /tmp: dort landen Dateien, ohne dass Louis sie „installiert“ hat.
+// gewinnt. Bewusst nicht ~/Downloads, ~/bin, /tmp: dort landen Dateien, ohne dass der Nutzer sie „installiert“ hat.
 const APPIMAGE_ORDNER = (heim) => [[path.join(heim, "Applications"), 0], [path.join(heim, ".local", "bin"), 0], [path.join(heim, ".local", "opt"), 1]];
 function appImageSuchen(muster, heim = os.homedir()) {
   const funde = [];

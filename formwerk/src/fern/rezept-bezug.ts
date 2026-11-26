@@ -1,4 +1,4 @@
-// Tags werden Abfragen (F12 F2): ein Rezept darf keine Tags speichern – sie gelten nur bis zur nächsten Änderung. Wer ein
+// Tags werden Abfragen: ein Rezept darf keine Tags speichern – sie gelten nur bis zur nächsten Änderung. Wer ein
 // Rezept aufnimmt oder einen Befehl an ein Rezept-Teil hängt, hat aber Tags in der Hand. Dieses Modul macht daraus, der
 // Reihe nach: (1) eine Rolle, die genau diese Tags hat → {objekt, rolle}; (2) eine Abfrage (filter) aus Typ, Normale,
 // extrem entlang der Normalen bzw. Typ, Richtung, angrenzend an Rollen; (3) naechsteZu mit der Warnung „Bezug nur über

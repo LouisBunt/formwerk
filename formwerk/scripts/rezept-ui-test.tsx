@@ -1,4 +1,4 @@
-// Rezept-Regal und Rezept-Panel ohne Browser (F12 F5/F4): das Regal steht in allen vier Anordnungen, zeigt die Rezepte des
+// Rezept-Regal und Rezept-Panel ohne Browser: das Regal steht in allen vier Anordnungen, zeigt die Rezepte des
 // Projekts (und das Regal, wenn es eins gibt), das Panel baut seine Felder aus den Parametern des Rezepts (Name, Einheit,
 // min/max, Startwert), min/max greifen, ein Fehler steht am Feld; die Aufnahme hat ihr Kennzeichen; die Farben des Regals
 // kommen nur aus Tokens und sind in beiden Farbwelten lesbar.
@@ -138,7 +138,7 @@ await test("Aufnahme: das Kennzeichen „● Aufnahme“ in der Leiste, mit Name
   assert.ok(!render(<Aufnahmekennzeichen ort="leiste" />).includes("Aufnahme beenden"), "ohne Aufnahme kein Knopf");
 });
 
-await test("1.0-Review: Rechtsklick auf ein anderes Objekt bei laufendem Werkzeug – Löschen/Duplizieren (wirken auf die Auswahl) sind gesperrt, Sperren nimmt das angeklickte", async () => {
+await test("Rechtsklick auf ein anderes Objekt bei laufendem Werkzeug – Löschen/Duplizieren (wirken auf die Auswahl) sind gesperrt, Sperren nimmt das angeklickte", async () => {
   const { objektEintraege } = await import("../src/app/ui/Kontextmenue.tsx");
   zeigen([rezept], teil("t1", "Handyhalter"), teil("t2", "Zweiter"));
   assert.deepEqual(zustand.peek().auswahl.objekte, ["t1"]);
@@ -222,7 +222,7 @@ await test("Panel: min/max greifen (Rahmen lehnt ab), ein Fehler steht am Feld (
 
 await test("Farben: .rz-* nur mit Tokens (keine festen Farben), alle Tokens gibt es, und in beiden Farbwelten sind Name, Meta und Titel lesbar (≥ 4,5:1)", () => {
   const css = readFileSync("src/stil/anordnungen.css", "utf8");
-  const a = css.indexOf("/* Rezept-Regal (F12 F5)");
+  const a = css.indexOf("/* Rezept-Regal: Rezepte des Projekts");
   assert.ok(a > 0, "Abschnitt da");
   const teilCss = css.slice(a);
   assert.doesNotMatch(teilCss.replace(/box-shadow:[^;]*;/g, ""), /#[0-9a-f]{3,8}\b|rgba?\(/i, "feste Farbe im Regal");

@@ -1,7 +1,7 @@
 // 1.1 Reste in der echten App: Messen (M) Punkt + Fläche mit echter Maus, das Panel „Messen“ (Messwert, gemerktes Maß,
 // frei anordnbar) und die Vorschlagsleiste in „Klassisch“ bei 1280 × 720 (eine Zeile im Fenster, Überlauf hinter „+N“,
 // die 3D-Fläche springt beim Befehlsstart nicht). Die Rechnung prüfen scripts/pushpull-test.ts und panels-test.ts.
-//   npx vite build --outDir <scratch>/dist && FORMWERK_DIST=<scratch>/dist npx playwright test -c e2e/playwright.config.ts e2e/reste.spec.ts
+//   npx vite build --outDir /tmp/…/dist && FORMWERK_DIST=/tmp/…/dist npx playwright test -c e2e/playwright.config.ts e2e/reste.spec.ts
 import { expect, test } from "@playwright/test";
 import { appStarten, fw, klassisch, type Sitzung } from "./app.ts";
 

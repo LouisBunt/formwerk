@@ -1,4 +1,4 @@
-// Skizzen (F11 B1/B4/B5) – reine Operationen auf dem Modell (daten/schema.ts SkizzenModell), ohne Kern und ohne
+// Skizzen – reine Operationen auf dem Modell (daten/schema.ts SkizzenModell), ohne Kern und ohne
 // Oberfläche. Ein Modell ist unveränderlich: jede Operation liefert ein neues (ungeänderte Teile werden geteilt).
 //
 // - Zeichnen: Rechteck = 4 Linien mit geteilten Ecken + automatisch waagrecht ×2 / senkrecht ×2; Kreis = 1 Element;
@@ -118,7 +118,7 @@ export function bogenZeichnen(m: SkizzenModell, bogen: G.Form2 & { art: "bogen" 
   return { modell: b.modell, elemente: b.neu };
 }
 
-// Segment einer Polylinie: Linie zum Punkt oder tangentialer Bogen (B4) zum Punkt
+// Segment einer Polylinie: Linie zum Punkt oder tangentialer Bogen zum Punkt
 export type PolySegment = { art: "linie"; nach: UV } | { art: "bogen"; nach: UV; bogen: G.Form2 & { art: "bogen" }; umgekehrt: boolean };
 // Polylinie ab `start`: Linien und Bögen mit geteilten Punkten; `geschlossen`: das letzte Segment endet im Startpunkt
 export function polylinieZeichnen(m: SkizzenModell, start: UV, segmente: readonly PolySegment[], geschlossen: boolean): { modell: SkizzenModell; elemente: number[] } {
@@ -169,7 +169,7 @@ export function loeschen(m: SkizzenModell, elemente: Iterable<number>, auchBedin
   };
 }
 
-// ── Trimmen (B5) ───────────────────────────────────────────────────────────────────────────────────────────────────
+// ── Trimmen ───────────────────────────────────────────────────────────────────────────────────────────────────
 export interface TrimmStueck {
   element: number;
   form: G.Form2; // das Teilstück (zum Hervorheben)
@@ -278,7 +278,7 @@ export function trimmen(m: SkizzenModell, n: number, zeiger: UV, grenzen: readon
     entfernt,
   };
 }
-// ── Trimmen per Ziehen (B5 „Ziehen löscht alle überstrichenen“) ──────────────────────────────────────────────
+// ── Trimmen per Ziehen („Ziehen löscht alle überstrichenen“) ─────────────────────────────────────────────────
 // Ein Strich: die Zeigerstellen des Zugs in Ebenenkoordinaten, je mit dem Element, über dem der Zeiger stand
 export interface StrichPunkt {
   uv: UV;
@@ -444,7 +444,7 @@ export function entfernenMitElementen(s: Szene, verweise: readonly string[]): Sz
     const e = verweisAuf(v);
     const sk = e ? s.objekte.get(e.id) : undefined;
     if (sk?.art === "skizze") {
-      // Eine gesperrte Skizze behält ihre Elemente (F11 Nachtrag K1: die Bohrung liest nur ihre Kreise)
+      // Eine gesperrte Skizze behält ihre Elemente (die Bohrung liest nur ihre Kreise)
       if (!sk.gesperrt) je.set(sk.id, [...(je.get(sk.id) ?? []), e!.n]);
     }
     else objekte.push(v);

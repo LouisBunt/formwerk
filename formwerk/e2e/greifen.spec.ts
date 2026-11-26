@@ -1,15 +1,14 @@
-// Greifen und Verschieben (entwurf/greifen-anforderungen.md) mit echter Maus: Achsen-Pfeil ziehen (1-mm-Raster),
-// Umschalt = Präzision (feiner, 0,1 mm), Körper direkt ziehen, Esc bricht ab, Vereinen per Ein-Klick-Vorschlag,
-// Zahl tippen während des Ziehens (exakter Abstand in den Feldern X/Y/Z; nach dem Tippen übernimmt erst Enter oder ein
-// Klick, nicht das Loslassen – greifen-synthese §3.4, E5).
-// W2-6 (Gr3/Gr4, greifen-synthese §6 E1–E9, E12, E13): Ziehen läuft als Befehl transform.ziehen – ein Schritt samt
-// Auswahl, Esc/Rechtsklick lassen nichts zurück, Strg+Z bei gehaltener Maus nimmt nichts zurück, Ansicht-Tasten
-// starten während des Zugs nichts, flacher Blick zieht in der senkrechten Achsebene (Vorne: X/Z), Griff-Klick ohne Zug
-// = Zahleneingabe, G folgt der Maus, Umschalt+D dupliziert und folgt, c zieht eine Kopie; Leistung bei 50 Körpern.
-// A1 (W1-8, greifen-synthese §6 E1/E11/Gr7): Hover meint den ganzen Körper ohne Puffer-Upload (echter Renderer,
-// 1000 Flächen – 5000 misst greifen-test.ts an KoerperFaerbung; ein 5000-Flächen-STEP bräuchte im Import Minuten),
-// Umriss am Zylinder, F passt auf die Auswahl ein, Taste 1 macht aus Flächen den Körper, D und der Druck-Check-Knopf
-// legen aufs Bett. Liest `szene().ansicht` (Ansicht2.diagnose über die Testschnittstelle).
+// Greifen und Verschieben mit echter Maus: Achsen-Pfeil ziehen (1-mm-Raster), Umschalt = Präzision (feiner, 0,1 mm),
+// Körper direkt ziehen, Esc bricht ab, Vereinen per Ein-Klick-Vorschlag, Zahl tippen während des Ziehens (exakter
+// Abstand in den Feldern X/Y/Z; nach dem Tippen übernimmt erst Enter oder ein Klick, nicht das Loslassen).
+// Zug-Automat: Ziehen läuft als Befehl transform.ziehen – ein Schritt samt Auswahl, Esc/Rechtsklick lassen nichts
+// zurück, Strg+Z bei gehaltener Maus nimmt nichts zurück, Ansicht-Tasten starten während des Zugs nichts, flacher Blick
+// zieht in der senkrechten Achsebene (Vorne: X/Z), Griff-Klick ohne Zug = Zahleneingabe, G folgt der Maus, Umschalt+D
+// dupliziert und folgt, c zieht eine Kopie; Leistung bei 50 Körpern.
+// Hervorhebung: Hover meint den ganzen Körper ohne Puffer-Upload (echter Renderer, 1000 Flächen – 5000 misst
+// greifen-test.ts an KoerperFaerbung; ein 5000-Flächen-STEP bräuchte im Import Minuten), Umriss am Zylinder, F passt auf
+// die Auswahl ein, Taste 1 macht aus Flächen den Körper, D legt aufs Bett. Liest `szene().ansicht` (Ansicht2.diagnose
+// über die Testschnittstelle).
 import { expect, test } from "@playwright/test";
 import { zeitGrenze } from "../scripts/zeitbudget.ts";
 import { appStarten, fw, klassisch, lagebericht, type Sitzung } from "./app.ts";
@@ -32,7 +31,7 @@ const szene = () => fw(s.seite, (f) => f.szene()) as Promise<Szene>;
 const ruhig = () => fw(s.seite, (f) => f.untaetig());
 const bild = (p: V3) => s.seite.evaluate((p) => window.__fw!.welt2bild(p), p) as Promise<{ x: number; y: number }>;
 const koerper = async () => (await szene()).objekte.filter((o) => o.art === "koerper");
-// Lage der Ecke (0, 0, 0) der Grundfläche: die Quader hier sind 20 × 20 – als Erzeuger (F13 A3) liegen sie im Rahmen
+// Lage der Ecke (0, 0, 0) der Grundfläche: die Quader hier sind 20 × 20 – als Erzeuger liegen sie im Rahmen
 // ihrer Grundflächen-Mitte, lokal also (−10, −10, 0)
 const lage = async (id: string) => {
   const m = (await szene()).objekte.find((o) => o.id === id)!.platzierung;
@@ -158,9 +157,9 @@ test.describe.serial("ein Quader, Schritt für Schritt", () => {
     expect((await szene()).auswahl.objekte).toEqual([k.id]); // Esc hob nicht die Auswahl auf
   });
 
-  test("Körper direkt anfassen und ziehen (ohne Pfeile, Iso): bewegt sich auf der Bettebene, oben gegriffen bleibt die Höhe (E3)", async () => {
+  test("Körper direkt anfassen und ziehen (ohne Pfeile, Iso): bewegt sich auf der Bettebene, oben gegriffen bleibt die Höhe", async () => {
     // Nach dem ersten Körper rastet die Kamera waagrecht ein (camera-controls fitToBox) – dort zöge der Körper in der
-    // senkrechten Achsebene (E9). Iso: waagrechte Zugebene durch den Greifpunkt auf der Oberseite.
+    // senkrechten Achsebene. Iso: waagrechte Zugebene durch den Greifpunkt auf der Oberseite.
     await s.seite.locator(".ansicht2-canvas").hover();
     await s.seite.keyboard.press("Control+0");
     await ruhig();
@@ -202,9 +201,9 @@ test.describe.serial("ein Quader, Schritt für Schritt", () => {
     await expect.poll(async () => (await koerper()).length).toBe(1);
   });
 
-  // ── Funde der Prüfung vom 19.10.2026 ─────────────────────────────────────
+  // ── Regressionen ──────────────────────────────────────────────────────────
 
-  test("Strg+Z bei gehaltener Maus nimmt nichts zurück (E8), der Zug läuft weiter; nach dem Loslassen gehen Strg+Z/Strg+Y wie gewohnt", async () => {
+  test("Strg+Z bei gehaltener Maus nimmt nichts zurück, der Zug läuft weiter; nach dem Loslassen gehen Strg+Z/Strg+Y wie gewohnt", async () => {
     const [k] = await koerper();
     const x0 = (await lage(k.id))[0];
     await amGriffZiehen("x", 60);
@@ -213,7 +212,7 @@ test.describe.serial("ein Quader, Schritt für Schritt", () => {
     const titel = await s.seite.getByTestId("rueckgaengig").getAttribute("title");
     await amGriffZiehen("x", 60, async () => {
       await s.seite.keyboard.press("Control+z");
-      await s.seite.waitForTimeout(100);
+      await ruhig();
       expect((await szene()).befehl).toBe("transform.ziehen"); // kein Rückgängig, der Zug läuft
       expect(await s.seite.getByTestId("rueckgaengig").getAttribute("title")).toBe(titel);
       await s.seite.keyboard.press("Escape");
@@ -235,7 +234,7 @@ test.describe.serial("ein Quader, Schritt für Schritt", () => {
     const modus = (await szene()).modus;
     await amGriffZiehen("x", 60, async () => {
       for (const t of ["g", "Home"]) await s.seite.keyboard.press(t);
-      await s.seite.waitForTimeout(100);
+      await ruhig();
       expect((await szene()).befehl).toBe("transform.ziehen");
       await expect(hud()).toBeVisible();
     });
@@ -309,7 +308,7 @@ test.describe.serial("ein Quader, Schritt für Schritt", () => {
     expect((await lage(k.id))[0] - x0).toBeCloseTo(grob, 9);
   });
 
-  // ── Zahl tippen während des Ziehens (greifen-anforderungen.md, Pflicht) ───────────────────────────────────
+  // ── Zahl tippen während des Ziehens (Pflicht) ─────────────────────────────────────────────────────────────
 
   // Griff packen und ein Stück ziehen, ohne loszulassen (Rückgabe: Bildrichtung von Welt-+X)
   async function packen(art: string) {
@@ -360,7 +359,7 @@ test.describe.serial("ein Quader, Schritt für Schritt", () => {
     expect(await differenz(k.id, vorher)).toEqual([12.5, 0, 0]);
   });
 
-  test("Ebenen-Griff XY: „59⌫ ⇥ -3“ in den Feldern X/Y; Loslassen nach dem Tippen bleibt offen (E5), Enter übernimmt (5, −3, 0); getippt und Esc: nichts übernommen", async () => {
+  test("Ebenen-Griff XY: „59⌫ ⇥ -3“ in den Feldern X/Y; Loslassen nach dem Tippen bleibt offen, Enter übernimmt (5, −3, 0); getippt und Esc: nichts übernommen", async () => {
     const [k] = await koerper();
     const vorher = await lage(k.id);
     // Iso: die XY-Ebene ist greifbar (von vorn sähe man sie von der Kante – dann wäre sie ausgeblendet)
@@ -376,7 +375,7 @@ test.describe.serial("ein Quader, Schritt für Schritt", () => {
     await expect(s.seite.getByTestId("feld-X")).toHaveValue("5");
     await expect(s.seite.getByTestId("feld-Y")).toHaveValue("-3");
     await s.seite.mouse.up();
-    await s.seite.waitForTimeout(150);
+    await ruhig();
     expect((await szene()).befehl).toBe("transform.ziehen"); // nach dem Tippen wartet das Loslassen auf Enter
     expect(await lage(k.id)).toEqual(vorher);
     await s.seite.keyboard.press("Enter");
@@ -465,7 +464,7 @@ test.describe.serial("ein Quader, Schritt für Schritt", () => {
     await ruhig();
     for (let i = 0; i < 4; i++) await s.seite.mouse.wheel(0, 400);
     await ruhig();
-    // F11 B1: Zeichnungen sind Skizzen (sie wandern ohne Einbacken) – das Einbacken prüft eine freie Kurve wie aus
+    // Zeichnungen sind Skizzen (sie wandern ohne Einbacken) – das Einbacken prüft eine freie Kurve wie aus
     // einem Import, gewählt
     const x00 = kb.min[0] - 40, y00 = kb.min[1];
     const r = await s.seite.evaluate(([x, y]) => window.__fwBearbeiten!.aufbau(async (k, h) => {
@@ -485,7 +484,7 @@ test.describe.serial("ein Quader, Schritt für Schritt", () => {
       const d1 = await ziehen(60);
       const d2 = await ziehen(40, false);
       await expect.poll(kurvenHandle).not.toBe(h0);
-      await s.seite.waitForTimeout(100); // neues Netz angekommen
+      await ruhig();
       await expect(hud()).toBeVisible();
       await s.seite.mouse.up();
       await ruhig();
@@ -515,10 +514,10 @@ test.describe.serial("ein Quader, Schritt für Schritt", () => {
   });
 });
 
-// ── A1 (W1-8): Hervorhebung, Umriss, F, Taste 1, Aufs Bett ─────────────────
+// ── Hervorhebung, Umriss, F, Taste 1, Aufs Bett ────────────────────────────
 const diagnose = async () => {
   const d = (await szene()).ansicht;
-  expect(d, "Testschnittstelle ohne ansicht (Patch-Zeile anmelden2.ts)").toBeTruthy();
+  expect(d, "Testschnittstelle ohne ansicht (src/diagnose/anmelden2.ts)").toBeTruthy();
   return d!;
 };
 // Maus auf einen Weltpunkt (mit kleinem Umweg, damit sicher ein pointermove ankommt)
@@ -549,7 +548,7 @@ async function zylinder(r: number, h: number) {
 }
 async function neueSzene() {
   await s.seite.locator(".ansicht2-canvas").hover();
-  // Strg+N öffnet seit F0-4 das Startfenster: „Leer“, ungespeicherte Arbeit verwerfen
+  // Strg+N öffnet seit 0.6.0 das Startfenster: „Leer“, ungespeicherte Arbeit verwerfen
   await s.seite.keyboard.press("Control+n");
   await s.seite.getByTestId("start-vorlage-leer").click();
   const nachfrage = s.seite.getByTestId("nachfrage-verwerfen");
@@ -560,7 +559,7 @@ async function neueSzene() {
   await ruhig();
 }
 
-test("A1 E1: Hover im Körper-Modus meint den ganzen Körper – Seitenflächen und Oberseite gleich, Cursor grab; Modus 2 → Fläche", async () => {
+test("Hover im Körper-Modus meint den ganzen Körper – Seitenflächen und Oberseite gleich, Cursor grab; Modus 2 → Fläche", async () => {
   await neueSzene();
   await quader(0, 0);
   const [k] = await koerper();
@@ -592,7 +591,7 @@ test("A1 E1: Hover im Körper-Modus meint den ganzen Körper – Seitenflächen 
   expect((await diagnose()).getoent).toEqual({});
 });
 
-test("A1: Hover über einen Körper mit 1000 Flächen lädt keinen Farbpuffer hoch – im Flächen-Modus nur bei Flächenwechsel", async () => {
+test("Hover über einen Körper mit 1000 Flächen lädt keinen Farbpuffer hoch – im Flächen-Modus nur bei Flächenwechsel", async () => {
   test.setTimeout(120_000);
   const vorher = (await szene()).objekte.length;
   // Prisma mit 1000 Seitenflächen: Polygon im Kern hochziehen, als STEP über den Import in die Szene
@@ -642,7 +641,7 @@ test("A1: Hover über einen Körper mit 1000 Flächen lädt keinen Farbpuffer ho
   console.log(`Leistung (SwiftShader, nur protokolliert): ${JSON.stringify(await fw(s.seite, (f) => f.leistung().bildMs))}`);
 });
 
-test("A1 Gr7: Umriss am gehoverten Zylinder – außerhalb der Silhouette liegen Pixel in der Umrissfarbe, ohne Hover nicht", async () => {
+test("Umriss am gehoverten Zylinder – außerhalb der Silhouette liegen Pixel in der Umrissfarbe, ohne Hover nicht", async () => {
   await neueSzene();
   await zylinder(12, 30);
   const [z] = await koerper();
@@ -656,16 +655,16 @@ test("A1 Gr7: Umriss am gehoverten Zylinder – außerhalb der Silhouette liegen
   const ohne = await leinwand.screenshot();
   await zeigen([0, 0, 15]);
   await expect.poll(async () => (await diagnose()).umriss).toMatchObject({ aktiv: true, hover: 1, auswahl: 0 });
-  await s.seite.waitForTimeout(100);
+  await ruhig(); // der Umriss steht erst im nächsten Bild
   const mit = await leinwand.screenshot();
   // Zeilen um die halbe Höhe: links und rechts der Mantel-Silhouette (dort ist keine B-Rep-Kante, nur der Umriss). Die
-  // Silhouette kommt aus der Projektion des Mantels (r 12 auf halber Höhe) – seit F13 A1 liegt ein Raster statt des
+  // Silhouette kommt aus der Projektion des Mantels (r 12 auf halber Höhe) – seit 0.8.6 liegt ein Raster statt des
   // dunklen Betts dahinter, die Helligkeit trennt Körper und Grund nicht mehr
   const mitte = await bild([0, 0, 15]);
   const zeilen = [-6, -3, 0, 3, 6].map((d) => Math.round(mitte.y - box.y + d));
   const umfang = await Promise.all(Array.from({ length: 72 }, (_, i) => bild([12 * Math.cos((i * Math.PI) / 36), 12 * Math.sin((i * Math.PI) / 36), 15])));
   const silhouette = { l: Math.floor(Math.min(...umfang.map((p) => p.x)) - box.x), r: Math.ceil(Math.max(...umfang.map((p) => p.x)) - box.x) };
-  // Umrissfarbe = Hover-Token der Farbwelt (Runde 2: #afafde, Violett: #c084fc)
+  // Umrissfarbe = Hover-Token der Farbwelt (Schwarz & Lavendel: #afafde, Violett: #c084fc)
   const farbe = await s.seite.evaluate(() => {
     const h = getComputedStyle(document.documentElement).getPropertyValue("--ansicht-hover").trim() || getComputedStyle(document.documentElement).getPropertyValue("--accent-hi").trim();
     return [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
@@ -700,7 +699,7 @@ test("A1 Gr7: Umriss am gehoverten Zylinder – außerhalb der Silhouette liegen
   console.log(`Umriss GPU (Median, nur protokolliert): ${(await diagnose()).umriss.gpuMs ?? "kein Zeitmesser"}`);
 });
 
-test("A1: F passt die Kamera auf die Auswahl ein", async () => {
+test("F passt die Kamera auf die Auswahl ein", async () => {
   const [z] = await koerper();
   expect((await szene()).auswahl.objekte).toEqual([z.id]);
   await s.seite.locator(".ansicht2-canvas").hover();
@@ -720,7 +719,7 @@ test("A1: F passt die Kamera auf die Auswahl ein", async () => {
   expect(await groesse()).toBeGreaterThan(Math.max(klein * 2, box.height * 0.4));
 });
 
-test("A1: Taste 1 macht aus einer Flächenauswahl den Körper (nur die Auswahl ändert sich)", async () => {
+test("Taste 1 macht aus einer Flächenauswahl den Körper (nur die Auswahl ändert sich)", async () => {
   const [z] = await koerper();
   await s.seite.locator(".ansicht2-canvas").hover();
   await s.seite.keyboard.press("2");
@@ -736,7 +735,7 @@ test("A1: Taste 1 macht aus einer Flächenauswahl den Körper (nur die Auswahl �
   await expect.poll(async () => (await szene()).gizmo).not.toBeNull(); // der Körper ist jetzt greifbar
 });
 
-test("A1 E11: Körper auf z = 5 → Taste D legt ihn aufs Bett (den Druck-Check-Knopf gibt es seit F13 nicht mehr)", async () => {
+test("Körper auf z = 5 → Taste D legt ihn aufs Bett (den Druck-Check-Knopf gibt es seit 0.8.6 nicht mehr)", async () => {
   test.setTimeout(90_000);
   const [z] = await koerper();
   const mitte = await bild([0, 0, 15]);
@@ -763,7 +762,7 @@ test("A1 E11: Körper auf z = 5 → Taste D legt ihn aufs Bett (den Druck-Check-
   await expect(s.seite.getByTestId("reiter-druckcheck")).toHaveCount(0);
 });
 
-// ── W2-6 Gr3/Gr4: Zug-Automat im Befehlsrahmen (greifen-synthese §6) ─────────────────────────────────────────
+// ── Zug-Automat im Befehlsrahmen ─────────────────────────────────────────────────────────────────────────────
 
 // Körper bei Weltpunkt `von` packen und in `schritte` Schritten zu `nach` ziehen (Bildschirmgerade); `waehrend` läuft
 // vor dem Loslassen, `loslassen: false` hält die Taste
@@ -787,9 +786,9 @@ async function ansicht(taste: string) {
   await ruhig();
 }
 
-// Gegriffen wird abseits der eigenen Fangpunkte (F11 A1: ein Greifpunkt im Fangradius einer eigenen Ecke/Mitte wird die
+// Gegriffen wird abseits der eigenen Fangpunkte (Fang: ein Greifpunkt im Fangradius einer eigenen Ecke/Mitte wird die
 // Basis – das prüft e2e/fang.spec.ts); (19,10,10) läge 1 mm neben der Kantenmitte (20,10,10)
-test("E2: ungewählten Körper von (13,7,10) nach (43,7,10) ziehen – genau +30 in X, Auswahl im selben Schritt, Strg+Z setzt beides zurück, kein Rechteck", async () => {
+test("Ungewählten Körper von (13,7,10) nach (43,7,10) ziehen – genau +30 in X, Auswahl im selben Schritt, Strg+Z setzt beides zurück, kein Rechteck", async () => {
   await neueSzene();
   await quader(0, 0);
   const [k] = await koerper();
@@ -816,7 +815,7 @@ test("E2: ungewählten Körper von (13,7,10) nach (43,7,10) ziehen – genau +30
   expect((await szene()).auswahl.objekte).toEqual([]); // ein Schritt: Lage und Auswahl
 });
 
-test("E4: Esc bzw. Rechtsklick während des Zugs → Matrix, Verlauf und Auswahl unverändert", async () => {
+test("Esc bzw. Rechtsklick während des Zugs → Matrix, Verlauf und Auswahl unverändert", async () => {
   const [k] = await koerper();
   for (const abbruch of ["Escape", "rechts"]) {
     const m0 = await platz(k.id), t0 = await titel(), w0 = (await szene()).auswahl;
@@ -837,11 +836,11 @@ test("E4: Esc bzw. Rechtsklick während des Zugs → Matrix, Verlauf und Auswahl
   }
 });
 
-test("E5: ziehen, „15“ tippen, loslassen (bleibt offen), Enter → genau 15 entlang der dominanten Achse; mit „x“ entlang X", async () => {
+test("Ziehen, „15“ tippen, loslassen (bleibt offen), Enter → genau 15 entlang der dominanten Achse; mit „x“ entlang X", async () => {
   const [k] = await koerper();
   for (const mitAchse of [false, true]) {
     const m0 = await platz(k.id);
-    const [x, y, z] = m0.slice(12, 15); // Grundflächen-Mitte (Quader-Erzeuger, F13 A3) – gegriffen oben in der Mitte
+    const [x, y, z] = m0.slice(12, 15); // Grundflächen-Mitte (Quader-Erzeuger) – gegriffen oben in der Mitte
     await koerperZiehen([x, y, z + 10], [x + 14, y + 0.5, z + 10], {
       waehrend: async () => {
         if (mitAchse) {
@@ -855,7 +854,7 @@ test("E5: ziehen, „15“ tippen, loslassen (bleibt offen), Enter → genau 15 
       loslassen: false,
     });
     await s.seite.mouse.up();
-    await s.seite.waitForTimeout(150);
+    await ruhig();
     expect((await szene()).befehl).toBe("transform.ziehen"); // Loslassen übernimmt nach dem Tippen nicht
     expect(await platz(k.id)).toEqual(m0);
     await s.seite.keyboard.press("Enter");
@@ -865,7 +864,7 @@ test("E5: ziehen, „15“ tippen, loslassen (bleibt offen), Enter → genau 15 
   }
 });
 
-test("E7: Z-Pfeil 60 px hoch → Δz > 0 ganzzahlig; Klick ohne Zug auf den Pfeil → Auswahl bleibt, Feld Z fokussiert, „10 ⏎“ → +10; von oben ist der Z-Pfeil nicht greifbar", async () => {
+test("Z-Pfeil 60 px hoch → Δz > 0 ganzzahlig; Klick ohne Zug auf den Pfeil → Auswahl bleibt, Feld Z fokussiert, „10 ⏎“ → +10; von oben ist der Z-Pfeil nicht greifbar", async () => {
   const [k] = await koerper();
   const t0 = await lage(k.id);
   const p0 = await bild([t0[0] + 3, t0[1] + 3, t0[2] + 10]); // neben dem Gizmo (der Z-Pfeil steht über der Mitte)
@@ -885,7 +884,7 @@ test("E7: Z-Pfeil 60 px hoch → Δz > 0 ganzzahlig; Klick ohne Zug auf den Pfei
   const z1 = (await lage(k.id))[2];
   expect(z1).toBeGreaterThan(z0);
   expect(Math.abs(z1 - z0 - Math.round(z1 - z0))).toBeLessThan(1e-9);
-  // Klick ohne Zug auf den Pfeil: Zahleneingabe, die Auswahl bleibt (K1)
+  // Klick ohne Zug auf den Pfeil: Zahleneingabe, die Auswahl bleibt
   const g2 = (await szene()).gizmo!;
   const p = await bild(g2.z);
   await s.seite.mouse.click(p.x, p.y);
@@ -909,7 +908,7 @@ test("E7: Z-Pfeil 60 px hoch → Δz > 0 ganzzahlig; Klick ohne Zug auf den Pfei
   expect((await lage(k.id))[2]).toBeCloseTo(z2, 9);
 });
 
-test("E8: im Leeren = Rechteck; Umschalt-Ziehen über Körpern = Rechteck hinzufügen; Klick wählt; mittlere Taste dreht ohne Auswahländerung; Würfelklick lässt die Auswahl; im Rechteck-Befehl ist ein Klick mit 6 px Wackeln ein Punkt", async () => {
+test("Im Leeren = Rechteck; Umschalt-Ziehen über Körpern = Rechteck hinzufügen; Klick wählt; mittlere Taste dreht ohne Auswahländerung; Würfelklick lässt die Auswahl; im Rechteck-Befehl ist ein Klick mit 6 px Wackeln ein Punkt", async () => {
   await neueSzene();
   await quader(0, 0);
   await ansicht("Control+0"); // nach dem ersten Körper steht die Kamera waagrecht – das Bett sähe man von der Kante
@@ -956,11 +955,11 @@ test("E8: im Leeren = Rechteck; Umschalt-Ziehen über Körpern = Rechteck hinzuf
   expect((await szene()).auswahl.objekte).toEqual(vorher);
   const kam1 = await bild([0, 0, 0]);
   expect(Math.hypot(kam1.x - kam0.x, kam1.y - kam0.y)).toBeGreaterThan(3);
-  // Würfelklick (unten rechts) dreht, die Auswahl bleibt (K6)
+  // Würfelklick (unten rechts) dreht, die Auswahl bleibt
   await s.seite.mouse.click(box.x + box.width - 64, box.y + box.height - 64);
   await ruhig();
   expect((await szene()).auswahl.objekte).toEqual(vorher);
-  // Rechteck-Befehl: 6 px Wackeln beim Klick ist ein Punkt, kein Auswahl-Rechteck (K7)
+  // Rechteck-Befehl: 6 px Wackeln beim Klick ist ein Punkt, kein Auswahl-Rechteck
   await s.seite.keyboard.press("Space");
   await s.seite.keyboard.type("rechteck");
   await s.seite.keyboard.press("Enter");
@@ -975,7 +974,7 @@ test("E8: im Leeren = Rechteck; Umschalt-Ziehen über Körpern = Rechteck hinzuf
   await expect.poll(async () => (await szene()).befehl).toBeNull();
 });
 
-test("E9: Vorne (Strg+1) einen Körper nach oben ziehen → Z ändert sich, Y nicht (senkrechte Achsebene bei flachem Blick)", async () => {
+test("Vorne (Strg+1) einen Körper nach oben ziehen → Z ändert sich, Y nicht (senkrechte Achsebene bei flachem Blick)", async () => {
   await neueSzene();
   await quader(0, 0);
   const [k] = await koerper();
@@ -987,19 +986,19 @@ test("E9: Vorne (Strg+1) einen Körper nach oben ziehen → Z ändert sich, Y ni
   expect(m1[13]).toBeCloseTo(m0[13], 9);
 });
 
-test("Gr4: G folgt der Maus und ein Klick setzt; Umschalt+D dupliziert und folgt (ein Schritt), Esc lässt die Kopie deckungsgleich; c zieht eine Kopie", async () => {
-  if ((await koerper()).length === 0) await quader(0, 0); // Wiederholungslauf in frischer App (sonst der Körper aus E9)
+test("G folgt der Maus und ein Klick setzt; Umschalt+D dupliziert und folgt (ein Schritt), Esc lässt die Kopie deckungsgleich; c zieht eine Kopie", async () => {
+  if ((await koerper()).length === 0) await quader(0, 0); // Wiederholungslauf in frischer App (sonst der Körper aus dem vorigen Test)
   const [k] = await koerper();
   await ansicht("Control+0");
   // G: Maus über dem Körper, G, Maus bewegen (ohne Taste), Klick
   const m0 = await platz(k.id);
-  // Ecke der Grundfläche: der 20 × 20-Quader-Erzeuger (F13 A3) liegt im Rahmen seiner Grundflächen-Mitte
+  // Ecke der Grundfläche: der 20 × 20-Quader-Erzeuger liegt im Rahmen seiner Grundflächen-Mitte
   const [x0, y0, z0] = [m0[12] - 10, m0[13] - 10, m0[14]];
   // Maus auf der Oberseite neben dem Gizmo (Basis von G = Mausstelle, waagrechte Zugebene durch sie)
   const a = await bild([x0 + 3, y0 + 3, z0 + 10]), b = await bild([x0 + 23, y0 + 3, z0 + 10]);
   await s.seite.mouse.move(a.x + 2, a.y + 2);
   await s.seite.mouse.move(a.x, a.y);
-  await s.seite.waitForTimeout(100);
+  await ruhig();
   await s.seite.keyboard.press("g");
   await expect.poll(async () => (await szene()).befehl).toBe("transform.verschieben");
   for (let i = 1; i <= 8; i++) await s.seite.mouse.move(a.x + ((b.x - a.x) * i) / 8, a.y + ((b.y - a.y) * i) / 8);
@@ -1016,7 +1015,7 @@ test("Gr4: G folgt der Maus und ein Klick setzt; Umschalt+D dupliziert und folgt
   const c = await bild([x0 + 23, y0 + 3, z0 + 10]), d = await bild([x0 + 23, y0 + 33, z0 + 10]);
   await s.seite.mouse.move(c.x + 2, c.y + 2);
   await s.seite.mouse.move(c.x, c.y);
-  await s.seite.waitForTimeout(100);
+  await ruhig();
   await s.seite.keyboard.press("Shift+D");
   await expect.poll(async () => (await szene()).objekte.length).toBe(2);
   for (let i = 1; i <= 8; i++) await s.seite.mouse.move(c.x + ((d.x - c.x) * i) / 8, c.y + ((d.y - c.y) * i) / 8);
@@ -1061,7 +1060,7 @@ test("Gr4: G folgt der Maus und ein Klick setzt; Umschalt+D dupliziert und folgt
   expect(await titel()).toBe("Rückgängig: Kopie 0 / -30 / 0");
 });
 
-test("E12: 50 Quader gewählt, Zug über 60 Schritte → Zug-Auswertung p95 < 4 ms (Bildzeit nur protokolliert)", async () => {
+test("50 Quader gewählt, Zug über 60 Schritte → Zug-Auswertung p95 < 4 ms (Bildzeit nur protokolliert)", async () => {
   test.setTimeout(150_000);
   await neueSzene();
   await s.seite.evaluate(async () => {

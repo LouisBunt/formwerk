@@ -11,6 +11,7 @@ export const STEMPEL_SKRIPT: SkriptHilfe = {
   ablauf: [
     "quelle=text|bild|kontur wählt das Motiv; danach Zahlen „Größe Relief“ (Text: Schrifthöhe, sonst Breite in mm) und „fertig“",
     "Text: text=…, Schrift mit suche=… (Trefferliste) und schrift=<voller Name>; Bild: bild=/pfad/bild.png (PNG, JPG, WebP) oder bild=testbild:schachbrett, schwelle=0.5, invertieren=an; Kontur: kontur=/pfad/logo.svg",
+    "Bild- und SVG-Dateien liest der Stempel per Fern (und in Rezepten) nur, wenn der Nutzer sie einmal selbst im Stempel gewählt hat – Formwerk merkt sie sich auf seinem Rechner; sonst scheitert „fertig“ mit „… nicht gelesen“ und dem Weg zur Freigabe; testbild:… geht immer",
   ],
   hinweise: [
     "Das Relief steht gespiegelt auf der Platte (Spiegel genau einmal) – der Abdruck liest sich richtig. Ergebnis in Drucklage: Griff unten auf Z = 0, Stempelfläche oben, mittig um den Ursprung",

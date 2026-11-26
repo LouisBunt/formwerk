@@ -1,4 +1,4 @@
-// Schriften des Systems (Text zu Objekt, Plan „Ideen 1–10“ W3-3 und §9 Frage 14) – im Hauptprozess, rein Node, damit
+// Schriften des Systems (Text zu Objekt) – im Hauptprozess, rein Node, damit
 // scripts/text-test.ts es ohne Electron prüfen kann.
 //
 // Einlesen: alle Schriftordner des Systems rekursiv (Linux: /usr/share/fonts, /usr/local/share/fonts,
@@ -16,7 +16,13 @@
 const fsp = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
+const util = require("node:util");
 const zlib = require("node:zlib");
+
+// Asynchron und mit Obergrenze: die Entpacker blockieren den Hauptprozess nicht, und `maxOutputLength` bricht ab,
+// bevor eine Dekompressionsbombe den Speicher füllt (RangeError ERR_BUFFER_TOO_LARGE).
+const inflateAsync = util.promisify(zlib.inflate);
+const brotliAsync = util.promisify(zlib.brotliDecompress);
 
 const ENDUNGEN = Object.freeze([".ttf", ".otf", ".ttc", ".otc", ".woff", ".woff2"]);
 const MAX_DATEI = 256 * 1024 * 1024; // größte Schriftdatei, die gelesen wird
@@ -24,6 +30,14 @@ const MAX_DATEIEN = 50_000; // Schutz gegen riesige Ordnerbäume
 const MAX_TIEFE = 16;
 const MAX_TABELLEN = 512;
 const MAX_SCHNITTE = 256; // Schnitte je Sammlung (TTC)
+// Grenzen gegen präparierte Schriften (WOFF/WOFF2 entpacken, Namen, Achsen). Eine installierte Schrift ist fremde Eingabe.
+const MB = 1024 * 1024;
+const MAX_ENTPACKT = 128 * MB; // Summe der angegebenen Tabellenlängen einer WOFF/WOFF2 (große CJK-Schriften: unter 50 MB)
+const MAX_WOFF_DATEI = 64 * MB; // WOFF/WOFF2 werden ganz gelesen; echte Dateien sind komprimiert und deutlich kleiner
+const MAX_TABELLE_GELESEN = 16 * MB; // eine einzelne aus WOFF entpackte Tabelle (gelesen werden nur name und fvar)
+const MAX_NAME_BYTES = 1024; // ein Eintrag der name-Tabelle; längere werden übergangen (echte Namen: wenige Dutzend Bytes)
+const MAX_NAMEN_BYTES = 2 * MB; // alle gelesenen Namen einer Tabelle zusammen (Einträge dürfen sich überlappen)
+const MAX_ACHSEN = 64; // Variationsachsen je Schnitt (OpenType-Grenze)
 
 const fehler = (text) => Object.assign(new Error(text), { code: "schrift_fehler" });
 
@@ -83,6 +97,7 @@ function namenLesen(b) {
   if (!b || b.length < 6) return namen;
   const anzahl = u16(b, 2), speicher = u16(b, 4);
   const rang = new Map();
+  let gelesen = 0;
   for (let i = 0; i < anzahl; i++) {
     const r = 6 + 12 * i;
     if (r + 12 > b.length) break;
@@ -94,7 +109,9 @@ function namenLesen(b) {
     else continue;
     if (rang.has(id) && rang.get(id) <= gute) continue;
     const a = speicher + ofs;
-    if (a + laenge > b.length) continue;
+    if (a + laenge > b.length || laenge > MAX_NAME_BYTES) continue;
+    gelesen += laenge;
+    if (gelesen > MAX_NAMEN_BYTES) break;
     const roh = b.subarray(a, a + laenge);
     let text = "";
     if (plattform === 1) text = roh.toString("latin1");
@@ -111,6 +128,8 @@ function namenLesen(b) {
 function achsenLesen(b, namen) {
   if (!b || b.length < 16) return [];
   const ofs = u16(b, 4), anzahl = u16(b, 8), groesse = u16(b, 10);
+  if (anzahl > MAX_ACHSEN) throw fehler(`unplausible Achsenzahl (${anzahl} Achsen)`);
+  if (anzahl > 0 && groesse < 20) throw fehler(`unplausible Achsengröße (${groesse} Bytes)`);
   const achsen = [];
   for (let i = 0; i < anzahl; i++) {
     const a = ofs + i * groesse;
@@ -149,21 +168,37 @@ async function sfntSchnitt(l, start, index) {
 }
 
 async function woffSchnitt(l) {
+  if (l.groesse > MAX_WOFF_DATEI) throw fehler(`WOFF größer als ${MAX_WOFF_DATEI / MB} MB`);
   const alles = await l.lesen(0, l.groesse);
   genug(alles, 44, "WOFF-Kopf");
   const anzahl = u16(alles, 12);
   if (anzahl === 0 || anzahl > MAX_TABELLEN) throw fehler(`unplausibles WOFF-Verzeichnis (${anzahl} Tabellen)`);
   genug(alles, 44 + 20 * anzahl, "WOFF-Verzeichnis");
   const tabellen = new Map();
+  let summe = 0;
   for (let i = 0; i < anzahl; i++) {
     const e = 44 + 20 * i;
-    tabellen.set(tag(alles, e), { ofs: u32(alles, e + 4), komp: u32(alles, e + 8), laenge: u32(alles, e + 12) });
+    const eintrag = { ofs: u32(alles, e + 4), komp: u32(alles, e + 8), laenge: u32(alles, e + 12) };
+    if (eintrag.komp > eintrag.laenge) throw fehler(`WOFF: Tabelle ${tag(alles, e)} ist gespeichert größer als angegeben`);
+    summe += eintrag.laenge;
+    if (summe > MAX_ENTPACKT) throw fehler(`WOFF: Tabellen entpackt über ${MAX_ENTPACKT / MB} MB`);
+    tabellen.set(tag(alles, e), eintrag);
   }
   const tabelle = async (t) => {
     const e = tabellen.get(t);
     if (!e || e.ofs + e.komp > alles.length) return null;
     const roh = alles.subarray(e.ofs, e.ofs + e.komp);
-    return e.komp < e.laenge ? zlib.inflateSync(roh) : roh;
+    if (e.komp >= e.laenge) return roh;
+    if (e.laenge > MAX_TABELLE_GELESEN) throw fehler(`WOFF: Tabelle ${t} entpackt über ${MAX_TABELLE_GELESEN / MB} MB`);
+    // Mehr als angegeben ist ein Fehler (maxOutputLength), weniger ebenfalls
+    let aus;
+    try {
+      aus = await inflateAsync(roh, { maxOutputLength: e.laenge });
+    } catch (f) {
+      throw fehler(`WOFF: Tabelle ${t} lässt sich nicht innerhalb der angegebenen Länge entpacken (${f?.code ?? f?.message})`);
+    }
+    if (aus.length !== e.laenge) throw fehler(`WOFF: Tabelle ${t} entpackt ${aus.length} statt ${e.laenge} Bytes`);
+    return aus;
   };
   return [await schnittAus(tabellen, tabelle, 0)];
 }
@@ -183,6 +218,7 @@ function base128(b, p) {
   throw fehler("WOFF2: Zahl zu lang");
 }
 async function woff2Schnitt(l) {
+  if (l.groesse > MAX_WOFF_DATEI) throw fehler(`WOFF2 größer als ${MAX_WOFF_DATEI / MB} MB`);
   const alles = await l.lesen(0, l.groesse);
   genug(alles, 48, "WOFF2-Kopf");
   if (tag(alles, 4) === "ttcf") throw fehler("WOFF2-Sammlung – wird nicht unterstützt");
@@ -202,10 +238,20 @@ async function woff2Schnitt(l) {
     const laenge = base128(alles, p);
     const version = (flags >> 6) & 3;
     const umgeformt = t === "glyf" || t === "loca" ? version === 0 : version !== 0;
+    if (t === undefined) throw fehler("WOFF2: unbekannte Tabellenkennung");
     liste.push({ tag: t, laenge: umgeformt ? base128(alles, p) : laenge });
   }
   if (p.i + komprimiert > alles.length) throw fehler("WOFF2: Daten abgeschnitten");
-  const strom = zlib.brotliDecompressSync(alles.subarray(p.i, p.i + komprimiert));
+  // Der Strom ist genau so lang wie die Summe der angegebenen Längen: mehr oder weniger ist ein Fehler.
+  const summe = liste.reduce((s, e) => s + e.laenge, 0);
+  if (summe === 0 || summe > MAX_ENTPACKT) throw fehler(`WOFF2: Tabellen entpackt ${summe === 0 ? "leer" : `über ${MAX_ENTPACKT / MB} MB`}`);
+  let strom;
+  try {
+    strom = await brotliAsync(alles.subarray(p.i, p.i + komprimiert), { maxOutputLength: summe });
+  } catch (f) {
+    throw fehler(`WOFF2: Daten lassen sich nicht innerhalb der angegebenen Länge entpacken (${f?.code ?? f?.message})`);
+  }
+  if (strom.length !== summe) throw fehler(`WOFF2: entpackt ${strom.length} statt ${summe} Bytes`);
   const tabellen = new Map();
   let ofs = 0;
   for (const e of liste) {
@@ -307,6 +353,7 @@ async function schriftenEinlesen(o = {}) {
   const fehlerListe = [];
   const ohne = [];
   const neuBekannt = new Set();
+  const protokoll = o.protokoll ?? ((...teile) => console.warn(...teile));
   for (const roh of dateien) {
     let pfad, st;
     try {
@@ -325,7 +372,11 @@ async function schriftenEinlesen(o = {}) {
       try {
         z = { groesse: st.size, zeit: st.mtimeMs, ergebnis: await dateiSchnitte(pfad, st.size) };
       } catch (e) {
-        z = { groesse: st.size, zeit: st.mtimeMs, fehler: e.message ?? String(e) };
+        z = { groesse: st.size, zeit: st.mtimeMs, fehler: e?.message ?? String(e) };
+        // Nur beim Lesen, nicht bei jedem Treffer im Zwischenspeicher
+        try {
+          protokoll("[schriften]", `${pfad} übersprungen:`, z.fehler);
+        } catch {}
       }
       zwischen.set(pfad, z);
     }
@@ -371,12 +422,12 @@ async function schriftLesen(pfad) {
 }
 
 // ── IPC (main.cjs: require("./schriften.cjs").schriftenAnmelden({...})) ────────────────────────────────────────
-function schriftenAnmelden({ ipcMain, dialog, app, fenster, pruefen, dialogErlauben, TEST, gesperrt = [] }) {
+function schriftenAnmelden({ ipcMain, dialog, app, fenster, pruefen, dialogErlauben, TEST, gesperrt = [], protokoll }) {
   // E2E: FORMWERK_SCHRIFTORDNER (durch path.delimiter getrennt) ersetzt die Systemordner – eine feste Testliste
   const testOrdner = TEST && process.env.FORMWERK_SCHRIFTORDNER ? process.env.FORMWERK_SCHRIFTORDNER.split(path.delimiter).filter((x) => path.isAbsolute(x)) : null;
   ipcMain.handle("schriften-liste", async (e) => {
     pruefen(e);
-    return schriftenEinlesen(testOrdner ? { ordner: testOrdner } : {});
+    return schriftenEinlesen({ ...(testOrdner ? { ordner: testOrdner } : {}), ...(protokoll ? { protokoll } : {}) });
   });
   ipcMain.handle("schrift-lesen", async (e, pfad) => {
     pruefen(e);
@@ -405,4 +456,4 @@ function schriftenAnmelden({ ipcMain, dialog, app, fenster, pruefen, dialogErlau
   });
 }
 
-module.exports = { ENDUNGEN, MAX_DATEI, schriftOrdner, schnitteLesen, schriftenEinlesen, schriftLesen, istBekannt, schriftenAnmelden };
+module.exports = { ENDUNGEN, MAX_DATEI, MAX_ENTPACKT, schriftOrdner, schnitteLesen, schriftenEinlesen, schriftLesen, istBekannt, schriftenAnmelden };

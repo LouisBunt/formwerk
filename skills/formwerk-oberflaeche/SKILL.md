@@ -26,13 +26,20 @@ description: An der Formwerk-Oberfläche arbeiten – Preact-Komponenten, Panels
 ## Text
 - Deutsch, kurz, du-Form; Zahlen mit Dezimalkomma; Fachwörter wie im Rest der App (Hochziehen, Rundung, Fase, Schale).
 - **Druckerfrei:** kein Drucker-, Slicer-Profil- oder Kalibrier-Vokabular im Produkt (Formwerk kennt keinen Drucker).
-  `npm run test:druckerfrei` durchsucht `src/`, `electron/` und die LIESMICH-Dateien; Ausnahmen nur in der Liste
-  `ERLAUBT` im Test – nicht einfach erweitern, sondern Wort ändern.
+  `npm run test:druckerfrei` durchsucht `src/`, `electron/`, `formwerk/LIESMICH.md` und die README der Repo-Wurzel;
+  Ausnahmen nur in der Liste `ERLAUBT` im Test – nicht einfach erweitern, sondern Wort ändern.
 - Jedes Werkzeug in einer Leiste braucht Name und Kurzbeschreibung (Tooltip, `test:hilfe`).
+- Die Einheit (mm/Zoll) ist nur Anzeige: Längen in Texten über `massText()` aus `src/zustand/einstellungen.ts`;
+  gerechnet wird immer in mm.
 
 ## Prüfen
 - `npm run test:oberflaeche2` (SSR: alle Anordnungen und Zustände, gesperrte Bedienelemente bei Fernsteuerung,
   CSS-Blöcke nur mit Tokens), `npm run test:panels`, `npm run test:farbwelten`, `npm run test:hilfe`.
-- Sichtbares mit `npm run e2e` (oder einer einzelnen Spec) prüfen und **echte Screenshots** in den PR legen
-  (`npm run dev`, oder Playwright `seite.screenshot`).
+- Menüleiste, Startfenster, Einstellungsfenster: `npm run test:rahmen-ui` (`scripts/rahmen-ui-test.tsx`, SSR) und
+  `e2e/rahmen.spec.ts` (dort auch die Einheit in der Statusleiste). Nicht verwechseln mit `scripts/rahmen-test.ts` –
+  das ist der Befehlsrahmen. Testdatei nicht gefunden? `grep -rl "<Komponente oder data-testid>" scripts e2e`.
+- Sichtbares mit der betroffenen Spec prüfen (`npm run e2e -- e2e/<x>.spec.ts`; die ganze Reihe läuft in der CI) und
+  **echte Screenshots** in den PR legen. Als Agent nimmst du sie in der Spec mit Playwright auf (Worker-Anweisung
+  `skills/formwerk-mitmachen/WORKER.md`, Schritt 5); `npm run dev` öffnet ein Fenster und läuft weiter – das ist der
+  Weg für Menschen.
 - Neue `data-testid` für alles, was E2E anfassen soll.

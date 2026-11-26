@@ -1,4 +1,4 @@
-// Konstruktionsebenen in der App (F11 A2): Ableiten aus der Kern-Info (app/infos.ts, je Handle zwischengespeichert),
+// Konstruktionsebenen in der App: Ableiten aus der Kern-Info (app/infos.ts, je Handle zwischengespeichert),
 // Anzeige-Daten und der Haken fürs Nachführen in uebernehmen (app/zustand.ts, wie regionen.ts als Zwischenspeicher).
 //
 // - quelleFuer: liefert dem reinen Ableiten (szene/ebenen.ts) Flächen und Kanten in Weltlage – aus der Info des Handles,
@@ -31,7 +31,7 @@ export const ebenenAnzeige = signal<ReadonlyMap<string, EbenenAnzeige>>(new Map(
 export const GROESSE_MIN = 20;
 export const GROESSE_MAX = 400;
 const GROESSE_OHNE = 100; // fixierte Ebene ohne gespeicherte Größe, oder solange das Netz fehlt
-const BODEN_ANZEIGE = 200; // Ebenen mit Bezug „Boden“ (früher „Bett“): seit 0.8.6 ohne Druckbett fest 200 mm (F13 D1)
+const BODEN_ANZEIGE = 200; // Ebenen mit Bezug „Boden“ (früher „Bett“): seit 0.8.6 ohne Druckbett fest 200 mm
 const groesseAus = (ausdehnung: number) => Math.min(GROESSE_MAX, Math.max(GROESSE_MIN, 1.2 * ausdehnung));
 
 // ── Quelle für das Ableiten ────────────────────────────────────────────────────────────────────────────────────────
@@ -203,7 +203,7 @@ export function rechteckFuer(s: Szene, e: Ebene, b: EbenenBezug | undefined, gro
 
 // ── Anzeige ableiten ───────────────────────────────────────────────────────────────────────────────────────────────
 let szeneJetzt: Szene | null = null;
-// Schluss-Review 1.1: die Infos aller Bezugskörper zugleich halten (infos.ts) – sonst verdrängten sich große Körper und
+// die Infos aller Bezugskörper zugleich halten (infos.ts) – sonst verdrängten sich große Körper und
 // das Nachrechnen fragte sie im Kreis
 const HALTER = {};
 function rechnen(s: Szene) {

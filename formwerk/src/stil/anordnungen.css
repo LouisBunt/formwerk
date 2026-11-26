@@ -1,4 +1,4 @@
-/* Anordnungen (F14 B2): Lage der Orte im Raster und der Inseln über der 3D-Fläche. Das Raster selbst setzt App2.tsx aus
+/* Anordnungen: Lage der Orte im Raster und der Inseln über der 3D-Fläche. Das Raster selbst setzt App2.tsx aus
    leisten.ts (ANORDNUNGEN) als Inline-Stil; hier steht nur, was von der Anordnung abhängt (data-anordnung am .app2). */
 
 /* Rahmen-Orte: die Elemente darin sind selbst Rasterzellen (display: contents), nur die Seitenspalten sind Behälter */
@@ -21,7 +21,7 @@
 
 .ort-band > .befehlsleiste { grid-area: band; }
 
-/* ── Werkstatt (Design 2c): Kopf 36 · Reiter 34 · Band 84 · Spalten 260/300 · Verlauf 62 · Status 26 ── */
+/* ── Werkstatt: Kopf 36 · Reiter 34 · Band 84 · Spalten 260/300 · Verlauf 62 · Status 26 ── */
 .kopf2 { gap: var(--space-9); padding: 0 0 0 var(--space-7); background: var(--title-top); border-bottom: var(--hairline); }
 .kopf-marke { display: flex; align-items: baseline; gap: 7px; -webkit-app-region: no-drag; }
 .kopf-marke .wortmarke { align-self: center; }
@@ -173,7 +173,7 @@
 .eig-werkstatt [data-testid="e-erzeuger"] .e-kopf { display: none; }
 .eig-werkstatt [data-testid="e-erzeuger"] .chip { background: var(--raised); color: var(--text-soft); }
 
-/* Schnittregler (F14 B5): Etikett oben links, senkrechter Regler rechts (Werkstatt fest, sonst schwebend bei Schnitt an) */
+/* Schnittregler: Etikett oben links, senkrechter Regler rechts (Werkstatt fest, sonst schwebend bei Schnitt an) */
 .schnitt-etikett { display: flex; align-items: center; gap: var(--space-4); padding: 6px 11px; background: var(--surface-overlay); border: var(--stroke); border-radius: var(--r-8); font-size: var(--text-8); color: var(--text-quiet); cursor: pointer; white-space: nowrap; }
 .schnitt-etikett:hover { border-color: var(--border-focus); }
 .schnitt-etikett.tippt { cursor: default; }
@@ -188,7 +188,7 @@
 .insel-schnitt-etikett { top: calc(12px + var(--lineal-oben)); left: calc(12px + var(--lineal-links)); }
 .insel-schnitt-regler { top: calc(52px + var(--lineal-oben)); right: 12px; bottom: 128px; width: 52px; flex-direction: column; }
 
-/* ── Werkbank (Design 2a): randlos, alles Inseln über dem Modell ── */
+/* ── Werkbank: randlos, alles Inseln über dem Modell ── */
 .app2[data-raster="aus"] { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
 .app2[data-raster="aus"] > .ansicht2 { grid-area: 1 / 1; }
 .wb-insel { background: var(--surface-overlay); border: var(--stroke); border-radius: var(--r-10); display: flex; align-items: center; color: var(--text-quiet); }
@@ -307,17 +307,18 @@
 .gf-punkt.warn { background: var(--danger); }
 .gf-punkt.ok { background: var(--ok); }
 
-/* ── Geführt (Design 2b): Kopf 56 · Spalten 320/340 · Status 30 ── */
+/* ── Geführt: Kopf 56 · Spalten 320/340 · Status 30 ── */
 .app2[data-anordnung="gefuehrt"] .insel-ol { top: calc(12px + var(--lineal-oben)); left: calc(12px + var(--lineal-links)); }
 .app2[data-anordnung="gefuehrt"] .insel-or { top: calc(12px + var(--lineal-oben)); right: 12px; }
-.app2[data-anordnung="gefuehrt"] .insel-um { left: 50%; bottom: 14px; transform: translateX(-50%); max-width: min(900px, calc(100% - 24px)); width: max-content; }
+/* Rechts bleibt Platz für den Würfel (Navigation.tsx: 128 px Bereich in der unteren rechten Ecke) – die Leiste bricht eher um, als ihn zu verdecken */
+.app2[data-anordnung="gefuehrt"] .insel-um { left: calc(50% - 50px); bottom: 14px; transform: translateX(-50%); max-width: min(900px, calc(100% - 124px)); width: max-content; }
 .app2[data-anordnung="gefuehrt"] .insel-schnitt-etikett { top: auto; bottom: 14px; left: calc(14px + var(--lineal-links)); }
 .app2[data-anordnung="gefuehrt"] .hud2 { border-radius: var(--r-8); padding: 3px; gap: var(--space-1); background: var(--surface-overlay); }
 .app2[data-anordnung="gefuehrt"] .hud2 .chip { padding: 5px 11px; border-radius: var(--r-6); background: none; border: 0; color: var(--text-quiet); }
 .app2[data-anordnung="gefuehrt"] .hud2 .chip:hover { background: var(--raised); color: var(--text); }
 .app2[data-anordnung="gefuehrt"] .hud2 .chip.an { background: var(--accent-bg); color: var(--text); }
 
-.gf-kopf { grid-area: kopf; display: grid; grid-template-columns: 320px minmax(0, 1fr) 340px; align-items: center; background: var(--bar); border-bottom: var(--hairline); -webkit-app-region: drag; user-select: none; min-width: 0; }
+.gf-kopf { grid-area: kopf; display: grid; grid-template-columns: 320px minmax(0, 1fr) minmax(340px, max-content); align-items: center; background: var(--bar); border-bottom: var(--hairline); -webkit-app-region: drag; user-select: none; min-width: 0; }
 .gf-kopf button, .gf-kopf input, .gf-kopf nav { -webkit-app-region: no-drag; }
 .gf-marke { display: flex; align-items: center; gap: var(--space-5); padding-left: var(--space-9); min-width: 0; }
 .gf-marke .marke { font-family: var(--font-display); font-weight: 600; letter-spacing: var(--track-wordmark); color: var(--brand-ink); font-size: var(--text-9); white-space: nowrap; }
@@ -341,7 +342,8 @@
 .gf-kopf.menue-auf .gf-menueleiste { display: flex; }
 
 /* Geführt: die Panels der Spalten (Panels.tsx) tragen den Abstand selbst */
-.app2[data-anordnung="gefuehrt"] .ort-links .pnl-inhalt { padding: var(--space-2) var(--space-7) var(--space-9); gap: 20px; scrollbar-width: thin; }
+.app2[data-anordnung="gefuehrt"] .ort-links .pnl-inhalt { padding: var(--space-2) var(--space-7) var(--space-6); gap: var(--space-8); scrollbar-width: thin; }
+.app2[data-anordnung="gefuehrt"] .ort-links .at-zeile { padding-block: 5px; }
 .app2[data-anordnung="gefuehrt"] .ort-links .pnl-inhalt > * { flex: none; }
 .app2[data-anordnung="gefuehrt"] .pnl-inhalt > .szenenbaum { flex: 1 1 auto; min-height: 96px; padding: 0; }
 .app2[data-anordnung="gefuehrt"] .szenenbaum .sb-titel { padding: 0 var(--space-3) var(--space-4); }
@@ -392,7 +394,7 @@
 .app2[data-anordnung="gefuehrt"] .ort-rechts .pnl-inhalt > .befehl-panel { flex: none; }
 
 .gf-status { height: 30px; gap: var(--space-9); padding: 0 var(--space-9); }
-@media (max-width: 1359px) { .gf-kopf { grid-template-columns: 260px minmax(0, 1fr) 300px; } .gf-knopf { padding: 0 var(--space-4); } }
+@media (max-width: 1359px) { .gf-kopf { grid-template-columns: 260px minmax(0, 1fr) minmax(300px, max-content); } .gf-knopf { padding: 0 var(--space-4); } }
 
 /* Pins am Modell: Punkt, Linie, Karte; liegen fest im Fenster (die Lage rechnet Gefuehrt.tsx aus der Kamera) */
 .pins { position: fixed; inset: 0; pointer-events: none; z-index: 8; }
@@ -406,7 +408,7 @@
 .pin-beheben:hover:not(:disabled) { color: var(--text); }
 .s-alltag { margin-left: var(--space-4); font-size: var(--text-7); color: var(--meta); }
 
-/* Rezept-Regal (F12 F5): Rezepte des Projekts und Vorlagen im Nutzerordner – nur Tokens, darum in beiden Farbwelten lesbar */
+/* Rezept-Regal: Rezepte des Projekts und Vorlagen im Nutzerordner – nur Tokens, darum in beiden Farbwelten lesbar */
 .rz { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-6) var(--space-5); border-top: 1px solid var(--border-2); min-height: 0; max-height: 38%; overflow: auto; }
 .rz-kopf { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); background: none; border: 0; padding: 0 var(--space-4); color: inherit; font: inherit; text-align: left; }
 .rz-kopf.statisch { cursor: default; }

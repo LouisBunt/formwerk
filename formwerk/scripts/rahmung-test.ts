@@ -1,6 +1,6 @@
 // Reine three.js-Mathe: echte Ansicht2-Methoden ohne Renderer, DOM oder CAD-Kern.
-// Seit F13 (A1) gibt es kein Bett mehr: „Alles zeigen“ richtet sich nur nach den sichtbaren Objekten, eine leere Szene
-// zeigt 20 × 20 cm um den Ursprung (LEERE_SZENE = 100 mm je Richtung).
+// Seit 0.8.6 (druckerfrei) gibt es kein Bett mehr: „Alles zeigen“ richtet sich nur nach den sichtbaren Objekten, eine
+// leere Szene zeigt 20 × 20 cm um den Ursprung (LEERE_SZENE = 100 mm je Richtung).
 // Aufruf: node scripts/rahmung-test.ts
 import assert from "node:assert/strict";
 import * as THREE from "three";

@@ -22,12 +22,13 @@ const PATH_AREAS = [
   [/^(formwerk\/src\/(skizze|loeser)\/|drittanbieter\/skizzenloeser\/)/, 'bereich:skizze'],
   [/^formwerk\/src\/(werkzeuge|befehle|analyse)\//, 'bereich:werkzeuge'],
   [/^formwerk\/src\/(erzeuger|vase|relief|stempel|text|rezepte)\//, 'bereich:erzeuger'],
+  [/^formwerk\/plugins\//, 'bereich:erzeuger'], // mitgelieferte Zell-Plugins (Vase, Gridfinity …)
   [/^formwerk\/src\/(netz|zerleger|umwandeln)\//, 'bereich:netz'],
   [/^formwerk\/src\/(import|export|daten)\//, 'bereich:datei'],
   [/^(formwerk\/src\/fern\/|formwerk\/electron\/fern\/|formwerk\/electron\/fernsteuerung\.cjs$|formwerk\/scripts\/(formwerk-cli|mcp-probe)\.ts$|formwerk\/vite\.fern\.config\.ts$)/, 'bereich:fern'],
   [/^(formwerk\/electron\/updater\.cjs$|formwerk\/scripts\/(release|setup-bauen|archiv-paket|lizenzen-sammeln)\.mjs$|formwerk\/scripts\/setup\/|formwerk\/build\/)/, 'bereich:paket'],
   [/^(formwerk\/src\/|formwerk\/electron\/|formwerk\/[^/]+\.html$)/, 'bereich:ui'],
-  [/^(\.github\/|scripts\/|skills\/|entwurf\/|[^/]+\.(md|yaml|yml)$|LICENSE-)/, 'bereich:infra'],
+  [/^(\.github\/|scripts\/|skills\/|docs\/|[^/]+\.(md|yaml|yml)$|LICENSE-)/, 'bereich:infra'],
 ];
 
 // Präfix einer Befehls-Id (`koerper.verrunden`) → Bereich.

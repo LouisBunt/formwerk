@@ -1,15 +1,15 @@
-// F5 Gehäuse – Plan (rein, ohne Kern): Bausteine je Teil in Einbaulage, Ablage auf dem Boden, Soll-Volumen
-// (entwurf/funktionen/F05 Endfassung §4.0–4.6; Plan „Ideen 1–10“ W2-4: D1 + v1).
+// Gehäuse – Plan (rein, ohne Kern): Bausteine je Teil in Einbaulage, Ablage auf dem Boden, Soll-Volumen
+// (v1).
 //
-// Boden (§4.1): Außenkörper = Rundquader Ba × Ta × Hb mit Bodenfase fb unten, minus Innenraum (Rundquader Bi × Ti ab b,
+// Boden: Außenkörper = Rundquader Ba × Ta × Hb mit Bodenfase fb unten, minus Innenraum (Rundquader Bi × Ti ab b,
 // 0,5 über Hb hinaus) = Schale. Dazu in EINEM `vereinen` die Anbauten (4 Dome Ø D von b − 0,01 bis Hb, 4 Zwickel,
 // Platinen-Säulen samt Bund, Ringwulste der Verschraubungen), dann in EINEM `abziehen` alle Werkzeuge (Domlöcher,
 // Öffnungen samt Freistich, Seitenschlitze, Säulenlöcher).
-// Deckel (§4.2): Platte Ba × Ta × d ab Hb mit Bodenfase an der Oberkante (beim Druck die Unterseite), Zentrierrand
+// Deckel: Platte Ba × Ta × d ab Hb mit Bodenfase an der Oberkante (beim Druck die Unterseite), Zentrierrand
 // = Rundquader(Bi − 2s, Ti − 2s) − Rundquader(… − 2tl), ausgeklinkt an den Domen (Ø D + 2s und Zwickel + s) und an
 // Kerben, 0,01 in die Platte; Rand und Platte vereinen, dann Senkungen, Deckel-Öffnungen und -Schlitze abziehen.
 //
-// Öffnungen (§4.3): Lage u längs der Wand (von außen gesehen nach rechts, 0 = Wandmitte), v = Höhe der Mitte über dem
+// Öffnungen: Lage u längs der Wand (von außen gesehen nach rechts, 0 = Wandmitte), v = Höhe der Mitte über dem
 // Innenboden; im Deckel x/y. Seitenwände bekommen Tropfen mit Spitze +Z (lochSystem mit oben = Druckrichtung), die
 // Verschraubung einen gekappten Tropfen (Kappe bei r + 0,5) und innen den Ringwulst (Tropfen, Spitze unten), das
 // Einbauteil bei Wand > tMax einen Freistich von innen bis zur Restwand tMax, die Kerbe ein U von der Oberkante (der
@@ -17,29 +17,24 @@
 // 45°-Spitzdach. Jede Öffnung hat einen Sperrbereich (Loch, Wulst, Freistich, Mutter/Bauteil, Ring-Ø); geprüft werden
 // Randzone, Boden, Dome/Ecken und Abstände untereinander (≥ 2·Linie) – Fehler mit Nummer und Namen sperren Enter.
 //
-// Drucklage (§2.4, §4.5, Plan §9 Frage 9): Teile entstehen in Drucklage, der Deckel umgedreht neben dem Boden. Der
-// Rahmen G1 lässt beim Bearbeiten die Platzierung der Objekte stehen – darum steckt die Anordnung des Deckels relativ
-// zum Boden (A_rel = T(Δ) · Rx 180°, Δ aus G8 anordnen) IM Deckel-Körper (einbacken), und beide Teile bekommen dieselbe
+// Drucklage: Teile entstehen in Drucklage, der Deckel umgedreht neben dem Boden. Der
+// Erzeuger-Rahmen lässt beim Bearbeiten die Platzierung der Objekte stehen – darum steckt die Anordnung des Deckels relativ
+// zum Boden (A_rel = T(Δ) · Rx 180°, Δ aus dem Anordnen) IM Deckel-Körper (einbacken), und beide Teile bekommen dieselbe
 // Platzierung O (Paar mittig um den Ursprung). So bleibt ein Deckel nach „Höhe 40 → 50“ auf dem Boden und rückt bei
-// „Breite 100 → 120“ mit, und Louis' eigenes Verschieben bleibt erhalten – genau F5 §2.6 P_neu = P_alt · A_alt⁻¹ · A_neu.
+// „Breite 100 → 120“ mit, und ein eigenes Verschieben des Nutzers bleibt erhalten: P_neu = P_alt · A_alt⁻¹ · A_neu.
 //
 // Soll-Volumen (Tests): analytisch, ohne Kern – Schale über A = W·T − (4 − π)·r², Bodenfase über Pappus, Dom + Zwickel
 // als Kreis-/Segment-Flächen, Löcher als Integral über das Radiusprofil, Öffnungen als Profilfläche × Wand (die Prüfungen
 // sorgen dafür, dass sich keine zwei Werkzeuge berühren und jedes ganz in der ebenen Wand liegt).
 
-import type { InfoZeile } from "../../befehle/rahmen.ts";
+import type { InfoZeile } from "../../api/befehl.ts";
 import { durchfuehrung, ringwulst, verschraubungLoch } from "../../daten/durchfuehrungen.ts";
-import { einbauteil, gewindeBereich, lochImModell, randFrei, wertText } from "../../daten/einbauteile.ts";
-import { groesseText, zahl as mm } from "../../daten/normteile.ts";
+import { einbauteil, gewindeBereich, groesseText, lochImModell, randFrei, STARTWERTE, wertText, zahl as mm } from "../../api/daten.ts";
 import { lochMitten, SPERR_ECKE, SPERR_ZUGABE } from "../../daten/platinen.ts";
-import { STARTWERTE } from "../../daten/startwerte.ts";
-import type { SkriptHilfe } from "../../fern/protokoll.ts";
-import type { Ebene, Matrix4, Primitiv, Vec3 } from "../../kern2/protokoll.ts";
-import { lochAufbau, lochSystem, SCHAFT_IN_TASCHE, type Segment, werkzeug as lochWerkzeug, werkzeuge as lochWerkzeuge, type Werkzeug as LochWerkzeug } from "../../werkzeuge/bohrgeometrie.ts";
-import { verschiebung } from "../../werkzeuge/mathe.ts";
-import { rundrechteckFlaeche, rundrechteckUmfang, type Stueck } from "../../werkzeuge/rundrechteck.ts";
-import type { Werkzeug } from "../../werkzeuge/werkzeugbau.ts";
-import type { PlanErgebnis } from "../typen.ts";
+import type { PlanErgebnis, SkriptHilfe } from "../../api/erzeuger.ts";
+import type { Ebene, Matrix4, Primitiv, Vec3, Werkzeug } from "../../api/kern.ts";
+import { lochAufbau, lochSystem, rundrechteckFlaeche, rundrechteckUmfang, SCHAFT_IN_TASCHE, type Segment, type Stueck, type LochWerkzeug, lochWerkzeug, lochWerkzeuge } from "../../api/geometrie.ts";
+import { verschiebung } from "../../api/mathe.ts";
 import {
   DECKEL_SCHLITZ_ABSTAND, DOM_IN_WAND, type GehaeuseMasse, type GehaeuseParameter, gehaeuseVorgaben, KANTE_SICHER, masseAbleiten, type OeffnungEintrag, oeffnungenText, oeffnungenVon,
   RANDZONE_ZUSCHLAG, SEITEN_NAMEN, schlitzRand, type Seite, UEBERSTAND, VERSENKT, type Wand, WAENDE, ZWICKEL_IN_WAND,
@@ -50,7 +45,7 @@ export type Lage = "nebeneinander" | "hintereinander" | "einzeln";
 export type P2 = [number, number];
 
 // Ebenes Profil aus Strecken und Bögen (Ebenen-Koordinaten u längs xRichtung, v längs normale × xRichtung), längs der
-// Normale um `hoehe` hochgezogen – für Formen, die G5 nicht hat (gekappter Tropfen, U der Kerbe, Schlitz mit Dach).
+// Normale um `hoehe` hochgezogen – für Formen, die der Werkzeugbau nicht hat (gekappter Tropfen, U der Kerbe, Schlitz mit Dach).
 // Gebaut wird exakt: kurve linie/bogen3 → regionen → hochziehen (nur Strecken: geschlossene Polylinie).
 export interface ProfilWerkzeug {
   art: "profil";
@@ -154,7 +149,7 @@ export interface GehaeuseSoll {
 const r6 = (x: number) => Math.round(x * 1e6) / 1e6;
 const Z: Vec3 = [0, 0, 1];
 const ebeneZ = (z: number): Ebene => ({ ursprung: [0, 0, z], normale: Z, xRichtung: [1, 0, 0] });
-// Kleinere Radien als 0,01 werden scharfe Ecken (wie ri in F5 §4.1) – sonst entstünden Mikroflächen
+// Kleinere Radien als 0,01 werden scharfe Ecken (wie ri) – sonst entstünden Mikroflächen
 const radius = (r: number) => (r > 0.01 ? r6(r) : 0);
 const rq = (z0: number, breite: number, tiefe: number, r: number, hoehe: number): Rundquader => ({ art: "rundquader", ebene: ebeneZ(z0), mitte: [0, 0], breite: r6(breite), tiefe: r6(tiefe), radius: radius(r), hoehe: r6(hoehe) });
 // Vorzeichen der Ecken in der Reihenfolge von masse.dom.mitten
@@ -258,11 +253,11 @@ export function profilFlaeche(stuecke: readonly Stueck[]): number {
 
 // Flächen der Grundformen
 export const tropfenFlaeche = (r: number) => ((3 * Math.PI) / 4 + 1) * r * r;
-export const KAPPE_UEBER_R = 0.5; // §4.3: Kappe bei r + 0,5
+export const KAPPE_UEBER_R = 0.5; // Kappe bei r + 0,5
 export const gekappterTropfenFlaeche = (r: number, kappe: number) => tropfenFlaeche(r) - (r * Math.SQRT2 - kappe) ** 2;
-export const RECHTECK_FLACH = 10; // §4.3: bis 10 mm Breite flache Decke, darüber 45°-Spitzdach
+export const RECHTECK_FLACH = 10; // bis 10 mm Breite flache Decke, darüber 45°-Spitzdach
 export const RECHTECK_RADIUS = 0.5;
-export const FREISTICH_ZUSCHLAG = 1; // §4.3: Freistich Ø Körper-Hüllkreis + 1
+export const FREISTICH_ZUSCHLAG = 1; // Freistich Ø Körper-Hüllkreis + 1
 const EINS_PLUS = 0.1; // Werkzeug-Enden im Innenraum leicht versetzt (zwei Werkzeuge einer Öffnung nie deckungsgleich)
 
 // ── Öffnungen ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -506,12 +501,12 @@ export function bereichAbstand(a: Bereich, b: Bereich): number {
 // Abstand eines Punkts von einem Bereich
 const punktAbstand = (b: Bereich, p: P2) => Math.hypot(Math.max(0, b.u0 - p[0], p[0] - b.u1), Math.max(0, b.z0 - p[1], p[1] - b.z1));
 
-// Freier Rand der Seitenöffnungen zu den Ecken: Dom (reicht D − 0,5 in den Innenraum) + Mindestwand (2 Linien, §4.3)
+// Freier Rand der Seitenöffnungen zu den Ecken: Dom (reicht D − 0,5 in den Innenraum) + Mindestwand (2 Linien)
 export const eckZone = (m: Pick<GehaeuseMasse, "dom" | "minWand">) => r6(m.dom.d - DOM_IN_WAND + m.minWand);
 // Freier Rand der Deckel-Öffnungen zu den Wänden: Zentrierrand (s + tl) + Mindestwand
 export const deckelRand = (m: Pick<GehaeuseMasse, "s" | "tl" | "minWand">) => r6(m.s + m.tl + Math.max(DECKEL_SCHLITZ_ABSTAND, m.minWand));
 
-// Alle Öffnungen planen und prüfen (§4.3 Abstände, §4.6)
+// Alle Öffnungen planen und prüfen (Abstände)
 export function oeffnungenPlanen(k: Kontext, liste: readonly OeffnungEintrag[]): { ok: true; oeffnungen: OeffnungPlan[] } | { ok: false; fehler: string } {
   const { m } = k;
   const aus: OeffnungPlan[] = [];
@@ -613,7 +608,7 @@ function saeulenPlanen(m: GehaeuseMasse, innenMax: number): { ok: true; saeulen:
   const [mx, my] = pl.mitte;
   const mitten = lochMitten(pl.lochbild, pl.lochMitte).map((p) => dreh(p, pl.drehung)).map(([x, y]) => [r6(mx + x), r6(my + y)] as P2);
   const [ux, uy] = dreh(pl.umriss, pl.drehung).map(Math.abs);
-  // Sperrumriss (§4.6): Platine + 0,5, Ecken R 3,5 = Kern-Rechteck ⊕ Kreis R 3,5
+  // Sperrumriss: Platine + 0,5, Ecken R 3,5 = Kern-Rechteck ⊕ Kreis R 3,5
   const R = SPERR_ECKE;
   const hx = ux / 2 + SPERR_ZUGABE - R, hy = uy / 2 + SPERR_ZUGABE - R;
   const kern: Bereich = { u0: mx - hx, u1: mx + hx, z0: my - hy, z1: my + hy };
@@ -629,7 +624,7 @@ function saeulenPlanen(m: GehaeuseMasse, innenMax: number): { ok: true; saeulen:
     const zb: Bereich = { u0: zw.ecke[0], u1: zw.ecke[0] + zw.groesse[0], z0: zw.ecke[1], z1: zw.ecke[1] + zw.groesse[1] };
     if (bereichAbstand(kern, zb) < R - 1e-9) return { ok: false, fehler: `${name} kollidiert mit Dom ${ECKEN_NAMEN[j]} (Zwickel)`, feld: "lochbild" };
   }
-  // Säulen: kein Berühren von Dom, Zwickel und Wand (Boolean ohne Tangenten, §1.3 Nr. 10)
+  // Säulen: kein Berühren von Dom, Zwickel und Wand (Boolean ohne Tangenten)
   const rs = pl.saeuleD / 2;
   for (const [i, p] of mitten.entries()) {
     const wer = `Säule ${i + 1}`;
@@ -657,7 +652,7 @@ function saeulenPlanen(m: GehaeuseMasse, innenMax: number): { ok: true; saeulen:
     const sys = lochSystem([mitte[0], mitte[1], oben], Z, { oben: Z }); // von oben: aZ = −1
     let segmente: Segment[];
     if (pl.bund) {
-      // Durchgang im Bund, Einsatz 1,0 tiefer, darunter der Schaft bis zur Lochtiefe (§3 „Auflage-Ø“)
+      // Durchgang im Bund, Einsatz 1,0 tiefer, darunter der Schaft bis zur Lochtiefe (Auflage-Ø)
       const e = pl.loch.einsatz!;
       const rd = pl.loch.schaft.d / 2;
       segmente = [
@@ -673,7 +668,7 @@ function saeulenPlanen(m: GehaeuseMasse, innenMax: number): { ok: true; saeulen:
 
 // ── Plan ──────────────────────────────────────────────────────────────────────────────────────────────────
 
-// Regel 4 (§4.0): aufeinanderfolgende Punkte mit Abstand < 1e-4 fallen weg, ein Baustein ohne Fläche (< 1e-6 mm²)
+// Regel 4: aufeinanderfolgende Punkte mit Abstand < 1e-4 fallen weg, ein Baustein ohne Fläche (< 1e-6 mm²)
 // entfällt mit Hinweis. Beide Kerne bauen danach gleich (eine Polylinie mit doppeltem Punkt wirft auf WASM).
 export const PUNKT_ABSTAND = 1e-4;
 export const FLAECHE_MIN = 1e-6;
@@ -768,7 +763,7 @@ export function gehaeusePlan(p: GehaeuseParameter): PlanErgebnis<GehaeusePlan> {
   };
   const deckelWerkzeuge: GehWerkzeug[] = [...oeffnungen.filter((x) => !seite(x)).flatMap((x) => x.werkzeuge), ...(schlitze?.werkzeuge.filter((w) => w.art === "quader") ?? [])];
 
-  // Ablage (§4.5, F13 ohne Bett): Boden links, Deckel umgedreht rechts daneben, das Paar mittig um den Ursprung
+  // Ablage (ohne Bett): Boden links, Deckel umgedreht rechts daneben, das Paar mittig um den Ursprung
   const an = paarAnordnen(ba);
   const druck = umgedreht(an.delta[0], an.delta[1], r6(hb + d));
 
@@ -785,7 +780,7 @@ export function gehaeusePlan(p: GehaeuseParameter): PlanErgebnis<GehaeusePlan> {
   };
   bereinigePlan(plan, hinweise);
   plan.soll = sollVolumen(plan);
-  // Volumen statt Gewicht (F13 §D2): analytisches Soll der beiden Teile in cm³
+  // Volumen statt Gewicht: analytisches Soll der beiden Teile in cm³
   const cm3 = (v: number) => mm(Math.round(v / 100) / 10);
   const info: InfoZeile[] = [
     ...a.info,
@@ -938,9 +933,9 @@ export function sollVolumen(pl: Omit<GehaeusePlan, "soll">): GehaeuseSoll {
   return { schale, bodenfase, anbauten, domLoch, oeffnungen, wuelste, schlitze, saeulen, saeulenLoch, boden, platte, rand, ausklinkung, deckelLoch, deckelOeffnungen, deckelSchlitze, deckel };
 }
 
-// ── Skript-Hilfe (§1.3 Nr. 6, §5.2) – rein, damit befehle/skript.ts sie ohne Kreisimport einbinden kann ──────
+// ── Skript-Hilfe – rein, damit befehle/skript.ts sie ohne Kreisimport einbinden kann ──────
 
-// Erwartung eines Beispiels mit den Startwerten (F13): Volumen beider Teile (analytisches Soll des Plans) und Hülle in
+// Erwartung eines Beispiels mit den Startwerten: Volumen beider Teile (analytisches Soll des Plans) und Hülle in
 // der Welt (beide Teile stehen an der Platzierung O, der Deckel trägt seine Anordnung im Körper)
 export function beispielErwartet(abweichung: Partial<GehaeuseParameter>) {
   const r = gehaeusePlan({ ...gehaeuseVorgaben(), ...abweichung });
@@ -953,7 +948,7 @@ export function beispielErwartet(abweichung: Partial<GehaeuseParameter>) {
   return { volumen: r6(r.plan.soll.boden + r.plan.soll.deckel), min, max, plan: r.plan };
 }
 
-// Beispiel 2: Louis' Abnahme-Gehäuse (F5 §11.2) – ST-M16 hinten, 2 × Thonkiconn + Poti 9 vorne, Rechteck 10 × 5 links
+// Beispiel 2: ein Gehäuse mit vielen Öffnungen – ST-M16 hinten, 2 × Thonkiconn + Poti 9 vorne, Rechteck 10 × 5 links
 // (USB-C), Seitenlüftung, Pi-Lochbild
 export const BEISPIEL_OEFFNUNGEN: OeffnungEintrag[] = [
   { typ: "verschraubung", seite: "hinten", u: 0, v: 18, teil: "M16" },

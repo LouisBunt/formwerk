@@ -1,10 +1,10 @@
-// Fernsteuerung in der Oberfläche 2.0 (kritik §4.8): verbindet den Port des Hauptprozesses (das Preload reicht ihn
+// Fernsteuerung in der Oberfläche 2.0: verbindet den Port des Hauptprozesses (das Preload reicht ihn
 // weiter wie den Kern-Port), meldet die Methoden an – Szene, Auswahl, Verlauf, Projekt … aus fern/methoden-szene.ts,
 // die Fern-Befehle (befehl.*) aus fern/methoden-befehl.ts, Objekt ändern und Stapel aus fern/methoden-stapel.ts,
 // Kamera und Bild hier, weil sie die 3D-Ansicht brauchen –
 // und sammelt Seitenfehler als Meldungen. Geht eine Verbindung weg, endet ihr offener Fernbefehl mit ihr.
 // Nutzer und Fernsteuerung arbeiten nebeneinander: ändernde Fern-Aufrufe laufen nacheinander (Sperre im Verteiler,
-// `fernBelegt` zeigt sie an), die Oberfläche bleibt bedienbar und Louis kann zuschauen.
+// `fernBelegt` zeigt sie an), die Oberfläche bleibt bedienbar und der Nutzer kann zuschauen.
 // Lädt die Seite neu, fordert die neue einen neuen Port an; offene Aufrufe beendet der Hauptprozess.
 
 import { effect } from "@preact/signals";
@@ -67,8 +67,8 @@ function ansichtMethodenAnmelden() {
     return kameraBild(setzen ? await a.kameraSetzen(p, p.uebergang === true) : a.kameraLesen());
   });
 
-  // F12 D4: Prüfbild – Kacheln, Ortho mit mm/px, Isolieren, Hervorheben, Schnitt, Gelenk, Gitter, Lineal, Maße; Standard
-  // 640×480 (≈ 410 Bild-Token), raster bzw. Kacheln 1024×768 (F12 §2.5). Louis' Kamera und Auswahl bleiben.
+  // Prüfbild – Kacheln, Ortho mit mm/px, Isolieren, Hervorheben, Schnitt, Gelenk, Gitter, Lineal, Maße; Standard
+  // 640×480 (≈ 410 Bild-Token), raster bzw. Kacheln 1024×768. Kamera und Auswahl des Nutzers bleiben.
   internAnmelden("_intern.bild", true, async (roh, kx) => {
     const p = paramsGeprueft("ansicht.bild", (roh as { params?: unknown } | null)?.params);
     const a = ansicht();
@@ -80,14 +80,14 @@ function ansichtMethodenAnmelden() {
     return { png: r.png, breite: r.breite, hoehe: r.hoehe, kamera: kacheln.length === 1 ? kacheln[0]!.kamera : kameraBild(a.kameraLesen()), kacheln, stand: standBild, ...(r.warnungen.length && { warnungen: r.warnungen }) };
   });
 
-  // F12 D4: Louis' Ansicht – Ortho/Raster (Einstellungen wie das Menü Ansicht), eine Hervorhebung für dauerS
+  // Ansicht des Nutzers – Ortho/Raster (Einstellungen wie das Menü Ansicht), eine Hervorhebung für dauerS
   methodeAnmelden("ansicht.anzeige", async (p, kx) => {
     const a = ansicht();
     const warnungen: string[] = [];
     if (p.projektion !== undefined) einstellen("ortho", p.projektion === "ortho");
     if (p.raster !== undefined) einstellen("rasterZeigen", p.raster);
-    if (p.projektion !== undefined || p.raster !== undefined) warnungen.push("Ortho und Raster sind gespeichert – sichtbar wirken sie mit F13 (unendliches Raster, Ortho-Kamera)");
-    if (p.lineal !== undefined || p.masse !== undefined) warnungen.push("Lineal und Maße in der Ansicht kommen mit F13 – im Prüfbild gibt es sie schon (formwerk_bild {lineal, masse})");
+    if (p.projektion !== undefined || p.raster !== undefined) warnungen.push("Ortho und Raster sind als Einstellung der Ansicht gespeichert");
+    if (p.lineal !== undefined || p.masse !== undefined) warnungen.push("Lineal und Maße schaltet ansicht.anzeige nicht – im Prüfbild gibt es sie (formwerk_bild {lineal, masse})");
     let bisMs: number | undefined;
     let hervorgehoben: number | undefined;
     if (p.hervorheben) {
@@ -112,7 +112,7 @@ function ansichtMethodenAnmelden() {
   });
 }
 
-// Eine Hervorhebung in Louis' Ansicht (ansicht.anzeige) – eine neue ersetzt die alte
+// Eine Hervorhebung in der Ansicht des Nutzers (ansicht.anzeige) – eine neue ersetzt die alte
 let hervorhebungWeg: (() => void) | null = null;
 
 // ── Port ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -133,7 +133,7 @@ async function anfrageBearbeiten(p: MessagePort, m: Extract<PortAnOberflaeche, {
   const steuerung = new AbortController();
   laufend.set(m.nr, steuerung);
   const client: FernClientInfo = { id: m.client?.id ?? 0, name: m.client?.name ?? "unbekannt", cwd: m.client?.cwd ?? null };
-  // F12 B5: Fortschritt über den Port – der Kleber reicht ihn als $/fortschritt an die Verbindung weiter
+  // Fortschritt über den Port – der Kleber reicht ihn als $/fortschritt an die Verbindung weiter
   const fortschritt = (anteil: number | undefined, text: string) => {
     if (!steuerung.signal.aborted) senden(p, { art: "fortschritt", nr: m.nr, ...(anteil !== undefined && { anteil }), text });
   };
@@ -182,17 +182,17 @@ export function fernsteuerungStarten(): void {
   gestartet = true;
   methodenSzeneAnmelden({ nachLaden: () => setTimeout(() => aktiveAnsicht2()?.alles(), 300) });
   methodenBefehlAnmelden(); // nach katalogAnmelden (start.tsx): hängt auch die Skript-Hilfen an die Befehle
-  methodenStapelAnmelden(); // F12 B: objekt.aendern, stapel.ausfuehren
-  methodenRezeptAnmelden(); // F12 F: Rezepte
-  aufnahmeAnmelden(); // F12 F2: rezept.aufnehmen/beenden
+  methodenStapelAnmelden(); // objekt.aendern, stapel.ausfuehren
+  methodenRezeptAnmelden(); // Rezepte
+  aufnahmeAnmelden(); // rezept.aufnehmen/beenden
   regalEinrichten(); // Rezept-Regal im Nutzerordner (Preload)
-  methodenMessenAnmelden(); // F12 D3: messen
+  methodenMessenAnmelden(); // messen
   methodenKollisionAnmelden(); // 1.1: kollisionen.pruefen
   ansichtMethodenAnmelden();
-  erzeugerMethodenAnmelden(); // erzeuger.setzen (G1)
-  methodenLiveAnmelden(); // F12 E5: live.lesen/setzen/auftrag/freigeben/uebergabe (auch in der unsichtbaren Instanz: aktiv false)
-  liveAppStarten(); // Zeiger, Schrittleiste, Haken im Verteiler – nur in Louis' Fenster
-  startprojektEinhaengen(); // `formwerk teil.3mf`, Doppelklick, zweiter Start mit Datei – nur in Louis' Fenster
+  erzeugerMethodenAnmelden(); // erzeuger.setzen
+  methodenLiveAnmelden(); // live.lesen/setzen/auftrag/freigeben/uebergabe (auch in der unsichtbaren Instanz: aktiv false)
+  liveAppStarten(); // Zeiger, Schrittleiste, Haken im Verteiler – nur im sichtbaren Fenster
+  startprojektEinhaengen(); // `formwerk teil.3mf`, Doppelklick, zweiter Start mit Datei – nur im sichtbaren Fenster
   internAnmelden("_intern.dateiImport", true, importFern); // datei.importieren (werkzeuge/datei.ts)
   window.addEventListener("error", (e) => meldungAufnehmen("fehler", "seite", String(e.message)));
   window.addEventListener("unhandledrejection", (e) => meldungAufnehmen("fehler", "seite", String(e.reason?.message ?? e.reason)));

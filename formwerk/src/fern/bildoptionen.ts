@@ -1,4 +1,4 @@
-// Prüfbild-Optionen auflösen (F12 D4), DOM-frei: Namen und Aliase → Ids, Teile (Tag, Abfrage, Rolle) → Tags je Objekt,
+// Prüfbild-Optionen auflösen, DOM-frei: Namen und Aliase → Ids, Teile (Tag, Abfrage, Rolle) → Tags je Objekt,
 // Schnitt → Ebene (Normale, Ursprung), Gelenk → die Platzierung der Klappe nur fürs Bild, raster → vier Kacheln. Das
 // Bild selbst rechnet app/ansicht/pruefbild.ts in der Oberfläche; hier steht, was sich ohne three.js prüfen lässt
 // (Test: scripts/fern-messen-test.ts).
@@ -122,7 +122,7 @@ export async function hervorhebungAufloesen(liste: Hervor, kx: FernKontext): Pro
   }
   for (const t of await teileAufloesen(teile, kx)) {
     if (t.art === "element") {
-      objekte.push(t.objekt); // F11 B7: ein Skizzenelement hebt seine Skizze hervor
+      objekte.push(t.objekt); // ein Skizzenelement hebt seine Skizze hervor
       continue;
     }
     const je = t.art === "flaeche" ? flaechen : kanten;

@@ -1,4 +1,4 @@
-// VA: Suche → sechs Regler → echte Vorschau → ein Schritt → Parameter ändern.
+// Vase: Suche → sechs Regler → echte Vorschau → ein Schritt → Parameter ändern.
 import { expect, test } from "@playwright/test";
 import { appStarten, fw, type Sitzung } from "./app.ts";
 

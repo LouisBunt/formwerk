@@ -1,6 +1,6 @@
-// MCP 2.0 Abschnitt A (entwurf/funktionen/F12-mcp2.md §A, Tests A1–A5): Werkzeugliste nach §2.2 mit Annotationen
-// laut §A5 und strikten Schemas, Budgets und Seiten, Zahlen ohne Tausendertrenner, die 24-KB-Grenze, Fehler in drei
-// Teilen mit genau einem nächsten Schritt (Tippfehler, Alias, Namen, Abfragen), Versionsabgleich mit einer
+// MCP-Werkzeuge (docs/fernsteuerung.md#mcp-werkzeuge, Form der Antworten: #antworten): Werkzeugliste mit Annotationen
+// nach Wirkungsklasse und strikten Schemas, Budgets und Seiten, Zahlen ohne Tausendertrenner, die 24-KB-Grenze, Fehler
+// in drei Teilen mit genau einem nächsten Schritt (Tippfehler, Alias, Namen, Abfragen), Versionsabgleich mit einer
 // Attrappen-App (Sidecar, list_changed, Protokoll 1, Fähigkeiten, lesende starten nie), outputSchema gegen echte
 // Ergebnisse (alle Skript-Beispiele über formwerk_befehl), STRUKTUR_SICHTBAR, Hilfe/Ressourcen/Prompts nennen nur
 // Echtes und ihre Beispiele laufen, Elicitation und Messprotokoll.
@@ -52,21 +52,22 @@ grundwerkzeugeAnmelden();
 (await import("../src/werkzeuge/transform.ts")).transformAnmelden();
 (await import("../src/werkzeuge/export.ts")).exportAnmelden();
 bohrungAnmelden();
+(await import("../src/werkzeuge/loch.ts")).lochAnmelden();
 (await import("../src/erzeuger/magnet/befehl.ts")).magnetAnmelden();
 (await import("../src/erzeuger/bajonett/befehl.ts")).bajonettAnmelden();
 (await import("../src/erzeuger/scharnier/befehl.ts")).scharnierAnmelden();
-(await import("../src/erzeuger/vase/befehl.ts")).vaseAnmelden();
+await (await import("./zellen-plugin.ts")).zellenPluginLaden("vase"); // die Vase ist ein Zell-Plugin (plugins/vase)
 (await import("../src/stempel/befehl.ts")).stempelAnmelden();
 (await import("../src/erzeuger/inlay/befehl.ts")).inlayAnmelden();
 (await import("../src/werkzeuge/ausschnitt.ts")).ausschnittAnmelden();
-(await import("../src/werkzeuge/armierung.ts")).armierungAnmelden(); // F9
+(await import("../src/werkzeuge/armierung.ts")).armierungAnmelden(); // Armierung
 (await import("../src/erzeuger/gehaeuse/befehl.ts")).gehaeuseAnmelden();
 (await import("../src/relief/befehl.ts")).reliefAnmelden();
-(await import("../src/erzeuger/gridfinity/befehl.ts")).gridfinityAnmelden();
+await (await import("./zellen-plugin.ts")).zellenPluginLaden("gridfinity"); // Zell-Plugin (plugins/gridfinity)
 (await import("../src/werkzeuge/ebenen.ts")).ebenenBefehleAnmelden();
 (await import("../src/zerleger/befehl.ts")).zerlegerAnmelden(); // 0.95 STL-Zerleger
 (await import("../src/werkzeuge/kollision.ts")).kollisionAnmelden(); // 1.1 Kollisionen prüfen
-(await import("../src/skizze/befehle.ts")).skizzenBefehleAnmelden(); // F11 B7: Skizzenbefehle fernfähig
+(await import("../src/skizze/befehle.ts")).skizzenBefehleAnmelden(); // Skizzenbefehle fernfähig
 if (!(await (await import("../src/skizze/modell.ts")).loeserLaden())) throw new Error("Löser lädt nicht");
 regionenStarten();
 (await import("../src/app/ebenen.ts")).ebenenStarten();
@@ -149,7 +150,7 @@ async function koerperEinfuegen(name: string, handle: number): Promise<SzObjekt>
 }
 const quaderEinfuegen = async (name: string, ecke: [number, number, number], groesse: [number, number, number]) => koerperEinfuegen(name, (await k().anfrage("primitiv", { def: { art: "quader", ecke, groesse } })).koerper);
 
-// Die Klassen der Werkzeuge nach F12 §A5 (die Tabelle der Spezifikation, hier festgehalten)
+// Die Klassen der Werkzeuge (Spalte „Art“ in docs/fernsteuerung.md#mcp-werkzeuge, hier festgehalten)
 const KLASSE: Record<string, keyof typeof KLASSEN_HINWEISE> = {
   formwerk_status: "lesen", formwerk_hilfe: "lesen", formwerk_befehle: "lesen", formwerk_szene: "lesen", formwerk_objekt_info: "lesen", formwerk_teile_suchen: "lesen", formwerk_messen: "lesen", formwerk_kollisionen: "lesen", formwerk_bild: "lesen", formwerk_meldungen: "lesen", formwerk_warten: "lesen",
   formwerk_ansicht: "ansicht", formwerk_live: "ansicht", formwerk_auswahl: "auswahl",
@@ -158,10 +159,10 @@ const KLASSE: Record<string, keyof typeof KLASSEN_HINWEISE> = {
   formwerk_einstellungen: "einstellung",
 };
 
-// ══ A1: Werkzeuge, Annotationen, Größe, druckerfrei ══════════════════════════════════════════════════════
+// ══ Werkzeuge, Annotationen, Größe, druckerfrei ══════════════════════════════════════════════════════════
 
-await test("Werkzeuge nach §2.2: 25 geplant, die gebauten registriert (Methoden da), die ausstehenden ohne Methoden", async () => {
-  assert.equal(Object.keys(WERKZEUG_METHODEN).length, 26); // 25 nach §2.2, dazu 1.1 formwerk_kollisionen
+await test("Werkzeuge: 25 geplant, die gebauten registriert (Methoden da), die ausstehenden ohne Methoden", async () => {
+  assert.equal(Object.keys(WERKZEUG_METHODEN).length, 26); // die 25 ursprünglichen, dazu 1.1 formwerk_kollisionen
   assert.deepEqual(Object.keys(KLASSE).sort(), Object.keys(WERKZEUG_METHODEN).sort());
   for (const [w, m] of Object.entries(WERKZEUG_METHODEN)) {
     if (AUSSTEHEND.has(w)) assert.ok(m.some((x) => !Object.hasOwn(METHODEN, x)), `${w}: Methoden sind da – Werkzeug bauen und aus AUSSTEHEND nehmen`);
@@ -173,21 +174,22 @@ await test("Werkzeuge nach §2.2: 25 geplant, die gebauten registriert (Methoden
   assert.deepEqual(tools.map((t) => t.name).sort(), [...WERKZEUG_NAMEN].sort());
   for (const t of tools) {
     assert.ok(t.title && t.title.length > 3, `${t.name}: Titel`);
-    assert.deepEqual(t.annotations, KLASSEN_HINWEISE[KLASSE[t.name]!], `${t.name}: Annotationen nach §A5`);
+    assert.deepEqual(t.annotations, KLASSEN_HINWEISE[KLASSE[t.name]!], `${t.name}: Annotationen nach Klasse`);
     assert.equal(t.annotations?.openWorldHint, false, t.name);
     assert.equal((t.inputSchema as { additionalProperties?: unknown }).additionalProperties, false, `${t.name}: strikt`);
     assert.ok((t.description ?? "").length <= 700, `${t.name}: Beschreibung ${t.description?.length} > 700`);
     assert.equal(t.outputSchema?.type, "object", `${t.name}: outputSchema`);
   }
-  // Review rezepte: beim Kürzen darf keine Beschreibung die eines anderen Werkzeugs werden (formwerk_meldungen trug die von formwerk_bild)
+  // beim Kürzen darf keine Beschreibung die eines anderen Werkzeugs werden (formwerk_meldungen trug die von formwerk_bild)
   const beschreibung = (n: string) => tools.find((t) => t.name === n)?.description ?? "";
   assert.match(beschreibung("formwerk_meldungen"), /Meldungen/);
   assert.match(beschreibung("formwerk_bild"), /Prüfbild/);
   const anfaenge = tools.map((t) => (t.description ?? "").slice(0, 40));
   assert.equal(new Set(anfaenge).size, anfaenge.length, "zwei Werkzeuge mit gleicher Beschreibung");
   const groesse = JSON.stringify({ tools }).length;
-  // F12 §2.5: ≤ 22 KB für die 25 Werkzeuge aus §2.2 (1.1: Werkzeugtexte gekürzt, Einzelheiten in formwerk_hilfe); mit
-  // dem 26. (formwerk_kollisionen, 1.1) 23 KB, bis Louis die Grenze festlegt – Neues muss hineinpassen
+  // Testgrenze für tools/list: ≤ 22 KB für die 25 ursprünglichen Werkzeuge (1.1: Werkzeugtexte gekürzt, Einzelheiten in
+  // formwerk_hilfe); mit dem 26. (formwerk_kollisionen, 1.1) 23 KB, bis die Grenze neu festgelegt ist – Neues muss
+  // hineinpassen
   assert.ok(groesse <= 23 * KB, `tools/list ${groesse} Zeichen > 23 KB`);
   assert.ok(ANLEITUNG.length <= 1536, `Anleitung ${ANLEITUNG.length} > 1,5 KB`);
   assert.equal(m.client.getInstructions(), ANLEITUNG);
@@ -199,7 +201,7 @@ await test("Werkzeuge nach §2.2: 25 geplant, die gebauten registriert (Methoden
   console.log(`  tools/list ${groesse} Zeichen, Anleitung ${ANLEITUNG.length}`);
 });
 
-// ══ A2: Budgets, Seiten, Zahlen, harte Grenze ════════════════════════════════════════════════════════════
+// ══ Budgets, Seiten, Zahlen, harte Grenze ════════════════════════════════════════════════════════════════
 
 await test("Budgets: 30 Objekte → szene ≤ 2 KB mit weiter; Seiten lückenlos; 400 Flächen → objekt_info seitenweise ≤ 8 KB", async () => {
   await neueSzene();
@@ -294,7 +296,7 @@ await test("Große Baugruppe (300 Gruppen, 600 gewählte Teile): formwerk_szene 
   assert.equal(c.weiter, undefined);
 });
 
-await test("Schnappschuss: ändert Louis die Szene, während die Kern-Infos laufen, nennt szene den Stand der gelieferten Objekte; lokal = lokales Volumen", async () => {
+await test("Schnappschuss: ändert der Nutzer die Szene, während die Kern-Infos laufen, nennt szene den Stand der gelieferten Objekte; lokal = lokales Volumen", async () => {
   await neueSzene();
   const m = await mcp();
   const neu = await quaderEinfuegen("Frisch", [0, 0, 0], [10, 10, 10]); // Info noch nicht im Zwischenspeicher
@@ -307,7 +309,7 @@ await test("Schnappschuss: ändert Louis die Szene, während die Kern-Infos lauf
     if (art === "info" && !einmal) {
       einmal = true;
       const z = zustand.peek();
-      uebernehmen("Louis wählt", { ...z, auswahl: { objekte: [neu.id], teile: [] } }, true); // neuer Stand mitten im Lesen
+      uebernehmen("Nutzer wählt", { ...z, auswahl: { objekte: [neu.id], teile: [] } }, true); // neuer Stand mitten im Lesen
     }
     return p;
   } as KernV2["anfrage"];
@@ -373,14 +375,15 @@ await test("Harte Grenze: kappen kürzt die längste Liste, gültiges JSON, mehr
   assert.equal(b.neu.length, 100, "alle Objekte bleiben – der Rest als Id");
   assert.equal(b.neu.at(-1), "o99");
   assert.match(b.gekuerzt, /^neu: \d+ von 100 ganz, der Rest als Id$/);
-  // Review D: ohne kürzbare Liste (ein langer Text-Parameter, bis 64 KB) hält die Grenze trotzdem – gültiges JSON mit Vermerk
+  // ohne kürzbare Liste (ein langer Text-Parameter, bis 64 KB) hält die Grenze trotzdem – gültiges JSON mit
+  // Vermerk
   const lang = kappen({ id: "a", parameter: { text: "x".repeat(40_000), name: "kurz" } }, 24 * KB);
   assert.ok(JSON.stringify(lang.wert).length <= 24 * KB, `Text ${JSON.stringify(lang.wert).length} > 24 KB`);
   assert.match(String((lang.wert as Record<string, unknown>).gekuerzt), /^parameter\.text: Text auf \d+ von 40000 Zeichen gekürzt$/);
   assert.equal((lang.wert as { parameter: { name: string } }).parameter.name, "kurz");
 });
 
-// ══ A3: Fehler mit Lösungshinweis ═══════════════════════════════════════════════════════════════════════
+// ══ Fehler mit Lösungshinweis ═══════════════════════════════════════════════════════════════════════════
 
 await test("Fehler: jede Meldung drei Teile mit genau einer „→“-Zeile (alle Kürzel); Anforderung nur kurz", () => {
   const kuerzel = [...Object.keys(FEHLER), "keine_instanz", "verbindung_weg", "start_fehlgeschlagen", "version"];
@@ -454,7 +457,7 @@ await test("Namen statt Ids: eindeutig → geht, mehrdeutig → Kandidaten, unbe
   await m.schliessen();
 });
 
-// ══ A4: Versionsabgleich und Start ═══════════════════════════════════════════════════════════════════════
+// ══ Versionsabgleich und Start ═══════════════════════════════════════════════════════════════════════════
 
 await test("Versionsabgleich: Sidecar ohne Verbindung, fehlende Methode → Werkzeug aus + list_changed + Hinweis einmal/Status immer", async () => {
   const ohneKamera = METHODEN_NAMEN.filter((x) => x !== "ansicht.kamera");
@@ -486,7 +489,7 @@ await test("Versionsabgleich: Sidecar ohne Verbindung, fehlende Methode → Werk
   const neu = await mcp({ verbinden: async () => direkt({ ...HALLO, version: "99.0.0" }) });
   assert.match(textVon(await neu.rufen("formwerk_szene")), /Hinweis: MCP 9\.9\.9 älter als Formwerk 99\.0\.0 – Sitzung neu verbinden \(\/mcp\)/);
   await neu.schliessen();
-  assert.equal(abgleichen({ version: "1.0.0", protokoll: 2, methoden: [...METHODEN_NAMEN] }, "1.0.0", WERKZEUG_NAMEN).hinweis, null);
+  assert.equal(abgleichen({ version: "1.0.0", protokoll: FERN_PROTOKOLL, methoden: [...METHODEN_NAMEN] }, "1.0.0", WERKZEUG_NAMEN).hinweis, null);
   assert.deepEqual([...sichtbar(["formwerk_app", "formwerk_szene"], [])], ["formwerk_app"]);
 });
 
@@ -502,7 +505,7 @@ await test("Protokoll 1 (0.8.x läuft noch): nur status/app/hilfe, alles andere 
   const st = await m.rufen("formwerk_status");
   ok(st, "status");
   assert.equal((st.structuredContent as E.StatusKurz).protokoll, 1);
-  assert.deepEqual((st.structuredContent as E.StatusKurz).hinweise, ["Formwerk 0.8.0 spricht Protokoll 1 – bitte neu starten (installiert ist 0.8.7)"]);
+  assert.deepEqual((st.structuredContent as E.StatusKurz).hinweise, [`Formwerk 0.8.0 spricht Fern-Protokoll 1, diese Brücke ${FERN_PROTOKOLL} – App und Brücke auf denselben Stand bringen (Formwerk neu starten; installiert ist 0.8.7)`]);
   ok(await m.rufen("formwerk_hilfe"), "hilfe");
   const sz = await m.rufen("formwerk_szene");
   assert.match(textVon(sz), /^Fehler version: Formwerk 0\.8\.0 spricht Protokoll 1 – bitte neu starten \(installiert ist 0\.8\.7\)/);
@@ -537,7 +540,7 @@ await test("Fähigkeiten: reine Ausgabe-Option fehlt → weggelassen mit Vermerk
   await m2.schliessen();
 });
 
-// ══ A2: outputSchema gegen echte Ergebnisse, STRUKTUR_SICHTBAR ═══════════════════════════════════════════
+// ══ outputSchema gegen echte Ergebnisse, STRUKTUR_SICHTBAR ═══════════════════════════════════════════════
 
 // Ein Skript-Beispiel über den MCP: frische Szene, Aufbau (neue Objekte wählen), Kanten als Abfrage in der Auswahl
 async function beispielUeberMcp(rufen: (n: string, a: Record<string, unknown>) => Promise<Antwort>, id: string, b: SkriptBeispiel): Promise<Antwort> {
@@ -619,6 +622,21 @@ await test("outputSchema der lesenden Werkzeuge an echten Szenen; STRUKTUR_SICHT
   assert.ok(fase.ablauf?.length && fase.beispiele?.length && fase.vorher, "hilfe: Ablauf, Beispiel, Voraussetzung");
   assert.doesNotMatch(JSON.stringify(fase), /Taste/, "ohne Tastenwissen");
   assert.equal((hilfe.structuredContent as E.BefehleKurz).befehle!.find((b) => b.id === "datei.speichern")?.stattdessen, "formwerk_projekt", "stattdessen als Werkzeugname");
+  // detail „felder“: die Parameter-Felder als Kurztext (Name, Typ, Pflicht/Vorgabe, Grenzen) statt des JSON-Schemas;
+  // detail „schema“ bleibt wie es war
+  const felder = await pruefen("formwerk_befehle", { ids: ["koerper.zylinder", "koerper.boolean"], detail: "felder" }, E.BefehleKurz, 3 * KB);
+  const fz = felder.structuredContent as E.BefehleKurz & { ohneSchema?: string[] };
+  assert.deepEqual(fz.befehle!.map((b) => b.id), ["koerper.zylinder"]);
+  assert.deepEqual(fz.ohneSchema, ["koerper.boolean"]);
+  assert.ok((fz.befehle![0] as { felder?: string[] }).felder?.some((z) => /^ *hoehe +Zahl +Pflicht/.test(z)), "felder je Befehl");
+  const text = (felder.content as { type: string; text?: string }[]).map((c) => c.text ?? "").join("\n");
+  assert.match(text, /^ +radius +Zahl >0 ≤10000 +optional/m);
+  assert.match(text, /koerper\.boolean: kein parameter-Schema/);
+  assert.doesNotMatch(text, /"\$schema"|"properties"/, "kein JSON-Schema im Text");
+  const json = await m.rufen("formwerk_befehle", { ids: ["koerper.zylinder"], detail: "schema" });
+  ok(json, "detail schema");
+  assert.ok((json.structuredContent as { befehle: { parameter?: unknown }[] }).befehle[0]!.parameter, "schema: weiter das JSON-Schema");
+  assert.ok(JSON.stringify(felder.structuredContent).length < JSON.stringify(json.structuredContent).length, "felder kürzer als schema");
   await pruefen("formwerk_meldungen", {}, E.MeldungenKurz, 2 * KB);
   await pruefen("formwerk_status", {}, E.StatusKurz, 1 * KB);
   await pruefen("formwerk_hilfe", {}, E.HilfeKurz, 1 * KB);
@@ -635,7 +653,7 @@ await test("outputSchema der lesenden Werkzeuge an echten Szenen; STRUKTUR_SICHT
   await s.schliessen();
 });
 
-// ══ A6: Hilfe, Ressourcen, Prompts ═══════════════════════════════════════════════════════════════════════
+// ══ Hilfe, Ressourcen, Prompts ═══════════════════════════════════════════════════════════════════════════
 
 // Werkzeug-, Befehls- und Methodennamen in einem Text
 const werkzeugeIn = (t: string) => [...new Set(t.match(/\bformwerk_[a-z_]+/g) ?? [])];
@@ -702,9 +720,9 @@ await test("Ressourcen lesbar (Anleitung, Hilfe, Befehle, Befehl, Szene, Objekt)
   await m.schliessen();
 });
 
-// ══ A5: Elicitation, Messprotokoll ═══════════════════════════════════════════════════════════════════════
+// ══ Elicitation, Messprotokoll ═══════════════════════════════════════════════════════════════════════════
 
-await test("Elicitation: kann der Client fragen, fragt der MCP Louis vor verwerfen – Nein = nichts, Ja = weiter; ohne Fähigkeit wie bisher", async () => {
+await test("Elicitation: kann der Client fragen, fragt der MCP den Nutzer vor verwerfen – Nein = nichts, Ja = weiter; ohne Fähigkeit wie bisher", async () => {
   let antwort: "accept" | "decline" = "decline";
   const fragen: string[] = [];
   const m = await mcp({}, { capabilities: { elicitation: {} } });
@@ -715,7 +733,7 @@ await test("Elicitation: kann der Client fragen, fragt der MCP Louis vor verwerf
   await neueSzene();
   ok(await m.rufen("formwerk_befehl", { id: "koerper.quader", antworten: ["@0,0,0", "10 10", "10"] }));
   const nein = await m.rufen("formwerk_projekt", { aktion: "neu", verwerfen: true });
-  assert.match(textVon(nein), /^Fehler verboten: Louis möchte nichts verwerfen/);
+  assert.match(textVon(nein), /^Fehler verboten: Der Nutzer möchte nichts verwerfen/);
   assert.equal(zustand.peek().szene.objekte.size, 1, "nichts verworfen");
   assert.match(fragen[0]!, /ungespeicherte Änderungen verwerfen/);
   antwort = "accept";
@@ -756,17 +774,17 @@ await test("Kurzschrift mit Namen: „@x,y,z|Quader 1|tag“ und Auswahl über N
   assert.deepEqual(kurve.ebene?.ursprung?.[2], 10, "Kurve liegt auf der Oberseite");
   const v = await m.rufen("formwerk_befehl", { id: "transform.verschieben", auswahl: { objekte: ["Quader 1"] }, antworten: ["_ _ 5"] });
   ok(v, "Auswahl über den Namen");
-  // F11 B1: die Skizze auf der Oberseite folgt dem Quader (z 10 → 15) und steht mit unter „geändert“
+  // die Skizze auf der Oberseite folgt dem Quader (z 10 → 15) und steht mit unter „geändert“
   assert.deepEqual((v.structuredContent as E.BefehlKurz).geaendert.map((o) => (o as E.ObjektKurz).min), [[0, 0, 5], [5, 5, 15]]);
   assert.equal(kopfzeile("befehl.ausfuehren", v.structuredContent), textVon(v).split("\n")[0]);
   await m.schliessen();
 });
 
-await test("Clientname: hallo.client = formwerk-mcp/<clientInfo.name>, Louis sieht Claude, Codex oder Terminal", () => {
+await test("Clientname: hallo.client = formwerk-mcp/<clientInfo.name>, die Leiste zeigt Claude, Codex oder Terminal", () => {
   assert.deepEqual(["formwerk-mcp/claude-code", "formwerk-mcp/codex-mcp-client", "formwerk-mcp/inspector", "formwerk-cli", "e2e"].map(clientAnzeige), ["Claude", "Codex", "inspector", "Terminal", "e2e"]);
 });
 
-// ══ B über den MCP: Stapel, Aliase, Objekt, Verlauf, Szene seit, Warten, Fortschritt, Projekt, Fähigkeiten ═══
+// ══ Stapel über den MCP: Aliase, Objekt, Verlauf, Szene seit, Warten, Fortschritt, Projekt, Fähigkeiten ══════
 
 await test("formwerk_stapel: das Beispiel der Hilfe läuft (ein Schritt, Kopfzeile, ≤ 2 KB), $basis gilt danach sitzungsweit", async () => {
   await neueSzene();
@@ -804,7 +822,7 @@ await test("formwerk_stapel: das Beispiel der Hilfe läuft (ein Schritt, Kopfzei
   await m.schliessen();
 });
 
-await test("formwerk_verlauf liste/marke/zuruecksetzen, auchNutzer fragt Louis; formwerk_szene seit (Delta-Schema); formwerk_projekt zuletzt", async () => {
+await test("formwerk_verlauf liste/marke/zuruecksetzen, auchNutzer fragt den Nutzer; formwerk_szene seit (Delta-Schema); formwerk_projekt zuletzt", async () => {
   await neueSzene();
   const fragen: string[] = [];
   const m = await mcp({}, { capabilities: { elicitation: {} } });
@@ -814,22 +832,22 @@ await test("formwerk_verlauf liste/marke/zuruecksetzen, auchNutzer fragt Louis; 
   const marke = (await m.rufen("formwerk_verlauf", { aktion: "marke", name: "vorher" })).structuredContent as { marke: string; stand: number };
   assert.ok(marke.marke && marke.stand);
   const s0 = marke.stand;
-  uebernehmen("Louis dreht", { ...zustand.peek(), szene: mitObjekt(zustand.peek().szene, { ...zustand.peek().szene.objekte.get(id)!, name: "Von Louis" }) });
+  uebernehmen("Nutzer dreht", { ...zustand.peek(), szene: mitObjekt(zustand.peek().szene, { ...zustand.peek().szene.objekte.get(id)!, name: "Vom Nutzer" }) });
   const l = await m.rufen("formwerk_verlauf", { aktion: "liste", max: 2 });
   ok(l);
   const lk = l.structuredContent as { schritte: { name: string; quelle: string }[] };
   assert.ok(E.VerlaufKurz.safeParse(lk).success);
-  assert.deepEqual(lk.schritte.map((x) => [x.name, x.quelle]), [["Louis dreht", "nutzer"], ["Quader", "fern"]]);
+  assert.deepEqual(lk.schritte.map((x) => [x.name, x.quelle]), [["Nutzer dreht", "nutzer"], ["Quader", "fern"]]);
   const d = await m.rufen("formwerk_szene", { seit: s0 });
   ok(d);
   assert.ok(E.SzeneDeltaKurz.safeParse(d.structuredContent).success, "Delta-Schema");
-  assert.match(textVon(d).split("\n")[0]!, /^Seit Stand \d+: 0 neu, 1 geändert, 0 entfernt \(Louis\) · Stand \d+$/);
+  assert.match(textVon(d).split("\n")[0]!, /^Seit Stand \d+: 0 neu, 1 geändert, 0 entfernt \(Nutzer\) · Stand \d+$/);
   const v = await m.rufen("formwerk_verlauf", { aktion: "zuruecksetzen", marke: marke.marke });
-  assert.match(textVon(v), /^Fehler verboten: Nicht zurückgesetzt: Louis hat übernommen \(Louis dreht\)/);
+  assert.match(textVon(v), /^Fehler verboten: Nicht zurückgesetzt: Der Nutzer hat übernommen \(Nutzer dreht\)/);
   const nein = await m.rufen("formwerk_verlauf", { aktion: "zuruecksetzen", marke: marke.marke, auchNutzer: true });
-  assert.match(textVon(nein), /^Fehler verboten: Louis möchte seine Schritte behalten/);
+  assert.match(textVon(nein), /^Fehler verboten: Der Nutzer möchte seine Schritte behalten/);
   assert.match(fragen[0]!, /über deine eigenen Schritte/);
-  assert.equal(zustand.peek().szene.objekte.get(id)?.name, "Von Louis", "nichts zurückgesetzt");
+  assert.equal(zustand.peek().szene.objekte.get(id)?.name, "Vom Nutzer", "nichts zurückgesetzt");
   const z = await m.rufen("formwerk_projekt", { aktion: "zuletzt" });
   ok(z);
   assert.ok(E.ProjektKurz.safeParse(z.structuredContent).success && Array.isArray((z.structuredContent as { projekte: unknown[] }).projekte));
@@ -838,18 +856,18 @@ await test("formwerk_verlauf liste/marke/zuruecksetzen, auchNutzer fragt Louis; 
   await m.schliessen();
 });
 
-await test("formwerk_warten: aenderung wacht bei Louis' Schritt auf, frei sofort (frei: true), weiter ohne Live-Pause", async () => {
+await test("formwerk_warten: aenderung wacht bei einem Schritt des Nutzers auf, frei sofort (frei: true), weiter ohne Live-Pause", async () => {
   await neueSzene();
   const m = await mcp();
   const t0 = Date.now();
   const w = m.rufen("formwerk_warten", { bis: "aenderung", maxS: 10 });
-  setTimeout(() => void uebernehmen("Louis legt an", { ...zustand.peek(), szene: mitObjekt(zustand.peek().szene, { id: "lw1", name: "L", art: "ebene", ebene: { ursprung: [0, 0, 0], normale: [0, 0, 1], xRichtung: [1, 0, 0] }, platzierung: EINS, sichtbar: true, gesperrt: false } as unknown as SzObjekt) }), 50);
+  setTimeout(() => void uebernehmen("Nutzer legt an", { ...zustand.peek(), szene: mitObjekt(zustand.peek().szene, { id: "lw1", name: "L", art: "ebene", ebene: { ursprung: [0, 0, 0], normale: [0, 0, 1], xRichtung: [1, 0, 0] }, platzierung: EINS, sichtbar: true, gesperrt: false } as unknown as SzObjekt) }), 50);
   const r = await w;
   ok(r);
   assert.ok(Date.now() - t0 < 5000);
   const wk = r.structuredContent as { ereignisse: { art: string; wer: string; text: string }[] };
   assert.ok(E.WartenKurz.safeParse(wk).success);
-  assert.deepEqual(wk.ereignisse.map((e) => [e.art, e.wer, e.text]), [["stand", "nutzer", "Louis legt an"]]);
+  assert.deepEqual(wk.ereignisse.map((e) => [e.art, e.wer, e.text]), [["stand", "nutzer", "Nutzer legt an"]]);
   const frei = await m.rufen("formwerk_warten", { bis: "frei", maxS: 1 });
   ok(frei);
   assert.equal((frei.structuredContent as { frei: boolean }).frei, true);
@@ -882,7 +900,7 @@ await test("Fortschritt: notifications/progress beim Stapel (progressToken), str
   await m.schliessen();
 });
 
-// ══ D: Messen, Abfragen, Objekt-Info mehrerer, Log ════════════════════════════════════════════════════════
+// ══ Messen, Abfragen, Objekt-Info mehrerer, Log ═══════════════════════════════════════════════════════════
 
 await test("formwerk_messen: Ø und Wand an einer Platte mit Bohrung (≤ 800 Zeichen, Kopfzeile), Abstand zweier Körper; Schema gegen MessenKurz", async () => {
   await neueSzene();
@@ -931,7 +949,7 @@ await test("formwerk_kollisionen (1.1): Kollision und zu nah, schwerste zuerst, 
   await m.schliessen();
 });
 
-await test("formwerk_stapel {ausgabe: \"ids\"}: Kurzform mit Ids, passt zum outputSchema (Review D)", async () => {
+await test("formwerk_stapel {ausgabe: \"ids\"}: Kurzform mit Ids, passt zum outputSchema", async () => {
   await neueSzene();
   const m = await mcp();
   const r = await m.rufen("formwerk_stapel", { ausgabe: "ids", schritte: [{ befehl: "koerper.quader", antworten: ["@0,0,0", "5 5", "5"], als: "$k" }, { befehl: "koerper.quader", antworten: ["@10,0,0", "5 5", "5"] }] });
@@ -965,7 +983,7 @@ await test("Abfragen nach Topologie über den MCP; ohne Fähigkeit teile.suchen.
   await ohne.schliessen();
 });
 
-await test("F11 B7 über den MCP: Skizzenelemente suchen, objekt_info mit Status (Zeile 1), ohne Fähigkeit teile.suchen.elemente → version", async () => {
+await test("Skizzen über den MCP: Skizzenelemente suchen, objekt_info mit Status (Zeile 1), ohne Fähigkeit teile.suchen.elemente → version", async () => {
   await neueSzene();
   const m = await mcp();
   ok(await m.rufen("formwerk_befehl", { id: "kurven.rechteck", antworten: ["@0,0,0", "40 20"] }));
@@ -987,7 +1005,7 @@ await test("F11 B7 über den MCP: Skizzenelemente suchen, objekt_info mit Status
   assert.match(textVon(await ohne.rufen("formwerk_befehl", { id: "bearbeiten.loeschen", auswahl: { teile: [{ objekt: "Skizze 1", art: "element", tag: 5 }] } })), /^Fehler version: /);
   assert.equal(gesehen.filter((g) => g.methode !== "status").length, 0, "nichts an die App geschickt");
   await ohne.schliessen();
-  // K2: Maße/Bedingungen suchen und parameter für messen.mass – ohne Fähigkeit teile.suchen.regeln → version
+  // Skizzenmaße/Bedingungen suchen und parameter für messen.mass – ohne Fähigkeit teile.suchen.regeln → version
   const ohneRegeln = await mcp({ verbinden: async () => direkt({ ...HALLO, faehigkeiten: FAEHIGKEITEN.filter((x) => x !== "teile.suchen.regeln") }) });
   gesehen.length = 0;
   assert.match(textVon(await ohneRegeln.rufen("formwerk_teile_suchen", { objekt: "Skizze 1", art: "element", filter: { typ: "mass" } })), /^Fehler version: .*„teile\.suchen\.regeln“/);
@@ -1030,7 +1048,7 @@ await test("formwerk_objekt_info mit ids (Liste, ein Stand) und Rollen/Knick; fo
   await m.schliessen();
 });
 
-// ══ F über den MCP: formwerk_rezept ═══════════════════════════════════════════════════════════════════════
+// ══ Rezepte über den MCP: formwerk_rezept ═════════════════════════════════════════════════════════════════
 
 await test("formwerk_rezept: das Beispiel der Hilfe läuft (Kopfzeile, ≤ 2 KB), setzen/lesen/ändern, Aliase des Rezepts bleiben draußen, ablegen ohne Regal und Schemafehler", async () => {
   await neueSzene();
@@ -1071,5 +1089,16 @@ await test("formwerk_rezept: das Beispiel der Hilfe läuft (Kopfzeile, ≤ 2 KB)
   assert.ok(Object.hasOwn(METHODEN, "rezept.anlegen"));
 });
 
-console.log(`\nAlle ${n} Ausgabe-Tests (MCP 2.0, Abschnitte A, B und D) bestanden (Kern: ${kernArt}).`);
+await test("Kurzschema: Varianten eines Befehls (anyOf) behalten alle erlaubten Werte und gemeinsame Pflichtfelder", async () => {
+  const { felder } = await import("../src/fern/schema-kurz.ts");
+  const schema = { anyOf: [
+    { type: "object", properties: { art: { const: "linear" }, anzahl: { type: "integer" }, abstand: { type: "number" } }, required: ["art", "anzahl", "abstand"] },
+    { type: "object", properties: { art: { const: "kreis" }, anzahl: { type: "integer" }, winkel: { type: "number" } }, required: ["art", "anzahl"] },
+  ] };
+  const f = Object.fromEntries(felder(schema).map((z) => [z.name, z]));
+  assert.ok(f.art.typ.includes("linear") && f.art.typ.includes("kreis"), `art: ${f.art.typ}`);
+  assert.deepEqual([f.art.pflicht, f.anzahl.pflicht, f.abstand.pflicht, f.winkel.pflicht], [true, true, false, false]);
+});
+
+console.log(`\nAlle ${n} Ausgabe-Tests (MCP-Werkzeuge, Stapel und Verlauf, Lesen und Messen) bestanden (Kern: ${kernArt}).`);
 process.exit(0);

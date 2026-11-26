@@ -1,5 +1,5 @@
-// Import-Optionen (F0-2, „kurz wie Blender“): Einheit der Datei, Maßstab, Achse oben, aufs Bett, Ablage, Mehrteil,
-// Ebene (Kurven/Referenzbild) und was aus einem Bild wird. Vorgaben je Format, gemerkt je Format (G16 vorgaben) – die
+// Import-Optionen („kurz wie Blender“): Einheit der Datei, Maßstab, Achse oben, aufs Bett, Ablage, Mehrteil,
+// Ebene (Kurven/Referenzbild) und was aus einem Bild wird. Vorgaben je Format, gemerkt je Format (vorgaben) – die
 // Fernsteuerung gibt sie als Parameter mit.
 
 import type { ParamWert } from "../daten/schema.ts";

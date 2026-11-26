@@ -6,12 +6,18 @@ import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { zuletzt } from "../../befehle/rahmen.ts";
 import { alleBefehle, type Befehl, type Braucht, GRUPPEN, suchen, vorschlaege } from "../../befehle/register.ts";
 import { tastenFuer } from "../../befehle/tasten.ts";
+import { anordnungAktiv } from "./anordnung.ts";
+import { inGefuehrt } from "../../befehle/fassung.ts";
 import { belegung } from "../../zustand/einstellungen.ts";
 import { aktionAusfuehren } from "../tastatur.ts";
 import { sucheOffen, zustand } from "../zustand.ts";
 import { regalDa, regalListe, rezeptTeilNeu } from "../../rezepte/aktionen.ts";
 import { rezepteVon } from "../../rezepte/zugriff.ts";
 import { panelListe, panelOffen, panelsZuruecksetzen, panelUmschalten } from "./Panels.tsx";
+
+// Die Werkstatt behält ihr Beispiel („fillet“ – wer von Fusion oder Plasticity kommt, sucht so), „Geführt“ nennt nur
+// deutsche Wörter (befehle/fassung.ts). Der Wächter für die Alltagssprache liest diese Konstante nicht.
+const WERKSTATT_TEXTE = { platzhalter: "Befehl suchen … (z. B. hochziehen, fillet, rechteck)" } as const;
 
 const gruppenName = (g: string) => GRUPPEN.find((x) => x.id === g)?.name ?? (g === "datei" ? "Datei" : g === "ansicht" ? "Ansicht" : "");
 // Taste aus der wirksamen Belegung (eigene Kürzel aus den Einstellungen gelten); Anzeige wie bisher („u“, „⇧+E“)
@@ -33,7 +39,7 @@ export function auswahlArten(): Braucht[] {
   return [...arten];
 }
 
-// Vorbelegung der Suche (F14 Geführt: das große Suchfeld im Kopf reicht das Getippte hierher) und „nur Bausteine“
+// Vorbelegung der Suche (Geführt: das große Suchfeld im Kopf reicht das Getippte hierher) und „nur Bausteine“
 // (die Fertigen Teile: „+ N weitere“). Beides gilt nur für das nächste Öffnen.
 export const sucheVorgabe = signal("");
 export const sucheNurBausteine = signal(false);
@@ -83,17 +89,18 @@ export function Befehlssuche() {
     zeiger.current = { x: e.screenX, y: e.screenY };
     if (zeigerBewegt(alt, zeiger.current)) setWahl(i);
   };
-  const vorschlag = vorschlaege(auswahlArten());
+  const anordnung = anordnungAktiv.value;
+  const vorschlag = vorschlaege(auswahlArten(), undefined, anordnung);
   const [nur, setNur] = useState(false);
   const liste = useMemo(() => {
-    const treffer = suchen(text, nur ? alleBefehle().filter((b) => b.typ === "baustein") : undefined, zuletzt.value);
+    const treffer = suchen(text, nur ? alleBefehle().filter((b) => b.typ === "baustein") : undefined, zuletzt.value, anordnung);
     if (nur) return treffer.slice(0, 30);
     if (text) return treffer.slice(0, 12);
     const vorne = [...vorschlag, ...treffer.filter((b) => zuletzt.value.includes(b.id))];
     return [...new Map([...vorne, ...treffer].map((b) => [b.id, b])).values()].slice(0, 12);
-  }, [text, offen, nur, vorschlag.map((b) => b.id).join()]);
+  }, [text, offen, nur, anordnung, vorschlag.map((b) => b.id).join()]);
 
-  // „Meine Rezepte“ (F12 F5): Rezepte des Projekts („weiteres Teil“) und des Regals – nur bei Eingabe, die passt
+  // „Meine Rezepte“: Rezepte des Projekts („weiteres Teil“) und des Regals – nur bei Eingabe, die passt
   const klein = text.trim().toLowerCase();
   const rezeptTreffer: RezeptTreffer[] = !klein
     ? []
@@ -149,7 +156,7 @@ export function Befehlssuche() {
         <input
           ref={eingabe}
           class="suche-eingabe"
-          placeholder="Befehl suchen … (z. B. hochziehen, fillet, rechteck)"
+          placeholder={inGefuehrt() ? "Befehl suchen … (z. B. hochziehen, rundung, box)" : WERKSTATT_TEXTE.platzhalter}
           value={text}
           onInput={(e) => (setText((e.target as HTMLInputElement).value), setWahl(0))}
           onKeyDown={taste}

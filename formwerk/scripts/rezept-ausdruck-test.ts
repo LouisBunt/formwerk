@@ -1,4 +1,4 @@
-// F12 F1/F3: Ausdrücke in Rezepten (src/rezepte/ausdruck.ts), Auswerten und die Regel „abgeschlossen“
+// Ausdrücke in Rezepten (src/rezepte/ausdruck.ts), Auswerten und die Regel „abgeschlossen“
 // (src/rezepte/auswerten.ts), das Datenmodell (src/daten/rezept.ts). Rein, ohne Kern.
 //   node scripts/rezept-ausdruck-test.ts
 import assert from "node:assert/strict";
@@ -110,7 +110,10 @@ test("Datenmodell: gültiges Rezept, Grenzen und Fehler", () => {
   assert.ok(Rezept.safeParse(rezept()).success);
   schlecht({ name: "" }, /name/);
   schlecht({ name: "x".repeat(81) }, /name/);
-  schlecht({ parameter: [{ name: "Breite", wert: 1 }] }, /Parametername/);
+  // Groß/klein gelten (lochD), Ziffer vorn, Bindestrich, Umlaut und Leerzeichen nicht; die Meldung nennt die Regel
+  assert.ok(Rezept.safeParse(rezept({ parameter: [{ name: "Breite", wert: 1 }, { name: "lochD", wert: 2 }] })).success);
+  for (const n of ["1breite", "x-y", "bräite", "a b"]) schlecht({ parameter: [{ name: n, wert: 1 }] }, new RegExp(`Parametername „${n}“ ungültig – erlaubt sind Buchstaben \\(a–z, A–Z\\), Ziffern und _`));
+  schlecht({ parameter: [{ name: "Rezept", wert: 1 }] }, /reserviert/);
   schlecht({ parameter: [{ name: "a", wert: 1 }, { name: "a", wert: 2 }] }, /doppelt/);
   schlecht({ parameter: [{ name: "rezept", wert: 1 }] }, /reserviert/);
   schlecht({ parameter: [{ name: "lage", wert: 1 }] }, /reserviert/);
@@ -216,7 +219,7 @@ test("Allowlist: Rezepte bauen nur Geometrie – keine Dateien, kein Verlauf, ke
   assert.doesNotThrow(() => rezeptPruefen(rezeptMit([q, { erzeuger: { art: "gehaeuse", als: "$b" } }])));
 });
 
-// ── Nacharbeit 0.9.1: Funde aus Gegenprüfung und Fuzz ───────────────────────────────────────────────────
+// ── Regressionen aus 0.9.1 (auch aus Fuzz-Läufen) ───────────────────────────────────────────────────────
 const meldung = (t: string, w: Record<string, number> = W): AusdruckFehler => {
   try {
     e(t, w);
@@ -231,19 +234,19 @@ test("fuzz-N2: Ausdruck in einem gegebenen Wert (Tippfehler, /0, fehlende }) →
     assert.throws(() => werteBilden(R, { breite: g }), (f: unknown) => f instanceof RezeptFehler && f.kuerzel === "params" && (f.daten.probleme as Problem[])[0]!.pfad === "parameter.breite" && text.test(f.message), g);
   }
 });
-test("FZ8: Parameter „pi“ ist reserviert (Konstante), „min“ bleibt erlaubt", () => {
+test("Parameter „pi“ ist reserviert (Konstante), „min“ bleibt erlaubt", () => {
   const mitPi = { name: "Pi", parameter: [{ name: "pi", wert: 5 }], schritte: [{ befehl: "koerper.quader", parameter: { groesse: ["${pi}", 1, 1] }, als: "$a" }], ergebnis: ["$a"] } as never;
   assert.throws(() => rezeptPruefen(mitPi), (e: unknown) => e instanceof RezeptFehler && e.kuerzel === "params" && /reserviert \(Konstante pi\)/.test(e.message));
   assert.equal(RezeptParameter.safeParse({ name: "min", wert: 5 }).success, true);
 });
-test("Review Nacharbeit (API 6): ein älteres Projekt mit einem Rezept-Parameter „pi“ lädt weiter (die Reservierung greift erst beim Anlegen/Abspielen)", () => {
+test("ein älteres Projekt mit einem Rezept-Parameter „pi“ lädt weiter (die Reservierung greift erst beim Anlegen/Abspielen)", () => {
   const zeit = "2026-11-03T08:00:00Z";
   const basis = { manifest: { format: "formwerk-projekt", version: 3, app: "Formwerk 0.8.9", kern: "wasm", erstellt: zeit, geaendert: zeit }, objekte: [], gruppen: [], komponenten: [], variablen: [] };
   const alt = { id: "r1", name: "Alt", version: 1, quelle: { client: "Claude", datum: zeit }, parameter: [{ name: "pi", wert: 3 }], schritte: [{ befehl: "koerper.quader", parameter: { groesse: [10, 10, 10] }, als: "$a" }], ergebnis: ["$a"] };
   const p = projektPruefen({ ...basis, rezepte: [alt] });
   assert.equal(p.rezepte?.[0]?.parameter[0]?.name, "pi");
 });
-test("FZ3: Unicode-Minus, × und ÷ wie in zahlLesen; Gedankenstrich bleibt Fehler, Meldung zeigt den Originaltext", () => {
+test("Unicode-Minus, × und ÷ wie in zahlLesen; Gedankenstrich bleibt Fehler, Meldung zeigt den Originaltext", () => {
   assert.equal(e("5−2"), 3);
   assert.equal(e("2×3"), 6);
   assert.equal(e("6÷4"), 1.5);
@@ -251,7 +254,7 @@ test("FZ3: Unicode-Minus, × und ÷ wie in zahlLesen; Gedankenstrich bleibt Fehl
   wirft("5–2", "syntax");
   assert.match(meldung("5−").message, /„5−“/);
 });
-test("FZ1/FZ9: zu große Werte und Literale → zahl; zahlText nie mit Exponent", () => {
+test("Zu große Werte und Literale → zahl; zahlText nie mit Exponent", () => {
   assert.throws(() => textAuswerten("@${1000000*1000000*1000000*1000000},0", {}), (f: unknown) => f instanceof AusdruckFehler && f.art === "zahl");
   wirft(`min(${"9".repeat(400)},5)`, "zahl");
   wirft(`5/${"9".repeat(400)}`, "zahl");
@@ -259,19 +262,19 @@ test("FZ1/FZ9: zu große Werte und Literale → zahl; zahlText nie mit Exponent"
   assert.equal(zahlText(1e21), "1000000000000000000000");
   assert.equal(zahlText(-1e24).includes("e"), false);
 });
-test("FZ20: round nimmt nur ganze Stellen von −15 bis 15", () => {
+test("round nimmt nur ganze Stellen von −15 bis 15", () => {
   wirft("round(1,0.5)", "funktion");
   wirft("round(1.5,400)", "funktion");
   wirft("round(5,-400)", "funktion");
   assert.equal(e("round(1234,-2)"), 1200);
   assert.equal(e("round(2.567, 2)"), 2.57);
 });
-test("FZ2: Fehlerposition bei fehlender „)“", () => {
+test("Fehlerposition bei fehlender „)“", () => {
   assert.match(meldung("(1+2").message, /bei Zeichen 5/);
   assert.match(meldung("min(1 2)").message, /bei Zeichen 7/);
   assert.match(meldung("(1 2)").message, /bei Zeichen 4/);
 });
-test("FZ18/FZ6/FZ7/FZ17: Vorschläge und Meldungen bei Namen", () => {
+test("Vorschläge und Meldungen bei Namen", () => {
   assert.equal(meldung("y", { x: 1 }).vorschlag, undefined);
   assert.equal(meldung("q", { a: 1, b: 2 }).vorschlag, undefined);
   assert.equal(meldung("innenbreit").vorschlag, "innenbreite");
@@ -281,12 +284,12 @@ test("FZ18/FZ6/FZ7/FZ17: Vorschläge und Meldungen bei Namen", () => {
   const zwoelf = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`p${i}`, i]));
   assert.match(meldung("zzzzzz", zwoelf).message, /4 weitere/);
 });
-test("FZ21: Meldung bei fehlender „}“ bleibt kurz", () => {
+test("Meldung bei fehlender „}“ bleibt kurz", () => {
   const lang = "@${a" + "x".repeat(100000);
   assert.throws(() => textAuswerten(lang, { a: 1 }), (f: unknown) => f instanceof AusdruckFehler && f.art === "syntax" && f.message.length < 300 && f.ausdruck.length < 300);
   assert.throws(() => wertNamen({ t: lang }), (f: unknown) => f instanceof AusdruckFehler && f.art === "syntax" && f.message.length < 300);
 });
-test("FZ15/RA15/RA1: tief verschachtelte Schritte → Schema-Fehler bzw. params, nie RangeError; 30 Ebenen im Wert gehen", () => {
+test("Tief verschachtelte Schritte → Schema-Fehler bzw. params, nie RangeError; 30 Ebenen im Wert gehen", () => {
   const tief = (n: number) => JSON.parse("[".repeat(n) + "]".repeat(n)) as unknown;
   const r = (x: unknown) => rezept({ schritte: [{ befehl: "koerper.quader", parameter: { x }, als: "$a" }], ergebnis: ["$a"] });
   assert.equal(Rezept.safeParse(r(tief(5000))).success, false);
@@ -295,7 +298,7 @@ test("FZ15/RA15/RA1: tief verschachtelte Schritte → Schema-Fehler bzw. params,
   assert.throws(() => wertNamen(tief(5000)), (f: unknown) => f instanceof AusdruckFehler && f.art === "syntax");
   assert.deepEqual(wertAuswerten(tief(30), {}), tief(30));
   assert.equal(Rezept.safeParse(r(tief(20))).success, true);
-  // RA1: fremdes Objekt in 25-fach verschachteltem nicht → params; noch tiefer → params statt still angenommen
+  // fremdes Objekt in 25-fach verschachteltem nicht → params; noch tiefer → params statt still angenommen
   const q = { befehl: "koerper.quader", parameter: { mitte: [0, 0, 0], groesse: [1, 1, 1] }, als: "$k" };
   const mitNicht = (n: number) => {
     let f: Record<string, unknown> = { objekt: "Platte", art: "kante", filter: { kante: "konvex" } };
@@ -305,7 +308,7 @@ test("FZ15/RA15/RA1: tief verschachtelte Schritte → Schema-Fehler bzw. params,
   assert.throws(() => abgeschlossenPruefen({ name: "T", schritte: mitNicht(25) as never, ergebnis: ["$k"] }), (f: unknown) => f instanceof RezeptFehler && f.kuerzel === "params" && /‚Platte‘/.test(f.message));
   assert.throws(() => abgeschlossenPruefen({ name: "T", schritte: mitNicht(60) as never, ergebnis: ["$k"] }), (f: unknown) => f instanceof RezeptFehler && f.kuerzel === "params");
 });
-test("FZ-T: Fuzz mit festem Seed – Bezugswerte, nur AusdruckFehler, zahlText ohne Exponent, JSON-Werte", () => {
+test("Fuzz mit festem Seed – Bezugswerte, nur AusdruckFehler, zahlText ohne Exponent, JSON-Werte", () => {
   let s = 0x9e3779b9; // mulberry32
   const zufall = () => ((s = (s + 0x6d2b79f5) | 0), (((s ^ (s >>> 15)) * (1 | s)) >>> 0) / 2 ** 32);
   const wahl = <T,>(a: readonly T[]): T => a[Math.floor(zufall() * a.length)]!;

@@ -15,7 +15,7 @@ export type PanelAnordnung = Exclude<Anordnung, "werkbank">;
 export type PanelId = "werkzeuge" | "szene" | "rezepte" | "eigenschaften" | "teil" | "befehl" | "verlauf" | "messen";
 export type Rand = "links" | "rechts" | "unten";
 export const RAENDER: readonly Rand[] = ["links", "rechts", "unten"];
-// Rahmen-Ort (Rasterfläche) je Rand – „verlauf“ heißt die untere Fläche seit F14
+// Rahmen-Ort (Rasterfläche) je Rand – „verlauf“ heißt die untere Fläche seit 1.0
 export const RAND_ORT = { links: "links", rechts: "rechts", unten: "verlauf" } as const satisfies Record<Rand, string>;
 
 export interface PanelDef {
@@ -51,7 +51,7 @@ export const PANELS: Readonly<Record<PanelAnordnung, readonly PanelDef[]>> = Obj
     def("rezepte", "Rezepte", ["rezepte"], "links"),
     def("szene", "Deine Teile", ["szene"], "links", { fuellt: true }),
     def("teil", "Dein Teil", ["dein-teil", "hinweise"], "rechts"),
-    def("befehl", "Befehl · Export", ["befehl-panel", "export"], "rechts", { fuellt: true }),
+    def("befehl", "Einstellungen", ["befehl-panel", "export"], "rechts"), // Seitenfelder laufender Befehle und der Speichern-Knopf; ohne fuellt, sonst steht eine leere Fläche über dem Knopf
     def("messen", "Messen", ["messen"], "rechts"),
     def("verlauf", "Verlauf", ["verlauf"], "unten", { offen: false }),
   ],

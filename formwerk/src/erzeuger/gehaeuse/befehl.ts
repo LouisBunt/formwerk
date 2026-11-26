@@ -1,32 +1,26 @@
-// F5 Gehäuse – Befehle (Plan „Ideen 1–10“ §2.2 G1, W2-4; entwurf/funktionen/F05 Endfassung §2):
-// - „Gehäuse“ (erzeuger.gehaeuse): Erzeuger über den Rahmen G1 (Pilot) – Boden + Schraubdeckel, Öffnungen, Lüftung,
+// Gehäuse – Befehle:
+// - „Gehäuse“ (erzeuger.gehaeuse): Erzeuger über den Erzeuger-Rahmen (der erste) – Boden + Schraubdeckel, Öffnungen, Lüftung,
 //   Platinen-Säulen. Bearbeiten-Einstieg (a): genau ein Teil eines Gehäuses gewählt → der Befehl bearbeitet es (beide
-//   Teile rechnen mit); (b) Umschalt+E, (c)/(d) Eigenschaften/Outliner über erzeuger.bearbeiten (R2).
-//   Seit F13 (0.8.6) ohne Gehäuse-Probe und ohne Druckerprofil: Spiel und Bodenfase stehen unter „Passung“, die Zugaben
+//   Teile rechnen mit); (b) Umschalt+E, (c)/(d) Eigenschaften/Outliner über erzeuger.bearbeiten.
+//   Seit 0.8.6 ohne Gehäuse-Probe und ohne Druckerprofil: Spiel und Bodenfase stehen unter „Passung“, die Zugaben
 //   unter „Zugaben“ (beide eingeklappt), v1-Gehäuse migrieren beim Laden (gehaeuseMigrieren).
 //
 // Das Paket schreibt nur Plan, Bau und Fragen; neu/bearbeiten, Vorschau („neueste gewinnt“), Teil-Cache, Übernehmen als
 // EIN Schritt, Satz (Boden + Deckel), Duplizieren und Fern erzeuger.setzen macht der Rahmen.
 //
-// Fragen (eine Anforderung in Schleife, §2.2): Leiste Breite/Tiefe/Höhe (Enter übernimmt, Enter unverändert legt an),
+// Fragen (eine Anforderung in Schleife): Leiste Breite/Tiefe/Höhe (Enter übernimmt, Enter unverändert legt an),
 // Maßbezug (M); rechte Spalte in Abschnitten: Maße (Wand, Boden, Eckradius, Restboden) · Deckel (Dicke, Randhöhe,
 // Schraube S, Befestigung E, Kopf K) · Passung (Spiel, Bodenfase) · Zugaben (Loch, Senkung, Einschmelz, Kernloch) ·
 // Lüftung (L, Schlitzbreite/-steg/-länge) · Öffnungen (N neu, Rücktaste weg, Typ O, Seite W, Teil T, u, v, Ø, B, H,
 // Liste als JSON) · Platine (Lochbild P, Gewinde G, Drehung R, Säule, Lage).
-// Keine globale Taste in v1 (§2.1). Katalog-Eintrag (Integrator, befehle/katalog.ts) und Anmelden (app/start.tsx)
-// siehe GEHAEUSE_KATALOG und gehaeuseAnmelden.
+// Keine globale Taste in v1. Katalog-Eintrag, Ausführung und Skript-Hilfe meldet gehaeuseAnmelden an (api/plugin.ts).
 
-import { type Feld, type WahlGruppe, type WahlOption } from "../../befehle/rahmen.ts";
-import { ausfuehrungSetzen, type Befehl, befehl, skriptSetzen } from "../../befehle/register.ts";
-import { spielFeld, zugabeFeld } from "../../befehle/zugaben.ts";
+import { type Befehl, type Feld, spielFeld, type WahlGruppe, type WahlOption, zugabeFeld } from "../../api/befehl.ts";
 import { DURCHFUEHRUNG_IDS, DURCHFUEHRUNGEN } from "../../daten/durchfuehrungen.ts";
-import { EINBAUTEIL_IDS, EINBAUTEILE } from "../../daten/einbauteile.ts";
-import { groesseText, lochMasse, zahl as mm } from "../../daten/normteile.ts";
+import { EINBAUTEIL_IDS, EINBAUTEILE, groesseText, lochMasse, STARTWERTE, zahl as mm } from "../../api/daten.ts";
 import { PLATINEN } from "../../daten/platinen.ts";
-import { STARTWERTE } from "../../daten/startwerte.ts";
-import { erzeugerAusfuehrung } from "../ablauf.ts";
-import { erzeugerAnmelden, erzeugerDef } from "../registry.ts";
-import type { BeliebigerErzeuger, ErzeugerDef, Fragen } from "../typen.ts";
+import { type BeliebigerErzeuger, erzeugerAusfuehrung, type ErzeugerDef, type Fragen } from "../../api/erzeuger.ts";
+import { type Abmelden, registriere } from "../../api/plugin.ts";
 import { gehaeuseBauen } from "./bauen.ts";
 import {
   domDurchmesser, eckradiusMax, GEHAEUSE_VERSION, gehaeuseMigrieren, type GehaeuseParameter, GehaeuseSchema, gehaeuseVorgaben, gehaeuseZugabe, LUEFTUNGEN, mindestwand,
@@ -37,13 +31,13 @@ import { GEHAEUSE_SKRIPT, type GehaeusePlan, gehaeusePlan } from "./plan.ts";
 export const GEHAEUSE_ART = "gehaeuse";
 export const GEHAEUSE_BEFEHL = "erzeuger.gehaeuse";
 
-// Die Einträge für befehle/katalog.ts (Integrator) – hier zum Nachschlagen und für Tests
+// Der Katalog-Eintrag des Befehls
 export const GEHAEUSE_KATALOG: Befehl = {
   typ: "baustein",
   kategorie: "vorlagen",
   id: GEHAEUSE_BEFEHL,
   name: "Gehäuse",
-  suchbegriffe: ["gehäuse", "box", "kiste", "dose", "case", "enclosure", "deckel", "projektbox", "schraubdeckel"],
+  suchbegriffe: ["gehäuse", "kiste", "dose", "case", "enclosure", "deckel", "projektbox", "schraubdeckel"],
   gruppe: "erzeuger",
   symbol: "▣",
   beschreibung: "Boden und Schraubdeckel aus Innenmaßen – 4 Dome mit Einschmelzmutter oder eingedreht, Öffnungen, Lüftung, Platinen-Säulen; in Drucklage, Deckel umgedreht daneben",
@@ -170,7 +164,7 @@ export const GEHAEUSE: ErzeugerDef<GehaeuseParameter, GehaeusePlan> = {
   befehl: GEHAEUSE_BEFEHL,
   name: "Gehäuse",
   schema: GehaeuseSchema,
-  // F13 A5: Maße am Objekt – Δ 1:1 auf Breite, Tiefe, Höhe (gleich ob Innen- oder Außenbezug)
+  // Maße am Objekt – Δ 1:1 auf Breite, Tiefe, Höhe (gleich ob Innen- oder Außenbezug)
   masse: { x: { param: "breite", faktor: 1 }, y: { param: "tiefe", faktor: 1 }, z: { param: "hoehe", faktor: 1 } },
   vorgaben: gehaeuseVorgaben,
   migrieren: gehaeuseMigrieren,
@@ -181,14 +175,6 @@ export const GEHAEUSE: ErzeugerDef<GehaeuseParameter, GehaeusePlan> = {
 
 // ── Anmelden ──────────────────────────────────────────────────────────────────────────────────────────────
 
-let angemeldet = false;
-// Einmal nach katalogAnmelden (der Katalog-Eintrag GEHAEUSE_KATALOG muss stehen): Erzeuger ins Register (G1),
-// Ausführung und Skript-Hilfe an den Befehl
-export function gehaeuseAnmelden(): void {
-  if (angemeldet) return;
-  if (!befehl(GEHAEUSE_BEFEHL)) throw new Error(`Befehl ${GEHAEUSE_BEFEHL} fehlt im Katalog (befehle/katalog.ts)`);
-  angemeldet = true;
-  if (!erzeugerDef(GEHAEUSE_ART)) erzeugerAnmelden(GEHAEUSE);
-  ausfuehrungSetzen(GEHAEUSE_BEFEHL, erzeugerAusfuehrung(GEHAEUSE as unknown as BeliebigerErzeuger));
-  skriptSetzen(GEHAEUSE_BEFEHL, GEHAEUSE_SKRIPT);
-}
+const DEF = GEHAEUSE as unknown as BeliebigerErzeuger;
+export const gehaeuseAnmelden = (): Abmelden =>
+  registriere({ id: "gehaeuse", name: "Gehäuse", erzeuger: [DEF], befehle: [{ katalog: GEHAEUSE_KATALOG, ausfuehrung: erzeugerAusfuehrung(DEF), skript: GEHAEUSE_SKRIPT }] });

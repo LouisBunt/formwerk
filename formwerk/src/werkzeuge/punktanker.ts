@@ -1,4 +1,4 @@
-// Punktmaß folgt der Form (1.1, Rest aus F11 K2): Ein Maß zwischen zwei Punkten (Umschalt+M bzw. „a = als Maß behalten“
+// Punktmaß folgt der Form (1.1): Ein Maß zwischen zwei Punkten (Umschalt+M bzw. „a = als Maß behalten“
 // beim Messen) hing bisher an festen Körperkoordinaten – nach Push/Pull zeigte es auf die alte Ecke. Jetzt merkt sich
 // jeder Punkt, woran er gefangen wurde (Anker aus der Kern-Info, körperlokal):
 //

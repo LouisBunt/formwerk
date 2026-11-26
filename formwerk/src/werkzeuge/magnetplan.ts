@@ -1,8 +1,8 @@
-// F6a: reiner Taschenplan. Seit F13 (0.8.6, druckerfrei) ohne Druckerprofil: Spiel (auf den Ø), Luft über dem Magneten
+// reiner Taschenplan. Seit 0.8.6 (druckerfrei) ohne Druckerprofil: Spiel (auf den Ø), Luft über dem Magneten
 // und Decke über einer eingeschlossenen Tasche sind Parameter mit Startwert (daten/startwerte.ts); Höhen gelten wie
 // eingegeben (kein Schichtraster). Die Pause gehört bei Z = Oberkante Tasche (in Drucklage) – im Slicer setzen.
 import type { Magnet } from "../daten/magnete.ts";
-import { STARTWERTE } from "../daten/startwerte.ts";
+import { STARTWERTE } from "../api/daten.ts";
 export type MagnetArt = "eingeschlossen" | "kleben" | "pressen";
 export const MAGNET_ARTEN = ["eingeschlossen", "kleben", "pressen"] as const;
 const glatt = (v: number) => Math.round(v * 1e9) / 1e9;

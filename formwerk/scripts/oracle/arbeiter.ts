@@ -84,12 +84,12 @@ async function main() {
   (await import("../../src/erzeuger/magnet/befehl.ts")).magnetAnmelden();
   (await import("../../src/erzeuger/bajonett/befehl.ts")).bajonettAnmelden();
   (await import("../../src/erzeuger/scharnier/befehl.ts")).scharnierAnmelden();
-  (await import("../../src/erzeuger/vase/befehl.ts")).vaseAnmelden();
+  await (await import("../zellen-plugin.ts")).zellenPluginLaden("vase"); // Zell-Plugin (plugins/vase)
   (await import("../../src/stempel/befehl.ts")).stempelAnmelden();
   (await import("../../src/erzeuger/inlay/befehl.ts")).inlayAnmelden();
   (await import("../../src/erzeuger/gehaeuse/befehl.ts")).gehaeuseAnmelden();
   (await import("../../src/relief/befehl.ts")).reliefAnmelden();
-  (await import("../../src/erzeuger/gridfinity/befehl.ts")).gridfinityAnmelden();
+  await (await import("../zellen-plugin.ts")).zellenPluginLaden("gridfinity"); // Zell-Plugin (plugins/gridfinity)
   (await import("../../src/werkzeuge/ausschnitt.ts")).ausschnittAnmelden();
   (await import("../../src/werkzeuge/armierung.ts")).armierungAnmelden();
   (await import("../../src/zerleger/befehl.ts")).zerlegerAnmelden();

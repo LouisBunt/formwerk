@@ -1,7 +1,7 @@
 import { weltHuelle as skizzenHuelle } from "../skizze/skizze.ts";
 import { netzPruefungVon } from "./topologie.ts";
 import { schemaObjekt } from "./erzeuger-parameter.ts";
-// Kurze Antworten der Fernsteuerung in der Oberfläche (F12 §2.5): Objekte mit Hülle und Volumen statt Matrix und
+// Kurze Antworten der Fernsteuerung in der Oberfläche: Objekte mit Hülle und Volumen statt Matrix und
 // Parametern, Seiten statt endloser Listen, Zahlen gerundet. DOM-frei wie methoden-szene.ts. Die Schemas stehen in
 // ergebnisse.ts; die Geometrie-Abbilder (Welt/lokal) hier, damit Szene-Methoden und Fern-Befehle sie teilen.
 //
@@ -129,7 +129,7 @@ export function netzHuelle(n: NetzDaten, platzierung: readonly number[]): { min:
 
 // ── Objekt kurz ──────────────────────────────────────────────────────────────────────────────────────────
 
-// Ein Objekt in ~140 Zeichen. Hülle in Welt-mm; Volumen nur bei Körpern (Netzkörper: erst mit der Netzprüfung, D1).
+// Ein Objekt in ~140 Zeichen. Hülle in Welt-mm; Volumen nur bei Körpern (Netzkörper: erst mit der Netzprüfung).
 export async function objektKurz(o: SzObjekt): Promise<ObjektKurz> {
   const k: ObjektKurz = { id: o.id, name: o.name, art: o.art };
   if ("handle" in o) {
@@ -146,7 +146,7 @@ export async function objektKurz(o: SzObjekt): Promise<ObjektKurz> {
       // Kern-Info gescheitert (kaputte Form): das Objekt bleibt ohne Maße sichtbar
     }
   } else if (o.art === "skizze") {
-    // F11 B1: Hülle aus dem Modell (ohne Hilfselemente)
+    // Hülle aus dem Modell (ohne Hilfselemente)
     const h = skizzenHuelle(o, (e) => !e.hilfs);
     if (h) (k.min = vecMm(h.min)), (k.max = vecMm(h.max));
   } else if (o.art === "netz") {
@@ -190,7 +190,7 @@ export function erzeugerKurz(o: SzObjekt, mitParametern: boolean): { art: string
 }
 
 // Interne Parameter (BREP-Text der Scharnier-Quelle, Bezüge der letzten Öffnung …) markieren die Pakete mit
-// .meta({ intern: true }) an ihrem Schema; das Fern-Bild lässt sie weg (F12 §A1)
+// .meta({ intern: true }) an ihrem Schema; das Fern-Bild lässt sie weg
 export function oeffentlicheParameter(art: string, parameter: Readonly<Record<string, unknown>>): Record<string, unknown> {
   const intern = internSchluessel(art);
   if (art === "rezept") for (const k of ["rezept", "ergebnis", "lage"]) intern.add(k); // auch ohne angemeldete Art (Datei aus einer anderen Instanz)

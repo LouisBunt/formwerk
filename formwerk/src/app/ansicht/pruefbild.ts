@@ -1,10 +1,10 @@
-// Prüfbilder für die Fernsteuerung (F12 D4): Kacheln mit eigener Kamera (ortho, eingepasst, mit mm/px), Isolieren,
-// Ausblenden, Durchsichtig, Hervorheben in der Agentenfarbe ohne Louis' Auswahl anzufassen, Schnitt mit gefüllten
+// Prüfbilder für die Fernsteuerung: Kacheln mit eigener Kamera (ortho, eingepasst, mit mm/px), Isolieren,
+// Ausblenden, Durchsichtig, Hervorheben in der Agentenfarbe ohne die Auswahl des Nutzers anzufassen, Schnitt mit gefüllten
 // Schnittflächen, ein Gelenk nur fürs Bild gedreht – dazu zeichnet ein 2D-Zusammensetzer nach readPixels Gitter,
-// Lineal, Hüllmaße und Namen. Louis' Kamera, Auswahl und Szene bleiben, wie sie sind: alles Vorübergehende wird nach
+// Lineal, Hüllmaße und Namen. Kamera, Auswahl und Szene des Nutzers bleiben, wie sie sind: alles Vorübergehende wird nach
 // der Aufnahme zurückgenommen, im selben Task (preserveDrawingBuffer ist aus).
 // Die Ansicht (ansicht2.ts) gibt dafür nur einen Zugang her (pruefbildZugang); die Bezüge (Ids, Teile, Achsen) löst
-// die Fernsteuerung vorher auf (app/fernsteuerung.ts). Die Teilung des Lineals teilt sich F12 mit F13 (lineal.ts).
+// die Fernsteuerung vorher auf (app/fernsteuerung.ts). Die Teilung des Lineals teilt sich das Prüfbild mit der Ansicht (lineal.ts).
 
 import * as THREE from "three";
 import { ViewHelper } from "three/addons/helpers/ViewHelper.js";
@@ -15,7 +15,7 @@ import type { Matrix4, Netz, Tag, Vec3 } from "../../kern2/protokoll.ts";
 import type { Einpassen, Hervorhebung, KameraStand, Voreinstellung } from "./ansicht2.ts";
 import { cmTextStellen, linealTeilung } from "./lineal.ts";
 
-export const AGENT_FARBE = 0x8b5cf6; // Claude-Violett (Live-Zeiger, Schrittleiste E3 nimmt dasselbe als --agent)
+export const AGENT_FARBE = 0x8b5cf6; // Claude-Violett (Live-Zeiger; die Schrittleiste nimmt dasselbe als --agent)
 export const SCHNITT_FARBE = 0xe8a33d; // Schnittflächen (gefüllt)
 const RAND = 1.08; // Ortho: so viel Rand um die Hülle
 const HINTERGRUND_TEXT = "rgba(8, 10, 13, 0.72)";
@@ -423,7 +423,7 @@ const zahl = (v: number) => String(Math.round(v * 100) / 100).replace(".", ",");
 
 // Hüllmaße je Objekt: Rahmen um die projizierte Hülle und „B × T × H mm“ darüber; Namen in die Mitte
 // Rahmen je Objekt in Kachel-Pixeln und seine Weltmaße – gemessen in der Lage der Aufnahme (Gelenk gedreht), bevor
-// teil.alles() sie zurückstellt (Review D)
+// teil.alles() sie zurückstellt
 interface Beschriftung {
   id: string;
   x0: number;
@@ -509,7 +509,7 @@ export async function pruefbildAufnehmen(z: PruefbildZugang, o: PruefbildOptione
   const beschriftungen: Beschriftung[][] = [];
   let sichtbar: string[] = [];
   try {
-    // Hover, Fang-Hilfslinien und Gizmo aus; Louis' Auswahl nur auf Wunsch (Standard aus)
+    // Hover, Fang-Hilfslinien und Gizmo aus; die Auswahl des Nutzers nur auf Wunsch (Standard aus)
     weg.dazu(z.hoverLeeren());
     z.fangLinien.visible = false;
     z.gizmo.visible = false;

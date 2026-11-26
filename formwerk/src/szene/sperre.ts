@@ -1,7 +1,7 @@
-// Objekt-Sperre (1.0, Louis' Kleinkram-Liste): ein gesperrtes Objekt lässt sich weder löschen noch bewegen – von Louis
+// Objekt-Sperre (1.0): ein gesperrtes Objekt lässt sich weder löschen noch bewegen – vom Nutzer
 // nicht (Entf, Verschieben, Drehen, Skalieren, Ziehen) und auch nicht per Fern/MCP. Die Sperre setzt das Schloss im
 // Szenenbaum, das Kontextmenü oder der Befehl „Sperren/Entsperren“ (werkzeuge/sperre.ts); Fern darf sperren, entsperren
-// nur Louis.
+// nur der Nutzer.
 //
 // Durchgesetzt wird zweifach: vorher (Befehle prüfen ihre Auswahl, bevor sie etwas rechnen – klare Meldung ohne Arbeit)
 // und an der einen Stelle, durch die jede Änderung geht (app/zustand.ts uebernehmen → sperreAnwenden): verschwindet ein
@@ -28,12 +28,12 @@ const liste = (namen: readonly string[]) => (namen.length > 3 ? `${namen.slice(0
 // „„Platte“ ist gesperrt – Löschen geht erst nach dem Entsperren (Schloss im Szenenbaum)“
 export function gesperrtText(namen: readonly string[], was: "loeschen" | "bewegen" | "entsperren"): string {
   const wer = `${liste(namen)} ${namen.length === 1 ? "ist" : "sind"} gesperrt`;
-  if (was === "entsperren") return `${wer} – dieser Verlaufsschritt höbe die Sperre auf; entsperren kann nur Louis (Schloss im Szenenbaum)`;
+  if (was === "entsperren") return `${wer} – dieser Verlaufsschritt höbe die Sperre auf; entsperren kann nur der Nutzer (Schloss im Szenenbaum)`;
   return `${wer} – ${was === "loeschen" ? "Löschen" : "Verschieben, Drehen und Skalieren"} erst nach dem Entsperren (Schloss im Szenenbaum)`;
 }
 
 // Für Fern-Fehler: was Claude stattdessen tun soll
-export const SPERRE_STATTDESSEN = "Louis fragen – entsperren kann nur er (Schloss im Szenenbaum)";
+export const SPERRE_STATTDESSEN = "Den Nutzer fragen – entsperren kann nur er (Schloss im Szenenbaum)";
 
 export const istGesperrt = (o: SzObjekt | undefined): boolean => o?.gesperrt === true;
 
@@ -51,7 +51,7 @@ export function sperrePruefen(s: Szene, ids: readonly string[], was: "loeschen" 
 const lage = (o: SzObjekt): string => JSON.stringify([o.platzierung, "ebene" in o ? o.ebene : null]);
 
 // Der eine Wächter (uebernehmen): alt → neu. Gibt die Szene zurück, in der verlorene Sperren wieder stehen; wirft, wenn ein
-// gesperrtes Objekt fehlt oder sich bewegt hat. entsperren: dieser Schritt nimmt Sperren ausdrücklich weg (Louis).
+// gesperrtes Objekt fehlt oder sich bewegt hat. entsperren: dieser Schritt nimmt Sperren ausdrücklich weg (der Nutzer).
 export function sperreAnwenden(alt: Szene, neu: Szene, entsperren = false): Szene {
   if (alt === neu) return neu;
   const weg: string[] = [];
@@ -74,7 +74,7 @@ export function sperreAnwenden(alt: Szene, neu: Szene, entsperren = false): Szen
 }
 
 // Für Verlaufswege der Fernsteuerung (Rückgängig, Wiederholen, Springen – fern/methoden-szene.ts): würde der Stand `neu`
-// ein jetzt gesperrtes Objekt entfernen, bewegen oder entsperren? Louis' eigenes Rückgängig darf das, Fern nicht.
+// ein jetzt gesperrtes Objekt entfernen, bewegen oder entsperren? Das eigene Rückgängig des Nutzers darf das, Fern nicht.
 export function sperreVerletzung(alt: Szene, neu: Szene): GesperrtFehler | null {
   const weg: string[] = [];
   const bewegt: string[] = [];

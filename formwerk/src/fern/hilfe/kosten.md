@@ -19,17 +19,18 @@ kürzt der MCP Listen.
 
 Sparsam arbeiten: mehrere Schritte planen, dann als ein `formwerk_stapel` bauen (ein Aufruf statt vieler) mit
 `pruefe`-Schritten; Hülle und Volumen im Ergebnis prüfen statt Bilder; Flächen per Abfrage im Befehl wählen statt
-Kanten einzeln zu lesen; auf Louis warten statt pollen (`formwerk_warten`).
+Kanten einzeln zu lesen; auf den Nutzer warten statt pollen (`formwerk_warten`).
 
 Praxistest (scripts/praxis-test.ts, je Auftrag gemessen):
 
 <!-- praxis -->
 | Nr. | Auftrag | gemessen | Budget |
 |---|---|---|---|
-| 1 | Handyhalter innen 78, 2× Senkkopf M4, Außenkanten 1 mm gefast, STL | 4 Aufrufe, 1,3 KB | 4 · 8 KB |
-| 2 | Gehäuse innen 80×50×30, Schraubdeckel, USB-C links, „LOUIS“ 0,6 tief auf dem Deckel, speichern | 3 Aufrufe, 1 KB | 3 · 6 KB |
-| 3 | STL mit Y oben importieren, Außenmaße, Loch Ø 5 senkrecht mittig, 3MF | 3 Aufrufe, 1,3 KB | 3 · 5 KB |
-| 4 | Halter aus Nr. 1 auf Innenbreite 85 | ausstehend (Rezepte (F12 F): die Innenbreite als benanntes Maß ändern) | 2 · 2 KB |
-| 4b | Innenbreite 85 an einem flachen Halter | ausstehend (F13: Maß am Objekt ändern (Körpermaß-Befehl), Rollen links/rechts aus C2) | 2 · 2 KB |
-| 5 | Zwei Platten 40×40×4 (10 mm auseinander) mit Scharnier (3 Knöchel), Bilder aus drei Ansichten und geöffnet | 2 Aufrufe, 1,1 KB | 2 · 4 KB |
+| 1 | Handyhalter innen 78, 2× Senkkopf M4, Außenkanten 1 mm gefast, STL | 4 Aufrufe, 1,5 KB | 4 · 8 KB |
+| 2 | Gehäuse innen 80×50×30, Schraubdeckel, USB-C links, „FORMWERK“ 0,6 tief auf dem Deckel, speichern | 3 Aufrufe, 2,7 KB | 3 · 6 KB |
+| 3 | STL mit Y oben importieren, Außenmaße, Loch Ø 5 senkrecht mittig, 3MF | 3 Aufrufe, 1,4 KB | 3 · 5 KB |
+| 4 | Halter aus Nr. 1 auf Innenbreite 85 | 2 Aufrufe, 1 KB | 2 · 2 KB |
+| 4b | Innenbreite 85 an einem flachen Halter | ausstehend (Maß am Objekt ändern (Körpermaß-Befehl), Rollen links/rechts) | 2 · 2 KB |
+| 5 | Zwei Platten 40×40×4 (10 mm auseinander) mit Scharnier (3 Knöchel), Bilder aus drei Ansichten und geöffnet | 2 Aufrufe, 1,2 KB | 2 · 4 KB |
+| 6 | Halterplatte 60×40 als Skizze: Ecken R5, Bohrung Ø 6,4 konzentrisch zum Eckbogen, voll bestimmt, 5 hoch; dann Bohrung Ø 6,6 und Dicke 6 am Körper | 1 Aufruf, 0,9 KB | 1 · 3 KB |
 <!-- /praxis -->

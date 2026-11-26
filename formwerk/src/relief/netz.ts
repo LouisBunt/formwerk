@@ -1,4 +1,4 @@
-// Höhenfeld → geschlossenes Dreiecksnetz (BR v1), rein in TS, ohne Kern.
+// Höhenfeld → geschlossenes Dreiecksnetz (Bild-Relief v1), rein in TS, ohne Kern.
 //
 // Aufbau (nx × ny Pixel der Größe pX × pY, Höhe h je Pixel, Zeile 0 = oberer Bildrand = hinten, +Y):
 // - Gitterpunkte in den Pixelmitten, dazu ein Rand bei 0 und nx·pX bzw. ny·pY (halbe Randzellen), der die Höhe des

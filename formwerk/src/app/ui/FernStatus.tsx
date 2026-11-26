@@ -4,9 +4,9 @@ import { befehl } from "../../befehle/register.ts";
 import { fernBelegt, fernClients, fernOffen } from "../../fern/verteiler.ts";
 import { Aufnahmekennzeichen } from "./RezeptRegal.tsx";
 
-// Fernsteuerung in der Statusleiste (fern.md „Sichtbar und abschaltbar“): welche Terminal-/MCP-Clients
+// Fernsteuerung in der Statusleiste (docs/fernsteuerung.md#andocken-im-offenen-fenster): welche Terminal-/MCP-Clients
 // verbunden sind, was einer gerade ändert (fernBelegt – auch projekt.oeffnen, export.datei, verlauf.* …) und
-// wie lange ein offener Fernbefehl noch auf seinen Client wartet. Nur Anzeige, nichts gesperrt (kritik §16).
+// wie lange ein offener Fernbefehl noch auf seinen Client wartet. Nur Anzeige, nichts gesperrt.
 export function FernStatus() {
   const clients = fernClients.value;
   const belegt = fernBelegt.value;

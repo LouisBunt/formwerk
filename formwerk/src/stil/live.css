@@ -1,4 +1,4 @@
-/* Live-Modus (F12 E): Agenten-Zeiger und Schrittleiste „Claude arbeitet“. Farben nur aus Tokens (--agent*, tokens.css bzw.
+/* Live-Modus: Agenten-Zeiger und Schrittleiste „Claude arbeitet“. Farben nur aus Tokens (--agent*, tokens.css bzw.
    farbwelten.ts) – sie stimmen so in allen Farbwelten und Anordnungen. */
 
 /* ── Zeiger: SVG über dem ganzen Fenster, nie klickbar ── */

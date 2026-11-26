@@ -1,4 +1,4 @@
-// Verlauf mit Zurückspulen (F14 B4), rein ohne Kern: Verlauf.schritte/springen, die Zeitleiste der Werkstatt-Leiste
+// Verlauf mit Zurückspulen, rein ohne Kern: Verlauf.schritte/springen, die Zeitleiste der Werkstatt-Leiste
 // (Chips, Lücke, Ziel, Tasten, Rand-Scrollen) und zustand.zurueckspulen mit verlaufStand.
 //   node scripts/verlauf-test.ts
 import assert from "node:assert/strict";
@@ -194,7 +194,7 @@ await test("zurueckspulen: ein Zug, verlaufStand folgt, Auswahl/Szene des Ziels;
   assert.equal(app.verlaufStand.value.jetzt, 0);
 });
 
-await test("Nacharbeit R4: Verlauf im Projekt speichert unveränderte Rezepte nicht je Schritt neu, zählt sie gegen das Budget und liest sie richtig zurück", async () => {
+await test("Verlauf im Projekt speichert unveränderte Rezepte nicht je Schritt neu, zählt sie gegen das Budget und liest sie richtig zurück", async () => {
   const { VERLAUF_GRENZEN, verlaufSchreiben, verlaufVormerken } = await import("../src/szene/verlauf-datei.ts");
   const rezept = (i: number, extra = "") => ({ id: `r${i}`, name: `Rezept ${i}${extra}`, version: 1, parameter: [], schritte: [{ befehl: "koerper.quader", als: "$k", notiz: "x".repeat(2000) }], ergebnis: ["$k"], quelle: { client: "t", datum: "2026-11-03T00:00:00.000Z" } });
   const v = new Verlauf(leererZustand());

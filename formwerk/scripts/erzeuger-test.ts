@@ -1,7 +1,7 @@
-// G1 Generator-Rahmen + G7 Listen-Parameter (Plan „Ideen 1–10“ §2.1/§2.2, §1.3 Nr. 3, 12, 14–16; Paket W1-6) mit dem
+// Erzeuger-Rahmen und Listen-Parameter mit dem
 // Pilot-Erzeuger „probequader“ (nur hier im Test). Sollwerte analytisch, nie aus dem Code selbst.
-// Abnahme W1-6: neu → bearbeiten (1 Schritt, IDs bleiben) → speichern/laden → Undo → Satz mit 2 Teilen → ein Partner
-// flach → skaliert = Bearbeiten gesperrt; unbekannte Version = nur lesen; kein Profil-Schnappschuss mehr (F13);
+// Abnahme: neu → bearbeiten (1 Schritt, IDs bleiben) → speichern/laden → Undo → Satz mit 2 Teilen → ein Partner
+// flach → skaliert = Bearbeiten gesperrt; unbekannte Version = nur lesen; kein Profil-Schnappschuss mehr (druckerfrei);
 // nachDuplizieren rein; Cache-Treffer ohne Kernaufruf; Eigentum: Serie mit gemeinsamem Handle, Übernehmen + Esc, Undo
 // nach Verdrängen, Handle-Zahl vorher = nachher; Fern erzeuger.setzen.
 //   node scripts/erzeuger-test.ts               → rein + Kern (WASM), danach Kern nativ (eigener Prozess)
@@ -34,7 +34,7 @@ import {
   teileZuordnen,
 } from "../src/erzeuger/ablauf.ts";
 import { listeAus, type ListenDef, listenGleich, listenParam, listeLesen, listeSchreiben } from "../src/erzeuger/param.ts";
-import { bearbeitbar, erzeugerAnmelden, erzeugerLesbar, parameterLesen, platzierungPruefen } from "../src/erzeuger/registry.ts";
+import { bearbeitbar, erzeugerAnmelden, erzeugerDef, erzeugerLesbar, parameterLesen, platzierungPruefen } from "../src/erzeuger/registry.ts";
 import { nachDuplizieren, satzAufloesen } from "../src/erzeuger/satz.ts";
 import type { BeliebigerErzeuger, ErzeugerDef, TeilErgebnis } from "../src/erzeuger/typen.ts";
 import { ausfuehren, fehlerBild, type FernKontext } from "../src/fern/verteiler.ts";
@@ -63,7 +63,7 @@ const nahe = (ist: number, soll: number, rel = 1e-6) => Math.abs(ist - soll) <= 
 const istNahe = (ist: number, soll: number, was: string, rel = 1e-6) => assert.ok(nahe(ist, soll, rel), `${was}: ist ${ist}, soll ${soll}`);
 
 // ── Pilot „probequader“ (nur Test) ──────────────────────────────────────────────────────────────────────────
-// Quader breite × tiefe × hoehe mit Löchern (Liste, G7), wahlweise Deckel (Satz) oder Serie (anzahl, gemeinsames Handle).
+// Quader breite × tiefe × hoehe mit Löchern (Liste), wahlweise Deckel (Satz) oder Serie (anzahl, gemeinsames Handle).
 // v1 kannte `anzahl` nicht; die Löcher-Liste v1 hieß `punkte` ([x, y], r = 1).
 const LOECHER: ListenDef<{ bohrungen: { x: number; y: number; r: number }[] }> = {
   version: 2,
@@ -132,7 +132,7 @@ const pilotVolumen = (b: number, t: number, h: number, loecher: { r: number }[] 
 erzeugerAnmelden(PROBE);
 befehlAnmelden({ id: "test.probequader", name: "Probequader", suchbegriffe: [], gruppe: "erzeuger", typ: "baustein", kategorie: "vorlagen", symbol: "□", beschreibung: "Pilot-Erzeuger (nur Test)" });
 ausfuehrungSetzen("test.probequader", erzeugerAusfuehrung(DEF));
-// Katalog-Eintrag wie beim Integrator (katalog.ts), Ausführung und Skript-Hilfe aus dem Paket
+// Katalog-Eintrag wie in der App (katalog.ts), Ausführung und Skript-Hilfe aus dem Paket
 befehlAnmelden({ id: "erzeuger.bearbeiten", name: "Erzeuger bearbeiten", suchbegriffe: [], gruppe: "erzeuger", typ: "baustein", kategorie: "vorlagen", symbol: "✎", beschreibung: "Test" });
 erzeugerBearbeitenAnmelden();
 assert.equal(befehl("erzeuger.bearbeiten")?.ausfuehren, erzeugerBearbeitenAusfuehrung);
@@ -145,7 +145,7 @@ grundeinstellung();
 
 // ── 1. rein ─────────────────────────────────────────────────────────────────────────────────────────────────
 
-await test("G7 Liste: kanonisch und versioniert, Rundreise, v1 migriert, v3 nur lesbar, 64 KB, listenParam macht kanonisch", () => {
+await test("Listen-Parameter: kanonisch und versioniert, Rundreise, v1 migriert, v3 nur lesbar, 64 KB, listenParam macht kanonisch", () => {
   const t = listeSchreiben(LOECHER, { bohrungen: [{ y: 2, x: 1.23456789, r: 0.5 }] });
   assert.equal(t, '{"bohrungen":[{"r":0.5,"x":1.234568,"y":2}],"v":2}');
   const r = listeLesen(LOECHER, t);
@@ -167,7 +167,7 @@ await test("G7 Liste: kanonisch und versioniert, Rundreise, v1 migriert, v3 nur 
   const fehl = listenParam(LOECHER).safeParse('{"v":9,"bohrungen":[]}');
   assert.ok(!fehl.success && (fehl.error.issues[0] as { params?: { nurLesen?: boolean } }).params?.nurLesen);
   assert.ok(listenGleich('{"v":2,"bohrungen":[]}', '{"bohrungen":[],"v":2}'));
-  // Erst das Runden macht ungültig (r = 1e-7 > 0 → 0): nicht annehmen statt später unlesbar (GPT-Fund W1-6)
+  // Erst das Runden macht ungültig (r = 1e-7 > 0 → 0): nicht annehmen statt später unlesbar
   assert.throws(() => listeSchreiben(LOECHER, { bohrungen: [{ x: 1, y: 1, r: 1e-7 }] }), /Runden/);
   const gerundet = listenParam(LOECHER).safeParse('{"v":2,"bohrungen":[{"x":1,"y":1,"r":1e-7}]}');
   assert.ok(!gerundet.success && /Runden/.test(gerundet.error.issues[0].message));
@@ -175,7 +175,15 @@ await test("G7 Liste: kanonisch und versioniert, Rundreise, v1 migriert, v3 nur 
 
 await test("Registry: doppelt wirft; unbekannte Art/neuere Version nur lesbar; v1 migriert; Liste v3 sperrt; skaliert/gespiegelt", () => {
   assert.throws(() => erzeugerAnmelden(PROBE), /doppelt/);
-  assert.equal(erzeugerLesbar({ art: "zukunft", version: 1 }).ok, false);
+  const fremd = erzeugerLesbar({ art: "zukunft", version: 1 });
+  assert.ok(!fremd.ok && fremd.sperre === "unbekannt" && /neuerer Formwerk-Version/.test(fremd.grund));
+  // Fehlt das Plugin, sagt die Sperre, welches – nach den Daten am Erzeuger oder der Tabelle der ausgezogenen Arten
+  const ohnePlugin = erzeugerLesbar({ art: "kiste-gross", version: 1, plugin: { id: "kiste", name: "Regalkisten", version: "1.0.0" } });
+  assert.deepEqual(ohnePlugin, { ok: false, sperre: "plugin_fehlt", grund: "Plugin „Regalkisten“ fehlt – nur lesbar" });
+  assert.match((erzeugerLesbar({ art: "kiste-gross", version: 1, plugin: { id: "kiste" } }) as { grund: string }).grund, /Plugin „kiste“ fehlt/);
+  if (!erzeugerDef("vase")) assert.deepEqual(erzeugerLesbar({ art: "vase", version: 1 }), { ok: false, sperre: "plugin_fehlt", grund: "Plugin „Vase“ fehlt – nur lesbar" });
+  // Namensraum (Nachtrag): eine fremde Herkunft rechnet nie nach – auch nicht ein angemeldeter Erzeuger derselben Art
+  assert.deepEqual(erzeugerLesbar({ art: "probequader", version: 2, plugin: { id: "weg" } }), { ok: false, sperre: "plugin_fehlt", grund: "Plugin „weg“ fehlt – nur lesbar" });
   const neuer = erzeugerLesbar({ art: "probequader", version: 3 });
   assert.ok(!neuer.ok && neuer.sperre === "neuer" && /neuerer Formwerk-Version/.test(neuer.grund));
   const v1 = parameterLesen(DEF, { version: 1, parameter: { breite: 5, tiefe: 5, hoehe: 5, deckel: false, loecher: '{"v":1,"punkte":[]}' } });
@@ -226,7 +234,7 @@ await test("Satz auflösen: flach, gelöscht, mehrdeutig; nachDuplizieren als re
   assert.equal(kopien[1].erzeuger?.satz?.id, "s1", "rein: Eingabe unverändert");
 });
 
-// F13 D2: Was das Druckerprofil an Passung lieferte, sind Parameter mit Startwert; eine Wahl (Passung eng/normal)
+// druckerfrei: Was das Druckerprofil an Passung lieferte, sind Parameter mit Startwert; eine Wahl (Passung eng/normal)
 // setzt ihre Zahlen (ErzeugerDef.kopplung), danach sind sie frei änderbar
 await test("Kopplung: Wahl setzt ihre Zahlen (Dialog und setzen ohne Dialog), eigene Zahl gewinnt, danach frei", () => {
   const Sch = z.object({ passung: z.enum(["eng", "normal", "frei"]), spiel: z.number().min(0).max(1) });
@@ -556,7 +564,7 @@ await test(`[${kernArt}] Satz mit 2 Teilen: Boden + Deckel, Gruppe, druckOben; B
   rueckgaengig();
 });
 
-await test(`[${kernArt}] Skalierter Partner rechnet nicht mit: Deckel bleibt (§1.3 Nr. 14 je Teil), Boden neu`, async () => {
+await test(`[${kernArt}] Skalierter Partner rechnet nicht mit: Deckel bleibt (Regel je Teil), Boden neu`, async () => {
   const boden = koerperListe().find((t) => t.erzeuger?.satz?.rolle === "teil-1")!;
   const deckel = koerperListe().find((t) => t.erzeuger?.satz?.rolle === "deckel")!;
   setzenZu({ ...deckel, platzierung: skalierung(1.5) });
@@ -589,7 +597,7 @@ await test(`[${kernArt}] Ein Partner flach: der Deckel bleibt unverändert, der 
   istNahe(await volumen(objekt(boden.id).handle), 2600, "Boden 26 × 10 × 10");
 });
 
-await test(`[${kernArt}] Gelöschter Partner, zweimal bearbeitet: der Deckel bleibt Deckel, der Boden entsteht nicht neu (GPT-Fund W1-6)`, async () => {
+await test(`[${kernArt}] Gelöschter Partner, zweimal bearbeitet: der Deckel bleibt Deckel, der Boden entsteht nicht neu`, async () => {
   neueSzene();
   einstellen("befehlsVorgaben", {});
   waehlen([]);
@@ -683,7 +691,7 @@ await test(`[${kernArt}] Handle-Zahl vorher = nachher: neuer Satz mit 5 Vorschau
   assert.equal(zustand.value.szene, stand0.szene);
 });
 
-await test(`[${kernArt}] Fern erzeuger.setzen: Liste (G7), params/befehl_fehler mit Feld, nicht_gefunden, stand_veraltet, belegt; Umschalt+E`, async () => {
+await test(`[${kernArt}] Fern erzeuger.setzen: Liste, params/befehl_fehler mit Feld, nicht_gefunden, stand_veraltet, belegt; Umschalt+E`, async () => {
   const [o] = koerperListe();
   const r = await setzen(o.id, { loecher: '{ "v": 2, "bohrungen": [ { "y": 5, "x": 5, "r": 1 } ] }' });
   assert.equal(objekt(o.id).erzeuger?.parameter.loecher, '{"bohrungen":[{"r":1,"x":5,"y":5}],"v":2}', "kanonisch gespeichert");
@@ -701,11 +709,11 @@ await test(`[${kernArt}] Fern erzeuger.setzen: Liste (G7), params/befehl_fehler 
   assert.equal((raus.daten as { feld?: string }).feld, "loecher");
   await setzenFehler("gibtsnicht", { breite: 3 }, "nicht_gefunden");
   await setzenFehler(o.id, { breite: 3 }, "stand_veraltet", { erwarteterStand: 1 });
-  // Louis bedient einen Befehl → belegt, sein Befehl läuft weiter
+  // Der Nutzer bedient einen Befehl → belegt, sein Befehl läuft weiter
   const lauf = starten("test.probequader");
   await warteAuf(() => anforderung.value, "Frage");
   await setzenFehler(o.id, { breite: 3 }, "belegt");
-  assert.ok(aktiv.value, "Louis' Befehl läuft noch");
+  assert.ok(aktiv.value, "der Befehl des Nutzers läuft noch");
   abbrechen();
   await lauf;
   // Umschalt+E: „Erzeuger bearbeiten“ verteilt nach der Art
@@ -716,7 +724,7 @@ await test(`[${kernArt}] Fern erzeuger.setzen: Liste (G7), params/befehl_fehler 
   await ruhe();
 });
 
-// W2b-2 Regler-Redo (Blender „Adjust Last Operation“, erkenntnisse/04 §3.1): Parameter ändern direkt nach dem Lauf
+// Regler-Redo (wie Blenders „Adjust Last Operation“): Parameter ändern direkt nach dem Lauf
 // ersetzt dessen Verlaufsschritt. Sollwerte analytisch: Volumen B × T × H, Undo-Stände nach Zahl der Schritte.
 await test(`[${kernArt}] Regler-Redo: Nachjustieren direkt danach ersetzt den Schritt; jeder andere Schritt (auch ein Auswahl-Klick) bricht es`, async () => {
   grundeinstellung();
@@ -783,7 +791,7 @@ await test(`[${kernArt}] Regler-Redo: Nachjustieren direkt danach ersetzt den Sc
   await ruhe();
 });
 
-// GPT-Funde W2b-2: (1) Nachjustieren setzt auf dem Stand VOR dem ersetzten Schritt auf – ein Deckel, den das erste
+// (1) Nachjustieren setzt auf dem Stand VOR dem ersetzten Schritt auf – ein Deckel, den das erste
 // Nachjustieren entfernt hat, kommt mit Id, Name und Platzierung zurück; (2) Undo + Redo beendet das Nachjustieren.
 await test(`[${kernArt}] Regler-Redo auf dem Stand davor: Deckel aus → gleich wieder an = alter Deckel (Id, Name, Platzierung); Undo+Redo bricht es`, async () => {
   grundeinstellung();

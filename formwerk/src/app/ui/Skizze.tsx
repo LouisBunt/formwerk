@@ -1,6 +1,6 @@
-// Skizzenmodus in der Oberfläche (F11 B1): Chip oben in der Ansicht und die Zeile in der Statusleiste bzw. im
+// Skizzenmodus in der Oberfläche: Chip oben in der Ansicht und die Zeile in der Statusleiste bzw. im
 // Status-Chip der Werkbank – eigene Datei, damit App2 und Werkbank sie ohne Kreis laden (wie FernStatus).
-// F11 B2/B3: Symbole der Bedingungen und Maßzahlen der aktiven Skizze als HTML über der Ansicht (SkizzenZeichen).
+// Symbole der Bedingungen und Maßzahlen der aktiven Skizze als HTML über der Ansicht (SkizzenZeichen).
 import type { RefObject } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { aktiv, anforderung, meldung, starten, zahlLesen } from "../../befehle/rahmen.ts";
@@ -16,15 +16,16 @@ import { einstellungen } from "../../zustand/einstellungen.ts";
 import { aktiveAnsicht2 } from "../ansicht/bindung2.ts";
 import { kameraTakt } from "../hilfen.ts";
 import { uebernehmen, zustand } from "../zustand.ts";
+import { anordnungAktiv } from "./anordnung.ts";
 
-// Skizzenmodus (F11 B1): Chip oben in der Ansicht, „Fertig“ verlässt ihn (wie Esc)
+// Skizzenmodus: Chip oben in der Ansicht, „Fertig“ verlässt ihn (wie Esc)
 export function SkizzenChip() {
   const s = aktiveSkizzeZeile.value;
   if (!s) return null;
   return (
     <div class="skizzen-chip" data-testid="skizzen-chip">
       <span class="sc-name">{s.name}</span>
-      <span class="sc-status" data-testid="skizzen-chip-status">{s.status}</span>
+      <span class="sc-status" data-testid="skizzen-chip-status">{anordnungAktiv.value === "gefuehrt" ? s.alltag : s.status}</span>
       <button type="button" data-testid="skizze-fertig" title="Skizzenmodus verlassen" onClick={() => skizzeVerlassen()}>
         Fertig <kbd>Esc</kbd>
       </button>
@@ -33,7 +34,7 @@ export function SkizzenChip() {
 }
 export function SkizzenStatus() {
   const s = aktiveSkizzeZeile.value;
-  return s ? <span data-testid="skizzen-status">{s.name} · {s.status}</span> : null;
+  return s ? <span data-testid="skizzen-status">{s.name} · {anordnungAktiv.value === "gefuehrt" ? s.alltag : s.status}</span> : null;
 }
 
 
@@ -91,7 +92,7 @@ export function SkizzenZeichen({ ansicht }: { ansicht: RefObject<HTMLElement | n
   // Symbole je Anker gestapelt
   const stapel = new Map<string, number>();
   const symbole: { n: number; x: number; y: number; zeichen: string; auto: boolean; vorschlag: boolean; nurHover: boolean; titel: string; refs: readonly number[] }[] = [];
-  // Überfahren eines Symbols bzw. Maßes (B2): die beteiligten Elemente leuchten in der Ansicht
+  // Überfahren eines Symbols bzw. Maßes: die beteiligten Elemente leuchten in der Ansicht
   const leuchten = (n: number, refs: readonly number[]) => (skizzenHover.value = { id: o.id, regel: n, elemente: beteiligteElemente(m, refs) });
   const verlassen = (n: number) => void (skizzenHover.peek()?.regel === n && (skizzenHover.value = null));
   if (e.bedingungenZeigen)

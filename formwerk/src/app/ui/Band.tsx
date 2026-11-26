@@ -1,6 +1,6 @@
-// Werkzeug-Reiter und Menüband der Werkstatt (F14 §3.3/§3.4, Design 2c). Reiter und Gruppen kommen aus dem Katalog
+// Werkzeug-Reiter und Menüband der Werkstatt. Reiter und Gruppen kommen aus dem Katalog
 // (leisten.ts REITER → reiterInhalt), nicht aus einer eigenen Liste: Werkzeug-Klick = nutzerStarten wie überall.
-// Kontext (F13): Passt die Auswahl zu Werkzeugen (befehle/kontext.ts), sind genau diese im Band hell und die übrigen
+// Kontext: Passt die Auswahl zu Werkzeugen (befehle/kontext.ts), sind genau diese im Band hell und die übrigen
 // gedämpft (weiter klickbar); Reiter mit Treffern tragen einen Punkt. Ohne Auswahl wird nichts gedämpft.
 // Rechts im Band: Name und Beschreibung des laufenden oder überfahrenen Werkzeugs, bei Ablehnung der Grund.
 
@@ -9,7 +9,7 @@ import { aktiv, anforderung } from "../../befehle/rahmen.ts";
 import { type Befehl, alleBefehle, befehl } from "../../befehle/register.ts";
 import { nutzerStarten } from "../tastatur.ts";
 import { type AuswahlModus, auswahlModus } from "../zustand.ts";
-import { reiterAktiv, reiterSetzen } from "./anordnung.ts";
+import { anordnungAktiv, reiterAktiv, reiterSetzen } from "./anordnung.ts";
 import { tasteFuer } from "./Befehlssuche.tsx";
 import { REITER, reiterInhalt } from "./leisten.ts";
 import { istGebaut, usePassend } from "./werkzeugzeile.tsx";
@@ -30,7 +30,7 @@ export function Reiter() {
   return (
     <nav class="w-reiter" role="tablist" aria-label="Werkzeuge" data-testid="werkzeug-reiter">
       {REITER.map((r) => {
-        const treffer = passend ? reiterInhalt(r, alle).some((a) => a.befehle.some((b) => passend.has(b.id))) : false;
+        const treffer = passend ? reiterInhalt(r, alle, anordnungAktiv.value).some((a) => a.befehle.some((b) => passend.has(b.id))) : false;
         return (
           <button key={r.id} role="tab" aria-selected={r.id === aktuell} class={`w-reiter-knopf${r.id === aktuell ? " an" : ""}`} data-testid={`werkzeug-reiter-${r.id}`} onClick={() => reiterSetzen(r.id)}>
             {r.name}
@@ -98,7 +98,7 @@ function Hilfe() {
 export function Band() {
   const r = REITER.find((x) => x.id === reiterAktiv.value) ?? REITER[0];
   const passend = usePassend();
-  const gruppen = reiterInhalt(r, alleBefehle());
+  const gruppen = reiterInhalt(r, alleBefehle(), anordnungAktiv.value);
   return (
     <div class="w-band" role="tabpanel" data-testid="band" data-reiter={r.id}>
       {gruppen.map((g) => (

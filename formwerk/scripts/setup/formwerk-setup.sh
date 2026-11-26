@@ -13,8 +13,10 @@
 # Installationsarten:
 #   nutzer (Standard, ohne Passwort): ~/.local/opt/Formwerk/ (AppImage, CLI-Bündel, Lizenzen, installation.txt),
 #          Starter ~/.local/bin/formwerk, formwerk-cli, formwerk-deinstallieren, Startmenü-Einträge, Icons (hicolor),
-#          Projekte (.3mf, model/3mf) öffnen mit Formwerk. installation.txt listet jede Datei – Deinstallieren entfernt
-#          genau diese (und leere Ordner, die das Setup angelegt hat). Einstellungen (~/.config/Formwerk) bleiben immer.
+#          Projekte (.3mf, model/3mf) öffnen mit Formwerk, Plugin-Pakete (.fwplugin) als eigener Dateityp
+#          application/x-formwerk-plugin (~/.local/share/mime/packages/formwerk.xml) – Doppelklick installiert nach
+#          Rückfrage. installation.txt listet jede Datei – Deinstallieren entfernt genau diese (und leere Ordner, die das
+#          Setup angelegt hat). Einstellungen (~/.config/Formwerk) bleiben immer.
 #   system: das mitgelieferte pacman-Paket nach /opt/Formwerk – erst nach ausdrücklicher Bestätigung per
 #          pkexec pacman -U (Polkit fragt nach dem Passwort, nicht dieses Skript).
 # Rückgabe: 0 fertig · 1 Fehler · 2 abgebrochen · 3 Nutzlast beschädigt (Prüfsumme/Inhalt)
@@ -44,6 +46,7 @@ ZIEL="$HEIM/.local/opt/Formwerk"
 BIN="$HEIM/.local/bin"
 APPS="$DATEN/applications"
 ICONS="$DATEN/icons/hicolor"
+MIME="$DATEN/mime"
 MANIFEST="$ZIEL/installation.txt"
 EINSTELLUNGEN="${XDG_CONFIG_HOME:-$HEIM/.config}/Formwerk"
 
@@ -393,7 +396,15 @@ installieren_nutzer() {
     ablegen "$png" "$ICONS/$gr/apps/formwerk.png" 644
   done
 
-  # Startmenü (Formwerk öffnet .3mf-Projekte, Exec … %F)
+  # Dateityp für Plugin-Pakete: *.fwplugin = application/x-formwerk-plugin (Unterart von application/zip), der
+  # Startmenü-Eintrag nennt ihn in MimeType. Die Datenbank daraus schreibt update-mime-database (auffrischen) –
+  # was davon beim Deinstallieren weg darf, regelt mime_aufraeumen. Nur wenn $MIME wirklich in HOME liegt.
+  if wirklich_im_heim "$MIME/packages"; then
+    ordner "$MIME/packages"
+    ablegen "$NL/formwerk-mime.xml" "$MIME/packages/formwerk.xml" 644
+  fi
+
+  # Startmenü (Formwerk öffnet .3mf-Projekte und .fwplugin-Pakete, Exec … %F)
   exe=$(desktop_pfad "$BIN/formwerk")
   einsetzen "$NL/formwerk.desktop" "$exe" > "$TMPD/stueck" && ablegen "$TMPD/stueck" "$APPS/formwerk.desktop" 644 || abbruch "Schreiben im Temp-Ordner fehlgeschlagen"
   exe=$(desktop_pfad "$BIN/formwerk-deinstallieren")
@@ -418,9 +429,11 @@ ablegen_still() {
   cp -f "$1" "$tmp" && chmod 644 "$tmp" && mv -f "$tmp" "$2" || { rm -f "$tmp"; abbruch "$2 lässt sich nicht schreiben"; }
 }
 
-# Startmenü, MIME-Datenbank und Icons neu einlesen lassen (fehlende Werkzeuge sind kein Fehler)
+# Startmenü, MIME-Datenbanken (mimeinfo.cache, $MIME) und Icons neu einlesen lassen (fehlende Werkzeuge sind kein
+# Fehler; ohne packages/ bricht update-mime-database ab, dann gibt es nichts einzulesen)
 auffrischen() {
   [ -d "$APPS" ] && command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database -q "$APPS" >/dev/null 2>&1
+  [ -d "$MIME/packages" ] && wirklich_im_heim "$MIME" && command -v update-mime-database >/dev/null 2>&1 && update-mime-database "$MIME" >/dev/null 2>&1
   [ -d "$ICONS" ] && touch "$ICONS" 2>/dev/null
   if [ -z "$TEST" ] && command -v kbuildsycoca6 >/dev/null 2>&1; then kbuildsycoca6 >/dev/null 2>&1 & fi
   return 0
@@ -436,6 +449,50 @@ im_heim() {
   return 1
 }
 entfernen_datei() { im_heim "$1" && { [ -f "$1" ] || [ -L "$1" ]; } && rm -f "$1"; return 0; }
+# Liegt $1 – bzw. sein nächster vorhandener Vorfahr, solange es $1 noch nicht gibt – wirklich unter $HEIM (Symlinks
+# aufgelöst)? Eine MIME-Datenbank hinter einem Symlink nach draußen gehört jemand anderem: dort legt das Setup nichts
+# ab und lässt nichts neu einlesen
+wirklich_im_heim() {
+  wo=$1
+  while [ ! -d "$wo" ]; do wo=$(dirname "$wo"); done
+  wo=$(cd "$wo" 2>/dev/null && pwd -P) || return 1
+  case "$wo/" in "$HEIM"/*) return 0 ;; esac
+  return 1
+}
+
+# MIME-Datenbank „Für mich“ ($MIME): update-mime-database schreibt aus $MIME/packages/*.xml die Cache-Dateien
+# MIME_ERZEUGT nach $MIME und je Typ eine Kopie nach $MIME/<medientyp>/ (bei uns application/x-formwerk-plugin.xml).
+# Abgelegt und neu eingelesen wird nur, wenn $MIME wirklich unter HOME liegt (wirklich_im_heim).
+# Regel beim Deinstallieren (wie bei mimeinfo.cache: nie rekursiv, gelöscht werden nur feste Namen):
+#   1. packages/formwerk.xml steht im Manifest und geht wie jede andere Datei; auffrischen liest danach neu ein.
+#   2. Hat das Setup $MIME selbst angelegt (ordner= im Manifest) und liegt dort jetzt nur noch Erzeugtes – kein
+#      packages/ mehr (war leer, die Schleife hat es schon per rmdir entfernt), nur Dateien aus MIME_ERZEUGT und ein
+#      application/, das leer ist oder nur noch unsere Typ-Kopie enthält (update-mime-database inzwischen weg) –,
+#      gehen genau diese Dateien weg, die Ordner per rmdir.
+#   3. Sonst bleibt die Datenbank, nur aufgefrischt: fremde packages/*.xml, andere Typen, irgendetwas Unbekanntes,
+#      oder $MIME gab es schon vor dem Setup.
+MIME_ERZEUGT="aliases generic-icons globs globs2 icons magic mime.cache subclasses treemagic types version XMLnamespaces"
+mime_nur_erzeugt() { # 0 = in $MIME liegt nur noch Erzeugtes (Regel 2)
+  [ -d "$MIME" ] && [ ! -L "$MIME" ] || return 1
+  ls -A "$MIME" > "$TMPD/mime.inhalt" || return 1
+  while IFS= read -r x; do
+    if [ "$x" = application ]; then
+      [ -d "$MIME/application" ] && [ ! -L "$MIME/application" ] || return 1
+      case "$(ls -A "$MIME/application")" in ""|x-formwerk-plugin.xml) ;; *) return 1 ;; esac
+    else
+      bekannt=""
+      for n in $MIME_ERZEUGT; do [ "$x" = "$n" ] && bekannt=1; done
+      [ -n "$bekannt" ] && [ -f "$MIME/$x" ] && [ ! -L "$MIME/$x" ] || return 1
+    fi
+  done < "$TMPD/mime.inhalt"
+  return 0
+}
+mime_aufraeumen() { # für den vom Setup angelegten $MIME, nach auffrischen (Schleife in deinstallieren_nutzer)
+  mime_nur_erzeugt || return 0
+  for x in $MIME_ERZEUGT application/x-formwerk-plugin.xml; do entfernen_datei "$MIME/$x"; done
+  rmdir "$MIME/application" 2>/dev/null
+  return 0
+}
 
 deinstallieren_nutzer() {
   [ -f "$MANIFEST" ] || return 1
@@ -450,10 +507,17 @@ deinstallieren_nutzer() {
   [ -d "$ZIEL/lizenzen" ] && find "$ZIEL/lizenzen" -depth -type d -empty -delete 2>/dev/null
   entfernen_datei "$MANIFEST"
   auffrischen
-  # Vom Setup angelegte Ordner: nur leere (bzw. mit einem erzeugten mimeinfo.cache ohne Einträge) – nie rekursiv
+  # Vom Setup angelegte Ordner: nur leere (bzw. nur mit den erzeugten Caches mimeinfo.cache/intent.cache oder einer MIME-
+  # Datenbank nur aus Erzeugtem, siehe mime_aufraeumen) – nie rekursiv. Längste Pfade zuerst: packages/ vor $MIME.
   printf '%s\n' "$ordnerliste" | while IFS= read -r d; do
     [ -n "$d" ] && im_heim "$d" && [ -d "$d" ] || continue
-    if [ "$d" = "$APPS" ] && [ "$(ls -A "$APPS")" = mimeinfo.cache ]; then rm -f "$APPS/mimeinfo.cache"; fi
+    # Was update-desktop-database selbst schreibt: mimeinfo.cache, seit desktop-file-utils 0.29 auch intent.cache
+    if [ "$d" = "$APPS" ]; then
+      case "$(ls -A "$APPS" | tr '\n' ' ')" in
+        "mimeinfo.cache "|"intent.cache "|"intent.cache mimeinfo.cache "|"mimeinfo.cache intent.cache ") rm -f "$APPS/mimeinfo.cache" "$APPS/intent.cache" ;;
+      esac
+    fi
+    [ "$d" = "$MIME" ] && mime_aufraeumen
     rmdir "$d" 2>/dev/null
   done
   return 0
@@ -608,7 +672,7 @@ ablauf_deinstallieren() {
     [ -n "$nv" ] || abbruch "Keine Installation „Für mich“ gefunden ($MANIFEST)." 1
     frage "Formwerk $nv (Installation „Für mich“) entfernen?
 
-Weg sind danach: $ZIEL, die Starter in $BIN, Startmenü-Einträge und Icons.
+Weg sind danach: $ZIEL, die Starter in $BIN, Startmenü-Einträge, Icons und der Dateityp für .fwplugin.
 Bleiben: Einstellungen ($EINSTELLUNGEN) und alle Projekte." "Entfernen" "Abbrechen" || exit 2
     deinstallieren_nutzer
     meldung "Formwerk ist entfernt. Einstellungen liegen weiter in $EINSTELLUNGEN."

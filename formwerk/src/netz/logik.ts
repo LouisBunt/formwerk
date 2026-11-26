@@ -1,16 +1,21 @@
-// Anfragen an den Netz-Kern (G11a): dieselbe Logik im Worker (worker.ts) und direkt in Node (dienst.ts, Tests).
+// Anfragen an den Netz-Kern: dieselbe Logik im Worker (worker.ts) und direkt in Node (dienst.ts, Tests).
 // Eingänge werden nie verändert (Szenen-Netze sind geteilt und unveränderlich); Ergebnisse sind neue Arrays, die der
 // Worker an die Oberfläche überträgt (transfer).
 
+import { inGefuehrt } from "../befehle/fassung.ts";
 import { anzeigeNetz } from "./anzeigenetz.ts";
 import { type ManifoldModul, manifoldMasse, netzBoolean, netzEbenenSchnitt } from "./manifold.ts";
 import { aufbereiten, laengenPruefen, pruefen } from "./netz.ts";
 import { reparieren } from "./reparatur.ts";
 import type { AnzeigeNetz, BooleanNetzArt, NetzBericht, NetzDaten, NetzEbene, NetzOperand, NetzPruefung, ReparaturBericht } from "./typen.ts";
-import { type ZerlegerErgebnis, zerlegenRechnen } from "../zerleger/ausfuehren.ts";
+import { schalenVereinen, type ZerlegerErgebnis, zerlegenRechnen } from "../zerleger/ausfuehren.ts";
 import type { ZerlegerPlan } from "../zerleger/plan.ts";
 import type { UmwandelnOptionen } from "../umwandeln/analyse.ts";
 import { type UmwandelnErgebnis, umwandelnRechnen } from "../umwandeln/rechnen.ts";
+
+// Die Werkstatt behält ihr Wort, „Geführt“ sagt es in Alltagssprache (befehle/fassung.ts) – der Wächter für die
+// Alltagssprache liest diese Konstante nicht
+const WERKSTATT_TEXTE = { unbekannt: (art: string) => `Unbekannte Netz-Anfrage: ${art}` } as const;
 
 export interface NetzAnfragen {
   // Dreiecke übernehmen: exakt verschweißen, aufräumen, prüfen. Ohne indizes: Dreieckssuppe.
@@ -23,6 +28,7 @@ export interface NetzAnfragen {
   anzeige: { netz: NetzDaten; winkel?: number };
   masse: { netz: NetzDaten };
   zerlegen: { netz: NetzDaten; plan: ZerlegerPlan; koerper?: boolean }; // STL-Zerleger (0.95): Weltnetz + Plan
+  schalen: { netz: NetzDaten; koerper?: boolean }; // 1.2 Zerleger: Schalen, die sich durchdringen, vor dem Planen vereinen
   umwandeln: { netz: NetzDaten; optionen: UmwandelnOptionen & { vorschau?: boolean } }; // 0.96 STL → Körper: BREP-Text
 }
 export interface NetzErgebnisse {
@@ -34,6 +40,7 @@ export interface NetzErgebnisse {
   anzeige: AnzeigeNetz;
   masse: { volumen: number; flaeche: number; geschlecht: number };
   zerlegen: ZerlegerErgebnis;
+  schalen: { netz: NetzDaten | null; doppelt: number }; // netz null: nichts zu vereinen
   umwandeln: UmwandelnErgebnis;
 }
 export type NetzArt = keyof NetzAnfragen;
@@ -99,10 +106,15 @@ export async function ausfuehren<A extends NetzArt>(
       const r = zerlegenRechnen(await modul(), a.netz, a.plan, { koerper: a.koerper });
       return fertig<"zerlegen">(r, r.teile.flatMap((t) => puffer(t.netz)));
     }
+    case "schalen": {
+      const a = d as NetzAnfragen["schalen"];
+      const r = schalenVereinen(await modul(), a.netz, { koerper: a.koerper });
+      return fertig<"schalen">(r, puffer(r.netz));
+    }
     case "umwandeln": {
       const a = d as NetzAnfragen["umwandeln"];
       return fertig<"umwandeln">(umwandelnRechnen(a.netz, { ...a.optionen, fortschritt }));
     }
   }
-  throw new Error(`Unbekannte Netz-Anfrage: ${String(art)}`);
+  throw new Error(inGefuehrt() ? `Unbekannte Anfrage an die Rechnung mit STL-Teilen: ${String(art)}` : WERKSTATT_TEXTE.unbekannt(String(art)));
 }

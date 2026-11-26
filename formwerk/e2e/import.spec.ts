@@ -1,7 +1,7 @@
-// STEP-Import (Plan „Ideen 1–10“ G19a, Paket W0-6) in der echten App gegen fwkern: Strg+I mit vorgegebener Datei –
+// STEP-Import in der echten App gegen fwkern: Strg+I mit vorgegebener Datei –
 // der Testmodus zeigt keinen Dialog (wie Strg+S dort ohne Dialog speichert), window.__fwImportVorgeben ersetzt ihn.
 // Volumen analytisch, Ablage auf dem Bett bzw. rechts der Szene, ein Verlaufsschritt (Strg+Z), kaputte Datei →
-// Fehlermeldung, Louis' Pi-5-Gehäuse (56 Solids). Privater Build:
+// Fehlermeldung, eine große fremde Baugruppe (Pi-5-Gehäuse, 56 Solids). Mit eigenem Build:
 //   npx vite build --outDir /tmp/…/dist-x && FORMWERK_DIST=/tmp/…/dist-x npx playwright test -c e2e/playwright.config.ts e2e/import.spec.ts
 import { expect, test } from "@playwright/test";
 import { existsSync, readFileSync } from "node:fs";
@@ -109,7 +109,7 @@ test("Strg+I importiert ein selbst erzeugtes STEP: 3 Körper, Volumen analytisch
   await s.seite.screenshot({ path: ".e2e-ergebnisse/import-probe.png" });
 });
 
-// Ablage rechts (G8 ablageRechts, F1 §4.11): Lücke 15 mm hinter x_max der Szene, vorn bündig (y_min), z_min 0
+// Ablage rechts (ablageRechts): Lücke 15 mm hinter x_max der Szene, vorn bündig (y_min), z_min 0
 test("Zweiter Import landet rechts der Szene (Lücke 15 mm), vorn bündig, auf dem Bett", async () => {
   const vorher = await szene();
   const szeneBox = huelle(await vermessen(vorher.objekte.map((o) => o.id)));
@@ -175,7 +175,7 @@ test("Große STEP-Baugruppe (Pi-5-Gehäuse, Fusion, 4,8 MB): 56 Körper, Volumen
   expect(Math.abs(summe - 65013.746094) / 65013.746094).toBeLessThan(1e-3); // PrusaSlicer --info (Netz)
   expect(huelle(m).min[2]).toBeCloseTo(0, 4);
   // Gezeichnet werden alle 56. Früher lehnte fwkern die zwei USB-Buchsen (2228,41 mm³, 608 Flächen) ab, weil zwei winzige
-  // Zylinderflächen kein Dreiecksnetz bekommen (Gutachten W0-6); seit W0 überspringt fwkern solche Flächen wie WASM.
+  // Zylinderflächen kein Dreiecksnetz bekommen; inzwischen überspringt fwkern solche Flächen wie WASM.
   const unvernetzbar = await s.seite.evaluate(async (hs) => {
     const k = window.__fw!.kern!;
     const aus: { handle: number; text: string }[] = [];

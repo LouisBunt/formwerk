@@ -1,4 +1,4 @@
-// Felder für Zugaben und Spiele (F13 D2): Was früher das Druckerprofil lieferte, ist ein normaler Parameter mit
+// Felder für Zugaben und Spiele: Was früher das Druckerprofil lieferte, ist ein normaler Parameter mit
 // Startwert (daten/startwerte.ts). Spiele stehen im Panel-Abschnitt „Passung“, Zugaben unter „Zugaben“ – beide
 // eingeklappt (Werte in der Info), aufgeklappt gemerkt (Einstellung abschnitteOffen, ReglerPanel.tsx).
 // Die Feld-Ids sind zugleich die Parameternamen der Erzeuger (zugabeLoch …) und die Fern-Kurzschrift („zugabeLoch=0.3“).
@@ -9,7 +9,7 @@ import type { Feld } from "./rahmen.ts";
 
 export const ABSCHNITT_PASSUNG = "Passung";
 export const ABSCHNITT_ZUGABEN = "Zugaben";
-// eingeklappt, solange Louis sie nicht aufklappt
+// eingeklappt, solange der Nutzer sie nicht aufklappt
 export const EINKLAPPBAR: readonly string[] = Object.freeze([ABSCHNITT_PASSUNG, ABSCHNITT_ZUGABEN]);
 
 export const ZUGABE_FELD: Readonly<Record<keyof Zugabe, { id: string; name: string }>> = Object.freeze({

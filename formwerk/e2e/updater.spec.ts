@@ -1,8 +1,9 @@
-// Auto-Updater (0.96) in der echten App mit Temp-Quellordnern: Ordner in den Einstellungen setzen und suchen → Hinweis
-// „Formwerk 0.96 verfügbar – Neu: …“ → Installieren → Bestätigung → der Test-Haken bekommt pkexec pacman -U mit der
-// geprüften Kopie (pkexec wird im Testmodus NIE gestartet); falsche Prüfsumme bricht ab; die Suche beim Start (Ordner aus
-// den Einstellungen nach Neuladen) und „Überspringen“; Ungespeichertes fragt vor dem Installieren; ein Projekt im
-// Format 4 wird mit klarer Meldung abgelehnt.
+// Auto-Updater (0.96) in der echten App mit Temp-Quellordnern: ohne gewählten Ordner wird nicht gesucht (es gibt keine
+// Vorgabe); Ordner in den Einstellungen setzen und suchen → Hinweis „Formwerk 0.96 verfügbar – Neu: …“ → Installieren →
+// Bestätigung → der Test-Haken bekommt pkexec pacman -U mit der geprüften Kopie (pkexec wird im Testmodus NIE
+// gestartet); falsche Prüfsumme bricht ab; die Suche beim Start (Ordner aus den Einstellungen nach Neuladen) und
+// „Überspringen“; Ungespeichertes fragt vor dem Installieren; ein Projekt im Format 4 wird mit klarer Meldung abgelehnt;
+// „Zurücksetzen“ führt zurück auf „kein Ordner“.
 // Privater Build:
 //   npx vite build --outDir /tmp/…/dist-x && FORMWERK_DIST=/tmp/…/dist-x npx playwright test -c e2e/playwright.config.ts e2e/updater.spec.ts
 import { expect, test } from "@playwright/test";
@@ -21,6 +22,7 @@ const szene = () => fw(s.seite, (f) => f.szene()) as Promise<{ objekte: unknown[
 type Haken = { aufrufe: { befehl: string; args: string[]; hex: string; existiert: boolean }[]; dialoge: { message: string; detail: string }[]; neustarts: number; bestaetigung: boolean };
 const haken = () => s.app.evaluate(({ app }) => (app as unknown as { formwerkUpdate: Haken }).formwerkUpdate);
 const sha = (d: string) => createHash("sha256").update(d).digest("hex");
+const KEIN_ORDNER = "Kein Ordner gewählt"; // Anzeige in den Einstellungen, solange keiner gewählt ist (keine Vorgabe)
 
 const quelle = mkdtempSync(join(tmpdir(), "formwerk-e2e-update-"));
 const kaputt = mkdtempSync(join(tmpdir(), "formwerk-e2e-update-kaputt-"));
@@ -60,22 +62,29 @@ async function ordnerSetzen(pfad: string, vorher?: string) {
   const feld = id("einst-update-ordner");
   await expect(feld).toBeVisible();
   if (vorher) await expect(feld).toHaveText(vorher);
+  if (vorher === KEIN_ORDNER) await expect(id("einst-update-zuruecksetzen")).toHaveCount(0);
   await s.app.evaluate(({ app }, p) => ((app as unknown as { formwerkUpdate: { ordnerWahl: string } }).formwerkUpdate.ordnerWahl = p), pfad);
   await id("einst-update-waehlen").click();
   await expect(feld).toHaveText(pfad);
-  await expect(id("einst-update-standard")).toBeVisible();
+  await expect(id("einst-update-zuruecksetzen")).toBeVisible();
 }
 
-test("Kein Hinweis beim Start im Testmodus (Louis' Archiv wird nie abgesucht); Menü Hilfe → Nach Updates suchen da", async () => {
-  await s.seite.waitForTimeout(5000); // länger als die Verzögerung der Start-Suche
+test("Ohne gewählten Ordner: kein Hinweis beim Start; Menü Hilfe → Nach Updates suchen meldet „Kein Update-Ordner gewählt“", async () => {
+  await expect.poll(() => s.seite.evaluate(() => window.__fwUpdateStart?.abgeschlossen ?? false)).toBe(true);
+  await ruhig();
   await expect(id("update-hinweis")).toHaveCount(0);
   await id("menue-hilfe").click();
   await expect(id("menue-eintrag-hilfe.updates")).toBeVisible();
-  await s.seite.keyboard.press("Escape");
+  await id("menue-eintrag-hilfe.updates").click();
+  const meldung = s.seite.locator(".meldung2");
+  await expect(meldung).toContainText("Kein Update-Ordner gewählt");
+  await expect(id("update-hinweis")).toHaveCount(0);
+  await meldung.click(); // Fehlermeldungen bleiben stehen – wegklicken
+  await expect(meldung).toHaveCount(0);
 });
 
 test("Ordner einstellen + suchen: Hinweis „Formwerk 0.96 verfügbar – Neu: …“; Installieren über den Test-Haken mit geprüfter Kopie", async () => {
-  await ordnerSetzen(quelle, "~/Archiv/Software/Formwerk-Builds"); // Vorgabe: Louis' Archiv
+  await ordnerSetzen(quelle, KEIN_ORDNER); // keine Vorgabe
   await id("einst-update-suchen").click();
   await expect(id("update-hinweis")).toBeVisible();
   await expect(id("update-hinweis-text")).toHaveText("Formwerk 0.96 verfügbar – Neu: Auto-Updater mit SHA-256-Prüfung und Projektformat-Meldung");
@@ -190,7 +199,8 @@ test("Überspringen: beim nächsten Start kein Hinweis für diese Version; manue
   await s.seite.reload();
   await s.seite.waitForFunction(() => window.__fw !== undefined, null, { timeout: 30_000 });
   await ruhig();
-  await s.seite.waitForTimeout(6000);
+  await expect.poll(() => s.seite.evaluate(() => window.__fwUpdateStart?.abgeschlossen ?? false)).toBe(true);
+  await ruhig();
   await expect(id("update-hinweis")).toHaveCount(0);
   await id("menue-hilfe").click();
   await id("menue-eintrag-hilfe.updates").click();
@@ -211,4 +221,18 @@ test("Projektformat: Datei im Format 4 aus einer neueren Version wird mit klarer
   }, daten);
   expect(text).toMatch(/^Dieses Projekt ist zu neu: Projektformat 4 aus Formwerk 1\.2, Formwerk [\d.]+ liest Projekte bis Format 3\./);
   expect(text).toContain("Nach Updates suchen");
+});
+
+test("Zurücksetzen: wieder kein Ordner – die Einstellungen zeigen das, „Nach Updates suchen“ meldet es", async () => {
+  await s.seite.locator(".ansicht2-canvas").hover();
+  await s.seite.keyboard.press("Control+,");
+  const feld = id("einst-update-ordner");
+  await expect(feld).toHaveText(quelle);
+  await id("einst-update-zuruecksetzen").click();
+  await expect(feld).toHaveText(KEIN_ORDNER);
+  await expect(id("einst-update-zuruecksetzen")).toHaveCount(0);
+  await id("einst-update-suchen").click();
+  await expect(s.seite.locator(".meldung2")).toContainText("Kein Update-Ordner gewählt");
+  await s.seite.keyboard.press("Escape");
+  await expect(id("einstellungen")).toHaveCount(0);
 });

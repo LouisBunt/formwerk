@@ -1,4 +1,4 @@
-// Spiegeln, Muster, Schale (F13 A7) in der echten App: Spiegeln an X (Standard Kopie) → zwei Körper, mit K → ein
+// Spiegeln, Muster, Schale in der echten App: Spiegeln an X (Standard Kopie) → zwei Körper, mit K → ein
 // Körper gespiegelt (det −1); Muster linear „3 ⇥ 20⏎⏎“ → drei Körper; Schale: Oberseite anklicken, „2⏎“ → V 3 392.
 // Die Geometrie prüfen scripts/anordnen-test.ts und schale-test.ts (beide Kerne); hier Tasten, Klicks und Felder.
 //   npx vite build --outDir dist-e2e-x && FORMWERK_DIST=dist-e2e-x npx playwright test -c e2e/playwright.config.ts e2e/anordnen.spec.ts

@@ -1,10 +1,10 @@
-// R2 Bearbeiten-Oberfläche (Plan „Ideen 1–10“ §4.3 Paket W2-7, §1.3 Nr. 2) in der echten App mit echten Tasten und
+// Bearbeiten-Oberfläche der Erzeuger in der echten App mit echten Tasten und
 // Maus: Umschalt+E öffnet den Erzeuger, der Outliner-Doppelklick und „Parameter ändern“ ebenso; ein skaliertes Objekt
 // meldet „skaliert – …“ und startet nichts; ein verwaistes Merkmal ist sichtbar (Eigenschaften, Outliner-Marke) und
-// löschbar (ein Schritt, Strg+Z stellt her); Gr5: zwei Körper → Knöpfe in fester Reihenfolge mit dem Ziel im Knopf,
-// „Abziehen von ‚A‘“ rechnet sofort (greifen-synthese E10), ein Körper → keine Boolean-Knöpfe.
+// löschbar (ein Schritt, Strg+Z stellt her); zwei Körper → Knöpfe in fester Reihenfolge mit dem Ziel im Knopf,
+// „Abziehen von ‚A‘“ rechnet sofort, ein Körper → keine Boolean-Knöpfe.
 // Der Erzeuger ist ein Test-Quader (window.__fwBearbeiten, nur im Testmodus) – die Abläufe sind dieselben wie beim
-// Gehäuse-Piloten, nur ohne dessen Geometrie. Verlangt die Patch-Zeile in start.tsx (bearbeitenAnmelden). Privater Build:
+// Gehäuse, nur ohne dessen Geometrie (angemeldet in start.tsx über bearbeitenAnmelden). Mit eigenem Build:
 //   npx vite build --outDir /tmp/…/dist-x && FORMWERK_DIST=/tmp/…/dist-x npx playwright test -c e2e/playwright.config.ts e2e/erzeuger.spec.ts
 import { expect, test } from "@playwright/test";
 import type { BeliebigerErzeuger } from "../src/erzeuger/typen.ts";
@@ -98,17 +98,17 @@ test("Umschalt+E öffnet den Erzeuger: Felder vorbelegt, „40“ Enter → ein 
   await s.seite.keyboard.press("Enter"); // übernimmt die Werte (Vorschau) …
   await ruhig();
   await expect(s.seite.getByTestId("feld-Breite")).toHaveValue("40");
-  await s.seite.keyboard.press("Enter"); // … Enter mit unveränderten Werten = fertig (§1.3 Nr. 4)
+  await s.seite.keyboard.press("Enter"); // … Enter mit unveränderten Werten = fertig
   await ruhig();
   await expect.poll(async () => (await szene()).befehl).toBe(null);
   expect((await szene()).objekte.map((o) => o.id)).toEqual([id]);
   nahe(await volumen(id), 40 * 20 * 10);
-  // Klick auf die schon gewählte Zeile ist kein Schritt (W2b-3 c) → Umschalt+E justiert die Anlage nach (W2b-2 Regler-Redo)
+  // Klick auf die schon gewählte Zeile ist kein Schritt → Umschalt+E justiert die Anlage nach (Regler-Redo)
   await expect(s.seite.getByTestId("rueckgaengig")).toHaveAttribute("title", "Rückgängig: E2E-Quader");
 });
 
 test("Outliner-Doppelklick und „Parameter ändern“ öffnen denselben Erzeuger; Esc ändert nichts", async () => {
-  // GPT-Fund W2-7: Doppelklick aufs Auge blendet zweimal um, öffnet aber nichts
+  // Doppelklick aufs Auge blendet zweimal um, öffnet aber nichts
   await s.seite.getByTestId(`auge-${id}`).dblclick();
   await expect.poll(async () => (await szene()).objekte.find((o) => o.id === id)?.sichtbar).toBe(true);
   expect((await szene()).befehl).toBe(null);
@@ -129,7 +129,7 @@ test("Outliner-Doppelklick und „Parameter ändern“ öffnen denselben Erzeuge
 
 test("Skaliertes Objekt → Meldung „skaliert – …“ bei Umschalt+E und Doppelklick, Knopf aus; nichts startet", async () => {
   const q = await neuerQuader();
-  // gleichmäßig skalieren (Faktor 2) – die Platzierung ändert sich, der Erzeuger bleibt (§1.3 Nr. 14)
+  // gleichmäßig skalieren (Faktor 2) – die Platzierung ändert sich, der Erzeuger bleibt
   const r = await s.seite.evaluate(
     (q) =>
       window.__fwBearbeiten!.aufbau(async (k, h) => {
@@ -157,7 +157,7 @@ test("Skaliertes Objekt → Meldung „skaliert – …“ bei Umschalt+E und Do
 
 test("Verwaistes Merkmal: nach dem Bearbeiten verwaist, sichtbar (Eigenschaften, Marke „!“), löschbar als ein Schritt; Strg+Z stellt her", async () => {
   // Sackloch in der rechten Wand mit Bezugs-Anker „rechts“ – der Test-Quader liefert keine Bezugsflächen, also verwaist
-  // es beim nächsten Nachrechnen (Bezugsrolle fehlt, G12)
+  // es beim nächsten Nachrechnen (Bezugsrolle fehlt)
   const r = await s.seite.evaluate(
     (id) =>
       window.__fwBearbeiten!.aufbau(async (k, h) => {
@@ -205,7 +205,7 @@ test("Verwaistes Merkmal: nach dem Bearbeiten verwaist, sichtbar (Eigenschaften,
   await expect(s.seite.getByTestId("merkmal-m1")).toContainText("verwaist");
 });
 
-test("Gr5: zwei Körper → Vereinen, Abziehen von ‚A‘, Schneiden, Aufs Bett; Abziehen rechnet sofort; ein Körper → keine Booleans", async () => {
+test("Zwei Körper → Vereinen, Abziehen von ‚A‘, Schneiden, Aufs Bett; Abziehen rechnet sofort; ein Körper → keine Booleans", async () => {
   const r = await s.seite.evaluate(() =>
     window.__fwBearbeiten!.aufbau(async (k, h) => {
       let sz = k.zustand().szene;
@@ -221,10 +221,19 @@ test("Gr5: zwei Körper → Vereinen, Abziehen von ‚A‘, Schneiden, Aufs Bett
   // ein Körper: kein Vereinen/Abziehen/Schneiden (die Kontextleiste gibt es in der Anordnung „Klassisch“; die Werkstatt hebt im Band hervor)
   await s.seite.evaluate(() => window.__fw!.anordnungSetzen("klassisch"));
   await zeile("gr5a").click();
-  // 1.1: die Leiste bleibt eine Zeile – „Auf den Boden“ kann hinter „+N ▾“ stehen (vorschlaege liest beides)
+  // 1.1: die Leiste bleibt eine Zeile (vorschlaege liest auch, was hinter „+N ▾“ steht). Das runde Loch steht nur in
+  // „Geführt“; hier bleibt „Auf den Boden legen“ unter den 9 und das Loch ist über die Suche erreichbar
   await expect.poll(async () => vorschlaege(s.seite)).toContain("transform.aufBett");
+  expect(await vorschlaege(s.seite)).not.toContain("koerper.loch");
   expect(await vorschlaege(s.seite)).not.toContain("koerper.vereinen");
-  // Klick, Umschalt+Klick: Kombinieren vorn (F13 A2 Kontextleiste), Ziel im Knopf, Anordnen dahinter bis Auf den Boden,
+  await s.seite.locator(".ansicht2-canvas").hover();
+  await s.seite.keyboard.press("Space");
+  await s.seite.keyboard.type("auf den boden");
+  await expect(s.seite.getByTestId("befehlssuche").locator(".suche-zeile").first()).toContainText("Auf den Boden legen");
+  await s.seite.keyboard.press("Escape");
+  await expect(s.seite.getByTestId("befehlssuche")).toHaveCount(0);
+  await expect.poll(async () => (await szene()).auswahl.objekte).toEqual(["gr5a"]);
+  // Klick, Umschalt+Klick: Kombinieren vorn (Kontextleiste), Ziel im Knopf, Anordnen dahinter bis Auf den Boden,
   // danach nur noch Messen (1.1: Kollisionen prüfen)
   await zeile("gr5b").click({ modifiers: ["Shift"] });
   await expect.poll(async () => (await szene()).auswahl.objekte).toEqual(["gr5a", "gr5b"]);

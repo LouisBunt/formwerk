@@ -1,11 +1,11 @@
-// Fugen zwischen Teilen (F9 Armierung §geometrie 2, Plan §2.1 G10b „fugen.ts, Besitz F9“) – rein, auf Weltnetzen mit
+// Fugen zwischen Teilen (für die Armierung) – rein, auf Weltnetzen mit
 // BVH (analyse/bvh.ts). Eine Fuge ist, wo zwei Teile Fläche an Fläche liegen: ein Punkt auf Teil A gilt als Fuge, wenn
 // der nächste Punkt eines anderen Teils höchstens g_max entfernt ist und dessen Dreiecksnormale gegenläufig steht
 // (n_A·n_B ≤ −0,9). Spalte bis g_max (Vorgabe 1 mm) zählen so mit, ebenso Teilüberdeckung (T-Stoß, verschieden breite
 // Hälften) – es gibt keine Vereinigung der Teile.
 //
 // Je Dreieck werden Ecken, Kantenmitten und Schwerpunkt geprüft (7 Proben): alle Fuge → Fugen-Dreieck, keine → Haut,
-// sonst gemischt (mit Anteil). Anders als in F09 §2 werden gemischte Dreiecke nicht bis 1 mm unterteilt: wo es genau
+// sonst gemischt (mit Anteil). Gemischte Dreiecke werden nicht bis 1 mm unterteilt: wo es genau
 // darauf ankommt – Haut-Strecken im Querschnitt (Freiraum) –, prüft istFugenPunkt die Schnittstrecken selbst in
 // Stücken ≤ 1 mm (armierung-plan.ts). Hier reicht der Anteil für die Fugenflächen.
 //
@@ -17,7 +17,7 @@ import type { Vec3 } from "../kern2/protokoll.ts";
 import { type NetzBvh, dreieckNormale, naechsterPunkt } from "./bvh.ts";
 
 export const FUGEN_VORGABE = Object.freeze({
-  gMax: 1.0, // mm: Spalt, der noch als Fuge zählt (F09 Fund 11)
+  gMax: 1.0, // mm: Spalt, der noch als Fuge zählt
   gegen: -0.9, // n_A·n_B höchstens so groß: gegenläufig
   winkel: 5, // Grad: Normalen einer Fugenfläche
   abstand: 0.5, // mm: Punkte einer Fugenfläche von ihrer Ebene

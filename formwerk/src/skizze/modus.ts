@@ -1,4 +1,4 @@
-// Skizzenmodus (F11 B1): Signal `skizzeAktiv` (Id der offenen Skizze oder null), Betreten und Verlassen, die Ziel-Skizze
+// Skizzenmodus: Signal `skizzeAktiv` (Id der offenen Skizze oder null), Betreten und Verlassen, die Ziel-Skizze
 // eines Zeichenwerkzeugs und das Übernehmen neuer Elemente.
 //
 // - Betreten: ein Zeichenwerkzeug legt mit dem ersten Klick die Ebene fest (Fläche, Konstruktionsebene, Zeichenebene);
@@ -17,7 +17,7 @@ import { aktiv, type Kontext } from "../befehle/rahmen.ts";
 import { lageAus, versetzteEbene } from "../szene/ebenen.ts";
 import { type Auswahl, mitObjekt, neueId, ohneObjekte, type Szene, type Teilauswahl } from "../szene/szene.ts";
 import { autoBedingungen, type FangHinweis } from "./bedingungen.ts";
-import { loeserLaden, type SkizzenModell, skizzenStatus, statusText } from "./modell.ts";
+import { loeserLaden, type SkizzenModell, skizzenStatus, statusText, statusTextAlltag } from "./modell.ts";
 import { gleicherBezug, loeschen, neueSkizze, type SkizzenBezug, type SkizzenObjekt, skizzeFuer, type UV, uvVon } from "./skizze.ts";
 
 export const skizzeAktiv = signal<string | null>(null);
@@ -57,8 +57,10 @@ export function aenderbar<T extends { name: string; gesperrt: boolean }>(o: T): 
 }
 
 // Chip und Statusleiste: „Skizze 2“ · „3 Freiheitsgrade“
-export function skizzenZeile(o: SkizzenObjekt): { name: string; status: string } {
-  return { name: o.name, status: statusText(skizzenStatus(o.modell)) };
+// `status` ist der Text der Werkstatt (und des Fern-Protokolls), `alltag` der für „Geführt“
+export function skizzenZeile(o: SkizzenObjekt): { name: string; status: string; alltag: string } {
+  const s = skizzenStatus(o.modell);
+  return { name: o.name, status: statusText(s), alltag: statusTextAlltag(s) };
 }
 
 // ── Ziel eines Zeichenwerkzeugs ─────────────────────────────────────────────────────────────────────────────────
@@ -96,7 +98,7 @@ export function zielFuer(s: Szene, e: Ebene, treffer?: { objekt?: string; tag?: 
 
 // Neue Elemente in die Ziel-Skizze übernehmen (eine Skizze entsteht im Schritt ihres ersten Elements) und den Modus
 // betreten. `bauen` bekommt das Modell und liefert das neue samt den neuen Elementen.
-// F11 B2: danach die automatischen Bedingungen aus Lage und Fang (`hinweise`: die geklickten Punkte samt Fang-Quelle).
+// danach die automatischen Bedingungen aus Lage und Fang (`hinweise`: die geklickten Punkte samt Fang-Quelle).
 export function inSkizzeUebernehmen(k: Kontext, ziel: SkizzenZiel, schritt: string, bauen: (m: SkizzenModell) => { modell: SkizzenModell; elemente: number[] }, hinweise: readonly FangHinweis[] = []): SkizzenObjekt {
   const z = k.zustand();
   const da = ziel.skizze ? z.szene.objekte.get(ziel.skizze) : undefined;
@@ -147,7 +149,7 @@ export const aktiveSkizzeZeile = aktiveSkizzeSignal(() => zustand.value.szene);
 // außerhalb von Skizzen startet (Hochziehen, Bohrung …; die Regionen der Skizze bleiben pickbar)
 const IM_MODUS = (id: string) => id.startsWith("kurven.") || id.startsWith("skizze.") || id.startsWith("ansicht.") || id.startsWith("auswahl.") || ["bearbeiten.loeschen", "bearbeiten.rueckgaengig", "bearbeiten.wiederholen", "befehle.suchen", "messen.abstand", "messen.mass"].includes(id);
 
-// Im Skizzenmodus leiten b/c/o weiter (§2): Rundung/Fase → Ecke, Push/Pull → Kurvenversatz
+// Im Skizzenmodus leiten b/c/o weiter: Rundung/Fase → Ecke, Push/Pull → Kurvenversatz
 const UMLEITUNG: Readonly<Record<string, { id: string; parameter?: unknown }>> = {
   "bearbeiten.rundung": { id: "kurven.ecke", parameter: { art: "rundung" } },
   "bearbeiten.fase": { id: "kurven.ecke", parameter: { art: "fase" } },

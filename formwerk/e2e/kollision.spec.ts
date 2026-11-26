@@ -68,7 +68,7 @@ test("Kollisionen prüfen: Liste mit Kollision und zu nah, blättern, Bericht al
   await expect(erster).toHaveAttribute("aria-pressed", "true");
   await expect(s.seite.getByTestId("befehl-info")).toContainText("Bereich(8; 0; 0) … (10; 10; 10)");
   await ruhig();
-  await s.seite.screenshot({ path: test.info().outputPath("kollisionen.png") }); // Bild fürs Review (.e2e-ergebnisse)
+  await s.seite.screenshot({ path: test.info().outputPath("kollisionen.png") }); // Bild zur Ansicht des Ergebnisses (.e2e-ergebnisse)
 
   await canvas().hover();
   await s.seite.keyboard.press("n");

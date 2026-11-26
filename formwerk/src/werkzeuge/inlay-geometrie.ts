@@ -1,18 +1,15 @@
-// F8 Kernbau auf dem gemeinsamen Profilbau. Sämtliche erzeugten Handles werden sofort belegt;
-// Freigabe und Übernahme gehören dem aufrufenden Befehl (G5), auch bei Abbruch oder Fehler.
-import { type Ebene, type Handle, type KernV2, type TagHistorie } from "../kern2/protokoll.ts";
-import { konturHochziehen } from "../geometrie/profilbau.ts";
-import { flaeche } from "../geometrie/kontur2d.ts";
+// Inlay: Kernbau auf dem gemeinsamen Profilbau. Sämtliche erzeugten Handles werden sofort belegt;
+// Freigabe und Übernahme gehören dem aufrufenden Befehl, auch bei Abbruch oder Fehler.
+import type { Ebene, Handle, KernV2, TagHistorie, TeilCache } from "../api/kern.ts";
+import { flaeche, grenzen, konturHochziehen } from "../api/geometrie.ts";
 import { type InlayPlan, RESTBODEN_MIN } from "./inlay-plan.ts";
-import { grenzen } from "../geometrie/kontur2d.ts";
-import type { TeilCache } from "./werkzeugbau.ts";
 
 export interface InlayBauParameter {
   basis: Handle;
   ebene: Ebene; // lokal am Grundkörper, Normale zeigt aus dem Material
   plan: InlayPlan;
   weitereWerkzeuge?: Handle[];
-  cache?: TeilCache; // G5-Sitzung: hält die Werkzeuge bis zum Ende des Booleans
+  cache?: TeilCache; // Sitzung im Teil-Cache: hält die Werkzeuge bis zum Ende des Booleans
   signal?: AbortSignal;
   belegen?: (h: Handle) => void;
   pruefen?: boolean; // Vorschau kann die exakten Prüfungen auslassen; Übernehmen prüft immer
@@ -38,7 +35,7 @@ export async function inlayBauen(kern: KernV2, e: InlayBauParameter): Promise<In
   const basisInfo = await kern.anfrage("info", { handle: e.basis }, optionen);
   let werkzeuge: Handle[];
   if (e.cache) {
-    // Durchgehende Prismen im G5-Cache. Änderungen der Tiefe schneiden nur mit einer neuen Schnittbox.
+    // Durchgehende Prismen im Teil-Cache. Änderungen der Tiefe schneiden nur mit einer neuen Schnittbox.
     let dMax = plan.tiefeModell;
     for (const x of [basisInfo.min[0], basisInfo.max[0]]) for (const y of [basisInfo.min[1], basisInfo.max[1]]) for (const z of [basisInfo.min[2], basisInfo.max[2]])
       dMax = Math.max(dMax, -([x, y, z].reduce((sum, v, i) => sum + (v - ebene.ursprung[i]) * ebene.normale[i], 0)));

@@ -5,42 +5,27 @@
 // anforderungsTasten() im Rahmen – dieselbe Tabelle nutzen Tests und Fernsteuerung. Escape der Reihe nach:
 // offene Ausklappliste zu → Befehl abbrechen → Auswahl aufheben. Bedient die Fernsteuerung den Befehl, gilt
 // für den Nutzer von der Tastatur nur Escape (bricht ab); die Kamera bleibt frei (bindung2.ts).
-// Ziehen und Verschieben (Gr3/Gr4, greifen-synthese §3.4) laufen als Befehl (ziehen.ts): Zahlen gehen in die Felder
+// Ziehen und Verschieben laufen als Befehl (ziehen.ts): Zahlen gehen in die Felder
 // X/Y/Z – die erste Ziffer ins Feld der dominanten Achse (Anforderung.feldStart), auch mit gehaltener Umschalttaste
 // (Präzision; ausgewertet über e.code). x/y/z sperren die Achse auch mit gehaltener Umschalt- oder Strg-Taste. Solange
 // die Maustaste beim Ziehen gedrückt ist, lösen Strg+Z/Strg+Y nichts aus (sonst bräche ein Rückgängig den Zug ab).
 
 import { skizzeAktiv, skizzenUmleitung, skizzeVerlassen } from "../skizze/modus.ts";
 import { signal } from "@preact/signals";
-import {
-  abbrechen,
-  aktiv,
-  type Anforderung,
-  anforderung,
-  anforderungsTasten,
-  antworten,
-  type LaufErgebnis,
-  leistenZahlen,
-  meldung,
-  meldungAufraeumen,
-  starten,
-  rueckgaengigAntwort,
-  type TastenWahl,
-  zahlLesen,
-  zuletzt,
-} from "../befehle/rahmen.ts";
+import { abbrechen, aktiv, type Anforderung, anforderung, anforderungsTasten, antworten, type EingabeFehler, eingabeAbweisen, eingabeSatz, folgeFelder, kernDa, type LaufErgebnis, leistenZahlen, meldung, meldungAufraeumen, naechsteAnforderung, rueckgaengigAntwort, starten, type TastenWahl, zahlenVerteilen, zahlLesen, zuletzt } from "../befehle/rahmen.ts";
 import { befehl } from "../befehle/register.ts";
 import { ausEreignis, nachschlagen } from "../befehle/tasten.ts";
 import { plattform } from "../plattform.ts";
 import { belegung, einstellen, einstellungen, type Bereich } from "../zustand/einstellungen.ts";
 import { rahmenPlattform } from "../plattform.ts";
-import { nachfrage, ungespeichertKlaeren } from "./projekt.ts";
+import { nachfrage, ueberschreibenFrage, ungespeichertKlaeren } from "./projekt.ts";
 import { aktiveAnsicht2, strichAbbrechen } from "./ansicht/bindung2.ts";
 import { ZAHLENMODUS_IDS } from "./ansicht/ziehen.ts";
-import { auswahlModus, sucheOffen, uebernehmen, zustand } from "./zustand.ts";
+import { auswahlModus, kernBereit, sucheOffen, uebernehmen, zustand } from "./zustand.ts";
 import { schnitt, schnittBereich, schnittEinAus } from "./ansicht/schnitt.ts";
 import { allesEinblenden, auswahlAusblenden } from "./sichtbarkeit.ts";
-import { hilfeKontext, hilfeOffen, hilfeSchliessen, tourSchritt, tourStarten } from "./hilfe/zustand.ts";
+import { hilfeKontext, hilfeOffen, hilfeSchliessen, tourSchritt, tourStarten, willkommenOffen } from "./hilfe/zustand.ts";
+import { erstwahl } from "../plugins/erstwahl-zustand.ts";
 
 // Offene Ausklappliste einer kompakten Gruppe (Gruppen-Id). Hier statt in Kopf.tsx, weil Escape sie zuerst
 // schließen muss – auch wenn der Fokus gar nicht in der Liste steht.
@@ -54,7 +39,7 @@ export function listeOffen(): string | null {
   return id !== null && (anforderung.peek()?.gruppen?.some((g) => g.id === id) || (id === VORSCHLAG_LISTE && !aktiv.peek())) ? id : null;
 }
 
-// ── Fenster des App-Rahmens (F0-4): Menü, Startfenster, Einstellungen, „Über“ – hier statt in den Komponenten, weil
+// ── Fenster des App-Rahmens: Menü, Startfenster, Einstellungen, „Über“ – hier statt in den Komponenten, weil
 // die Tastatur wissen muss, wem die Tasten gehören. Menü, Startfenster, „Über“ und die Ungespeichert-Nachfrage sind
 // modal (sie bedienen ihre Tasten selbst); im Einstellungsfenster gehören nur Tasten mit Fokus darin dem Fenster.
 export const menueOffen = signal<number | null>(null); // Index des offenen Hauptmenüs (Menue.tsx)
@@ -74,8 +59,9 @@ export interface KontextEintrag {
 }
 export type KontextTeil = KontextEintrag | "—";
 export const kontextMenue = signal<{ x: number; y: number; titel: string; eintraege: readonly KontextTeil[] } | null>(null);
-// Die Einführung (app/hilfe/) ist auch modal: ihre Tasten (Enter/→ weiter, ← zurück, Esc überspringen) bedient sie selbst
-export const rahmenModal = () => menueOffen.peek() !== null || startfensterOffen.peek() !== null || ueberOffen.peek() || nachfrage.peek() !== null || tourSchritt.peek() !== null || kontextMenue.peek() !== null;
+// Die Einführung (app/hilfe/) ist auch modal: ihre Tasten (Enter/→ weiter, ← zurück, Esc überspringen) bedient sie
+// selbst; ebenso die Erstwahl der mitgelieferten Plugins (Enter/Esc übernehmen, Leertaste schaltet ein Häkchen)
+export const rahmenModal = () => menueOffen.peek() !== null || startfensterOffen.peek() !== null || ueberOffen.peek() || nachfrage.peek() !== null || ueberschreibenFrage.peek() !== null || tourSchritt.peek() !== null || kontextMenue.peek() !== null || erstwahl.peek() !== null || willkommenOffen.peek();
 
 // Neues Projekt über das Startfenster (Datei → Neu, Strg+N): es zeigt Leer, Vorlagen und zuletzt Geöffnetes
 export function startfensterZeigen() {
@@ -114,15 +100,50 @@ export function optionsTasten(f: Anforderung): Map<string, TastenWahl> {
   }
 }
 
+// Die Berechnung kommt erst nach dem Start der Plugins zur Oberfläche (app/start.tsx kernSetzen). Ein Befehl, der vorher
+// startet, fände keinen Kern und ginge still verloren – so wartet der Klick sichtbar und startet dann von selbst. Ein
+// späterer Klick oder Esc lösen den wartenden ab; kommt die Berechnung nicht, sagt es eine Meldung. null: jetzt starten.
+const KERN_WARTEN_MS = 30_000;
+let startWunsch = 0;
+async function bisKernBereit(name: string): Promise<LaufErgebnis | null> {
+  const nr = ++startWunsch;
+  const text = `Formwerk startet noch – „${name}“ beginnt gleich von selbst`;
+  meldung.value = { text, art: "info" };
+  const da = await new Promise<boolean>((ja) => {
+    let fertig = false;
+    const ende = (x: boolean) => {
+      if (fertig) return;
+      fertig = true;
+      clearTimeout(uhr);
+      queueMicrotask(() => ab());
+      ja(x);
+    };
+    const uhr = setTimeout(() => ende(false), KERN_WARTEN_MS);
+    const ab = kernBereit.subscribe((b) => b && ende(true));
+  });
+  if (nr !== startWunsch) return { status: "ueberholt" };
+  if (meldung.peek()?.text === text) meldung.value = null;
+  if (da) return null;
+  const grund = `Die Berechnung ist noch nicht bereit – „${name}“ startet nicht. Versuch es gleich noch einmal.`;
+  meldung.value = { text: grund, art: "fehler" };
+  return { status: "fehler", meldung: grund };
+}
+
 // Start durch den Nutzer (Werkzeug, Vorschlag, Taste): wie starten(), nur geht eine Ablehnung, nach der keine
 // Frage mehr kam (k.ablehnen kurz vor dem Ende), nicht still verloren – sie steht im Laufergebnis, und die
-// Oberfläche zeigt sie als Meldung (kritik §1.2 Nr. 12: kein stilles „ein Loch fehlt“). Nur bei „fertig“:
+// Oberfläche zeigt sie als Meldung (kein stilles „ein Loch fehlt“). Nur bei „fertig“:
 // Fehler meldet der Rahmen selbst, einen Abbruch hat der Nutzer selbst ausgelöst.
-// F11 §2: im Skizzenmodus leiten Rundung/Fase (b/c) zur Ecke und Push/Pull (o) zum Kurvenversatz weiter.
-export async function nutzerStarten(id: string): Promise<LaufErgebnis> {
+// im Skizzenmodus leiten Rundung/Fase (b/c) zur Ecke und Push/Pull (o) zum Kurvenversatz weiter.
+export async function nutzerStarten(id: string, parameter?: unknown): Promise<LaufErgebnis> {
   const u = skizzenUmleitung(id);
   if (u) id = u.id;
-  const r = await starten(id, u?.parameter !== undefined ? { parameter: u.parameter } : {});
+  const b = befehl(id);
+  if (b?.ausfuehren && !b.direkt && !kernDa()) {
+    const w = await bisKernBereit(b.name);
+    if (w) return w;
+  }
+  const p = u?.parameter ?? parameter;
+  const r = await starten(id, p !== undefined ? { parameter: p } : {});
   if (r.status === "fertig" && r.abgelehnt) meldung.value = { text: `${befehl(id)?.name ?? id}: ${r.abgelehnt.grund}`, art: "info" };
   return r;
 }
@@ -135,24 +156,41 @@ export function bestaetigen() {
   const f = anforderung.peek();
   if (!f || f.quelle === "fern") return; // die Fern-Anforderung beantwortet nur der Client
   const rot = document.querySelector<HTMLInputElement>(".befehl-panel [aria-invalid='true'], .befehlsleiste [aria-invalid='true']");
-  if (rot) return void rot.focus(); // G2b: rotes Feld – erst ändern oder Esc
+  if (rot) return void rot.focus(); // rotes Feld – erst ändern oder Esc
   const felder = felderJetzt();
-  const texte = felder.map((x) => x.value.trim());
-  if (texte.some((t) => t !== "")) {
+  const roh = felder.map((x) => x.value.trim());
+  const namen = leistenZahlen(f).map((x) => x.name);
+  const danach = folgeFelder(f);
+  // Jede Abweisung sagt an der Leiste, was nicht geht und was stattdessen zu tippen ist (rahmen.ts eingabeSatz)
+  const abweisen = (e: EingabeFehler) => {
+    const i = "feld" in e ? e.feld : 0;
+    if (e.warum !== "leer") felder[i]?.classList.add("falsch");
+    felder[i]?.focus();
+    eingabeAbweisen(eingabeSatz(e, namen, danach));
+  };
+  if (roh.some((t) => t !== "")) {
+    // „40 20“ in einem Feld: die Maße verteilen sich auf dieses und die folgenden Felder (rahmen.ts zahlenVerteilen);
+    // fragt der Befehl gleich danach weiter (folgeFelder), gehen überzählige Maße an diese Frage („40 20 15“)
+    const verteilt = zahlenVerteilen(roh, { danach: danach.length });
+    if (!verteilt.ok) return abweisen(verteilt);
+    const texte = verteilt.texte;
     // Leere Felder: Vorgabe `leer` des Feldes; ohne Vorgabe nur am Ende erlaubt (dann kürzere Liste)
     const letztes = texte.findLastIndex((t) => t !== "");
     const werte: number[] = [];
     for (let i = 0; i <= letztes; i++) {
       const v = texte[i] === "" ? (leistenZahlen(f)[i]?.leer ?? null) : zahlLesen(texte[i]);
-      if (v === null) {
-        felder[i]?.classList.add("falsch");
-        felder[i]?.focus();
-        return;
-      }
+      if (v === null) return abweisen({ warum: "fehlt", feld: i });
       werte.push(v);
     }
-    antworten({ art: "werte", werte });
+    if (!antworten({ art: "werte", werte }) || !verteilt.rest.length) return;
+    const rest = verteilt.rest.map((t) => zahlLesen(t)!);
+    // Die nächste Frage desselben Laufs nimmt den Rest, wenn sie die angekündigten Felder hat (sonst bleibt sie offen)
+    void naechsteAnforderung(f).then((g) => {
+      const n = g ? leistenZahlen(g).map((x) => x.name) : [];
+      if (g && g.quelle !== "fern" && rest.every((_, j) => n[j] === danach[j])) antworten({ art: "werte", werte: rest });
+    });
   } else if (f.fertigErlaubt) antworten({ art: "fertig" });
+  else if (namen.length) abweisen({ warum: "leer", punkt: f.punkt });
 }
 
 // Taste des Ereignisses wie in der Belegung. normieren() wirft bei „+“ (deutsche Plus-Taste, Ziffernblock):
@@ -172,7 +210,7 @@ function imFremdenFeld(e: KeyboardEvent) {
   return t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable;
 }
 
-// Taste 1 (greifen-synthese §3.13): Körper-Modus – eine Teilauswahl (Flächen, Kanten) wird zu ihren Körpern, damit
+// Taste 1: Körper-Modus – eine Teilauswahl (Flächen, Kanten) wird zu ihren Körpern, damit
 // danach Ziehen, Gizmo und Vereinen das Ganze meinen. Ein Schritt „Auswahl“ wie jeder Klick.
 export function koerperModus() {
   auswahlModus.value = "koerper";
@@ -182,7 +220,7 @@ export function koerperModus() {
   uebernehmen("Auswahl", { ...z, auswahl: { objekte, teile: [] } }, true);
 }
 
-// F (greifen-synthese §3.13): auf die Auswahl einpassen (Körper der Teilauswahl mit); ohne gezeichnete Auswahl
+// F: auf die Auswahl einpassen (Körper der Teilauswahl mit); ohne gezeichnete Auswahl
 // (nichts gewählt, ausgeblendet) alles – nicht das leere Bett
 export function aufAuswahl() {
   const a = aktiveAnsicht2();
@@ -206,7 +244,7 @@ const AKTIONEN: Record<string, () => void> = {
     uebernehmen("Alles auswählen", { ...z, auswahl: { objekte: [...z.szene.objekte.keys()], teile: [] } }, true);
   },
   "auswahl.aufheben": () => {
-    // Esc ohne laufenden Befehl verlässt zuerst den Skizzenmodus (F11 B1)
+    // Esc ohne laufenden Befehl verlässt zuerst den Skizzenmodus
     if (skizzeAktiv.peek()) return void skizzeVerlassen();
     const z = zustand.peek();
     if (z.auswahl.objekte.length || z.auswahl.teile.length) uebernehmen("Auswahl aufheben", { ...z, auswahl: { objekte: [], teile: [] } }, true);
@@ -219,18 +257,19 @@ const AKTIONEN: Record<string, () => void> = {
   "ansicht.iso": () => aktiveAnsicht2()?.ansicht("iso"),
   "ansicht.leistungsHud": () => einstellen("leistungsHud", !einstellungen.peek().leistungsHud),
   "app.beenden": () => plattform.fenster("zu"),
-  // App-Rahmen (F0-4)
+  // App-Rahmen
   "datei.neu": startfensterZeigen,
   "datei.oeffnen": () => void projektOeffnenFragen(),
   "app.einstellungen": () => einstellungenZeigen("allgemein"),
+  "app.plugins": () => einstellungenZeigen("plugins"), // Datei → Plugins … und die Suche (befehle/katalog.ts)
   "hilfe.zeigen": hilfeKontext, // 1.0: Hilfe-Fenster, bei laufendem Werkzeug dessen Eintrag (app/hilfe/zustand.ts)
   "hilfe.einfuehrung": () => tourStarten(),
   "ansicht.vollbild": () => rahmenPlattform.vollbild(),
   "ansicht.orthoPerspektive": () => einstellen("ortho", !einstellungen.peek().ortho),
   "ansicht.raster": () => einstellen("rasterZeigen", !einstellungen.peek().rasterZeigen),
-  "ansicht.lineal": () => einstellen("linealZeigen", !einstellungen.peek().linealZeigen), // F13 A1
-  "ansicht.masse": () => einstellen("masseZeigen", !einstellungen.peek().masseZeigen), // F13 A5: Etiketten am Objekt
-  // F13 A1: H blendet die Auswahl aus (ein Schritt, Auswahl weg), Alt+H alles ein (ohne Schritt, wenn nichts verborgen)
+  "ansicht.lineal": () => einstellen("linealZeigen", !einstellungen.peek().linealZeigen),
+  "ansicht.masse": () => einstellen("masseZeigen", !einstellungen.peek().masseZeigen), // Etiketten am Objekt
+  // H blendet die Auswahl aus (ein Schritt, Auswahl weg), Alt+H alles ein (ohne Schritt, wenn nichts verborgen)
   "ansicht.ausblenden": () => {
     const r = auswahlAusblenden(zustand.peek());
     if ("meldung" in r) meldung.value = { text: r.meldung, art: "info" };
@@ -240,8 +279,8 @@ const AKTIONEN: Record<string, () => void> = {
     const r = allesEinblenden(zustand.peek());
     if (r) uebernehmen(r.name, r.zustand);
   },
-  "ansicht.ebenen": () => einstellen("ebenenZeigen", !einstellungen.peek().ebenenZeigen), // F11 A2
-  "ansicht.schnitt": () => void (schnitt.value = schnittEinAus(schnitt.peek(), schnittBereich.peek(), einstellungen.peek().raster)), // F14 B5: Schnittregler ein/aus
+  "ansicht.ebenen": () => einstellen("ebenenZeigen", !einstellungen.peek().ebenenZeigen),
+  "ansicht.schnitt": () => void (schnitt.value = schnittEinAus(schnitt.peek(), schnittBereich.peek(), einstellungen.peek().raster)), // Schnittregler ein/aus
   "befehl.bestaetigen": bestaetigen,
   "befehl.abbrechen": abbrechen,
   "befehl.naechstesFeld": () => {
@@ -347,8 +386,8 @@ export function tasteGedrueckt(e: KeyboardEvent) {
     return;
   }
   // Esc ist Weiterarbeiten: eine stehende Meldung (auch ein Fehler) geht weg – mit dem Abbrechen bzw. Auswahl-Aufheben
-  if (taste === "Escape") meldungAufraeumen();
-  // Strich beim Trimmen (F11 B5): Esc verwirft nur den Strich, der Befehl läuft weiter
+  if (taste === "Escape") (meldungAufraeumen(), startWunsch++); // auch ein Klick, der noch auf die Berechnung wartet
+  // Strich beim Trimmen: Esc verwirft nur den Strich, der Befehl läuft weiter
   if (taste === "Escape" && strichAbbrechen()) {
     e.preventDefault();
     return;
@@ -392,6 +431,9 @@ export function tasteGedrueckt(e: KeyboardEvent) {
     const ziel = felder[Math.min(felder.length - 1, Math.max(0, f.feldStart?.() ?? 0))];
     ziel.focus();
     ziel.value = zeichen;
+    // Der Fokus markiert den Startwert (Kopf.tsx). Gleicht die Ziffer ihm („1“ in „1“), ändert value nichts, und die
+    // Markierung bliebe stehen – das nächste Zeichen ersetzte die Ziffer („1,5“ würde „,5“). Cursor ans Ende.
+    ziel.setSelectionRange?.(zeichen.length, zeichen.length);
     ziel.dispatchEvent(new Event("input", { bubbles: true }));
     return;
   }
@@ -437,7 +479,7 @@ export function tasteGedrueckt(e: KeyboardEvent) {
   const id = nachschlagen(belegung.peek(), taste, !!aktiv.peek());
   if (!id) return;
   e.preventDefault();
-  // Befehls-Undo (G2a, F2-Fund F4): bietet die Frage eine Rückgängig-Wahl an (Bohrung: letztes Loch weg), nimmt
+  // Befehls-Undo: bietet die Frage eine Rückgängig-Wahl an (Bohrung: letztes Loch weg), nimmt
   // Strg+Z nur diesen Schritt im Befehl zurück, statt den Befehl abzubrechen
   const zurueck = id === "bearbeiten.rueckgaengig" ? rueckgaengigAntwort(f) : null;
   if (zurueck) return void antworten(zurueck);

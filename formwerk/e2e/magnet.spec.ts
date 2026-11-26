@@ -1,4 +1,4 @@
-// F6a: echte Oberfläche, G1-Bearbeitung, 3MF mit Pausen-Hinweis (F13: keine Pause in der Datei) und die ausführbaren
+// Magnettaschen: echte Oberfläche, Bearbeiten, 3MF mit Pausen-Hinweis (keine Pause in der Datei) und die ausführbaren
 // Hilfe-Beispiele. Startwerte 8×3 eingeschlossen: Tasche Ø 8,3 × 3,4, Decke 0,4 → Pause bei Z 9,6 (Platte 10).
 import { expect, test } from "@playwright/test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -30,9 +30,10 @@ test("Suche, Ecken, echte Taschenvorschau, Seitenregler und ein Undo-Schritt", a
   await canvas().hover();await s.seite.keyboard.press("Home");await s.seite.keyboard.press("Space");await s.seite.keyboard.type("Magnettaschen");await s.seite.keyboard.press("Enter");
   await expect.poll(async()=>(await szene()).befehl).toBe("druck.magnet");
   await expect(s.seite.getByTestId("befehl-panel")).not.toContainText("Slicer-Profil");
-  await expect(s.seite.getByTestId("abschnitt-klappe-Passung")).toHaveAttribute("aria-expanded", "false"); // F13: Spiel, Luft, Decke eingeklappt
+  await expect(s.seite.getByTestId("abschnitt-klappe-Passung")).toHaveAttribute("aria-expanded", "false"); // Spiel, Luft, Decke eingeklappt
   await s.seite.getByRole("button",{name:"Ecken",exact:true}).click();
-  await s.seite.getByRole("button",{name:"Oben",exact:true}).click(); await ruhig(); await s.seite.waitForTimeout(350);
+  // Ansicht Oben per Tastenkürzel: die Leiste des Fern-Clients verdeckt den Knopf, bis sie nach etwa 20 s Ruhe schmal wird – darauf zu warten kostete die halbe Laufzeit und riss bei einem Rechner unter Last die Frist des Klicks
+  await canvas().hover(); await s.seite.keyboard.press("Control+7"); await ruhig();
   const p=await s.seite.evaluate(()=>window.__fw!.welt2bild([20,20,10]));expect(p).not.toBeNull();await s.seite.keyboard.down("Control");await s.seite.mouse.click(p!.x,p!.y);await s.seite.keyboard.up("Control");
   await expect.poll(async()=>(await szene()).ansicht?.vorschau.anzahl,{timeout:30000}).toBe(1);
   expect((await szene()).ansicht!.vorschau.ausgeblendet).toContain(id);expect(await volumen(id)).toBeCloseTo(16000,4);
@@ -54,10 +55,10 @@ test("Umschalt+E: Decke ändern (Abschnitt Passung) rechnet aus derselben Basis;
   await expect.poll(async()=>(await szene()).ansicht?.vorschau.anzahl,{timeout:30000}).toBe(1);await fertig();
   // Decke 1: die Tasche rückt 0,6 tiefer, ihr Volumen bleibt
   expect((await objekt(id)).erzeuger?.parameter.decke).toBe(1);expect(await volumen(id)).toBeCloseTo(16000-4*Math.PI*4.15**2*3.4,2);
-  await canvas().hover();await s.seite.keyboard.press("Shift+E");await expect(feld).toBeVisible();await feld.fill("1,5");await feld.press("Tab");await canvas().hover();await s.seite.keyboard.press("Escape");await ruhig();await s.seite.waitForTimeout(500);await ruhig();
+  await canvas().hover();await s.seite.keyboard.press("Shift+E");await expect(feld).toBeVisible();await feld.fill("1,5");await feld.press("Tab");await canvas().hover();await s.seite.keyboard.press("Escape");await ruhig();await s.seite.waitForTimeout(500);await ruhig(); // Zweck: „nach Esc kommt keine späte Vorschau mehr“ – das Fenster ist länger als die Entprellung der Vorschau (300 ms)
   expect((await objekt(id)).erzeuger?.parameter.decke).toBe(1);expect((await szene()).ansicht?.vorschau.anzahl).toBe(0);expect((await szene()).ansicht?.vorschau.ausgeblendet).toEqual([]);
 });
-test("3MF ohne Pause in der Datei (F13 D4), Hinweis „Pause bei Z 9 mm“ (Decke 1), Drucklage",async()=>{
+test("3MF ohne Pause in der Datei, Hinweis „Pause bei Z 9 mm“ (Decke 1), Drucklage",async()=>{
   const e=await c.aufruf("export.datei",{pfad:"magnet.3mf",ids:[id]});
   expect((e.hinweise??[]).join(" ")).toMatch(/Pause bei Z 9 mm/);const zip=unzipSync(readFileSync(join(ordner,"magnet.3mf")));
   expect(Object.keys(zip).some(n=>/custom_gcode/i.test(n))).toBe(false);

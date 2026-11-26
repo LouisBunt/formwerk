@@ -1,8 +1,8 @@
-// Rauchtest der Oberfläche 2.0 ohne Browser (Paket P6): rendert Befehlsleiste, rechte Spalte und die ganze
+// Rauchtest der Oberfläche 2.0 ohne Browser: rendert Befehlsleiste, rechte Spalte und die ganze
 // App2 per SSR zu HTML – mit Beispiel-Anforderungen wie bei der Bohrung (Gruppen in Leiste und Seite, kompakt,
 // gesperrt, Info, Platzhalter, Ablehnung, Fernsteuerung) – und prüft, was davon im HTML steht.
 // Dazu Titelleiste (Rückgängig im Fernbetrieb), Fern-Anzeige der Statusleiste und app2.css (gesperrte Chips).
-// G2b (Paket W1-7): Felder der Leiste nach Art (Zahl, erstes Textfeld, Regler/Schalter/Datei), Regler-Panel mit
+// Panel: Felder der Leiste nach Art (Zahl, erstes Textfeld, Regler/Schalter/Datei), Regler-Panel mit
 // Abschnitten, Seitenfeldern aller Arten und Herkunft, Antworten ohne Enter (sofort bzw. vorgemerkt, während der Befehl
 // rechnet), OK danach, Ablehnung, Fernbetrieb, Tasten-Konflikte der Panel-Tasten mit der Belegung.
 // Aufruf aus formwerk/ (wie test:ui; der Ausgabeordner braucht node_modules darüber, z. B. .ui-test/ im Projekt):
@@ -21,7 +21,7 @@ const speicher = new Map<string, string>();
 Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: (k: string) => speicher.get(k) ?? null, setItem: (k: string, v: string) => void speicher.set(k, v) } });
 
 const R = await import("../src/befehle/rahmen.ts");
-const { befehlAnmelden, alleBefehle } = await import("../src/befehle/register.ts");
+const { befehlAnmelden, alleBefehle, befehl } = await import("../src/befehle/register.ts");
 const { kontextWerkzeuge } = await import("../src/befehle/kontext.ts");
 const { offeneListe } = await import("../src/app/tastatur.ts");
 const { Befehlsleiste, tasteAnzeige, Titelleiste } = await import("../src/app/ui/Kopf.tsx");
@@ -72,7 +72,7 @@ const bohrung = (o: { groesse?: string; typ?: string; tiefe?: number } = {}): Om
       id: "groesse",
       name: "Größe",
       taste: "g",
-      optionen: ["M2", "M2,5", "M3", "M4"].map((w) => ({ wert: w, name: w, an: w === (o.groesse ?? "M3"), ...(w === "M2" && { gesperrt: true, hinweis: "Auf dem Bear (1,0-mm-Düse) nicht maßhaltig" }) })),
+      optionen: ["M2", "M2,5", "M3", "M4"].map((w) => ({ wert: w, name: w, an: w === (o.groesse ?? "M3"), ...(w === "M2" && { gesperrt: true, hinweis: "Mit 1,0-mm-Düse nicht maßhaltig" }) })),
     },
     {
       id: "typ",
@@ -154,10 +154,10 @@ await test("Befehlsleiste: Gruppen, aktive Option, gesperrt mit Grund, kbd, Plat
   const m2 = element(h, "wahl-groesse-M2");
   assert.match(m2, /gesperrt/);
   assert.match(m2, /aria-disabled="true"/);
-  assert.match(m2, /title="Nicht wählbar: Auf dem Bear \(1,0-mm-Düse\) nicht maßhaltig"/);
+  assert.match(m2, /title="Nicht wählbar: Mit 1,0-mm-Düse nicht maßhaltig"/);
   assert.doesNotMatch(m2, /\sdisabled/, "gesperrte Option muss klickbar bleiben (der Befehl sagt, warum nicht)");
   assert.match(teil(h, "gruppe-groesse"), /<kbd class="g-taste"[^>]*>G<\/kbd>/);
-  assert.ok(h.includes("<kbd>Rücktaste</kbd>") && !h.includes("RÜCKTASTE"), "Rücktaste nicht ausgeschrieben");
+  assert.ok(h.includes("Rücktaste</kbd>") && !h.includes("RÜCKTASTE"), "Rücktaste nicht ausgeschrieben");
   assert.match(element(h, "feld-Tiefe"), /placeholder="durch"/);
   assert.match(element(h, "feld-Tiefe"), /value="6"/);
   assert.ok(teil(h, "info").includes("ISO 273 mittel"), "Info-Zeile fehlt");
@@ -181,6 +181,28 @@ await test("Kompakte Gruppe: zu nur die gewählte Option ▾, offen die ganze Li
   assert.ok(h.includes('role="listbox"'));
   assert.match(element(h, "wahl-typ-senkkopf"), /a-zeile an/);
   assert.match(element(h, "wahl-typ-linsenkopf"), /title="Nicht wählbar: Herstellerwert, keine Norm"/);
+});
+
+await test("Tasten-Kennzeichen der Optionen haben einen Tooltip in Alltagssprache – als Chip und in der aufgeklappten Liste, auch bei gesperrten", async () => {
+  const mitTaste = (wert: string, taste: string) => <T extends { wert: string }>(o: T): T => (o.wert === wert ? { ...o, taste } : o);
+  const b = bohrung();
+  frage = { ...b, gruppen: b.gruppen!.map((g) => (g.id === "groesse" ? { ...g, optionen: g.optionen.map(mitTaste("M3", "f")).map(mitTaste("M2", "w")) } : g.id === "typ" ? { ...g, optionen: g.optionen.map(mitTaste("durchgang", "j")).map(mitTaste("linsenkopf", "l")) } : g)) };
+  await los();
+  let h = leiste();
+  // Chip: der Buchstabe steht groß da, der Tooltip sagt in Worten, was die Taste tut
+  assert.match(teil(h, "wahl-groesse-M3"), /<kbd title="Taste F wählt „M3“">F<\/kbd>/);
+  // gesperrte Option: der Tooltip sagt, dass es gerade nicht geht
+  assert.match(teil(h, "wahl-groesse-M2"), /<kbd title="Taste W wählt „M2“ – geht gerade nicht">W<\/kbd>/);
+  // benannte Taste ohne Buchstaben
+  assert.match(teil(h, "wahl-zurueck"), /<kbd title="Taste Rücktaste wählt „Letztes entfernen“">Rücktaste<\/kbd>/);
+  // aufgeklappte Liste
+  offeneListe.value = "typ";
+  h = leiste();
+  assert.match(teil(h, "wahl-typ-durchgang"), /<kbd title="Taste J wählt „Durchgang“">J<\/kbd>/);
+  assert.match(teil(h, "wahl-typ-linsenkopf"), /<kbd title="Taste L wählt „Linsenkopf“ – geht gerade nicht">L<\/kbd>/);
+  // Gegenprobe: eine Option ohne Taste bekommt kein Kennzeichen
+  assert.doesNotMatch(teil(h, "wahl-typ-senkkopf").split("</button>")[0], /<kbd/);
+  offeneListe.value = null;
 });
 
 await test("Rechte Spalte: Reiter „Befehl“ mit Seiten-Gruppen und voller Info, bleibt beim Rechnen stehen", async () => {
@@ -249,12 +271,12 @@ await test("Ferngesteuert: Hinweis, Knöpfe und OK gesperrt, Feld schreibgeschü
   assert.match(element(h, "befehlsleiste"), /befehlsleiste fern/);
   for (const id of ["wahl-groesse-M4", "wahl-zurueck", "liste-typ"]) assert.match(element(h, id), /disabled/, `${id} nicht gesperrt`);
   assert.match(element(h, "feld-Tiefe"), /readonly/i);
-  assert.match(h, /<button class="ok" disabled/);
-  assert.doesNotMatch(h, /<button class="abbrechen" disabled/);
+  assert.match(h, /<button class="ok"[^>]* disabled/);
+  assert.doesNotMatch(h, /<button class="abbrechen"[^>]* disabled/);
   offeneListe.value = "typ"; // auch eine offene Liste bleibt zu
   assert.ok(!leiste().includes('role="listbox"'));
   assert.ok(spalte().includes("· ferngesteuert"));
-  // Wer steuert: der Verteiler setzt fernSteuert für die ganze Dauer des Fernlaufs (P11)
+  // Wer steuert: der Verteiler setzt fernSteuert für die ganze Dauer des Fernlaufs
   assert.doesNotMatch(leiste(), /ferngesteuert von/, "ohne fernSteuert kein Name");
   fernSteuert.value = { befehl: "test.bohrung", client: "claude-code" };
   try {
@@ -272,7 +294,7 @@ await test("Ganze App2 rendert mit laufendem Bohrungs-Befehl", async () => {
   await los();
   const h = render(<App2 />);
   for (const t of ["FORMWERK", 'data-testid="befehlsleiste"', 'data-testid="gruppe-groesse"', 'data-testid="befehl-panel"', "Eigenschaften", "Raster 1 cm"]) assert.ok(h.includes(t), `${t} fehlt in App2`);
-  // F13 D1: kein Drucker mehr – rechts genau die Reiter Befehl und Eigenschaften, keine Druckerwahl
+  // druckerfrei: kein Drucker mehr – rechts genau die Reiter Befehl und Eigenschaften, keine Druckerwahl
   for (const t of ["Druck-Check", "drucker-wahl", "reiter-druckcheck"]) assert.ok(!h.includes(t), `${t} gibt es nicht mehr`);
   const reiter = h.slice(h.indexOf('class="reiter2"'), h.indexOf("</nav>", h.indexOf('class="reiter2"')));
   assert.equal((reiter.match(/role="tab"/g) ?? []).length, 2, reiter);
@@ -292,7 +314,7 @@ await test("Taste, die sich nicht normieren lässt („+“, „Strg++“): roh 
   };
   await los();
   const h = leiste();
-  assert.ok(h.includes('data-testid="wahl-plus"') && h.includes("<kbd>+</kbd>"), "Option mit „+“ fehlt");
+  assert.ok(h.includes('data-testid="wahl-plus"') && h.includes(">+</kbd>"), "Option mit „+“ fehlt");
   assert.match(teil(h, "gruppe-x"), /<kbd class="g-taste"[^>]*>Strg\+\+<\/kbd>/);
 });
 
@@ -357,7 +379,7 @@ await test("app2.css: Überfahren macht gesperrte Chips und Listenzeilen nicht w
   assert.match(css, /\.a-zeile\.gesperrt:not\(\.an\):hover\s*\{[^}]*background:\s*none/);
 });
 
-// ── G2b: Felder der Leiste nach Art, Regler-Panel, Antworten ohne Enter ─────────────────────────────────
+// ── Panel: Felder der Leiste nach Art, Regler-Panel, Antworten ohne Enter ───────────────────────────────
 
 // Panel-Probe: Felder aller Arten in Leiste und Seite, Abschnitte, Gruppen mit Tasten g/r/s. Der Befehl übernimmt
 // jede Antwort in seinen Stand und fragt neu; mit `bremse` rechnet er danach, bis rechnen() kommt.
@@ -443,7 +465,7 @@ const feldVon = (id: string): Feld => R.anforderung.value!.felder.find((x) => (x
 // Ein Element samt Inhalt bis zum Ende seines Elternteils grob: der Text ab der Id
 const davor = (html: string, id: string) => html.slice(Math.max(0, html.indexOf(`data-testid="${id}"`) - 300), html.indexOf(`data-testid="${id}"`));
 
-await test("Leiste G2a: Zahlenfelder als .feld, erstes Textfeld und Regler/Schalter/Datei als .lfeld, Seitenfelder nicht", async () => {
+await test("Leiste: Zahlenfelder als .feld, erstes Textfeld und Regler/Schalter/Datei als .lfeld, Seitenfelder nicht", async () => {
   await probeLos();
   let h = leiste();
   assert.match(element(h, "feld-Tiefe"), /value="5"/);
@@ -504,7 +526,7 @@ await test("Regler-Panel: Abschnitte in Reihenfolge, Werte aller Arten, Herkunft
   assert.match(element(h, "feld-fase"), /checked/);
   assert.match(element(h, "feld-fase"), /role="switch"/);
   assert.match(element(h, "pzeile-breite"), /title="10 bis 200 mm · Schritt 0,5 \(↑\/↓, ⇧ ×10\)"/);
-  // F13: „◇ Startwert 2 mm“ als Knopf (Klick setzt zurück), der Tooltip der Zeile nennt den Startwert
+  // druckerfrei: „◇ Startwert 2 mm“ als Knopf (Klick setzt zurück), der Tooltip der Zeile nennt den Startwert
   assert.match(teil(h, "startwert-wand"), /^startwert-wand"[^>]*>◇ (<!-- -->)?Startwert 2 mm/);
   assert.match(element(h, "startwert-wand"), /^<button/);
   assert.match(element(h, "pzeile-wand"), /Startwert 2 mm/);
@@ -655,7 +677,7 @@ await test("Übernehmen: keine Zahl bleibt rot, leer ohne Vorgabe zurück, auße
   }
 });
 
-await test("GPT-Funde: rotes Feld sperrt OK; geänderter Leistentext geht mit OK nicht verloren; neue Frage räumt Getipptes", async () => {
+await test("Rotes Feld sperrt OK; geänderter Leistentext geht mit OK nicht verloren; neue Frage räumt Getipptes", async () => {
   const doc = Object.getOwnPropertyDescriptor(globalThis, "document");
   Object.defineProperty(globalThis, "document", { configurable: true, value: { querySelectorAll: () => [], querySelector: () => null } });
   try {
@@ -793,7 +815,7 @@ await test("Tasten-Konflikte: Panel-Tasten sind während eines Befehls genau Bes
 
 await test("app2.css: Regler-Panel und Leistenfelder nur mit Tokens; .lfeld ist kein .feld", () => {
   const css = readFileSync("src/stil/app2.css", "utf8");
-  const a = css.indexOf("Regler-Panel (G2b)");
+  const a = css.indexOf("Regler-Panel: Abschnitte");
   const b = css.indexOf("/* Greifen", a);
   assert.ok(a > 0 && b > a);
   const block = css.slice(a, b) + css.slice(css.indexOf(".lfeld {"), css.indexOf(".b-knoepfe {"));
@@ -802,7 +824,7 @@ await test("app2.css: Regler-Panel und Leistenfelder nur mit Tokens; .lfeld ist 
   assert.doesNotMatch(css, /\.lfeld[^{]*\.feld\b|\.feld\.lfeld/, ".lfeld darf nicht als .feld gelten");
 });
 
-// ══ R2 Bearbeiten-UI (Paket W2-7, erzeuger/bearbeiten.ts): Eigenschaften, Outliner, Gr5-Knöpfe ═══════════════════
+// ══ Bearbeiten-UI (erzeuger/bearbeiten.ts): Eigenschaften, Outliner, Kontextknöpfe ═══════════════════════════════
 // Logik und Kern-Abläufe prüft scripts/bearbeiten-test.ts; hier, was davon im HTML steht.
 const { laden } = await import("../src/app/zustand.ts");
 const { katalogAnmelden } = await import("../src/befehle/katalog.ts");
@@ -842,7 +864,8 @@ await test("Netzkörper-Eigenschaften: Weltmaße, Dreiecke, Volumen, dicht/offen
   const o = netzObjekt("Tetraeder", netz, { id: "netz-ssr", platzierung: [0, 2, 0, 0, -2, 0, 0, 0, 0, 0, 2, 0, 100, 200, 300, 1] });
   zeigen([o.id], o);
   let h = ohneKommentare(render(<Eigenschaften />));
-  assert.ok(h.includes("Netzkörper"));
+  assert.ok(h.includes("Netzkörper"), "Art in der Werkstatt"); // „Geführt“ zeigt „STL-Teil“ (Seiten.tsx artName)
+  assert.ok(!h.includes("STL-Teil"));
   assert.match(h, /data-testid="netz-groesse">40 × 20 × 60 mm/);
   assert.match(h, /data-testid="netz-dreiecke">4</);
   assert.match(h, /data-testid="netz-volumen">8 cm³</);
@@ -867,14 +890,14 @@ await test("Netzkörper-Eigenschaften: Weltmaße, Dreiecke, Volumen, dicht/offen
   assert.match(h, /data-testid="netz-dreiecke">4</);
 });
 
-await test("R2 Eigenschaften: „Erzeuger · Name · Kurzfassung“ und „Parameter ändern ⇧E“; skaliert gesperrt mit Grund", async () => {
+await test("Bearbeiten-UI, Eigenschaften: „Erzeuger · Name · Kurzfassung“ und „Parameter ändern ⇧E“; skaliert gesperrt mit Grund", async () => {
   zeigen(["a"], ko("a", { name: "Kasten", erzeuger: ERZ }));
   let h = ohneKommentare(spalte());
   assert.match(teil(h, "e-erzeuger"), /Erzeuger<\/span> · <span class="e-wert" data-testid="erzeuger-name">SSR-Probe<\/span> · <span class="e-kurz" data-testid="erzeuger-kurz">Breite 30 · Tiefe 20,5<\/span>/);
   assert.doesNotMatch(element(h, "parameter-aendern"), /disabled/);
   assert.match(teil(h, "parameter-aendern"), /✎ Parameter ändern <kbd>⇧E<\/kbd>/);
   assert.ok(!h.includes('data-testid="erzeuger-sperre"'));
-  // skaliert: Knopf aus, der Grund steht sichtbar darunter und im Tooltip (§1.3 Nr. 14)
+  // skaliert: Knopf aus, der Grund steht sichtbar darunter und im Tooltip
   zeigen(["a"], ko("a", { name: "Kasten", erzeuger: ERZ, platzierung: [2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 1] }));
   h = ohneKommentare(spalte());
   assert.match(element(h, "parameter-aendern"), /disabled/);
@@ -885,7 +908,7 @@ await test("R2 Eigenschaften: „Erzeuger · Name · Kurzfassung“ und „Param
   assert.ok(!spalte().includes('data-testid="e-erzeuger"'));
 });
 
-await test("F13 D4 Eigenschaften: Schalter „Im Export“ (Feld druckbar) an Körpern und Netzkörpern – an, aus, im Fernbetrieb gesperrt", async () => {
+await test("Eigenschaften: Schalter „Im Export“ (Feld druckbar) an Körpern und Netzkörpern – an, aus, im Fernbetrieb gesperrt", async () => {
   zeigen(["a"], ko("a", { name: "Kasten" }));
   let h = ohneKommentare(spalte());
   assert.match(h, /<dt>Im Export<\/dt>/);
@@ -899,7 +922,7 @@ await test("F13 D4 Eigenschaften: Schalter „Im Export“ (Feld druckbar) an K�
   assert.match(element(ohneKommentare(spalte()), "im-export"), /disabled/);
 });
 
-await test("R2 Eigenschaften: verwaistes Merkmal sichtbar – „verwaist – neu platzieren oder löschen“, Löschen an, Neu platzieren ohne Funktion aus", async () => {
+await test("Bearbeiten-UI, Eigenschaften: verwaistes Merkmal sichtbar – „verwaist – neu platzieren oder löschen“, Löschen an, Neu platzieren ohne Funktion aus", async () => {
   const m = { id: "m1", art: "inlay-tasche", version: 1, parameter: {}, orte: [{ p: [1, 2, 3] as [number, number, number], achse: [0, 0, 1] as [number, number, number], x: [1, 0, 0] as [number, number, number] }], flaechen: [] };
   zeigen(["v"], ko("v", { name: "Deckel", basisHandle: 1, merkmale: [{ ...m, verwaist: true }, { ...m, id: "m2" }] }));
   const h = ohneKommentare(spalte());
@@ -916,7 +939,7 @@ await test("R2 Eigenschaften: verwaistes Merkmal sichtbar – „verwaist – ne
   assert.match(teil(o, "marke-v"), /^[^>]*>!</);
 });
 
-await test("R2 Outliner: Marken ✎ (blass, wenn gesperrt), Zeilen-Ids für den Doppelklick", async () => {
+await test("Bearbeiten-UI, Outliner: Marken ✎ (blass, wenn gesperrt), Zeilen-Ids für den Doppelklick", async () => {
   zeigen([], ko("a", { name: "Kasten", erzeuger: ERZ }), ko("s", { name: "Groß", erzeuger: ERZ, platzierung: [3, 0, 0, 0, 0, 3, 0, 0, 0, 0, 3, 0, 0, 0, 0, 1] }), ko("f"));
   const o = ohneKommentare(render(<Outliner />));
   for (const id of ["a", "s", "f"]) assert.ok(o.includes(`data-testid="outliner-${id}"`), id);
@@ -925,7 +948,7 @@ await test("R2 Outliner: Marken ✎ (blass, wenn gesperrt), Zeilen-Ids für den 
   assert.ok(!o.includes('data-testid="marke-f"'), "flach: keine Marke");
 });
 
-await test("F13 A2 Kontextleiste: zwei Körper → Vereinen, Abziehen von ‚Ziel‘, Schneiden vorn, dann Anordnen nach Rang bis Auf den Boden; ein Körper → keine Booleans", async () => {
+await test("Kontextleiste: zwei Körper → Vereinen, Abziehen von ‚Ziel‘, Schneiden vorn, dann Anordnen nach Rang bis Auf den Boden; ein Körper → keine Booleans", async () => {
   zeigen(["b", "a"], ko("a", { name: "A" }), ko("b", { name: "B" }));
   let h = ohneKommentare(leiste());
   const reihenfolge = [...h.matchAll(/data-testid="vorschlag-([^"]+)"/g)].map((x) => x[1]);
@@ -943,7 +966,7 @@ await test("F13 A2 Kontextleiste: zwei Körper → Vereinen, Abziehen von ‚Zie
   assert.ok(h.includes('data-testid="vorschlag-transform.aufBett"'));
 });
 
-await test("F14 Anordnung: Werkzeuge (Klassisch) zeigen alle Kategorien nach Kategorien; die Anordnung kommt aus dem Fach layout", async () => {
+await test("Anordnung: Werkzeuge (Klassisch) zeigen alle Kategorien nach Kategorien; die Anordnung kommt aus dem Fach layout", async () => {
   const { Werkzeuge } = await import("../src/app/ui/Seiten.tsx");
   const { einstellen, einstellungen } = await import("../src/zustand/einstellungen.ts");
   const { anordnungAktiv, anordnungSetzen } = await import("../src/app/ui/anordnung.ts");
@@ -965,7 +988,31 @@ await test("F14 Anordnung: Werkzeuge (Klassisch) zeigen alle Kategorien nach Kat
   einstellen("oberflaeche", alt);
 });
 
-await test("R2 ferngesteuert: Parameter ändern und Merkmal-Knöpfe gesperrt", async () => {
+await test("„Loch“ in den Anordnungen: Werkstatt, Werkbank und Klassisch zeigen es nirgends (Band, Liste, Kontextleiste), Geführt unter „Was möchtest du tun?“", async () => {
+  const { anordnungSetzen } = await import("../src/app/ui/anordnung.ts");
+  const loch = befehl("koerper.loch")!;
+  assert.ok(loch, "Katalogeintrag");
+  const vorher = loch.ausfuehren;
+  loch.ausfuehren = async () => {}; // als gebaut gedacht: sonst wäre es ohnehin in keiner Liste
+  try {
+    zeigen(["a"], ko("a", { name: "Quader 1" }));
+    for (const id of ["werkstatt", "werkbank", "klassisch"] as const) {
+      anordnungSetzen(id);
+      const h = ohneKommentare(render(<App2 />));
+      assert.match(h, new RegExp(`class="app2" data-anordnung="${id}"`));
+      assert.ok(!h.includes("koerper.loch"), `${id}: „Loch“ steht in einer Leiste oder Liste`);
+      if (id === "klassisch") assert.ok(h.includes("transform.aufBett"), `${id}: „Auf den Boden legen“ steht in den Vorschlägen`);
+    }
+    anordnungSetzen("gefuehrt");
+    const g = ohneKommentare(render(<App2 />));
+    assert.ok(g.includes('data-testid="gf-koerper.loch"'), "Geführt: „Was möchtest du tun?“ zeigt das Loch");
+  } finally {
+    loch.ausfuehren = vorher;
+    anordnungSetzen("werkstatt");
+  }
+});
+
+await test("Bearbeiten-UI ferngesteuert: Parameter ändern und Merkmal-Knöpfe gesperrt", async () => {
   zeigen(["a"], ko("a", { name: "Kasten", erzeuger: ERZ, basisHandle: 1, merkmale: [{ id: "m1", art: "x", version: 1, parameter: {}, orte: [{ p: [0, 0, 0], achse: [0, 0, 1], x: [1, 0, 0] }], flaechen: [], verwaist: true }] }));
   frage = bohrung();
   await los("fern"); // nach dem Laden – laden() bricht Laufendes ab
@@ -975,11 +1022,11 @@ await test("R2 ferngesteuert: Parameter ändern und Merkmal-Knöpfe gesperrt", a
   for (const id of ["parameter-aendern", "merkmal-loeschen-m1"]) assert.match(element(h, id), /disabled[^>]*title="Gesperrt, solange ein Terminal-\/MCP-Client/, id);
 });
 
-await test("app2.css: R2-Abschnitte nur mit Tokens", () => {
+await test("app2.css: Bearbeiten-Abschnitte nur mit Tokens", () => {
   const css = readFileSync("src/stil/app2.css", "utf8");
-  const a = css.indexOf("/* Bearbeiten (R2");
+  const a = css.indexOf("/* Bearbeiten (erzeuger/bearbeiten.ts)");
   assert.ok(a > 0);
-  assert.doesNotMatch(css.slice(a), /#[0-9a-f]{3,8}\b|rgba?\(/i, "feste Farbe in R2");
+  assert.doesNotMatch(css.slice(a), /#[0-9a-f]{3,8}\b|rgba?\(/i, "feste Farbe im Bearbeiten-Abschnitt");
   assert.match(css.slice(a), /\.vorschlag:disabled\s*\{/);
 });
 
@@ -997,10 +1044,12 @@ const ELEMENT_MARKE: Record<string, RegExp> = {
 // Panel), Kontext-Insel (kein Befehl), Fensterknöpfe (nur in der Desktop-App), Nächster Schritt und Pins (nur mit Hinweisen),
 // Befehl-Panel (Befehl mit Seitenfeldern)
 const BEDINGT = new Set(["rezepte", "messen", "befehlskarte", "objektkarte", "kontext-insel", "fenster-insel", "naechster-schritt", "befehl-panel", "pins"]);
-await test("F14 Anordnungen: jede rendert in jedem Zustand (leer, Körper, Erzeuger, Befehl läuft, ferngesteuert) mit ihren Elementen – ohne Druckerwort", async () => {
+await test("Anordnungen: jede rendert in jedem Zustand (leer, Körper, Erzeuger, Befehl läuft, ferngesteuert) mit ihren Elementen – ohne Druckerwort", async () => {
   const { anordnungSetzen } = await import("../src/app/ui/anordnung.ts");
   const { ANORDNUNGEN } = await import("../src/app/ui/leisten.ts");
   const DRUCKER = /druckzeit|druckbett|druck-check|filament|slicer|eingemessen|bereit zum drucken/i;
+  // In „Geführt“ ist „Slicer“ erlaubt: „Für den Slicer speichern“ nennt nur, wohin die Datei als Nächstes geht
+  const DRUCKER_GEFUEHRT = /druckzeit|druckbett|druck-check|filament|eingemessen|bereit zum drucken/i;
   const zustaende: [string, () => Promise<void> | void][] = [
     ["leer", () => laden({ szene: { objekte: new Map(), gruppen: [], komponenten: [], variablen: [] }, auswahl: { objekte: [], teile: [] } })],
     ["Körper", () => zeigen(["a"], ko("a", { name: "Quader 1" }))],
@@ -1031,7 +1080,7 @@ await test("F14 Anordnungen: jede rendert in jedem Zustand (leer, Körper, Erzeu
         assert.match(h, new RegExp(`data-ort="${ort}"`), `${id}/${name}: Ort ${ort}`);
         for (const el of els) if (!BEDINGT.has(el)) assert.match(h, ELEMENT_MARKE[el] ?? /./, `${id}/${name}: Element ${el}`);
       }
-      { const m = DRUCKER.exec(h); assert.ok(!m, `${id}/${name}: Druckerwort „${m?.[0]}“ in …${h.slice(Math.max(0, (m?.index ?? 0) - 90), (m?.index ?? 0) + 60)}`); }
+      { const m = (id === "gefuehrt" ? DRUCKER_GEFUEHRT : DRUCKER).exec(h); assert.ok(!m, `${id}/${name}: Druckerwort „${m?.[0]}“ in …${h.slice(Math.max(0, (m?.index ?? 0) - 90), (m?.index ?? 0) + 60)}`); }
       assert.ok(h.indexOf('class="ort ort-') < 0 ? ANORDNUNGEN[id].raster === null : h.indexOf('data-testid="ansicht"') < h.indexOf('class="ort ort-'), `${id}/${name}: die Ansicht kommt zuerst`);
     }
   }
@@ -1046,6 +1095,15 @@ await test("F14 Anordnungen: jede rendert in jedem Zustand (leer, Körper, Erzeu
   assert.match(h, /data-testid="sb-erzeuger-a"/);
   assert.match(h, /data-testid="eig-name">Kasten</);
   assert.match(h, /data-testid="eig-masse"/);
+  // Das Kind-Zeichen der Teileliste: die Werkstatt nennt es „Erzeuger“, „Geführt“ sagt „Maße“ (und der Tooltip, was ein Doppelklick tut)
+  assert.match(h, /class="sb-kind-wert leise">Erzeuger</);
+  anordnungSetzen("gefuehrt");
+  const g = ohneKommentare(render(<App2 />));
+  assert.match(g, /data-testid="sb-erzeuger-a"/);
+  assert.match(g, /class="sb-kind-wert leise">Maße</);
+  assert.doesNotMatch(g, /class="sb-kind-wert leise">Erzeuger</);
+  assert.match(g, /data-testid="sb-erzeuger-a" title="Maße des Teils ändern: /);
+  anordnungSetzen("werkstatt");
 });
 
 await test("1.1 Panel Messen: leer ohne Platz; mit Messwert und Maß in Werkstatt, Klassisch und Geführt rechts, Punktmaß ohne Bezug mit ⚠", async () => {
@@ -1067,7 +1125,7 @@ await test("1.1 Panel Messen: leer ohne Platz; mit Messwert und Maß in Werkstat
     assert.match(h, /data-testid="messen-warn-m1"/, `${a}: Bezug verloren`);
     assert.match(h, /data-dock="rechts"[^]*?data-testid="messen-panel"/, `${a}: rechts`);
   }
-  // per Fern: der Client, der gemessen hat – nicht für jeden „Claude“ (Review)
+  // per Fern: der Client, der gemessen hat – nicht für jeden „Claude“
   anordnungSetzen("werkstatt");
   zeigen([], ko("a", { name: "Platte" }), mass);
   letzterMesswert.value = { text: "Abstand 3 mm", quelle: "fern", client: "Codex" };
@@ -1082,7 +1140,7 @@ await test("1.1 Panel Messen: leer ohne Platz; mit Messwert und Maß in Werkstat
   letzterMesswert.value = null;
 });
 
-await test("F14 Werkbank: Objektkarte, Kontext-Insel ohne Befehl, Regler-Panel statt Objektkarte beim Befehl, Gruppe zu, kein Raster", async () => {
+await test("Werkbank: Objektkarte, Kontext-Insel ohne Befehl, Regler-Panel statt Objektkarte beim Befehl, Gruppe zu, kein Raster", async () => {
   const { anordnungSetzen } = await import("../src/app/ui/anordnung.ts");
   anordnungSetzen("werkbank");
   zeigen(["a"], ko("a", { name: "Quader 1" }));
@@ -1112,7 +1170,7 @@ await test("F14 Werkbank: Objektkarte, Kontext-Insel ohne Befehl, Regler-Panel s
   anordnungSetzen("werkstatt");
 });
 
-await test("F14 Geführt: große Suche, Alltagsnamen, Dein Teil, „Keine Hinweise“ – und bei einem verwaisten Merkmal Nächster Schritt, Hinweis, Pin-Quelle", async () => {
+await test("Geführt: große Suche, Alltagsnamen, Dein Teil, „Keine Hinweise“ – und bei einem verwaisten Merkmal Nächster Schritt, Hinweis, Pin-Quelle", async () => {
   const { anordnungSetzen } = await import("../src/app/ui/anordnung.ts");
   anordnungSetzen("gefuehrt");
   zeigen(["a"], ko("a", { name: "Quader 1" }));
@@ -1128,6 +1186,7 @@ await test("F14 Geführt: große Suche, Alltagsnamen, Dein Teil, „Keine Hinwei
   assert.doesNotMatch(h, />Kurve\b/, "Kurve nur über die Taste 4");
   assert.match(h, /data-testid="fertige-teile"/);
   assert.match(h, /data-testid="export-knopf"/);
+  assert.match(element(h, "export-knopf"), /title="Speichert alle sichtbaren Teile als 3MF – die Datei öffnet jeder Slicer"/, "Hinweistext des Slicer-Knopfs");
   assert.match(h, /Alles in Millimetern/);
   // Nichts gewählt
   laden({ szene: { objekte: new Map(), gruppen: [], komponenten: [], variablen: [] }, auswahl: { objekte: [], teile: [] } });
@@ -1140,13 +1199,44 @@ await test("F14 Geführt: große Suche, Alltagsnamen, Dein Teil, „Keine Hinwei
   assert.match(h, /x an ‚Quader 1‘ hat ihren Ort verloren/);
   assert.match(h, /data-testid="hinweis-merkmal:a:m1"/);
   assert.match(h, /data-testid="beheben-merkmal:a:m1"/);
-  assert.doesNotMatch(h, /druckzeit|druckbett|druck-check|filament|slicer|eingemessen|bereit zum drucken/i);
+  assert.doesNotMatch(h, /druckzeit|druckbett|druck-check|filament|eingemessen|bereit zum drucken/i); // „Slicer“ ist in „Geführt“ erlaubt (Knopf „Für den Slicer speichern“)
   anordnungSetzen("werkstatt");
 });
 
-// Nacharbeit 0.9.1 LA1: die Schrittleiste des Live-Modus hat Pause und Stopp auch zwischen zwei Aufrufen; solange ein
+await test("Geführt: eine Werkzeugzeile zeigt unter dem Alltagsnamen die Taste, den Katalognamen nur ohne Fachwort – die Werkstatt zeigt unverändert den Katalognamen", async () => {
+  const { anordnungSetzen } = await import("../src/app/ui/anordnung.ts");
+  const zeile = (h: string, id: string) => h.match(new RegExp(`<button[^>]*data-testid="${id}"[^>]*>.*?</button>`))?.[0] ?? "";
+  const unter = (z: string) => z.match(/<span class="at-unter">(.*?)<\/span>/)?.[1] ?? "";
+  const bearbeiten = befehl("erzeuger.bearbeiten")!, vorher = bearbeiten.ausfuehren;
+  bearbeiten.ausfuehren = async () => {}; // als gebaut gedacht: sonst steht es in keiner Liste
+  const loch = befehl("koerper.loch")!, vorherLoch = loch.ausfuehren;
+  loch.ausfuehren = async () => {};
+  zeigen(["a"], ko("a", { name: "Kasten", erzeuger: ERZ, basisHandle: 1 }));
+  anordnungSetzen("gefuehrt");
+  try {
+    const h = ohneKommentare(render(<App2 />));
+    const z = zeile(h, "gf-erzeuger.bearbeiten");
+    assert.ok(z, "Zeile „Einstellungen des Teils ändern“ steht in „Was möchtest du tun?“");
+    assert.match(z, /<span class="at-alltag">Einstellungen des Teils ändern<\/span>/);
+    assert.equal(unter(z), "⇧+e", "darunter nur die Taste");
+    assert.ok(!/Erzeuger/.test(z), "kein Erzeuger in Untertitel, Tooltip oder Beschriftung der Zeile");
+    // Gegenprobe: ein Katalogname ohne Fachwort bleibt klein unter dem Alltagsnamen, vor der Taste
+    zeigen(["a"], ko("a", { name: "Quader 1" }));
+    const g = zeile(ohneKommentare(render(<App2 />)), "gf-koerper.loch");
+    assert.match(g, /<span class="at-alltag">Rundes Loch bohren<\/span>/);
+    assert.match(unter(g), /^Loch/, "„Loch“ bleibt als Name stehen");
+  } finally {
+    loch.ausfuehren = vorherLoch;
+    bearbeiten.ausfuehren = vorher;
+    anordnungSetzen("werkstatt");
+  }
+  // Werkstatt: der Katalogname steht unverändert in der Leiste, der Befehl heißt weiter „Erzeuger bearbeiten“
+  assert.equal(befehl("erzeuger.bearbeiten")?.name, "Erzeuger bearbeiten");
+});
+
+// Seit 0.9.1: die Schrittleiste des Live-Modus hat Pause und Stopp auch zwischen zwei Aufrufen; solange ein
 // Client verbunden ist, blendet sie nach 20 s Ruhe nicht aus (erst × schließt sie)
-await test("Nacharbeit LA1: Schrittleiste – Pause/Stopp zwischen zwei Aufrufen, nach 20 s Ruhe bleibt sie, solange ein Client verbunden ist", async () => {
+await test("Schrittleiste – Pause/Stopp zwischen zwei Aufrufen, nach 20 s Ruhe bleibt sie, solange ein Client verbunden ist", async () => {
   const { AgentLeiste } = await import("../src/app/live/Leiste.tsx");
   const L = await import("../src/fern/live.ts");
   const knoepfe = (html: string) => ({ leiste: html.includes('data-testid="agent-leiste"'), pause: html.includes('data-testid="agent-pause"'), stopp: html.includes('data-testid="agent-stopp"') });
@@ -1166,7 +1256,7 @@ await test("Nacharbeit LA1: Schrittleiste – Pause/Stopp zwischen zwei Aufrufen
   // nur verbunden: klein (kein Tempo, Zeiger, Schrittliste), damit sie die Ansicht-Knöpfe nicht verdeckt (magnet.spec)
   const ruhig = render(<AgentLeiste />);
   assert.ok(ruhig.includes("kompakt") && ruhig.includes("Claude verbunden") && !ruhig.includes('data-testid="agent-tempo"') && !ruhig.includes('data-testid="agent-liste-schalter"'), "kompakt");
-  L.liveAktivitaet.value = 0; // × (von Louis geschlossen)
+  L.liveAktivitaet.value = 0; // × (vom Nutzer geschlossen)
   assert.equal(knoepfe(render(<AgentLeiste />)).leiste, false);
   // gestoppt: statt Pause/Stopp „Claude darf weiter“
   L.liveAktivitaet.value = Date.now();

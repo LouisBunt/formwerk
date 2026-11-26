@@ -1,6 +1,6 @@
 # Stapel, Verlauf und Warten
 
-`formwerk_stapel` macht aus vielen Schritten **einen** Verlaufsschritt – Louis nimmt ihn mit einem Strg+Z zurück, die
+`formwerk_stapel` macht aus vielen Schritten **einen** Verlaufsschritt – der Nutzer nimmt ihn mit einem Strg+Z zurück, die
 Teilschritte bleiben im Verlauf lesbar. Ein Halter in einem Aufruf:
 
 ```json
@@ -19,14 +19,14 @@ Teilschritte bleiben im Verlauf lesbar. Ein Halter in einem Aufruf:
 - **Aliase:** `als: "$x"` ist das erste neue Objekt des Schritts (ohne neues das geänderte), weitere heißen `$x.2` …,
   Teile eines Satzes `$x.deckel`. Sie gelten in den späteren Schritten und danach in allen Aufrufen der Sitzung.
 - **Fehler:** Scheitert ein Schritt oder eine Prüfung, geht alles genau zurück (`stapel_fehler` mit `index`, `ist`,
-  `soll`); der Fehler nennt die passende Antwort. Nie über Louis hinweg: hat er dazwischen gearbeitet, bleibt es stehen
+  `soll`); der Fehler nennt die passende Antwort. Nie über den Nutzer hinweg: hat er dazwischen gearbeitet, bleibt es stehen
   (`zurueckgesetzt: false`, `grund`) – dann nachfragen. `beiFehler: "stoppen"` behält das Angewendete.
 - **Probelauf:** `pruefen: true` rechnet, berichtet Hülle und Volumen und setzt zurück – kein Verlaufsschritt. Geht auch
   an `formwerk_befehl` und `formwerk_erzeuger`.
 
-**Verlauf:** `formwerk_verlauf {aktion: "liste"}` zeigt die Schritte (neueste zuerst) mit Quelle (`nutzer` = Louis) und
-Stand. `marke` hält eine Stelle fest (10 min), `zuruecksetzen {marke}` geht genau dorthin – nie über Louis' Schritte
+**Verlauf:** `formwerk_verlauf {aktion: "liste"}` zeigt die Schritte (neueste zuerst) mit Quelle (`nutzer` = der Nutzer) und
+Stand. `marke` hält eine Stelle fest (10 min), `zuruecksetzen {marke}` geht genau dorthin – nie über seine Schritte
 (`auchNutzer` nur auf seinen Wunsch). `rueckgaengig {bis: <stand>}` geht bis zu einem Stand der Liste.
 
-**Warten statt pollen:** `formwerk_warten {bis: "frei"}` wartet, bis Louis' Befehl zu Ende ist; `{bis: "aenderung"}`
+**Warten statt pollen:** `formwerk_warten {bis: "frei"}` wartet, bis der Befehl des Nutzers zu Ende ist; `{bis: "aenderung"}`
 bis zum nächsten Schritt. Danach zeigt `formwerk_szene {seit: <stand>}`, was sich geändert hat und wer es war.

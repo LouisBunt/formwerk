@@ -63,7 +63,7 @@ const W = quaderNetz(10, 10, 10);
 const nurRein = process.argv.includes("--nur-rein");
 
 // ── Teil 1: rein ──────────────────────────────────────────────────────────────────────────────────────────
-await test("K1 zwei Würfel 0,3 auseinander: Nahstelle 0,3 ± 1e-3 mit Punktpaar auf den Gegenflächen", () => {
+await test("zwei Würfel 0,3 auseinander: Nahstelle 0,3 ± 1e-3 mit Punktpaar auf den Gegenflächen", () => {
   const e = kollisionenPruefen([koerper("a", W), koerper("b", W, [10.3, 0, 0])], { art: "alle" }, O({ mindestabstand: 0.5 }));
   assert.equal(e.befunde.length, 1);
   const b = e.befunde[0];
@@ -75,7 +75,7 @@ await test("K1 zwei Würfel 0,3 auseinander: Nahstelle 0,3 ± 1e-3 mit Punktpaar
   assert.equal(kollisionenPruefen([koerper("a", W), koerper("b", W, [10.3, 0, 0])], { art: "alle" }, O({ mindestabstand: 0.2 })).befunde.length, 0);
 });
 
-await test("K2 Durchdringung 2 mm: Kollision, Volumen 2·10·10 = 200 mm³ (± 2 %), Tiefe 2", () => {
+await test("Durchdringung 2 mm: Kollision, Volumen 2·10·10 = 200 mm³ (± 2 %), Tiefe 2", () => {
   const e = kollisionenPruefen([koerper("a", W), koerper("b", W, [8, 0, 0])], { art: "alle" }, O());
   assert.equal(e.befunde.length, 1);
   const b = e.befunde[0];
@@ -89,7 +89,7 @@ await test("K2 Durchdringung 2 mm: Kollision, Volumen 2·10·10 = 200 mm³ (± 2
   nahe(v.volumen, 729, 729 * 0.03, "Volumen versetzt");
 });
 
-await test("K3 Berührung innerhalb der Toleranz: Flächenkontakt und 0,01 Überlappung bei Toleranz 0,02 → keine Kollision; 0,05 → Kollision; mit Mindestabstand ist der Kontakt zu nah", () => {
+await test("Berührung innerhalb der Toleranz: Flächenkontakt und 0,01 Überlappung bei Toleranz 0,02 → keine Kollision; 0,05 → Kollision; mit Mindestabstand ist der Kontakt zu nah", () => {
   const kontakt = kollisionenPruefen([koerper("a", W), koerper("b", W, [10, 0, 0])], { art: "alle" }, O({ toleranz: 0.02 }));
   assert.equal(kontakt.befunde.length, 0, JSON.stringify(kontakt.befunde));
   assert.equal(kontakt.beruehrungen, 1);
@@ -109,7 +109,7 @@ await test("K3 Berührung innerhalb der Toleranz: Flächenkontakt und 0,01 Über
   assert.equal(kollisionenPruefen([koerper("a", W), koerper("b", W, [10, 0, 0])], { art: "alle" }, O({ toleranz: 0 })).befunde.length, 0);
 });
 
-await test("K4 enthalten und gekreuzt: kleiner Würfel im großen (ohne Dreiecksschnitt), zwei gekreuzte Balken (keine Ecke im anderen)", () => {
+await test("enthalten und gekreuzt: kleiner Würfel im großen (ohne Dreiecksschnitt), zwei gekreuzte Balken (keine Ecke im anderen)", () => {
   const e = kollisionenPruefen([koerper("gross", quaderNetz(30, 30, 30)), koerper("klein", quaderNetz(4, 4, 4), [10, 10, 10])], { art: "alle" }, O());
   assert.equal(e.befunde.length, 1);
   nahe(e.befunde[0].volumen, 64, 64 * 0.02, "Volumen enthalten");
@@ -120,7 +120,7 @@ await test("K4 enthalten und gekreuzt: kleiner Würfel im großen (ohne Dreiecks
   nahe(x.befunde[0].tiefe, 10, 10 / 16, "Tiefe gekreuzt (auf eine Rasterzelle)");
 });
 
-await test("K5 Stift im Loch als Netz: Ring mit Übermaß 0,05 wird gefunden (Tiefe aus Eckpunkten), Spiel 0,1 ist zu nah", () => {
+await test("Stift im Loch als Netz: Ring mit Übermaß 0,05 wird gefunden (Tiefe aus Eckpunkten), Spiel 0,1 ist zu nah", () => {
   // Hülse: Außen r 8, innen r 5 (als zwei Zylinder: Rohr aus Innen- und Außenmantel) – Stift r 5,05 bzw. 4,9
   const rohr = rohrNetz(8, 5, 10);
   const enge = kollisionenPruefen([koerper("rohr", rohr), koerper("stift", zylinderNetz(5.05, 14), [0, 0, -2])], { art: "alle" }, O({ toleranz: 0.02 }));
@@ -153,7 +153,7 @@ function rohrNetz(R: number, r: number, h: number, seg = 72) {
   return { positionen: new Float32Array(p), indizes: new Uint32Array(f), toleranz: R * (1 - Math.cos(Math.PI / seg)) };
 }
 
-await test("K6 Umfang und Schalter: A gegen B, Liste untereinander, Gruppen und Gesperrte auslassen", () => {
+await test("Umfang und Schalter: A gegen B, Liste untereinander, Gruppen und Gesperrte auslassen", () => {
   // Reihe aus vier Würfeln, je 1 mm überlappend: Paare (0,1), (1,2), (2,3)
   const reihe = [0, 1, 2, 3].map((i) => koerper(`w${i}`, W, [9 * i, 0, 0], { ...(i < 2 && { gruppe: "g" }), ...(i >= 2 && { gesperrt: true }) }));
   assert.equal(kollisionenPruefen(reihe, { art: "alle" }, O()).befunde.length, 3);
@@ -168,7 +168,7 @@ await test("K6 Umfang und Schalter: A gegen B, Liste untereinander, Gruppen und 
   assert.equal(breitphase(boxen, { art: "alle" }, 0.7).paare.length, 1);
 });
 
-await test("K7 Abbruch und Fortschritt: abgebrochen() beendet die Schmalphase mit KollisionAbgebrochen", () => {
+await test("Abbruch und Fortschritt: abgebrochen() beendet die Schmalphase mit KollisionAbgebrochen", () => {
   const viele = Array.from({ length: 40 }, (_, i) => koerper(`w${i}`, W, [9 * i, 0, 0]));
   const paare = viele.slice(1).map((k, i) => [viele[i].id, k.id] as const);
   let z = 0;
@@ -199,7 +199,7 @@ function synthetisch(anzahl = 350) {
   });
 }
 
-await test("K8 Leistung: 350 Körper alles gegen alles < 10 s (Grenze großzügig unter Last)", () => {
+await test("Leistung: 350 Körper alles gegen alles < 10 s (Grenze großzügig unter Last)", () => {
   const sz = synthetisch();
   const t0 = performance.now();
   const e = kollisionenPruefen(sz, { art: "alle" }, O({ mindestabstand: 0.5 }));
@@ -212,8 +212,8 @@ await test("K8 Leistung: 350 Körper alles gegen alles < 10 s (Grenze großzügi
   assert.ok(ms < zeitGrenze(10_000), `${ms.toFixed(0)} ms ≥ 10 s`);
 });
 
-// Monoton im Abstand (Prüfer-Fund 4): mit Mindestabstand über der Toleranz wird näher nie „besser“
-await test("K17 Mindestabstand 0,5 bei Toleranz 0,01: Spalt 0,3 … 0,009, Kontakt und 0,005 Überlappung zu nah, 0,05 Kollision; ohne Mindestabstand Berührungen", () => {
+// Monoton im Abstand: mit Mindestabstand über der Toleranz wird näher nie „besser“
+await test("Mindestabstand 0,5 bei Toleranz 0,01: Spalt 0,3 … 0,009, Kontakt und 0,005 Überlappung zu nah, 0,05 Kollision; ohne Mindestabstand Berührungen", () => {
   const urteil = (spalt: number, mindestabstand: number) => {
     const e = kollisionenPruefen([koerper("a", W), koerper("b", W, [10 + spalt, 0, 0])], { art: "alle" }, O({ mindestabstand }));
     return e.befunde.length ? `${e.befunde[0].art} ${Math.round(e.befunde[0].abstand * 1e4) / 1e4}` : e.beruehrungen ? "Berührung" : "–";
@@ -230,7 +230,7 @@ await test("K17 Mindestabstand 0,5 bei Toleranz 0,01: Spalt 0,3 … 0,009, Konta
   assert.equal(befundVon(roh, "nah", duenn).abstand, 0);
 });
 
-// Schräg gekreuzte Balken (Prüfer-Fund 1): der gemeinsame Quader ist L·cos w lang, die Überlappung eine kleine Raute
+// Schräg gekreuzte Balken: der gemeinsame Quader ist L·cos w lang, die Überlappung eine kleine Raute
 const drehZ = (w: number, t: Vec3): Matrix4 => {
   const m = drehung([0, 0, 1], w);
   return [...m.slice(0, 12), t[0], t[1], t[2], 1] as Matrix4;
@@ -240,7 +240,7 @@ const balken = (id: string, L: number, b: number, w: number): KollisionsKoerper 
   const c = Math.cos((w * Math.PI) / 180), s = Math.sin((w * Math.PI) / 180);
   return { id, netz: quaderNetz(L, b, b), matrix: drehZ(w, [(c * -L) / 2 - (s * -b) / 2, (s * -L) / 2 + (c * -b) / 2, 0]) };
 };
-await test("K18 schräg gekreuzte Balken (Netz): Raute b²/sin w × b, Tiefe b, Bereich um die Raute – auch bei L = 400", () => {
+await test("schräg gekreuzte Balken (Netz): Raute b²/sin w × b, Tiefe b, Bereich um die Raute – auch bei L = 400", () => {
   for (const L of [50, 400]) for (const b of [0.5, 2, 5]) for (const w of [30, 45, 60]) {
     const was = `L ${L}, b ${b}, ${w}°`;
     const e = kollisionenPruefen([balken("a", L, b, 0), balken("b", L, b, w)], { art: "alle" }, O());
@@ -257,7 +257,7 @@ await test("K18 schräg gekreuzte Balken (Netz): Raute b²/sin w × b, Tiefe b, 
   }
 });
 
-await test("K19 Urteil mit Kern-Werten: Durchdringung ohne Netz-Tiefe ist mit Kern-Schnitt eine Kollision (Dicke 2V/S), Pressung unter der Toleranz bleibt Berührung; Rang der Kern-Bestätigung", () => {
+await test("Urteil mit Kern-Werten: Durchdringung ohne Netz-Tiefe ist mit Kern-Schnitt eine Kollision (Dicke 2V/S), Pressung unter der Toleranz bleibt Berührung; Rang der Kern-Bestätigung", () => {
   const roh = (mehr: Partial<RohBefund> = {}): RohBefund => ({ a: "a", b: "b", durchdringung: true, abstand: 0, von: [0, 0, 0], nach: [0, 0, 0], tiefe: 0, volumen: 0, netzFehler: 0, ...mehr });
   const o = { mindestabstand: 0, toleranz: 0.01 };
   // Balken 2 × 2 unter 45°: Raute mit Seite 2/sin 45° – V = 8/sin 45°, S = 2·4/sin 45° + 4·2·2/sin 45° → 2V/S = 2/3
@@ -291,7 +291,7 @@ await test("K19 Urteil mit Kern-Werten: Durchdringung ohne Netz-Tiefe ist mit Ke
   assert.equal(kernRang(roh({ durchdringung: false, abstand: 0.001, netzFehler: 0.02 }), o), 0, "verdeckte Überlappung dicker als die Toleranz möglich");
 });
 
-await test("K24 Reviews 1.1: Netz aus zwei getrennten Stücken, eins ganz im anderen Körper; gespiegelte Platzierung; Flächenkontakt weit vom Ursprung", () => {
+await test("Netz aus zwei getrennten Stücken, eins ganz im anderen Körper; gespiegelte Platzierung; Flächenkontakt weit vom Ursprung", () => {
   // Zwei Würfel 2 mm als EIN Netz: einer mitten im großen Würfel, einer 100 mm daneben – keine Flächen schneiden sich,
   // die Hülle des Doppels ragt weit aus dem großen heraus
   const klein = quaderNetz(2, 2, 2);
@@ -361,7 +361,7 @@ const ab = async (ziel: Handle, werkzeug: Handle) => (await k().anfrage("boolean
 const obj = (id: string, handle: Handle, mehr: Partial<SzObjekt> = {}): SzObjekt => ({ id, name: id, art: "koerper", handle, platzierung: [...EINS], sichtbar: true, gesperrt: false, druckbar: true, flaechenFarben: [], ...mehr }) as SzObjekt;
 const szeneMit = (...o: SzObjekt[]) => o.reduce((s, x) => mitObjekt(s, x), leereSzene());
 const AUFTRAG = (mehr: Partial<KollisionsAuftrag> = {}): KollisionsAuftrag => ({ ...KOLLISION_START, umfang: { art: "alle" }, ...mehr });
-// Ab K20: Teile über k() bauen (zählt als offene Anfrage) und die Szene laden – das Kern-Aufräumen nach Befehlen
+// Ab hier: Teile über k() bauen (zählt als offene Anfrage) und die Szene laden – das Kern-Aufräumen nach Befehlen
 // (zustand.ts aufraeumenPlanen) behält nur, was Szene oder Verlauf kennt, und gibt sonst frisch Gebautes mitten im
 // Test frei
 const quaderK = async (ecke: Vec3, g: Vec3) => (await k().anfrage("primitiv", { def: { art: "quader", ecke, groesse: g } })).koerper;
@@ -375,7 +375,7 @@ const block = await ab(await quader([0, 0, 0], [30, 30, 10]), await zylinder([15
 const stiftSpiel = await zylinder([15, 15, -5], 5, 20);
 const stiftEng = await zylinder([15, 15, -5], 5.2, 20);
 
-await test(`K9 Bohrung mit Stift, Spiel 0,1 (${kernArt}): exakt 0,1 ± 1e-6, Netz 0,1 ± 2 Sehnen; Mindestabstand 0,05 → nichts`, async () => {
+await test(`Bohrung mit Stift, Spiel 0,1 (${kernArt}): exakt 0,1 ± 1e-6, Netz 0,1 ± 2 Sehnen; Mindestabstand 0,05 → nichts`, async () => {
   const s = szeneMit(obj("block", block), obj("stift", stiftSpiel));
   const r = await kollisionenSzene(s, AUFTRAG({ mindestabstand: 0.2 }));
   assert.equal(r.befunde.length, 1, JSON.stringify(r.befunde));
@@ -393,7 +393,7 @@ await test(`K9 Bohrung mit Stift, Spiel 0,1 (${kernArt}): exakt 0,1 ± 1e-6, Net
   assert.equal((await kollisionenSzene(s, AUFTRAG())).befunde.length, 0, "ohne Mindestabstand: keine Kollision");
 });
 
-await test(`K10 Stift Ø 10,4 in Bohrung Ø 10,2 (${kernArt}): Kollision, Volumen π(5,2² − 5,1²)·10 exakt, Tiefe ≈ 0,1`, async () => {
+await test(`Stift Ø 10,4 in Bohrung Ø 10,2 (${kernArt}): Kollision, Volumen π(5,2² − 5,1²)·10 exakt, Tiefe ≈ 0,1`, async () => {
   const r = await kollisionenSzene(szeneMit(obj("block", block), obj("stift", stiftEng)), AUFTRAG());
   assert.equal(r.befunde.length, 1);
   const b = r.befunde[0];
@@ -403,7 +403,7 @@ await test(`K10 Stift Ø 10,4 in Bohrung Ø 10,2 (${kernArt}): Kollision, Volume
   nahe(b.tiefe, 0.1, 0.03, "Tiefe");
 });
 
-await test(`K11 Würfel (${kernArt}): Flächenkontakt = Berührung (mit Mindestabstand zu nah, Abstand 0 exakt), 0,3 daneben exakt, 2 mm hinein Volumen 200; Platzierung statt Geometrie`, async () => {
+await test(`Würfel (${kernArt}): Flächenkontakt = Berührung (mit Mindestabstand zu nah, Abstand 0 exakt), 0,3 daneben exakt, 2 mm hinein Volumen 200; Platzierung statt Geometrie`, async () => {
   const w = await quader([0, 0, 0], [10, 10, 10]);
   const nachbar = await quader([10, 0, 0], [10, 10, 10]);
   const kontakt = await kollisionenSzene(szeneMit(obj("a", w), obj("b", nachbar)), AUFTRAG({ toleranz: 0 }));
@@ -428,7 +428,7 @@ await test(`K11 Würfel (${kernArt}): Flächenkontakt = Berührung (mit Mindesta
   nahe(hinein.befunde[0].volumen, 200, 1e-6, "Volumen exakt");
 });
 
-await test(`K12 Szene (${kernArt}): Ausgeblendete, Gruppen, Gesperrte, Netzkörper und Umfang`, async () => {
+await test(`Szene (${kernArt}): Ausgeblendete, Gruppen, Gesperrte, Netzkörper und Umfang`, async () => {
   const w = await quader([0, 0, 0], [10, 10, 10]);
   const reihe = [0, 1, 2, 3].map((i) => obj(`w${i}`, w, { platzierung: verschiebung([9 * i, 0, 0]) as number[], ...(i < 2 && { gruppe: "g" }), ...(i >= 2 && { gesperrt: true }) } as Partial<SzObjekt>));
   const s = szeneMit(...reihe);
@@ -452,7 +452,7 @@ await test(`K12 Szene (${kernArt}): Ausgeblendete, Gruppen, Gesperrte, Netzkörp
   assert.match(t, /1 Kollision · 4 Teile/);
 });
 
-await test(`K13 Fern kollisionen.pruefen (${kernArt}): a/b/rest, kurz, text, max, Params-Fehler`, async () => {
+await test(`Fern kollisionen.pruefen (${kernArt}): a/b/rest, kurz, text, max, Params-Fehler`, async () => {
   const w = await quader([0, 0, 0], [10, 10, 10]);
   laden({ szene: szeneMit(...[0, 1, 2].map((i) => obj(`w${i}`, w, { name: `Würfel ${i}`, platzierung: verschiebung([9.7 * i, 0, 0]) as number[] } as Partial<SzObjekt>))), auswahl: LEERE_AUSWAHL });
   const alle = await rufen("kollisionen.pruefen", { detail: "kurz", text: true });
@@ -469,12 +469,12 @@ await test(`K13 Fern kollisionen.pruefen (${kernArt}): a/b/rest, kurz, text, max
   const eins = await rufen("kollisionen.pruefen", { max: 1 });
   assert.equal(eins.befunde.length, 1);
   assert.equal(eins.weitere, 1);
-  // Prüfer-Fund 5: der Text folgt max (sonst verdrängt er über den MCP die strukturierten Befunde)
+  // Der Text folgt max (sonst verdrängt er über den MCP die strukturierten Befunde)
   const einsText = await rufen("kollisionen.pruefen", { max: 1, text: true });
   assert.match(einsText.text, /^1\. Kollision /m);
   assert.doesNotMatch(einsText.text, /^2\. /m);
   assert.match(einsText.text, /^… 1 weitere$/m);
-  // Schluss-Review 1.1: Blättern mit ab – Liste und Text zeigen dieselben Befunde, weitere zählt, was danach kommt
+  // Blättern mit ab – Liste und Text zeigen dieselben Befunde, weitere zählt, was danach kommt
   const zwei = await rufen("kollisionen.pruefen", { max: 1, ab: 1, text: true });
   assert.equal(zwei.befunde.length, 1);
   assert.equal(zwei.ab, 1);
@@ -486,11 +486,11 @@ await test(`K13 Fern kollisionen.pruefen (${kernArt}): a/b/rest, kurz, text, max
   const leer = await rufen("kollisionen.pruefen", { ab: 5 });
   assert.equal(leer.befunde.length, 0);
   assert.equal(leer.kollisionen, 2);
-  // Prüfer-Fund 6: ein einzelnes a prüft wie die Oberfläche gegen den Rest (Würfel 1 steckt in 0 und in 2)
+  // Ein einzelnes a prüft wie die Oberfläche gegen den Rest (Würfel 1 steckt in 0 und in 2)
   const mitte = await rufen("kollisionen.pruefen", { a: ["Würfel 1"] });
   assert.equal(mitte.kollisionen, 2, JSON.stringify(mitte));
   assert.equal(mitte.koerper, 3);
-  // Prüfer-Fund 7: der Kopf zählt, was geprüft wurde – ohne Ausgeblendete und Nicht-Körper
+  // Der Kopf zählt, was geprüft wurde – ohne Ausgeblendete und Nicht-Körper
   laden({ szene: mitObjekt(mitObjekt(zustand.peek().szene, obj("v", w, { name: "Versteckt", sichtbar: false, platzierung: verschiebung([50, 0, 0]) as number[] } as Partial<SzObjekt>)), { id: "k1", name: "Kurve", art: "kurve", handle: w, platzierung: [...EINS], sichtbar: true, gesperrt: false } as unknown as SzObjekt), auswahl: LEERE_AUSWAHL });
   const rest = await rufen("kollisionen.pruefen", { a: ["Würfel 0"], b: "rest", text: true });
   assert.match(rest.text, /^Umfang: 1 gegen 2 Teile · /m, rest.text);
@@ -510,7 +510,7 @@ await test(`K13 Fern kollisionen.pruefen (${kernArt}): a/b/rest, kurz, text, max
 
 // Stabilitäts-Durchgang 1.1: ein beim Namen genanntes, ausgeblendetes Teil fiel still aus dem Umfang – die Antwort war
 // „Keine Kollision“. Jetzt sagt ein Fehler, woran es liegt; mit ausgeblendete: true wird es geprüft.
-await test(`K25 Fern (${kernArt}): ausdrücklich genanntes ausgeblendetes Teil → Fehler mit Hinweis statt „Keine Kollision“; mit ausgeblendete: true 200 mm³; nur Kurven genannt → Fehler`, async () => {
+await test(`Fern (${kernArt}): ausdrücklich genanntes ausgeblendetes Teil → Fehler mit Hinweis statt „Keine Kollision“; mit ausgeblendete: true 200 mm³; nur Kurven genannt → Fehler`, async () => {
   const w = await quader([0, 0, 0], [10, 10, 10]);
   laden({
     szene: szeneMit(
@@ -547,7 +547,7 @@ await test(`K25 Fern (${kernArt}): ausdrücklich genanntes ausgeblendetes Teil �
     assert.equal(f.kuerzel, "params", JSON.stringify(f));
     assert.match(f.text, /keinen Körper oder Netzkörper/);
   }
-  // Gegenprüfung 1.1: ein Gruppenname (importierte Baugruppe) – der Fehler sagt, dass es eine Gruppe ist
+  // ein Gruppenname (importierte Baugruppe) – der Fehler sagt, dass es eine Gruppe ist
   laden({
     szene: { ...szeneMit(obj("g", w, { name: "Gehaeuse", gruppe: "m1" } as Partial<SzObjekt>), obj("f", w, { name: "Fern", gruppe: "m2", platzierung: verschiebung([100, 0, 0]) as number[] } as Partial<SzObjekt>)), gruppen: [{ id: "m1", name: "Modul", offen: true }, { id: "m2", name: "Modul", offen: true }, { id: "k", name: "Kopf", offen: true }] },
     auswahl: LEERE_AUSWAHL,
@@ -560,7 +560,7 @@ await test(`K25 Fern (${kernArt}): ausdrücklich genanntes ausgeblendetes Teil �
   assert.match((await fehler({ a: ["Gibtsnicht"] })).text, /Objekt „Gibtsnicht“ gibt es nicht/);
 });
 
-await test(`K14 Befehl messen.kollisionen (${kernArt}): per Fern Meldung und Daten, kein Schritt; Oberfläche blättert und zeigt Linien`, async () => {
+await test(`Befehl messen.kollisionen (${kernArt}): per Fern Meldung und Daten, kein Schritt; Oberfläche blättert und zeigt Linien`, async () => {
   const w = await quader([0, 0, 0], [10, 10, 10]);
   laden({ szene: szeneMit(obj("a", w), obj("b", w, { platzierung: verschiebung([10.3, 0, 0]) as number[] } as Partial<SzObjekt>), obj("c", w, { platzierung: verschiebung([-8, 0, 0]) as number[] } as Partial<SzObjekt>)), auswahl: LEERE_AUSWAHL });
   const vorher = verlaufEintraege().eintraege.length;
@@ -603,7 +603,7 @@ await test(`K14 Befehl messen.kollisionen (${kernArt}): per Fern Meldung und Dat
   assert.equal(verlaufEintraege().eintraege.length, vorher, "auch über die Oberfläche kein Schritt");
 });
 
-await test(`K15 Kern scheitert an einem Paar (${kernArt}): es bleibt beim Netz statt abzubrechen`, async () => {
+await test(`Kern scheitert an einem Paar (${kernArt}): es bleibt beim Netz statt abzubrechen`, async () => {
   const w = await quader([0, 0, 0], [10, 10, 10]);
   kernSetzen({ anfrage: (art, d, o) => (art === "boolean" ? Promise.reject(new KernFehler({ code: "geometrie_fehlgeschlagen", text: "simuliert" })) : kern.anfrage(art, d, o)) } as KernV2);
   try {
@@ -618,7 +618,7 @@ await test(`K15 Kern scheitert an einem Paar (${kernArt}): es bleibt beim Netz s
   }
 });
 
-await test(`K16 Szene mit 350 Würfeln aus dem Kern (${kernArt}), alles gegen alles mit Mindestabstand 0,5: Hüllen, feine Netze, Schmalphase, die ${EXAKT_MAX} nächsten Paare exakt`, async () => {
+await test(`Szene mit 350 Würfeln aus dem Kern (${kernArt}), alles gegen alles mit Mindestabstand 0,5: Hüllen, feine Netze, Schmalphase, die ${EXAKT_MAX} nächsten Paare exakt`, async () => {
   // Raster 25 × 14, Teilung 10,3 (Lücke 0,3): waagrechte und senkrechte Nachbarn sind zu nah, diagonale 0,42 auch
   const w = await quader([0, 0, 0], [10, 10, 10]);
   const s = szeneMit(...Array.from({ length: 350 }, (_, i) => obj(`w${i}`, w, { platzierung: verschiebung([(i % 25) * 10.3, Math.floor(i / 25) * 10.3, 0]) as number[] } as Partial<SzObjekt>)));
@@ -636,8 +636,8 @@ await test(`K16 Szene mit 350 Würfeln aus dem Kern (${kernArt}), alles gegen al
   assert.ok(ms < zeitGrenze(60_000), `${ms.toFixed(0)} ms`);
 });
 
-// Prüfer-Fund 1 mit Kern: der Kern bestätigt das Volumen, das Urteil hing an der Netz-Tiefe (0 → „Berührung“)
-await test(`K20 schräg gekreuzte Balken mit Kern (${kernArt}): Kollision, Volumen b³/sin w exakt, Tiefe b, Bereich = Raute; Pressung unter der Toleranz bleibt Berührung`, async () => {
+// Mit Kern: der Kern bestätigt das Volumen, das Urteil hing an der Netz-Tiefe (0 → „Berührung“)
+await test(`schräg gekreuzte Balken mit Kern (${kernArt}): Kollision, Volumen b³/sin w exakt, Tiefe b, Bereich = Raute; Pressung unter der Toleranz bleibt Berührung`, async () => {
   for (const [L, b, w] of [[400, 2, 45], [400, 3, 60], [200, 1, 45], [100, 0.5, 30]] as const) {
     const h = await quaderK([-L / 2, -b / 2, 0], [L, b, b]);
     const r = await kollisionenSzene(lebend(szeneMit(obj("a", h), obj("b", h, { platzierung: drehung([0, 0, 1], w) as number[] } as Partial<SzObjekt>))), AUFTRAG());
@@ -664,8 +664,8 @@ await test(`K20 schräg gekreuzte Balken mit Kern (${kernArt}): Kollision, Volum
   }
 });
 
-// Prüfer-Fund 2: das Budget EXAKT_MAX geht nicht an Flächenkontakte, deren Urteil feststeht
-await test(`K21 Kern-Bestätigung neben 200 Flächenkontakten (${kernArt}): knappe und echte Befunde zuerst, Kontakte ohne Befund kosten nichts`, async () => {
+// Das Budget EXAKT_MAX geht nicht an Flächenkontakte, deren Urteil feststeht
+await test(`Kern-Bestätigung neben 200 Flächenkontakten (${kernArt}): knappe und echte Befunde zuerst, Kontakte ohne Befund kosten nichts`, async () => {
   const w = await quaderK([0, 0, 0], [10, 10, 10]);
   // Zylinder Ø 10 exakt 0,198 auseinander, je 1° um die eigene Achse gedreht: im Netz bis zu zwei Sehnen weiter (≥ 0,2)
   const zylA = await zylinderK([0, 100, 0], 5, 10), zylB = await zylinderK([10.198, 100, 0], 5, 10);
@@ -703,15 +703,15 @@ await test(`K21 Kern-Bestätigung neben 200 Flächenkontakten (${kernArt}): knap
   }
 });
 
-// Prüfer-Fund 3: Hüllen nur im Umfang, aus einem eigenen Speicher (auch über 256 Teile) oder dem Anzeige-Netz
-await test(`K22 Hüllen (${kernArt}): „Auswahl untereinander“ fragt nur ihre Teile ab, ein zweiter Lauf mit 300 Teilen keins, das Anzeige-Netz ersetzt info`, async () => {
+// Hüllen nur im Umfang, aus einem eigenen Speicher (auch über 256 Teile) oder dem Anzeige-Netz
+await test(`Hüllen (${kernArt}): „Auswahl untereinander“ fragt nur ihre Teile ab, ein zweiter Lauf mit 300 Teilen keins, das Anzeige-Netz ersetzt die Kern-Hülle; nie info (seit 1.2 huelle)`, async () => {
   const neu = () => Promise.all(Array.from({ length: 300 }, () => quaderK([0, 0, 0], [10, 10, 10])));
   const platziert = (hs: Handle[]) => hs.map((h, i) => obj(`p${i}`, h, { platzierung: verschiebung([(i % 20) * 30, Math.floor(i / 20) * 30, 0]) as number[] } as Partial<SzObjekt>));
   const [w1, w2] = [await quaderK([0, 0, 0], [10, 10, 10]), await quaderK([0, 0, 0], [10, 10, 10])];
   const zwei = [obj("w1", w1, { platzierung: verschiebung([0, 0, 100]) as number[] } as Partial<SzObjekt>), obj("w2", w2, { platzierung: verschiebung([8, 0, 100]) as number[] } as Partial<SzObjekt>)];
   const s = lebend(szeneMit(...platziert(await neu()), ...zwei));
-  let infos = 0;
-  kernSetzen({ anfrage: (art, d, o) => (art === "info" && infos++, kern.anfrage(art, d, o)) } as KernV2);
+  let infos = 0, teuer = 0;
+  kernSetzen({ anfrage: (art, d, o) => (art === "huelle" && infos++, art === "info" && teuer++, kern.anfrage(art, d, o)) } as KernV2);
   try {
     const liste = await kollisionenSzene(s, AUFTRAG({ umfang: { art: "liste", ids: ["w1", "w2"] }, exakt: false }));
     assert.equal(liste.befunde.length, 1);
@@ -731,6 +731,7 @@ await test(`K22 Hüllen (${kernArt}): „Auswahl untereinander“ fragt nur ihre
     infos = 0;
     const mitNetz = await kollisionenSzene(s2, AUFTRAG({ exakt: false }));
     assert.equal(infos, 0, "Hüllen aus den Anzeige-Netzen");
+    assert.equal(teuer, 0, "kein info für Hüllen");
     assert.equal(mitNetz.befunde.length, 1);
     assert.equal(mitNetz.koerper, 302);
   } finally {
@@ -741,7 +742,7 @@ await test(`K22 Hüllen (${kernArt}): „Auswahl untereinander“ fragt nur ihre
 
 // Integration 1.1 (Baugruppen + Kollisionen): unbearbeitete Importe zeichnet die Ansicht nur grob („vorschau“), ihre Hülle
 // steht im Hüllen-Speicher der Baugruppen (app/infos.ts huelleMelden, ± Sehne) – die Breitphase nimmt sie ohne `info`
-await test(`K23 Hüllen (${kernArt}): gemerkte Hüllen grober Netze ersetzen info, ihre Toleranz macht sie nie zu klein`, async () => {
+await test(`Hüllen (${kernArt}): gemerkte Hüllen grober Netze ersetzen info, ihre Toleranz macht sie nie zu klein`, async () => {
   const neu = () => Promise.all(Array.from({ length: 300 }, () => quaderK([0, 0, 0], [10, 10, 10])));
   const platziert = (hs: Handle[]) => hs.map((h, i) => obj(`q${i}`, h, { platzierung: verschiebung([(i % 20) * 30, Math.floor(i / 20) * 30, 0]) as number[] } as Partial<SzObjekt>));
   const frisch = await neu();
@@ -753,7 +754,7 @@ await test(`K23 Hüllen (${kernArt}): gemerkte Hüllen grober Netze ersetzen inf
   const zwei = [obj("v1", w1, { platzierung: verschiebung([0, 0, 100]) as number[] } as Partial<SzObjekt>), obj("v2", w2, { platzierung: verschiebung([9.6, 0, 100]) as number[] } as Partial<SzObjekt>)];
   const s = lebend(szeneMit(...platziert(frisch), ...zwei));
   let infos = 0;
-  kernSetzen({ anfrage: (art, d, o) => (art === "info" && infos++, kern.anfrage(art, d, o)) } as KernV2);
+  kernSetzen({ anfrage: (art, d, o) => ((art === "info" || art === "huelle") && infos++, kern.anfrage(art, d, o)) } as KernV2);
   try {
     const r = await kollisionenSzene(s, AUFTRAG({ exakt: false }));
     assert.equal(infos, 0, "Hüllen aus dem Speicher der Baugruppen");

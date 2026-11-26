@@ -1,12 +1,14 @@
-// F12 Abschnitt F (entwurf/funktionen/F12-mcp2.md §F „Grenzfälle und Tests“): Rezepte – anlegen, ändern und neu
+// Rezepte (docs/fernsteuerung.md#rezepte) – anlegen, ändern und neu
 // abspielen, Fehler mit Rollback, Aufnahme, Speichern/Laden, Direktbearbeitung, Regal. Node mit WASM-Kern bzw. fwkern und
 // echtem Verteiler (wie fern-stapel-test); die Sollwerte sind analytisch (Quader, Hüllen, Abstände).
 //   node scripts/rezept-test.ts [--kern=nativ]
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { alsZustand, projektLesen, projektSchreiben } from "../src/app/projekt.ts";
 import { regionenStarten } from "../src/app/regionen.ts";
 import { aufraeumenPlanen, k, kernSetzen, laden, rueckgaengig, stand, uebernehmen, verlaufEintraege, wiederholen, zustand } from "../src/app/zustand.ts";
@@ -102,7 +104,7 @@ async function ruhe() {
   for (let i = 0; i < 500 && aktiv.peek(); i++) await schlaf(2);
 }
 
-// ── Das Handyhalter-Rezept aus der Spezifikation (§F6) ───────────────────────────────────────────────────
+// ── Beispiel-Rezept: Handyhalter (Platte, Block mit Hohlraum, zwei Senkungen, Fasen) ─────────────────────
 const HALTER = {
   name: "Handyhalter",
   parameter: { innenbreite: { wert: 78, min: 20, max: 150, einheit: "mm", text: "lichte Breite für das Handy" }, handy: { wert: 10 }, wand: { wert: 3 }, platte: { wert: 4 } },
@@ -325,6 +327,35 @@ await test("Ausdrücke: Division durch 0 und unbekannte Namen → params mit Par
 
 // ══ 5. Ändern, Löschen, Lesen, weitere Teile, mehrere Ergebnisse ═══════════════════════════════════════════
 
+await test("Parameternamen: Groß-/Kleinbuchstaben gelten (lochD, Breite_2); ungültige Namen nennen die Regel in der Fehlermeldung", async () => {
+  await neueSzene();
+  const def = (name: string, extra: Record<string, unknown> = {}) => ({ name: "Namen", parameter: { [name]: { wert: 20 } }, ergebnis: ["$a"], schritte: [{ befehl: "koerper.quader", parameter: { mitte: [0, 0, 0], groesse: [`\${${name}}`, 10, 10] }, als: "$a" }], ...extra });
+  // vorher abgewiesen: lochD (nur a–z klein), loch_d ging
+  await rufen("rezept.anlegen", def("lochD"));
+  const h = (id: string) => weltHuelle(zustand.peek().szene.objekte.get(id)!);
+  const o = [...zustand.peek().szene.objekte.values()][0]!;
+  assert.equal((await h(o.id))!.max[0]!, 10, "lochD = 20 → Quader ±10");
+  await rufen("rezept.setzen", { id: "Namen", parameter: { lochD: 30 } });
+  assert.equal((await h(o.id))!.max[0]!, 15);
+  await neueSzene();
+  await rufen("rezept.anlegen", def("Breite_2"));
+  // ungültig: Bindestrich, Ziffer vorn, Umlaut, Leerzeichen – die Meldung nennt die Regel und den Namen, die Szene bleibt leer
+  for (const name of ["loch-d", "1breite", "bräite", "mit leer"]) {
+    await neueSzene();
+    const f = await fehler("rezept.anlegen", { ...def("ok"), parameter: { [name]: { wert: 20 } } }, "params");
+    assert.match(f.text, /Buchstaben/, `${name}: ${f.text}`);
+    assert.match(f.text, /a–z|A–Z/, `${name}: ${f.text}`);
+    assert.match(f.text, /Ziffern/, `${name}: ${f.text}`);
+    assert.ok(f.text.includes(`„${name}“`), `${name}: der Name steht in der Meldung: ${f.text}`);
+    assert.equal(zustand.peek().szene.objekte.size, 0);
+  }
+  // auch die Listenform und rezept.aufnehmen
+  const l = await fehler("rezept.anlegen", { ...def("ok"), parameter: [{ name: "x-y", wert: 5 }] }, "params");
+  assert.match(l.text, /Buchstaben.*Ziffern/);
+  const a = await fehler("rezept.aufnehmen", { name: "Auf", parameter: { "x-y": 5 } }, "params");
+  assert.match(a.text, /Buchstaben.*Ziffern/);
+});
+
 await test("aendern ersetzt Schritte und spielt alle Teile neu ab (scheitert es, bleibt das alte Rezept); anlegen {aus} macht ein weiteres Teil; lesen/szene.lesen listen; loeschen macht die Teile flach; erzeuger.setzen/schema auf ein Rezept-Teil", async () => {
   await neueSzene();
   const def = { name: "Block", parameter: { b: { wert: 20, min: 5, max: 60 }, h: { wert: 10 } }, ergebnis: ["$k"], schritte: [{ befehl: "koerper.quader", parameter: { mitte: [0, 0, 0], groesse: ["${b}", 10, "${h}"] }, als: "$k" }] };
@@ -433,9 +464,9 @@ await test("Mehrere Ergebnisse: ein Rezept mit Boden und Deckel → Satz in eine
 
 // ══ 3. Aufnahme ═════════════════════════════════════════════════════════════════════════════════════════
 
-await test("Aufnahme: befehl/stapel/objekt/erzeuger eines Clients werden aufgezeichnet (${…} ausgewertet, Rezept unausgewertet), rohe Tags werden Rollen/Abfragen, fremde Objekte vor dem Aufruf abgelehnt, Louis' Schritte und Verlauf-Wechsel gesperrt; beenden = ein Schritt; mit anderen Werten trifft es dieselben Flächen", async () => {
+await test("Aufnahme: befehl/stapel/objekt/erzeuger eines Clients werden aufgezeichnet (${…} ausgewertet, Rezept unausgewertet), rohe Tags werden Rollen/Abfragen, fremde Objekte vor dem Aufruf abgelehnt, Schritte des Nutzers und Verlauf-Wechsel gesperrt; beenden = ein Schritt; mit anderen Werten trifft es dieselben Flächen", async () => {
   await neueSzene();
-  // ein Objekt von Louis, das nicht dazugehört
+  // ein Objekt des Nutzers, das nicht dazugehört
   await rufen("befehl.ausfuehren", { id: "koerper.quader", parameter: { mitte: [200, 0, 0], groesse: [10, 10, 10] }, name: "Fremdes" });
   const fremdId = objekt("Fremdes").id;
   const v0 = verlaufZahl();
@@ -486,7 +517,7 @@ await test("Aufnahme: befehl/stapel/objekt/erzeuger eines Clients werden aufgeze
   assert.ok(!/"tags?":/.test(text), "keine Tags im Rezept: " + text);
   assert.ok(text.includes("${b}") && text.includes("${h}"), "Ausdrücke unausgewertet gespeichert");
   assert.equal(zustand.peek().szene.objekte.size, 2, "Fremdes + Platte (Zwischenobjekte weg)");
-  assert.ok(objekt("Fremdes"), "Louis' Objekt bleibt");
+  assert.ok(objekt("Fremdes"), "das Objekt des Nutzers bleibt");
   assert.equal((objekt("Platte") as any).erzeuger.art, "rezept");
   assert.equal(objekt("Platte").id, platte);
   assert.equal(objekt("Platte").farbe, "#336699");
@@ -511,33 +542,33 @@ await test("Aufnahme: befehl/stapel/objekt/erzeuger eines Clients werden aufgeze
   assert.ok(!aufnahmeLaeuft());
 });
 
-await test("Aufnahme: arbeitet Louis dazwischen, bleiben seine Schritte (und Objekte) draußen und der Verlauf einzeln; eine Aufnahme, die Vorhandenes anfasst, endet mit Fehler", async () => {
+await test("Aufnahme: arbeitet der Nutzer dazwischen, bleiben seine Schritte (und Objekte) draußen und der Verlauf einzeln; eine Aufnahme, die Vorhandenes anfasst, endet mit Fehler", async () => {
   await neueSzene();
-  await rufen("befehl.ausfuehren", { id: "koerper.quader", parameter: { mitte: [100, 0, 0], groesse: [10, 10, 10] }, name: "Louis-Teil" });
-  const louisId = objekt("Louis-Teil").id;
+  await rufen("befehl.ausfuehren", { id: "koerper.quader", parameter: { mitte: [100, 0, 0], groesse: [10, 10, 10] }, name: "Nutzer-Teil" });
+  const nutzerId = objekt("Nutzer-Teil").id;
   await rufen("rezept.aufnehmen", { name: "Dazwischen", parameter: { b: { wert: 20 } } });
   await rufen("befehl.ausfuehren", { id: "koerper.quader", parameter: { mitte: [0, 0, 0], groesse: ["${b}", 10, 10] }, als: "$k" });
-  // Louis: ein eigener Schritt (Umbenennen) und ein eigenes neues Objekt
+  // Der Nutzer: ein eigener Schritt (Umbenennen) und ein eigenes neues Objekt
   const z = zustand.peek();
-  uebernehmen("Louis benennt um", { ...z, szene: (await import("../src/szene/szene.ts")).mitObjekt(z.szene, { ...(objekt(louisId) as SzObjekt), name: "Louis-Teil (neu)" } as SzObjekt) });
-  await rufen("befehl.ausfuehren", { id: "koerper.quader", parameter: { mitte: [0, 50, 0], groesse: [5, 5, 5] }, name: "Noch ein Louis-Teil" }, { ...kontext(), client: { id: 9, name: "Louis", cwd: null } } as FernKontext);
+  uebernehmen("Nutzer benennt um", { ...z, szene: (await import("../src/szene/szene.ts")).mitObjekt(z.szene, { ...(objekt(nutzerId) as SzObjekt), name: "Nutzer-Teil (neu)" } as SzObjekt) });
+  await rufen("befehl.ausfuehren", { id: "koerper.quader", parameter: { mitte: [0, 50, 0], groesse: [5, 5, 5] }, name: "Noch ein Nutzer-Teil" }, { ...kontext(), client: { id: 9, name: "Nutzer", cwd: null } } as FernKontext);
   const v1 = verlaufZahl();
   const b = (await rufen("rezept.beenden", { ergebnis: ["$k"] })) as any;
-  assert.match(JSON.stringify(b.warnungen), /Louis hat zwischendurch gearbeitet/);
-  assert.ok(verlaufZahl() >= v1 + 1 && verlaufZahl() > 4, "die Schritte stehen einzeln (kein Zusammenfassen über Louis' Schritt)");
-  assert.equal(objekt("Louis-Teil (neu)").id, louisId);
-  assert.ok(objekt("Noch ein Louis-Teil"), "sein neues Objekt wurde nicht als Zwischenobjekt gelöscht");
+  assert.match(JSON.stringify(b.warnungen), /Der Nutzer hat zwischendurch gearbeitet/);
+  assert.ok(verlaufZahl() >= v1 + 1 && verlaufZahl() > 4, "die Schritte stehen einzeln (kein Zusammenfassen über den Schritt des Nutzers)");
+  assert.equal(objekt("Nutzer-Teil (neu)").id, nutzerId);
+  assert.ok(objekt("Noch ein Nutzer-Teil"), "sein neues Objekt wurde nicht als Zwischenobjekt gelöscht");
   assert.equal((objekt("Dazwischen") as any).erzeuger.art, "rezept");
 
   // Eine Aufnahme, die Vorhandenes verändert (Boolean auf ein fremdes Objekt), endet mit Fehler – verwerfen geht immer
   await rufen("rezept.aufnehmen", { name: "Frech", parameter: {} });
   await rufen("befehl.ausfuehren", { id: "koerper.quader", parameter: { mitte: [100, 0, 0], groesse: [4, 4, 20] }, als: "$stab" });
   // der Stab (neu) vereint sich mit dem fremden Teil: „$stab“ gehört zur Aufnahme, das Ziel nicht – der Aufruf wird schon abgelehnt
-  await fehler("befehl.ausfuehren", { id: "koerper.abziehen", auswahl: { objekte: [louisId, objekt("Dazwischen").id] } }, "params");
+  await fehler("befehl.ausfuehren", { id: "koerper.abziehen", auswahl: { objekte: [nutzerId, objekt("Dazwischen").id] } }, "params");
   await rufen("rezept.beenden", { verwerfen: true });
 });
 
-// ══ 6. Direkt bearbeitet (Aw6) ═══════════════════════════════════════════════════════════════════════════
+// ══ 6. Direkt bearbeitet (Rückfrage: übernehmen oder lösen) ══════════════════════════════════════════════
 
 await test("Direktbearbeitung per Fern: Fase an einem Rezept-Teil braucht rezept: uebernehmen|loesen (sonst verboten, nichts geändert); uebernehmen hängt den Schritt ans Rezept (Tags werden Abfragen) und spielt neu ab – die Fase bleibt bei neuen Werten; loesen macht flach; Verschieben ohne Angabe geht", async () => {
   await neueSzene();
@@ -606,7 +637,7 @@ await test("Direktbearbeitung per Fern: Fase an einem Rezept-Teil braucht rezept
   assert.equal((objekt(frei) as any).erzeuger, undefined);
 });
 
-await test("Direktbearbeitung durch Louis: die Frage kommt VOR dem Übernehmen; Nein → flach (Hinweis), Ja → Schritt im Rezept, neu abgespielt; interne Befehle und die Lage fragen nicht; Esc übernimmt nichts", async () => {
+await test("Direktbearbeitung durch den Nutzer: die Frage kommt VOR dem Übernehmen; Nein → flach (Hinweis), Ja → Schritt im Rezept, neu abgespielt; interne Befehle und die Lage fragen nicht; Esc übernimmt nichts", async () => {
   rezeptDirektEinrichten();
   try {
     await neueSzene();
@@ -660,7 +691,7 @@ await test("Direktbearbeitung durch Louis: die Frage kommt VOR dem Übernehmen; 
     await ruhe();
     assert.equal(zustand.peek().szene.rezepte![0]!.schritte.length, 2, "Schritt im Rezept");
     assert.equal(verlaufEintraege().eintraege.at(-1)!.name, "Rezept ‚Klotz‘: + Fase");
-    assert.equal(verlaufEintraege().eintraege.at(-1)!.quelle, "nutzer", "Louis' Schritt");
+    assert.equal(verlaufEintraege().eintraege.at(-1)!.quelle, "nutzer", "Schritt des Nutzers");
     assert.equal((objekt(c.id) as any).erzeuger.art, "rezept");
     assert.equal((await objektGeometrie(objekt(c.id)))!.flaechenAnzahl, 26);
     await rufen("rezept.setzen", { id: c.id, parameter: { b: 40 } });
@@ -686,15 +717,15 @@ await test("Direktbearbeitung durch Louis: die Frage kommt VOR dem Übernehmen; 
   }
 });
 
-await test("Panel: scheitert das Abspielen (Louis' Enter), steht der Grund am Feld – das Panel öffnet sich mit den versuchten Werten; das Teil bleibt, wie es war", async () => {
+await test("Panel: scheitert das Abspielen (Enter des Nutzers), steht der Grund am Feld – das Panel öffnet sich mit den versuchten Werten; das Teil bleibt, wie es war", async () => {
   await neueSzene();
   await halterAnlegen();
   const { erzeugerBearbeitenAnmelden } = await import("../src/erzeuger/ablauf.ts");
   erzeugerBearbeitenAnmelden();
-  const { rezeptSetzenLouis } = await import("../src/fern/methoden-rezept.ts");
+  const { rezeptSetzenNutzer } = await import("../src/fern/methoden-rezept.ts");
   const halter = objekt("Handyhalter") as any;
   const v0 = verlaufZahl();
-  await rezeptSetzenLouis(halter.id, { wand: 0.5 }); // Schritt 7 (Fase 1 mm) passt nicht mehr
+  await rezeptSetzenNutzer(halter.id, { wand: 0.5 }); // Schritt 7 (Fase 1 mm) passt nicht mehr
   const f = await naechsteAnforderung(undefined, 5000);
   assert.ok(f, "das Panel öffnet sich neu");
   assert.match(f.hinweis, /Rezept ‚Handyhalter‘ – Werte ändern/);
@@ -840,11 +871,11 @@ await test("Regal: ablegen (ohne Lage), zweites Ablegen → datei_existiert, ueb
   await fehler("rezept.regal", {}, "nicht_gebaut");
 });
 
-// ══ Review (03.11.): Regressionen zu den Funden der unabhängigen Prüfung ═══════════════════════════════════════
+// ══ Regressionen ════════════════════════════════════════════════
 
 const KLOTZ = { name: "Klotz", parameter: { b: { wert: 20, min: 2, max: 60 } }, ergebnis: ["$k"], schritte: [{ befehl: "koerper.quader", parameter: { mitte: [0, 0, 0], groesse: ["${b}", 10, 10] }, als: "$k" }] };
 
-await test("Review: scheitert das Abbilden nach den Schritten (zwei Ergebnisse = ein Objekt), wird alles zurückgesetzt – keine Reste, kein Verlaufsschritt", async () => {
+await test("scheitert das Abbilden nach den Schritten (zwei Ergebnisse = ein Objekt), wird alles zurückgesetzt – keine Reste, kein Verlaufsschritt", async () => {
   await neueSzene();
   const v0 = verlaufZahl();
   const e = await fehler("rezept.anlegen", { name: "Doppelt", parameter: {}, ergebnis: ["$a", "$b"], schritte: [{ befehl: "koerper.quader", parameter: { mitte: [0, 0, 0], groesse: [10, 10, 10] }, als: "$a" }, { befehl: "bearbeiten.fase", parameter: { kanten: { objekt: "$a", art: "kante", filter: { kante: "konvex" } }, breite: 1 }, als: "$b" }] }, "stapel_fehler");
@@ -854,7 +885,7 @@ await test("Review: scheitert das Abbilden nach den Schritten (zwei Ergebnisse =
   assert.equal(zustand.peek().szene.rezepte?.length ?? 0, 0);
 });
 
-await test("Review: offenLassen an einem Rezept-Teil braucht ebenfalls rezept: loesen – sonst verboten, nichts geändert", async () => {
+await test("offenLassen an einem Rezept-Teil braucht ebenfalls rezept: loesen – sonst verboten, nichts geändert", async () => {
   await neueSzene();
   await rufen("rezept.anlegen", KLOTZ);
   const k = objekt("Klotz");
@@ -868,7 +899,7 @@ await test("Review: offenLassen an einem Rezept-Teil braucht ebenfalls rezept: l
   assert.equal((objekt(k.id) as any).erzeuger, undefined, "loesen: flach");
 });
 
-await test("Review: rezept: uebernehmen|loesen wirkt auch am Stapel-Schritt", async () => {
+await test("rezept: uebernehmen|loesen wirkt auch am Stapel-Schritt", async () => {
   await neueSzene();
   await rufen("rezept.anlegen", KLOTZ);
   const k = objekt("Klotz");
@@ -879,7 +910,7 @@ await test("Review: rezept: uebernehmen|loesen wirkt auch am Stapel-Schritt", as
   assert.equal((objekt(k.id) as any).erzeuger, undefined, "loesen: flach");
 });
 
-await test("Review: Neu-Abspielen behält die Auswahl", async () => {
+await test("Neu-Abspielen behält die Auswahl", async () => {
   await neueSzene();
   await rufen("rezept.anlegen", KLOTZ);
   const k = objekt("Klotz");
@@ -888,14 +919,14 @@ await test("Review: Neu-Abspielen behält die Auswahl", async () => {
   assert.deepEqual(zustand.peek().auswahl.objekte, [k.id], "die Auswahl bleibt");
 });
 
-await test("Review: Louis' eigenes Abspielen (Panel) ist EIN Verlaufsschritt – ein Undo stellt alles wieder her", async () => {
+await test("das eigene Abspielen des Nutzers (Panel) ist EIN Verlaufsschritt – ein Undo stellt alles wieder her", async () => {
   await neueSzene();
   await rufen("rezept.anlegen", KLOTZ);
   const k = objekt("Klotz");
   const vorher = zustand.peek().szene;
   const v0 = verlaufZahl();
-  const { rezeptSetzenLouis } = await import("../src/fern/methoden-rezept.ts");
-  await rezeptSetzenLouis(k.id, { b: 30 });
+  const { rezeptSetzenNutzer } = await import("../src/fern/methoden-rezept.ts");
+  await rezeptSetzenNutzer(k.id, { b: 30 });
   await ruhe();
   assert.ok(nahe((await huelle(k.id)).max[0], 15));
   assert.equal(verlaufZahl(), v0 + 1, "ein Schritt");
@@ -905,17 +936,17 @@ await test("Review: Louis' eigenes Abspielen (Panel) ist EIN Verlaufsschritt –
   assert.equal(objekt(k.id), vorher.objekte.get(k.id));
 });
 
-await test("Review: scheitert bei Louis' „Ja“ erst das zweite Exemplar, bleibt alles beim Alten (Rezept, beide Teile, Verlauf)", async () => {
+await test("scheitert beim „Ja“ des Nutzers erst das zweite Exemplar, bleibt alles beim Alten (Rezept, beide Teile, Verlauf)", async () => {
   await neueSzene();
   await rufen("rezept.anlegen", KLOTZ);
   await rufen("rezept.anlegen", { aus: "Klotz", parameter: { b: 4 } });
   const [a, c] = [...zustand.peek().szene.objekte.values()] as any[];
   const vorher = zustand.peek().szene;
   const v0 = verlaufZahl();
-  const { louisKontext, schrittAnhaengen } = await import("../src/fern/methoden-rezept.ts");
+  const { nutzerKontext, schrittAnhaengen } = await import("../src/fern/methoden-rezept.ts");
   let gescheitert = false;
   try {
-    await schrittAnhaengen({ befehl: "bearbeiten.fase", parameter: { kanten: { objekt: a.id, art: "kante", filter: { kante: "konvex" } }, breite: 3 }, teile: [a] }, louisKontext(), { louis: true, herkunft: { quelle: "nutzer" } });
+    await schrittAnhaengen({ befehl: "bearbeiten.fase", parameter: { kanten: { objekt: a.id, art: "kante", filter: { kante: "konvex" } }, breite: 3 }, teile: [a] }, nutzerKontext(), { vomNutzer: true, herkunft: { quelle: "nutzer" } });
   } catch {
     gescheitert = true;
   }
@@ -926,7 +957,7 @@ await test("Review: scheitert bei Louis' „Ja“ erst das zweite Exemplar, blei
   assert.equal(objekt(c.id), vorher.objekte.get(c.id));
 });
 
-await test("Review: Aufnahme mit erzeuger.setzen über die Objekt-Id → im Rezept steht der Alias", async () => {
+await test("Aufnahme mit erzeuger.setzen über die Objekt-Id → im Rezept steht der Alias", async () => {
   await neueSzene();
   await rufen("rezept.aufnehmen", { name: "Kiste", parameter: { b: { wert: 60 } } });
   const g = (await rufen("erzeuger.anlegen", { art: "gehaeuse", parameter: { breite: 50, tiefe: 40, hoehe: 25 }, als: "$geh" })) as any;
@@ -940,7 +971,7 @@ await test("Review: Aufnahme mit erzeuger.setzen über die Objekt-Id → im Reze
   assert.match(setzen.setzen.id, /^\$/, "Alias statt Id: " + JSON.stringify(setzen));
 });
 
-await test("Review: Rezept-Grenze (100) gilt auch für Kopien aus dem Regal und für projekt.einfuegen – das Projekt bleibt speicherbar", async () => {
+await test("Rezept-Grenze (100) gilt auch für Kopien aus dem Regal und für projekt.einfuegen – das Projekt bleibt speicherbar", async () => {
   await neueSzene();
   await rufen("rezept.anlegen", KLOTZ);
   const r0 = zustand.peek().szene.rezepte![0]!;
@@ -965,7 +996,7 @@ await test("Review: Rezept-Grenze (100) gilt auch für Kopien aus dem Regal und 
   await projektSchreiben(zustand.peek()); // speicherbar
 });
 
-await test("Review: trennt sich der aufnehmende Client, endet seine Aufnahme – ein neuer Client kann wieder aufnehmen", async () => {
+await test("trennt sich der aufnehmende Client, endet seine Aufnahme – ein neuer Client kann wieder aufnehmen", async () => {
   await neueSzene();
   const { fernClients } = await import("../src/fern/verteiler.ts");
   fernClients.value = [{ id: 1, name: CLAUDE.name }];
@@ -983,7 +1014,7 @@ await test("Review: trennt sich der aufnehmende Client, endet seine Aufnahme –
   }
 });
 
-// ══ Nacharbeit 0.9.1 (Gegenprüfung Teil B) ═════════════════════════════════════════════════════════════
+// ══ Regressionen aus 0.9.1 ══════════════════════════════════════════════════════════════════════════════
 
 const DREI = { name: "Drei", parameter: { b: { wert: 30, min: 10, max: 150 } }, ergebnis: ["$k"], schritte: [
   { befehl: "koerper.quader", parameter: { mitte: [0, 0, 0], groesse: ["${b}", 20, 4] }, als: "$k" },
@@ -992,18 +1023,18 @@ const DREI = { name: "Drei", parameter: { b: { wert: 30, min: 10, max: 150 } }, 
   { befehl: "koerper.vereinen", auswahl: { objekte: ["$k", "$z1", "$z2"] } },
 ] };
 
-await test("Nacharbeit R4-Esc: Esc während Louis' Abspielen setzt ganz zurück – keine Zwischenobjekte, Verlauf und Teil wie vorher", async () => {
+await test("Esc während des Abspielens durch den Nutzer setzt ganz zurück – keine Zwischenobjekte, Verlauf und Teil wie vorher", async () => {
   await neueSzene();
   await rufen("rezept.anlegen", DREI);
   const teil = objekt("Drei") as any;
   const n0 = zustand.peek().szene.objekte.size;
   const v0 = verlaufZahl();
   const handle0 = teil.handle;
-  const { rezeptSetzenLouis } = await import("../src/fern/methoden-rezept.ts");
+  const { rezeptSetzenNutzer } = await import("../src/fern/methoden-rezept.ts");
   const { abbrechen } = await import("../src/befehle/rahmen.ts");
   let fertig = false;
   let gedrueckt = false;
-  const lauf = rezeptSetzenLouis(teil.id, { b: 90 }).then(() => void (fertig = true));
+  const lauf = rezeptSetzenNutzer(teil.id, { b: 90 }).then(() => void (fertig = true));
   while (!fertig && !gedrueckt) {
     const a = aktiv.peek();
     if (a && a.quelle === "fern" && zustand.peek().szene.objekte.size >= n0 + 1) {
@@ -1024,7 +1055,7 @@ await test("Nacharbeit R4-Esc: Esc während Louis' Abspielen setzt ganz zurück 
   assert.equal(aktiv.peek(), null, "kein Panel geöffnet");
 });
 
-await test("Nacharbeit N1: ein Rezept-Schritt ohne auswahl erbt nicht Louis' Auswahl – Duplizieren ohne eigene Auswahl scheitert, das Ergebnis hängt nicht von der Auswahl ab", async () => {
+await test("ein Rezept-Schritt ohne auswahl erbt nicht die Auswahl des Nutzers – Duplizieren ohne eigene Auswahl scheitert, das Ergebnis hängt nicht von der Auswahl ab", async () => {
   await neueSzene();
   await rufen("befehl.ausfuehren", { id: "koerper.quader", parameter: { mitte: [50, 0, 0], groesse: [6, 6, 6] }, name: "Fremd" });
   await rufen("auswahl.setzen", { objekte: ["Fremd"] });
@@ -1044,7 +1075,7 @@ await test("Nacharbeit N1: ein Rezept-Schritt ohne auswahl erbt nicht Louis' Aus
   assert.equal(zustand.peek().szene.objekte.size, 2, "nur Fremd und das Teil");
 });
 
-await test("Nacharbeit N2: Aufnahme schreibt die Auswahl in den Schritt (Fase auf gewählten Kanten folgt den Werten); beenden spielt zur Probe ab – ein nicht abspielbares Rezept wird nicht gespeichert", async () => {
+await test("Aufnahme schreibt die Auswahl in den Schritt (Fase auf gewählten Kanten folgt den Werten); beenden spielt zur Probe ab – ein nicht abspielbares Rezept wird nicht gespeichert", async () => {
   await neueSzene();
   await rufen("rezept.aufnehmen", { name: "Platte", parameter: { b: { wert: 40, min: 20, max: 100 } } });
   const q = (await rufen("befehl.ausfuehren", { id: "koerper.quader", parameter: { mitte: [0, 0, 0], groesse: ["${b}", 30, 10] }, als: "$platte", ausgabe: "kurz" })) as any;
@@ -1076,7 +1107,7 @@ await test("Nacharbeit N2: Aufnahme schreibt die Auswahl in den Schritt (Fase au
   await rufen("rezept.beenden", { verwerfen: true });
 });
 
-await test("Nacharbeit RA10: Aufnahme lehnt Erzeuger text/relief/rezept und den 201. Schritt schon vor dem Aufruf ab – der Stand bleibt", async () => {
+await test("Aufnahme lehnt Erzeuger text/relief/rezept und den 201. Schritt schon vor dem Aufruf ab – der Stand bleibt", async () => {
   await neueSzene();
   await rufen("rezept.aufnehmen", { name: "Grenzen", parameter: {} });
   await rufen("befehl.ausfuehren", { id: "koerper.quader", parameter: { mitte: [0, 0, 0], groesse: [10, 10, 10] }, als: "$k" });
@@ -1091,7 +1122,7 @@ await test("Nacharbeit RA10: Aufnahme lehnt Erzeuger text/relief/rezept und den 
   await rufen("rezept.beenden", { verwerfen: true });
 });
 
-await test("Review Nacharbeit (GPT P2): die Probe in rezept.beenden trifft per Auto-Boolean nicht die eigenen Ergebnisse – Rechteck + Hochziehen (Standard) lässt sich speichern", async () => {
+await test("die Probe in rezept.beenden trifft per Auto-Boolean nicht die eigenen Ergebnisse – Rechteck + Hochziehen (Standard) lässt sich speichern", async () => {
   await neueSzene();
   await rufen("rezept.aufnehmen", { name: "Block", parameter: { h: { wert: 10, min: 2, max: 50 } } });
   const k = (await rufen("befehl.ausfuehren", { id: "kurven.rechteck", antworten: ["@0,0,0", "40 20"], als: "$r", ausgabe: "kurz" })) as any;
@@ -1105,7 +1136,7 @@ await test("Review Nacharbeit (GPT P2): die Probe in rezept.beenden trifft per A
   assert.ok(s.objekte.size <= n0, "keine Reste der Probe");
 });
 
-await test("Review Nacharbeit (API 4): endet ein offener Lauf ohne befehl.antworten (Esc, Client weg), gibt die Rezept-Prüfung ihre Marke gleich frei", async () => {
+await test("endet ein offener Lauf ohne befehl.antworten (Esc, Client weg), gibt die Rezept-Prüfung ihre Marke gleich frei", async () => {
   const { offeneRezeptPruefungen } = await import("../src/fern/methoden-rezept.ts");
   const { abbrechen } = await import("../src/befehle/rahmen.ts");
   const { fernClientsMelden } = await import("../src/fern/methoden-befehl.ts");
@@ -1133,7 +1164,7 @@ await test("Review Nacharbeit (API 4): endet ein offener Lauf ohne befehl.antwor
   await ruhe();
 });
 
-await test("Nacharbeit R1: offenLassen ohne Teil, das Rezept-Teil kommt erst in befehl.antworten → verboten, nichts geändert; mit rezept: loesen → flach", async () => {
+await test("offenLassen ohne Teil, das Rezept-Teil kommt erst in befehl.antworten → verboten, nichts geändert; mit rezept: loesen → flach", async () => {
   await neueSzene();
   await rufen("rezept.anlegen", KLOTZ);
   const k = objekt("Klotz");
@@ -1154,7 +1185,7 @@ await test("Nacharbeit R1: offenLassen ohne Teil, das Rezept-Teil kommt erst in 
   assert.equal((objekt(k.id) as any).erzeuger, undefined, "loesen: flach");
 });
 
-await test("Nacharbeit RA3: uebernehmen an einem gedrehten Teil – eine Abfrage über Richtungen (Normale) gälte in Weltkoordinaten: verboten mit Grund, nichts geändert; ungedreht trifft sie dieselbe Fläche", async () => {
+await test("uebernehmen an einem gedrehten Teil – eine Abfrage über Richtungen (Normale) gälte in Weltkoordinaten: verboten mit Grund, nichts geändert; ungedreht trifft sie dieselbe Fläche", async () => {
   const KF = { name: "KlotzFase", parameter: { b: { wert: 20, min: 2, max: 60 } }, ergebnis: ["$k"], schritte: [
     { befehl: "koerper.quader", parameter: { mitte: [0, 0, 0], groesse: ["${b}", 10, 10] }, als: "$k" },
     { befehl: "bearbeiten.fase", parameter: { kanten: { objekt: "$k", art: "kante", filter: { kante: "konvex", angrenzend: { rolle: "oben" } } }, breite: 2 } },
@@ -1187,7 +1218,7 @@ await test("Nacharbeit RA3: uebernehmen an einem gedrehten Teil – eine Abfrage
   try {
     await rufen("befehl.ausfuehren", { id: "bearbeiten.versatz", rezept: "uebernehmen", parameter: { flaechen: { objekt: id, art: "flaeche", tag: ziel.tag }, abstand: -0.5 } });
   } catch (x) {
-    // fwkern scheitert hier je nach Vorgeschichte (Tags/Zustand des Kerns) an der Fase selbst – das ist nicht der Fund
+    // fwkern scheitert hier je nach Vorgeschichte (Tags/Zustand des Kerns) an der Fase selbst – das ist nicht der geprüfte Fehler
     const fb = fehlerBild(x);
     assert.equal(fb.kuerzel, "stapel_fehler", fb.text);
     assert.match(fb.text, /OpenCascade/, fb.text);
@@ -1204,7 +1235,7 @@ await test("Nacharbeit RA3: uebernehmen an einem gedrehten Teil – eine Abfrage
   assert.ok(a1 && a2 && nahe(abstand(a1, nr) - abstand(a2, spiegel), -0.5, 1e-2), `dieselbe Fläche versetzt: ${a1 && abstand(a1, nr)} / ${a2 && abstand(a2, spiegel)}`);
 });
 
-await test("Nacharbeit RA5/RA7/R4: Regal – FIFO, Verweis auf /dev/zero und .tmp-Verweis lenken nichts um und hängen nicht; Windows-Gerätenamen und Ids mit Sonderzeichen", async () => {
+await test("Regal – FIFO, Verweis auf /dev/zero und .tmp-Verweis lenken nichts um und hängen nicht; Windows-Gerätenamen und Ids mit Sonderzeichen", async () => {
   const ordner = fs.mkdtempSync(path.join(os.tmpdir(), "regal-sonder-"));
   const opfer = path.join(ordner, "..", `${path.basename(ordner)}-opfer.txt`);
   fs.writeFileSync(opfer, "unverändert");
@@ -1223,9 +1254,9 @@ await test("Nacharbeit RA5/RA7/R4: Regal – FIFO, Verweis auf /dev/zero und .tm
     assert.equal(fs.readFileSync(opfer, "utf8"), "unverändert", "der .tmp-Verweis lenkt das Schreiben nicht um");
     assert.equal(JSON.parse(fs.readFileSync(path.join(ordner, "b.json"), "utf8")).name, "B");
     assert.ok(!fs.readdirSync(ordner).some((n) => n.endsWith(".tmp") && n !== "b.json.tmp"), "keine Reste");
-    // RA7: reservierte Gerätenamen (Windows) sind keine Regal-Ids
+    // Reservierte Gerätenamen (Windows) sind keine Regal-Ids
     for (const id of ["nul", "CON", "aux", "com1", "LPT9"]) await assert.rejects(regalModul.schreiben(ordner, id, JSON.stringify({ name: id }), false), (e: any) => e.code === "params", id);
-    // R4: ein Rezept mit Sonderzeichen oder Gerätenamen in der Id lässt sich ablegen und wieder holen
+    // ein Rezept mit Sonderzeichen oder Gerätenamen in der Id lässt sich ablegen und wieder holen
     regalSetzen(regalAus(regalRoh(ordner)));
     await neueSzene();
     for (const rid of ["r:1", "nul"]) {
@@ -1247,7 +1278,7 @@ await test("Nacharbeit RA5/RA7/R4: Regal – FIFO, Verweis auf /dev/zero und .tm
   }
 });
 
-await test("Nacharbeit R4: rezept.lesen ohne id und rezept.regal listen kurz (Parameternamen, Teilzahl) und blättern mit ab – je Seite ≤ 1 KB über das MCP-Kappen", async () => {
+await test("rezept.lesen ohne id und rezept.regal listen kurz (Parameternamen, Teilzahl) und blättern mit ab – je Seite ≤ 1 KB über das MCP-Kappen", async () => {
   const { kappen } = await import("../src/fern/ausgabe.ts");
   await neueSzene();
   const parameter = Array.from({ length: 30 }, (_, i) => ({ name: `wert_${i}`, wert: i, min: 0, max: 1000, text: "ein recht langer Text zum Parameter" }));
@@ -1277,7 +1308,7 @@ await test("Nacharbeit R4: rezept.lesen ohne id und rezept.regal listen kurz (Pa
   }
 });
 
-await test("Nacharbeit RA13: anlegen {aus} mit anderen Werten lässt das Rezept (samt Lage des ersten Anlegens) unverändert – dasselbe Objekt", async () => {
+await test("anlegen {aus} mit anderen Werten lässt das Rezept (samt Lage des ersten Anlegens) unverändert – dasselbe Objekt", async () => {
   await neueSzene();
   await rufen("rezept.anlegen", KLOTZ);
   const r0 = zustand.peek().szene.rezepte![0]!;
@@ -1287,7 +1318,7 @@ await test("Nacharbeit RA13: anlegen {aus} mit anderen Werten lässt das Rezept 
   assert.equal([...zustand.peek().szene.objekte.values()].filter((o: any) => o.erzeuger?.art === "rezept").length, 2);
 });
 
-await test("Nacharbeit R2: die Antwort auf die Rezept-Frage zählt nicht zu Louis' Antworten – ein zweites Übernehmen im selben Lauf bekommt kein {wahl: ja}", async () => {
+await test("die Antwort auf die Rezept-Frage zählt nicht zu den Antworten des Nutzers – ein zweites Übernehmen im selben Lauf bekommt kein {wahl: ja}", async () => {
   const { befehlAnmelden, ausfuehrungSetzen } = await import("../src/befehle/register.ts");
   const { uebernahmeHakenSetzen } = await import("../src/befehle/rahmen.ts");
   befehlAnmelden({ id: "test.zweimal", name: "Zweimal", suchbegriffe: [], gruppe: "bearbeiten", typ: "baustein", kategorie: "vorlagen", symbol: "2", beschreibung: "Test: zwei Übernahmen" });
@@ -1320,14 +1351,14 @@ await test("Nacharbeit R2: die Antwort auf die Rezept-Frage zählt nicht zu Loui
     }
     await ende;
     assert.equal(gesehen.length, 2);
-    assert.deepEqual(gesehen[1]!.map((a: any) => a.art), ["werte"], `nur Louis' Antwort: ${JSON.stringify(gesehen[1])}`);
+    assert.deepEqual(gesehen[1]!.map((a: any) => a.art), ["werte"], `nur die Antwort des Nutzers: ${JSON.stringify(gesehen[1])}`);
   } finally {
     rezeptDirektAus();
     await ruhe();
   }
 });
 
-await test("Nacharbeit RA4: Neu-Abspielen bildet Flächenfarbe und gewählte Fläche über die Rolle ab (Tags sind danach neu); eine gewählte Kante fällt mit Warnung weg", async () => {
+await test("Neu-Abspielen bildet Flächenfarbe und gewählte Fläche über die Rolle ab (Tags sind danach neu); eine gewählte Kante fällt mit Warnung weg", async () => {
   await neueSzene();
   await rufen("rezept.anlegen", KLOTZ);
   const k = objekt("Klotz") as any;
@@ -1345,7 +1376,7 @@ await test("Nacharbeit RA4: Neu-Abspielen bildet Flächenfarbe und gewählte Fl�
   assert.ok((r.warnungen ?? []).some((w: string) => /Kante/.test(w)), `Warnung zur Kante: ${JSON.stringify(r.warnungen)}`);
 });
 
-await test("Nacharbeit (Review GPT): ein abgelehnter zweiter Befehl (belegt) löscht die Prüfung des offenen Laufs nicht; ein Maß an zwei Ergebnissen wird an beiden nachgeführt", async () => {
+await test("ein abgelehnter zweiter Befehl (belegt) löscht die Prüfung des offenen Laufs nicht; ein Maß an zwei Ergebnissen wird an beiden nachgeführt", async () => {
   await neueSzene();
   await rufen("rezept.anlegen", KLOTZ);
   const k = objekt("Klotz");
@@ -1375,27 +1406,27 @@ await test("Nacharbeit (Review GPT): ein abgelehnter zweiter Befehl (belegt) lö
   assert.deepEqual(m.ziele.map((x: any) => x.tag), teile.map((t) => oben(objekt(t.id))), "beide Bezüge auf den neuen „oben“-Flächen");
 });
 
-// ══ 1.0 Louis' Kleinkram: Aufnahme beenden aus der Leiste, Lösch-Hinweis ══════════════════════════════════
-await test("1.0 Aufnahme beenden (Louis): speichern macht aus dem zuletzt angelegten Objekt das Rezept-Teil (ein Schritt von Louis), verwerfen lässt alles stehen; danach kennt der Client keine Aufnahme mehr", async () => {
-  const { aufnahmeBeendenLouis, aufnahmeStatus } = await import("../src/fern/methoden-rezept-aufnahme.ts");
+// ══ 1.0 Kleinkram: Aufnahme beenden aus der Leiste, Lösch-Hinweis ═════════════════════════════════════════
+await test("1.0 Aufnahme beenden (Nutzer): speichern macht aus dem zuletzt angelegten Objekt das Rezept-Teil (ein Schritt des Nutzers), verwerfen lässt alles stehen; danach kennt der Client keine Aufnahme mehr", async () => {
+  const { aufnahmeBeendenNutzer, aufnahmeStatus } = await import("../src/fern/methoden-rezept-aufnahme.ts");
   await neueSzene();
-  assert.deepEqual(await aufnahmeBeendenLouis(true), { ok: false, text: "Es läuft keine Aufnahme" });
+  assert.deepEqual(await aufnahmeBeendenNutzer(true), { ok: false, text: "Es läuft keine Aufnahme" });
   await rufen("rezept.aufnehmen", { name: "Leiste", parameter: { b: { wert: 30 } } });
   await rufen("befehl.ausfuehren", { id: "koerper.quader", parameter: { mitte: [0, 0, 0], groesse: ["${b}", 10, 5] }, als: "$k" });
   assert.equal(aufnahmeStatus.value?.schritte, 1);
-  const r = await aufnahmeBeendenLouis(true);
+  const r = await aufnahmeBeendenNutzer(true);
   assert.equal(r.ok, true, r.text);
   assert.match(r.text, /Rezept ‚Leiste‘ gespeichert – 1 Schritte/);
   assert.equal(aufnahmeStatus.value, null);
   assert.ok(!aufnahmeLaeuft());
   const teil = objekt("Leiste") as any;
   assert.equal(teil.erzeuger.art, "rezept");
-  assert.equal(verlaufEintraege().eintraege.at(-1)!.quelle, "nutzer", "der Schritt gehört Louis");
+  assert.equal(verlaufEintraege().eintraege.at(-1)!.quelle, "nutzer", "der Schritt gehört dem Nutzer");
   await fehler("rezept.beenden", {}, "nicht_gefunden");
   // verwerfen: nichts gespeichert, die Objekte bleiben
   await rufen("rezept.aufnehmen", { name: "Weg2", parameter: {} });
   await rufen("befehl.ausfuehren", { id: "koerper.quader", parameter: { mitte: [50, 0, 0], groesse: [5, 5, 5] }, als: "$x", name: "Bleibt" });
-  const v = (await aufnahmeBeendenLouis(false));
+  const v = (await aufnahmeBeendenNutzer(false));
   assert.equal(v.ok, true);
   assert.match(v.text, /verworfen – nichts gespeichert/);
   assert.ok(objekt("Bleibt"), "Objekt bleibt stehen");
@@ -1428,6 +1459,130 @@ await test("1.0 Lösch-Hinweis: ein Rezept-Teil löschen nennt die verlorenen We
   const h = loeschHinweis(zustand.peek().szene, [teile[0]!.id])!;
   assert.match(h, new RegExp(`„${teile[1]!.name}“ aus demselben Satz bleibt stehen`));
 });
+
+// ══ Rezept mit Bild- oder SVG-Stempel über einen Neustart ══════════════════════════════════════════════
+// Der Stempel liest Bild und SVG in Rezepten und per Fern nur, wenn der Nutzer die Datei selbst gewählt hat – Formwerk
+// merkt sich das auf diesem Rechner (stempel/gewaehlt.ts, nie im Projekt). Zwei Kindprozesse sind zwei Sitzungen wie vor
+// und nach einem Neustart: dasselbe localStorage (node --localstorage-file; in der App der Speicher im Nutzerordner) und
+// derselbe Projektordner. Gelesen wird über den Haken des Stempels, der Buch führt.
+const NEUSTART = process.argv.find((a) => a.startsWith("--neustart="))?.slice("--neustart=".length);
+const NEUSTART_TEST = "Kindprozess einer Sitzung mit Stempel-Rezept";
+const LOGO = "/home/nutzer/Bilder/Mein Logo ä.svg"; // wählt der Nutzer in Sitzung 1
+const FREMD = "/home/nutzer/Bilder/fremd.png"; // hat er nie gewählt
+const LOGO_REZEPT = { name: "Logo-Stempel", parameter: { b: { wert: 40, min: 10, max: 120 } }, ergebnis: ["$s"], schritte: [{ erzeuger: { art: "stempel", parameter: { quelle: "kontur", kontur: LOGO, breite: "${b}", griff: "ohne" }, als: "$s" } }] };
+const FREMD_SCHRITTE = [{ erzeuger: { art: "stempel", parameter: { quelle: "bild", bild: FREMD, breite: "${b}", griff: "ohne" }, als: "$f" } }];
+
+if (NEUSTART) {
+  await test(NEUSTART_TEST, async () => {
+    const projektDatei = path.join(process.env.FW_NEUSTART_ORDNER!, "projekt.3mf");
+    assert.equal(typeof globalThis.localStorage?.getItem, "function", "kein localStorage – den Kindprozess mit --localstorage-file starten");
+    const S = await import("../src/stempel/befehl.ts");
+    S.stempelAnmelden();
+    (await import("../src/erzeuger/ablauf.ts")).erzeugerBearbeitenAnmelden();
+    const { antwortAuslegen } = await import("../src/fern/antwort.ts");
+    const gelesen: string[] = [];
+    const SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="20mm" viewBox="0 0 40 20"><path d="M0 0H40V20H0Z"/></svg>`;
+    S.stempelHaken.lesen = async (pfad) => (gelesen.push(pfad), { name: pfad.split("/").pop()!, pfad, daten: new TextEncoder().encode(SVG) });
+    S.stempelHaken.dekodieren = async (d) => ({ breite: 10, hoehe: 10, grau: new Float32Array(100), name: d.name, pfad: d.pfad, quelle: { breite: 10, hoehe: 10 } });
+    // Abgelehnt: nichts angelegt, kein Rezept dazu – der Grund zurück
+    const stand = () => JSON.stringify([[...zustand.peek().szene.objekte.keys()], (zustand.peek().szene.rezepte ?? []).map((x) => x.id)]);
+    const abgelehnt = async (m: string, p: Record<string, unknown>) => {
+      const vorher = stand();
+      let r: unknown;
+      try {
+        r = await ausfuehren(m, p, kontext());
+      } catch (e) {
+        assert.equal(stand(), vorher, `${m}: die Szene hat sich geändert`);
+        return fehlerBild(e).text;
+      }
+      assert.fail(`${m}: Ablehnung erwartet, kam ${JSON.stringify(r).slice(0, 300)}`);
+    };
+    // Der Grund nennt den vollen Pfad und den Weg zur Freigabe
+    const mitWeg = (text: string, pfad: string, motiv: string, feld: string) =>
+      assert.ok(text.includes(`„${pfad}“ nicht gelesen:`) && text.includes(`Stempel öffnen (Befehlssuche „Stempel“), Motiv „${motiv}“, bei „${feld}“ auf „Wählen …“`), text);
+    // SVG 40 × 20 auf Breite b, Rand 3: Platte (b + 6) × (b/2 + 6), ohne Griff 3 + 2 hoch
+    const huelleBei = async (ref: string, b: number) => {
+      const h = await huelle(ref);
+      assert.ok(naheVec(h.min, [-(b + 6) / 2, -(b / 2 + 6) / 2, 0]) && naheVec(h.max, [(b + 6) / 2, (b / 2 + 6) / 2, 5]), `b ${b}: ${JSON.stringify(h)}`);
+    };
+
+    if (NEUSTART === "1") {
+      // Sitzung 1 – ein kaputter Eintrag im Speicher zählt wie keiner
+      localStorage.setItem("formwerk.stempel.dateien", "{kaputt");
+      await neueSzene();
+      mitWeg((await abgelehnt("rezept.anlegen", LOGO_REZEPT))!, LOGO, "Kontur", "SVG-Datei");
+      assert.deepEqual(gelesen, [], "gelesen, bevor der Nutzer die Datei gewählt hat");
+      // Der Nutzer wählt die Datei im Stempel (getippt oder „Wählen …“ – beides kommt als Feld-Antwort des Nutzers)
+      await ruhe();
+      const lauf = starten(S.STEMPEL_BEFEHL, { quelle: "nutzer" });
+      let f = await naechsteAnforderung(undefined, 10000);
+      // (Zahlen gleich den Vorgaben wären in der Leiste ein Enter – Gleichheitsregel –, darum andere)
+      for (const a of ["quelle=kontur", { art: "feld", feld: "kontur", wert: LOGO }, "griff=ohne", "30 2", "fertig"] as const) {
+        assert.ok(f, `der Stempel endete vor ${JSON.stringify(a)}: ${JSON.stringify(await Promise.race([lauf, schlaf(0)]))} ${meldungText()}`);
+        const x = typeof a === "string" ? antwortAuslegen(a, f) : ({ ok: true, antwort: a } as const);
+        assert.ok(x.ok, JSON.stringify(x));
+        assert.ok(antworten(x.antwort), JSON.stringify(a));
+        if (a !== "fertig") f = await naechsteAnforderung(f, 10000);
+      }
+      assert.equal((await lauf).status, "fertig", meldungText());
+      assert.deepEqual(gelesen, [LOGO]);
+      // Jetzt geht das Rezept – angelegt per Fern, wie es ein Assistent täte
+      await neueSzene();
+      await rufen("rezept.anlegen", LOGO_REZEPT);
+      await huelleBei("Logo-Stempel", 40);
+      fs.writeFileSync(projektDatei, await projektSchreiben(zustand.peek()));
+      return;
+    }
+
+    // Sitzung 2 (neuer Prozess): Projekt öffnen – noch nichts gelesen, nichts zwischengespeichert
+    laden(alsZustand(await projektLesen(new Uint8Array(fs.readFileSync(projektDatei)))));
+    const teil = objekt("Logo-Stempel");
+    assert.equal(teil?.art === "koerper" && teil.erzeuger?.art, "rezept");
+    // Werte ändern im Panel (der Weg des Nutzers): die Datei ist gemerkt, also geht es
+    const { rezeptSetzenNutzer } = await import("../src/fern/methoden-rezept.ts");
+    await rezeptSetzenNutzer(teil.id, { b: 60 });
+    const panel = await naechsteAnforderung(undefined, 5000); // scheitert das Abspielen, öffnet sich das Panel mit dem Grund
+    assert.equal(panel, null, `abgelehnt: ${panel?.abgelehnt?.grund}`);
+    await ruhe();
+    await huelleBei(teil.id, 60);
+    assert.deepEqual(gelesen, [LOGO], "in dieser Sitzung von der Platte gelesen");
+    // Ebenso per Fern, und ein weiteres Teil aus dem Rezept (Klick des Nutzers in der Rezept-Liste)
+    await rufen("rezept.setzen", { id: teil.id, parameter: { b: 50 } });
+    await huelleBei(teil.id, 50);
+    const { rezeptTeilNeu } = await import("../src/rezepte/aktionen.ts");
+    const eigenes = zustand.peek().szene.rezepte![0]!;
+    await rezeptTeilNeu(eigenes.id);
+    assert.equal(meldungText(), "");
+    assert.equal(zustand.peek().szene.objekte.size, 2);
+    // Ein fremdes Rezept mit einem Pfad, den der Nutzer nie gewählt hat: per Fern abgelehnt …
+    mitWeg((await abgelehnt("rezept.anlegen", { name: "Fremd", parameter: { b: { wert: 30 } }, ergebnis: ["$f"], schritte: FREMD_SCHRITTE }))!, FREMD, "Bild", "Bild");
+    // … und spielt der Nutzer es selbst ab (etwa aus einer fremden Projektdatei), ebenso – mit vollem Pfad und dem Weg
+    const z = zustand.peek();
+    const fremd = { ...eigenes, id: "r-fremd", name: "Fremd", parameter: [{ name: "b", wert: 30 }], ergebnis: ["$f"], schritte: FREMD_SCHRITTE };
+    uebernehmen("Rezept aus einer fremden Datei", { ...z, szene: { ...z.szene, rezepte: [eigenes, fremd as never] } });
+    const vorher = stand();
+    await rezeptTeilNeu("r-fremd");
+    mitWeg(meldungText(), FREMD, "Bild", "Bild");
+    assert.equal(stand(), vorher, "nichts angelegt");
+    assert.deepEqual(gelesen, [LOGO], "die fremde Datei wurde nie gelesen");
+  });
+} else {
+  await test("Eigenes Rezept mit SVG-Stempel nach einem Neustart: Sitzung 1 wählt die Datei im Stempel, legt das Rezept an und speichert; Sitzung 2 (neuer Prozess) ändert die Werte im Panel und per Fern und holt ein weiteres Teil – geht, die Datei ist gemerkt; ein fremdes Rezept mit nie gewähltem Pfad bleibt abgelehnt, per Fern und beim eigenen Abspielen, mit vollem Pfad und dem Weg zur Freigabe", async () => {
+    const ordner = fs.mkdtempSync(path.join(os.tmpdir(), "formwerk-neustart-"));
+    try {
+      for (const sitzung of ["1", "2"]) {
+        const r = spawnSync(process.execPath, [`--localstorage-file=${path.join(ordner, "speicher.sqlite")}`, ...process.execArgv, fileURLToPath(import.meta.url), `--kern=${kernArt}`, `--neustart=${sitzung}`], {
+          encoding: "utf8",
+          timeout: 150_000,
+          env: { ...process.env, REZEPT_NUR: `^${NEUSTART_TEST}$`, FW_NEUSTART_ORDNER: ordner },
+        });
+        assert.ok(r.status === 0 && r.stdout.includes(`✓ ${NEUSTART_TEST}`), `Sitzung ${sitzung}: Exit ${r.status}\n${r.stdout}\n${r.stderr}`);
+      }
+    } finally {
+      fs.rmSync(ordner, { recursive: true, force: true });
+    }
+  });
+}
 
 console.log(`\n${n} Rezept-Tests grün (Kern ${kernArt})`);
 process.exit(0);

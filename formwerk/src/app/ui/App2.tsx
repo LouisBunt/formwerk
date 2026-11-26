@@ -1,4 +1,4 @@
-// Gerüst der Oberfläche 2.0 (Fahrplan Abschnitt 3): Titelleiste · Befehlsleiste · (Werkzeuge+Outliner |
+// Gerüst der Oberfläche 2.0: Titelleiste · Befehlsleiste · (Werkzeuge+Outliner |
 // Ansicht | Eigenschaften) · Statusleiste. Keine Schrittführung mehr – stattdessen Befehlssuche, Hinweiszeile
 // je Befehlszustand und Vorschläge aus der Auswahl.
 
@@ -7,6 +7,7 @@ import { SkizzenChip, SkizzenStatus, SkizzenZeichen } from "./Skizze.tsx";
 import { type RefObject } from "preact";
 import { useEffect, useRef } from "preact/hooks";
 import { aktiv, anforderung, meldung, MELDUNG_DAUER } from "../../befehle/rahmen.ts";
+import { inGefuehrt } from "../../befehle/fassung.ts";
 import { ansichtBinden2, aktiveAnsicht2, zeichnet, zeiger, type ZeigerFang } from "../ansicht/bindung2.ts";
 import { fangHilfe } from "../ansicht/fang.ts";
 import { Ansicht2 } from "../ansicht/ansicht2.ts";
@@ -20,7 +21,8 @@ import { Masse } from "./Masse.tsx";
 import { KoerperMasse } from "./KoerperMasse.tsx";
 import { aufEbeneProjizieren } from "../../werkzeuge/mathe.ts";
 import { tasteGedrueckt } from "../tastatur.ts";
-import { type AuswahlModus, auswahlModus, kernBereit, zustand } from "../zustand.ts";
+import { type AuswahlModus, auswahlModus, berechnung, kernBereit, zustand } from "../zustand.ts";
+import { BerechnungsBand } from "./BerechnungsBand.tsx";
 import { LeistungsHud } from "./LeistungsHud.tsx";
 import { ReliefVorschau } from "../../relief/ReliefVorschau.tsx";
 import { Befehlssuche } from "./Befehlssuche.tsx";
@@ -34,6 +36,7 @@ import { Verlauf } from "./Verlauf.tsx";
 import { AgentLeiste } from "../live/Leiste.tsx";
 import { AgentZeiger } from "../live/Zeiger.tsx";
 import { BefehlPanel, DeinTeil, FertigeTeile, HinweiseListe, KopfGefuehrt, NaechsterSchritt, Pins, StatusGefuehrt, WasTun } from "./Gefuehrt.tsx";
+import { NavigationsWuerfel } from "./Navigation.tsx";
 import { FensterInsel, KontextInsel, KopfInsel, Maushilfe, Objektkarte, StatusChip, SucheInsel, Werkzeugleiste } from "./Werkbank.tsx";
 import { SchnittEtikett, SchnittFrei, Schnittregler } from "./Schnitt.tsx";
 import { schnitt } from "../ansicht/schnitt.ts";
@@ -42,23 +45,31 @@ import { anordnungAktiv } from "./anordnung.ts";
 import { ANORDNUNGEN, type Element, INSELORTE, RAHMENORTE } from "./leisten.ts";
 import { Docks, fensterMessen, panelGroessen, Schwebende } from "./Panels.tsx";
 import { RAND_ORT, rasterMitPanels } from "./panels.ts";
-// App-Rahmen (F0-4): Menü, Startfenster, Einstellungen, Autosave, Thema
+// App-Rahmen: Menü, Startfenster, Einstellungen, Autosave, Thema
 import { effect } from "@preact/signals";
-import { testmodus } from "../../diagnose/testschnittstelle.ts";
+import { testmodus, willkommenTest } from "../../diagnose/testschnittstelle.ts";
 import { einstellungen, massText, thema } from "../../zustand/einstellungen.ts";
 import { rahmenStarten, vorschaubildQuelle, wiederherstellung } from "../projekt.ts";
 import { startfensterOffen } from "../tastatur.ts";
 import { EinstellungenFenster, groesseAnwenden, themaAnwenden } from "./Einstellungen.tsx";
 import { UeberFenster } from "./Menue.tsx";
+import { erstwahl } from "../../plugins/erstwahl-zustand.ts";
+import { erstwahlAnbieten } from "../../plugins/regal.ts";
+import { ErstwahlFenster } from "./Erstwahl.tsx";
+import { WillkommenFenster, willkommenWeichtFernsteuerung } from "./Willkommen.tsx";
 import { NachfrageFenster, Startfenster } from "./Startfenster.tsx";
 import { KontextMenue } from "./Kontextmenue.tsx";
 import { UpdateDialog, UpdateHinweis } from "./UpdateHinweis.tsx";
-// 1.0 Hilfe-Strang: Tooltips, Hilfe-Fenster, Einführung, Leerzustand
+// 1.0 Hilfe: Tooltips, Hilfe-Fenster, Einführung, Leerzustand
 import { Tooltip } from "./Tooltip.tsx";
 import { HilfeFenster } from "./Hilfe.tsx";
 import { Einfuehrung, LeerHinweis } from "./Einfuehrung.tsx";
-import { einfuehrungBeimStart, tourSchritt, tourStarten } from "../hilfe/zustand.ts";
+import { Uebung } from "./Uebung.tsx";
+import { einfuehrungBeimStart, tourSchritt, tourStarten, willkommenBeimStart, willkommenOffen } from "../hilfe/zustand.ts";
 import { tasteFuer } from "./Befehlssuche.tsx";
+
+// Wortlaut der Werkstatt, Werkbank und Klassisch (befehle/fassung.ts) – „Geführt“ sagt es in Alltagssprache
+const WERKSTATT_TEXTE = { start: "Kern startet …" } as const;
 
 const MODI: [AuswahlModus, string, string][] = [
   ["koerper", "Körper", "1"],
@@ -120,7 +131,7 @@ function MassHud() {
   const f = anforderung.value;
   if (!z || !f?.punkt || !z.p || f.zugEbene || aktiv.value?.quelle === "fern") return null; // Bewegung: ZugHud
   const b = f.basis;
-  // In der Zeichenebene gemessen (F11 A1): ein Fang außerhalb (Ecke oben auf einem Körper) zählt mit seinem Lot – der
+  // In der Zeichenebene gemessen: ein Fang außerhalb (Ecke oben auf einem Körper) zählt mit seinem Lot – der
   // Befehl zeichnet ihn dort hin
   const p = f.zeichenEbene && b ? aufEbeneProjizieren(f.zeichenEbene, z.p) : z.p;
   const d = b ? [p[0] - b[0], p[1] - b[1], p[2] - b[2]] : null;
@@ -140,7 +151,7 @@ function MassHud() {
   );
 }
 
-// Fangsymbol im Bildschirmraum (F11 A1): 14 px am gefangenen Punkt, Farbe --ansicht-fang; Raster ohne Symbol. Dazu die
+// Fangsymbol im Bildschirmraum: 14 px am gefangenen Punkt, Farbe --ansicht-fang; Raster ohne Symbol. Dazu die
 // Merkpunkte der Hilfslinien als kleine Kreuze. Ferngesteuert nicht (wie MassHud).
 const SYMBOL: Record<string, string> = {
   Ecke: "M-5 -5H5V5H-5Z", // □
@@ -172,7 +183,7 @@ function FangSymbol() {
   );
 }
 
-// Zahl am Cursor beim Ziehen und Verschieben (Gr3, ersetzt den Zug-HUD der Ansicht): „X +12,4 mm  · fein“, getippt
+// Zahl am Cursor beim Ziehen und Verschieben (ersetzt den Zug-HUD der Ansicht): „X +12,4 mm  · fein“, getippt
 // hervorgehoben. Liegt in der Ansicht (position: absolute) und wandert mit ihr.
 function ZugHud({ ansicht }: { ansicht: RefObject<HTMLElement | null> }) {
   const z = zeiger.value;
@@ -216,10 +227,13 @@ function Meldung() {
 
 // „Exportieren“ unten in der rechten Spalte (Werkstatt, Geführt): erhabener Primärknopf, öffnet den Export-Befehl
 function Exportieren() {
+  const g = anordnungAktiv.value === "gefuehrt";
   return (
     <div class="export-block">
-      <button class="knopf-primaer" data-testid="export-knopf" data-befehl="datei.exportieren" onClick={() => void nutzerStarten("datei.exportieren")} title="Exportieren (STL, 3MF, STEP …)">
-        Exportieren <span aria-hidden="true">⇪</span>
+      <button class="knopf-primaer" data-testid="export-knopf" data-befehl="datei.exportieren"
+        onClick={() => void nutzerStarten("datei.exportieren", g ? { slicer: true } : undefined)}
+        title={g ? "Speichert alle sichtbaren Teile als 3MF – die Datei öffnet jeder Slicer" : "Exportieren (STL, 3MF, STEP …)"}>
+        {g ? "Für den Slicer speichern" : "Exportieren"} <span aria-hidden="true">⇪</span>
       </button>
       <span class="export-unter">STL, 3MF, STEP …</span>
     </div>
@@ -300,7 +314,8 @@ function ElementAnsicht({ el }: { el: Element }) {
     case "status-gefuehrt":
       return <StatusGefuehrt />;
     case "pins":
-      return <Pins />;
+      // In „Geführt“ dazu der Würfel mit beschrifteten Seiten (statt der Achsen-Kugeln der Ansicht)
+      return <><Pins />{anordnungAktiv.value === "gefuehrt" && <NavigationsWuerfel />}</>;
     default:
       return null;
   }
@@ -329,7 +344,7 @@ function Inseln() {
   );
 }
 
-// Speed-Lines (F14 §2.4): Striche am Rand der 3D-Fläche, nur in Farbwelten, die welche haben (Runde 2), und nur, wenn
+// Speed-Lines: Striche am Rand der 3D-Fläche, nur in Farbwelten, die welche haben (Schwarz & Lavendel), und nur, wenn
 // eingeschaltet. Links beginnen sie am Lineal. Sie sind HTML und erscheinen darum nie im Vorschau- oder Fern-Bild.
 function SpeedLinesAnsicht() {
   const t = thema.value;
@@ -371,11 +386,13 @@ function Ansichtsbereich2() {
       <FangSymbol />
       <ZugHud ansicht={ref} />
       <Meldung />
+      <BerechnungsBand />
       <SkizzenChip />
       <LeistungsHud />
       <ReliefVorschau />
       {leer && !anforderung.value && kernBereit.value && <LeerHinweis />}
-      {!kernBereit.value && <div class="leer-start2">Kern startet …</div>}
+      {/* Scheitert schon der Start ganz, sagt das Band es (mit „Neu starten“) – dann nicht mehr „startet …“ */}
+      {!kernBereit.value && berechnung.value.art !== "ausgefallen" && <div class="leer-start2">{inGefuehrt() ? "Formwerk startet …" : WERKSTATT_TEXTE.start}</div>}
     </main>
   );
 }
@@ -387,16 +404,20 @@ function Statusleiste({ werkstatt = false }: { werkstatt?: boolean }) {
   const eins = w.objekte.length === 1 && w.teile.length === 0 ? z.szene.objekte.get(w.objekte[0])?.name : undefined;
   const modus = MODI.find((m) => m[0] === auswahlModus.value)?.[1];
   const wahl = eins ?? (anzahl > 0 ? `${anzahl} gewählt` : "Nichts gewählt");
+  // Die Lage der Berechnung auch hier (das Band über der Ansicht hat die Auswege)
+  const lage = berechnung.value;
+  const kernText = !kernBereit.value ? (lage.art === "ausgefallen" ? "Kern ausgefallen" : "Kern startet") : lage.art === "startet" ? "Kern startet neu" : lage.art === "ausgefallen" ? "Kern ausgefallen" : lage.art === "rechnet" ? `Kern rechnet seit ${Math.floor(lage.seitMs / 1000)} s` : "Kern bereit";
+  const ok = kernBereit.value && (lage.art === "bereit" || lage.art === "rechnet");
   return (
     <footer class={`status2${werkstatt ? " status-werkstatt" : ""}`}>
       {werkstatt ? (
-        <span class="s-kern" data-testid="kern-status">
-          <span class={`s-punkt${kernBereit.value ? " ok" : ""}`} />
-          {kernBereit.value ? "Kern bereit" : "Kern startet"}
+        <span class="s-kern" data-testid="kern-status" data-lage={lage.art}>
+          <span class={`s-punkt${ok ? " ok" : ""}`} />
+          {kernText}
           {zeichnet.value > 0 ? " · zeichnet …" : ""}
         </span>
       ) : (
-        <span>{kernBereit.value ? "Kern bereit" : "Kern startet"}{zeichnet.value > 0 ? " · zeichnet …" : ""}</span>
+        <span data-lage={lage.art}>{kernText}{zeichnet.value > 0 ? " · zeichnet …" : ""}</span>
       )}
       <span>
         {wahl} · Modus {modus}
@@ -413,24 +434,31 @@ function Statusleiste({ werkstatt = false }: { werkstatt?: boolean }) {
 }
 
 // App-Rahmen beim Einhängen: Thema anwenden, Vorschaubild fürs Speichern, Autosave/Nachfrage beim Schließen,
-// Startfenster beim Start (nicht im E2E-Testmodus – dort öffnet es nur Datei → Neu) und nach einem Absturz.
+// Startfenster beim Start (nicht im E2E-Testmodus – dort öffnet es nur Datei → Neu) und nach einem Absturz –
+// beim allerersten Start statt dessen der Willkommensschritt.
 // Das Startfenster geht von selbst zu, sobald die Szene etwas enthält oder ein Befehl startet (auch per Fern).
 function useRahmen() {
   useEffect(() => {
     vorschaubildQuelle.holen = async (g) => (await aktiveAnsicht2()?.bildAufnehmen({ breite: g, hoehe: g, ansicht: "iso", einpassen: true }))?.png ?? null;
     const stop = rahmenStarten();
     const test = testmodus();
-    // Startfenster (nicht im Testmodus) – beim ersten Start erst nach der Einführung (app/hilfe/zustand.ts)
+    // Startfenster (nicht im Testmodus) – beim ersten Start gar nicht: dort steht der Willkommensschritt (ui/Willkommen.tsx)
     const startfenster = () => {
       if (!test && startfensterOffen.peek() === null && ((einstellungen.peek().startfenster && zustand.peek().szene.objekte.size === 0) || wiederherstellung.peek())) startfensterOffen.value = "start";
     };
-    if (einfuehrungBeimStart(test)) tourStarten({ danach: startfenster });
-    else startfenster();
+    // Erster Start: der Willkommensschritt ersetzt Einführung, Erstwahl und Startfenster. Sonst wie bisher: Einführung (falls an),
+    // dann die Erstwahl neuer mitgelieferter Plugins, dann das Startfenster
+    const danach = () => void erstwahlAnbieten().catch(() => {}).finally(startfenster);
+    if (willkommenBeimStart(test, willkommenTest())) willkommenOffen.value = true;
+    else if (einfuehrungBeimStart(test)) tourStarten({ danach });
+    else danach();
     const los = [
       effect(() => themaAnwenden(thema.value)),
       effect(() => groesseAnwenden(einstellungen.value)), // 1.0 UI-Skalierung und Schriftgröße
+      willkommenWeichtFernsteuerung(), // arbeitet ein Client der Fernsteuerung, geht der Willkommensschritt zu
       wiederherstellung.subscribe((w) => {
-        if (w && !test && startfensterOffen.peek() === null && tourSchritt.peek() === null) startfensterOffen.value = "start";
+        // nicht über der Erstwahl (sie öffnet danach selbst das Startfenster)
+        if (w && !test && startfensterOffen.peek() === null && tourSchritt.peek() === null && erstwahl.peek() === null && !willkommenOffen.peek()) startfensterOffen.value = "start";
       }),
       effect(() => {
         const z = zustand.value;
@@ -492,10 +520,13 @@ export function App2() {
       <UpdateHinweis />
       <UpdateDialog />
       <NachfrageFenster />
+      <ErstwahlFenster />
+      <WillkommenFenster />
       <KontextMenue />
       <AgentZeiger />
       <HilfeFenster />
       <Einfuehrung />
+      <Uebung />
       <Tooltip />
     </div>
   );

@@ -1,8 +1,8 @@
 import { flachDrehung, netzAuflage } from "./flach.ts";
 import { transformieren as netzTransformieren } from "../netz/netz.ts";
-// Gelesenes einfügen (F0-2): Einheit/Maßstab/Achse anwenden, ablegen, je Datei EIN Verlaufsschritt. Körper (Kern):
+// Gelesenes einfügen: Einheit/Maßstab/Achse anwenden, ablegen, je Datei EIN Verlaufsschritt. Körper (Kern):
 // Maßstab und Achse über „einbacken“, je Solid ein Körper als starre Einheit. Netze: in mm/Z oben umgerechnet, über die
-// Netz-API aus T1 (netzVorbereiten → exakt verschweißt, Bericht) je Teil ein Netzkörper oder alle in einem. Kurven: je
+// Netz-API (netzVorbereiten → exakt verschweißt, Bericht) je Teil ein Netzkörper oder alle in einem. Kurven: je
 // Linie/Bogen/Kreis/Polylinie/Spline eine Kurve des Kerns auf der gewählten Ebene, als Gruppe. Bilder: Referenzbild
 // (Überlagerung, kein Szene-Objekt) oder später ins Bild-Relief (ablauf.ts).
 
@@ -22,6 +22,18 @@ import { aufEbene, EBENEN, type EbenenWahl, type Kurve2D, kurvenBox, type P2 } f
 import type { Gelesen } from "./lesen.ts";
 import { boxVereinen, dreieckAnzahl, type NetzTeil, teilBox, umrechnen, zusammenfassen } from "./netzteile.ts";
 import { faktor, type ImportOptionen } from "./optionen.ts";
+import { inGefuehrt } from "../befehle/fassung.ts";
+
+// Werkstatt, Werkbank und Klassisch behalten ihre Wörter: ein Netz aus STL, OBJ, 3MF, PLY, glTF … ist ein
+// „Netzkörper“, und der Kern rechnet. „Geführt“ sagt „STL-Teil“ und „Formwerk“ (befehle/fassung.ts). Die
+// Werkstatt-Texte stehen hier gesammelt – der Wächter für die Alltagssprache liest diese Konstante nicht.
+const WERKSTATT_TEXTE = {
+  gegensinnig: "innere Doppelflächen (gegensinnige Duplikate) – Netz reparieren entfernt sie",
+  aufbereiten: (name: string, i: number, n: number) => `„${name}“: Netz ${i} von ${n} aufbereiten …`,
+  importiert: (n: number) => (n === 1 ? "1 Netzkörper" : `${n} Netzkörper`),
+  alleAbgelehnt: (name: string, n: number) => `„${name}“: der Kern lehnte alle ${n} Kurven ab`,
+  abgelehnt: (n: number) => `${n} Kurven vom Kern abgelehnt (entartet)`,
+} as const;
 
 type Koerper = Extract<SzObjekt, { art: "koerper" }>;
 type Kurve = Extract<SzObjekt, { art: "kurve" }>;
@@ -133,7 +145,7 @@ function boxUnter(b: { min: Vec3; max: Vec3 }, m: Matrix4): Box {
 // stimmten nicht. Genau (einbacken + info) wird nur gerechnet, was die Gruppen-Hülle bestimmen kann (gemeinsameHuelle)
 // – und für die Meldung je Körper höchstens GENAU_MEHR weitere; der Rest bleibt null (min/max werden dann nicht
 // gemeldet statt falsch). Instanzen mit demselben Handle und derselben Drehung (60 gleich liegende Räder) teilen eine
-// Rechnung: die genaue Hülle hängt nur am Drehanteil, die Verschiebung kommt dazu (Gegenprüfung 1.1).
+// Rechnung: die genaue Hülle hängt nur am Drehanteil, die Verschiebung kommt dazu.
 const GENAU_MEHR = 48;
 async function teilHuellen(u: Umfeld, teile: readonly { handle: Handle; info: Info; lage?: Matrix4 }[]): Promise<{ gruppe: Box; exakt: (Box | null)[] }> {
   const ueber = teile.map((t) => boxUnter(t.info, t.lage ?? EINS));
@@ -278,7 +290,7 @@ function berichtText(b: NetzBericht[]): string[] {
   t(s("verschweisst"), "Punkte verschweißt");
   t(s("degeneriert") + s("doppelt"), "entartete/doppelte Dreiecke entfernt");
   t(s("nichtEndlich") + s("indexFehler"), "ungültige Dreiecke verworfen");
-  t(s("gegensinnig"), "innere Doppelflächen (gegensinnige Duplikate) – Netz reparieren entfernt sie");
+  t(s("gegensinnig"), inGefuehrt() ? "innere Doppelflächen (gegensinnige Duplikate) – das Reparieren des STL-Teils entfernt sie" : WERKSTATT_TEXTE.gegensinnig);
   return aus;
 }
 
@@ -293,7 +305,7 @@ export async function netzEinfuegen(u: Umfeld, g: Extract<Gelesen, { art: "netz"
   const gesamt = teile.reduce((s, t) => s + dreieckAnzahl(t), 0);
   const vorbereitet: { netz: Awaited<ReturnType<typeof netzVorbereiten>>["netz"]; bericht: NetzBericht; name: string }[] = [];
   for (const [i, t] of teile.entries()) {
-    u.fortschritt(teile.length > 1 ? `„${u.name}“: Netz ${i + 1} von ${teile.length} aufbereiten …` : `„${u.name}“: ${gesamt.toLocaleString("de-DE")} Dreiecke aufbereiten …`);
+    u.fortschritt(teile.length > 1 ? (inGefuehrt() ? `„${u.name}“: STL-Teil ${i + 1} von ${teile.length} aufbereiten …` : WERKSTATT_TEXTE.aufbereiten(u.name, i + 1, teile.length)) : `„${u.name}“: ${gesamt.toLocaleString("de-DE")} Dreiecke aufbereiten …`);
     let r;
     try {
       r = await netzVorbereiten(t.positionen, t.indizes, { signal: u.k.signal });
@@ -335,7 +347,7 @@ export async function netzEinfuegen(u: Umfeld, g: Extract<Gelesen, { art: "netz"
   return {
     koerper,
     objekte: koerper.map((x) => ({ ...x, art: "netz" as const })),
-    text: `„${u.name}“ importiert – ${koerper.length === 1 ? "1 Netzkörper" : `${koerper.length} Netzkörper`}, ${dreiecke.toLocaleString("de-DE")} Dreiecke, ${zahl(volumen)} mm³`,
+    text: `„${u.name}“ importiert – ${inGefuehrt() ? (koerper.length === 1 ? "1 STL-Teil" : `${koerper.length} STL-Teile`) : WERKSTATT_TEXTE.importiert(koerper.length)}, ${dreiecke.toLocaleString("de-DE")} Dreiecke, ${zahl(volumen)} mm³`,
     warnungen,
     zeichnen: [],
   };
@@ -379,7 +391,7 @@ export async function kurvenEinfuegen(u: Umfeld, g: Extract<Gelesen, { art: "kur
     }
   }
   u.weiter();
-  if (!handles.length) throw fehler(`„${u.name}“: der Kern lehnte alle ${g.kurven.length} Kurven ab`, "geometrie_fehlgeschlagen");
+  if (!handles.length) throw fehler(inGefuehrt() ? `„${u.name}“: Formwerk lehnte alle ${g.kurven.length} Kurven ab` : WERKSTATT_TEXTE.alleAbgelehnt(u.name, g.kurven.length), "geometrie_fehlgeschlagen");
   const z = u.k.zustand();
   const basis = importName(u.name);
   const namen = importNamen(belegteNamen(z), basis, handles.length);
@@ -393,7 +405,7 @@ export async function kurvenEinfuegen(u: Umfeld, g: Extract<Gelesen, { art: "kur
     objekte.push({ id: ob.id, name: ob.name, art: "kurve" });
   }
   u.k.uebernehmen(`Import ${u.name}`, { szene, auswahl: { objekte: objekte.map((x) => x.id), teile: [] } });
-  const warnungen = abgelehnt ? [`${abgelehnt} Kurven vom Kern abgelehnt (entartet)`] : [];
+  const warnungen = abgelehnt ? [inGefuehrt() ? `${abgelehnt} Kurven abgelehnt (entartet)` : WERKSTATT_TEXTE.abgelehnt(abgelehnt)] : [];
   const m = [b.max[0] - b.min[0], b.max[1] - b.min[1]];
   return {
     koerper: [],

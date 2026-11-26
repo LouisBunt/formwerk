@@ -5,9 +5,11 @@
 //                                 NEU.txt (mit --neu)  SHA256SUMS (immer, über alle Dateien, Format von sha256sum)
 // Danach liest es jede Datei noch einmal und prüft sie gegen SHA256SUMS (sha256sum -c geht genauso).
 //
-//   npm run archiv -- --neu "Auto-Updater, Projektformat-Prüfung" [--ersetzt 0.95] [--ordner "Formwerk 0.96"]
-//                     [--installieren eigenes.sh] [--archiv ~/Archiv/Software/Formwerk-Builds] [--release release]
-//                     [--version 0.96] [--ueberschreiben]
+//   npm run archiv -- --archiv <ordner> --neu "Auto-Updater, Projektformat-Prüfung" [--ersetzt 0.95]
+//                     [--ordner "Formwerk 0.96"] [--installieren eigenes.sh] [--release release] [--version 0.96]
+//                     [--ueberschreiben]
+// Den Archivordner gibt es nur ausdrücklich: --archiv <ordner> oder die Umgebungsvariable FORMWERK_ARCHIV (der
+// Schalter gewinnt, ~/ wird aufgelöst). Eine Vorgabe gibt es nicht – ohne beides legt das Skript nichts an (Rückgabe 1).
 // Ohne --installieren entsteht ein installieren.sh nach dem gewohnten Muster (Kopf mit „Neu: …“, prüft SHA256SUMS,
 // beendet Formwerk, sudo pacman -U). Ein vorhandener Ordner wird nur mit --ueberschreiben ergänzt/ersetzt.
 import { createHash } from "node:crypto";
@@ -17,8 +19,19 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const STANDARD_ARCHIV = "~/Archiv/Software/Formwerk-Builds";
 const HIER = dirname(fileURLToPath(import.meta.url));
+
+// Archivordner: --archiv <ordner>, sonst FORMWERK_ARCHIV aus der Umgebung; leer oder ohne beides → null (nicht archivieren)
+export function archivZiel(o = {}, umgebung = process.env) {
+  for (const roh of [o.archiv, umgebung.FORMWERK_ARCHIV]) if (typeof roh === "string" && roh.trim()) return roh;
+  return null;
+}
+// Kopfkommentar eines Skripts (alle //-Zeilen nach der #!-Zeile) als Text für --hilfe
+export function kopfText(datei) {
+  const zeilen = readFileSync(datei, "utf8").split("\n").slice(1);
+  const ende = zeilen.findIndex((z) => !z.startsWith("//"));
+  return zeilen.slice(0, ende < 0 ? zeilen.length : ende).map((z) => z.replace(/^\/\/ ?/, "")).join("\n");
+}
 
 export const paketName = (v) => `formwerk-${v}-x86_64.pacman`;
 export const appImageName = (v) => `Formwerk-${v}.AppImage`;
@@ -75,6 +88,7 @@ const heim = (p) => (p === "~" || p.startsWith("~/") ? join(homedir(), p.slice(1
 // Legt den Versionsordner an; Rückgabe: { ziel, dateien: [[name, hex]] }. Nur schreibend im Zielordner.
 export async function archivAnlegen(o) {
   const version = o.version;
+  if (typeof o.archiv !== "string" || !o.archiv.trim()) throw new Error("Kein Archivordner angegeben (--archiv <ordner> oder FORMWERK_ARCHIV)");
   if (!/^\d+(\.\d+){0,3}$/.test(version ?? "")) throw new Error(`Ungültige Version: ${version}`);
   const release = resolve(o.release);
   const ordner = o.ordner ?? ordnerName(version);
@@ -120,11 +134,13 @@ export async function archivAnlegen(o) {
 async function main() {
   const o = argumente(process.argv.slice(2));
   if (o.hilfe) {
-    console.log(readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").slice(1, 11).map((z) => z.replace(/^\/\/ ?/, "")).join("\n"));
+    console.log(kopfText(fileURLToPath(import.meta.url)));
     return;
   }
+  const archiv = archivZiel(o);
+  if (!archiv) throw new Error("kein Archivordner – --archiv <ordner> angeben oder FORMWERK_ARCHIV setzen. Nichts angelegt.");
   const pkg = JSON.parse(readFileSync(join(HIER, "..", "package.json"), "utf8"));
-  const r = await archivAnlegen({ version: o.version ?? pkg.version, release: o.release ?? join(HIER, "..", "release"), archiv: o.archiv ?? STANDARD_ARCHIV, ordner: o.ordner, neu: o.neu, ersetzt: o.ersetzt, installieren: o.installieren, ueberschreiben: !!o.ueberschreiben });
+  const r = await archivAnlegen({ version: o.version ?? pkg.version, release: o.release ?? join(HIER, "..", "release"), archiv, ordner: o.ordner, neu: o.neu, ersetzt: o.ersetzt, installieren: o.installieren, ueberschreiben: !!o.ueberschreiben });
   for (const [n, hex] of r.dateien) console.log(`${hex.slice(0, 16)}…  ${n}${/\.(pacman|AppImage|run)$/.test(n) ? ` (${((await stat(join(r.ziel, n))).size / 1024 / 1024).toFixed(1)} MB)` : ""}`);
   console.log(`✓ ${r.ziel} mit SHA256SUMS (${r.dateien.length} Dateien)`);
 }

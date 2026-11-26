@@ -1,28 +1,28 @@
 import { rollenLesen } from "../szene/rollen.ts";
 import { erzeugerParameter, erzeugerSchemaBild } from "./erzeuger-parameter.ts";
 import { rezeptSchemaBild } from "../rezepte/zugriff.ts";
-// Fern-Methode stapel.ausfuehren (F12 B4, Form nach SolidCraft crates/mcp tools.rs: Stapel mit Rollback): viele
+// Fern-Methode stapel.ausfuehren (Form nach SolidCraft crates/mcp tools.rs: Stapel mit Rollback): viele
 // Schritte – Befehle, Objekt ändern, Erzeuger anlegen und setzen, Prüfungen – werden EIN Verlaufsschritt. DOM-frei
 // (Test: scripts/fern-stapel-test.ts).
 //
 // Ablauf: Marke setzen, die Schritte der Reihe nach über die internen Ausführungen der Einzelmethoden (unter der schon
 // gehaltenen Sperre – nicht erneut über den Verteiler, sonst wartete der Stapel auf sich selbst), Aliase und Abfragen
 // je Schritt frisch auflösen, am Ende die Schritte seit der Marke zu einem Eintrag zusammenfassen (Zwischenstände als
-// Teilschritte). Scheitert ein Schritt oder eine Prüfung: genau zurück zur Marke – aber nie über Louis hinweg (sein
-// Befehl läuft, er hat abgebrochen oder einen eigenen Schritt gemacht): dann bleibt es stehen, der Fehler sagt warum.
+// Teilschritte). Scheitert ein Schritt oder eine Prüfung: genau zurück zur Marke – aber nie über den Nutzer hinweg
+// (sein Befehl läuft, er hat abgebrochen oder einen eigenen Schritt gemacht): dann bleibt es stehen, der Fehler sagt warum.
 // Probelauf (pruefen): rechnen, berichten, zurücksetzen. Fortschritt je Schritt i von n, darin der des Schritts.
 
 import { infoVon } from "../app/infos.ts";
-import { markeLoesen, markeSetzen, markeZusammenfassen, mitHerkunft, schritteSeitMarke, stand, uebernehmen, zustand } from "../app/zustand.ts";
+import { type Marke, markeZusammenfassen, mitHerkunft, schritteSeitMarke, stand, uebernehmen, zustand } from "../app/zustand.ts";
 import { abbrechen, Abbruch, type Antwort, type FeldWert, naechsteAnforderung, starten } from "../befehle/rahmen.ts";
 import { befehl } from "../befehle/register.ts";
 import { erzeugerSetzenFern } from "../erzeuger/ablauf.ts";
 import { erzeugerArten, erzeugerDef } from "../erzeuger/registry.ts";
 import { unterschied, type SzObjekt, type Zustand } from "../szene/szene.ts";
-import { bisLouisFertig, teilFortschritt } from "./ereignisse.ts";
+import { bisNutzerFertig, teilFortschritt } from "./ereignisse.ts";
 import { type BefehlKurz, mm, mm3, vecMm } from "./ergebnisse.ts";
 import { abbildung, objekteKurz } from "./kurzform.ts";
-import { DURCH_LOUIS, DURCH_STOPP, fernHerkunft, zurueckZurMarke } from "./marken.ts";
+import { ablaufBeenden, ablaufBeginnen, DURCH_NUTZER, DURCH_STOPP, fernHerkunft, zurueckZurMarke } from "./marken.ts";
 import { befehlAusfuehrenFern } from "./methoden-befehl.ts";
 import { messenRechnen, messWert } from "./methoden-messen.ts";
 import { objektAendernFern, weltHuelle } from "./methoden-objekt.ts";
@@ -163,7 +163,7 @@ async function erzeugerAnlegen(e: Extract<StapelSchritt, { erzeuger: unknown }>[
   return { neu: d.neu, geaendert: d.geaendert, daten };
 }
 
-// Prüfung gegen Ist: Hülle (exakt, Welt) über die Objekte, Volumen der Körper, gültig; D3: eine Messung mit Soll
+// Prüfung gegen Ist: Hülle (exakt, Welt) über die Objekte, Volumen der Körper, gültig; dazu eine Messung mit Soll
 async function pruefen(p: Extract<StapelSchritt, { pruefe: unknown }>["pruefe"], ids: readonly string[], al: Aliase, kx: FernKontext): Promise<void> {
   const ist: Record<string, unknown> = {};
   const soll: Record<string, unknown> = {};
@@ -211,7 +211,7 @@ async function pruefen(p: Extract<StapelSchritt, { pruefe: unknown }>["pruefe"],
   if (fehler.length) throw new PruefFehler(`Prüfung: ${fehler.join(" · ")} (Toleranz ${String(mm(tol)).replace(".", ",")} mm)`, ist, soll);
 }
 
-// messen mit Soll (D3): abstand, mitte, winkel (± 0,01°), wand, durchmesser – Aliase in den Zielen gelten
+// messen mit Soll: abstand, mitte, winkel (± 0,01°), wand, durchmesser – Aliase in den Zielen gelten
 const WINKEL_TOL = 0.01;
 async function messungPruefen(p: Extract<StapelSchritt, { pruefe: unknown }>["pruefe"], al: Aliase, kx: FernKontext, ist: Record<string, unknown>, soll: Record<string, unknown>, fehler: string[]): Promise<void> {
   const r = await messenRechnen(aliaseTief(p.messen!, al), kx);
@@ -261,17 +261,18 @@ export async function schrittAusfuehren(s: StapelSchritt, al: Aliase, kx: FernKo
 
 // ── Stapel ───────────────────────────────────────────────────────────────────────────────────────────────
 
-// Für Rezepte (F12 F4, fern/methoden-rezept.ts): derselbe Stapel mit drei Zusätzen
+// Für Rezepte (fern/methoden-rezept.ts): derselbe Stapel mit drei Zusätzen
 export interface StapelOptionen {
   // Objekte, die ein Schritt mit als anlegt, heißen wie ihr Alias (ohne $) – daraus werden die Rollen der Werkzeugkörper
   aliasNamen?: boolean;
   // Nach dem letzten Schritt, vor Probelauf-Zurücksetzen und Zusammenfassen. Wirft sie, wird wie bei einem fehlgeschlagenen
   // Schritt zurückgesetzt (Index = Zahl der Schritte).
   nach?: (c: { al: Aliase; kx: FernKontext; vorher: Zustand }) => Promise<void>;
-  // Das Zusammenfassen und das Zurücksetzen gehören Louis (sein Abspielen im Panel): keine Sperre durch „Louis hat übernommen“
+  // Das Zusammenfassen und das Zurücksetzen gehören dem Nutzer (sein Abspielen im Panel): keine Sperre durch „Der Nutzer hat
+  // übernommen“
   herkunft?: { quelle: "nutzer" } | { quelle: "fern"; client: string };
   auchNutzerZurueck?: boolean;
-  // Rezept abspielen: Zwischenobjekte bleiben nie – auch ein Abbruch durch Louis (Esc, neuer Befehl) setzt ganz zurück
+  // Rezept abspielen: Zwischenobjekte bleiben nie – auch ein Abbruch durch den Nutzer (Esc, neuer Befehl) setzt ganz zurück
   rezept?: boolean;
   // Nur mit pruefen: diese Objekte sind während der Probe ausgeblendet (innerhalb der Marke, das Zurücksetzen nimmt es mit) –
   // die Probe einer Aufnahme trifft sonst per Auto-Boolean ihre eigenen, deckungsgleichen Ergebnisse
@@ -280,7 +281,7 @@ export interface StapelOptionen {
 
 export async function stapelAusfuehren(p: Params<"stapel.ausfuehren">, kxRoh: FernKontext, opt: StapelOptionen = {}): Promise<StapelErgebnis | BefehlKurz> {
   standPruefen(p.erwarteterStand);
-  if (p.warteBisFrei) await bisLouisFertig(p.warteBisFrei, kxRoh.signal);
+  if (p.warteBisFrei) await bisNutzerFertig(p.warteBisFrei, kxRoh.signal);
   standPruefen(p.erwarteterStand);
   befehlFrei("Ein Stapel");
   if (p.schritte.length > PARAM_GRENZEN.stapelSchritte) throw new FernFehler("zu_gross", `Höchstens ${PARAM_GRENZEN.stapelSchritte} Schritte`, { grenze: PARAM_GRENZEN.stapelSchritte });
@@ -301,7 +302,9 @@ export async function stapelAusfuehren(p: Params<"stapel.ausfuehren">, kxRoh: Fe
   const name = p.name ?? `${clientAnzeige(kx.client.name)}: ${n} ${n === 1 ? "Schritt" : "Schritte"}`;
   const al = new Aliase(p.aliase);
   let vorher: Zustand = zustand.peek();
-  const m = markeSetzen({ name });
+  // Ein Ablauf (marken.ts), gleich wer den Stapel startet: bis er zu Ende ist, sichert der Autosave keinen Stand, den er noch
+  // verwirft – auch beim eigenen Abspielen eines Rezepts durch den Nutzer, das ohne Fern-Aufruf läuft
+  const m = ablaufBeginnen(name, { kx, auchNutzer: opt.auchNutzerZurueck });
   const daten: Record<string, unknown> = {};
   const pruefungen: { index: number; ok: boolean }[] = [];
   const warnungen: string[] = [];
@@ -311,11 +314,11 @@ export async function stapelAusfuehren(p: Params<"stapel.ausfuehren">, kxRoh: Fe
   let leerSchritt = 0; // Rezept: der Schritt, der die Auswahl leert
   try {
     try {
-      // Rezept: ohne eigene auswahl erbt kein Schritt Louis' Auswahl (abgeschlossen auch lesend) – innerhalb der Marke, das
+      // Rezept: ohne eigene auswahl erbt kein Schritt die Auswahl des Nutzers (abgeschlossen auch lesend) – innerhalb der Marke, das
       // Zusammenfassen bzw. Zurücksetzen nimmt es mit; abbilden stellt die Auswahl von vorher wieder her
       const aus = p.pruefen && opt.ausblenden?.size ? opt.ausblenden : null;
       if (opt.rezept && (vorher.auswahl.objekte.length || vorher.auswahl.teile.length || aus)) {
-        leerSchritt = 1; // zählt wie der Abschluss nicht als „Louis hat zwischendurch gearbeitet“
+        leerSchritt = 1; // zählt wie der Abschluss nicht als „Der Nutzer hat zwischendurch gearbeitet“
         const sz = zustand.peek().szene;
         const szene = aus ? { ...sz, objekte: new Map([...sz.objekte].map(([id, o]) => [id, aus.has(id) ? ({ ...o, sichtbar: false } as SzObjekt) : o])) } : sz;
         mitHerkunft(opt.herkunft ?? fernHerkunft(kx), () => uebernehmen(name, { szene, auswahl: { objekte: [], teile: [] } }, true));
@@ -326,7 +329,7 @@ export async function stapelAusfuehren(p: Params<"stapel.ausfuehren">, kxRoh: Fe
         const s = p.schritte[i]!;
         c.signal.throwIfAborted();
         kx.fortschritt?.(i / n, `Schritt ${i + 1}/${n}: ${schrittText(s)}`);
-        // F12 E3/E4: Pause hält hier an, die Leiste zeigt „Stapel i/n“, das Budget gilt je Schritt
+        // Pause hält hier an, die Leiste zeigt „Stapel i/n“, das Budget gilt je Schritt
         await kx.live?.schritt({ text: schrittText(s), index: i, von: n, notiz: s.notiz, name });
         const w = await schrittAusfuehren(s, al, teilFortschritt(kx, i / n, (i + 1) / n), letzte, opt);
         if (w.daten) Object.assign(daten,w.daten);
@@ -368,7 +371,7 @@ export async function stapelAusfuehren(p: Params<"stapel.ausfuehren">, kxRoh: Fe
     } else if (p.einSchritt !== false) {
       const seit = schritteSeitMarke(m);
       const seine = seit?.slice(leerSchritt, seit.length - abschlussSchritte).filter((e) => e.quelle === "nutzer") ?? null;
-      if (seine === null || seine.length) warnungen.push("Louis hat zwischendurch gearbeitet – die Schritte stehen einzeln im Verlauf");
+      if (seine === null || seine.length) warnungen.push("Der Nutzer hat zwischendurch gearbeitet – die Schritte stehen einzeln im Verlauf");
       else zusammengefasst = mitHerkunft(opt.herkunft ?? { quelle: "fern", client: kx.client.name }, () => markeZusammenfassen(m, name));
     }
     const aliase = Object.fromEntries(al.tabelle);
@@ -395,31 +398,31 @@ export async function stapelAusfuehren(p: Params<"stapel.ausfuehren">, kxRoh: Fe
   } finally {
     clearTimeout(uhr);
     kxRoh.signal.removeEventListener("abort", weiter);
-    markeLoesen(m);
+    ablaufBeenden(m);
   }
 }
 
-// Ein Schritt scheiterte (oder der Aufruf wurde abgebrochen): zurück zur Marke, außer Louis hat übernommen bzw.
-// beiFehler „stoppen“ – dann bleibt das Angewendete (als ein Schritt, wenn nichts von Louis dazwischen liegt)
-function stapelFehler(e: unknown, index: number, p: Params<"stapel.ausfuehren">, m: ReturnType<typeof markeSetzen>, kx: FernKontext, eigeneFrist: boolean, zeitlimitS: number, opt: StapelOptionen): FernFehler {
+// Ein Schritt scheiterte (oder der Aufruf wurde abgebrochen): zurück zur Marke, außer der Nutzer hat übernommen
+// bzw. beiFehler „stoppen“ – dann bleibt das Angewendete (als ein Schritt, wenn nichts vom Nutzer dazwischen liegt)
+function stapelFehler(e: unknown, index: number, p: Params<"stapel.ausfuehren">, m: Marke, kx: FernKontext, eigeneFrist: boolean, zeitlimitS: number, opt: StapelOptionen): FernFehler {
   const s = p.schritte[Math.min(index, p.schritte.length - 1)]!;
   const fb: { kuerzel: string; text: string; daten?: Record<string, unknown> } = e instanceof PruefFehler ? { kuerzel: "pruefe", text: e.message } : fehlerBild(e, kx.signal);
   const daten = fb.daten ?? {};
-  const louisBrach = fb.kuerzel === "abgebrochen" && DURCH_LOUIS.has(String(daten.durch));
-  const durchLouis = louisBrach && !opt.rezept;
+  const nutzerBrach = fb.kuerzel === "abgebrochen" && DURCH_NUTZER.has(String(daten.durch));
+  const durchNutzer = nutzerBrach && !opt.rezept;
   const gestoppt = fb.kuerzel === "abgebrochen" && daten.durch === DURCH_STOPP;
   const seit = schritteSeitMarke(m);
   const angewendet = p.schritte.slice(0, index).filter((x) => !("pruefe" in x)).length;
   let zurueckgesetzt = false;
   let grund: string | undefined;
-  if (seit === null) grund = "Louis hat bis vor den Stapel zurückgenommen";
+  if (seit === null) grund = "Der Nutzer hat bis vor den Stapel zurückgenommen";
   else if (!seit.length) zurueckgesetzt = true; // nichts geschehen: der Zustand ist der von vorher
-  else if (durchLouis) grund = "Louis hat übernommen (abgebrochen)";
+  else if (durchNutzer) grund = "Der Nutzer hat übernommen (abgebrochen)";
   else if (p.beiFehler === "stoppen" && !gestoppt) {
     grund = "beiFehler: stoppen";
     if (p.einSchritt !== false && !seit.some((x) => x.quelle === "nutzer")) mitHerkunft(opt.herkunft ?? fernHerkunft(kx), () => markeZusammenfassen(m, `${p.name ?? "Stapel"} (bis Schritt ${index})`));
   } else {
-    // Auch beim Rezept nie über Louis' Schritte von zwischendurch hinweg (z. B. während einer Pause) – nur sein eigenes
+    // Auch beim Rezept nie über die Schritte des Nutzers von zwischendurch hinweg (z. B. während einer Pause) – nur sein eigenes
     // Abspielen (auchNutzerZurueck) nimmt seine Herkunft mit
     const r = zurueckZurMarke(m, kx, opt.auchNutzerZurueck);
     zurueckgesetzt = r.ok;
@@ -440,9 +443,9 @@ function stapelFehler(e: unknown, index: number, p: Params<"stapel.ausfuehren">,
     stand: stand.peek(),
     ...(e instanceof PruefFehler && { ist: e.ist, soll: e.soll }),
   };
-  if (opt.rezept && louisBrach) return new FernFehler("abgebrochen", zurueckgesetzt ? "Abspielen abgebrochen – nichts geändert" : `Abspielen abgebrochen – ${folge}`, { durch: String(daten.durch), ausgang: zurueckgesetzt ? "abgebrochen" : "unbekannt", ...basis });
+  if (opt.rezept && nutzerBrach) return new FernFehler("abgebrochen", zurueckgesetzt ? "Abspielen abgebrochen – nichts geändert" : `Abspielen abgebrochen – ${folge}`, { durch: String(daten.durch), ausgang: zurueckgesetzt ? "abgebrochen" : "unbekannt", ...basis });
   // Abbruch des Aufrufs (Transport, eigene Frist): so melden, dass der Transport den Ausgang kennt
-  if (kx.signal.aborted && !durchLouis) {
+  if (kx.signal.aborted && !durchNutzer) {
     const ausgang = zurueckgesetzt ? "abgebrochen" : "unbekannt";
     if (eigeneFrist) return new FernFehler("zeitlimit", `Stapel nach ${zeitlimitS} s abgebrochen (Schritt ${index + 1}) – ${folge}`, { ms: zeitlimitS * 1000, ausgang, ...basis });
     return new FernFehler("abgebrochen", `Stapel abgebrochen (Schritt ${index + 1}) – ${folge}`, { durch: String(daten.durch ?? "client"), ausgang, ...basis });

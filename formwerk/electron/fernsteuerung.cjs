@@ -1,4 +1,4 @@
-// Fernsteuerung im Hauptprozess (kritik §4.6/§4.8): hängt den Fern-Transport (fern/server.cjs) an Formwerk.
+// Fernsteuerung im Hauptprozess: hängt den Fern-Transport (fern/server.cjs) an Formwerk.
 // - Oberfläche: ein eigener MessagePort je geladener Seite, vermittelt wie der Kern-Port (das Preload reicht ihn
 //   weiter, nur die Hauptseite unseres Fensters bekommt ihn). Lädt die Seite neu oder stürzt sie ab, enden offene
 //   Aufrufe mit oberflaeche_neu_geladen, und die neue Seite fordert einen neuen Port an. Eine verhinderte Navigation
@@ -7,8 +7,8 @@
 // - Hauptprozess-Methoden: projekt.oeffnen/einfuegen/speichern und export.datei lesen bzw. schreiben hier (den Pfad
 //   hat der Transport geprüft), die Bytes liefert bzw. lädt die Oberfläche (_intern.*); export mit jeObjekt legt je
 //   Teil eine Datei neben den Pfad. Fortschritt der Oberfläche ({art: "fortschritt"}) geht als $/fortschritt an die
-//   Verbindung des Aufrufs (F12 B5). ansicht.bild schreibt das PNG der
-//   Oberfläche (oder von capturePage), app.beenden hält Louis' Stopp/Pause ein (_intern.beendenFreigabe) und fragt
+//   Verbindung des Aufrufs. ansicht.bild schreibt das PNG der
+//   Oberfläche (oder von capturePage), app.beenden hält Stopp/Pause der Live-Leiste ein (_intern.beendenFreigabe) und fragt
 //   vorher nach Ungespeichertem, fenster.setzen holt das Fenster nach vorne bzw. setzt seine Größe. Die Params prüft
 //   die Oberfläche mit denselben zod-Schemas wie bei ihren eigenen Methoden (app.beenden und fenster.setzen prüfen
 //   selbst – sie gehen auch ohne Oberfläche).
@@ -20,7 +20,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { FernFehler, GRENZEN, methodeEintrag } = require("./fern/methoden.cjs");
-const { atomarSchreiben, dateiLesen, pfadPruefen } = require("./fern/pfade.cjs");
+const { dateiLesen, dateiSchreiben, pfadPruefen } = require("./fern/pfade.cjs");
 const { fernServerStarten, socketAusUmgebung } = require("./fern/server.cjs");
 
 const STATUS_MS = 3000; // _intern.status für hallo/status: lieber unvollständig als hängend
@@ -73,6 +73,14 @@ async function protokollLesen(datei, zeilen, filter) {
 
 const STEUERZEICHEN = /[\u0000-\u001f\u007f]/;
 
+// projekt.speichern: Das geöffnete Projekt stammt aus einer neueren Formwerk-Version (`neuer` nennt, was beim Speichern
+// verloren ginge – app/projekt.ts neuereVersion). Die eigene, vorhandene Datei ersetzt dann nur ein ausdrückliches
+// ueberschreiben:true; ein anderer pfad lässt sie stehen. Liefert den Fehler oder null.
+function neuereVersionSperre({ neuer, ueberschreiben, eigene, ziel }) {
+  if (typeof neuer !== "string" || !neuer || ueberschreiben || !eigene) return null;
+  return new FernFehler("datei_existiert", `${ziel} wird nicht ersetzt – ${neuer} Mit pfad unter einem anderen Namen speichern oder ueberschreiben:true.`, { pfad: ziel, grund: "neuere_version" });
+}
+
 /**
  * o.fenster() → BrowserWindow | null · o.vonUnsererSeite(frame) · o.protokoll(...teile) · o.TEST · o.UNSICHTBAR
  * o.umgebung  process.env beim Start (FORMWERK_FERN_SOCKET, FORMWERK_FERN_KENNUNG, XDG_RUNTIME_DIR …)
@@ -90,8 +98,17 @@ module.exports = function fernsteuerung(o) {
   const roheKennung = umgebung.FORMWERK_FERN_KENNUNG;
   const kennung = typeof roheKennung === "string" && roheKennung && roheKennung.length <= 200 && !STEUERZEICHEN.test(roheKennung) ? roheKennung : null;
   const nutzerdaten = app.getPath("userData");
-  // Fern darf weder ins Kern-Journal noch in die Absturz-Repros schreiben (sitzung-2 … neben einer zweiten Instanz)
-  const gesperrt = [path.join(nutzerdaten, "kern-repros"), path.join(nutzerdaten, "sitzung"), ...Array.from({ length: 15 }, (_, i) => path.join(nutzerdaten, `sitzung-${i + 2}`))];
+  // Fern darf weder ins Kern-Journal noch in die Absturz-Repros schreiben (sitzung-2 … neben einer zweiten Instanz) –
+  // und weder lesen noch schreiben in der Sitzungsablage (sitzung.cjs): über eine wartende Wiederherstellung entscheidet
+  // nur der Nutzer im Startfenster, den Autosave der laufenden Sitzung schreibt nur die Oberfläche. Die Liste gilt für
+  // jeden Dateizugriff per Fern (projekt.*, export.datei, datei.importieren, ansicht.bild).
+  const gesperrt = [
+    path.join(nutzerdaten, "kern-repros"),
+    path.join(nutzerdaten, "sitzung"),
+    ...Array.from({ length: 15 }, (_, i) => path.join(nutzerdaten, `sitzung-${i + 2}`)),
+    path.join(nutzerdaten, "autosave"),
+    path.join(nutzerdaten, "autosave-vorher"),
+  ];
 
   // ── Port zur Oberfläche ─────────────────────────────────────────────────────────────────────────────
   let port = null; // MessagePortMain der aktuellen Seite
@@ -163,7 +180,7 @@ module.exports = function fernsteuerung(o) {
     if (quelle !== port || !m || typeof m !== "object") return; // alter Port: die Aufrufe sind schon beendet
     if (m.art === "bereit") kernBereit = m.bereit === true;
     else if (m.art === "ergebnis" && offen.has(m.nr)) offen.get(m.nr).erfuellen(m.ergebnis);
-    // F12 B5: Fortschritt des Aufrufs → $/fortschritt an seine Verbindung (der Transport schickt ihn)
+    // Fortschritt des Aufrufs → $/fortschritt an seine Verbindung (der Transport schickt ihn)
     else if (m.art === "fortschritt" && offen.has(m.nr)) {
       try {
         offen.get(m.nr).fortschritt?.(typeof m.anteil === "number" ? m.anteil : undefined, String(m.text ?? ""));
@@ -250,6 +267,16 @@ module.exports = function fernsteuerung(o) {
     }
   };
   const mitPng = (png) => Buffer.from(png.buffer, png.byteOffset, png.byteLength);
+  // Schreiben einer Datei für einen Fernaufruf (fern/pfade.cjs dateiSchreiben: atomar; ein Fehler des Datenträgers
+  // kommt beim Client als befehl_fehler mit Klartext an) – ein Fehlschlag steht dazu im Protokoll
+  async function schreiben(ziel, daten, o) {
+    try {
+      await dateiSchreiben(ziel, daten, o);
+    } catch (e) {
+      if (e?.kuerzel === "befehl_fehler") protokoll("[fern]", "Schreiben gescheitert:", ziel, e.message);
+      throw e;
+    }
+  }
 
   // ── Hauptprozess-Methoden ──────────────────────────────────────────────────────────────────────────────
   const mainMethoden = {
@@ -261,7 +288,7 @@ module.exports = function fernsteuerung(o) {
       return anOberflaeche("_intern.projektLaden", { params, daten: new Uint8Array(daten) }, kontext);
     },
 
-    // F12 B6: Objekte eines Projekts als EIN Schritt in die Szene (neue Ids bei Kollision) – lesen wie oeffnen
+    // Objekte eines Projekts als EIN Schritt in die Szene (neue Ids bei Kollision) – lesen wie oeffnen
     async "projekt.einfuegen"(params, kontext) {
       await anOberflaeche("_intern.pruefen", { methode: "projekt.einfuegen", params }, kontext, { sofort: true });
       const daten = await dateiLesen(params.pfad);
@@ -290,20 +317,24 @@ module.exports = function fernsteuerung(o) {
           ueberschreiben = true;
         }
       } else {
-        if (!d.pfad) throw new FernFehler("pfad_unzulaessig", "Das Projekt wurde noch nie gespeichert – pfad angeben (z. B. „~/3D-Druck/teil.3mf“)");
+        if (!d.pfad) throw new FernFehler("pfad_unzulaessig", "Das Projekt wurde noch nie gespeichert – pfad angeben (z. B. „~/teile/teil.3mf“)");
         ziel = pfadPruefen(d.pfad, { zweck: "projekt", art: "schreiben", ueberschreiben: true, gesperrt, heim: os.homedir() }).pfad;
         ueberschreiben = true;
       }
       abbruchPruefen(kontext);
-      // Wie Speichern aus der Oberfläche: vorher Sicherungskopien der bisherigen Datei (Einstellung Allgemein → Sicherungskopien)
-      await require("./sicherungen.cjs").sicherungenAnlegen(ziel, d.sicherungen, protokoll);
-      await atomarSchreiben(ziel, d.daten, { ueberschreiben });
+      const sperre = neuereVersionSperre({ neuer: d.neuer, ueberschreiben: params.ueberschreiben === true, eigene: !!d.pfad && echt(d.pfad) === ziel && fs.existsSync(ziel), ziel });
+      if (sperre) throw sperre;
+      // Wie Speichern aus der Oberfläche: Sicherungskopien der bisherigen Datei (Einstellung Allgemein → Sicherungskopien)
+      // – erst, wenn die neue Datei vollständig bereitliegt; scheitert das Schreiben, rückt keine Sicherung weiter
+      let sicherung = null;
+      await schreiben(ziel, d.daten, { ueberschreiben, vorEinsetzen: async () => void (sicherung = await require("./sicherungen.cjs").sicherungenAnlegen(ziel, d.sicherungen, protokoll)) });
+      const warnung = sicherung?.art === "fehler" ? sicherung.text : null;
       try {
-        await anOberflaeche("_intern.projektGespeichert", { pfad: ziel, marke: d.marke }, ohneAbbruch(kontext));
+        await anOberflaeche("_intern.projektGespeichert", { pfad: ziel, marke: d.marke, ...(warnung && { warnung }) }, ohneAbbruch(kontext));
       } catch (e) {
         protokoll("[fern]", "gespeichert, aber die Oberfläche weiß es nicht:", ziel, e.message);
       }
-      return { pfad: ziel, bytes: d.daten.byteLength, objekte: d.objekte };
+      return { pfad: ziel, bytes: d.daten.byteLength, objekte: d.objekte, ...(warnung && { warnungen: [warnung] }) };
     },
 
     async "export.datei"(params, kontext) {
@@ -312,7 +343,7 @@ module.exports = function fernsteuerung(o) {
       const ueberschreiben = params.ueberschreiben === true;
       const objekte = Array.isArray(d.objekte) && d.objekte.length ? { objekte: d.objekte } : {};
       const rest = { format: d.format, koerper: d.koerper, ...(d.flach ? { flach: true } : {}), ...(d.hinweise?.length ? { hinweise: d.hinweise } : {}), ...objekte };
-      // F12 B6 jeObjekt: je Teil eine Datei neben pfad – <stamm>-<teil><endung>; erst alle prüfen, dann schreiben
+      // jeObjekt: je Teil eine Datei neben pfad – <stamm>-<teil><endung>; erst alle prüfen, dann schreiben
       if (Array.isArray(d.dateien) && d.dateien.length > 1) {
         const endung = path.extname(params.pfad);
         const stamm = path.join(path.dirname(params.pfad), path.basename(params.pfad, endung));
@@ -328,19 +359,19 @@ module.exports = function fernsteuerung(o) {
         let bytes = 0;
         for (let i = 0; i < ziele.length; i++) {
           abbruchPruefen(kontext);
-          await atomarSchreiben(ziele[i], d.dateien[i].daten, { ueberschreiben });
+          await schreiben(ziele[i], d.dateien[i].daten, { ueberschreiben });
           bytes += d.dateien[i].daten.byteLength;
         }
         return { pfad: ziele[0], dateien: ziele, bytes, ...rest };
       }
-      await atomarSchreiben(params.pfad, d.daten, { ueberschreiben });
+      await schreiben(params.pfad, d.daten, { ueberschreiben });
       // jeObjekt mit nur einem Teil: die eine Datei unter pfad – dateien nennt sie trotzdem (gleiche Form)
       return { pfad: params.pfad, bytes: d.daten.byteLength, ...(params.jeObjekt === true ? { dateien: [params.pfad] } : {}), ...rest };
     },
 
     async "ansicht.bild"(params, kontext) {
       let png, breite, hoehe, kamera;
-      let zusatz = {}; // F12 D4: kacheln, stand, warnungen der Oberfläche
+      let zusatz = {}; // kacheln, stand, warnungen der Oberfläche
       if (params.quelle === "fenster") {
         await anOberflaeche("_intern.pruefen", { methode: "ansicht.bild", params }, kontext, { sofort: true });
         ({ png, breite, hoehe } = await fensterFoto(params));
@@ -353,14 +384,14 @@ module.exports = function fernsteuerung(o) {
       abbruchPruefen(kontext);
       const ergebnis = { mime: "image/png", breite, hoehe, bytes: png.byteLength, kamera, ...zusatz };
       if (params.pfad !== undefined) {
-        await atomarSchreiben(params.pfad, png, { ueberschreiben: params.ueberschreiben === true });
+        await schreiben(params.pfad, png, { ueberschreiben: params.ueberschreiben === true });
         ergebnis.pfad = params.pfad;
       }
       if (params.pfad === undefined || params.daten === true) ergebnis.png = mitPng(png).toString("base64");
       return ergebnis;
     },
 
-    // F12 D5: die letzten Zeilen von formwerk.log – Heimordner als „~“, Zeilen gekürzt, nach Art gefiltert
+    // Die letzten Zeilen von formwerk.log – Heimordner als „~“, Zeilen gekürzt, nach Art gefiltert
     async "protokoll.lesen"(params) {
       const p = params ?? {};
       const fremd = Object.keys(p).filter((k) => k !== "zeilen" && k !== "filter");
@@ -377,7 +408,7 @@ module.exports = function fernsteuerung(o) {
         throw new FernFehler("params", "app.beenden nimmt nur verwerfen (true/false)", { probleme: [{ pfad: fremd[0] ?? "verwerfen", text: fremd.length ? "unbekannter Schlüssel" : "muss true oder false sein" }] });
       }
       if (port) {
-        // Louis' Stopp und Pause gelten auch hier (verwerfen hin oder her): erst die Oberfläche fragen
+        // Stopp und Pause der Live-Leiste gelten auch hier (verwerfen hin oder her): erst die Oberfläche fragen
         await anOberflaeche("_intern.beendenFreigabe", {}, kontext);
         const s = await anOberflaeche("_intern.status", {}, kontext, { sofort: true });
         if (s.projekt?.ungespeichert && p.verwerfen !== true) {
@@ -397,7 +428,7 @@ module.exports = function fernsteuerung(o) {
       if (fremd.length || (p.vorne !== undefined && typeof p.vorne !== "boolean") || !pixel("breite", 400) || !pixel("hoehe", 300) || (p.vorne === undefined && p.breite === undefined && p.hoehe === undefined)) {
         throw new FernFehler("params", "fenster.setzen nimmt vorne (true/false), breite (400–8192) und hoehe (300–8192) – mindestens eins", { probleme: [{ pfad: fremd[0] ?? "", text: fremd.length ? "unbekannter Schlüssel" : "vorne, breite oder hoehe angeben" }] });
       }
-      if (o.UNSICHTBAR) throw new FernFehler("verboten", "Die unsichtbare Instanz hat kein Fenster", { stattdessen: "formwerk_app ohne unsichtbar – Louis' Fenster" });
+      if (o.UNSICHTBAR) throw new FernFehler("verboten", "Die unsichtbare Instanz hat kein Fenster", { stattdessen: "formwerk_app ohne unsichtbar – das sichtbare Fenster" });
       const f = o.fenster();
       if (!f || f.isDestroyed()) throw keinFenster();
       if (p.breite !== undefined || p.hoehe !== undefined) {
@@ -563,3 +594,4 @@ module.exports = function fernsteuerung(o) {
     beenden,
   };
 };
+module.exports.neuereVersionSperre = neuereVersionSperre;

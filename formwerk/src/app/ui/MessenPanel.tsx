@@ -22,7 +22,7 @@ export const messenDa = (): boolean => !!letzterMesswert.value || masseVon(zusta
 
 export function MessenPanel() {
   const [, neu] = useState(0);
-  // Schluss-Review 1.1: die Infos aller gemessenen Körper zugleich halten (infos.ts infoLeser) – zwei große Körper
+  // die Infos aller gemessenen Körper zugleich halten (infos.ts infoLeser) – zwei große Körper
   // verdrängten sich sonst im Speicher gegenseitig, und das Panel fragte sie ohne Ende neu
   const [halter] = useState(() => ({}));
   useEffect(() => () => infosHalten(halter, []), []);

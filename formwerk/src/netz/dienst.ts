@@ -1,4 +1,4 @@
-// Oberflächenseite des Netz-Kerns (G11a): typisierte Anfragen als Promises. Im Browser/Electron an einen eigenen
+// Oberflächenseite des Netz-Kerns: typisierte Anfragen als Promises. Im Browser/Electron an einen eigenen
 // Worker (worker.ts), in Node (Tests, Skripte) direkt im selben Prozess.
 // - Eingänge werden kopiert, nie übertragen: Szenen-Netze sind geteilt und dürfen nicht „detached“ werden.
 // - Stürzt der Worker ab oder ist sein Speicher voll („speicher“), startet die nächste Anfrage einen frischen
@@ -10,6 +10,7 @@
 //   abgebrochen zu werden.
 
 import type { NetzAnfragen, NetzArt, NetzErgebnisse } from "./logik.ts";
+import { inGefuehrt } from "../befehle/fassung.ts";
 import { fehlerAusDaten, NetzFehler, type NetzFehlerDaten } from "./typen.ts";
 
 export type NetzFortschritt = (anteil: number, text: string) => void;
@@ -22,9 +23,16 @@ export interface NetzDienst {
 }
 
 type Antwort = { id: number; ok: true; ergebnis: unknown } | { id: number; ok: false; fehler: NetzFehlerDaten } | { id: number; fortschritt: number; text: string };
-type Wartend = { erfuellen: (e: unknown) => void; ablehnen: (e: Error) => void; fortschritt?: NetzFortschritt; nachricht: { id: number; art: NetzArt; daten: unknown } };
+type Wartend = { erfuellen: (e: unknown) => void; ablehnen: (e: Error) => void; fortschritt?: NetzFortschritt; nachricht: { id: number; art: NetzArt; daten: unknown; gefuehrt: boolean } };
 
 export const netzZaehler = { anfragen: 0, offen: 0, neustarts: 0 }; // für Tests und Diagnose
+
+// Werkstatt, Werkbank und Klassisch behalten ihre Wörter, „Geführt“ sagt es in Alltagssprache (befehle/fassung.ts). Die
+// Werkstatt-Texte stehen hier gesammelt – der Wächter für die Alltagssprache liest diese Konstante nicht.
+const WERKSTATT_TEXTE = {
+  absturz: (grund: string) => `Netz-Kern abgestürzt: ${grund || "Worker-Fehler"}`,
+  unlesbar: "Netz-Kern: Nachricht nicht lesbar",
+} as const;
 
 class WorkerDienst implements NetzDienst {
   private worker: Worker | null = null;
@@ -55,8 +63,8 @@ class WorkerDienst implements NetzDienst {
         x.ablehnen(f);
       }
     };
-    w.onerror = (ev) => this.neustart(new NetzFehler("unbekannt", `Netz-Kern abgestürzt: ${ev.message || "Worker-Fehler"}`, { reparierbar: false }));
-    w.onmessageerror = () => this.neustart(new NetzFehler("unbekannt", "Netz-Kern: Nachricht nicht lesbar", { reparierbar: false }));
+    w.onerror = (ev) => this.neustart(new NetzFehler("unbekannt", inGefuehrt() ? `Die Rechnung mit STL-Teilen ist abgestürzt: ${ev.message || "Fehler im Hintergrundprozess"}` : WERKSTATT_TEXTE.absturz(ev.message), { reparierbar: false }));
+    w.onmessageerror = () => this.neustart(new NetzFehler("unbekannt", inGefuehrt() ? "Die Rechnung mit STL-Teilen hat eine unlesbare Antwort geliefert" : WERKSTATT_TEXTE.unlesbar, { reparierbar: false }));
     this.worker = w;
     return w;
   }
@@ -96,7 +104,8 @@ class WorkerDienst implements NetzDienst {
       const abbruch = () => this.abbrechen(id);
       o.signal?.addEventListener("abort", abbruch, { once: true });
       const ende = () => o.signal?.removeEventListener("abort", abbruch);
-      const nachricht = { id, art, daten };
+      // Die Anordnung reist mit: Meldungen des Workers sagen es in „Geführt“ in Alltagssprache (befehle/fassung.ts)
+      const nachricht = { id, art, daten, gefuehrt: inGefuehrt() };
       this.wartend.set(id, { erfuellen: (e) => (ende(), erfuellen(e as NetzErgebnisse[A])), ablehnen: (e) => (ende(), ablehnen(e)), fortschritt: o.fortschritt, nachricht });
       netzZaehler.offen = this.wartend.size;
       this.holen().postMessage(nachricht);

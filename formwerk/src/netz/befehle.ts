@@ -1,7 +1,7 @@
-// Befehle für Netzkörper (G11b): Netz-Boolean (auch Körper ↔ Netz), Netz reparieren, Netz schneiden. Sie melden
+// Befehle für Netzkörper: Netz-Boolean (auch Körper ↔ Netz), Netz reparieren, Netz schneiden. Sie melden
 // sich selbst an (Eintrag + Ausführung), damit katalog.ts unberührt bleibt – start.tsx ruft netzBefehleAnmelden().
 // Fehler je Operand mit Reparatur-Angebot: ist ein Netz nicht dicht, fragt der Boolean „Reparieren und erneut
-// versuchen“ (R) statt still zu scheitern (Blender-Erkenntnis 02 §1.2, besser geführt).
+// versuchen“ (R) statt still zu scheitern (wie Blender, nur besser geführt).
 
 import { type Kontext, meldung } from "../befehle/rahmen.ts";
 import { befehl, befehlAnmelden, type Befehl } from "../befehle/register.ts";
@@ -9,17 +9,28 @@ import type { Vec3 } from "../kern2/protokoll.ts";
 import { NETZ_BOOLEAN_NAMEN, netzBoolean, type NetzObjekt, netzReparieren, netzSchneiden, reparaturText, type SchrittKontext } from "./objekte.ts";
 import { type BooleanNetzArt, NetzFehler } from "./typen.ts";
 import { UMWANDELN_BEFEHL, umwandelnBefehl } from "../umwandeln/befehl.ts";
+import { inGefuehrt } from "../befehle/fassung.ts";
+
+// Werkstatt, Werkbank und Klassisch behalten ihre Wörter, „Geführt“ sagt „STL-Teil“ (befehle/fassung.ts). Die
+// Werkstatt-Texte stehen hier gesammelt – der Wächter für die Alltagssprache liest diese Konstante nicht. Die
+// Beschreibungen für „Geführt“ stehen in befehle/alltag.ts.
+const WERKSTATT_TEXTE = {
+  zuWenige: "Mindestens zwei Körper oder Netze wählen – das erste ist das Ziel, die übrigen werden verbraucht",
+  hinweis: (art: string) => `Netz-${art}: Ergebnis ist ein Netzkörper – Enter übernimmt`,
+  mehrere: "Einen oder mehrere Netzkörper wählen",
+  einen: "Einen Netzkörper wählen",
+} as const;
 
 const schritt = (k: Kontext): SchrittKontext => ({ zustand: () => k.zustand(), uebernehmen: (n, z) => k.uebernehmen(n, z), signal: k.signal });
 const melden = (text: string) => void (meldung.value = { text, art: "info" });
 
 async function booleanBefehl(k: Kontext) {
   const ids = k.zustand().auswahl.objekte.filter((id) => ["koerper", "netz"].includes(k.zustand().szene.objekte.get(id)?.art ?? ""));
-  if (ids.length < 2) throw new NetzFehler("ungueltig", "Mindestens zwei Körper oder Netze wählen – das erste ist das Ziel, die übrigen werden verbraucht", { reparierbar: false });
+  if (ids.length < 2) throw new NetzFehler("ungueltig", inGefuehrt() ? "Mindestens zwei Körper oder STL-Teile wählen – das erste ist das Ziel, die übrigen werden verbraucht" : WERKSTATT_TEXTE.zuWenige, { reparierbar: false });
   let art: BooleanNetzArt = "abziehen";
   for (;;) {
     const r = await k.frage({
-      hinweis: `Netz-${NETZ_BOOLEAN_NAMEN[art]}: Ergebnis ist ein Netzkörper – Enter übernimmt`,
+      hinweis: inGefuehrt() ? `STL-Teile ${NETZ_BOOLEAN_NAMEN[art].toLowerCase()}: Ergebnis ist ein STL-Teil – Enter übernimmt` : WERKSTATT_TEXTE.hinweis(NETZ_BOOLEAN_NAMEN[art]),
       punkt: false,
       felder: [],
       fertigErlaubt: true,
@@ -59,7 +70,7 @@ async function booleanBefehl(k: Kontext) {
 async function reparierenBefehl(k: Kontext) {
   const z = k.zustand();
   const ids = z.auswahl.objekte.filter((id) => z.szene.objekte.get(id)?.art === "netz");
-  if (!ids.length) throw new NetzFehler("ungueltig", "Einen oder mehrere Netzkörper wählen", { reparierbar: false });
+  if (!ids.length) throw new NetzFehler("ungueltig", inGefuehrt() ? "Ein oder mehrere STL-Teile wählen" : WERKSTATT_TEXTE.mehrere, { reparierbar: false });
   const b = await netzReparieren(ids, { kontext: schritt(k) });
   const s = k.zustand().szene;
   melden([...b].map(([id, r]) => reparaturText(s.objekte.get(id)?.name ?? id, r)).join(" · "));
@@ -69,7 +80,7 @@ async function reparierenBefehl(k: Kontext) {
 async function schneidenBefehl(k: Kontext) {
   const z = k.zustand();
   const id = z.auswahl.objekte.find((x) => z.szene.objekte.get(x)?.art === "netz");
-  if (!id) throw new NetzFehler("ungueltig", "Einen Netzkörper wählen", { reparierbar: false });
+  if (!id) throw new NetzFehler("ungueltig", inGefuehrt() ? "Ein STL-Teil wählen" : WERKSTATT_TEXTE.einen, { reparierbar: false });
   const o = z.szene.objekte.get(id) as NetzObjekt;
   let achse: 0 | 1 | 2 = 2;
   const mitte = weltMitte(o);
@@ -126,7 +137,7 @@ export const NETZ_BEFEHLE: Befehl[] = [
     beschreibung: "Netzkörper an einer Ebene quer zu X, Y oder Z in zwei geschlossene Teile schneiden",
     ausfuehren: schneidenBefehl,
   },
-  // 0.96 STL → echter Körper (Plan §12 „mesh.convert“, src/umwandeln/)
+  // 0.96 STL → echter Körper (src/umwandeln/)
   {
     id: UMWANDELN_BEFEHL, name: "In Körper umwandeln", leistenName: "Um\u00adwandeln", gruppe: "koerper", typ: "werkzeug", kategorie: "netz", kontext: { rang: 34, wenn: ["netz"] }, symbol: "⬡", braucht: ["koerper"],
     suchbegriffe: ["stl zu koerper", "stl zu körper", "in koerper umwandeln", "netz zu koerper", "mesh to solid", "mesh convert", "convert", "umwandeln", "brep", "step aus stl", "flaechen erkennen", "zylinder erkennen", "kegel erkennen", "rundung erkennen", "rueckfuehren", "reverse engineering", "stl", "mesh"],

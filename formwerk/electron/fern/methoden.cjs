@@ -1,10 +1,11 @@
 // Fern-Vertrag, Hauptprozess-Seite: Methoden-Allowlist (Ort, Schlange, Zeitlimits, Dateipfade), Fehlercodes und
 // Grenzen. Reines CommonJS ohne Electron – Server, Kleber (fernsteuerung.cjs), CLI und MCP lesen dieselbe Tabelle.
-// Version 2 (F12, druckerfrei) wird nur additiv erweitert (wie Kern-Protokoll v2): neue Methoden und Codes ja,
-// Umnummerieren nie; neue optionale Params an bestehenden Methoden nur mit einem Eintrag in FAEHIGKEITEN.
+// Version 3 (druckerfrei, neutrale Namen auf der Leitung; v2 benannte zwei Live-Felder nach einer Person) wird nur additiv
+// erweitert (wie Kern-Protokoll v2): neue Methoden und Codes ja, Umnummerieren nie – jede andere Änderung hebt die Nummer;
+// ein Client mit anderer Nummer wird bei hallo abgewiesen (Code version); neue optionale Params an bestehenden Methoden nur mit einem Eintrag in FAEHIGKEITEN.
 "use strict";
 
-const FERN_PROTOKOLL = 2;
+const FERN_PROTOKOLL = 3;
 // „methode.param“ je neuem optionalem Param ab 2.0 – gleich FAEHIGKEITEN in src/fern/protokoll.ts (hallo, Sidecar)
 const FAEHIGKEITEN = Object.freeze([
   "szene.lesen.seit",
@@ -31,20 +32,20 @@ const FAEHIGKEITEN = Object.freeze([
   "datei.importieren.bildAls",
   "export.datei.umfang",
   "export.datei.jeObjekt",
-  // D (0.8.7)
+  // Lesen und Prüfbilder (0.8.7)
   "objekt.info.ids",
   "objekt.info.schema",
   "objekt.info.fangpunkte",
   "teile.suchen.topologie",
   "ansicht.bild.pruefbild",
   "meldungen.lesen.filter",
-  // E (0.8.8 Live-Modus)
+  // Live-Modus (0.8.8)
   "befehl.ausfuehren.notiz",
   "erzeuger.setzen.notiz",
-  "teile.suchen.elemente", // F11 B7: Skizzenelemente als Teile
-  // 0.9.1: Louis hat im Chat gewählt – die App führt die Übergabe aus wie aus der Leiste
+  "teile.suchen.elemente", // 0.9: Skizzenelemente als Teile
+  // 0.9.1: Wahl im Chat – die App führt die Übergabe aus wie aus der Leiste
   "live.uebergabe.wahl",
-  "teile.suchen.regeln", // K2: Bedingungen/Maße suchen, parameter für messen.mass und skizze.getrieben
+  "teile.suchen.regeln", // 0.9.2: Bedingungen/Maße suchen, parameter für messen.mass und skizze.getrieben
   "objekt.aendern.darstellung", // 1.1: Hüllkörper zeigen (große Baugruppen)
 ]);
 
@@ -95,11 +96,13 @@ const FEHLER = Object.freeze({
   oberflaeche_neu_geladen: -32018, // Port während des Aufrufs geschlossen
   ueberlastet: -32019, // zu viele offene Aufrufe oder Verbindungen; data.grenze
   nicht_bereit: -32020, // Oberfläche da, aber Kern startet noch; data.hinweis
-  // v2 (F12 §2.3)
-  pausiert: -32021, // Louis hat Claude angehalten (Live-Leiste)
-  gestoppt: -32022, // Louis hat Claude gestoppt
+  // seit Fern-Protokoll 2
+  pausiert: -32021, // der Nutzer hat den Client angehalten (Live-Leiste)
+  gestoppt: -32022, // der Nutzer hat den Client gestoppt
   stapel_fehler: -32023, // data.index, zurueckgesetzt, angewendet, nichtGelaufen
   mehrdeutig: -32024, // data.kandidaten
+  // seit Fern-Protokoll 3
+  version: -32025, // hallo: der Client spricht eine andere Protokollnummer (data.protokoll, data.erwartet, data.app, data.hinweis)
 });
 const KUERZEL_ZU = new Map(Object.entries(FEHLER).map(([k, n]) => [n, k]));
 
@@ -146,8 +149,8 @@ function fehlerAusAntwort(error) {
 // zeitlimitMs / maxZeitlimitMs: Standard und Obergrenze für params._meta.zeitlimitMs
 // datei    Pfad-Parameter, den der Server vor dem Ausführen mit pfade.cjs prüft und durch den geprüften,
 //          absoluten Pfad ersetzt (zweck → erlaubte Endungen, art lesen|schreiben, pflicht)
-// Umfang v2 (F12 §2.2), B additiv (Objekt, Verlauf, Stapel, Ereignisse, Projekt), D additiv (Messen, Anzeige, Log).
-// E additiv: live.*; später rezept.* … – bis dahin antworten sie mit methode_unbekannt.
+// Umfang Fern-Protokoll 2, additiv erweitert: Objekt, Verlauf, Stapel, Ereignisse, Projekt; Messen, Anzeige, Log;
+// Live-Modus (live.*), Rezepte (rezept.*). Was nicht in der Tabelle steht, antwortet mit methode_unbekannt.
 const s = 1000;
 const eintrag = (ziel, schlange, zeitlimitMs, maxZeitlimitMs, datei) =>
   Object.freeze({ ziel, schlange, zeitlimitMs, maxZeitlimitMs, ...(datei ? { datei: Object.freeze(datei) } : {}) });
@@ -184,17 +187,17 @@ const METHODEN = Object.freeze({
   "ansicht.bild": eintrag("main", true, 30 * s, 120 * s, { param: "pfad", zweck: "bild", art: "schreiben", pflicht: false }),
   "ansicht.kamera": eintrag("renderer", true, 10 * s, 30 * s),
   "meldungen.lesen": eintrag("renderer", false, 15 * s, 60 * s),
-  // Erzeuger (G1) – Ausführung in der Oberfläche
+  // Erzeuger – Ausführung in der Oberfläche
   "erzeuger.schema": eintrag("renderer", false, 15 * s, 60 * s),
   "erzeuger.anlegen": eintrag("renderer", true, 120 * s, 600 * s),
   "erzeuger.setzen": eintrag("renderer", true, 120 * s, 600 * s),
-  // B (F12): Objekt, Verlauf, Stapel, Ereignisse, Projekt
+  // Objekt, Verlauf, Stapel, Ereignisse, Projekt
   "objekt.aendern": eintrag("renderer", true, 30 * s, 120 * s),
   "verlauf.liste": eintrag("renderer", false, 15 * s, 60 * s),
   "verlauf.marke": eintrag("renderer", true, 10 * s, 30 * s),
   "verlauf.zuruecksetzen": eintrag("renderer", true, 10 * s, 30 * s),
   "stapel.ausfuehren": eintrag("renderer", true, 600 * s, 900 * s),
-  // F (F12): Rezepte – Ausführung in der Oberfläche, das Regal liest sie über den Preload (Nutzerordner)
+  // Rezepte – Ausführung in der Oberfläche, das Regal liest sie über den Preload (Nutzerordner)
   "rezept.anlegen": eintrag("renderer", true, 300 * s, 900 * s),
   "rezept.aufnehmen": eintrag("renderer", true, 10 * s, 30 * s),
   "rezept.beenden": eintrag("renderer", true, 120 * s, 600 * s),
@@ -209,15 +212,15 @@ const METHODEN = Object.freeze({
   "projekt.einfuegen": eintrag("main", true, 300 * s, 900 * s, { param: "pfad", zweck: "projekt", art: "lesen", pflicht: true }),
   "projekt.zuletzt": eintrag("renderer", false, 10 * s, 30 * s),
   "projekt.wiederherstellen": eintrag("renderer", true, 300 * s, 900 * s),
-  // D (F12): Messen (lesend, frei), Anzeige in Louis' Ansicht (Schlange wie die Kamera), Logdatei (Kleber)
+  // Messen (lesend, frei), Anzeige in der sichtbaren Ansicht (Schlange wie die Kamera), Logdatei (Kleber)
   "messen": eintrag("renderer", false, 60 * s, 300 * s),
   "ansicht.anzeige": eintrag("renderer", true, 10 * s, 30 * s),
   "protokoll.lesen": eintrag("main", false, 5 * s, 30 * s),
-  // E (F12): Live-Modus – frei, sie wirken nur auf die Anzeige (uebergabe wartet bis 120 s auf Louis' Wahl)
+  // Live-Modus – frei, sie wirken nur auf die Anzeige (uebergabe wartet bis 120 s auf die Wahl in der Leiste)
   "live.lesen": eintrag("renderer", false, 10 * s, 30 * s),
   "live.setzen": eintrag("renderer", false, 10 * s, 30 * s),
   "live.auftrag": eintrag("renderer", false, 10 * s, 30 * s),
-  "live.freigeben": eintrag("renderer", false, 120 * s, 300 * s), // wartet auf Louis' Ja in der Leiste
+  "live.freigeben": eintrag("renderer", false, 120 * s, 300 * s), // wartet auf das Ja in der Leiste
   "live.uebergabe": eintrag("renderer", false, 130 * s, 150 * s, { param: "pfad", zweck: "projekt", art: "lesen", pflicht: true }),
   // 1.1: Kollisionen ganzer Szenen (lesend und frei)
   "kollisionen.pruefen": eintrag("renderer", false, 120 * s, 600 * s),

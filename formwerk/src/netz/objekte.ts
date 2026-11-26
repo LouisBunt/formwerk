@@ -1,8 +1,8 @@
-// Netzkörper in der Szene (G11b): anlegen, Boolean (Netz ∪ Netz, Körper ↔ Netz), reparieren, an einer Ebene
+// Netzkörper in der Szene: anlegen, Boolean (Netz ∪ Netz, Körper ↔ Netz), reparieren, an einer Ebene
 // schneiden – je ein Verlaufsschritt (Rückgängig wie überall). Löschen, Duplizieren, Verschieben und Speichern
 // laufen über die allgemeinen Wege (Objektart „netz“, Platzierung, projekt.ts).
 //
-// ── API für F0-2 (Import) ────────────────────────────────────────────────────────────────────────────────────
+// ── API für den Import ───────────────────────────────────────────────────────────────────────────────────────
 //   netzAnlegen(name, positionen, indizes?, { platzierung?, gruppe?, auswaehlen?, schritt?, kontext?, signal? })
 //     → Promise<string>  (Objekt-Id; ein Verlaufsschritt „<name> anlegen“ bzw. `schritt`)
 //   - positionen: Float32Array x y z je Punkt (mm, Z oben – Achsen/Einheit vorher umrechnen),
@@ -24,6 +24,21 @@ import { meldung } from "../befehle/rahmen.ts";
 import { netzDienst } from "./dienst.ts";
 import { maengelText } from "./netz.ts";
 import { type BooleanNetzArt, NetzFehler, type NetzBericht, type NetzDaten, type NetzOperand, type ReparaturBericht } from "./typen.ts";
+import { inGefuehrt } from "../befehle/fassung.ts";
+
+// Werkstatt, Werkbank und Klassisch behalten ihre Wörter, „Geführt“ sagt „STL-Teil“ (befehle/fassung.ts). Die
+// Werkstatt-Texte stehen hier gesammelt – der Wächter für die Alltagssprache liest diese Konstante nicht.
+const WERKSTATT_TEXTE = {
+  offen: (name: string, maengel: string) => `„${name}“ ist nicht dicht: ${maengel} – „Netz reparieren“ schließt das meist`,
+  keinNetz: (name: string) => `„${name}“ ist kein Körper und kein Netz`,
+  zuWenige: "Mindestens zwei Körper oder Netze wählen – das erste ist das Ziel",
+  masseWeg: (masse: string, ziel: string) => `${masse} auf „${ziel}“ entfernt – das Ergebnis ist ein Netzkörper`,
+  keinNetzGewaehlt: "Kein Netzkörper gewählt",
+  reparieren: (n: number) => `${n} Netze reparieren`,
+  entartet: "entartete/doppelte Dreiecke entfernt",
+  nurNetze: "Nur Netzkörper lassen sich so schneiden",
+  schneidetNicht: "Die Ebene schneidet das Netz nicht",
+} as const;
 
 export type NetzObjekt = Extract<SzObjekt, { art: "netz" }>;
 type Teil = Extract<SzObjekt, { art: "koerper" | "netz" }>;
@@ -65,7 +80,7 @@ export function netzObjekt(name: string, netz: NetzDaten, o: { platzierung?: Mat
 // Text für eine Meldung, wenn ein Netz nicht geschlossen ist (sonst null)
 export function maengelMeldung(name: string, b: Pick<NetzBericht, "offeneKanten" | "mehrfachKanten" | "falscheKanten" | "geschlossen" | "volumen">): string | null {
   const m = maengelText(b);
-  return m ? `„${name}“ ist nicht dicht: ${m} – „Netz reparieren“ schließt das meist` : null;
+  return m ? (inGefuehrt() ? `„${name}“ ist nicht dicht: ${m} – Reparieren schließt das meist` : WERKSTATT_TEXTE.offen(name, m)) : null;
 }
 
 export async function netzAnlegen(
@@ -106,7 +121,7 @@ function teileHolen(s: Szene, ids: readonly string[]): Teil[] {
   for (const id of ids) {
     const o = s.objekte.get(id);
     if (!o) throw new NetzFehler("ungueltig", `Objekt ${id} gibt es nicht`, { reparierbar: false });
-    if (o.art !== "koerper" && o.art !== "netz") throw new NetzFehler("ungueltig", `„${o.name}“ ist kein Körper und kein Netz`, { reparierbar: false });
+    if (o.art !== "koerper" && o.art !== "netz") throw new NetzFehler("ungueltig", inGefuehrt() ? `„${o.name}“ ist weder ein Körper noch ein STL-Teil` : WERKSTATT_TEXTE.keinNetz(o.name), { reparierbar: false });
     teile.push(o);
   }
   return teile;
@@ -115,7 +130,7 @@ function teileHolen(s: Szene, ids: readonly string[]): Teil[] {
 // Rechnet den Boolean (ohne die Szene zu ändern). Körper werden tesselliert (Qualität „export“), alles in die Lage
 // des Ziels gebracht. Ein Fehler nennt den Operanden beim Namen (NetzFehler.operand = Index in ids).
 export async function netzBooleanRechnen(s: Szene, art: BooleanNetzArt, ids: readonly string[], o: { signal?: AbortSignal } = {}): Promise<{ netz: NetzDaten; ziel: Teil; werkzeuge: Teil[] }> {
-  if (ids.length < 2) throw new NetzFehler("ungueltig", "Mindestens zwei Körper oder Netze wählen – das erste ist das Ziel", { reparierbar: false });
+  if (ids.length < 2) throw new NetzFehler("ungueltig", inGefuehrt() ? "Mindestens zwei Körper oder STL-Teile wählen – das erste ist das Ziel" : WERKSTATT_TEXTE.zuWenige, { reparierbar: false });
   const teile = teileHolen(s, ids);
   const ziel = teile[0];
   const inv = invers(ziel.platzierung);
@@ -132,7 +147,7 @@ export async function netzBooleanRechnen(s: Szene, art: BooleanNetzArt, ids: rea
   } catch (e) {
     if (e instanceof NetzFehler && e.operand !== undefined && teile[e.operand]) {
       const t = teile[e.operand];
-      const text = e.message.replace(/^Eingang \d+/, `„${t.name}“`);
+      const text = e.message.replace(/^(?:Eingang|Teil) \d+/, `„${t.name}“`); // manifold.ts: „Eingang n“ (Werkstatt) bzw. „Teil n“ („Geführt“)
       throw new NetzFehler(e.art, text, { operand: e.operand, reparierbar: e.reparierbar && t.art === "netz" });
     }
     throw e;
@@ -163,8 +178,8 @@ export async function netzBoolean(art: BooleanNetzArt, ids: readonly string[], o
   if (masse) {
     // zusammen mit dem, was uebernehmen eben selbst gemeldet hat (Druckhilfe-Regeln)
     const regeln = meldung.peek() !== vorher ? meldung.peek() : null;
-    const text = `${masse === 1 ? "Ein Maß" : `${masse} Maße`} auf „${r.ziel.name}“ entfernt – das Ergebnis ist ein Netzkörper`;
-    // Stufe und Ort einer Warnung bleiben (API-Review 1.1), nur der Text kommt dazu
+    const text = inGefuehrt() ? `${masse === 1 ? "Ein Maß" : `${masse} Maße`} auf „${r.ziel.name}“ entfernt – das Ergebnis ist ein STL-Teil` : WERKSTATT_TEXTE.masseWeg(masse === 1 ? "Ein Maß" : `${masse} Maße`, r.ziel.name);
+    // Stufe und Ort einer Warnung bleiben, nur der Text kommt dazu
     meldung.value = regeln ? { ...regeln, text: `${text} · ${regeln.text}` } : { text, art: "info" };
   }
   return r.ziel.id;
@@ -174,7 +189,7 @@ export async function netzBoolean(art: BooleanNetzArt, ids: readonly string[], o
 export async function netzReparieren(ids: readonly string[], o: { kontext?: SchrittKontext } = {}): Promise<Map<string, ReparaturBericht>> {
   const kx = o.kontext ?? global;
   const netze = ids.map((id) => kx.zustand().szene.objekte.get(id)).filter((x): x is NetzObjekt => x?.art === "netz");
-  if (!netze.length) throw new NetzFehler("ungueltig", "Kein Netzkörper gewählt", { reparierbar: false });
+  if (!netze.length) throw new NetzFehler("ungueltig", inGefuehrt() ? "Kein STL-Teil gewählt" : WERKSTATT_TEXTE.keinNetzGewaehlt, { reparierbar: false });
   const aus = new Map<string, ReparaturBericht>();
   const neu = new Map<string, NetzDaten>();
   for (const n of netze) {
@@ -189,7 +204,7 @@ export async function netzReparieren(ids: readonly string[], o: { kontext?: Schr
     const x = s.objekte.get(id);
     if (x?.art === "netz") s = mitObjekt(s, { ...x, netz });
   }
-  kx.uebernehmen(netze.length === 1 ? `${netze[0].name} reparieren` : `${netze.length} Netze reparieren`, { szene: s, auswahl: z.auswahl });
+  kx.uebernehmen(netze.length === 1 ? `${netze[0].name} reparieren` : inGefuehrt() ? `${netze.length} STL-Teile reparieren` : WERKSTATT_TEXTE.reparieren(netze.length), { szene: s, auswahl: z.auswahl });
   return aus;
 }
 
@@ -197,7 +212,7 @@ export async function netzReparieren(ids: readonly string[], o: { kontext?: Schr
 export function reparaturText(name: string, b: ReparaturBericht): string {
   const s = b.schritte, teile: string[] = [];
   const z = (n: number, t: string) => n && teile.push(`${n.toLocaleString("de-DE")} ${t}`);
-  z(s.aufbereitung.degeneriert + s.aufbereitung.doppelt, "entartete/doppelte Dreiecke entfernt");
+  z(s.aufbereitung.degeneriert + s.aufbereitung.doppelt, inGefuehrt() ? "defekte oder doppelte Dreiecke entfernt" : WERKSTATT_TEXTE.entartet);
   z(s.innenflaechen, "Innenflächen entfernt");
   z(s.nahGeschweisst, "Punkte verschweißt");
   z(s.flach, "flache Dreiecke aufgelöst");
@@ -214,14 +229,14 @@ export function reparaturText(name: string, b: ReparaturBericht): string {
 export async function netzSchneiden(id: string, ebene: { punkt: Vec3; normale: Vec3 }, o: { kontext?: SchrittKontext } = {}): Promise<string[]> {
   const kx = o.kontext ?? global;
   const n = kx.zustand().szene.objekte.get(id);
-  if (n?.art !== "netz") throw new NetzFehler("ungueltig", "Nur Netzkörper lassen sich so schneiden", { reparierbar: false });
+  if (n?.art !== "netz") throw new NetzFehler("ungueltig", inGefuehrt() ? "Nur STL-Teile lassen sich so schneiden" : WERKSTATT_TEXTE.nurNetze, { reparierbar: false });
   const m = n.platzierung;
   // n·(M y) = n·p  ⇔  (Mᵀ n)·y = n·p − n·t
   const nw = ebene.normale;
   const lokal: Vec3 = [m[0] * nw[0] + m[1] * nw[1] + m[2] * nw[2], m[4] * nw[0] + m[5] * nw[1] + m[6] * nw[2], m[8] * nw[0] + m[9] * nw[1] + m[10] * nw[2]];
   const abstand = nw[0] * (ebene.punkt[0] - m[12]) + nw[1] * (ebene.punkt[1] - m[13]) + nw[2] * (ebene.punkt[2] - m[14]);
   const r = await netzDienst().anfrage("schneiden", { netz: n.netz, ebene: { normale: lokal, abstand } }, { signal: kx.signal });
-  if (!r.oben || !r.unten) throw new NetzFehler("leer", "Die Ebene schneidet das Netz nicht", { reparierbar: false });
+  if (!r.oben || !r.unten) throw new NetzFehler("leer", inGefuehrt() ? "Die Ebene schneidet das STL-Teil nicht" : WERKSTATT_TEXTE.schneidetNicht, { reparierbar: false });
   const z = kx.zustand();
   // Erst die Hälften anlegen, dann das Original löschen (wie der Zerleger): liegt es allein in seiner Gruppe, bliebe die
   // sonst leer zurück und fiele weg – die Hälften zeigten auf eine Gruppe, die es nicht mehr gibt

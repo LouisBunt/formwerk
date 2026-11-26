@@ -123,15 +123,27 @@ TopoDS_Shape Kernel::tagged(Id h, Id tag) const {
   throw Error("nicht_gefunden", "Der Flächen- oder Kantentag ist unbekannt.");
 }
 Id Kernel::add(const TopoDS_Shape &shape, const std::vector<Source> &sources,
-               Json *history, bool newLines) {
+               Json *history, bool newLines, bool checked) {
   checkCancelled();
-  valid(shape);
+  if (!checked)
+    valid(shape);
+  else if (shape.IsNull())
+    throw Error("geometrie_fehlgeschlagen",
+                "OpenCascade hat keine gültige Geometrie erzeugt.");
   Entry out;
   out.shape = shape;
   TopExp::MapShapes(shape, TopAbs_FACE, out.faces);
   TopExp::MapShapes(shape, TopAbs_EDGE, out.edges);
   out.faceTags.resize(out.faces.Extent());
   out.edgeTags.resize(out.edges.Extent());
+  // Jede Fläche und Kante bekommt höchstens einen neuen Tag. Reicht der Zahlenbereich dafür nicht, lieber absagen als
+  // überlaufen: ein übergelaufener Zähler vergäbe Tags doppelt. Der letzte vergebene Tag ist 2^32 − 3 – der höchste, den
+  // lesen wieder annimmt (danach stünde sein Zähler am Ende des Bereichs).
+  if (uint64_t(nextTag) + uint64_t(out.faces.Extent()) + uint64_t(out.edges.Extent()) >
+      uint64_t(std::numeric_limits<Id>::max()) - 1)
+    throw Error("geometrie_fehlgeschlagen",
+                "Die Nummern für Flächen und Kanten sind aufgebraucht – dieses Teil lässt sich nicht weiter "
+                "bearbeiten.");
   Json mapping = Json::array(), generated = Json::array();
   struct Old {
     Id tag;
@@ -241,6 +253,10 @@ void Kernel::checkCancelled() const {
 Json Kernel::request(const std::string &art, const Json &d,
                      const Handle(Message_ProgressIndicator) &indicator) {
   const Id first = checkpoint();
+  // Tags, die eine abgesagte Anfrage vergeben hat, gehören nur zu Körpern, die sie gleich wieder verwirft: Der Zähler
+  // geht auf den Stand vor der Anfrage zurück. Sonst verbrauchte ein Import mehrerer Teile oder eine Teilung in
+  // Regionen, die am Ende des Tag-Bereichs scheitert, die Tags der früheren Teile. Anfragen laufen nacheinander.
+  const Id firstTag = tagCheckpoint();
   Message_ProgressScope requestScope(Message_ProgressIndicator::Start(indicator),
                                      "Anfrage", art == "hochziehen" &&
                                      d.is_object() && d.contains("boolean") ? 2 : 1);
@@ -255,6 +271,7 @@ Json Kernel::request(const std::string &art, const Json &d,
     const bool cancelled = requestScope.UserBreak();
     scope = nullptr;
     discard(first, checkpoint());
+    nextTag = firstTag;
     if (cancelled)
       throw Error("abgebrochen", "Die Anfrage wurde abgebrochen.");
     throw;
@@ -309,7 +326,8 @@ Json Kernel::dispatch(const std::string &art, const Json &d) {
       return {{"freigegeben", before - entries.size()},
               {"verbleibend", entries.size()}};
     }
-    if (art == "info" || art == "messen" || art == "tessellieren")
+    if (art == "info" || art == "huelle" || art == "messen" ||
+        art == "tessellieren")
       return inspect(art, d);
     if (art == "schreiben" || art == "lesen" || art == "importieren" ||
         art == "exportieren")

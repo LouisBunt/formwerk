@@ -1,5 +1,5 @@
-// Live-Modus mit Zeiger (F12 E, L6) – der Kern, DOM-frei: Tempo und Budgets, das Vorspiel (Werkzeug, Picks, Zahlen) als
-// Etappen für eine Bühne, Pause/Stopp/Auto-Pause (Louis' Vorrang), die Liste der Schritte mit „bis hier zurück“, der
+// Live-Modus mit Zeiger – der Kern, DOM-frei: Tempo und Budgets, das Vorspiel (Werkzeug, Picks, Zahlen) als
+// Etappen für eine Bühne, Pause/Stopp/Auto-Pause (der Nutzer hat Vorrang), die Liste der Schritte mit „bis hier zurück“, der
 // Auftrag und die Übergabe aus der unsichtbaren Instanz. Die Bühne (app/live/buehne.ts) zeichnet; Tests setzen eine
 // Attrappe (scripts/live-test.ts) – sie zählt die geplanten Zeiten, ohne zu warten.
 //
@@ -36,7 +36,7 @@ import {
 export { LIVE_TEMPOS };
 export type { LiveTempo };
 
-// ── Tempo (E2) ───────────────────────────────────────────────────────────────────────────────────────────
+// ── Tempo ───────────────────────────────────────────────────────────────────────────────────────────
 
 export interface TempoWerte {
   gleitenMs: number; // ein Weg des Zeigers
@@ -54,7 +54,7 @@ export const TEMPO: Readonly<Record<LiveTempo, TempoWerte>> = Object.freeze({
   sofort: { gleitenMs: 0, klickMs: 0, tippenZeichenProS: Infinity, nachMs: 0, budgetMs: 0, stapelSchrittMs: 0, stapelGesamtMs: 0 },
 });
 
-// Zeiten, die Tests verkürzen (Spezifikation: Pause 30 s, Auto-Pause ohne Frist, Übergabe 120 s, Zeigerrest 20 s)
+// Zeiten, die Tests verkürzen (Vorgaben: Pause 30 s, Auto-Pause ohne Frist, Übergabe 120 s, Zeigerrest 20 s)
 export const ZEITEN = { pauseMaxMs: 30_000, uebergabeMs: 120_000, serieRuheMs: 20_000, freigabeMs: 120_000 };
 
 export const LIVE_STANDARD: LiveEinstellung = Object.freeze({ zeiger: true, tempo: "normal", leiste: true, kameraFolgen: false, autoPause: true });
@@ -93,7 +93,7 @@ export interface Buehne extends Umgebung {
   ausfuehren(e: Etappe, signal: AbortSignal): Promise<void>;
   // Nach dem Vorspiel: Zeiger blendet sich aus
   ende(): void;
-  // E2 Kamera folgen: neue Objekte weich einpassen
+  // Kamera folgen: neue Objekte weich einpassen
   kameraFolgen?(ids: readonly string[]): void;
   reduzierteBewegung?(): boolean;
 }
@@ -103,9 +103,9 @@ export interface Buehne extends Umgebung {
 export const liveBuehne = signal<Buehne | null>(null);
 export const liveAktiv = computed(() => liveBuehne.value !== null);
 export const liveKonfig = signal<LiveEinstellung>({ ...LIVE_STANDARD });
-// Einstellungen, die Louis selbst in der Leiste gewählt hat – Claude ändert sie nicht (E2: „seine Wahl gewinnt“)
-export const liveLouis = signal<ReadonlySet<keyof LiveEinstellung>>(new Set());
-export const livePause = signal<{ grund: "louis" | "auto"; seit: number; stand: number } | null>(null);
+// Einstellungen, die der Nutzer selbst in der Leiste gewählt hat – Claude ändert sie nicht („seine Wahl gewinnt“)
+export const liveNutzerWahl = signal<ReadonlySet<keyof LiveEinstellung>>(new Set());
+export const livePause = signal<{ grund: "nutzer" | "auto"; seit: number; stand: number } | null>(null);
 export const liveGestoppt = signal(false);
 export interface LiveAuftrag {
   titel: string;
@@ -123,47 +123,47 @@ export interface LiveLaeuft {
   stapel?: { index: number; von: number };
 }
 export const liveLaeuft = signal<LiveLaeuft | null>(null);
-export const liveAktivitaet = signal(0); // Date.now() der letzten Arbeit von Claude (Leiste: nach 20 s ohne Auftrag und ohne verbundenen Client aus; 0 = von Louis geschlossen)
+export const liveAktivitaet = signal(0); // Date.now() der letzten Arbeit von Claude (Leiste: nach 20 s ohne Auftrag und ohne verbundenen Client aus; 0 = vom Nutzer geschlossen)
 export const liveVorspielt = signal(0); // laufende Vorspiele (Auto-Pause greift nur dann)
 export const liveGehalten = signal(0); // Aufrufe, die an der Pause warten
 
 // Wird die Wahl in der Leiste gespeichert (Einstellungen)? Setzt die App.
-let konfigSpeichern: ((louis: Partial<LiveEinstellung>) => void) | null = null;
+let konfigSpeichern: ((wahl: Partial<LiveEinstellung>) => void) | null = null;
 
-export function liveKonfigSetzen(teil: Partial<LiveEinstellung>, von: "louis" | "fern"): { ignoriert: { was: string; grund: string }[] } {
+export function liveKonfigSetzen(teil: Partial<LiveEinstellung>, von: "nutzer" | "fern"): { ignoriert: { was: string; grund: string }[] } {
   const ignoriert: { was: string; grund: string }[] = [];
   const neu: LiveEinstellung = { ...liveKonfig.peek() };
-  const louis = new Set(liveLouis.peek());
+  const eigene = new Set(liveNutzerWahl.peek());
   for (const [k, v] of Object.entries(teil) as [keyof LiveEinstellung, never][]) {
     if (v === undefined) continue;
-    if (von === "fern" && louis.has(k)) {
-      ignoriert.push({ was: k, grund: "Louis hat das selbst in der Leiste gewählt" });
+    if (von === "fern" && eigene.has(k)) {
+      ignoriert.push({ was: k, grund: "Der Nutzer hat das selbst in der Leiste gewählt" });
       continue;
     }
     (neu as unknown as Record<string, unknown>)[k] = v;
-    if (von === "louis") louis.add(k);
+    if (von === "nutzer") eigene.add(k);
   }
-  if (von === "louis") liveLouis.value = louis;
+  if (von === "nutzer") liveNutzerWahl.value = eigene;
   const geaendert = JSON.stringify(neu) !== JSON.stringify(liveKonfig.peek());
   liveKonfig.value = neu;
-  // Gespeichert wird nur, was Louis selbst gewählt hat – Claudes flüchtige Wahl (live.setzen) bleibt in dieser Sitzung
-  if (geaendert && von === "louis") konfigSpeichern?.(Object.fromEntries([...louis].map((k) => [k, neu[k]])) as Partial<LiveEinstellung>);
-  if (geaendert) ereignisMelden("live", von === "louis" ? "nutzer" : "fern", `Live: ${Object.keys(teil).join(", ")} → ${Object.values(teil).join(", ")}`);
+  // Gespeichert wird nur, was der Nutzer selbst gewählt hat – Claudes flüchtige Wahl (live.setzen) bleibt in dieser Sitzung
+  if (geaendert && von === "nutzer") konfigSpeichern?.(Object.fromEntries([...eigene].map((k) => [k, neu[k]])) as Partial<LiveEinstellung>);
+  if (geaendert) ereignisMelden("live", von, `Live: ${Object.keys(teil).join(", ")} → ${Object.values(teil).join(", ")}`);
   return { ignoriert };
 }
 
-// Gespeicherte Einstellungen stammen von Louis (die Leiste speichert nur seine Wahl, sonst der Einstellungsdialog): was
+// Gespeicherte Einstellungen stammen vom Nutzer (die Leiste speichert nur seine Wahl, sonst der Einstellungsdialog): was
 // vom Standard abweicht, gilt als seine Wahl – auch nach einem Neustart (Claude ändert es nicht, reduzierte Bewegung
 // erzwingt dann nicht Sofort)
-export function liveLouisAusEinstellung(l: LiveEinstellung): void {
+export function liveNutzerWahlAusEinstellung(l: LiveEinstellung): void {
   const dazu = (Object.keys(LIVE_STANDARD) as (keyof LiveEinstellung)[]).filter((k) => l[k] !== undefined && l[k] !== LIVE_STANDARD[k]);
-  if (dazu.some((k) => !liveLouis.peek().has(k))) liveLouis.value = new Set([...liveLouis.peek(), ...dazu]);
+  if (dazu.some((k) => !liveNutzerWahl.peek().has(k))) liveNutzerWahl.value = new Set([...liveNutzerWahl.peek(), ...dazu]);
 }
 
-// Bei prefers-reduced-motion gilt Sofort, solange Louis nichts anderes wählt
+// Bei prefers-reduced-motion gilt Sofort, solange der Nutzer nichts anderes wählt
 export function tempoWirksam(): LiveTempo {
   const k = liveKonfig.peek();
-  if (!liveLouis.peek().has("tempo") && liveBuehne.peek()?.reduzierteBewegung?.()) return "sofort";
+  if (!liveNutzerWahl.peek().has("tempo") && liveBuehne.peek()?.reduzierteBewegung?.()) return "sofort";
   return k.tempo;
 }
 
@@ -183,18 +183,18 @@ export function liveLesen(): LiveBild {
     ...(a && { auftrag: a.titel, ...(a.fertig && { fertig: true }) }),
     schritte: schrittZahl(),
     ...(u && { uebergabe: { name: u.name, pfad: u.pfad } }),
-    ...(liveLouis.peek().size && { louisGewaehlt: [...liveLouis.peek()] }),
+    ...(liveNutzerWahl.peek().size && { nutzerGewaehlt: [...liveNutzerWahl.peek()] }),
   };
 }
 
-// ── Louis: Pause, Weiter, Stopp (E4) ─────────────────────────────────────────────────────────────────────
+// ── Nutzer: Pause, Weiter, Stopp ────────────────────────────────────────────────────────────────────
 
 const weckerListe = new Set<() => void>();
 const wecken = () => {
   for (const w of [...weckerListe]) w();
 };
 
-export function livePauseSetzen(grund: "louis" | "auto"): void {
+export function livePauseSetzen(grund: "nutzer" | "auto"): void {
   if (livePause.peek()) return;
   livePause.value = { grund, seit: Date.now(), stand: stand.peek() };
   ereignisMelden("live", "nutzer", grund === "auto" ? "Pausiert – du bist dran" : "Pausiert");
@@ -205,8 +205,8 @@ export function liveWeiter(): void {
   ereignisMelden("live", "nutzer", "Weiter");
   wecken();
 }
-// Grund des Abbruchs bei Stopp: anders als Esc („nutzer“, Louis übernimmt) setzt ein Stapel/Rezept dann zurück – nichts
-// halb übernommen (E4); der Aufruf endet mit `gestoppt`
+// Grund des Abbruchs bei Stopp: anders als Esc („nutzer“, der Nutzer übernimmt) setzt ein Stapel/Rezept dann zurück – nichts
+// halb übernommen; der Aufruf endet mit `gestoppt`
 export const STOPP_GRUND = DURCH_STOPP;
 export function liveStopp(): void {
   liveGestoppt.value = true;
@@ -217,15 +217,15 @@ export function liveStopp(): void {
   if (aktiv.peek()?.quelle === "fern") befehlAbbrechen("nutzer");
   wecken();
 }
-// „Claude darf weiter“ (Leiste) bzw. live.freigeben – dann nach Louis' Ja in der Leiste (liveFreigabeBitten)
-export function liveFreigeben(von: "louis" | "fern" = "louis"): void {
+// „Claude darf weiter“ (Leiste) bzw. live.freigeben – dann nach dem Ja des Nutzers in der Leiste (liveFreigabeBitten)
+export function liveFreigeben(von: "nutzer" | "fern" = "nutzer"): void {
   if (liveFreigabeFrage.peek()) freigabeEnde("frei");
   if (!liveGestoppt.peek()) return;
   liveGestoppt.value = false;
-  ereignisMelden("live", von === "louis" ? "nutzer" : "fern", "Claude darf weiter");
+  ereignisMelden("live", von, "Claude darf weiter");
 }
 
-// ── live.freigeben fragt Louis (1.0, Louis' Kleinkram-Liste) ─────────────────────────────────────────────────
+// ── live.freigeben fragt den Nutzer (1.0) ─────────────────────────────────────────────────────────────────────
 // Statt still freizugeben, steht in der Leiste „Claude möchte weitermachen – erlauben?“ (Ja / Nein). Der Aufruf wartet auf
 // die Antwort, höchstens fristMs: „frei“ (Ja oder „Claude darf weiter“), „nein“, „frist“ (keine Antwort – die Frage
 // verschwindet, Claude bleibt gestoppt). Ohne Fenster (unsichtbare Instanz) gibt es weder Stopp noch jemanden zu fragen.
@@ -266,11 +266,11 @@ export function liveFreigabeBitten(client: string, signal: AbortSignal, fristMs:
     signal.addEventListener("abort", ab, { once: true });
   });
 }
-// Louis' Antwort in der Leiste
+// Antwort des Nutzers in der Leiste
 export function liveFreigabeAntwort(ja: boolean): void {
   if (!liveFreigabeFrage.peek()) return;
   if (ja) {
-    liveFreigeben("louis");
+    liveFreigeben("nutzer");
     return;
   }
   ereignisMelden("live", "nutzer", "Claude bleibt gestoppt");
@@ -285,7 +285,7 @@ export function liveEsc(): boolean {
   for (const c of [...gehalteneFreigaben]) (c.abort(new Abbruch("nutzer")), n++);
   return n > 0;
 }
-// Ein Klick/eine Taste von Louis außerhalb der Leiste: während eines Vorspiels friert Claude ein (E4) – bis Louis
+// Ein Klick/eine Taste des Nutzers außerhalb der Leiste: während eines Vorspiels friert Claude ein – bis er
 // „Weiter“ drückt. Kamera drehen und zoomen zählt nicht (ruft die App nicht auf).
 export function liveNutzerEingriff(): boolean {
   if (!liveKonfig.peek().autoPause || livePause.peek() || liveGestoppt.peek()) return false;
@@ -330,18 +330,18 @@ export function pauseFrist(zeitlimitMs: number, seitMs: number): number {
   return Math.max(0, Math.min(ZEITEN.pauseMaxMs, zeitlimitMs - seitMs - FRIST_RESERVE_MS));
 }
 
-const gestopptFehler = () => new FernFehler("gestoppt", "Louis hat Claude gestoppt – frag ihn, bevor du weitermachst", { hinweis: "Louis fragen; weiter erst nach seinem OK (formwerk_live {freigeben: true} bzw. „Claude darf weiter“ in der Leiste)" });
-const pausiertFehler = () => new FernFehler("pausiert", "Louis hat angehalten – wartet auf „Weiter“", { hinweis: 'formwerk_warten {bis: "weiter"}, dann den Aufruf wiederholen' });
+const gestopptFehler = () => new FernFehler("gestoppt", "Der Nutzer hat Claude gestoppt – frag ihn, bevor du weitermachst", { hinweis: "Den Nutzer fragen; weiter erst nach seinem OK (formwerk_live {freigeben: true} bzw. „Claude darf weiter“ in der Leiste)" });
+const pausiertFehler = () => new FernFehler("pausiert", "Der Nutzer hat angehalten – wartet auf „Weiter“", { hinweis: 'formwerk_warten {bis: "weiter"}, dann den Aufruf wiederholen' });
 
-// Was Louis seit `von` getan hat (für das Ergebnis eines gehaltenen Aufrufs): „Louis hat … (Stand 120 → 124)“
-export function louisHinweise(von: number): string[] {
+// Was der Nutzer seit `von` getan hat (für das Ergebnis eines gehaltenen Aufrufs): „Der Nutzer hat … (Stand 120 → 124)“
+export function nutzerHinweise(von: number): string[] {
   const jetzt = stand.peek();
   if (jetzt === von) return [];
   const delta = deltaSeit(von);
   const seine = delta?.schritte.filter((s) => s.quelle === "nutzer" && s.name !== "Auswahl") ?? [];
   if (delta && !seine.length) return [];
   const namen = [...new Set(seine.map((s) => s.name))].slice(0, 5);
-  return [`Louis hat zwischendurch gearbeitet${namen.length ? `: ${namen.map((n) => `„${n}“`).join(", ")}` : ""} (Stand ${von} → ${jetzt}) – Bezüge prüfen`];
+  return [`Der Nutzer hat zwischendurch gearbeitet${namen.length ? `: ${namen.map((n) => `„${n}“`).join(", ")}` : ""} (Stand ${von} → ${jetzt}) – Bezüge prüfen`];
 }
 
 // ── Planung des Vorspiels (rein) ─────────────────────────────────────────────────────────────────────────
@@ -407,7 +407,7 @@ export function tippenPlanen(felder: readonly { id: string; ziel: Rechteck }[], 
   return { etappen: s, gesamtMs: gesamt(s) };
 }
 
-// ── Schritte (E3) ────────────────────────────────────────────────────────────────────────────────────────
+// ── Schritte ────────────────────────────────────────────────────────────────────────────────────────
 
 export interface LiveSchritt {
   id: number;
@@ -460,37 +460,37 @@ export function liveSchritteLeeren(): void {
   liveAuftrag.value = null;
 }
 
-// ── Bis hier zurück (E3) ─────────────────────────────────────────────────────────────────────────────────
+// ── Bis hier zurück ─────────────────────────────────────────────────────────────────────────────────
 
-export type ZurueckPlan = { ok: true; louis: string[]; name: string } | { ok: false; grund: string };
-// Rein: wo liegt der Zustand im Verlauf, und welche Schritte von Louis kämen danach? Index in den Einträgen (Eintrag
-// selbst oder einer seiner Teilschritte); Louis' Schritte = Einträge hinter dem Fund bis zum jetzigen.
+export type ZurueckPlan = { ok: true; nutzerSchritte: string[]; name: string } | { ok: false; grund: string };
+// Rein: wo liegt der Zustand im Verlauf, und welche Schritte des Nutzers kämen danach? Index in den Einträgen (Eintrag
+// selbst oder einer seiner Teilschritte); Schritte des Nutzers = Einträge hinter dem Fund bis zum jetzigen.
 export function zurueckPlan(eintraege: readonly Eintrag[], aktuell: number, ziel: Zustand | undefined, name: string): ZurueckPlan {
   if (!ziel) return { ok: false, grund: "Der Zustand ist nicht mehr im Verlauf (zu alt oder gekürzt)" };
   // „Zurück zu“ legt einen Eintrag mit demselben Zustand an: der jüngste Fund bis zum jetzigen Stand zählt (sonst
-  // nennte ein zweites ↶ das eigene „Zurück zu“ als Louis' Arbeit), erst danach einer hinter dem Stand
+  // nennte ein zweites ↶ das eigene „Zurück zu“ als Arbeit des Nutzers), erst danach einer hinter dem Stand
   const trifft = (e: Eintrag) => e.zustand === ziel || !!e.teil?.some((t) => t.zustand === ziel);
   let i = -1;
   for (let j = Math.min(aktuell, eintraege.length - 1); j >= 0 && i < 0; j--) if (trifft(eintraege[j]!)) i = j;
   if (i < 0) i = eintraege.findIndex(trifft);
   if (i < 0) return { ok: false, grund: "Der Zustand ist nicht mehr im Verlauf (zu alt oder gekürzt)" };
   if (i === aktuell && eintraege[i]!.zustand === ziel) return { ok: false, grund: "Das ist schon der jetzige Stand" };
-  const louis = eintraege
+  const nutzerSchritte = eintraege
     .slice(i + 1, aktuell + 1)
     .filter((e) => e.quelle !== "fern" && !e.nurAuswahl)
     .map((e) => e.name);
-  return { ok: true, louis, name };
+  return { ok: true, nutzerSchritte, name };
 }
 
-export type ZurueckErgebnis = { ok: true; name: string } | { ok: false; grund: string; louis?: string[]; gesperrt?: true };
-// Legt einen NEUEN Verlaufsschritt mit dem damaligen Zustand an (selbst wieder rückgängig zu machen). Louis' eigene
-// Schritte dahinter: ohne `bestaetigt` nur die Rückfrage (louis). Die Fern-Sperre der Verlaufsleiste gilt auch hier.
+export type ZurueckErgebnis = { ok: true; name: string } | { ok: false; grund: string; nutzerSchritte?: string[]; gesperrt?: true };
+// Legt einen NEUEN Verlaufsschritt mit dem damaligen Zustand an (selbst wieder rückgängig zu machen). Eigene
+// Schritte des Nutzers dahinter: ohne `bestaetigt` nur die Rückfrage (nutzerSchritte). Die Fern-Sperre der Verlaufsleiste gilt auch hier.
 export function liveZurueck(schritt: LiveSchritt | { name: string; zustand: WeakRef<Zustand> | null }, o: { bestaetigt?: boolean } = {}): ZurueckErgebnis {
   if (fernGesperrt()) return { ok: false, grund: "Gesperrt, solange ein Terminal-/MCP-Client einen Befehl bedient – erst Esc", gesperrt: true };
   const v = verlaufEintraege();
   const plan = zurueckPlan(v.eintraege, v.aktuell, schritt.zustand?.deref(), schritt.name);
   if (!plan.ok) return plan;
-  if (plan.louis.length && !o.bestaetigt) return { ok: false, grund: `Danach hast du gearbeitet: ${plan.louis.slice(0, 5).join(", ")}`, louis: plan.louis };
+  if (plan.nutzerSchritte.length && !o.bestaetigt) return { ok: false, grund: `Danach hast du gearbeitet: ${plan.nutzerSchritte.slice(0, 5).join(", ")}`, nutzerSchritte: plan.nutzerSchritte };
   const ziel = schritt.zustand!.deref()!;
   befehlAbbrechen("nutzer");
   mitHerkunft({ quelle: "nutzer" }, () => mitSperreUmgehen(() => uebernehmen(`Zurück zu: ${schritt.name}`, ziel))); // wie Rückgängig (Objekt-Sperre)
@@ -503,7 +503,7 @@ export function liveAllesZurueck(o: { bestaetigt?: boolean } = {}): ZurueckErgeb
   return liveZurueck({ name: `Auftrag „${a.titel}“`, zustand: a.start }, o);
 }
 
-// ── Auftrag (E3) ─────────────────────────────────────────────────────────────────────────────────────────
+// ── Auftrag ─────────────────────────────────────────────────────────────────────────────────────────
 
 export function liveAuftragSetzen(p: { titel?: string; fertig?: true }): void {
   if (p.titel !== undefined) {
@@ -554,7 +554,7 @@ async function haltepunkt(a: LiveAufruf): Promise<void> {
   if (liveGestoppt.peek()) throw gestopptFehler();
   const p = livePause.peek();
   if (!p) return;
-  // Louis ist dran: Verlaufsleiste und Co. dürfen nicht gesperrt sein, solange Claude wartet
+  // Der Nutzer ist dran: Verlaufsleiste und Co. dürfen nicht gesperrt sein, solange Claude wartet
   const alt = fernBelegt.peek();
   fernBelegt.value = null;
   liveGehalten.value++;
@@ -569,7 +569,7 @@ async function haltepunkt(a: LiveAufruf): Promise<void> {
   }
   if (r === "gestoppt") throw gestopptFehler();
   if (r === "zeit") throw pausiertFehler();
-  a.hinweise.push(...louisHinweise(p.stand));
+  a.hinweise.push(...nutzerHinweise(p.stand));
 }
 
 function budgetFuer(a: LiveAufruf): number {
@@ -584,7 +584,7 @@ async function etappenSpielen(a: LiveAufruf, b: Buehne, etappen: readonly Etappe
     await b.ausfuehren(e, a.kx.signal);
     verbraucht += e.ms;
   }
-  // Louis kann auch in der letzten Etappe anhalten (Klick, Pause) – dann startet der Befehl erst nach „Weiter“
+  // Der Nutzer kann auch in der letzten Etappe anhalten (Klick, Pause) – dann startet der Befehl erst nach „Weiter“
   await haltepunkt(a);
   return verbraucht;
 }
@@ -723,7 +723,7 @@ function stapelKopf(methode: string, params: unknown, client: string): { name: s
 }
 
 function beginnen(kx: FernKontext, methode: string, params: unknown, hinweise: string[]): LiveAufrufHaken {
-  if (liveGestoppt.peek()) throw gestopptFehler(); // stand in der Schlange, als Louis stoppte
+  if (liveGestoppt.peek()) throw gestopptFehler(); // stand in der Schlange, als der Nutzer stoppte
   const ctrl = new AbortController();
   const signal = AbortSignal.any([kx.signal, ctrl.signal]);
   const client = clientAnzeige(kx.client.name);
@@ -790,13 +790,13 @@ function beginnen(kx: FernKontext, methode: string, params: unknown, hinweise: s
       abschliessen();
       const fb = fehlerBild(f, a.kx.signal);
       const gestoppt = fb.kuerzel === "abgebrochen" && fb.daten?.durch === STOPP_GRUND;
-      const text = gestoppt ? "Louis hat gestoppt" : f instanceof Error ? f.message : String(f);
+      const text = gestoppt ? "Der Nutzer hat gestoppt" : f instanceof Error ? f.message : String(f);
       const abbruch = f instanceof Abbruch || (f as { kuerzel?: string } | null)?.kuerzel === "abgebrochen";
       if (a.stapel) {
         a.stapel.eltern.status = "fehler";
         a.stapel.eltern.fehler = text;
-        // Zurückgesetzt: die Teilschritte gibt es nicht mehr (kein „zurück“, zählen nicht). Blieb es stehen (Louis hat
-        // übernommen, beiFehler „stoppen“), bleiben sie im Verlauf – und in der Leiste ✓.
+        // Zurückgesetzt: die Teilschritte gibt es nicht mehr (kein „zurück“, zählen nicht). Blieb es stehen (der Nutzer
+        // hat übernommen, beiFehler „stoppen“), bleiben sie im Verlauf – und in der Leiste ✓.
         if (fb.daten?.zurueckgesetzt !== false && a.erfasst.length) {
           for (const t of a.erfasst) (t.zustand = null, (t.status = "fehler"), (t.fehler = "zurückgesetzt"));
           schritteGezaehlt = Math.max(0, schritteGezaehlt - a.erfasst.length);
@@ -808,14 +808,14 @@ function beginnen(kx: FernKontext, methode: string, params: unknown, hinweise: s
       // Stopp: `gestoppt` mit dem Ausgang (ein Stapel ist zurückgesetzt, ein einzelner Befehl nie übernommen)
       if (gestoppt) {
         const d = { ...fb.daten, ausgang: fb.daten?.ausgang ?? "abgebrochen", ...gestopptFehler().daten };
-        return mitHinweisen(new FernFehler("gestoppt", `Louis hat Claude gestoppt – ${fb.text}`, d), a.hinweise);
+        return mitHinweisen(new FernFehler("gestoppt", `Der Nutzer hat Claude gestoppt – ${fb.text}`, d), a.hinweise);
       }
       return mitHinweisen(f, a.hinweise);
     },
   };
 }
 
-// „Louis hat zwischendurch gearbeitet …“ auch im Fehler eines gehaltenen Aufrufs (daten.warnungen)
+// „Der Nutzer hat zwischendurch gearbeitet …“ auch im Fehler eines gehaltenen Aufrufs (daten.warnungen)
 function mitHinweisen(f: unknown, hinweise: readonly string[]): unknown {
   if (!hinweise.length) return f;
   const fb = fehlerBild(f);
@@ -840,7 +840,7 @@ const haken: LiveHaken = {
     }
     if (r === "gestoppt") throw gestopptFehler();
     if (r === "zeit") throw pausiertFehler();
-    return louisHinweise(p.stand);
+    return nutzerHinweise(p.stand);
   },
   beginnen,
   pausiert: () => livePause.peek() !== null,
@@ -849,7 +849,7 @@ const haken: LiveHaken = {
 // Für Tests: die Haken, die liveStarten in den Verteiler hängt
 export const liveVerteilerHaken: LiveHaken = haken;
 
-// ── Übergabe (E1) ────────────────────────────────────────────────────────────────────────────────────────
+// ── Übergabe ────────────────────────────────────────────────────────────────────────────────────────
 
 export type UebergabeWahl = "einfuegen" | "oeffnen" | "spaeter";
 export interface UebergabeErgebnis {
@@ -862,13 +862,13 @@ export interface UebergabeErgebnis {
   grund?: string; // warum eine im Chat gewählte Übergabe doch wartet (Nachfrage abgebrochen, Datei nicht lesbar …)
 }
 export const liveUebergabe = signal<{ name: string; pfad: string; seit: number } | null>(null);
-// Führt Louis' Wahl aus (die App: lesen, einfügen bzw. öffnen mit Nachfrage bei Ungespeichertem)
+// Führt die Wahl des Nutzers aus (die App: lesen, einfügen bzw. öffnen mit Nachfrage bei Ungespeichertem)
 let uebergabeAusfuehrer: ((wahl: "einfuegen" | "oeffnen", u: { name: string; pfad: string }) => Promise<{ neu?: string[]; stand?: number }>) | null = null;
 export const uebergabeAusfuehrerSetzen = (f: typeof uebergabeAusfuehrer): void => void (uebergabeAusfuehrer = f);
 let uebergabeWartet: ((e: UebergabeErgebnis) => void) | null = null;
 
 // live.uebergabe: die Leiste fragt; wartet höchstens fristMs auf die Wahl (dann „wartet“, die Frage bleibt stehen)
-// Eine noch wartende ältere Übergabe antwortet sofort „ersetzt“ – die Leiste zeigt nur eine Frage, Louis' Wahl gilt der gezeigten.
+// Eine noch wartende ältere Übergabe antwortet sofort „ersetzt“ – die Leiste zeigt nur eine Frage, die Wahl des Nutzers gilt der gezeigten.
 export function liveUebergabeBitten(p: { name: string; pfad: string }, signal: AbortSignal, fristMs: number): Promise<UebergabeErgebnis> {
   const alt = liveUebergabe.peek();
   if (alt && uebergabeWartet) uebergabeWartet({ wahl: "wartet", pfad: alt.pfad, name: alt.name, ersetzt: true });
@@ -888,14 +888,14 @@ export function liveUebergabeBitten(p: { name: string; pfad: string }, signal: A
     uebergabeWartet = ende;
   });
 }
-// Louis hat schon im Chat gewählt (live.uebergabe {wahl}): die App führt es aus wie aus der Leiste – einfügen als sein
+// Der Nutzer hat schon im Chat gewählt (live.uebergabe {wahl}): die App führt es aus wie aus der Leiste – einfügen als sein
 // Schritt „Von Claude übernommen: …“, öffnen mit seiner Nachfrage bei Ungespeichertem. Klappt es nicht (abgebrochen),
 // steht die Frage danach in der Leiste und das Ergebnis heißt „wartet“.
 export async function liveUebergabeGewaehlt(wahl: "einfuegen" | "oeffnen", u: { name: string; pfad: string }): Promise<UebergabeErgebnis> {
   if (!uebergabeAusfuehrer) throw new FernFehler("kein_fenster", "Keine Übergabe möglich (Oberfläche fehlt)");
-  if (uebergabeLaeuft) throw new FernFehler("belegt", "Louis führt gerade eine Übergabe aus der Leiste aus", { hinweis: "kurz warten, dann live.lesen" });
+  if (uebergabeLaeuft) throw new FernFehler("belegt", "Der Nutzer führt gerade eine Übergabe aus der Leiste aus", { hinweis: "kurz warten, dann live.lesen" });
   // live.uebergabe läuft ohne Sperre (nicht ändernd): ändert gerade ein anderer Fernaufruf die Szene, nicht dazwischen
-  // einfügen und schon gar nicht seinen Befehl als „Louis bricht ab“ beenden
+  // einfügen und schon gar nicht seinen Befehl als „Nutzer bricht ab“ beenden
   const fb = fernBelegt.peek();
   if (fb) throw new FernFehler("belegt", `${fb.client} arbeitet gerade (${fb.methode}) – die Übergabe danach wählen`, { hinweis: "kurz warten, dann erneut" });
   uebergabeLaeuft = true; // dieselbe Sperre wie die Leiste: nie zweimal einfügen
@@ -927,7 +927,7 @@ export async function liveUebergabeGewaehlt(wahl: "einfuegen" | "oeffnen", u: { 
     uebergabeLaeuft = false;
   }
 }
-// Louis wählt in der Leiste
+// Der Nutzer wählt in der Leiste
 let uebergabeLaeuft = false;
 export async function liveUebergabeWaehlen(wahl: UebergabeWahl): Promise<UebergabeErgebnis | null> {
   const u = liveUebergabe.peek();
@@ -961,7 +961,7 @@ async function uebergabeAusfuehren(wahl: UebergabeWahl, u: { name: string; pfad:
 
 let schrittAb: (() => void) | null = null;
 // Bühne einhängen: Haken im Verteiler, Schritte aus dem Verlauf. Gibt die Abmeldung zurück.
-export function liveStarten(b: Buehne, o: { speichern?: (louis: Partial<LiveEinstellung>) => void } = {}): () => void {
+export function liveStarten(b: Buehne, o: { speichern?: (wahl: Partial<LiveEinstellung>) => void } = {}): () => void {
   liveBuehne.value = b;
   konfigSpeichern = o.speichern ?? null;
   liveHakenSetzen(haken);
@@ -988,7 +988,7 @@ export function liveBeenden(): void {
   uebergabeWartet = null;
   if (freigabeWartet) freigabeEnde("frist");
   liveFreigabeFrage.value = null;
-  liveLouis.value = new Set();
+  liveNutzerWahl.value = new Set();
   liveKonfig.value = { ...LIVE_STANDARD };
   liveSchritteLeeren();
   wecken();

@@ -1,11 +1,11 @@
-// Skizzen-Bedingungen und -Maße (F11 §B2/§B3) als reine Modell-Funktionen – Befehle und Ansicht rufen sie auf, der
+// Skizzen-Bedingungen und -Maße als reine Modell-Funktionen – Befehle und Ansicht rufen sie auf, der
 // Löser läuft über skizze/modell.ts.
 //
 // - bedingungAnlegen: eine Bedingung, die widerspricht („widerspricht ‚waagrecht‘ an Linie 3“) oder nichts mehr
 //   bestimmt („schon bestimmt“), wird nicht angelegt; die Beteiligten kommen als Nummern zurück (rot aufleuchten).
 // - massAnlegen: treibt den Löser; würde es überbestimmen, entsteht es getrieben (nur Anzeige, Wert vom Löser).
 //   massAendern löst mit dem neuen Wert neu; unlösbar → altes Modell, die Meldung nennt die hinderlichen Bedingungen.
-// - autoBedingungen: beim Zeichnen aus Lage und Fang (§B2-Tabelle) – je Kandidat einmal gelöst, Überzähliges fällt weg.
+// - autoBedingungen: beim Zeichnen aus Lage und Fang (Tabelle unten) – je Kandidat einmal gelöst, Überzähliges fällt weg.
 
 import type { Punkt, PunktQuelle } from "../befehle/rahmen.ts";
 import type { Vec3 } from "../kern2/protokoll.ts";
@@ -31,7 +31,7 @@ export const BEDINGUNG_NAMEN: Readonly<Record<BedingungsArt, string>> = {
   symmetrisch: "symmetrisch",
   fest: "fest",
 };
-// Glyphen im Skizzenmodus (§B2); deckungsgleich ■ nur beim Überfahren
+// Glyphen im Skizzenmodus; deckungsgleich ■ nur beim Überfahren
 export const BEDINGUNG_SYMBOLE: Readonly<Record<BedingungsArt, string>> = {
   waagrecht: "─",
   senkrecht: "│",
@@ -67,7 +67,7 @@ export const BEDINGUNG_SLOTS: Readonly<Partial<Record<BedingungsArt, readonly Sl
   fest: ["p"],
   deckungsgleich: ["p", "p"],
 };
-// Tasten der Wahlgruppe „Art“ (§B2)
+// Tasten der Wahlgruppe „Art“
 export const BEDINGUNG_TASTEN: readonly [BedingungsArt, string][] = [
   ["waagrecht", "h"],
   ["senkrecht", "v"],
@@ -118,7 +118,7 @@ function umfeld(m: SkizzenModell, refs: readonly number[]): Set<number> {
   return aus;
 }
 
-// Gelöst ohne Widerspruch, ohne Entartung (W2-Ausgleich) – Grundlage aller Prüfungen
+// Gelöst ohne Widerspruch, ohne Entartung (Ausgleich einer Löser-Abweichung, skizze/modell.ts) – Grundlage aller Prüfungen
 function sauber(vor: SkizzenModell, m: SkizzenModell): boolean {
   const e = loesenMitBefund(m);
   return !!e?.ok && !e.widerspruechlich.length && !entartet(vor, e.modell).length;
@@ -180,7 +180,7 @@ export function regelnLoeschen(m: SkizzenModell, ns: readonly number[]): Skizzen
   return { ...ohne, punkte };
 }
 
-// ── Maße (B3) ─────────────────────────────────────────────────────────────────────────────────────────────────
+// ── Maße ─────────────────────────────────────────────────────────────────────────────────────────────────
 // Wertebereich: > 0, Winkel 0 < w < 180
 export function massWertFehler(art: MassArt, wert: number): string | null {
   if (!Number.isFinite(wert) || !(wert > 0)) return "Der Wert muss größer als 0 sein";
@@ -312,12 +312,12 @@ export function getriebenUmschalten(m: SkizzenModell, n: number): Anlegen {
   return { ok: true, modell: e.modell, n };
 }
 
-// ── Automatisch beim Zeichnen (B2-Tabelle) ──────────────────────────────────────────────────────────────────────
+// ── Automatisch beim Zeichnen (Tabelle) ─────────────────────────────────────────────────────────────────────────
 const TOL = 1e-6; // mm: „liegt dort“
 const WINKEL_TOL = (2 * Math.PI) / 180;
 type Kandidat = { art: BedingungsArt; refs: number[] };
 
-// Fang-Hinweis eines geklickten Punkts: woher die Hilfslinie kam (§B2: u/v von einem Merkpunkt → waagrecht-/senkrechtPunkte)
+// Fang-Hinweis eines geklickten Punkts: woher die Hilfslinie kam (u/v von einem Merkpunkt → waagrecht-/senkrechtPunkte)
 export interface FangHinweis {
   uv: UV;
   fang?: string;

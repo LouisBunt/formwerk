@@ -1,11 +1,22 @@
-// VA: analytische Grenzfälle, glattes schleifenfreies Profil, echte Kerne und G1.
+// Vase: analytische Grenzfälle, glattes schleifenfreies Profil, echte Kerne und Erzeuger-Rahmen – gegen das
+// Zell-Plugin plugins/vase: die Mathe direkt aus plugin.js, Kernbau und Befehl über Zelle, Leitung und Brücke.
 // node scripts/vase-test.ts [--kern=nativ]
 import assert from "node:assert/strict";
-import { VaseSchema, VASE_HOEHEN, VASE_VORGABEN, vaseProfil, vaseRadius, vaseSteigung, type VaseParameter } from "../src/vase/profil.ts";
 import type { Handle, KernV2 } from "../src/kern2/protokoll.ts";
-import { vaseBauen } from "../src/erzeuger/vase/bauen.ts";
-import { VASE_SKRIPT } from "../src/erzeuger/vase/skript.ts";
+import { erzeugerDef } from "../src/erzeuger/registry.ts";
+import type { BauOptionen } from "../src/erzeuger/typen.ts";
 import type { SkriptAntwort } from "../src/fern/protokoll.ts";
+import type { ZellPlan } from "../src/plugins/bruecke.ts";
+import { zellenPluginLaden } from "./zellen-plugin.ts";
+
+type VaseParameter = { fuss: number; bauch: number; hals: number; lippe: number; hoehe: number; durchmesser: number };
+interface VasePlan { parameter: VaseParameter; stuetzpunkte: [number, number][]; stuecke: { z: number; hoehe: number; koeffizienten: number[] }[]; aussen: [number, number][]; gerade: boolean; volumen: number }
+const { VASE_HOEHEN, vaseProfil, vaseRadius, vaseSteigung } = (await import("../plugins/vase/plugin.js" as string)) as {
+  VASE_HOEHEN: readonly number[];
+  vaseProfil(p?: unknown): VasePlan;
+  vaseRadius(plan: VasePlan, z: number): number;
+  vaseSteigung(plan: VasePlan, z: number): number;
+};
 
 let n = 0;
 const test = async (name: string, f: () => void | Promise<void>) => {
@@ -59,7 +70,9 @@ await test("Alle 16 Regler-Grenzkombinationen bleiben positiv und selbstschnittf
 });
 await test("Ungültige Werte abweisen; Eingabe und Vorgaben unverändert", () => {
   for (const p of [{ fuss: 0 }, { hals: 1.01 }, { hoehe: -1 }, { durchmesser: 0 }, { lippe: NaN }, { hoehe: Infinity }]) assert.throws(() => vaseProfil(p));
-  assert.equal(VaseSchema.safeParse({ ...VASE_VORGABEN, bauch: "0.5" }).success, false);
+  assert.throws(() => vaseProfil({ bauch: "0.5" }), /Bauch: Zahl erwartet/);
+  assert.throws(() => vaseProfil(null), /Parameter fehlen/);
+  assert.throws(() => vaseProfil({ hoehe: 500.001 }), (e: Error & { feld?: string }) => e.feld === "hoehe");
   const eingabe = Object.freeze({ ...stumpf }); vaseProfil(eingabe); assert.deepEqual(eingabe, stumpf);
   assert.throws(() => vaseRadius(vaseProfil(), -1)); assert.throws(() => vaseSteigung(vaseProfil(), Infinity));
 });
@@ -83,10 +96,20 @@ else {
   kern = new (await import("../src/kern2/wasm/wasmkern.ts")).WasmKern();
 }
 console.log(`Kern: ${kernArt}`);
+await zellenPluginLaden("vase");
+const VASE = erzeugerDef("vase")!;
+assert.ok(VASE, "das Plugin meldet den Erzeuger vase an");
+assert.deepEqual(VASE.plugin, { id: "vase", name: "Vase", version: "1.0.0" });
+const optionen = (signal: AbortSignal, belegen: (h: Handle) => void): BauOptionen => ({ signal, belegen, cache: undefined as unknown as BauOptionen["cache"] });
 async function bauen(p: Partial<VaseParameter>) {
   const belegt: Handle[] = [];
-  const plan = vaseProfil(p);
-  const bau = await vaseBauen(kern, plan, { signal: new AbortController().signal, belegen: h => belegt.push(h) });
+  const geplant = await VASE.plan({ ...p } as Record<string, number>);
+  assert.ok(geplant.ok, JSON.stringify(geplant));
+  // Der Rahmen sieht den Plan der Zelle im Umschlag der Brücke (Daten + Vorschau-Budget)
+  const plan = (geplant.plan as ZellPlan).roh as VasePlan;
+  assert.deepEqual(plan, vaseProfil(p), "der Plan aus der Zelle ist das Profil");
+  assert.equal((geplant.plan as ZellPlan).vorschau, "voll");
+  const bau = await VASE.bauen(kern, geplant.plan, optionen(new AbortController().signal, h => belegt.push(h)));
   assert.equal(bau.teile.length, 1); assert.ok(belegt.includes(bau.teile[0].handle));
   assert.ok(bau.teile[0].druckbar); assert.deepEqual(bau.teile[0].druckOben, [0, 0, 1]);
   const info = await kern.anfrage("info", { handle: bau.teile[0].handle });
@@ -121,7 +144,7 @@ await test("Splinevase: gültiger Vollkörper mit glattem Mantel; Spline-Konverg
 await test("Extreme kurze Splinevase: geschlossen ohne Selbstschnitt", async () => {
   for (const p of [{ fuss: .15, bauch: 1, hals: .15, lippe: 1, hoehe: 1 }, { fuss: 1, bauch: .15, hals: 1, lippe: .15, hoehe: 1 }]) await bauen(p);
 });
-await test("Plan W4-8: Regleränderung bis zum Anzeige-Netz (Profil, Kernbau, Tessellierung) im Median <300 ms", async () => {
+await test("Regleränderung bis zum Anzeige-Netz (Profil, Kernbau, Tessellierung) im Median <300 ms", async () => {
   const zeiten: number[] = [];
   for (let i = 0; i < 9; i++) {
     const t0 = performance.now();
@@ -135,34 +158,33 @@ await test("Plan W4-8: Regleränderung bis zum Anzeige-Netz (Profil, Kernbau, Te
 });
 await test("Abbruch vor dem Bau: kein Handle belegt", async () => {
   const c = new AbortController(); c.abort(); const hs: Handle[] = [];
-  await assert.rejects(() => vaseBauen(kern, vaseProfil(), { signal: c.signal, belegen: h => hs.push(h) }));
+  await assert.rejects(() => VASE.bauen(kern, { roh: vaseProfil(), vorschau: "voll" } satisfies ZellPlan, optionen(c.signal, h => hs.push(h))));
   assert.deepEqual(hs, []);
 });
 await kern.anfrage("aufraeumen", { lebend: [] });
 
-// G1: dieselben Antworten wie Fern/Panel. Auch Skript-Hilfe wird ausgeführt.
+// Erzeuger-Rahmen: dieselben Antworten wie Fern/Panel. Auch Skript-Hilfe wird ausgeführt.
 Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: () => null, setItem: () => {} } });
 const Z = await import("../src/app/zustand.ts");
 const R = await import("../src/befehle/rahmen.ts");
 const B = await import("../src/befehle/register.ts");
-const V = await import("../src/erzeuger/vase/befehl.ts");
 const A = await import("../src/erzeuger/ablauf.ts");
 const { antwortAuslegen } = await import("../src/fern/antwort.ts");
 Z.kernSetzen(kern);
-if (!B.befehl(V.VASE_BEFEHL)) B.befehlAnmelden(V.VASE_KATALOG);
-V.vaseAnmelden();
+const VASE_BEFEHL = "erzeuger.vase";
+assert.ok(B.befehl(VASE_BEFEHL), "das Plugin meldet den Befehl erzeuger.vase an");
 if (!B.befehl("erzeuger.bearbeiten")) B.befehlAnmelden({ id: "erzeuger.bearbeiten", name: "Parameter ändern", gruppe: "erzeuger", typ: "baustein", kategorie: "vorlagen", symbol: "✎", beschreibung: "", suchbegriffe: [] });
 A.erzeugerBearbeitenAnmelden();
-// F13: kein Bauraum eines Druckers mehr – Ø und Höhe bis 500 (Schema-Grenze), darüber abgewiesen
-await test("Größe: Ø500 und Höhe 500 exakt erlaubt (kein Druckbett); Überschreitung abweisen", () => {
+// druckerfrei: kein Bauraum eines Druckers mehr – Ø und Höhe bis 500 (Schema-Grenze), darüber abgewiesen
+await test("Größe: Ø500 und Höhe 500 exakt erlaubt (kein Druckbett); Überschreitung abweisen", async () => {
   const grenze = { ...zylinder, durchmesser: 500, hoehe: 500 };
-  assert.equal(V.VASE.plan(grenze).ok, true);
-  assert.equal(V.VASE.plan({ ...zylinder, durchmesser: 300, hoehe: 260 }).ok, true, "größer als jedes frühere Bett");
+  assert.equal((await VASE.plan(grenze)).ok, true);
+  assert.equal((await VASE.plan({ ...zylinder, durchmesser: 300, hoehe: 260 })).ok, true, "größer als jedes frühere Bett");
   for (const [p, feld] of [[{ ...grenze, durchmesser: 500.001 }, "durchmesser"], [{ ...grenze, hoehe: 500.001 }, "hoehe"]] as const) {
-    const q = V.VASE.plan(p); assert.equal(q.ok, false); if (!q.ok) assert.equal(q.feld, feld);
+    const q = await VASE.plan(p); assert.equal(q.ok, false); if (!q.ok) assert.equal(q.feld, feld);
   }
   // Nenn-Ø ist ein Maßstab; bei halben Reglern misst der Körper nur Ø200.
-  assert.equal(V.VASE.plan({ ...zylinder, fuss: .5, bauch: .5, hals: .5, lippe: .5, durchmesser: 400 }).ok, true);
+  assert.equal((await VASE.plan({ ...zylinder, fuss: .5, bauch: .5, hals: .5, lippe: .5, durchmesser: 400 })).ok, true);
 });
 const objekte = () => [...Z.zustand.peek().szene.objekte.values()].filter(o => o.art === "koerper");
 async function warte(f: () => boolean, text: string) {
@@ -181,16 +203,17 @@ async function bedienen(id: string, texte: SkriptAntwort[]) {
   const r = await lauf; assert.equal(r.status, "fertig"); assert.ok(!r.abgelehnt, JSON.stringify(r));
 }
 await test("Beide Skriptbeispiele über den echten Befehl: analytisches Volumen", async () => {
-  for (const beispiel of VASE_SKRIPT.beispiele!) {
+  for (const beispiel of B.befehl(VASE_BEFEHL)!.skript!.beispiele) {
     Z.uebernehmen("Leeren", { szene: { ...Z.zustand.peek().szene, objekte: new Map() }, auswahl: { objekte: [], teile: [] } });
-    await bedienen(V.VASE_BEFEHL, beispiel.antworten);
+    await bedienen(VASE_BEFEHL, beispiel.antworten);
     const os = objekte(); assert.equal(os.length, 1);
     const info = await kern.anfrage("info", { handle: os[0].handle });
     nah(info.volumen, beispiel.erwartet!.volumen!, .0001);
-    assert.equal(os[0].erzeuger?.art, "vase"); assert.ok(!Object.hasOwn(os[0].erzeuger ?? {}, "profil"), "ohne Profil-Schnappschuss (F13)");
+    assert.equal(os[0].erzeuger?.art, "vase"); assert.deepEqual(os[0].erzeuger?.plugin, { id: "vase", name: "Vase", version: "1.0.0" });
+    assert.ok(!Object.hasOwn(os[0].erzeuger ?? {}, "profil"), "ohne Profil-Schnappschuss (druckerfrei)");
   }
 });
-await test("G1 Parameter ändern erhält ID und Lage; einmal Undo entfernt den nachjustierten Erzeuger", async () => {
+await test("Parameter ändern erhält ID und Lage; einmal Undo entfernt den nachjustierten Erzeuger", async () => {
   const alt = objekte()[0], anzahl = Z.zustand.peek().szene.objekte.size;
   await bedienen("erzeuger.bearbeiten", ["hoehe=90", "fertig"]);
   const neu = objekte()[0]; assert.equal(neu.id, alt.id); assert.deepEqual(neu.platzierung, alt.platzierung);
@@ -199,9 +222,9 @@ await test("G1 Parameter ändern erhält ID und Lage; einmal Undo entfernt den n
   Z.rueckgaengig(); assert.equal(objekte().length, 0);
   Z.wiederholen(); assert.equal(objekte()[0].erzeuger!.parameter.hoehe, 90);
 });
-await test("G1 Esc nach Regleränderung: Szene unverändert", async () => {
+await test("Esc nach Regleränderung: Szene unverändert", async () => {
   const vorher = Z.zustand.peek().szene;
-  const lauf = R.starten(V.VASE_BEFEHL);
+  const lauf = R.starten(VASE_BEFEHL);
   await warte(() => !!R.anforderung.peek(), "Vase bearbeiten");
   const f = R.anforderung.peek();
   R.antworten({ art: "feld", feld: "bauch", wert: .5 });
@@ -209,7 +232,7 @@ await test("G1 Esc nach Regleränderung: Szene unverändert", async () => {
   R.abbrechen("Test-Esc"); await lauf;
   assert.equal(Z.zustand.peek().szene, vorher);
 });
-await test("G1 Speichern/Laden bewahrt Profil und Parameter; Weiterbearbeiten nach Laden", async () => {
+await test("Speichern/Laden bewahrt Profil und Parameter; Weiterbearbeiten nach Laden", async () => {
   const { projektSchreiben, projektLesen, alsZustand } = await import("../src/app/projekt.ts");
   const alt = objekte()[0];
   const datei = await projektSchreiben(Z.zustand.peek());

@@ -1,4 +1,4 @@
-// F12 C: Weltparameter prüfen und in den vorhandenen Befehlsablauf übersetzen. Kein zweiter Geometriepfad.
+// Weltparameter prüfen und in den vorhandenen Befehlsablauf übersetzen. Kein zweiter Geometriepfad.
 import { z } from "zod";
 import { matrixAnwenden, weltHuelle, transformIds } from "../werkzeuge/transform.ts";
 import { drehung, skalierung, verschiebung, einheit, kreuz, punkt as skalar } from "../werkzeuge/mathe.ts";
@@ -42,11 +42,11 @@ export const PARAMETER: Record<string, z.ZodType> = {
   "bearbeiten.schale": z.strictObject({ wand: positiv, offen: TeilBezug.optional() }),
   "bearbeiten.ausschnitt": z.strictObject({ ort: ortBezug, groesse: z.tuple([positiv, positiv, positiv]) }),
   "transform.aufBett": z.strictObject({}),
-  // F11 B7: Skizzen – Teile als {objekt: skizze, art: "element", tag | tags | filter}
+  // Skizzen – Teile als {objekt: skizze, art: "element", tag | tags | filter}
   "skizze.bedingung": z.strictObject({ art: z.enum(BEDINGUNG_TASTEN.map(([a]) => a) as [string, ...string[]]), elemente: TeilBezug }),
   "kurven.ecke": z.strictObject({ punkte: TeilBezug, radius: positiv.optional(), fase: z.union([positiv, z.tuple([positiv, positiv])]).optional() }).refine((p) => (p.radius === undefined) !== (p.fase === undefined), "radius oder fase"),
   "kurven.versatz": z.strictObject({ element: TeilBezug, abstand: positiv, seite: z.enum(["aussen", "innen"]).optional() }),
-  // K2: ein Maß – Skizze (Elemente) oder Körper (Flächen/Kanten); ohne wert legt es das Maß mit dem Istwert an
+  // ein Maß – Skizze (Elemente) oder Körper (Flächen/Kanten); ohne wert legt es das Maß mit dem Istwert an
   "messen.mass": z.strictObject({ teile: z.union([TeilBezug, z.array(TeilBezug).min(1).max(2)]), wert: positiv.optional(), bewegt: z.enum(["a", "b", "beide"]).optional(), art: z.enum(["durchmesser", "radius"]).optional() }),
   "skizze.getrieben": z.strictObject({ mass: TeilBezug }),
 };
@@ -90,7 +90,7 @@ export function parameterAnmelden() {
   }
 }
 const punkt = (p: number[]) => `@${p.join(",")}`;
-// Rückgabe: beantworteter Ablauf und ggf. die körperlokalen F13-Parameter.
+// Rückgabe: beantworteter Ablauf und ggf. die körperlokalen Parameter.
 export async function parameterAufloesen(p: Params<"befehl.ausfuehren">, kx: FernKontext): Promise<Params<"befehl.ausfuehren">> {
   if (p.parameter === undefined) return p;
   if (p.antworten?.length) throw new FernFehler("params", "parameter oder antworten angeben");
@@ -164,7 +164,7 @@ export async function parameterAufloesen(p: Params<"befehl.ausfuehren">, kx: Fer
       if (skizze && v.bewegt) throw new FernFehler("params", "bewegt gilt nur für Körpermaße (zwei Flächen)");
       auswahl = { teile: t };
       // Körperteile auch als parameter.teile: die Weiche in skizze/werkzeuge.ts nimmt dann das Körpermaß, selbst wenn
-      // in Louis' Fenster eine Skizze offen ist
+      // im Fenster des Nutzers eine Skizze offen ist
       parameter = skizze ? undefined : { teile: t };
       antworten = [...(v.bewegt ? [`bewegt=${v.bewegt}`] : []), ...(v.art ? [`${skizze ? "rund" : "art"}=${v.art}`] : []), v.wert !== undefined ? String(v.wert) : "fertig"];
       break;

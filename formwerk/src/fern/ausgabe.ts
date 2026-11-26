@@ -1,4 +1,4 @@
-// Ausgabe der Fernsteuerung für Menschen und Modelle (F12 §2.5, §A3) – rein, ohne Oberfläche und ohne Node-Ein/Aus:
+// Ausgabe der Fernsteuerung für Menschen und Modelle – rein, ohne Oberfläche und ohne Node-Ein/Aus:
 // CLI und MCP teilen sich Zahlenformat, Kopfzeilen, Fehler in drei Teilen und die harte Größengrenze.
 //
 // - Textzeilen: Dezimalkomma, nie Tausendertrenner („1092 mm²“, nicht „1.092“); JSON bleibt bei Zahlen.
@@ -40,7 +40,7 @@ export function objektText(o: ObjektKurz | string): string {
 function befehlKopf(r: BefehlKurz): string {
   if (r.status === "wartet") return `wartet · ${r.befehl}: ${r.anforderung?.hinweis ?? "offene Frage"} · Stand ${r.stand}`;
   const datei = typeof r.pfad === "string" ? `${r.pfad.split(/[\\/]/).pop()} importiert` : undefined;
-  // Stapel (B4): „ok · Stapel „Halter“ · 7 Schritte · …“, Probelauf ausdrücklich
+  // Stapel: „ok · Stapel „Halter“ · 7 Schritte · …“, Probelauf ausdrücklich
   const stapel = r.befehl === "stapel" ? `Stapel ${zitat(r.schritt ?? "")} · ${String(r.schritte ?? "?")} Schritte` : undefined;
   const teile = [`${r.probelauf ? "Probelauf" : "ok"} · ${stapel ?? r.schritt ?? datei ?? r.befehl}`];
   const neu = r.neu.length;
@@ -66,7 +66,7 @@ export function kopfzeile(methode: string, e: unknown): string {
   }
 }
 
-// Rezepte (F6): „ok · Rezept „Handyhalter“ angelegt · 1 Teil · Stand n“
+// Rezepte: „ok · Rezept „Handyhalter“ angelegt · 1 Teil · Stand n“
 function rezeptKopf(methode: string, e: Record<string, unknown>): string {
   const r = e.rezept as { name?: string } | undefined;
   const name = r?.name ? zitat(r.name) : "";
@@ -102,9 +102,9 @@ function kopfRoh(methode: string, e: Record<string, unknown>): string {
   switch (methode) {
     case "szene.lesen": {
       if (typeof e.seit === "number" && Array.isArray(e.neu)) {
-        // mit seit (B1): nur die Änderungen und wer
+        // mit seit: nur die Änderungen und wer
         const n = (k: string) => (e[k] as unknown[]).length;
-        const wer = [...new Set(((e.schritte as { quelle: string }[]) ?? []).map((x) => (x.quelle === "nutzer" ? "Louis" : "Fern")))];
+        const wer = [...new Set(((e.schritte as { quelle: string }[]) ?? []).map((x) => (x.quelle === "nutzer" ? "Nutzer" : "Fern")))];
         return `Seit Stand ${e.seit}: ${n("neu")} neu, ${n("geaendert")} geändert, ${n("entfernt")} entfernt${wer.length ? ` (${wer.join(", ")})` : ""} · Stand ${e.stand}`;
       }
       const objekte = (e.objekte as ObjektKurz[]) ?? [];
@@ -115,7 +115,7 @@ function kopfRoh(methode: string, e: Record<string, unknown>): string {
     }
     case "objekt.info": {
       if (Array.isArray(e.objekte)) {
-        // D1 ids: mehrere
+        // ids: mehrere
         const l = e.objekte as (ObjektKurz & { objekt?: { name: string } })[];
         return `${l.length} Objekte: ${l.slice(0, 4).map((o) => (o.objekt ? zitat(o.objekt.name) : objektText(o))).join(" · ")}${l.length > 4 ? " …" : ""}${typeof e.stand === "number" ? ` · Stand ${e.stand}` : ""}`;
       }
@@ -126,7 +126,7 @@ function kopfRoh(methode: string, e: Record<string, unknown>): string {
       }
       const o = e as unknown as ObjektKurz & { anzahl?: { flaechen: number; kanten: number }; gueltig?: boolean; stand: number; dreiecke?: number; dicht?: boolean; offeneKanten?: number };
       const netz = o.dreiecke !== undefined ? ` · ${o.dreiecke} Dreiecke, ${o.dicht ? "dicht" : `offen (${o.offeneKanten ?? "?"} offene Kanten)`}` : "";
-      // F11 B7: Skizze – Status wie die Statusleiste, Zahl der Elemente
+      // Skizze – Status wie die Statusleiste, Zahl der Elemente
       const sk = (e as { skizze?: { text: string; anzahl: { elemente: number }; konflikte?: unknown[] } }).skizze;
       const skizze = sk ? ` · ${sk.anzahl.elemente} Elemente, ${sk.text}${sk.konflikte?.length ? ` · ${sk.konflikte.length} Konflikt${sk.konflikte.length === 1 ? "" : "e"}` : ""}` : "";
       return `${objektText(o)} · ${o.art}${o.anzahl ? ` · ${o.anzahl.flaechen} Flächen, ${o.anzahl.kanten} Kanten` : ""}${netz}${skizze}${o.gueltig === false ? " · UNGÜLTIG" : ""} · Stand ${o.stand}`;
@@ -166,12 +166,12 @@ function kopfRoh(methode: string, e: Record<string, unknown>): string {
     }
     case "ansicht.bild": {
       const k = e.kamera as { ansicht?: string } | null | undefined;
-      // D4: „PNG 640×480 · ortho vorne · 0,21 mm/px“ – je Kachel Ansicht und Maßstab
+      // „PNG 640×480 · ortho vorne · 0,21 mm/px“ – je Kachel Ansicht und Maßstab
       const ka = (e.kacheln as { ansicht?: string; projektion?: string; mmProPixel?: number }[] | undefined) ?? [];
       const kacheln = ka.length ? ` · ${ka[0]!.projektion ?? ""} ${ka.map((x) => `${x.ansicht ?? "Kamera"}${typeof x.mmProPixel === "number" ? ` ${zahlText(x.mmProPixel, 3)} mm/px` : ""}`).join(", ")}` : k?.ansicht ? ` · ${k.ansicht}` : "";
       return `PNG ${e.breite}×${e.hoehe}, ${groesse(e.bytes as number)}${e.pfad ? ` → ${e.pfad}` : ""}${kacheln}`;
     }
-    // ── D ──
+    // ── Messen und Meldungen ──
     case "messen":
       return messenKopf(e);
     // ── 1.1 ──
@@ -190,7 +190,7 @@ function kopfRoh(methode: string, e: Record<string, unknown>): string {
     }
     case "meldungen.lesen":
       return `${(e.meldungen as unknown[]).length} Meldung(en), letzte Nr. ${e.letzte}`;
-    // ── B ──
+    // ── Verlauf, Stapel, Ereignisse ──
     case "verlauf.liste": {
       const s0 = (e.schritte as { name: string; index: number }[]) ?? [];
       const jetzt = s0.find((x) => x.index === e.aktuell);
@@ -219,7 +219,7 @@ function kopfRoh(methode: string, e: Record<string, unknown>): string {
     }
     case "befehl.abbrechen": {
       const b = e.befehl as { name: string } | null;
-      return e.abgebrochen ? `Abgebrochen: ${b?.name ?? "?"}` : b ? `Nicht abgebrochen – ${b.name} gehört Louis` : "Kein Fernbefehl offen";
+      return e.abgebrochen ? `Abgebrochen: ${b?.name ?? "?"}` : b ? `Nicht abgebrochen – ${b.name} gehört dem Nutzer` : "Kein Fernbefehl offen";
     }
   }
   return "";
@@ -349,8 +349,8 @@ export function naechsterSchritt(f: FehlerArt, w: Wege = MCP_WEGE): string {
       return `Werte prüfen und den Aufruf korrigieren – ${w.befehle} {ids: ["${String(d.id ?? "…")}"], detail: "hilfe"} zeigt Ablauf und Beispiel`;
     case "belegt": {
       const b = d.befehl as { name?: string; quelle?: string } | undefined;
-      const wer = b?.quelle === "nutzer" ? `Louis arbeitet in der App (${b.name ?? "Befehl"}) – ` : b ? `${b.name ?? "ein Fernbefehl"} ist offen${d.client ? ` (${String(d.client)})` : ""} – ` : "";
-      return `${wer}warten (${w.status} zeigt, wann es frei ist) und erneut versuchen; Louis' Befehl nur auf seinen ausdrücklichen Wunsch abbrechen`;
+      const wer = b?.quelle === "nutzer" ? `Der Nutzer arbeitet in der App (${b.name ?? "Befehl"}) – ` : b ? `${b.name ?? "ein Fernbefehl"} ist offen${d.client ? ` (${String(d.client)})` : ""} – ` : "";
+      return `${wer}warten (${w.status} zeigt, wann es frei ist) und erneut versuchen; den Befehl des Nutzers nur auf seinen ausdrücklichen Wunsch abbrechen`;
     }
     case "nicht_gefunden": {
       const k = d.kandidaten as { id: string; name: string }[] | undefined;
@@ -370,18 +370,18 @@ export function naechsterSchritt(f: FehlerArt, w: Wege = MCP_WEGE): string {
     case "stand_veraltet":
       return `${w.szene} neu lesen (Stand ${d.stand}) und neu entscheiden`;
     case "ungespeichert":
-      return `erst ${w.speichern} – verwerfen nur auf Louis' ausdrücklichen Wunsch`;
+      return `erst ${w.speichern} – verwerfen nur auf ausdrücklichen Wunsch des Nutzers`;
     case "datei_existiert":
-      return "anderen Pfad nehmen – überschreiben nur auf Louis' ausdrücklichen Wunsch (ueberschreiben: true)";
+      return "anderen Pfad nehmen – überschreiben nur auf ausdrücklichen Wunsch des Nutzers (ueberschreiben: true)";
     case "pfad_unzulaessig":
       return Array.isArray(d.erlaubt) ? `Pfad mit erlaubter Endung: ${(d.erlaubt as string[]).join(", ")}` : "absoluten Pfad oder ~/… mit passender Endung nehmen";
     case "zeitlimit":
     case "abgebrochen":
       if (d.ausgang === "unbekannt") return `${w.szene} lesen, bevor du wiederholst – sonst droht derselbe Schritt doppelt`;
-      if (d.durch === "nutzer" || d.durch === "neuer_befehl") return "Louis hat übernommen – nachfragen, bevor du weitermachst";
+      if (d.durch === "nutzer" || d.durch === "neuer_befehl") return "Der Nutzer hat übernommen – nachfragen, bevor du weitermachst";
       return f.kuerzel === "zeitlimit" ? "nichts übernommen – mit längerer Frist (zeitlimitMs) oder kleineren Schritten wiederholen" : "nichts übernommen – bei Bedarf erneut versuchen";
     case "verboten":
-      return d.stattdessen ? `stattdessen: ${String(d.stattdessen)}` : "nicht wiederholen – Louis fragen";
+      return d.stattdessen ? `stattdessen: ${String(d.stattdessen)}` : "nicht wiederholen – den Nutzer fragen";
     case "kern_fehler":
       return "Eingaben prüfen (Maße, Auswahl) oder anders konstruieren";
     case "methode_unbekannt":
@@ -391,8 +391,8 @@ export function naechsterSchritt(f: FehlerArt, w: Wege = MCP_WEGE): string {
     case "nicht_bereit":
       return String(d.hinweis ?? "kurz warten und erneut versuchen");
     case "keine_instanz":
-      if (d.unsicher) return "Socket bzw. Ordner ist nicht sicher – Formwerk neu starten und die Rechte prüfen (nur Louis, 0700)";
-      if (d.startAbgeschaltet) return "Louis bitten, Formwerk zu öffnen (Starten ist hier abgeschaltet)";
+      if (d.unsicher) return "Socket bzw. Ordner ist nicht sicher – Formwerk neu starten und die Rechte prüfen (nur der eigene Nutzer, 0700)";
+      if (d.startAbgeschaltet) return "Den Nutzer bitten, Formwerk zu öffnen (Starten ist hier abgeschaltet)";
       if (d.nurVerbinden) return `${w.starten} startet Formwerk (lesende Werkzeuge verbinden nur)`;
       return `${w.starten} startet bzw. verbindet Formwerk`;
     case "verbindung_weg":
@@ -401,15 +401,15 @@ export function naechsterSchritt(f: FehlerArt, w: Wege = MCP_WEGE): string {
       return "Formwerk-Installation prüfen oder unsichtbar starten";
     case "stapel_fehler": {
       const i = typeof d.index === "number" ? d.index : 0;
-      if (d.zurueckgesetzt === false) return `${typeof d.grund === "string" ? d.grund : "nicht zurückgesetzt"} – ${w.szene} lesen und Louis fragen, bevor es weitergeht`;
+      if (d.zurueckgesetzt === false) return `${typeof d.grund === "string" ? d.grund : "nicht zurückgesetzt"} – ${w.szene} lesen und den Nutzer fragen, bevor es weitergeht`;
       if (d.kuerzel === "pruefe") return `Maße prüfen: schritte[${i}] (pruefe) oder die Schritte davor korrigieren und den Stapel neu senden`;
       const b = erstesBeispiel(d);
       return `schritte[${i}] korrigieren${b ? ` – passend wäre z. B. "${b}"` : ""} und den Stapel neu senden (alles ist zurückgesetzt)`;
     }
     case "pausiert":
-      return "warten, bis Louis „Weiter“ drückt";
+      return "warten, bis der Nutzer „Weiter“ drückt";
     case "gestoppt":
-      return "Louis fragen, bevor es weitergeht";
+      return "den Nutzer fragen, bevor es weitergeht";
     case "ueberlastet":
     case "zu_gross":
       return "weniger auf einmal verlangen (max, ab) und erneut versuchen";
@@ -525,7 +525,7 @@ export function kappen<T>(
     kopie.gekuerzt = `${pfad}: ${unten} von ${von}${mitIds ? " ganz, der Rest als Id" : ""}`;
     text = JSON.stringify(kopie);
   }
-  // Rückfall (Review D): ohne kürzbare Liste – etwa ein langer Text-Parameter (bis 64 KB) – die längsten Texte kürzen,
+  // Rückfall: ohne kürzbare Liste – etwa ein langer Text-Parameter (bis 64 KB) – die längsten Texte kürzen,
   // bis die Grenze hält; das JSON bleibt gültig und sagt, was fehlt
   for (let runde = 0; runde < 20 && text.length > grenze; runde++) {
     const t = laengsterText(kopie);

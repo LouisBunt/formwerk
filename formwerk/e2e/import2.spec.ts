@@ -1,7 +1,7 @@
-// Import aller Formate (Plan „Ideen 1–10“ §11, Paket F0-2) in der echten App: Datei per Ziehen und Ablegen (echtes
+// Import aller Formate in der echten App: Datei per Ziehen und Ablegen (echtes
 // drop-Ereignis mit DataTransfer, Hinweis beim Ziehen) und per Menü Datei → Importieren (Testmodus: Datei vorgegeben,
-// sonst wie bei Louis mit dem kurzen Dialog). Dialog: „Ergibt 10 × 10 × 10 mm“, Einheit cm per Klick → 100 mm, Enter
-// importiert; zwei Dateien auf einmal (STL + SVG) → je ein Dialog, je ein Verlaufsschritt. Privater Build:
+// sonst wie von Hand mit dem kurzen Dialog). Dialog: „Ergibt 10 × 10 × 10 mm“, Einheit cm per Klick → 100 mm, Enter
+// importiert; zwei Dateien auf einmal (STL + SVG) → je ein Dialog, je ein Verlaufsschritt. Mit eigenem Build:
 //   npx vite build --outDir /tmp/…/dist-x && FORMWERK_DIST=/tmp/…/dist-x npx playwright test -c e2e/playwright.config.ts e2e/import2.spec.ts
 import { expect, test } from "@playwright/test";
 import { readFileSync } from "node:fs";

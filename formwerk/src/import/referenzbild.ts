@@ -1,7 +1,7 @@
-// Referenzbild (F0-2): ein Bild maßstäblich als halbtransparente Fläche auf einer Ebene (XY auf dem Bett, XZ vorne,
+// Referenzbild: ein Bild maßstäblich als halbtransparente Fläche auf einer Ebene (XY auf dem Bett, XZ vorne,
 // YZ rechts) – zum Nachzeichnen. Eine Überlagerung der Ansicht, KEIN Szene-Objekt: kein Verlaufsschritt, nicht im
 // Projekt gespeichert, nicht druckbar. Weg mit referenzbilderEntfernen() (datei.neu, Befehl „Referenzbilder entfernen“).
-// Die Ansicht muss Zusatzobjekte annehmen (Ansicht2.zusatzSetzen – Patch-Zeile im Ergebnis F0-2); sonst bleibt nur
+// Die Ansicht muss Zusatzobjekte annehmen (Ansicht2.zusatzSetzen); sonst bleibt nur
 // die Liste (Tests ohne Fenster).
 
 import { signal } from "@preact/signals";

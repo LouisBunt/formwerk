@@ -1,5 +1,4 @@
-// F4 Gridfinity in der echten App (Plan „Ideen 1–10“ W3-4, entwurf/funktionen/F04 §12 „E2E“ und §13 Abnahme), nur mit
-// Tasten wie Louis:
+// Gridfinity in der echten App, nur mit Tasten:
 //   G1 Umschalt+G → Leiste B/T/H, Fächer-Regler im Panel; „3⇥2⇥6⏎“ M B ⏎ → ein Behälter 3 × 2 × 6 u mit 24 Magneten und
 //      Leiste, Hülle analytisch (125,5 × 83,5 × 45,95 mittig, Krone 0,45), EIN Schritt
 //   G2 über dem Vorschau-Budget (4 × 4 = 16 Zellen): nur Umriss + „Körper rechnen“ (V); V baut den Körper; Esc → nichts
@@ -8,7 +7,7 @@
 //      jede passt aufs Bett, zusammen 299 × 119 mittig; Strg+E ⏎ → 3MF mit 2 Objekten (PrusaSlicer: dicht, falls da)
 // Der WASM-Weg (ohne V keine Körper-Vorschau) ist im Electron-Test unter Linux nicht schaltbar – scripts/gridfinity-test.ts
 // prüft ihn in beiden Kernen.
-// Privater Build:
+// Mit eigenem Build:
 //   npx vite build --outDir /tmp/…/dist-gridfinity && FORMWERK_DIST=/tmp/…/dist-gridfinity npx playwright test -c e2e/playwright.config.ts e2e/gridfinity.spec.ts
 import { expect, test } from "@playwright/test";
 import { spawnSync } from "node:child_process";
@@ -88,7 +87,7 @@ test("G1: Umschalt+G, „3⇥2⇥6⏎“ M B ⏎ → Behälter 3 × 2 × 6 u, 24
   expect(w.gueltig).toBe(true);
   expect(w.koerper).toBe(1);
   [-62.75, -41.75, 0].forEach((v, k) => nah(w.min[k], v, `min[${k}]`));
-  [62.75, 41.75, 6 * 7 + 4.4 - 0.45].forEach((v, k) => nah(w.max[k], v, `max[${k}]`)); // Krone 0,45 (Startwert, F13)
+  [62.75, 41.75, 6 * 7 + 4.4 - 0.45].forEach((v, k) => nah(w.max[k], v, `max[${k}]`)); // Krone 0,45 (Startwert)
   const o = (await objekt(behaelterId))!;
   expect(o.erzeuger?.art).toBe("gridfinity-behaelter");
   expect(o.erzeuger?.parameter).toMatchObject({ nx: 3, ny: 2, hoehe: 6, einheit: "u", magnete: "alle", leiste: "voll" });
@@ -131,7 +130,7 @@ test("G3: Umschalt+E am Behälter, Höhe 3 → EIN Schritt „geändert“, Zell
   nah((await welt((await koerper())[0])).max[2], 6 * 7 + 4.4 - 0.45, "Strg+Z: wieder 6 u");
 });
 
-test("G4: Grundplatte aus der Schublade 300 × 120 → zwei Kacheln als Satz (Kachelung 5 × 4, F13), jede auf dem Boden; 3MF mit 2 Objekten", async () => {
+test("G4: Grundplatte aus der Schublade 300 × 120 → zwei Kacheln als Satz (Kachelung 5 × 4), jede auf dem Boden; 3MF mit 2 Objekten", async () => {
   await taste("Control+a");
   await taste("Delete");
   expect(await koerper()).toHaveLength(0);
@@ -147,7 +146,7 @@ test("G4: Grundplatte aus der Schublade 300 × 120 → zwei Kacheln als Satz (Ka
   await tippen(300, 120);
   await expect(panelInfo()).toContainText("7 × 2 Zellen");
   await expect(panelInfo()).toContainText("2 Stück");
-  await expect(panelInfo()).not.toContainText(/Bett|Zaribo|Bear/);
+  await expect(panelInfo()).not.toContainText(/Bett|Drucker/);
   await taste("Enter"); // 14 Zellen: Umriss – Enter baut die Kacheln
   await expect.poll(async () => (await szene()).befehl, { timeout: 30_000 }).toBeNull();
   const ks = await koerper();

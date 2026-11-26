@@ -1,4 +1,4 @@
-// Startwerte (F13 §1.2): die Tabelle als Schnappschuss, tief eingefroren, jede Zahl > 0 außer dem Kernloch, und
+// Startwerte (druckerfrei): die Tabelle als Schnappschuss, tief eingefroren, jede Zahl > 0 außer dem Kernloch, und
 // jede Zahl im Quelltext mit „war: …“ kommentiert.
 //   node scripts/startwerte-test.ts
 import assert from "node:assert/strict";
@@ -8,7 +8,7 @@ import { STARTWERTE, startwertPfade } from "../src/daten/startwerte.ts";
 let n = 0;
 const test = (name: string, f: () => void) => (f(), n++, console.log(`✓ ${name}`));
 
-// §1.2 – ändert sich ein Startwert, ändert sich die Geometrie neuer Teile: dann hier und in der Spezifikation nachziehen
+// Ändert sich ein Startwert, ändert sich die Geometrie neuer Teile: dann hier und in den Tests der Erzeuger nachziehen
 const SCHNAPPSCHUSS: Record<string, number> = {
   "zugabe.loch": 0.2, "zugabe.kopf": 0.25, "zugabe.kopfTiefe": 0.2, "zugabe.sechskant": 0.25, "zugabe.mutterTiefe": 0.3,
   "zugabe.einschmelz": 0.1, "zugabe.kernloch": 0, "zugabe.opferschicht": 0.2,
@@ -30,7 +30,7 @@ const SCHNAPPSCHUSS: Record<string, number> = {
   "zerleger.bettX": 250, "zerleger.bettY": 210, "zerleger.bettZ": 210,
 };
 
-test("Tabelle §1.2 als Schnappschuss", () => assert.deepEqual(startwertPfade(), SCHNAPPSCHUSS));
+test("Startwert-Tabelle als Schnappschuss", () => assert.deepEqual(startwertPfade(), SCHNAPPSCHUSS));
 
 test("Jede Zahl ist endlich und > 0, nur das Kernloch ist 0", () => {
   for (const [pfad, v] of Object.entries(startwertPfade())) {

@@ -1,11 +1,11 @@
-// Fernsteuerung (Fern-MVP, P8) gegen das echte Electron: Socket im Test-Nutzerordner (FORMWERK_FERN_SOCKET), Port
+// Fernsteuerung gegen das echte Electron: Socket im Test-Nutzerordner (FORMWERK_FERN_SOCKET), Port
 // zur Oberfläche 2.0, Hauptprozess-Methoden (hallo/status, Projekt, Export, Bild) und die Methoden der Oberfläche
 // (Szene, Teile, Auswahl, Verlauf, Kamera, Druck-Check, Meldungen), dazu Neuladen, verhinderte Navigation, eine
-// hängende Oberfläche und die unsichtbare Instanz (ohne Testmodus, wie der CLI sie startet). Die Fern-Befehle (P11):
-// befehl.ausfuehren ändert die Szene in Louis' Fenster, er sieht „ferngesteuert von …“, Tasten und Klicks
+// hängende Oberfläche und die unsichtbare Instanz (ohne Testmodus, wie der CLI sie startet). Die Fern-Befehle:
+// befehl.ausfuehren ändert die Szene im sichtbaren Fenster, der Nutzer sieht „ferngesteuert von …“, Tasten und Klicks
 // beantworten nichts, Esc bricht ab, sein eigener Befehl hat Vorrang. Dazu die Bohrung über den Socket mit Bild
-// und 3MF (P13) und eine Verbindung, die zwischen zwei Takten kommt und geht.
-// Spricht rohes NDJSON/JSON-RPC – unabhängig vom CLI-Client (src/fern/client.ts). Mit privatem Build:
+// und 3MF und eine Verbindung, die zwischen zwei Takten kommt und geht.
+// Spricht rohes NDJSON/JSON-RPC – unabhängig vom CLI-Client (src/fern/client.ts). Mit eigenem Build:
 //   npx vite build --outDir /tmp/…/dist-x && FORMWERK_DIST=/tmp/…/dist-x npx playwright test -c e2e/playwright.config.ts e2e/fern.spec.ts
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
@@ -42,7 +42,7 @@ class Draht {
   private rest = "";
   private nr = 0;
   private wartend = new Map<number, (r: Rpc) => void>();
-  readonly benachrichtigungen: { method: string; params: Record<string, unknown> }[] = []; // $/fortschritt (F12 B5)
+  readonly benachrichtigungen: { method: string; params: Record<string, unknown> }[] = []; // $/fortschritt
 
   constructor(s: Socket) {
     this.s = s;
@@ -118,7 +118,7 @@ interface Instanz {
 const ordner: string[] = [];
 
 // Ohne Testmodus (wie der CLI die unsichtbare Instanz startet): XDG_RUNTIME_DIR liegt im Testordner – ginge der
-// eigene Socket verloren, träfe es nie Louis' echten Socket-Ordner. Ohne Testmodus gibt es kein window.__fw.
+// eigene Socket verloren, träfe es nie den echten Socket-Ordner des Nutzers. Ohne Testmodus gibt es kein window.__fw.
 async function starten(extra: Record<string, string> = {}, { testmodus = true } = {}): Promise<Instanz> {
   const o = mkdtempSync(join(tmpdir(), "formwerk-e2e-fern-"));
   ordner.push(o);
@@ -128,7 +128,9 @@ async function starten(extra: Record<string, string> = {}, { testmodus = true } 
   for (const k of ["VITE_DEV_SERVER_URL", "FORMWERK_UI", "FORMWERK_FERN", "FORMWERK_UNSICHTBAR", "FORMWERK_TEST", "ELECTRON_RUN_AS_NODE"]) delete env[k];
   if (testmodus) env.FORMWERK_TEST = "1";
   else env.XDG_RUNTIME_DIR = laufzeitOrdner(o);
-  Object.assign(env, extra); // FORMWERK_DIST (privater Build) kommt aus der Umgebung des Testlaufs
+  // Eigener Plugin-Ordner – auch für die unsichtbare Instanz ohne Testmodus: nie das echte ~/Formwerk/Plugins
+  env.FORMWERK_PLUGINS = join(o, "Plugins");
+  Object.assign(env, extra); // FORMWERK_DIST (eigener Build) kommt aus der Umgebung des Testlaufs
   const app = await electron.launch({ args: ARGS, cwd, env });
   const seite = await app.firstWindow();
   if (testmodus) await seite.waitForFunction(() => window.__fw !== undefined, null, { timeout: 30_000 });
@@ -149,11 +151,16 @@ const fernHaken = (a: Instanz) =>
   });
 
 // Hält den Hauptthread der Oberfläche ms lang fest (z. B. ein großes Raster-Bild oder ein langer Rechenschritt)
-const blockieren = (seite: Page, ms: number) =>
-  seite.evaluate((ms) => {
+async function blockieren(seite: Page, ms: number): Promise<{ fertig: Promise<void> }> {
+  const begonnen = seite.waitForEvent("console", { predicate: (m) => m.text() === "Oberfläche blockiert" });
+  const fertig = seite.evaluate((ms) => {
     const ende = Date.now() + ms;
+    console.debug("Oberfläche blockiert");
     while (Date.now() < ende);
   }, ms);
+  await begonnen;
+  return { fertig };
+}
 
 const schlafen = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -199,7 +206,7 @@ function pngPruefen(b64: string, breite: number, hoehe: number): Buffer {
   return png;
 }
 
-// Körper wie Louis per Tastatur: Rechteck „40 ⇥ 20 ⏎“, dann E „10 ⏎“ (wie e2e/oberflaeche2.spec.ts)
+// Körper wie von Hand per Tastatur: Rechteck „40 ⇥ 20 ⏎“, dann E „10 ⏎“ (wie e2e/oberflaeche2.spec.ts)
 async function quaderBauen(seite: Page) {
   const ruhig = () => fw(seite, (f) => f.untaetig());
   const zustand = () => fw(seite, (f) => f.szene()) as Promise<{ befehl: string | null; hinweis: string | null }>;
@@ -271,7 +278,7 @@ test.describe("Fernsteuerung über den Socket", () => {
     expect(await fernHaken(a)).toEqual({ an: true, aufrufLaeuft: false, dialogGesperrt: false });
   });
 
-  test("fenster.setzen: Größe und vorne – nur Louis' Sicht; Params streng", async () => {
+  test("fenster.setzen: Größe und vorne – nur das sichtbare Fenster; Params streng", async () => {
     const vorher = (await d.rufen("status")).fenster!;
     const f = await d.rufen("fenster.setzen", { breite: 1100, hoehe: 700 });
     expect([f.breite, f.hoehe]).toEqual([1100, 700]);
@@ -357,7 +364,7 @@ test.describe("Fernsteuerung über den Socket", () => {
     expect(vor.kannVor).toBe(false);
     expect((await d.rufen("szene.lesen")).auswahl.objekte).toEqual([koerper]);
 
-    // Louis beginnt ein Rechteck: Fern darf Verlauf und Auswahl nicht anfassen, sieht aber die offene Frage
+    // Der Nutzer beginnt ein Rechteck: Fern darf Verlauf und Auswahl nicht anfassen, sieht aber die offene Frage
     await a.seite.locator(".ansicht2-canvas").hover();
     await a.seite.keyboard.press("Space");
     await a.seite.keyboard.type("rechteck");
@@ -382,7 +389,7 @@ test.describe("Fernsteuerung über den Socket", () => {
     const lokal0 = (await d.rufen("objekt.info", { id: koerper, koordinaten: "lokal", flaechen: true })).geometrie!;
     const x0 = (await d.rufen("szene.lesen", { ids: [koerper] })).objekte[0].platzierung[12];
     await d.rufen("auswahl.setzen", { objekte: [koerper] });
-    // Louis verschiebt per Tastatur, Fern liest danach
+    // Der Nutzer verschiebt per Tastatur, Fern liest danach
     await a.seite.locator(".ansicht2-canvas").hover();
     await a.seite.keyboard.press("g");
     await a.seite.keyboard.press("x");
@@ -489,10 +496,9 @@ test.describe("Fernsteuerung über den Socket", () => {
     }
   });
 
-  test("Oberfläche hängt 6,5 s: status antwortet nach ~3 s mit Teildaten; ein Fernaufruf sperrt Louis' Dialoge nicht", async () => {
+  test("Oberfläche hängt 6,5 s: status antwortet nach ~3 s mit Teildaten; ein Fernaufruf sperrt die Dialoge des Nutzers nicht", async () => {
     test.setTimeout(60_000);
-    const fest = blockieren(a.seite, 6500);
-    await schlafen(300);
+    const { fertig: fest } = await blockieren(a.seite, 6500);
     // Ein Schlangen-Aufruf steckt in der Oberfläche fest – im sichtbaren Fenster bleiben Strg+O/„Speichern unter“ frei
     const kamera = d.roh("ansicht.kamera");
     await expect.poll(async () => (await fernHaken(a)).aufrufLaeuft, { timeout: 3000, intervals: [50] }).toBe(true);
@@ -549,7 +555,7 @@ test.describe("Fernsteuerung über den Socket", () => {
     expect(objekte).toBeGreaterThanOrEqual(1);
     expect((await d.rufen("szene.lesen")).projekt).toMatchObject({ name: "projekt", pfad, ungespeichert: false });
     // Eigener Projektpfad: ohne ueberschreiben erlaubt, ohne pfad ebenso – und wie beim Speichern aus der Oberfläche
-    // wandert die bisherige Datei vorher nach „projekt (Sicherung 1).3mf“ (Review 26.10.: Fern umging die Sicherungen)
+    // wandert die bisherige Datei vorher nach „projekt (Sicherung 1).3mf“ (Fern umging die Sicherungen)
     const vorher = readFileSync(pfad);
     await d.rufen("projekt.speichern", { pfad });
     expect(readFileSync(join(a.ordner, "projekt (Sicherung 1).3mf")).equals(vorher)).toBe(true);
@@ -558,12 +564,12 @@ test.describe("Fernsteuerung über den Socket", () => {
     expect((await d.fehler("projekt.speichern", { pfad: join(a.ordner, "fremd.3mf") })).data.code).toBe("datei_existiert");
     expect(readFileSync(join(a.ordner, "fremd.3mf"), "utf8")).toBe("fremd");
 
-    // F13: Format 3 ohne Drucker; dieselbe Datei als 0.8-Projekt (Format 2 mit Drucker) öffnet über die Migration
+    // Format 3 ohne Drucker (seit 0.8.6); dieselbe Datei als 0.8-Projekt (Format 2 mit Drucker) öffnet über die Migration
     const pfadB = join(a.ordner, "projekt-b.3mf");
     const teile = unzipSync(readFileSync(pfad));
     const meta = JSON.parse(strFromU8(teile["Metadata/formwerk.json"])) as { drucker?: string; manifest: { version: number } };
     expect([meta.manifest.version, meta.drucker]).toEqual([3, undefined]);
-    writeFileSync(pfadB, zipSync({ ...teile, "Metadata/formwerk.json": strToU8(JSON.stringify({ ...meta, manifest: { ...meta.manifest, version: 2 }, drucker: "bear-cht1.0" })) }));
+    writeFileSync(pfadB, zipSync({ ...teile, "Metadata/formwerk.json": strToU8(JSON.stringify({ ...meta, manifest: { ...meta.manifest, version: 2 }, drucker: "generisch-0.4" })) }));
 
     // Änderung (Hochziehen zurücknehmen) → ungespeichert → neu/öffnen nur mit verwerfen
     for (let i = 0; i < 10 && !(await d.rufen("szene.lesen")).projekt.ungespeichert; i++) await d.rufen("verlauf.rueckgaengig");
@@ -598,11 +604,20 @@ test.describe("Fernsteuerung über den Socket", () => {
   test("Verhinderte Navigation (fremder Link) lässt Seite und Fernsteuerung stehen", async () => {
     const url = a.seite.url();
     const stand = (await d.rufen("szene.lesen")).stand;
+    await a.app.evaluate(({ app, BrowserWindow }) => {
+      const navigation = { ziel: "", verhindert: false };
+      (app as unknown as { formwerkNavigation: typeof navigation }).formwerkNavigation = navigation;
+      BrowserWindow.getAllWindows()[0].webContents.once("will-navigate", (e) => {
+        navigation.ziel = e.url;
+        navigation.verhindert = e.defaultPrevented;
+      });
+    });
     // will-navigate (main.cjs) verhindert das Ziel; die Navigation hat aber schon begonnen
     await a.seite.evaluate(() => {
       location.href = "https://example.invalid/";
     });
-    await schlafen(1000);
+    await expect.poll(() => a.app.evaluate(({ app }) => (app as unknown as { formwerkNavigation: { ziel: string; verhindert: boolean } }).formwerkNavigation))
+      .toEqual({ ziel: "https://example.invalid/", verhindert: true });
     expect(a.seite.url()).toBe(url);
     expect(await d.rufen("hallo")).toMatchObject({ oberflaeche: 2, bereit: true });
     expect((await d.rufen("szene.lesen")).stand).toBe(stand); // dieselbe Seite, nicht neu geladen
@@ -653,7 +668,7 @@ test.describe("Fern-Befehle über den Socket", () => {
     await a?.app.close();
   });
 
-  test("befehl.ausfuehren baut einen Quader in Louis' Fenster; fehlende Antworten ändern nichts; Dialog-Befehle verboten", async () => {
+  test("befehl.ausfuehren baut einen Quader im sichtbaren Fenster; fehlende Antworten ändern nichts; Dialog-Befehle verboten", async () => {
     test.setTimeout(90_000);
     const stand = (await d.rufen("szene.lesen")).stand;
     const r = await d.rufen("befehl.ausfuehren", { id: "koerper.quader", antworten: ["@0,0,0", "60 40", "5"] });
@@ -688,7 +703,7 @@ test.describe("Fern-Befehle über den Socket", () => {
     await expect(a.seite.getByTestId("fern-status")).toContainText("wartet");
     await expect(a.seite.locator(".befehlsleiste .ok")).toBeDisabled();
 
-    // Louis tippt „7 ⏎“ und klickt in die Ansicht: die Frage des Clients bleibt offen
+    // Der Nutzer tippt „7 ⏎“ und klickt in die Ansicht: die Frage des Clients bleibt offen
     const leinwand = a.seite.locator(".ansicht2-canvas");
     await leinwand.hover();
     await a.seite.keyboard.type("7");
@@ -715,10 +730,10 @@ test.describe("Fern-Befehle über den Socket", () => {
     expect((await d.fehler("befehl.antworten", { antworten: ["5"] })).data).toMatchObject({ code: "nicht_gefunden", was: "befehl" });
     expect(await objekte()).toEqual([quader]);
     const m = await d.rufen("meldungen.lesen");
-    expect(m.meldungen.some((x) => x.quelle === "fern" && x.text.includes("Louis (Esc)"))).toBe(true);
+    expect(m.meldungen.some((x) => x.quelle === "fern" && x.text.includes("Nutzer (Esc)"))).toBe(true);
   });
 
-  test("Louis' Befehl hat Vorrang (belegt); ein offener Fernbefehl endet mit seiner Verbindung", async () => {
+  test("Der Befehl des Nutzers hat Vorrang (belegt); ein offener Fernbefehl endet mit seiner Verbindung", async () => {
     test.setTimeout(90_000);
     await a.seite.locator(".ansicht2-canvas").hover();
     await a.seite.keyboard.press("Space");
@@ -787,7 +802,7 @@ test.describe("Fern-Befehle über den Socket", () => {
     expect(abstand.filter((r0) => r0 < ds / 2 - 1e-3)).toEqual([]);
     expect((modell.match(/<triangle /g) ?? []).length).toBeGreaterThan(12);
 
-    // Offen gelassen: Louis sieht Größe und Maße, Esc beendet ihn, nichts gebohrt
+    // Offen gelassen: der Nutzer sieht Größe und Maße, Esc beendet ihn, nichts gebohrt
     const v0 = g.volumen;
     const w = await d.rufen("befehl.ausfuehren", { id: "koerper.bohrung", antworten: ["groesse=M4", `@-75,-55,10|${platte}|${oben}`], offenLassen: true });
     expect(w.status).toBe("wartet");
@@ -843,7 +858,7 @@ test.describe("Fern-Befehle über den Socket", () => {
     expect((await d.rufen("befehle.liste", { ids: ["datei.importieren"] })).befehle[0]).toMatchObject({ fern: false, stattdessen: "datei.importieren" });
   });
 
-  test("F12 B über den Socket: Stapel mit $/fortschritt, Verlauf mit Client, objekt.aendern, Export je Objekt, Projekt einfügen, Verlauf im Projekt", async () => {
+  test("Über den Socket: Stapel mit $/fortschritt, Verlauf mit Client, objekt.aendern, Export je Objekt, Projekt einfügen, Verlauf im Projekt", async () => {
     test.setTimeout(120_000);
     await d.rufen("projekt.neu", { verwerfen: true });
     d.benachrichtigungen.length = 0;
@@ -899,8 +914,8 @@ test.describe("Fern-Befehle über den Socket", () => {
     expect((await d.rufen("szene.lesen", {})).objekte.length).toBe(2);
   });
 
-  // F5 E8 (W2b-3): das Gehäuse über den Socket wie aus einem CLI-Skript – erst die Vorgaben 100 × 60 × 40
-  // („fertig“ allein: 66 550,35 mm³ mit den Startwerten), dann „110 70 40“ (77 807,05 mm³); Soll analytisch aus dem Plan (F5 §10 Test 16/17)
+  // Gehäuse E8 (Liste in e2e/gehaeuse.spec.ts): das Gehäuse über den Socket wie aus einem CLI-Skript – erst die Vorgaben 100 × 60 × 40
+  // („fertig“ allein: 66 550,35 mm³ mit den Startwerten), dann „110 70 40“ (77 807,05 mm³); Soll analytisch aus dem Plan (plan.ts beispielErwartet)
   test("erzeuger.gehaeuse über den Socket: Vorgaben 66 550,35 mm³, „110 70 40“ 77 807,05 mm³ – Boden + Deckel, je ein Schritt", async () => {
     test.setTimeout(90_000);
     const volumen = async (ids: string[]) => {
@@ -957,7 +972,7 @@ test("FORMWERK_UNSICHTBAR=1: kein sichtbares Fenster, Bild trotzdem, Dialoge ges
   expect(existsSync(join(a.ordner, "fern.json"))).toBe(false);
 });
 
-// Ohne eigenen Socket bände sie den Standard-Socket, und andockende Clients landeten bei ihr statt in Louis' Fenster
+// Ohne eigenen Socket bände sie den Standard-Socket, und andockende Clients landeten bei ihr statt im sichtbaren Fenster
 test("FORMWERK_UNSICHTBAR=1 ohne FORMWERK_FERN_SOCKET: Exit 2, der Standard-Socket bleibt frei", async () => {
   test.setTimeout(60_000);
   const o = mkdtempSync(join(tmpdir(), "formwerk-e2e-fern-"));

@@ -1,7 +1,7 @@
-// Armierung F9 (entwurf/funktionen/F09-armierung-fuer-grossrequisiten-stabkanal.md §tests) – Halbzeug-Katalog,
-// Kanalmaß, Fugen, Freiraum, Auto-Achse, Wand, Stab, Werkzeugnetze und die Kern-Fälle K1–K5. Sollwerte analytisch
-// aus den Startwerten (Formwerk druckerfrei, F13): z stehend/offen 0,2 · liegend 0,1 · s 0,2 → Ø8: D 8,60 / 8,50.
-// Die alten Profilwerte (Zaribo 8,65/8,50) nur als Plausibilität (|ΔD| ≤ 0,05).
+// Armierung (Stabkanal für große Requisiten) – Halbzeug-Katalog,
+// Kanalmaß, Fugen, Freiraum, Auto-Achse, Wand, Stab, Werkzeugnetze und die Kern-Fälle (Tropfen, rund stehend, Achteck, Längshälften, zerteilender Kanal). Sollwerte analytisch
+// aus den Startwerten (Formwerk druckerfrei): z stehend/offen 0,2 · liegend 0,1 · s 0,2 → Ø8: D 8,60 / 8,50.
+// Die alten Werte des 0.8-Profils zaribo-cht0.5 (8,65/8,50) nur als Plausibilität (|ΔD| ≤ 0,05).
 //   node scripts/armierung-test.ts               → rein + Kern (WASM) + Netz (manifold)
 //   node scripts/armierung-test.ts --kern=nativ  → Kern-Fälle mit fwkern
 import assert from "node:assert/strict";
@@ -107,7 +107,7 @@ if (!nurKern) {
     assert.equal(kanalMass(8, 0.2, "szene", { achse: [0, 0.5, 1] }).profil, "rund");
     // M8 mit s 0,3: 8 + 0,2 + 0,6
     nahe(kanalMass(8, HALBZEUGE.m8.klebespalt, "stehend").D, 8.8, 1e-12, "M8");
-    // Plausibilität gegen die alten Zaribo-Profilwerte 8,65 / 8,50
+    // Plausibilität gegen die alten Profilwerte (zaribo-cht0.5) 8,65 / 8,50
     assert.ok(Math.abs(kanalMass(8, 0.2, "stehend").D - 8.65) <= 0.05 + 1e-12);
     assert.ok(Math.abs(kanalMass(8, 0.2, "liegend").D - 8.5) <= 0.05 + 1e-12);
     assert.equal(kanalMass(8, 0.2, "stehend").herleitung, "8 + 0,2 + 2·0,2 = 8,6");
@@ -122,7 +122,7 @@ if (!nurKern) {
     relNahe(vieleckFlaeche(profilPunkte("tropfen", r)), profilFlaeche("tropfen", r), 2e-3, "Tropfen");
     relNahe(vieleckFlaeche(profilPunkte("achteck", r)), 8 * Math.tan(Math.PI / 8) * r * r, 1e-9, "Achteck");
     relNahe(vieleckFlaeche(profilPunkte("rund", r)), Math.PI * r * r, 3e-3, "rund (48-Eck)");
-    // Review Fund 10: kleiner Stab – die Fase wird auf (√2 − 1)·r begrenzt, die Ecke bleibt auf dem Kreis
+    // Kleiner Stab – die Fase wird auf (√2 − 1)·r begrenzt, die Ecke bleibt auf dem Kreis
     const klein = laengsfasePunkte(1.75, 0.8);
     nahe(Math.hypot(klein[1][0], klein[1][1]), 1.75, 1e-9, "kleiner Stab: auf dem Kreis");
     nahe(klein[0][1], 1.75 * Math.SQRT2, 1e-9, "kleiner Stab: c = r√2");
@@ -170,7 +170,7 @@ if (!nurKern) {
     assert.ok(netzPruefen(t).geschlossen);
   });
 
-  await test("Freiraum (Fund 6): Hälften 200×40×20 → 20 in der Mitte; T-Fall (y 2, z 19) → 1,0", () => {
+  await test("Freiraum: Hälften 200×40×20 → 20 in der Mitte; T-Fall (y 2, z 19) → 1,0", () => {
     const v = armierungVorbereiten([teil("A", quader([0, 0, 0], [200, 40, 20])), teil("B", quader([0, 0, 20], [200, 40, 40]))]);
     nahe(freiraumBei(v, [100, 20, 20], [1, 0, 0]), 20, 1e-6, "Mitte");
     nahe(freiraumBei(v, [100, 20, 10], [1, 0, 0]), 10, 1e-6, "untere Hälfte");
@@ -249,7 +249,7 @@ if (!nurKern) {
     assert.ok(s.hinweise.some((h) => /keine Fase an der schrägen Fuge/.test(h)), s.hinweise.join(" | "));
   });
 
-  await test("Maw-Muster: A-Fugen 400/800, B-Fugen 465/865 → 4 Querfugen; B1 nur Fase bei 465", () => {
+  await test("Versetzte Fugen: A-Fugen 400/800, B-Fugen 465/865 → 4 Querfugen; B1 nur Fase bei 465", () => {
     const A = [[0, 400], [400, 800], [800, 1200]], B = [[0, 465], [465, 865], [865, 1200]];
     const teile = [
       ...A.map(([x0, x1], i) => teil(`A${i + 1}`, quader([x0, 0, 20], [x1, 40, 40]))),
@@ -265,7 +265,7 @@ if (!nurKern) {
     assert.ok(p.laengsfugen.length >= 1, "Längsfugen");
   });
 
-  await test("Wand rund (Fund 7): Quader 200×11×11 stehend – Wand 1,2 mit Warnung, größter Stab 4,4", () => {
+  await test("Wand rund: Quader 200×11×11 stehend – Wand 1,2 mit Warnung, größter Stab 4,4", () => {
     const p = plan([teil("Q", quader([0, -5.5, -5.5], [200, 5.5, 5.5]))], { lage: "stehend", endwand: 0, rinne: false });
     assert.ok(p.ok, fehlerText(p));
     nahe(p.mass.D, D_STEHEND, 1e-12, "D");
@@ -277,11 +277,11 @@ if (!nurKern) {
     // mit Luftrinne (Tiefe 1,0) bleiben 0,2 mm – unter der Grenze 0,9: Fehler
     const pr = plan([teil("Q", quader([0, -5.5, -5.5], [200, 5.5, 5.5]))], { lage: "stehend", endwand: 0 });
     assert.match(fehlerText(pr), /Wand 0,2 mm unter der Grenze 0,9 mm/);
-    // Review Fund 5: der größte Stab rechnet die Rinne (feste Tiefe 1) mit: r + 1 ≤ 2,5 → D 3 → d = 3 − 0,2 − 0,4
+    // Der größte Stab rechnet die Rinne (feste Tiefe 1) mit: r + 1 ≤ 2,5 → D 3 → d = 3 − 0,2 − 0,4
     nahe(pr.groessterStab.d, 2 * (5.5 - 3 - 1) - 0.2 - 0.4, 0.02, "größter Stab mit Rinne");
   });
 
-  await test("Wand Tropfen (Fund 7): derselbe Quader liegend – Durchbruch an der Tropfenspitze, größter Stab 3,04", () => {
+  await test("Wand Tropfen: derselbe Quader liegend – Durchbruch an der Tropfenspitze, größter Stab 3,04", () => {
     const p = plan([teil("Q", quader([0, -5.5, -5.5], [200, 5.5, 5.5]))], { lage: "liegend", endwand: 0 });
     nahe(p.mass.D, D_LIEGEND, 1e-12, "D");
     assert.ok(!p.ok);
@@ -290,7 +290,7 @@ if (!nurKern) {
     nahe(p.groessterStab.d, (2 * 2.5) / Math.SQRT2 - 0.1 - 0.4, 0.02, "größter Stab liegend");
   });
 
-  await test("Geschlossen (Fund 11): ein Quader, Endwand 5 → Fehler; Endwand 0 → offen", () => {
+  await test("Geschlossen: ein Quader, Endwand 5 → Fehler; Endwand 0 → offen", () => {
     const q = [teil("Q", quader([0, 0, 0], [200, 40, 40]))];
     const p5 = plan(q, { endwand: 5 });
     assert.match(fehlerText(p5), /Kanal in Teil „Q“ geschlossen/);
@@ -321,13 +321,13 @@ if (!nurKern) {
     nahe(z[0].radius, D_STEHEND / 2 + 0.8 + 0.5 + 3, 1e-9, "Radius r + Fase + Überstand + w");
   });
 
-  await test("Review: Wand nur im Kanal (2 Punkte), schräge Fuge 60°, Kegel am Rand, Rinnenseite, offenes Netz, Sperrzone", () => {
-    // Fund 1: dünnes Endstück (Wand 0,7) hinter P2 stört einen Kanal von 0 bis 200 nicht
+  await test("Wand nur im Kanal (2 Punkte), schräge Fuge 60°, Kegel am Rand, Rinnenseite, offenes Netz, Sperrzone", () => {
+    // Dünnes Endstück (Wand 0,7) hinter P2 stört einen Kanal von 0 bis 200 nicht
     const d = plan([teil("A", quader([0, 0, 0], [250, 40, 40])), teil("B", quader([250, 15, 15], [400, 25, 25]))], { lage: "stehend", rinne: false, achse: { von: [0, 20, 20], bis: [200, 20, 20] } });
     assert.ok(d.ok, fehlerText(d));
     nahe(d.wand.min, 20 - D_STEHEND / 2, 0.02, "Wand im Kanal");
     assert.ok(d.wand.t! <= 200, "Ort im Kanal");
-    // Fund 2: Fuge unter 60° zur Achse (|n·a| = 0,5) ist eine schräge Querfuge, kein „geschlossen“
+    // Fuge unter 60° zur Achse (|n·a| = 0,5) ist eine schräge Querfuge, kein „geschlossen“
     const tan = Math.tan(Math.PI / 3), ecken = quaderEcken([0, 0, 0], [200, 40, 40]);
     const links = ecken.map((q): Vec3 => (q[0] > 100 ? [100 + (q[2] - 20) * tan, q[1], q[2]] : q));
     const rechts = ecken.map((q): Vec3 => (q[0] < 100 ? [100 + (q[2] - 20) * tan, q[1], q[2]] : q));
@@ -336,12 +336,12 @@ if (!nurKern) {
     assert.equal(s60.querfugen.length, 1);
     assert.ok(s60.querfugen[0].schraeg);
     nahe(s60.querfugen[0].t, 100, 0.01, "60°-Fuge auf der Achse");
-    // Fund 3: P1/P2 2 mm im Material – der Kegel (Höhe R) stieße durch die Stirn: kein Kegel, Hinweis
+    // P1/P2 2 mm im Material – der Kegel (Höhe R) stieße durch die Stirn: kein Kegel, Hinweis
     const k3 = plan([teil("1", quader([0, 0, 0], [100, 40, 40])), teil("2", quader([100, 0, 0], [200, 40, 40]))], { lage: "offen", achse: { von: [2, 20, 20], bis: [198, 20, 20] } });
     assert.ok(k3.ok, fehlerText(k3));
     assert.ok(k3.teile.every((t) => !t.stuecke.some((x) => x.form === "kegel" && x.rolle === "kegelende")));
     assert.ok(k3.hinweise.some((h) => /Kein Kegelende an P1/.test(h)) && k3.hinweise.some((h) => /Kein Kegelende an P2/.test(h)));
-    // Fund 4: Rinne zur Seite mit dem meisten Platz (+Y: 30 mm, ±Z: 20 mm) – auch im Werkzeug (Welt)
+    // Rinne zur Seite mit dem meisten Platz (+Y: 30 mm, ±Z: 20 mm) – auch im Werkzeug (Welt)
     const rn = plan([teil("Q", quader([0, -10, -20], [200, 30, 20]))], { lage: "stehend", endwand: 0, achse: { von: [0, 0, 0], bis: [200, 0, 0] } });
     assert.ok(rn.ok, fehlerText(rn));
     const w = rn.teile[0].werkzeuge.find((x) => x.art === "prisma");
@@ -349,11 +349,11 @@ if (!nurKern) {
     const m = w.punkte.reduce((a, q) => [a[0] + q[0] / 4, a[1] + q[1] / 4, a[2] + q[2] / 4], [0, 0, 0]);
     nahe(m[1], D_STEHEND / 2 + 0.45, 1e-6, "Rinnenmitte bei +Y (r − 0,1 … r + 1)");
     nahe(m[2], 0, 1e-6, "Rinne nicht bei ±Z");
-    // Fund 6: offenes Netz (Deckel fehlt) → Warnung mit Teilnamen
+    // Offenes Netz (Deckel fehlt) → Warnung mit Teilnamen
     const offen = { positionen: quader([0, 0, 0], [200, 40, 40]).positionen, indizes: Uint32Array.from(HEX.slice(0, 11).flat()) };
     const po = plan([teil("Offen", offen)], { endwand: 0 });
     assert.match(warnText(po), /Netz von „Offen“ ist nicht geschlossen \(3 offene Kanten\)/);
-    // Fund 8: Sperrzone deckt Fase (r + 0,8 + 0,5) und Rinne (r + 1) ab
+    // Sperrzone deckt Fase (r + 0,8 + 0,5) und Rinne (r + 1) ab
     nahe(sperrzone(d)[0].radius, D_STEHEND / 2 + 0.8 + 0.5 + 3, 1e-9, "Sperrzone");
   });
 
@@ -410,7 +410,7 @@ if (!nurKern) {
   });
 }
 
-// ── Kern-Fälle K1–K5 und Netz ─────────────────────────────────────────────────────────────────────────────────
+// ── Kern-Fälle und Netz ─────────────────────────────────────────────────────────────────────────────────
 async function kernLaden(): Promise<KernV2> {
   if (kernArt === "nativ") return (await import(new URL("../../native/kern2/index.mjs", import.meta.url).href)).erzeugeNativKern();
   const { setOC } = await import("replicad");
@@ -438,7 +438,7 @@ async function kanaele(qs: KQ[], e: ArmEinstellungen) {
   return { p, dV };
 }
 
-await test(`K1 (${kernArt}): Tropfen liegend, zwei Quader 100×40×40 – ΔV = (3π/4 + 1)·r²·90 je Teil`, async () => {
+await test(`[${kernArt}] Tropfen liegend, zwei Quader 100×40×40 – ΔV = (3π/4 + 1)·r²·90 je Teil`, async () => {
   const qs = [await kernQuader("1", [0, 0, 0], [100, 40, 40]), await kernQuader("2", [100, 0, 0], [200, 40, 40])];
   const { p, dV } = await kanaele(qs, { lage: "liegend", achse: { von: [10, 20, 20], bis: [190, 20, 20] } });
   const r = D_LIEGEND / 2; // 4,25
@@ -447,7 +447,7 @@ await test(`K1 (${kernArt}): Tropfen liegend, zwei Quader 100×40×40 – ΔV = 
   assert.ok(p.teile.every((t) => !t.stuecke.some((s) => s.form === "kegel")), "keine Fase, kein Kegel");
 });
 
-await test(`K2 (${kernArt}): rund stehend wie Szene, Quader 40×40×100 übereinander – Fase und Kegelende`, async () => {
+await test(`[${kernArt}] rund stehend wie Szene, Quader 40×40×100 übereinander – Fase und Kegelende`, async () => {
   const qs = [await kernQuader("u", [0, 0, 0], [40, 40, 100]), await kernQuader("o", [0, 0, 100], [40, 40, 200])];
   const r = D_STEHEND / 2, f = ARMIERUNG_START.fase;
   const fase = Math.PI * f * (r * f + (f * f) / 3); // Kegelstumpf(r+f, r, f) − πr²f
@@ -460,14 +460,14 @@ await test(`K2 (${kernArt}): rund stehend wie Szene, Quader 40×40×100 überein
   relNahe(st.dV.o, Math.PI * r * r * 90 + fase + kegel, 1e-3, "stehend oben");
 });
 
-await test(`K3 (${kernArt}): Achteck offen – ΔV = 8·tan(π/8)·r²·90 + πR³/3 je Teil`, async () => {
+await test(`[${kernArt}] Achteck offen – ΔV = 8·tan(π/8)·r²·90 + πR³/3 je Teil`, async () => {
   const qs = [await kernQuader("1", [0, 0, 0], [100, 40, 40]), await kernQuader("2", [100, 0, 0], [200, 40, 40])];
   const { dV } = await kanaele(qs, { lage: "offen", fase: false, rinne: false, achse: { von: [10, 20, 20], bis: [190, 20, 20] } });
   const r = D_STEHEND / 2, R = r / Math.cos(Math.PI / 8);
   for (const id of ["1", "2"]) relNahe(dV[id], 8 * Math.tan(Math.PI / 8) * r * r * 90 + (Math.PI * R ** 3) / 3, 1e-3, `Teil ${id}`);
 });
 
-await test(`K4 (${kernArt}): Längshälften 200×40×20 – liegend (π/4 + 1)·r²·180, wie Szene unten (π/2)·r²·180`, async () => {
+await test(`[${kernArt}] Längshälften 200×40×20 – liegend (π/4 + 1)·r²·180, wie Szene unten (π/2)·r²·180`, async () => {
   const neu = async () => [await kernQuader("A", [0, 0, 0], [200, 40, 20]), await kernQuader("B", [0, 0, 20], [200, 40, 40])];
   const r = D_LIEGEND / 2;
   const ach = { von: [10, 20, 20] as Vec3, bis: [190, 20, 20] as Vec3 };
@@ -481,7 +481,7 @@ await test(`K4 (${kernArt}): Längshälften 200×40×20 – liegend (π/4 + 1)·
   for (const id of ["A", "B"]) assert.ok(lf.dV[id] > l.dV[id] && lf.dV[id] < l.dV[id] + vieleckFlaeche(laengsfasePunkte(r, ARMIERUNG_START.fase)) * 180 / 2, `Längsfase ${id}: ${lf.dV[id]}`);
 });
 
-// Gegenprüfung 1.1: Die Auto-Achse ließ den Kanal eine halbe Station hinter der letzten guten Station enden, die
+// Die Auto-Achse ließ den Kanal eine halbe Station hinter der letzten guten Station enden, die
 // Kegelspitze noch dahinter – an einem Absatz (Welle Ø 40, ab x = 301 ein Zapfen Ø 5) brach er still durch die Haut
 // (Kanalende 301,5). Jetzt zählen Endwand 5 und Kegel ab der letzten Station vor dem Absatz; eine allmähliche
 // Verjüngung (Ø 40 → Ø 6 über 450 mm) endet wie vorher bei 459.
@@ -512,13 +512,13 @@ await test("Auto-Achse am Absatz: Kanal endet mit Endwand (und Kegel) vor dem Ab
   nahe(sanft.kanal[1], 459, 1e-6, "Verjüngung: Kanalende wie vor der Regel");
 });
 
-await test(`K5 (${kernArt}): Quader 200×6×40 – der Kanal zerteilt das Teil → Fehler`, async () => {
+await test(`[${kernArt}] Quader 200×6×40 – der Kanal zerteilt das Teil → Fehler`, async () => {
   const q = await kernQuader("dünn", [0, 0, 0], [200, 6, 40]);
   const v = armierungVorbereiten([q.teil]);
   const p = armierungPlanen(v, { lage: "stehend", rinne: false, achse: { von: [-1, 3, 20], bis: [201, 3, 20] } });
   // Der Plan meldet den Durchbruch; der Anwender prüft trotzdem selbst (Körperzahl)
   assert.match(fehlerText(p), /Durchbruch/);
-  // Review Fund 7: ohne Teil-Cache gibt der Anwender Werkzeuge und das verworfene Ergebnis selbst frei
+  // Ohne Teil-Cache gibt der Anwender Werkzeuge und das verworfene Ergebnis selbst frei
   const handles = async () => (await kern.anfrage("status", {})).handles;
   const vor = await handles();
   await assert.rejects(kanalAbziehenKoerper(kern, q, p, p.teile[0]), /bricht durch/);
@@ -526,7 +526,7 @@ await test(`K5 (${kernArt}): Quader 200×6×40 – der Kanal zerteilt das Teil �
 });
 
 if (!nurKern)
-  await test("Netz (manifold): K1 als Netzkörper – ΔV mit Polyholes, geschlossen", async () => {
+  await test("Netz (manifold): der Tropfen-Fall als Netzkörper – ΔV mit Polyholes, geschlossen", async () => {
     const A = quader([0, 0, 0], [100, 40, 40]), B = quader([100, 0, 0], [200, 40, 40]);
     const p = plan([teil("1", A), teil("2", B)], { lage: "stehend", rinne: false, fase: false, kegelende: false, achse: { von: [10, 20, 20], bis: [190, 20, 20] } });
     assert.ok(p.ok, fehlerText(p));
@@ -608,7 +608,7 @@ await test(`Befehl (${kernArt}): zwei Quader, liegend, 2 Punkte – ein Schritt,
   relNahe(await objVol(stab.id), 16 * Math.PI * 174, 1e-6, "Stab");
   for (const id of [q1, q2]) assert.equal((s.objekte.get(id) as { erzeuger?: unknown }).erzeuger, undefined, "Teil flach");
   assert.match(meldung.peek()?.text ?? "", /Zuschnitt: CFK-Stab Ø8 × 174 mm/);
-  // GPT-Review P1: gewählt sind danach nur die Teile – Strg+E exportiert den Platzhalter nicht mit
+  // Gewählt sind danach nur die Teile – Strg+E exportiert den Platzhalter nicht mit
   assert.deepEqual([...zustand.peek().auswahl.objekte].sort(), [q1, q2].sort());
   const nach = zustand.peek();
   rueckgaengig();
@@ -638,7 +638,7 @@ await test(`Befehl (${kernArt}): Netzkörper, Auto-Achse, stehend, Endwand 0 –
   for (const id of [a, b]) relNahe(160000 - (await objVol(id)) - polyFlaeche(rS, polyEcken(rS)) * 100, Math.PI * f * (rS * f + (f * f) / 3), 0.05, `Fase in ${id}`);
 });
 
-await test(`Befehl (${kernArt}): gesperrtes Teil in der Startauswahl bleibt unberührt (GPT-Review P2)`, async () => {
+await test(`Befehl (${kernArt}): gesperrtes Teil in der Startauswahl bleibt unberührt`, async () => {
   await rufen("projekt.neu", { verwerfen: true });
   const q1 = (await befehl("koerper.quader", ["@0,0,0", "200 40", "40"])).neu[0], q2 = (await befehl("koerper.quader", ["@0,50,0", "200 40", "40"])).neu[0];
   const z = zustand.peek();
@@ -649,7 +649,7 @@ await test(`Befehl (${kernArt}): gesperrtes Teil in der Startauswahl bleibt unbe
   relNahe(await objVol(q2), 320000, 1e-9, "gesperrtes Teil unverändert");
 });
 
-await test(`Befehl (${kernArt}): Netzkörper mit Platzierung ×100 (lokal 2 × 0,4 × 0,4) – Toleranz in Welt-mm (GPT-Review P2)`, async () => {
+await test(`Befehl (${kernArt}): Netzkörper mit Platzierung ×100 (lokal 2 × 0,4 × 0,4) – Toleranz in Welt-mm`, async () => {
   await rufen("projekt.neu", { verwerfen: true });
   const e = quaderEcken([0, -0.2, -0.2], [2, 0.2, 0.2]);
   const id = await netzAnlegen("Klein", new Float32Array(HEX.flatMap((t) => t.flatMap((i) => e[i]))));

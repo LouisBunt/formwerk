@@ -1,9 +1,10 @@
-// Drehprofil (Plan „Ideen 1–10“ §2.1 G5, F03 „G9 Drehprofil-Baustein“; Paket W1-6): eine Kontur aus Strecken und
-// Kreisbögen in (r, z) → Kern-Kurven in der Ebene der Drehachse → regionen (genau eine) → drehen (K1). Für Drehknopf,
-// Bajonett, Vase, Rohradapter und später das Bohrprofil als ein Drehkörper (P10 v2).
+// Drehprofil (Baustein): eine Kontur aus Strecken und
+// Kreisbögen in (r, z) → Kern-Kurven in der Ebene der Drehachse → regionen (genau eine) → drehen. Für Bajonett,
+// Rohradapter und später das Bohrprofil als ein Drehkörper (Bohrung v2); Drehknopf und Vase bauen als Zell-Plugins
+// dasselbe über kern.kurve/regionen/drehen (plugins/drehknopf/plugin.js drehprofilBauen – dieselben Anfragen).
 // pappusVolumen ist das Testorakel (und die Gramm-Info): exakt für Strecken und Kreisbögen, über den Satz von Green
 //   V = π · |∮ r² dz| · winkel/360        (Strecke: Δz·(r0² + r0·r1 + r1²)/3; Bogen: geschlossene Stammfunktion)
-// Regeln aus dem K1-Vertrag: r ≥ 0 überall; Punkte auf der Achse liegen auf genau r = 0 (DREHEN_ACHSE – eine Kante
+// Regeln aus dem Vertrag der Kern-Methode drehen (K1, kern2/protokoll.ts): r ≥ 0 überall; Punkte auf der Achse liegen auf genau r = 0 (DREHEN_ACHSE – eine Kante
 // 5e-7 neben der Achse wäre eine Haarbohrung, darum setzt drehprofilNormalisieren solche Radien auf 0); das Profil
 // schneidet die Achse nicht und überschneidet sich nicht selbst (das prüft der Kern: ungueltige_eingabe).
 // Lage: (r, z) ↦ ursprung + r·x + z·achse (DrehSystem); gedreht wird um die Gerade durch `ursprung` längs `achse`.
@@ -95,7 +96,7 @@ export function drehprofilPruefen(p: DrehProfil): string | null {
   return null;
 }
 
-// Radien nahe der Achse genau auf 0 (K1: „Erzeuger setzen Radien nahe 0 selbst auf genau 0“), Schluss ausdrücklich
+// Radien nahe der Achse genau auf 0 („Erzeuger setzen Radien nahe 0 selbst auf genau 0“), Schluss ausdrücklich
 export function drehprofilNormalisieren(p: DrehProfil): DrehProfil {
   const n = (q: P2): P2 => [Math.abs(q[0]) <= DREHEN_ACHSE ? 0 : q[0], q[1]];
   return { start: n(p.start), segmente: geschlossen(p).map((s) => (s.art === "linie" ? { art: "linie", nach: n(s.nach) } : { art: "bogen", ueber: n(s.ueber), nach: n(s.nach) })) };

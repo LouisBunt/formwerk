@@ -1,4 +1,4 @@
-// Der Agenten-Zeiger (F12 E2): eine SVG-Überlagerung über dem ganzen Fenster, `pointer-events: none` – violetter Pfeil mit
+// Der Agenten-Zeiger: eine SVG-Überlagerung über dem ganzen Fenster, `pointer-events: none` – violetter Pfeil mit
 // Namensschild („Claude“), Klickwellen, die Trefferzeile der Suche und die Zahlen, die in die Felder getippt werden.
 // Farben nur aus Tokens (--agent*, tokens.css), damit sie in jeder Farbwelt stimmen; Bildschirmaufnahmen zeigen ihn mit.
 import { liveLaeuft } from "../../fern/live.ts";

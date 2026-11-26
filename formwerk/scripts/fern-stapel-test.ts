@@ -1,6 +1,7 @@
-// F12 Abschnitt B (entwurf/funktionen/F12-mcp2.md §B): Stapel mit Rollback und Prüf-Schritten, Objekt ändern, Verlauf
-// mit Quellen, Marken und Teilschritten, Verlauf im Projekt, Ereignisse und Warten, monotoner Fortschritt, Projekt
-// einfügen/zuletzt/wiederherstellen, Export je Objekt und mit Netzkörpern. Node mit WASM-Kern und echtem Verteiler
+// Stapel und Verlauf per Fern (docs/fernsteuerung.md#stapel-verlauf-und-rezepte): Stapel mit Rollback und
+// Prüf-Schritten, Objekt ändern, Verlauf mit Quellen, Marken und Teilschritten, Verlauf im Projekt, Ereignisse und
+// Warten, monotoner Fortschritt, Projekt einfügen/zuletzt/wiederherstellen, Export je Objekt und mit Netzkörpern. Node
+// mit WASM-Kern und echtem Verteiler
 // (wie fern-befehl-test) – die Sollwerte sind analytisch (Quader, Hüllen, Volumen).
 //   node scripts/fern-stapel-test.ts [--kern=nativ]
 import assert from "node:assert/strict";
@@ -117,8 +118,8 @@ async function handleZahl(): Promise<number> {
   }
   assert.fail("Handle-Zahl kommt nicht zur Ruhe");
 }
-// Louis ändert direkt (Outliner, Gizmo): ein Schritt ohne Befehl → Quelle nutzer
-const louisUmbenennen = (id: string, name: string) => uebernehmen(`${name} umbenennen`, { ...zustand.peek(), szene: aendern(zustand.peek().szene, id, (o) => ({ ...o, name })) });
+// Der Nutzer ändert direkt (Outliner, Gizmo): ein Schritt ohne Befehl → Quelle nutzer
+const nutzerUmbenennen = (id: string, name: string) => uebernehmen(`${name} umbenennen`, { ...zustand.peek(), szene: aendern(zustand.peek().szene, id, (o) => ({ ...o, name })) });
 const quader = (ecke: string, masse: string, hoehe: string, als?: string) => ({ befehl: "koerper.quader", antworten: [ecke, masse, hoehe], ...(als && { als }) });
 
 // ══ Verlauf: Marken (rein) ═══════════════════════════════════════════════════════════════════════════════
@@ -155,7 +156,8 @@ await test("Verlauf rein: Marke pinnt Handles über kuerzen hinweg, zurücksetze
   assert.equal(v.zustand.szene.objekte.has("o2"), true);
   v.markeLoesen(m);
   assert.equal(v.marke(m.id), undefined);
-  // Auswahl-Schritte verschmelzen nur bei gleicher Herkunft: wählt die Fernsteuerung nach Louis, bleibt seiner stehen
+  // Auswahl-Schritte verschmelzen nur bei gleicher Herkunft: wählt die Fernsteuerung nach dem Nutzer, bleibt seiner
+  // stehen
   const w = new Verlauf(z(1));
   w.ausfuehren("A", z(2));
   w.ausfuehren("Auswahl", z(2), true, { quelle: "nutzer" });
@@ -166,7 +168,7 @@ await test("Verlauf rein: Marke pinnt Handles über kuerzen hinweg, zurücksetze
   assert.deepEqual(w.eintraege().eintraege.map((e) => `${e.name}/${e.quelle ?? "-"}/${e.client ?? "-"}`), ["Start/-/-", "A/-/-", "Auswahl/nutzer/-", "Auswahl/fern/x", "Auswahl/fern/y"]);
 });
 
-// ══ B4 Stapel ════════════════════════════════════════════════════════════════════════════════════════════
+// ══ Stapel ═══════════════════════════════════════════════════════════════════════════════════════════════
 
 await test("Stapel: 3 Quader, Vereinen, Abziehen, pruefe → EIN Verlaufsschritt; Undo per Identität wie vorher; Teilschritte lesbar", async () => {
   await neueSzene();
@@ -238,7 +240,7 @@ await test("Stapel bei vollem Verlauf (200 Schritte): die Marke bleibt erreichba
   const handleA = (objekt(a) as { handle: number }).handle;
   // A löschen – sein Handle lebt nur noch im Undo; dann den Verlauf mit 198 Umbenennungen voll machen
   uebernehmen("A löschen", { ...zustand.peek(), szene: ohneObjekte(zustand.peek().szene, [a]) });
-  for (let i = 0; i < 198; i++) louisUmbenennen(b, `B${i}`);
+  for (let i = 0; i < 198; i++) nutzerUmbenennen(b, `B${i}`);
   assert.equal(verlaufEintraege().aktuell, 200, "Undo voll (200)");
   const vorher = zustand.peek();
   // Mitten im Stapel räumt der Kern auf (wie nach jedem Befehl) – die Schritte schieben „A anlegen“ aus dem Undo
@@ -294,7 +296,7 @@ await test("pruefe mit falscher Hülle → zurückgesetzt, Ist/Soll im Fehler; p
   assert.equal(zustand.peek(), vorher, "Probelauf am Befehl: wie vorher");
 });
 
-await test("Probelauf: bricht Louis mit Esc ab, wird nicht zurückgesetzt (zurueckgesetzt: false, grund); ohne ihn geht auch die Auswahl zurück", async () => {
+await test("Probelauf: bricht der Nutzer mit Esc ab, wird nicht zurückgesetzt (zurueckgesetzt: false, grund); ohne ihn geht auch die Auswahl zurück", async () => {
   await neueSzene();
   const a = (await rufen("befehl.ausfuehren", { id: "koerper.quader", antworten: ["@0,0,0", "10 10", "10"] })).neu[0]!;
   await rufen("auswahl.setzen", { modus: "leeren" });
@@ -302,7 +304,7 @@ await test("Probelauf: bricht Louis mit Esc ab, wird nicht zurückgesetzt (zurue
   const anfrage = roh.anfrage;
   roh.anfrage = function (this: KernV2, art, daten, optionen) {
     const p = anfrage.call(this, art, daten, optionen);
-    if (art === "primitiv") queueMicrotask(() => abbrechen("nutzer")); // Louis drückt Esc, während der Quader entsteht
+    if (art === "primitiv") queueMicrotask(() => abbrechen("nutzer")); // der Nutzer drückt Esc, während der Quader entsteht
     return p;
   } as KernV2["anfrage"];
   let d;
@@ -311,12 +313,12 @@ await test("Probelauf: bricht Louis mit Esc ab, wird nicht zurückgesetzt (zurue
   } finally {
     roh.anfrage = anfrage;
   }
-  assert.deepEqual([d.daten.durch, d.daten.zurueckgesetzt, d.daten.grund], ["nutzer", false, "Louis hat übernommen (abgebrochen)"]);
-  assert.match(d.text, /Probelauf nicht zurückgesetzt: Louis hat übernommen/);
+  assert.deepEqual([d.daten.durch, d.daten.zurueckgesetzt, d.daten.grund], ["nutzer", false, "Der Nutzer hat übernommen (abgebrochen)"]);
+  assert.match(d.text, /Probelauf nicht zurückgesetzt: Der Nutzer hat übernommen/);
   assert.deepEqual(zustand.peek().auswahl.objekte, [a], "der Auswahl-Schritt vor dem Befehl bleibt stehen");
   assert.equal(verlaufEintraege().eintraege.length, l0 + 1);
   assert.equal(zustand.peek().szene.objekte.size, 1, "der Quader kam nicht");
-  // ohne Louis: der Probelauf nimmt auch seine Auswahl zurück – kein Verlaufsschritt
+  // ohne den Nutzer: der Probelauf nimmt auch seine Auswahl zurück – kein Verlaufsschritt
   await rufen("auswahl.setzen", { modus: "leeren" });
   const l1 = verlaufEintraege().eintraege.length;
   const r = (await rufen("befehl.ausfuehren", { id: "koerper.quader", auswahl: { objekte: [a] }, antworten: ["@20,0,0", "5 5", "5"], pruefen: true })) as Ergebnis<"befehl.ausfuehren"> & { probelauf?: true };
@@ -329,12 +331,12 @@ await test("Nutzer-Schritt mitten im Stapel → kein Rollback über ihn; angewen
   await neueSzene();
   const r0 = await rufen("befehl.ausfuehren", { id: "koerper.quader", antworten: ["@0,0,0", "10 10", "10"] });
   const x = r0.neu[0]!;
-  // Louis benennt um, während der zweite Quader im Kern entsteht (Quader = Kurve + hochziehen)
+  // Der Nutzer benennt um, während der zweite Quader im Kern entsteht (Quader = Kurve + hochziehen)
   const anfrage = roh.anfrage;
   let primitive = 0;
   roh.anfrage = function (this: KernV2, art, daten, optionen) {
     const p = anfrage.call(this, art, daten, optionen);
-    if (art === "primitiv" && ++primitive === 2) louisUmbenennen(x, "Louis' Klotz");
+    if (art === "primitiv" && ++primitive === 2) nutzerUmbenennen(x, "Nutzer-Klotz");
     return p;
   } as KernV2["anfrage"];
   let d;
@@ -344,18 +346,18 @@ await test("Nutzer-Schritt mitten im Stapel → kein Rollback über ihn; angewen
     roh.anfrage = anfrage;
   }
   assert.equal(d.daten.zurueckgesetzt, false);
-  assert.match(String(d.daten.grund), /Louis hat übernommen \(Louis' Klotz umbenennen\)/);
+  assert.match(String(d.daten.grund), /Der Nutzer hat übernommen \(Nutzer-Klotz umbenennen\)/);
   assert.equal(d.daten.angewendet, 2);
   assert.equal(d.daten.nichtGelaufen, 0);
-  assert.equal(objekt(x).name, "Louis' Klotz", "Louis' Schritt bleibt");
+  assert.equal(objekt(x).name, "Nutzer-Klotz", "der Schritt des Nutzers bleibt");
   assert.equal(zustand.peek().szene.objekte.size, 3, "die angewendeten Schritte bleiben");
   const namen = verlaufEintraege().eintraege.map((e) => `${e.name}:${e.quelle ?? "-"}`);
-  assert.ok(namen.includes("Louis' Klotz umbenennen:nutzer"), namen.join(", "));
-  // Erfolg mit Louis dazwischen: einzeln, mit Warnung
+  assert.ok(namen.includes("Nutzer-Klotz umbenennen:nutzer"), namen.join(", "));
+  // Erfolg mit dem Nutzer dazwischen: einzeln, mit Warnung
   primitive = 0;
   roh.anfrage = function (this: KernV2, art, daten, optionen) {
     const p = anfrage.call(this, art, daten, optionen);
-    if (art === "primitiv" && ++primitive === 1) louisUmbenennen(x, "Wieder Louis");
+    if (art === "primitiv" && ++primitive === 1) nutzerUmbenennen(x, "Wieder Nutzer");
     return p;
   } as KernV2["anfrage"];
   let r: StapelErgebnis;
@@ -365,7 +367,7 @@ await test("Nutzer-Schritt mitten im Stapel → kein Rollback über ihn; angewen
     roh.anfrage = anfrage;
   }
   assert.equal(r.zusammengefasst, false);
-  assert.ok(r.warnungen.some((w) => /Louis hat zwischendurch gearbeitet/.test(w)));
+  assert.ok(r.warnungen.some((w) => /Der Nutzer hat zwischendurch gearbeitet/.test(w)));
 });
 
 await test("Erzeuger im Stapel: anlegen mit Parametern, $geh.deckel, setzen mit Alias; skaliert → Erzeuger gesperrt", async () => {
@@ -386,7 +388,7 @@ await test("Erzeuger im Stapel: anlegen mit Parametern, $geh.deckel, setzen mit 
   await fehler("erzeuger.setzen", { id: boden, parameter: { breite: 80 } }, "verboten");
 });
 
-// ══ B2 objekt.aendern ════════════════════════════════════════════════════════════════════════════════════
+// ══ objekt.aendern ═══════════════════════════════════════════════════════════════════════════════════════
 
 await test("objekt.aendern: Name, sichtbar, Farbe, neue Gruppe, ausrichten – je ein Schritt mit Quelle fern; Gesperrtes nur mit gesperrt: false", async () => {
   await neueSzene();
@@ -422,7 +424,8 @@ await test("objekt.aendern: Name, sichtbar, Farbe, neue Gruppe, ausrichten – j
   // ausrichten an einem Objekt: B oben bündig mit A (max z) – an der Hülle von A
   await rufen("objekt.aendern", { ids: [b], ausrichten: { z: "max", an: a } });
   assert.ok(nahe((await geo(b)).max[2], 4));
-  // Gesperrt (1.0): Fern sperrt, ändert Gesperrtes nicht und entsperrt nicht – das kann nur Louis (Schloss im Szenenbaum)
+  // Gesperrt (1.0): Fern sperrt, ändert Gesperrtes nicht und entsperrt nicht – das kann nur der Nutzer (Schloss im
+  // Szenenbaum)
   await rufen("objekt.aendern", { ids: [a], gesperrt: true });
   assert.equal(objekt(a).gesperrt, true);
   await fehler("objekt.aendern", { ids: [a], name: "X" }, "verboten");
@@ -431,7 +434,7 @@ await test("objekt.aendern: Name, sichtbar, Farbe, neue Gruppe, ausrichten – j
   await fehler("objekt.aendern", { ids: [a], ausrichten: { z: "min" } }, "verboten");
   await rufen("objekt.aendern", { ids: [a], gesperrt: true }); // nochmal sperren geht (nichts zu tun)
   assert.equal(objekt(a).gesperrt, true);
-  // Louis entsperrt (wie das Schloss: mitEntsperren), dann geht die Änderung
+  // Der Nutzer entsperrt (wie das Schloss: mitEntsperren), dann geht die Änderung
   mitEntsperren(() => uebernehmen("A entsperren", { ...zustand.peek(), szene: mitObjekt(zustand.peek().szene, { ...objekt(a), gesperrt: false } as SzObjekt) }));
   await rufen("objekt.aendern", { ids: [a], name: "X" });
   assert.equal(objekt(a).name, "X");
@@ -454,19 +457,19 @@ merkmalArtAnmelden({
   werkzeuge: (m, orte) => orte.map((o) => ({ art: "zylinder", basis: plus(o.p, mal(o.achse, 0.5)), achse: mal(o.achse, -1), radius: m.parameter.r as number, hoehe: (o.tiefe ?? 1) + 0.5, rolle: "schaft" })),
 });
 
-await test("objekt.aendern ausrichten: bewegt Louis das Objekt während des Rechnens → stand_veraltet, seine Lage bleibt; danach exakt ausgerichtet", async () => {
+await test("objekt.aendern ausrichten: bewegt der Nutzer das Objekt während des Rechnens → stand_veraltet, seine Lage bleibt; danach exakt ausgerichtet", async () => {
   await neueSzene();
   const a = (await rufen("befehl.ausfuehren", { id: "koerper.quader", antworten: ["@0,0,0", "10 10", "10"] })).neu[0]!;
-  // 45° um z gedreht: die Hülle misst der Kern eingebacken – genau dort greift Louis ein (Gizmo, ohne Befehl)
+  // 45° um z gedreht: die Hülle misst der Kern eingebacken – genau dort greift der Nutzer ein (Gizmo, ohne Befehl)
   const c = Math.SQRT1_2;
   await rufen("objekt.aendern", { ids: [a], platzierung: [c, c, 0, 0, -c, c, 0, 0, 0, 0, 1, 0, 0, 0, 5, 1] });
-  const louisLage = [c, c, 0, 0, -c, c, 0, 0, 0, 0, 1, 0, 30, 0, 5, 1];
+  const nutzerLage = [c, c, 0, 0, -c, c, 0, 0, 0, 0, 1, 0, 30, 0, 5, 1];
   const orig = roh.anfrage;
   let eingegriffen = false;
   roh.anfrage = ((art: string, daten: unknown, o: unknown) => {
     if (art === "einbacken" && !eingegriffen) {
       eingegriffen = true;
-      uebernehmen("Verschieben", { ...zustand.peek(), szene: aendern(zustand.peek().szene, a, (x) => ({ ...x, platzierung: louisLage })) });
+      uebernehmen("Verschieben", { ...zustand.peek(), szene: aendern(zustand.peek().szene, a, (x) => ({ ...x, platzierung: nutzerLage })) });
     }
     return (orig as (...x: unknown[]) => Promise<unknown>).call(roh, art, daten, o);
   }) as typeof roh.anfrage;
@@ -477,7 +480,7 @@ await test("objekt.aendern ausrichten: bewegt Louis das Objekt während des Rech
     roh.anfrage = orig;
   }
   assert.ok(eingegriffen);
-  assert.deepEqual(objekt(a).platzierung, louisLage, "Louis' Lage bleibt");
+  assert.deepEqual(objekt(a).platzierung, nutzerLage, "die Lage des Nutzers bleibt");
   assert.deepEqual([verlaufEintraege().eintraege.at(-1)!.name, verlaufEintraege().eintraege.at(-1)!.quelle], ["Verschieben", "nutzer"]);
   // ohne Eingriff: Grundebene, mittig – die Hülle des gedrehten Würfels ist 10·√2 breit
   await rufen("objekt.aendern", { ids: [a], ausrichten: { z: "min", x: "mitte", y: "mitte" } });
@@ -490,7 +493,7 @@ await test("objekt.aendern merkmal: Loch versetzen und entfernen – je ein Schr
   await neueSzene();
   const platte = (await rufen("befehl.ausfuehren", { id: "koerper.quader", antworten: ["@0,0,0", "40 20", "10"] })).neu[0]!;
   const o = objekt(platte) as Extract<SzObjekt, { art: "koerper" }>;
-  const m: Merkmal = { id: "loch1", art: "testloch", version: 1, parameter: { r: 2 }, orte: [{ p: [-10, 0, 10], achse: [0, 0, 1], x: [1, 0, 0], tiefe: 4 }], flaechen: [] }; // lokal: der Quader sitzt um seine Mitte (F13 A3), Welt (10, 10, 10)
+  const m: Merkmal = { id: "loch1", art: "testloch", version: 1, parameter: { r: 2 }, orte: [{ p: [-10, 0, 10], achse: [0, 0, 1], x: [1, 0, 0], tiefe: 4 }], flaechen: [] }; // lokal: der Quader sitzt um seine Mitte (Quader-Erzeuger), Welt (10, 10, 10)
   const r = await merkmaleNachrechnen(k(), { basis: o.handle, merkmale: [m] });
   uebernehmen("Loch", { ...zustand.peek(), szene: mitObjekt(zustand.peek().szene, { ...o, handle: r.handle, basisHandle: o.handle, merkmale: r.merkmale }) });
   const soll = 8000 - Math.PI * 4 * 4;
@@ -513,15 +516,15 @@ await test("objekt.aendern merkmal: Loch versetzen und entfernen – je ein Schr
   await fehler("objekt.aendern", { ids: [platte], merkmal: { id: "gibtsnicht", entfernen: true } }, "nicht_gefunden");
 });
 
-// ══ B3 Verlauf ═══════════════════════════════════════════════════════════════════════════════════════════
+// ══ Verlauf ══════════════════════════════════════════════════════════════════════════════════════════════
 
 await test("verlauf.liste mit Quellen und Seiten; Marke + zuruecksetzen; über einen Nutzer-Schritt → verboten; bis Stand/Marke", async () => {
   await neueSzene();
   const a = (await rufen("befehl.ausfuehren", { id: "koerper.quader", antworten: ["@0,0,0", "10 10", "10"] })).neu[0]!;
   const name0 = objekt(a).name;
-  louisUmbenennen(a, "Von Louis");
+  nutzerUmbenennen(a, "Vom Nutzer");
   const l = await rufen("verlauf.liste", { max: 2 });
-  assert.deepEqual(l.schritte.map((s) => [s.name, s.quelle]), [["Von Louis umbenennen", "nutzer"], ["Quader", "fern"]]);
+  assert.deepEqual(l.schritte.map((s) => [s.name, s.quelle]), [["Vom Nutzer umbenennen", "nutzer"], ["Quader", "fern"]]);
   assert.equal(l.schritte[1]!.client, CLAUDE.name);
   assert.deepEqual(l.schritte[1]!.objekte, [a]);
   assert.equal(l.mehr, true);
@@ -535,11 +538,11 @@ await test("verlauf.liste mit Quellen und Seiten; Marke + zuruecksetzen; über e
   const z = await rufen("verlauf.zuruecksetzen", { marke: m.marke });
   assert.equal(z.zurueckgesetzt, true);
   assert.equal(zustand.peek(), vorher);
-  // Über Louis' Schritt hinweg: verboten mit seinen Schritten – auchNutzer geht
+  // Über einen Schritt des Nutzers hinweg: verboten mit seinen Schritten – auchNutzer geht
   await rufen("objekt.aendern", { ids: [a], name: "Fern 3" });
-  louisUmbenennen(a, "Louis 2");
+  nutzerUmbenennen(a, "Nutzer 2");
   const d = await fehler("verlauf.zuruecksetzen", { marke: m.marke }, "verboten");
-  assert.deepEqual(d.daten.schritte, ["Louis 2 umbenennen"]);
+  assert.deepEqual(d.daten.schritte, ["Nutzer 2 umbenennen"]);
   await rufen("verlauf.zuruecksetzen", { marke: m.marke, auchNutzer: true });
   assert.equal(zustand.peek(), vorher);
   await fehler("verlauf.zuruecksetzen", { marke: "m-gibtsnicht" }, "nicht_gefunden");
@@ -548,7 +551,7 @@ await test("verlauf.liste mit Quellen und Seiten; Marke + zuruecksetzen; über e
   await rufen("objekt.aendern", { ids: [a], name: "N1" });
   await rufen("objekt.aendern", { ids: [a], name: "N2" });
   const u = await rufen("verlauf.rueckgaengig", { bis: quaderStand });
-  assert.equal(u.ausgefuehrt, 3, "N2, N1, Louis' Umbenennung zurück");
+  assert.equal(u.ausgefuehrt, 3, "N2, N1, die Umbenennung des Nutzers zurück");
   assert.equal(objekt(a).name, name0);
   const w = await rufen("verlauf.wiederholen", { bis: verlaufEintraege().eintraege.at(-1)!.stand! });
   assert.equal(w.ausgefuehrt, 3);
@@ -559,14 +562,14 @@ await test("verlauf.liste mit Quellen und Seiten; Marke + zuruecksetzen; über e
 });
 
 await test("Verlauf im Projekt: speichern, öffnen, Undo bringt Zwischenstände samt gelöschtem Körper; Fern-Öffnen ebenso; 64-MB-Grenze kürzt", async () => {
-  assert.deepEqual([VERLAUF_GRENZEN.schritte, VERLAUF_GRENZEN.bytes], [30, 64 * 2 ** 20], "Aw2: 30 Schritte, 64 MB");
+  assert.deepEqual([VERLAUF_GRENZEN.schritte, VERLAUF_GRENZEN.bytes], [30, 64 * 2 ** 20], "Verlauf im Projekt: 30 Schritte, 64 MB");
   await neueSzene();
   const a = (await rufen("befehl.ausfuehren", { id: "koerper.quader", antworten: ["@0,0,0", "10 10", "10"] })).neu[0]!; // 1000
   await rufen("befehl.ausfuehren", { id: "transform.verschieben", auswahl: { objekte: [a] }, antworten: ["5 _ _"] });
   const b = (await rufen("befehl.ausfuehren", { id: "koerper.quader", antworten: ["@20,0,0", "10 10", "5"] })).neu[0]!; // 500
   await rufen("befehl.ausfuehren", { id: "bearbeiten.loeschen", auswahl: { objekte: [b] } });
   const name0 = objekt(a).name;
-  louisUmbenennen(a, "Erster");
+  nutzerUmbenennen(a, "Erster");
   const namen = verlaufEintraege().eintraege.map((e) => e.name);
   const gesamt = async () => {
     let v = 0;
@@ -647,16 +650,16 @@ await test("Verlauf im Projekt: speichern, öffnen, Undo bringt Zwischenstände 
   assert.match(meldung.peek()?.text ?? "", new RegExp(`^Verlauf: ${d2.aktuell} Schritte fehlen`));
 });
 
-// ══ B5 Ereignisse, Warten, Fortschritt ═══════════════════════════════════════════════════════════════════
+// ══ Ereignisse, Warten, Fortschritt ══════════════════════════════════════════════════════════════════════
 
-await test("ereignisse.warten wacht bei Louis' Schritt auf; szene.lesen {seit} zeigt ihn mit quelle nutzer; zu alt → voll", async () => {
+await test("ereignisse.warten wacht bei einem Schritt des Nutzers auf; szene.lesen {seit} zeigt ihn mit quelle nutzer; zu alt → voll", async () => {
   await neueSzene();
   const a = (await rufen("befehl.ausfuehren", { id: "koerper.quader", antworten: ["@0,0,0", "10 10", "10"] })).neu[0]!;
   const s0 = stand.peek();
   const ohne = await rufen("ereignisse.warten", { maxMs: 0 });
   const t0 = Date.now();
   const w = rufen("ereignisse.warten", { seit: ohne.letzte, arten: ["stand"], maxMs: 5000 });
-  setTimeout(() => louisUmbenennen(a, "Neu"), 30);
+  setTimeout(() => nutzerUmbenennen(a, "Neu"), 30);
   const r = await w;
   assert.ok(Date.now() - t0 < 2000, "wacht auf, wartet nicht die Frist ab");
   assert.equal(r.ereignisse.length, 1);
@@ -690,9 +693,9 @@ await test("Fortschritt monoton: Stapel meldet Schritt i/n samt Unterfortschritt
   assert.ok(gesehen.some(([, t]) => t === "Schritt 2/4: koerper.quader"), JSON.stringify(gesehen));
 });
 
-await test("warteBisFrei: wartet auf Louis' Befehl – endet er, läuft der Aufruf; sonst danach belegt", async () => {
+await test("warteBisFrei: wartet auf den Befehl des Nutzers – endet er, läuft der Aufruf; sonst danach belegt", async () => {
   await neueSzene();
-  void starten("koerper.quader"); // Louis beginnt einen Quader und klickt nicht weiter
+  void starten("koerper.quader"); // der Nutzer beginnt einen Quader und klickt nicht weiter
   for (let i = 0; i < 100 && !aktiv.peek(); i++) await schlaf(2);
   assert.equal(aktiv.peek()?.quelle, "nutzer");
   const t0 = Date.now();
@@ -700,10 +703,10 @@ await test("warteBisFrei: wartet auf Louis' Befehl – endet er, läuft der Aufr
   assert.ok(Date.now() - t0 >= 180, "hat gewartet");
   setTimeout(() => abbrechen("nutzer"), 50);
   const r = await rufen("befehl.ausfuehren", { id: "koerper.quader", antworten: ["@0,0,0", "5 5", "5"], warteBisFrei: 5 });
-  assert.equal(r.neu.length, 1, "nach Louis' Esc lief der Befehl");
+  assert.equal(r.neu.length, 1, "nach dem Esc des Nutzers lief der Befehl");
 });
 
-// ══ B6 Projekt und Export ════════════════════════════════════════════════════════════════════════════════
+// ══ Projekt und Export ═══════════════════════════════════════════════════════════════════════════════════
 
 await test("projekt.einfuegen: ein Schritt, neue Ids bei Kollision (Satz-Partner nachgezogen), Erzeuger bearbeitbar", async () => {
   await neueSzene();
@@ -732,7 +735,7 @@ await test("projekt.einfuegen: ein Schritt, neue Ids bei Kollision (Satz-Partner
   assert.deepEqual((await geo(g.aliase["$g.deckel"]!)).max, vorher, "das Original bleibt");
 });
 
-await test("projekt.einfuegen/oeffnen: bricht der Client während des Lesens ab, ändert sich danach nichts mehr (Review D)", async () => {
+await test("projekt.einfuegen/oeffnen: bricht der Client während des Lesens ab, ändert sich danach nichts mehr", async () => {
   await neueSzene();
   await stapel({ schritte: [quader("@0,0,0", "10 10", "10"), quader("@20,0,0", "10 10", "10")] });
   const daten = await projektSchreiben(zustand.peek());
@@ -749,7 +752,7 @@ await test("projekt.einfuegen/oeffnen: bricht der Client während des Lesens ab,
   }
 });
 
-await test("Export: ohne ids nimmt Netzkörper mit, jeObjekt liefert je Teil eine Datei, umfang; Feinheit kommt mit F13", async () => {
+await test("Export: ohne ids nimmt Netzkörper mit, jeObjekt liefert je Teil eine Datei, umfang", async () => {
   await neueSzene();
   await rufen("befehl.ausfuehren", { id: "koerper.quader", antworten: ["@0,0,0", "10 10", "10"] });
   const netz = { id: "nTest", name: "Netz", art: "netz", netz: { positionen: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1]), indizes: new Uint32Array([0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3]) }, platzierung: EINS, sichtbar: true, gesperrt: false, druckbar: true } as unknown as SzObjekt;
@@ -788,7 +791,7 @@ await test("projekt.zuletzt und projekt.wiederherstellen (Sicherung laden bzw. v
   assert.equal(wiederherstellung.peek(), null);
 });
 
-// Stabilitäts-Durchgang 1.1: „Zuletzt geöffnet“/„Wiederherstellen“ fragt „Ungespeichert?“, wenn Louis während des
+// Stabilitäts-Durchgang 1.1: „Zuletzt geöffnet“/„Wiederherstellen“ fragt „Ungespeichert?“, wenn der Nutzer während des
 // Lesens etwas ändert. Solange die Nachfrage offen war, standen die gelesenen Handles in keinem Verlauf – das
 // Kern-Aufräumen gab sie frei, das geöffnete Projekt zeigte auf tote Shapes. Jetzt wird nach der Antwort neu gelesen.
 await test("projektOeffnenAus: Änderung während des Lesens → Nachfrage; nach „Verwerfen“ ist das Projekt heil (Volumen 30·20·5, speicherbar)", async () => {
@@ -805,7 +808,7 @@ await test("projektOeffnenAus: Änderung während des Lesens → Nachfrage; nach
   const vorher = zustand.peek();
   kernVerzoegerung = 20;
   try {
-    // Louis verschiebt den Würfel, während der Kern das erste Shape liest
+    // Der Nutzer verschiebt den Würfel, während der Kern das erste Shape liest
     beimLesen = () => {
       const o = zustand.peek().szene.objekte.get("wuerfel")!;
       uebernehmen("Verschieben", { szene: mitObjekt(zustand.peek().szene, { ...o, platzierung: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 5, 0, 0, 1] } as SzObjekt), auswahl: zustand.peek().auswahl });
@@ -813,7 +816,7 @@ await test("projektOeffnenAus: Änderung während des Lesens → Nachfrage; nach
     const oeffnen = projektOeffnenAus({ name: "Platte.3mf", pfad: "", daten: datei }, { vorher });
     for (let i = 0; i < 300 && !nachfrage.peek(); i++) await schlaf(10);
     assert.equal(nachfrage.peek()?.was, "Öffnen", "Nachfrage „Ungespeichert“");
-    await schlaf(250); // Louis überlegt – in der Zeit läuft das geplante Kern-Aufräumen
+    await schlaf(250); // der Nutzer überlegt – in der Zeit läuft das geplante Kern-Aufräumen
     nachfrage.peek()!.antworten("verwerfen");
     assert.equal(await oeffnen, 1);
   } finally {

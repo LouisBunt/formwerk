@@ -22,8 +22,8 @@ const naheV = (a: Vec3, b: Vec3, tol = 1e-9, was = "") => assert.ok(laenge(minus
 const wirft = <T extends Error>(f: () => unknown, art: new (...a: never[]) => T, text?: RegExp) =>
   assert.throws(f, (e: Error) => e instanceof art && (!text || text.test(e.message)) && (e as { code?: string }).code === "ungueltige_eingabe");
 
-// Zwei Zugaben nur zum Rechnen (F13: Zugaben sind Parameter, kein Druckerprofil): Z nah an den 0,4er-Startwerten,
-// GROSS deutlich größer
+// Zwei Zugaben nur zum Rechnen (druckerfrei: Zugaben sind Parameter, kein Druckerprofil): Z nah an den
+// 0,4er-Startwerten, GROSS deutlich größer
 const Z: Zugabe = { loch: 0.2, kopf: 0.2, kopfTiefe: 0.2, sechskant: 0.25, mutterTiefe: 0.3, einschmelz: 0.1, kernloch: 0.1, opferschicht: 0.2 };
 const GROSS: Zugabe = { loch: 0.35, kopf: 0.6, kopfTiefe: 0.5, sechskant: 0.4, mutterTiefe: 0.5, einschmelz: 0.2, kernloch: 0.2, opferschicht: 0.5 };
 
@@ -87,7 +87,7 @@ test("Kopf > Schaft, Senkung > Kopf, Mutter > Schaft", () => {
     assert.ok(z.zylinderkopf!.senkD > z.zylinderkopf!.dk, `${g}: DIN 974-1 > ISO 4762`);
     assert.ok(z.zylinderkopf!.senkD > z.linsenkopf!.dk, `${g}: DIN 974-1 > ISO 7380`);
     assert.ok(z.zylinderkopf!.senkT > z.zylinderkopf!.k && z.zylinderkopf!.senkT - z.zylinderkopf!.k <= 0.6 + 1e-9, `${g}: Senktiefe = k + 0,4…0,6`);
-    // DIN 74 über dk theor.; M2/M2,5 ohne DIN-74-Wert: Senkung = dk (kritik §2)
+    // DIN 74 über dk theor.; M2/M2,5 ohne DIN-74-Wert: Senkung = dk
     if (z.senkkopf!.din74) assert.ok(z.senkkopf!.senkD > z.senkkopf!.dk, `${g}: DIN 74 > ISO 10642`);
     else assert.equal(z.senkkopf!.senkD, z.senkkopf!.dk);
     assert.ok(z.mutter!.e > z.mutter!.sw && z.mutter!.e < (z.mutter!.sw * 2) / Math.sqrt(3) + 1e-9, `${g}: sw < e min ≤ e theor.`);
@@ -138,7 +138,7 @@ test("Einschmelzmutter M2,5 = 4,0 (nicht 3,6), wie M3", () => {
 });
 
 // Eindrehen M2/M2,5: die Recherche-JSON hat 2,0 und 2,45 (PETG HF bzw. keiner der Bambu-Werte), richtig ist
-// wie bei M3/M4 PLA Basic: 2,10 / 2,50 (normteile-fdm.md §2). Wird die JSON berichtigt, gilt wieder Gleichheit.
+// wie bei M3/M4 PLA Basic: 2,10 / 2,50 (Herstellerwerte). Wird die JSON berichtigt, gilt wieder Gleichheit.
 const EINDREHEN_KORREKTUR: Partial<Record<Groesse, { recherche: number; pla: number }>> = { M2: { recherche: 2, pla: 2.1 }, "M2.5": { recherche: 2.45, pla: 2.5 } };
 
 test("Eindrehen M2–M4 einheitlich PLA (Bambu 2,10 / 2,50 / 2,90 / 3,75)", () => {
@@ -147,9 +147,10 @@ test("Eindrehen M2–M4 einheitlich PLA (Bambu 2,10 / 2,50 / 2,90 / 3,75)", () =
   assert.equal(lochMasse("M2.5", "gewinde", { gewindeArt: "eindrehen" }, Z).schaft.d, 2.6);
 });
 
-test("Abgleich mit der Recherche (entwurf/normteile-recherche.json, falls vorhanden)", () => {
-  const datei = new URL("../../entwurf/normteile-recherche.json", import.meta.url);
-  if (!existsSync(datei)) return void console.log("  (Recherche-Datei fehlt – übersprungen)");
+// Die Recherche-JSON liegt nicht im Repo: geprüft nur mit FORMWERK_NORMTEILE_RECHERCHE=<pfad>, sonst übersprungen
+test("Abgleich mit der Recherche (FORMWERK_NORMTEILE_RECHERCHE, falls gesetzt)", () => {
+  const datei = process.env.FORMWERK_NORMTEILE_RECHERCHE ?? "";
+  if (!datei || !existsSync(datei)) return void console.log("  (Recherche-Datei nicht gesetzt – übersprungen)");
   type R = Record<string, Record<string, number>> & { name: string; nenn: number; steigung: number; kernloch: number; kunststoffSchraube: number };
   const r = JSON.parse(readFileSync(datei, "utf8")).groessen as R[];
   assert.deepEqual(r.map((x) => x.name), [...GROESSEN]);
@@ -178,7 +179,8 @@ test("Zugaben und Info-Zeile (Ø3,6 · Senkung Ø6,7×3,4)", () => {
   assert.deepEqual([m.schaft.d, m.kopf!.d, m.kopf!.tiefe, m.kopf!.tiefeNorm], [3.6, 6.7, 3.6, 3.4]);
   assert.equal(massText(lochMasse("M3", "durchgang", { passung: "eng" }, Z)), "Ø3,4");
   assert.equal(massText(lochMasse("M3", "senkkopf", {}, Z)), "Ø3,6 · Kegelsenkung Ø7,14×90°");
-  // F13: Tiefen wie gerechnet – Mutter 2,4 + 0,3, flach 1,8 + 0,3, Einsatz 5,7 + 0,8 (kein Aufrunden auf Schichten)
+  // druckerfrei: Tiefen wie gerechnet – Mutter 2,4 + 0,3, flach 1,8 + 0,3, Einsatz 5,7 + 0,8 (kein Aufrunden auf
+  // Schichten)
   assert.equal(massText(lochMasse("M3", "mutter", {}, Z)), "Ø3,6 · Mutter SW5,75×2,7");
   assert.equal(massText(lochMasse("M3", "mutter", { mutterFlach: true }, Z)), "Ø3,6 · flache Mutter SW5,75×2,1");
   assert.equal(massText(lochMasse("M3", "einschmelz", {}, Z)), "Einsatz Ø4,1×6,5 · Ø3,6");
@@ -197,7 +199,8 @@ test("Zugaben und Info-Zeile (Ø3,6 · Senkung Ø6,7×3,4)", () => {
   assert.equal(s.kopf!.winkel, 90);
 });
 
-// F13: kein Schichtraster mehr – jede Tiefe ist Normmaß + Zugabe (Einsatz: Länge + 0,8), auch mit großer Opferschicht
+// druckerfrei: kein Schichtraster mehr – jede Tiefe ist Normmaß + Zugabe (Einsatz: Länge + 0,8), auch mit großer
+// Opferschicht
 test("Tiefen wie gerechnet: Normmaß + Zugabe, unabhängig von der Opferschicht", () => {
   for (const opferschicht of [0, 0.15, 0.2, 0.25, 0.5])
     for (const zug of [Z, GROSS])
@@ -246,7 +249,7 @@ test("verfuegbar passt zu lochMasse (wirft genau bei „nicht verfügbar“)", (
   assert.equal(lochMasse("M3", "durchgang", null as unknown as LochOptionenNorm, KEINE_ZUGABE).schaft.d, 3.4);
   for (const g of GROESSEN) for (const t of LOCH_TYPEN) assert.ok(verfuegbar(g, t), `${g} ${t} – alle Typen sind für M2…M8 belegt`);
   assert.equal(verfuegbar("M7" as Groesse, "durchgang"), false);
-  assert.equal(verfuegbar("M3", "kernloch" as LochTyp), false); // alter Typname aus dem Bohrungs-Entwurf
+  assert.equal(verfuegbar("M3", "kernloch" as LochTyp), false); // alter Typname aus einer früheren Fassung der Bohrung
   assert.equal(verfuegbar("toString" as Groesse, "durchgang"), false); // kein Prototyp-Durchgriff
 });
 
@@ -282,12 +285,12 @@ test("Gewinde, Mutter-Optionen, Passung nur am Schaft", () => {
   assert.deepEqual([l.d, l.tiefe], [6.5, 2.05]);
 });
 
-test("Hinweise: Herstellerwerte und Wand am Einsatz – keine Drucker-Hinweise (F13)", () => {
+test("Hinweise: Herstellerwerte und Wand am Einsatz – keine Drucker-Hinweise (druckerfrei)", () => {
   assert.match(lochMasse("M2", "linsenkopf", {}, Z).hinweise.join(), /Herstellerwert/);
   assert.equal(lochMasse("M3", "linsenkopf", {}, Z).hinweise.length, 0);
   assert.match(lochMasse("M2.5", "senkkopf", {}, Z).hinweise.join(), /DIN-74/);
-  // Früher warnte der Bear mit 1,0-Düse vor kleinen Löchern („kaum maßhaltig – mit der Lochlehre einmessen“). Ohne
-  // Drucker gibt es diese Hinweise nicht mehr – auch nicht bei großen Zugaben
+  // Früher warnte das 0.8-Profil mit 1,0-Düse vor kleinen Löchern („kaum maßhaltig – mit der Lochlehre einmessen“).
+  // Ohne Drucker gibt es diese Hinweise nicht mehr – auch nicht bei großen Zugaben
   for (const g of GROESSEN)
     for (const t of LOCH_TYPEN)
       for (const zug of [Z, GROSS])
@@ -401,7 +404,7 @@ function lochVolumen(seg: Segment[], T: number) {
 const PLATTE = 10;
 const oben: Pick<LochOptionen, "aZ"> = { aZ: -1 }; // von oben in eine liegende Platte
 
-test("Durchgang und Sackloch: Segmente und Volumen (kritik §6.1, §6.2, §6.3)", () => {
+test("Durchgang und Sackloch: Segmente und Volumen", () => {
   const d = lochMasse("M3", "durchgang", {}, Z);
   const rs = d.schaft.d / 2;
   assert.deepEqual(lochSegmente(d, { T: PLATTE, durch: true, ...oben, ueberstandAustritt: 0.15 }), [
@@ -459,7 +462,7 @@ test("Opferschicht: Kopf oder Mutter zum Bett (Normale·Z < −0,7)", () => {
   nahe(schaft(lochAufbau(k, { T: PLATTE, durch: true, aZ: 0.69 })).von, -UEBERSTAND, 0, "schräg genug");
   nahe(schaft(lochAufbau(k, { T: PLATTE, durch: true, aZ: -1 })).von, -UEBERSTAND, 0, "Senkung oben");
   nahe(schaft(lochAufbau(k, { T: PLATTE, durch: true, aZ: 1, opferschicht: false })).von, -UEBERSTAND, 0, "abgeschaltet");
-  // Bear: Schicht 0,5 aus dem Profil
+  // große Zugaben: Opferschicht 0,5
   const b = lochMasse("M3", "zylinderkopf", {}, GROSS);
   nahe(schaft(lochAufbau(b, { T: PLATTE, durch: true, aZ: 1 })).von, b.kopf!.tiefe + 0.5);
   // Senkkopf: 45° druckt ohne Trick, keine Opferschicht
@@ -487,7 +490,7 @@ test("Gegenseite, Kopf mit Mutter, Einschmelzmutter", () => {
   assert.equal(g[0].form, "sechskant");
   nahe(g[0].von, PLATTE - mu.mutter!.tiefe);
   nahe(g[0].bis, PLATTE + ueA);
-  // Gegenseite: gleiches Volumen wie hier (kritik §6, Bohrung Test 4)
+  // Gegenseite: gleiches Volumen wie hier
   const hier = lochSegmente(mu, { T: PLATTE, durch: true, aZ: 0.5, tropfen: "aus" });
   nahe(lochVolumen(lochSegmente(mu, { T: PLATTE, durch: true, aZ: 0.5, tropfen: "aus", seite: "gegenueber" }), PLATTE), lochVolumen(hier, PLATTE), 1e-10);
   wirft(() => lochAufbau(mu, { T: PLATTE, durch: false, aZ: -1, seite: "gegenueber" }), BohrFehler, /durchgehend/);
@@ -566,7 +569,7 @@ test("Lochsystem: Achse −Normale, u = oben, Tropfenspitze nach Szenen-Z", () =
   nahe(Math.abs(sch.u[0] * sch.achse[0] + sch.u[1] * sch.achse[1] + sch.u[2] * sch.achse[2]), 0);
   // senkrechte Achse mit Vorgabe x
   naheV(lochSystem([0, 0, 0], [0, 0, -1], { x: [0, 1, 0] }).u, [0, 1, 0]);
-  wirft(() => lochSystem([0, 0, 0], [0, 0, 0]), BohrFehler, /Flächennormale/);
+  wirft(() => lochSystem([0, 0, 0], [0, 0, 0]), BohrFehler, /Flächennormale/); // Werkstatt-Wort („Geführt“: „keine Richtung“)
 });
 
 const dreheX90: Matrix4 = [1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1]; // y → z, z → −y
@@ -704,7 +707,7 @@ test("Strahl durch Platte: Austritt, Tag, Kanten-Treffer nur einmal", () => {
   nahe(durchgangsTiefe(h, "wand", 1)!.ueberstand, 0.2);
 });
 
-test("Hohlkörper (kritik §6, Bohrung Test 7): wand = 2, alles = 20", () => {
+test("Hohlkörper: wand = 2, alles = 20", () => {
   const netz = vereinen(quaderNetz([0, 0, 0], [40, 40, 20]), quaderNetz([2, 2, 2], [38, 38, 18], true, 7));
   const h = strahlTreffer(netz, [20, 20, 20], [0, 0, -1]);
   assert.deepEqual(h.map((x) => [x.t, x.austritt]), [[2, true], [18, false], [20, true]]);

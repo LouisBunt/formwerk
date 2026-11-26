@@ -1,4 +1,4 @@
-// Verlaufsleiste der Werkstatt (F14 §4), rein: aus den Schritten des Verlaufs (szene/verlauf.ts schritte()) werden die
+// Verlaufsleiste der Werkstatt, rein: aus den Schritten des Verlaufs (szene/verlauf.ts schritte()) werden die
 // Chips und die Lage des Markers. Chips gibt es nur für Geometrie-Schritte (nurAuswahl === false, ohne „Start“) – reine
 // Auswahl-Einträge sind im Verlauf, aber kein Chip. Der Marker steht in einer Lücke: Lücke n = hinter n Chips (0 = am
 // Anfang). Zurückspulen heißt: den Eintrag springen, der zur Lücke gehört.

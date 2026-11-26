@@ -2,7 +2,7 @@
 // unten, als Reiter), schwebend lösen und Größe ziehen, Dock-Breite, Tastatur (Panel-Menü, Pfeiltasten am Rand),
 // Einklappen/Schließen/Öffnen über Ansicht → Panels und die Befehlssuche, Fenster verkleinern (nichts fällt heraus),
 // je Anordnung eigenes Layout, Persistenz nach Neustart (gleicher Nutzerordner) und „Panels zurücksetzen“.
-//   npx vite build --outDir <scratch>/dist && FORMWERK_DIST=<scratch>/dist npx playwright test -c e2e/playwright.config.ts e2e/panels.spec.ts
+//   npx vite build --outDir /tmp/…/dist && FORMWERK_DIST=/tmp/…/dist npx playwright test -c e2e/playwright.config.ts e2e/panels.spec.ts
 import { _electron as electron, type ElectronApplication, expect, type Page, test } from "@playwright/test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";

@@ -1,14 +1,18 @@
 import { Worker } from 'node:worker_threads';
+import { pruefen } from './kennung.mjs';
 // Endet der Prozess, während Anfragen rechnen, wartet Node im Aufräumen des Workers auf sie. Das 'exit'-Ereignis
 // kommt vorher und synchron: dort alle laufenden Anfragen über ihr Steuerwort abbrechen (OCCT UserBreak), damit das
 // Beenden nicht auf eine lange Boolesche Operation wartet. Den Abschluss im Aufräumen fängt binding.cpp ab.
 const laufend = new Set();
 process.once('exit', () => { for (const control of laufend) Atomics.store(control, 0, 1); });
 export async function erzeugeNativKern() {
-  const worker = new Worker(new URL('./worker.mjs', import.meta.url), { execArgv: process.execArgv.filter(x => !x.startsWith('--input-type') && x !== '--expose-gc') });
+  // Nur ein Addon, das aus den Quellen dieses Baums gebaut ist (kennung.mjs) – sonst prüft ein Test alte Kern-Semantik
+  const passt = pruefen();
+  if (!passt.ok) throw Object.assign(new Error(passt.text), { code: 'kern_passt_nicht', text: passt.text });
+  const worker = new Worker(new URL('./worker.mjs', import.meta.url), { workerData: { addon: passt.addon }, execArgv: process.execArgv.filter(x => !x.startsWith('--input-type') && x !== '--expose-gc') });
   const pending = new Map();
   let next = 1, failed;
-  const error = (code, text) => Object.assign(new Error(text), { code, text });
+  const error = (code, text, details) => Object.assign(new Error(text), { code, text }, details && typeof details === 'object' ? { details } : {});
   let readyResolve, readyReject;
   const ready = new Promise((resolve, reject) => { readyResolve = resolve; readyReject = reject; });
   function fail(e) { failed = e; readyReject(e); for (const p of pending.values()) { p.cleanup(); p.reject(e); } pending.clear(); worker.unref(); }
@@ -32,7 +36,7 @@ export async function erzeugeNativKern() {
     p.cleanup();
     if (!pending.size) worker.unref();
     if (p.signal?.aborted || msg.verworfen) p.reject(error('abgebrochen', 'Die Anfrage wurde abgebrochen.'));
-    else if (msg.fehler) p.reject(error(msg.fehler.code, msg.fehler.text));
+    else if (msg.fehler) p.reject(error(msg.fehler.code, msg.fehler.text, msg.fehler.details));
     else p.resolve(msg.ergebnis);
   });
   await ready;

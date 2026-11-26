@@ -1,4 +1,4 @@
-// Kantengriff (F13 A6): Raute an der Kantenmitte, Zug entlang der Winkelhalbierenden = Radius (C = Fase). Gegen den
+// Kantengriff: Raute an der Kantenmitte, Zug entlang der Winkelhalbierenden = Radius (C = Fase). Gegen den
 // Kern, bedient wie die Ansicht es tut (starten mit {objekt, kanten, griff, basis, richtung}, Punkte mit roh auf der
 // Halbierenden, Loslassen = Punkt). Sollwerte analytisch:
 //   1. Zugmathe: 23 px bei 0,1 mm/px entlang der Halbierenden → 2,3 → Raster 2,5; fein → 2,3

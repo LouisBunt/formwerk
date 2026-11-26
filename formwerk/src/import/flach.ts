@@ -1,4 +1,4 @@
-// F12 C4: größte ebene Auflage nach unten. Für Netze coplanare Dreiecke zusammenzählen.
+// größte ebene Auflage nach unten. Für Netze coplanare Dreiecke zusammenzählen.
 import type { Matrix4, Vec3 } from "../kern2/protokoll.ts";
 import { drehung, einheit, kreuz, laenge, minus, punkt } from "../werkzeuge/mathe.ts";
 import type { NetzTeil } from "./netzteile.ts";

@@ -1,16 +1,18 @@
-// Auto-Updater (0.96, Plan §12/§13): sucht in einem Quellordner mit Versionsunterordnern („Formwerk 0.96/“ mit
+// Auto-Updater (0.96): sucht in einem Quellordner mit Versionsunterordnern („Formwerk 0.96/“ mit
 // formwerk-0.96-x86_64.pacman, Formwerk-0.96.AppImage, installieren.sh, SHA256SUMS, optional NEU.txt) nach einer
-// neueren Version und installiert sie NUR nach Louis' Bestätigung im nativen Dialog des Hauptprozesses:
+// neueren Version und installiert sie NUR nach Bestätigung im nativen Dialog des Hauptprozesses:
 //   1. Den Quellordner kennt nur der Hauptprozess (<userData>/updater.json, ändern per nativem Ordner-Dialog); er
-//      sucht beim Installieren selbst neu ab – die Oberfläche nennt nur Version und Ordnernamen.
+//      sucht beim Installieren selbst neu ab – die Oberfläche nennt nur Version und Ordnernamen. Eine Vorgabe gibt es
+//      nicht: ohne gewählten Ordner wird nicht gesucht.
 //   2. Das .pacman wird in einen frischen Ordner unter userData kopiert und beim Kopieren gehasht. Fehlt SHA256SUMS,
 //      fehlt der Eintrag oder weicht die Prüfsumme ab: Abbruch, nichts wird installiert.
 //   3. `pacman -Qip` (ohne root) liest das Paket selbst: Name formwerk, Version = erwartet, neuer als die laufende.
 //   4. Nativer Bestätigungsdialog (Version, Ordner, SHA-256), dann `pkexec /bin/sh -c ROOT_SKRIPT … <kopie> <sha256>
 //      /usr/bin/pacman` per spawn mit Argumentliste: root kopiert in einen eigenen Ordner, prüft dort und installiert
-//      genau diese Kopie (Release-Review 1.0, Fund 1) – Polkit fragt Louis selbst nach dem Passwort.
-// Grenzen (bewusst): SHA256SUMS liegt neben dem Paket und sichert Unversehrtheit, nicht Herkunft – keine GPG-Signatur,
-// weil die Quelle Louis' eigenes Archiv ist, kein fremder Server.
+//      genau diese Kopie – das Passwort fragt Polkit selbst ab.
+// Grenzen (bewusst): SHA256SUMS liegt neben dem Paket und sichert Unversehrtheit, nicht Herkunft – eine Signatur prüft
+// der Updater nicht. Die Quelle ist ein Ordner, den der Nutzer selbst gewählt hat, kein Server: wer in ihn schreiben
+// kann, kann auch SHA256SUMS neu schreiben.
 // Rein und ohne Electron testbar (scripts/updater-test.ts): Versionsvergleich, Ordnerscan, SHA256SUMS lesen,
 // Kopieren mit Prüfung, Paketangaben, Installieren mit austauschbarem Ausführer. updaterAnmelden hängt die IPC-Kanäle an.
 // Im E2E-Testmodus (FORMWERK_TEST=1) gibt es weder pkexec noch native Dialoge: Haken in app.formwerkUpdate.
@@ -37,7 +39,6 @@ const path = require("node:path");
 const crypto = require("node:crypto");
 const { spawn } = require("node:child_process");
 
-const STANDARD_ORDNER = "~/Archiv/Software/Formwerk-Builds";
 const SUMMEN = "SHA256SUMS";
 const NEU_DATEI = "NEU.txt";
 const SKRIPT = "installieren.sh";
@@ -48,9 +49,9 @@ const PACMAN = "/usr/bin/pacman";
 const ROOT_SH = "/bin/sh";
 // Läuft als root (pkexec /bin/sh -c ROOT_SKRIPT <name> <paket> <sha256> <pacman>): kopiert das Paket in einen frischen,
 // root-eigenen Ordner (mktemp -d, 0700), prüft dort SHA-256 und installiert genau diese Kopie. So kann kein Programm des
-// Nutzers das Paket zwischen Prüfung und Passworteingabe tauschen (Release-Review, Fund 1). Fest, ohne Platzhalter –
-// Pfad, Soll-Prüfsumme und pacman kommen als Argumente. Rückgabe 3: Prüfsumme der root-Kopie falsch, 4: Kopie
-// gescheitert, sonst der Code von pacman. Dieselbe Zeichenfolge steht im Setup (scripts/setup/formwerk-setup.sh).
+// Nutzers das Paket zwischen Prüfung und Passworteingabe tauschen. Fest, ohne Platzhalter – Pfad, Soll-Prüfsumme und
+// pacman kommen als Argumente. Rückgabe 3: Prüfsumme der root-Kopie falsch, 4: Kopie gescheitert, sonst der Code von
+// pacman. Dieselbe Zeichenfolge steht im Setup (scripts/setup/formwerk-setup.sh).
 const ROOT_SKRIPT = [
   "set -u",
   "d=$(mktemp -d) || exit 4",
@@ -247,7 +248,7 @@ async function quelleScannen(roh, o = {}) {
 }
 
 // Die neueste Version über `jetzige` oder null. Ist die jetzige Version unlesbar (Suffix wie „0.96.0-beta“, „dev“),
-// wird nichts angeboten – sonst wäre jedes Archivpaket „neuer“, auch ein altes (Downgrade).
+// wird nichts angeboten – sonst wäre jedes Paket im Update-Ordner „neuer“, auch ein altes (Downgrade).
 function neuesteWaehlen(scan, jetzige) {
   const j = versionLesen(jetzige);
   if (!j) return null;
@@ -571,7 +572,7 @@ async function installierenNutzer(eintrag, o) {
     const { hex } = await paketKopierenUndPruefen(eintrag, ordner, { datei: eintrag.appimage, kopie });
     await fsp.chmod(kopie, 0o700);
     if (!o.bestaetigen || !(await o.bestaetigen(eintrag, hex))) throw new UpdateFehler("abgebrochen", "Installation abgebrochen – nichts geändert.");
-    // Noch dieselbe Datei? (Dialog kann dauern) – erst dann ausführen bzw. einsetzen (Release-Review, Fund 4)
+    // Noch dieselbe Datei? (Dialog kann dauern) – erst dann ausführen bzw. einsetzen
     const nochGleich = async (wann) => {
       if ((await sha256Datei(kopie)) !== hex) throw new UpdateFehler("summe_falsch", `Die geprüfte Kopie von ${eintrag.appimage} wurde ${wann} verändert – nichts geändert.`);
     };
@@ -634,27 +635,29 @@ function fundFuerOberflaeche(e, art) {
 
 // ── Quellordner (gehört dem Hauptprozess) ────────────────────────────────────────────────────────────────────
 // <userData>/updater.json { "ordner": "…" }. Die Oberfläche liefert nie einen Pfad: ändern nur über den nativen
-// Ordner-Dialog (update-ordner-waehlen) oder zurück auf den Standard.
+// Ordner-Dialog (update-ordner-waehlen) oder zurücksetzen (update-ordner-standard: kein Ordner). Eine Vorgabe gibt es
+// nicht – fehlt die Datei, ist sie kaputt oder ohne Eintrag, ist kein Ordner gewählt (null) und es wird nicht gesucht.
+// Ein gespeicherter Ordner gilt weiter, auch in der Form ~/… (wird beim Suchen aufgelöst).
 function ordnerLesen(datei) {
   try {
     const j = JSON.parse(fs.readFileSync(datei, "utf8"));
     if (typeof j?.ordner === "string" && j.ordner.trim() && j.ordner.length <= 4096 && !/[\u0000-\u001f\u007f]/.test(j.ordner)) return j.ordner;
   } catch {
-    /* fehlt oder kaputt → Standard */
+    /* fehlt oder kaputt → kein Ordner */
   }
-  return STANDARD_ORDNER;
+  return null;
 }
+// ordner = null: zurücksetzen, die Datei hält dann keinen Ordner mehr
 async function ordnerSchreiben(datei, ordner) {
   await fsp.mkdir(path.dirname(datei), { recursive: true });
-  const tmp = `${datei}.tmp`;
-  await fsp.writeFile(tmp, JSON.stringify({ ordner }));
-  await fsp.rename(tmp, datei);
+  await require("./atomar.cjs").atomarSchreiben(datei, JSON.stringify(ordner ? { ordner } : {}));
 }
 
 // ── IPC (main.cjs) ─────────────────────────────────────────────────────────────────────────────────────────────
-// update-stand() → { ok, ordner, standard } · update-ordner-waehlen() / update-ordner-standard() → wie update-stand ·
-// update-suchen() → { ok, jetzige, ordner, fund | null } · update-installieren(version, ordnerName) → { ok, version } ·
-// update-neustart() · update-ordner-zeigen(version, ordnerName). Fehler kommen als { ok: false, code, text }.
+// update-stand() → { ok, ordner (null: keiner gewählt) } · update-ordner-waehlen() / update-ordner-standard() (zurück
+// auf „kein Ordner“) → wie update-stand · update-suchen() → { ok, jetzige, ordner, fund | null } (ohne Ordner: Fehler
+// kein_ordner) · update-installieren(version, ordnerName) → { ok, version } · update-neustart() ·
+// update-ordner-zeigen(version, ordnerName). Fehler kommen als { ok: false, code, text }.
 // Installiert wird nur nach dem nativen Bestätigungsdialog hier im Hauptprozess – ein Klick in der Oberfläche allein
 // reicht nicht. Testmodus (E2E): Haken in app.formwerkUpdate statt Dialogen und pkexec.
 function updaterAnmelden({ ipcMain, app, shell, dialog, fenster = () => null, pruefen, dialogErlauben = () => {}, protokoll = () => {}, TEST = false, nutzerDatei, umgebung = process.env, neustarten }) {
@@ -682,9 +685,12 @@ function updaterAnmelden({ ipcMain, app, shell, dialog, fenster = () => null, pr
     return { code, ausgabe: code ? "Fehler: Test-Haken" : "Test-Haken: nichts installiert" };
   };
   const bestaetigen = async (e, hex, nutzer = false) => {
+    // Ehrlich über die Prüfung: SHA256SUMS liegt im selben Ordner wie die Datei – es zeigt, dass sie unversehrt ist, nicht
+    // von wem sie kommt
+    const pruefung = `Geprüft ist nur, dass die Datei unversehrt zur Liste SHA256SUMS im selben Ordner passt – nicht, woher sie stammt. Wer in den Ordner schreiben kann, kann auch die Liste ändern.`;
     const text = nutzer
-      ? { message: `Formwerk ${e.version} installieren?`, detail: `AppImage ${e.appimage}\naus ${e.ordner}\nSHA-256 ${hex} (stimmt mit SHA256SUMS überein)\n\nErsetzt die Installation „Für mich“ (ohne Passwort). Danach Formwerk neu starten.` }
-      : { message: `Formwerk ${e.version} installieren?`, detail: `Paket ${e.paket}\naus ${e.ordner}\nSHA-256 ${hex} (stimmt mit SHA256SUMS überein)\n\nDas System fragt gleich nach dem Passwort (Polkit). Danach Formwerk neu starten.` };
+      ? { message: `Formwerk ${e.version} installieren?`, detail: `AppImage ${e.appimage}\naus ${e.ordner}\nSHA-256 ${hex}\n\n${pruefung}\n\nDas neue Programm wird dabei ausgeführt (zum Auspacken) und ersetzt dann die Installation „Für mich“ (ohne Passwort). Nur aus einem Ordner installieren, dem man vertraut. Danach Formwerk neu starten.` }
+      : { message: `Formwerk ${e.version} installieren?`, detail: `Paket ${e.paket}\naus ${e.ordner}\nSHA-256 ${hex}\n\n${pruefung}\n\nInstalliert wird mit den Rechten des Systems; Skripte im Paket laufen dabei als Administrator. Nur aus einem Ordner installieren, dem man vertraut.\n\nDas System fragt gleich nach dem Passwort (Polkit). Danach Formwerk neu starten.` };
     if (TEST) {
       haken.dialoge.push(text);
       return haken.bestaetigung === true;
@@ -695,10 +701,7 @@ function updaterAnmelden({ ipcMain, app, shell, dialog, fenster = () => null, pr
     const r = f ? await dialog.showMessageBox(f, o) : await dialog.showMessageBox(o);
     return r.response === 1;
   };
-  const stand = () => {
-    const ordner = ordnerLesen(KONFIG);
-    return { ok: true, ordner, standard: ordner === STANDARD_ORDNER };
-  };
+  const stand = () => ({ ok: true, ordner: ordnerLesen(KONFIG) });
   const eintragHolen = async (version, ordnerName) => {
     if (!letzterOrdner) throw new UpdateFehler("nicht_gesucht", "Erst nach Updates suchen");
     if (typeof version !== "string" || typeof ordnerName !== "string") throw new UpdateFehler("params", "Version fehlt");
@@ -733,10 +736,11 @@ function updaterAnmelden({ ipcMain, app, shell, dialog, fenster = () => null, pr
       return fehlerAntwort(e);
     }
   });
+  // Zurücksetzen auf die Vorgabe: kein Ordner – gesucht wird erst wieder, wenn einer gewählt ist
   ipcMain.handle("update-ordner-standard", async (ev) => {
     pruefen(ev);
     try {
-      await ordnerSchreiben(KONFIG, STANDARD_ORDNER);
+      await ordnerSchreiben(KONFIG, null);
       letzterOrdner = null;
       return stand();
     } catch (e) {
@@ -746,7 +750,9 @@ function updaterAnmelden({ ipcMain, app, shell, dialog, fenster = () => null, pr
   ipcMain.handle("update-suchen", async (ev) => {
     pruefen(ev);
     try {
-      const scan = await quelleScannen(ordnerLesen(KONFIG));
+      const ordner = ordnerLesen(KONFIG);
+      if (!ordner) throw new UpdateFehler("kein_ordner", "Kein Update-Ordner gewählt – unter Einstellungen → Allgemein → Updates einen wählen");
+      const scan = await quelleScannen(ordner);
       letzterOrdner = scan.ordner;
       for (const h of scan.hinweise) protokoll("[update]", "übersprungen:", h);
       if (!versionLesen(jetzige())) throw new UpdateFehler("version_unlesbar", `Laufende Version „${jetzige()}“ ist nicht vergleichbar – kein Update angeboten`);
@@ -822,7 +828,7 @@ function ordnerAufloesenOderHeim(roh) {
 }
 
 module.exports = {
-  STANDARD_ORDNER, SUMMEN, PKEXEC, PACMAN, GRENZEN, UpdateFehler,
+  SUMMEN, PKEXEC, PACMAN, GRENZEN, UpdateFehler,
   versionLesen, versionVergleichen, ordnerVersion, paketVersion, pruefsummeAusListe, summenText, neuTextAus, kuerzen,
   ordnerAufloesen, quelleScannen, neuesteWaehlen, sha256Datei, erwartetePruefsumme, paketKopierenUndPruefen, installieren,
   installArt, echtAusfuehren, updaterAnmelden, paketInfoLesen, paketInhaltPruefen, alteKopienAufraeumen, ordnerLesen, ordnerSchreiben,

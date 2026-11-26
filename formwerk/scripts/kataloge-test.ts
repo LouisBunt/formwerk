@@ -1,7 +1,8 @@
-// Kataloge (rein, ohne Kern): Einbauteile G17 – Schnappschuss, Katalogregeln (Quelle, ≈),
+// Kataloge (rein, ohne Kern): Einbauteile (Bauteilkatalog) – Schnappschuss, Katalogregeln (Quelle, ≈),
 // Loch > Nennmaß, Gewindebereich, Randabstand je Richtung und bei freier Drehung, Tasche der Verdrehsicherung,
 // liegende Löcher und Platinenlage mit von Hand gerechneten Sollwerten.
-// Die Katalogregeln gelten für jeden künftigen Katalog (wellen.ts, magnete.ts …) – hier mit aufnehmen.
+// Die Katalogregeln gelten für jeden künftigen Katalog (magnete.ts …) – hier mit aufnehmen. Die Wellen des Drehknopfs stehen
+// im Zell-Plugin (plugins/drehknopf; Herkunft je Zeile prüft scripts/knopfplan-test.ts).
 //   node scripts/kataloge-test.ts
 import assert from "node:assert/strict";
 import {
@@ -38,7 +39,7 @@ function katalogRegeln(katalog: string, zeilen: readonly KatalogZeile[]) {
   assert.equal(new Set(zeilen.map((z) => z.id)).size, zeilen.length, `${katalog}: doppelte Id`);
   for (const z of zeilen) {
     const wo = `${katalog}/${z.id}`;
-    assert.ok(!("eingemessen" in z), `${wo}: „eingemessen“ gibt es seit F13 nicht mehr (kein Einmessen)`);
+    assert.ok(!("eingemessen" in z), `${wo}: „eingemessen“ gibt es seit 0.8.6 nicht mehr (kein Einmessen)`);
     assert.ok(z.quellen.length >= 1, `${wo}: ohne Quelle`);
     for (const q of z.quellen) {
       const u = new URL(q.url); // wirft bei kaputter URL
@@ -199,7 +200,7 @@ test("randAus je Richtung: Loch, Mutter-Eckmaß, Scheibe, Hülle, Nase (von Hand
   assert.deepEqual(nur(270), R(1.55, 1.55, 6.4, 1.55)); // links
   // 45°: Mitte 6,0·√½ = 4,2426 + Rechteck-Ausdehnung (0,4 + 1,0)·√½ = 0,99 → 5,2326 → 5,24 nach unten und rechts
   assert.deepEqual(nur(45), R(1.55, 5.24, 1.55, 5.24));
-  // Startwert-Tasche: + 0,2 Spiel auf Breite und Dicke → 6,0 + 1,0/2 = 6,5, quer 2,2/2 = 1,1 (Gutachten W0-5)
+  // Startwert-Tasche: + 0,2 Spiel auf Breite und Dicke → 6,0 + 1,0/2 = 6,5, quer 2,2/2 = 1,1
   const tasche = (winkel: number) => randAus({ ...klein, mutter: null, nase: { ...nase, winkel, herkunft: "startwert" } });
   assert.deepEqual(tasche(0), R(1.55, 6.5, 1.55));
   assert.deepEqual(tasche(90), R(1.55, 1.55, 1.55, 6.5));
@@ -217,7 +218,7 @@ test("lochImModell: fertiges Loch + Lochzugabe „loch“ (Startwert 0,2, frei �
   for (const z of ZEILEN) assert.equal(lochImModell(z, ohneZugaben(start)), z.loch.d, `${z.id}: Zugaben aus`);
 });
 
-// ── Gutachten W0-5: Regressionstests ──────────────────────────────────────
+// ── Regressionstests ───────────────────────────────────────────
 // Unabhängige Stützfunktion: Rand, den eine Kante unter dem Winkel grad (0 = unten, 90 = rechts) braucht – aus
 // Ecken und Kreisen gerechnet, nicht aus randAus/randFrei.
 const formen = (z: Readonly<Einbauteil>): [number, number, number][] => {

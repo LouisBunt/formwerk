@@ -1,10 +1,10 @@
-// Live-Modus mit Zeiger (F12 E) in der echten App: der Zeiger fährt zum Knopf bzw. zur Suche (± 4 px), die Zahlen stehen in
+// Live-Modus mit Zeiger in der echten App: der Zeiger fährt zum Knopf bzw. zur Suche (± 4 px), die Zahlen stehen in
 // den Feldern, bevor der Befehl sie bekommt, die Schrittleiste listet den Schritt – in allen vier Anordnungen und beiden
 // Farbwelten (Tokens) –, Esc bricht ab, Klick pausiert bis „Weiter“, Stopp/Freigabe, Sofort ohne Zeigerweg, „bis hier
 // zurück“ in der Leiste, die Fern-Sperre der Verlaufsleiste bleibt, die Übergabe aus der unsichtbaren Instanz und die
 // unsichtbare Instanz selbst (kein Zeiger).
-// Spricht rohes NDJSON/JSON-RPC wie e2e/fern.spec.ts. Mit privatem Build:
-//   npx vite build --outDir <scratch>/dist-live && FORMWERK_DIST=<scratch>/dist-live npx playwright test -c e2e/playwright.config.ts e2e/live.spec.ts
+// Spricht rohes NDJSON/JSON-RPC wie e2e/fern.spec.ts. Mit eigenem Build:
+//   npx vite build --outDir /tmp/…/dist-live && FORMWERK_DIST=/tmp/…/dist-live npx playwright test -c e2e/playwright.config.ts e2e/live.spec.ts
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { createConnection, type Socket } from "node:net";
@@ -88,6 +88,8 @@ async function starten(extra: Record<string, string> = {}, { testmodus = true } 
     mkdirSync(lauf, { mode: 0o700 });
     env.XDG_RUNTIME_DIR = lauf;
   }
+  // Eigener Plugin-Ordner – auch für die unsichtbare Instanz ohne Testmodus: nie das echte ~/Formwerk/Plugins
+  env.FORMWERK_PLUGINS = join(o, "Plugins");
   Object.assign(env, extra);
   const app = await electron.launch({ args: ARGS, cwd, env });
   const seite = await app.firstWindow();
@@ -163,13 +165,14 @@ const rechteck = (sel: string) =>
   seite.evaluate((s) => {
     for (const el of document.querySelectorAll(s)) {
       const r = el.getBoundingClientRect();
-      if (r.width > 2 && r.height > 2 && r.right > 0 && r.left < window.innerWidth) return { x: r.left, y: r.top, b: r.width, h: r.height };
+      // wie die App (live/buehne.ts): ein Knopf unterhalb oder oberhalb des Fensters gilt nicht als sichtbar
+      if (r.width > 2 && r.height > 2 && r.right > 0 && r.left < window.innerWidth && r.bottom > 0 && r.top < window.innerHeight) return { x: r.left, y: r.top, b: r.width, h: r.height };
     }
     return null;
   }, sel);
 const schneiden = (p: { x: number; y: number; b: number; h: number }, q: { x: number; y: number; b: number; h: number }) => p.x < q.x + q.b && q.x < p.x + p.b && p.y < q.y + q.h && q.y < p.y + p.h;
 
-test("Start: Louis' Fenster mit Live-Modus; live.lesen aktiv, Standardtempo Normal", async () => {
+test("Start: sichtbares Fenster mit Live-Modus; live.lesen aktiv, Standardtempo Normal", async () => {
   a = await starten();
   seite = a.seite;
   d = await andocken(a);
@@ -186,7 +189,8 @@ for (const [nr, name] of ["werkstatt", "werkbank", "gefuehrt", "klassisch"].entr
   test(`Anordnung ${name}: Zeiger am Knopf bzw. an der Suche (± 4 px), „60 40“ steht im Feld vor dem Übernehmen, die Leiste sitzt sauber`, async () => {
     await anordnung(name);
     await ruhig();
-    // Anker (F12 §2.1): der Platz der Leiste und mindestens ein sichtbares Suchfeld
+    // Anker im DOM (data-slot="agent", data-befehl-suche, data-befehl): der Platz der Leiste und mindestens ein
+    // sichtbares Suchfeld
     await expect(seite.locator('[data-slot="agent"]')).toHaveCount(1);
     const suche = await rechteck("[data-befehl-suche]");
     expect(suche, `${name}: kein sichtbarer [data-befehl-suche]`).toBeTruthy();
@@ -298,13 +302,13 @@ test("Sofort: der Zeiger springt (kein Gleiten), die ganze Antwort kommt schnell
   const proben = await messenEnde();
   expect(ms).toBeLessThan(2500);
   expect(proben.some((p) => p.uebergang.includes("transform"))).toBe(false); // nie ein Gleiten
-  // Louis wählt in der Leiste „Normal“: danach ändert Claude das Tempo nicht mehr
+  // Der Nutzer wählt in der Leiste „Normal“: danach ändert der Client das Tempo nicht mehr
   await id("agent-liste-schalter").waitFor();
   await id("agent-tempo").selectOption("normal");
   const r2 = await d.rufen("live.setzen", { tempo: "lernen" });
   expect(r2.tempo).toBe("normal");
   expect(r2.ignoriert).toEqual([expect.objectContaining({ was: "tempo" })]);
-  expect((await d.rufen("live.lesen")).louisGewaehlt).toEqual(["tempo"]);
+  expect((await d.rufen("live.lesen")).nutzerGewaehlt).toEqual(["tempo"]);
   await id("agent-tempo").selectOption("lernen");
   await id("agent-schliessen").click();
 });
@@ -315,7 +319,8 @@ test("Esc bricht das Vorspiel ab (nichts übernommen); ein Klick pausiert bis �
   const vorher = await objekte();
   // Esc
   const lauf = d.roh("befehl.ausfuehren", { id: "koerper.quader", antworten: ["@-60,40,0", "10 10", "5"] });
-  await schlafen(400);
+  await expect(id("agent-leiste")).toHaveAttribute("data-zustand", "arbeitet");
+  await expect(id("agent-zeiger")).toHaveClass(/sichtbar/);
   await seite.keyboard.press("Escape");
   const e = await lauf;
   expect(e.error?.data.code).toBe("abgebrochen");
@@ -323,16 +328,17 @@ test("Esc bricht das Vorspiel ab (nichts übernommen); ein Klick pausiert bis �
   expect(await objekte()).toBe(vorher);
   // Klick → Pause
   const lauf2 = d.roh("befehl.ausfuehren", { id: "koerper.quader", antworten: ["@-60,40,0", "10 10", "5"] });
-  await schlafen(400);
+  await expect(id("agent-leiste")).toHaveAttribute("data-zustand", "arbeitet");
+  await expect(id("agent-zeiger")).toHaveClass(/sichtbar/);
   await seite.mouse.click(600, 420);
   await expect.poll(async () => (await d.rufen("live.lesen")).pausiert).toBe(true);
   expect((await d.rufen("live.lesen")).grund).toBe("auto");
   await expect(id("agent-leiste")).toHaveAttribute("data-zustand", "pausiert");
   await expect(id("agent-pause-text")).toContainText("du bist dran");
-  await schlafen(1500); // „Ruhe“ ändert nichts
+  await schlafen(1500); // Das Beobachtungsfenster erfasst ein unerwünschtes Fortsetzen ohne Nutzeraktion.
   expect((await d.rufen("live.lesen")).pausiert).toBe(true);
   expect(await objekte()).toBe(vorher);
-  // Louis ist dran: die Verlaufsleiste ist nicht gesperrt (nichts bedient er gerade von Claude)
+  // Der Nutzer ist dran: die Verlaufsleiste ist nicht gesperrt (nichts bedient gerade der Client)
   expect(await id("verlauf-marker").getAttribute("aria-disabled")).toBe("false");
   await id("agent-pause").click(); // „Weiter“
   const fertig = await lauf2;
@@ -340,7 +346,8 @@ test("Esc bricht das Vorspiel ab (nichts übernommen); ein Klick pausiert bis �
   expect(await objekte()).toBe(vorher + 1);
   // Stopp
   const lauf3 = d.roh("befehl.ausfuehren", { id: "koerper.quader", antworten: ["@-60,-40,0", "10 10", "5"] });
-  await schlafen(400);
+  await expect(id("agent-leiste")).toHaveAttribute("data-zustand", "arbeitet");
+  await expect(id("agent-zeiger")).toHaveClass(/sichtbar/);
   await id("agent-stopp").click();
   // Stopp (0.9.1): der laufende Aufruf endet `gestoppt`, nichts übernommen
   const e3 = await lauf3;
@@ -355,13 +362,13 @@ test("Esc bricht das Vorspiel ab (nichts übernommen); ein Klick pausiert bis �
   expect((await d.rufen("befehl.ausfuehren", { id: "koerper.quader", antworten: ["@-60,-40,0", "10 10", "5"] })).status).toBe("fertig");
 });
 
-test("Pause-Knopf zwischen zwei Aufrufen: der nächste ändernde Aufruf wartet bis „Weiter“; Louis' Änderung steht im Ergebnis; Stopp ebenso", async () => {
+test("Pause-Knopf zwischen zwei Aufrufen: der nächste ändernde Aufruf wartet bis „Weiter“; die Änderung des Nutzers steht im Ergebnis; Stopp ebenso", async () => {
   await anordnung("werkstatt");
   await d.rufen("live.setzen", { tempo: "sofort" });
   await d.rufen("projekt.neu", { verwerfen: true });
   await d.rufen("befehl.ausfuehren", { id: "koerper.quader", antworten: ["@0,0,0", "20 20", "10"], name: "Platte" });
   await ruhig();
-  await id("agent-tempo").selectOption("sofort"); // Louis' Wahl (seit dem Tempo-Test gilt seine, nicht live.setzen)
+  await id("agent-tempo").selectOption("sofort"); // Wahl in der Leiste (seit dem Tempo-Test gilt sie, nicht live.setzen)
   // zwischen zwei Aufrufen (nichts läuft): Pause und Stopp stehen in der Leiste
   expect((await d.rufen("status")).befehl ?? null).toBeNull();
   await expect(id("agent-pause")).toBeVisible();
@@ -370,9 +377,9 @@ test("Pause-Knopf zwischen zwei Aufrufen: der nächste ändernde Aufruf wartet b
   await expect.poll(async () => (await d.rufen("live.lesen")).pausiert).toBe(true);
   let fertig = false;
   const naechster = d.roh("auswahl.setzen", { objekte: [] }).then((r) => ((fertig = true), r));
-  await schlafen(800);
+  await schlafen(800); // Der eingereihte Aufruf muss während der Pause unbeantwortet bleiben.
   expect(fertig, "auswahl.setzen wartet an der Pause").toBe(false);
-  // Louis ändert wirklich etwas: alles wählen, Entf
+  // Der Nutzer ändert wirklich etwas: alles wählen, Entf
   await seite.locator("canvas").first().hover();
   await seite.keyboard.press("Control+a");
   await seite.keyboard.press("Delete");
@@ -381,7 +388,7 @@ test("Pause-Knopf zwischen zwei Aufrufen: der nächste ändernde Aufruf wartet b
   await id("agent-pause").click(); // Weiter
   const e = await naechster;
   expect(e.error).toBeUndefined();
-  expect((e.result as { warnungen?: string[] }).warnungen?.join(" ")).toMatch(/Louis hat zwischendurch gearbeitet/);
+  expect((e.result as { warnungen?: string[] }).warnungen?.join(" ")).toMatch(/Der Nutzer hat zwischendurch gearbeitet/);
   // Stopp zwischen zwei Aufrufen: der nächste ändernde Aufruf wird abgelehnt
   await expect(id("agent-stopp")).toBeVisible();
   await id("agent-stopp").click();
@@ -390,13 +397,13 @@ test("Pause-Knopf zwischen zwei Aufrufen: der nächste ändernde Aufruf wartet b
   expect((await d.rufen("live.lesen")).gestoppt).toBe(false);
 });
 
-test("„Bis hier zurück“ hinter Louis' Schritt: die Rückfrage nennt seinen Schritt; „Nein“ lässt alles, „Ja, zurück“ geht zum Stand nach Schritt 1", async () => {
+test("„Bis hier zurück“ hinter einem Schritt des Nutzers: die Rückfrage nennt ihn; „Nein“ lässt alles, „Ja, zurück“ geht zum Stand nach Schritt 1", async () => {
   await anordnung("werkstatt");
   await d.rufen("projekt.neu", { verwerfen: true });
   await ruhig();
   for (const [i, x] of [-40, 0, 40].entries()) await d.rufen("befehl.ausfuehren", { id: "koerper.quader", antworten: [`@${x},0,0`, "10 10", "5"], name: `Teil ${i + 1}` });
   expect(await objekte()).toBe(3);
-  // Louis' Schritt per Oberfläche: alles wählen, Entf
+  // Schritt des Nutzers per Oberfläche: alles wählen, Entf
   await seite.locator("canvas").first().hover();
   await seite.keyboard.press("Control+a");
   await seite.keyboard.press("Delete");
@@ -418,7 +425,7 @@ test("„Bis hier zurück“ hinter Louis' Schritt: die Rückfrage nennt seinen 
   await id("agent-liste-schalter").click();
 });
 
-test("Vorspiel: ein deaktivierter Knopf zählt nicht – der Zeiger geht zur Suche; Louis' Klick friert den Zeiger mitten im Gleiten ein, bis „Weiter“", async () => {
+test("Vorspiel: ein deaktivierter Knopf zählt nicht – der Zeiger geht zur Suche; ein Klick des Nutzers friert den Zeiger mitten im Gleiten ein, bis „Weiter“", async () => {
   // eine Anordnung mit sichtbarem Quader-Knopf
   let mitKnopf = "";
   for (const name of ["klassisch", "werkstatt", "werkbank", "gefuehrt"]) {
@@ -441,23 +448,24 @@ test("Vorspiel: ein deaktivierter Knopf zählt nicht – der Zeiger geht zur Suc
   await seite.evaluate(() => document.querySelectorAll('[data-befehl="koerper.quader"]').forEach((b) => b.removeAttribute("disabled")));
   const dran = proben.filter((p) => p.sichtbar && p.x !== null && p.x >= suche.x - 4 && p.x <= suche.x + suche.b + 4 && p.y! >= suche.y - 4 && p.y! <= suche.y + suche.h + 4);
   expect(dran.length, `Zeiger nie an der Suche ${JSON.stringify(suche)}`).toBeGreaterThan(0);
-  // Einfrieren: Tempo Lernen, Louis klickt mitten im ersten Gleiten
+  // Einfrieren: Tempo Lernen, der Nutzer klickt mitten im ersten Gleiten
   await id("agent-tempo").selectOption("lernen");
   await ruhig();
-  const lauf = d.roh("befehl.ausfuehren", { id: "koerper.quader", antworten: ["@-60,-40,0", "10 10", "5"] });
-  await expect.poll(() => seite.evaluate(() => document.querySelector('[data-testid="agent-zeiger"]')?.classList.contains("sichtbar") ?? false)).toBe(true);
-  await schlafen(250);
-  await seite.mouse.click(600, 420);
-  await expect.poll(async () => (await d.rufen("live.lesen")).pausiert).toBe(true);
-  await schlafen(100);
   const ort = () => seite.evaluate(() => {
     const z = document.querySelector('[data-testid="agent-zeiger"]')!;
     const m = new DOMMatrixReadOnly(getComputedStyle(z).transform);
     return [Math.round(m.e), Math.round(m.f)];
   });
+  const lauf = d.roh("befehl.ausfuehren", { id: "koerper.quader", antworten: ["@-60,-40,0", "10 10", "5"] });
+  await expect(id("agent-leiste")).toHaveAttribute("data-zustand", "arbeitet");
+  await expect.poll(() => seite.evaluate(() => document.querySelector('[data-testid="agent-zeiger"]')?.classList.contains("sichtbar") ?? false)).toBe(true);
+  const start = await ort();
+  await expect.poll(ort).not.toEqual(start);
+  await seite.mouse.click(600, 420);
+  await expect.poll(async () => (await d.rufen("live.lesen")).pausiert).toBe(true);
   const a1 = await ort();
-  await schlafen(700);
-  expect(await ort(), "der Zeiger bleibt stehen, bis Louis „Weiter“ drückt").toEqual(a1);
+  await schlafen(700); // Die Zeigerposition muss während der Pause über die Zeit unverändert bleiben.
+  expect(await ort(), "der Zeiger bleibt stehen, bis „Weiter“ gedrückt ist").toEqual(a1);
   await id("agent-pause").click(); // Weiter
   expect(((await lauf).result as { status?: string }).status).toBe("fertig");
   await id("agent-tempo").selectOption("sofort");
@@ -492,7 +500,7 @@ test("„Bis hier zurück“ in der Leiste: neuer Verlaufsschritt mit dem damali
   await id("agent-schliessen").click();
 });
 
-test("Übergabe aus der unsichtbaren Instanz: Louis' Leiste fragt, „In meine Szene einfügen“ legt die Objekte in EINEM Schritt in seine Szene; Später lässt die Frage stehen", async () => {
+test("Übergabe aus der unsichtbaren Instanz: die Leiste fragt, „In meine Szene einfügen“ legt die Objekte in EINEM Schritt in die sichtbare Szene; Später lässt die Frage stehen", async () => {
   await d.rufen("live.setzen", { tempo: "sofort" });
   await d.rufen("projekt.neu", { verwerfen: true });
   await d.rufen("befehl.ausfuehren", { id: "koerper.quader", antworten: ["@0,0,0", "20 20", "10"], name: "Halter" });
@@ -508,7 +516,7 @@ test("Übergabe aus der unsichtbaren Instanz: Louis' Leiste fragt, „In meine S
   expect((await l1).wahl).toBe("spaeter");
   await expect(id("agent-uebergabe")).toBeVisible(); // bleibt stehen
   expect((await d.rufen("live.lesen")).uebergabe).toMatchObject({ name: "Halter" });
-  // einfügen: die Frage steht noch – Louis wählt jetzt
+  // einfügen: die Frage steht noch – der Nutzer wählt jetzt
   const l2 = d.rufen("live.uebergabe", { pfad, name: "Halter" });
   await id("agent-uebergabe-einfuegen").click();
   const r = await l2;
@@ -519,7 +527,7 @@ test("Übergabe aus der unsichtbaren Instanz: Louis' Leiste fragt, „In meine S
   const schritte = await d.rufen("verlauf.liste", { max: 3 });
   expect(schritte.schritte[0].name).toBe("Von Claude übernommen: Halter");
   expect(schritte.schritte[0].quelle ?? "nutzer").not.toBe("fern");
-  // Review: „Als eigenes Projekt öffnen“, Louis bricht die Nachfrage (Ungespeichertes) ab → nichts geöffnet, die Frage bleibt
+  // „Als eigenes Projekt öffnen“, der Nutzer bricht die Nachfrage (Ungespeichertes) ab → nichts geöffnet, die Frage bleibt
   const l3 = d.rufen("live.uebergabe", { pfad, name: "Halter", fristS: 3 });
   await expect(id("agent-uebergabe")).toBeVisible();
   await id("agent-uebergabe-oeffnen").click();

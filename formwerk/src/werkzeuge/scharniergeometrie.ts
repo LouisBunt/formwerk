@@ -1,17 +1,16 @@
-// F7: reiner Paarplan, exakte Tropfen-/Laschenumrisse und Kernbau. Alle Maße in mm. Seit F13 (0.8.6, druckerfrei):
+// reiner Paarplan, exakte Tropfen-/Laschenumrisse und Kernbau. Alle Maße in mm. Seit 0.8.6 (druckerfrei):
 // Spalt, Stiftloch-Zugabe, kleinster axialer Spalt und Mindestwand sind Parameter mit Startwert; die übrigen Formregeln
 // kommen aus STARTWERTE.scharnier (Bestand der 0,4er).
-import { STARTWERTE } from "../daten/startwerte.ts";
-import type { Handle, Info, KernV2, Matrix4, Vec3 } from "../kern2/protokoll.ts";
-import { drehung, einheit, kreuz, laenge, mal, minus, plus, punkt, EINS } from "./mathe.ts";
-import { sicherFreigeben, werkzeugBauen } from "./werkzeugbau.ts";
+import { STARTWERTE } from "../api/daten.ts";
+import { type Handle, type Info, type KernV2, type Matrix4, sicherFreigeben, type Vec3, werkzeugBauen } from "../api/kern.ts";
+import { drehung, einheit, EINS, kreuz, laenge, mal, minus, plus, punkt } from "../api/mathe.ts";
 
 type P = [number, number];
 export interface ScharnierQuelle { id: string; kante: { a: Vec3; b: Vec3; typ: string }; min: Vec3; max: Vec3; quader?: boolean; gesperrt?: boolean }
 export interface ScharnierParameter {
   durchmesser?: number; anzahl?: number; laenge?: number; spalt?: number; bauart?: "kegel" | "stift"; stift?: number; lage?: "mittig" | "anfang" | "ende"; versatz?: number; zugabe?: number; axialMin?: number; wand?: number;
-  // Testschalter (F7 §8 Tests 6/12): `alteLasche` baut überall die 45°-Lasche ohne Schließhüllen-Regel (Stand vor dem
-  // Gutachten); `ohneSchliesshuelle` überspringt die 2D-Prüfung, damit die Bewegungsprüfung den Verstoß unabhängig belegt.
+  // Testschalter: `alteLasche` baut überall die 45°-Lasche ohne Schließhüllen-Regel (früherer
+  // Stand); `ohneSchliesshuelle` überspringt die 2D-Prüfung, damit die Bewegungsprüfung den Verstoß unabhängig belegt.
   alteLasche?: boolean; ohneSchliesshuelle?: boolean;
 }
 export interface ScharnierEingabe extends ScharnierParameter { quellen: [ScharnierQuelle, ScharnierQuelle]; situation: "S1" | "S2" }
@@ -27,7 +26,7 @@ export type Umriss = (UmrissStrecke | UmrissBogen)[];
 export interface ScharnierPlan {
   situation: "S1" | "S2"; bauart: "kegel" | "stift"; durchmesser: number; radius: number; kegelRadius: number; spalt: number; segmentspalt: number; segmentlaenge: number; anzahl: number; laenge: number;
   achse: Vec3; richtung: Vec3; drehsinn: number; wandspalt: number; rhoMax: number;
-  // oberkante/boden: h der eigenen Oberkante bzw. der Unterseite in Druckstellung (h = z − z_a); lasche: L_X (F7 §3.4) in (w, h)
+  // oberkante/boden: h der eigenen Oberkante bzw. der Unterseite in Druckstellung (h = z − z_a); lasche: L_X in (w, h)
   teile: { id: string; seite: Vec3; oberkante: number; boden: number; einbindung: number; steg: number | null; reichweite: number; druckMatrix: Matrix4; umriss: Umriss; lasche: P[]; bohrRadius: number }[];
   segmente: { rolle: number; von: number; bis: number }[]; sollVolumen?: [number, number]; hinweise: string[];
 }
@@ -80,8 +79,8 @@ export function scharnierPlan(e: ScharnierEingabe): ScharnierPlan {
     wandspalt = Math.abs(punkt(ab, seiteA));
     if (punkt(ab, seiteA) >= -1e-6 || punkt(minus(mitte(b), kanteB), seiteA) >= -1e-6) fehler("Körper müssen auf verschiedenen Seiten der Achse liegen");
     achse = mal(plus(kanteA, kanteB), .5); achse[2] = (a.kante.a[2] + b.kante.a[2]) / 2; oberB = b.kante.a[2];
-    // Ob über der Kante Material liegt, prüft der Befehl am Netz (Strahl, F7 §3.2). Aufbauten weiter weg von der Kante
-    // (Pfosten, Griff) kennt das Lokalmodell nicht – die Bewegungsprüfung meldet dann den Anschlag (§3.11, §1.4).
+    // Ob über der Kante Material liegt, prüft der Befehl am Netz (Strahl). Aufbauten weiter weg von der Kante
+    // (Pfosten, Griff) kennt das Lokalmodell nicht – die Bewegungsprüfung meldet dann den Anschlag.
     if ([a, b].some(q => q.kante.a[2] > q.max[2] + .05 || q.kante.a[2] < q.min[2] + 1e-6)) fehler("Scharnierkante muss Oberkante zur Gegenseite sein");
   }
   if (achse[2] < radius - 1e-9) fehler("Achse liegt zu tief (z_a < R)");
@@ -136,7 +135,7 @@ export function scharnierPlan(e: ScharnierEingabe): ScharnierPlan {
     sollVolumen = volumen as [number, number];
   }
   const plan: ScharnierPlan = { situation: e.situation, bauart, durchmesser, radius, kegelRadius, spalt, segmentspalt, segmentlaenge, anzahl: n, laenge: L, achse, richtung, drehsinn: kreuz(richtung, mal(seiteA, -1))[2] > 0 ? 1 : -1, wandspalt, rhoMax, teile, segmente, ...(sollVolumen && { sollVolumen }), hinweise };
-  // F7 §3.4: 2D-Prüfung vor jedem Kernaufruf – ein Verstoß lehnt mit Ort ab, ohne dass etwas gebaut wird.
+  // 2D-Prüfung vor jedem Kernaufruf – ein Verstoß lehnt mit Ort ab, ohne dass etwas gebaut wird.
   const verstoss = e.ohneSchliesshuelle ? undefined : schliesshuelle(plan)[0];
   if (verstoss) fehler(`Schließhülle verletzt: Lasche ${verstoss.lasche ? "der Klappe" : "des Grundteils"} ${verstoss.lage === "geschlossen" ? "trifft geschlossen" : "liegt in Druckstellung zu nah an"} ${verstoss.lasche ? "das Grundteil" : "die Klappe"} bei x ${dezimal(verstoss.ort[0], 1)} · y ${dezimal(verstoss.ort[1], 1)} · z ${dezimal(verstoss.ort[2], 1)} (Abstand ${dezimal(verstoss.abstand, 2)} < ${dezimal(spalt, 2)} mm)`);
   return plan;
@@ -152,7 +151,7 @@ const skal = (a: P, k: number): P => [a[0] * k, a[1] * k];
 const cross = (a: P, b: P) => a[0] * b[1] - a[1] * b[0];
 const dist = (a: P, b: P) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 function inPoly(p: P, poly: P[]): boolean { let drin = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const a = poly[i], b = poly[j]; if ((a[1] > p[1]) !== (b[1] > p[1]) && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0]) drin = !drin; } return drin; }
-// Laschenvieleck L_X (F7 §3.4), gegen den Uhrzeigersinn: 45°-Lasche (0, 0), S, (w_e, −√2R − w_e), (w_e, 0) bzw. Steg
+// Laschenvieleck L_X, gegen den Uhrzeigersinn: 45°-Lasche (0, 0), S, (w_e, −√2R − w_e), (w_e, 0) bzw. Steg
 // [−b_s, b_s] × [h, 0] samt Anschluss-Dreieck mit 45°-Unterseite.
 export function laschenVieleck(R: number, we: number, h: number, steg: number | null): P[] {
   const rho = R * Math.SQRT2, bs = (steg ?? 0) / 2;
@@ -195,7 +194,7 @@ export function profilUmriss(R: number, we: number, h: number, steg: number | nu
   return weg;
 }
 
-// ── Schließhülle (F7 §3.4) ───────────────────────────────────────────────────────────────────────────────────────
+// ── Schließhülle ───────────────────────────────────────────────────────────────────────────────────────
 // Lokalmodell je Körper X im eigenen Querschnitt (w zur eigenen Seite, h = z − z_a): K_X = {w ≥ E, boden ≤ h ≤ ober}.
 // Der Gegenkörper Y liegt in X' Koordinaten bei {w ≤ −E, boden_Y ≤ h ≤ ober_Y}, geschlossen (180° um die Achse) bei
 // {w ≥ E, −ober_Y ≤ h ≤ −boden_Y}. Geprüft wird die Lasche L_X außerhalb der Gelenkzone (Radius ρ_max + g) und über

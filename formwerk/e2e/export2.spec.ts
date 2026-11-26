@@ -1,12 +1,12 @@
-// F0-3 Export aller Formate in der echten App (Plan „Ideen 1–10“ §11), nur mit Tasten wie Louis:
+// Export aller Formate in der echten App, nur mit Tasten:
 //   Rechteck 40 × 20, E 10 → Körper (8000 mm³) · Strg+E → Dialog (Format f, Was w, Einheit e, Flach legen l,
 //   Feinheit n, Dateien j)
 //   f → STL, e → cm, ⏎ → binäres STL in cm: Hülle 4 × 2 × 1, Volumen 8 (cm³), Normalen außen
 //   Strg+E erneut → der Dialog merkt sich STL + cm; f f f f → GLB, ⏎ → glTF binär in m, Y oben (Hülle aus dem Accessor)
 //   Datei-Menü: „Exportieren …“ startet denselben Dialog
-//   F13 D4: Gruppen „Flach legen“ und „Feinheit“; Netzkörper ohne Auswahl im 3MF (neben dem Körper)
+//   Gruppen „Flach legen“ und „Feinheit“; Netzkörper ohne Auswahl im 3MF (neben dem Körper)
 // Testmodus: kein Speichern-Dialog, die Datei landet im Test-Nutzerordner (electron/main.cjs „speichern“).
-// Privater Build:
+// Mit eigenem Build:
 //   npx vite build --outDir /tmp/…/dist-export2 && FORMWERK_DIST=/tmp/…/dist-export2 npx playwright test -c e2e/playwright.config.ts e2e/export2.spec.ts
 import { expect, test } from "@playwright/test";
 import { strFromU8, unzipSync } from "fflate";
@@ -141,7 +141,7 @@ test("Datei-Menü: „Exportieren …“ startet denselben Dialog, Esc bricht ab
   await expect.poll(async () => (await szene()).befehl).toBeNull();
 });
 
-test("F13 D4: Strg+E zeigt „Flach legen“ (l) und „Feinheit“ (n); l → „flach gelegt“, n → „sehr fein“; Esc", async () => {
+test("Strg+E zeigt „Flach legen“ (l) und „Feinheit“ (n); l → „flach gelegt“, n → „sehr fein“; Esc", async () => {
   await s.seite.locator(".ansicht2-canvas").hover();
   await s.seite.keyboard.press("Control+e");
   await expect.poll(async () => (await szene()).befehl).toBe("datei.exportieren");
@@ -161,7 +161,7 @@ test("F13 D4: Strg+E zeigt „Flach legen“ (l) und „Feinheit“ (n); l → �
   await expect.poll(async () => (await szene()).befehl).toBeNull();
 });
 
-test("F13 D4: Netzkörper ohne Auswahl – Strg+E, ⏎ → 3MF mit Körper und Netzkörper (12 Dreiecke, 20³)", async () => {
+test("Netzkörper ohne Auswahl – Strg+E, ⏎ → 3MF mit Körper und Netzkörper (12 Dreiecke, 20³)", async () => {
   const h = 10;
   const p = [[-h, -h, 0], [h, -h, 0], [h, h, 0], [-h, h, 0], [-h, -h, 2 * h], [h, -h, 2 * h], [h, h, 2 * h], [-h, h, 2 * h]].map((q) => [q[0] + 100, q[1], q[2]]);
   const t = [[0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7], [0, 1, 5], [0, 5, 4], [1, 2, 6], [1, 6, 5], [2, 3, 7], [2, 7, 6], [3, 0, 4], [3, 4, 7]];
@@ -191,7 +191,7 @@ test("F13 D4: Netzkörper ohne Auswahl – Strg+E, ⏎ → 3MF mit Körper und N
 test("Preload/IPC: zusätzliche Dateien exklusiv, Bestandsdatei bleibt bei parallelem Speichern intakt", async () => {
   const ergebnis = await s.seite.evaluate(async () => {
     const b = window.formwerk!;
-    // Testmodus ersetzt den ersten Speichern-Dialog durch den privaten Nutzerordner.
+    // Testmodus ersetzt den ersten Speichern-Dialog durch den eigenen Nutzerordner des Testlaufs.
     const pfad = await b.speichern("Bestand.stl", new Uint8Array([7, 8, 9]), null);
     if (!pfad) throw new Error("Kein Exportpfad");
     const weitere = await Promise.all(Array.from({ length: 8 }, (_, i) => b.speichernNeu!(pfad, new Uint8Array([i]))));

@@ -1,13 +1,12 @@
-// Machbarkeit in 2D (Plan „Ideen 1–10“ §2.1 G9b und §3.2, Paket W2-3; Verfahren aus F8 Endfassung §4.4
-// „eckentolerant“) – rein, ohne Kern. Prüft, ob schmale Stellen einer Kontur druckbar sind, GETRENNT nach Art:
+// Machbarkeit in 2D (Verfahren „eckentolerant“) – rein, ohne Kern. Prüft, ob schmale Stellen einer Kontur druckbar sind, GETRENNT nach Art:
 //   Steg  = erhabenes Material (Einleger, erhabene Schrift, Wand um eine Tasche) gegen stegMin (0,4 – Arachne-Grenze
 //           einer 0,4er-Düse): zu schmal = HART („nicht machbar“) – das Material fällt weg oder reißt.
 //   Spalt = Luft, die offen bleiben soll (Gravur, Taschenfuge, Schlitz) gegen spaltMin (0,4): zu schmal = WARNUNG –
 //           der Spalt schließt sich, das Teil bleibt aber druckbar.
 // Dazu weich: Steg unter 2 Bahnen (minWand 0,9 = 2 Linien), Kleinteile (Fläche < 4 mm² oder Innenkreis Ø < 2 mm),
-// spitze Ecken. Seit F13 (0.8.6) feste Grenzen aus daten/startwerte.ts (STARTWERTE.grenze), kein Druckerprofil.
+// spitze Ecken. Seit 0.8.6 feste Grenzen aus daten/startwerte.ts (STARTWERTE.grenze), kein Druckerprofil.
 //
-// Eckentolerant (F8 §4.4, Gutachten Fund 2): Mit r = b/2 ist E = X ⊖ r (Erosion) und R = E ⊕ 1,42·r. Fehlstellen
+// Eckentolerant: Mit r = b/2 ist E = X ⊖ r (Erosion) und R = E ⊕ 1,42·r. Fehlstellen
 // sind X − R. HART ist ein Teil, das in E verschwindet oder zerfällt, oder eine Fehlstelle größer als b² –
 // sonst nur „spitze Ecke“. 1,42 > √2: Eine Ecke ab 90° liegt √2·r vom erodierten Eckpunkt entfernt und wird von R
 // ganz gedeckt, sie erzeugt also keinen Fund (eine reine Öffnung mit r meldete jede Ecke).
@@ -16,13 +15,13 @@
 // 90°-Ecken mehr als der Spielraum (1,42 − √2)·r.
 //
 // Pol der Unzugänglichkeit (polylabel, Mapbox-Verfahren: Quadtree mit Prioritätsschlange) für Innenkreise,
-// Markierungsorte und Breitenangaben; mit eigener Abstandsfunktion auch für den „Freiraum“ der Armierung (F9).
+// Markierungsorte und Breitenangaben; mit eigener Abstandsfunktion auch für den „Freiraum“ der Armierung.
 
 import { STARTWERTE } from "../daten/startwerte.ts";
 import { abziehen, grenzen, type Kontur2D, KonturFehler, normalisieren, type P2, PRAEZISION, type Teil, teilFlaeche, versetzen } from "./kontur2d.ts";
 
-export const ECKEN_FAKTOR = 1.42; // R = E ⊕ 1,42·r (F8 §4.4)
-export const KLEINTEIL = Object.freeze({ flaeche: 4, innenkreis: 2 }); // mm² bzw. Ø in mm (F8 §2, weich)
+export const ECKEN_FAKTOR = 1.42; // R = E ⊕ 1,42·r
+export const KLEINTEIL = Object.freeze({ flaeche: 4, innenkreis: 2 }); // mm² bzw. Ø in mm (weich)
 export const POL_GENAUIGKEIT = 1e-3; // mm, Standard für polLabel
 const RAUSCH = 1e-6; // mm²: Erosionsreste darunter sind Rasterrauschen, kein Material
 const MAX_ZELLEN = 200_000; // polylabel: Obergrenze der geprüften Zellen (lange schmale Streifen)
@@ -68,7 +67,7 @@ interface Zelle {
 
 /** Pol mit beliebiger Abstandsfunktion (positiv = innen) im Rechteck `box`; Ergebnis bis auf `genauigkeit` genau
  *  und immer im Rechteck (Zellen sind Rechtecke, die `box` genau füllen). `start`: zusätzlicher Kandidat (z. B.
- *  Schwerpunkt), wird ins Rechteck geholt. Für F9: Freiraum statt Randabstand. */
+ *  Schwerpunkt), wird ins Rechteck geholt. Für die Armierung: Freiraum statt Randabstand. */
 export function polLabelMit(abstand: (p: P2) => number, box: { min: P2; max: P2 }, genauigkeit = POL_GENAUIGKEIT, start?: P2): Pol {
   if (!(genauigkeit > 0 && Number.isFinite(genauigkeit))) throw new KonturFehler("Die Genauigkeit muss eine Zahl größer als 0 sein");
   const [x0, y0] = box.min, [x1, y1] = box.max;
@@ -173,7 +172,7 @@ export interface Fehlstelle {
   bereich: Kontur2D; // zum Einfärben (rot hart, orange weich)
 }
 
-/** Eckentolerante Prüfung auf die Mindestbreite `breite` (F8 §4.4), je Teil der Kontur. */
+/** Eckentolerante Prüfung auf die Mindestbreite `breite`, je Teil der Kontur. */
 export function breitePruefen(x: Kontur2D, breite: number): Fehlstelle[] {
   return teilePruefen(normalisieren(x), breite);
 }
@@ -232,7 +231,7 @@ export interface MachbarkeitGrenzen {
   spaltMin: number; // schmalster Spalt, der offen bleibt (weich)
   minWand: number; // 2 Bahnen (weich)
 }
-// Feste Grenzen (F13 §1.2): Steg 0,4 · Spalt 0,4 · Wand 0,9
+// Feste Grenzen: Steg 0,4 · Spalt 0,4 · Wand 0,9
 export const FESTE_GRENZEN: Readonly<MachbarkeitGrenzen> = Object.freeze({ stegMin: STARTWERTE.grenze.steg, spaltMin: STARTWERTE.grenze.spalt, minWand: STARTWERTE.grenze.wand });
 export interface MachbarkeitEingabe {
   steg?: Kontur2D; // erhabenes Material: Einleger, erhabene Schrift, Wand um eine Tasche
@@ -326,7 +325,7 @@ export function machbarkeit(e: MachbarkeitEingabe, p: Readonly<MachbarkeitGrenze
 }
 
 // ── Mindestgröße ────────────────────────────────────────────────────────────
-/** Kleinster Faktor f in [von, bis], bei dem `machbar(f)` gilt (Bisektion, F8 §4.4 „Mindestgröße“: K skaliert,
+/** Kleinster Faktor f in [von, bis], bei dem `machbar(f)` gilt (Bisektion, „Mindestgröße“: K skaliert,
  *  Spalt fest). `machbar` muss in f monoton sein. null: auch bei `bis` nicht machbar. Ergebnis auf `genauigkeit`
  *  nach oben (der gelieferte Wert ist selbst machbar). */
 export function mindestFaktor(machbar: (f: number) => boolean, o: { von?: number; bis?: number; genauigkeit?: number } = {}): number | null {

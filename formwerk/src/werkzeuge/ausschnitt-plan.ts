@@ -1,6 +1,6 @@
-// Ausschnitt – der reine Teil (F13 D3; früher Passprobe F1 „Nur die Passstelle probedrucken“, Paket W1-5): Box aus
-// einem Klick (Zylinder quer zur Achse, Lochrand, Fläche, Kante, Punkt), Box-Änderungen, Ebenen-Fang und ε-Band (G18
-// boxschnitt.ts), Ablage rechts neben der Szene, Info-Texte und die Skript-Hilfe. Ohne Kern und ohne Oberfläche – die
+// Ausschnitt – der reine Teil (früher Passprobe „Nur die Passstelle probedrucken“): Box aus
+// einem Klick (Zylinder quer zur Achse, Lochrand, Fläche, Kante, Punkt), Box-Änderungen, Ebenen-Fang und ε-Band
+// (boxschnitt.ts), Ablage rechts neben der Szene, Info-Texte und die Skript-Hilfe. Ohne Kern und ohne Oberfläche – die
 // Kernaufrufe stehen in ausschnitt.ts, die Tests in scripts/ausschnitt-test.ts.
 //
 // Seit 0.8.6 kennt Formwerk keinen Drucker: der Ausschnitt löst eine Stelle als eigenes, normales Teil heraus (z. B. um

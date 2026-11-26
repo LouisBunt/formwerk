@@ -1,8 +1,8 @@
-// R2 Bearbeiten-Oberfläche (Plan „Ideen 1–10“ §4.3 Paket W2-7, §1.3 Nr. 2/14, §2.2 G12 „Verwaist“; F10 §7/§8;
-// greifen-synthese §3.7 Gr5): erzeuger/bearbeiten.ts rein und mit Kern. Abnahme W2-7: Umschalt+E öffnet den Erzeuger,
+// Bearbeiten-Oberfläche (verwaiste Merkmale, Kontextknöpfe): erzeuger/bearbeiten.ts rein und mit Kern. Abnahme: Umschalt+E
+// öffnet den Erzeuger,
 // der Outliner-Doppelklick ebenso; skaliertes Objekt → Meldung (nichts startet, kein Schritt); verwaistes Merkmal
-// sichtbar und löschbar (ein Schritt, Undo stellt her); Gr5-Knöpfe in fester Reihenfolge mit dem Ziel im Knopf. Seit
-// F13 (0.8.6) ohne Druckhilfen und Passproben. Sollwerte analytisch (Quadervolumen,
+// sichtbar und löschbar (ein Schritt, Undo stellt her); Kontextknöpfe in fester Reihenfolge mit dem Ziel im Knopf. Seit
+// 0.8.6 (druckerfrei) ohne Druckhilfen und Passproben. Sollwerte analytisch (Quadervolumen,
 // π r² t), nie aus dem Code selbst.
 //   node scripts/bearbeiten-test.ts               → rein + Kern (WASM), danach Kern nativ (eigener Prozess)
 //   node scripts/bearbeiten-test.ts --kern=nativ  → rein + Kern (fwkern)
@@ -70,7 +70,7 @@ const koerper = (id: string, handle: Handle, extra: Partial<K> = {}): K => ({ id
 const szeneAus = (...os: SzObjekt[]): Szene => os.reduce((s, o) => mitObjekt(s, o), leereSzene());
 const zustandAus = (auswahl: string[], ...os: SzObjekt[]) => ({ szene: szeneAus(...os), auswahl: { objekte: auswahl, teile: [] } });
 
-// ── Test-Erzeuger „r2probe“: Quader breite × tiefe × hoehe mit Bezugsflächen rechts und oben; ohneRechts nimmt die
+// ── Test-Erzeuger „pruefquader“: Quader breite × tiefe × hoehe mit Bezugsflächen rechts und oben; ohneRechts nimmt die
 // Rolle „rechts“ weg (ein Merkmal dort wird verwaist) ─────────────────────────────────────────────────────────
 const PSchema = z.object({ breite: z.number().min(5).max(300), tiefe: z.number().min(5).max(300), hoehe: z.number().min(2).max(100), ohneRechts: z.boolean() });
 type PP = z.infer<typeof PSchema>;
@@ -80,10 +80,10 @@ const rahmenVon = (p: PP): Record<string, Bezug["rahmen"]> => ({
   oben: { ursprung: [0, 0, p.hoehe], u: [1, 0, 0], v: [0, 1, 0] },
 });
 const PROBE: ErzeugerDef<PP, PP> = {
-  art: "r2probe",
+  art: "pruefquader",
   version: 1,
-  befehl: "test.r2probe",
-  name: "R2-Probe",
+  befehl: "test.pruefquader",
+  name: "Prüfquader",
   schema: PSchema,
   vorgaben: () => ({ breite: 30, tiefe: 20, hoehe: 10, ohneRechts: false }),
   plan: (p) => ({ ok: true, plan: p }),
@@ -97,7 +97,7 @@ const PROBE: ErzeugerDef<PP, PP> = {
       const tag = i.flaechen.find((f) => f.ebene && laenge(minus(f.ebene.normale, NORMALE[rolle])) < 1e-9)!.tag;
       bezuege.push({ rolle, tag, rahmen: r[rolle] });
     }
-    return { teile: [{ rolle: "kasten", name: "R2-Probe", handle: h, anordnung: EINS, druckbar: true, bezuege }], info: [], hinweise: [] };
+    return { teile: [{ rolle: "kasten", name: "Prüfquader", handle: h, anordnung: EINS, druckbar: true, bezuege }], info: [], hinweise: [] };
   },
   fragen: () => ({
     felder: [
@@ -108,7 +108,7 @@ const PROBE: ErzeugerDef<PP, PP> = {
   }),
 };
 const PROBE_DEF = PROBE as unknown as BeliebigerErzeuger;
-const probeErzeuger = (p: Partial<PP> = {}, extra: Partial<Erzeuger> = {}): Erzeuger => ({ art: "r2probe", version: 1, parameter: { breite: 30, tiefe: 20, hoehe: 10, ohneRechts: false, ...p }, ...extra });
+const probeErzeuger = (p: Partial<PP> = {}, extra: Partial<Erzeuger> = {}): Erzeuger => ({ art: "pruefquader", version: 1, parameter: { breite: 30, tiefe: 20, hoehe: 10, ohneRechts: false, ...p }, ...extra });
 
 // Merkmal-Art „r2loch“ (nur Test): Sackloch r, Tiefe `tiefe` längs −achse; Werkzeug ragt 0,5 mm aus der Fläche
 merkmalArtAnmelden({
@@ -137,7 +137,7 @@ bearbeitenAnmelden();
 
 // ══ 1. rein ═════════════════════════════════════════════════════════════════════════════════════════════════
 
-await test("Anmelden: Umschalt+E = Ausführung aus G1, merkmal.entfernen ist intern (nicht in Suche/Fern), Skript-Hilfe bleibt", () => {
+await test("Anmelden: Umschalt+E = Ausführung aus dem Erzeuger-Rahmen, merkmal.entfernen ist intern (nicht in Suche/Fern), Skript-Hilfe bleibt", () => {
   assert.equal(befehl("erzeuger.bearbeiten")?.ausfuehren, erzeugerBearbeitenAusfuehrung);
   assert.equal(befehl("erzeuger.bearbeiten")?.skript?.stattdessen, "erzeuger.setzen");
   const m = befehl("merkmal.entfernen");
@@ -149,8 +149,8 @@ await test("Erzeuger-Zeile: Name, Kurzfassung aus den Leistenfeldern, Satz; skal
   const o = koerper("a", 1, { name: "Kasten", erzeuger: probeErzeuger() });
   const s = szeneAus(o);
   const e = erzeugerZeile(s, o)!;
-  assert.deepEqual({ ...e, satz: e.satz }, { art: "r2probe", name: "R2-Probe", kurz: "Breite 30 · Tiefe 20 · Höhe 10", bearbeitbar: true, grund: null, satz: null });
-  // skaliert: gesperrt, Grund nach §1.3 Nr. 14, die Werte stehen trotzdem da
+  assert.deepEqual({ ...e, satz: e.satz }, { art: "pruefquader", name: "Prüfquader", kurz: "Breite 30 · Tiefe 20 · Höhe 10", bearbeitbar: true, grund: null, satz: null, pluginFehlt: null });
+  // skaliert: gesperrt (mit Grund), die Werte stehen trotzdem da
   const sk = koerper("a", 1, { name: "Kasten", erzeuger: probeErzeuger(), platzierung: skalierung(2) });
   const es = erzeugerZeile(szeneAus(sk), sk)!;
   assert.equal(es.bearbeitbar, false);
@@ -172,7 +172,7 @@ await test("Erzeuger-Zeile: Name, Kurzfassung aus den Leistenfeldern, Satz; skal
   assert.equal(erzeugerZeile(szeneAus(ua), ua)!.name, "zukunft");
   // flach: keine Erzeuger-Zeile
   assert.equal(erzeugerZeile(s, koerper("f", 1)), null);
-  // eigene Kurzfassung der Definition (F2: „8 TE · 6 Bauteile“) hat Vorrang
+  // eigene Kurzfassung der Definition (Eurorack: „8 TE · 6 Bauteile“) hat Vorrang
   const mitKurz = { ...PROBE, art: "r2kurz", befehl: "test.r2kurz", kurz: (p: PP) => `${p.breite} × ${p.tiefe} × ${p.hoehe}` };
   erzeugerAnmelden(mitKurz as ErzeugerDef<PP, PP>);
   const ok2 = koerper("k", 1, { erzeuger: { ...probeErzeuger(), art: "r2kurz" } });
@@ -197,9 +197,9 @@ await test("Einstieg und Outliner-Marke: Erzeuger ✎, gesperrt blass mit Grund,
   assert.deepEqual(einstieg(s, "a"), { art: "erzeuger", id: "a" });
   const g = einstieg(s, "s");
   assert.ok(g.art === "gesperrt" && g.grund.includes(SKALIERT));
-  assert.deepEqual(einstieg(s, "f"), { art: "nichts", id: "f", grund: "„Flach“ ist nicht parametrisch – nur direkt bearbeitbar" });
+  assert.deepEqual(einstieg(s, "f"), { art: "nichts", id: "f", grund: "„Flach“ ist nicht parametrisch – nur direkt bearbeitbar" }); // Werkstatt-Wort („Geführt“: „hat keine Maße zum Ändern“)
   assert.equal(einstieg(s, "fehlt").art, "nichts");
-  assert.deepEqual(outlinerMarke(s, a), { zeichen: "✎", titel: "R2-Probe – Doppelklick: Parameter ändern", warn: false, gesperrt: false });
+  assert.deepEqual(outlinerMarke(s, a), { zeichen: "✎", titel: "Prüfquader – Doppelklick: Parameter ändern", warn: false, gesperrt: false });
   assert.equal(outlinerMarke(s, sk)?.gesperrt, true);
   assert.equal(outlinerMarke(s, f), null);
   assert.deepEqual([outlinerMarke(s, v)?.zeichen, outlinerMarke(s, v)?.warn], ["!", true]);
@@ -225,12 +225,12 @@ await test("Merkmale: verwaist sichtbar mit „neu platzieren oder löschen“; 
   merkmalBedienungAnmelden({ art: "r2loch", name: "Testloch" }); // für die Kern-Tests: Name ohne Neu platzieren
 });
 
-await test("Kontextleiste (F13 A2, statt Gr5): ab zwei Körpern Vereinen, Abziehen von ‚Ziel‘, Schneiden vorn; mit einem Körper keine Booleans", () => {
+await test("Kontextleiste: ab zwei Körpern Vereinen, Abziehen von ‚Ziel‘, Schneiden vorn; mit einem Körper keine Booleans", () => {
   const a = koerper("a", 1, { name: "A" });
   const b = koerper("b", 2, { name: "B" });
   const c = koerper("c", 3, { name: "C" });
   const ids = (k: ReturnType<typeof auswahlKnoepfe>) => k.map((x) => x.id);
-  // ein Körper: nichts, was zwei braucht (K5) – Verschieben, Drehen … nach Rang
+  // ein Körper: nichts, was zwei braucht – Verschieben, Drehen … nach Rang
   const eins = auswahlKnoepfe(zustandAus(["a"], a, b));
   assert.ok(eins.length > 0 && eins.length <= 9);
   for (const id of ["koerper.vereinen", "koerper.abziehen", "koerper.schneiden", "koerper.boolean"]) assert.ok(!ids(eins).includes(id), `${id} bei einem Körper`);
@@ -245,7 +245,7 @@ await test("Kontextleiste (F13 A2, statt Gr5): ab zwei Körpern Vereinen, Abzieh
   assert.equal(rest.at(-1), "transform.aufBett");
   assert.ok(zwei.every((x) => x.gesperrt === undefined));
   assert.equal(auswahlKnoepfe(zustandAus(["c", "a", "b"], a, b, c))[1].name, "Abziehen von ‚C‘");
-  // Gruppieren (G8) steht an seinem Rang, sobald es den Befehl gibt
+  // Gruppieren steht an seinem Rang, sobald es den Befehl gibt
   befehlAnmelden({ id: "auswahl.gruppieren", name: "Gruppieren", suchbegriffe: [], gruppe: "bearbeiten", typ: "werkzeug", kategorie: "anordnen", kontext: { rang: 4, wenn: ["mehrere"] }, symbol: "▣", beschreibung: "Test" });
   ausfuehrungSetzen("auswahl.gruppieren", async () => {});
   assert.deepEqual(ids(auswahlKnoepfe(zustandAus(["a", "b"], a, b))).slice(0, 5), ["koerper.vereinen", "koerper.abziehen", "koerper.schneiden", "auswahl.gruppieren", "transform.verschieben"]);
@@ -303,7 +303,7 @@ async function imBefehl(f: (k: Kontext) => Promise<void>) {
   const r = await starten("test.aufbau", { parameter: f });
   assert.equal(r.status, "fertig", `Aufbau: ${r.meldung ?? ""}`);
 }
-// Neue R2-Probe 30 × 20 × 10 über ihren Befehl („zuletzt benutzt“ dafür zurückgesetzt); liefert die Id
+// Neue Prüfquader 30 × 20 × 10 über ihren Befehl („zuletzt benutzt“ dafür zurückgesetzt); liefert die Id
 async function neueProbe(): Promise<string> {
   laden(leererZustand());
   vorgabenMerken(PROBE.befehl, { breite: 30, tiefe: 20, hoehe: 10, ohneRechts: false });
@@ -323,17 +323,17 @@ await test(`[${kernArt}] „Parameter ändern“ (c) und Umschalt+E (b) öffnen 
   const lauf = parameterAendern(id);
   const f = await warteAuf(() => anforderung.value, "Frage");
   assert.equal(aktiv.value?.id, "erzeuger.bearbeiten");
-  assert.equal(f.hinweis, "R2-Probe bearbeiten – Werte ändern, Enter übernimmt");
+  assert.equal(f.hinweis, "Prüfquader bearbeiten – Werte ändern, Enter übernimmt");
   assert.deepEqual(f.felder.map((x) => x.wert), [30, 20, 10], "Felder zeigen die aktuellen Werte");
   await bedienen(lauf, tippen(45, 20, 10), fertig);
-  assert.equal(schrittName.value.zurueck, "R2-Probe geändert");
+  assert.equal(schrittName.value.zurueck, "Prüfquader geändert");
   assert.deepEqual([...zustand.value.szene.objekte.keys()], [id], "Id bleibt, kein zweites Objekt");
   istNahe(await volumen(objekt(id).handle), 45 * 20 * 10, "nach Parameter ändern");
   // (b) Umschalt+E = Befehl erzeuger.bearbeiten auf der Auswahl; Enter ohne Änderung: kein Schritt
   const r = (await bedienen(starten("erzeuger.bearbeiten"), fertig)) as { schritte?: string[] };
   assert.deepEqual(r.schritte ?? [], []);
   assert.notEqual(vorher, schrittName.value.zurueck);
-  assert.equal(schrittName.value.zurueck, "R2-Probe geändert");
+  assert.equal(schrittName.value.zurueck, "Prüfquader geändert");
 });
 
 await test(`[${kernArt}] Outliner-Doppelklick (d) öffnet den Erzeuger; Esc lässt nichts zurück`, async () => {
@@ -341,7 +341,7 @@ await test(`[${kernArt}] Outliner-Doppelklick (d) öffnet den Erzeuger; Esc läs
   const szene = zustand.value.szene;
   const lauf = outlinerDoppelklick(id);
   const f = await warteAuf(() => anforderung.value, "Frage");
-  assert.match(f.hinweis, /^R2-Probe bearbeiten/);
+  assert.match(f.hinweis, /^Prüfquader bearbeiten/);
   antworten(tippen(50, 20, 10)); // Vorschau rechnet …
   await warteAuf(() => anforderung.value && anforderung.value !== f, "Frage nach der Antwort");
   abbrechen("nutzer"); // … Esc
@@ -401,7 +401,7 @@ await test(`[${kernArt}] Verwaistes Merkmal: sichtbar, löschbar als EIN Schritt
   assert.equal(neu.handle, handle);
   assert.equal(neu.merkmale, undefined);
   assert.equal(neu.basisHandle, undefined);
-  assert.equal(neu.erzeuger?.art, "r2probe", "Erzeuger bleibt");
+  assert.equal(neu.erzeuger?.art, "pruefquader", "Erzeuger bleibt");
   assert.deepEqual(merkmalZeilen(neu), []);
   istNahe(await volumen(neu.handle), 6000, "nach Löschen");
   // Undo stellt das verwaiste Merkmal wieder her
@@ -425,7 +425,7 @@ await test(`[${kernArt}] Verwaistes Merkmal: sichtbar, löschbar als EIN Schritt
   }
 });
 
-await test(`[${kernArt}] Gr5: Knopf „Abziehen von ‚A‘“ führt sofort aus – 20³-Würfel mit 10 mm Überlappung → 4000, Ziel bleibt`, async () => {
+await test(`[${kernArt}] Kontextknopf „Abziehen von ‚A‘“ führt sofort aus – 20³-Würfel mit 10 mm Überlappung → 4000, Ziel bleibt`, async () => {
   laden(leererZustand());
   await imBefehl(async (k) => {
     const q = async (x: number) => {

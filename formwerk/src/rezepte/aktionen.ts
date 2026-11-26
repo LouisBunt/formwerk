@@ -1,10 +1,10 @@
-// Was Louis im Rezept-Regal der Oberfläche anklickt (F12 F5): ein weiteres Teil aus einem Rezept, ein Rezept ins Regal
-// legen, eins aus dem Regal ins Projekt holen. Dieselben Wege wie die Fernsteuerung (methoden-rezept.ts), nur im Namen von
-// Louis (Verlauf „nutzer“) und mit Meldung statt Fehlerantwort. Dazu die Signale, die das Regal anzeigt.
+// Was der Nutzer im Rezept-Regal der Oberfläche anklickt: ein weiteres Teil aus einem Rezept, ein Rezept ins Regal
+// legen, eins aus dem Regal ins Projekt holen. Dieselben Wege wie die Fernsteuerung (methoden-rezept.ts), nur im Namen des
+// Nutzers (Verlauf „nutzer“) und mit Meldung statt Fehlerantwort. Dazu die Signale, die das Regal anzeigt.
 
 import { signal } from "@preact/signals";
 import { aktiv, meldung, starten } from "../befehle/rahmen.ts";
-import { alsFernFehler, louisKontext, regalHolen, rezeptAnlegenFern, type RegalEintrag } from "../fern/methoden-rezept.ts";
+import { alsFernFehler, nutzerKontext, regalHolen, rezeptAnlegenFern, type RegalEintrag } from "../fern/methoden-rezept.ts";
 import { fehlerBild } from "../fern/verteiler.ts";
 import { zustand } from "../app/zustand.ts";
 import { rezepteVon } from "./zugriff.ts";
@@ -54,7 +54,7 @@ async function mitMeldung(was: string, f: () => Promise<string>): Promise<void> 
 // Ein weiteres Teil aus einem Rezept des Projekts (aus: Id) oder aus dem Regal (aus: „regal:<id>“)
 export function rezeptTeilNeu(aus: string): Promise<void> {
   return mitMeldung("Neues Teil", async () => {
-    const r = await rezeptAnlegenFern({ aus }, louisKontext(), regalHolen(), true);
+    const r = await rezeptAnlegenFern({ aus }, nutzerKontext(), regalHolen(), true);
     const name = (r.rezept as { name: string }).name;
     if (aus.startsWith("regal:")) void regalLaden();
     return `Rezept ‚${name}‘: neues Teil`;

@@ -1,4 +1,4 @@
-// Direkt bearbeitet (F12 F4, Louis' Antwort Aw6): Bearbeitet Louis ein Rezept-Teil mit einem Befehl so, dass es flach würde
+// Direkt bearbeitet: Bearbeitet der Nutzer ein Rezept-Teil mit einem Befehl so, dass es flach würde
 // (Push/Pull, Fase von Hand …), fragt die Leiste VOR dem Übernehmen: „‚Halter‘ ist ein Rezept-Teil – als Schritt ins Rezept
 // übernehmen?“ [Ja] [Nein – Rezept lösen].
 //   Ja:   der Befehl wird als Schritt ans Rezept gehängt (seine Antworten, Tags als Rollen/Abfragen), das Rezept spielt
@@ -9,13 +9,13 @@
 // Das Abspielen startet eigene Befehle und läuft darum NACH dem Befehl (UebernahmeInfo.nachBefehl).
 
 import { aktiv, type Antwort, meldung, type Punkt, uebernahmeHakenSetzen, type UebernahmeInfo, type UebernahmeEntscheid } from "../befehle/rahmen.ts";
-import { alsFernFehler, louisKontext, rezeptGeflacht, schrittAnhaengen, schrittVorbereiten, type SchrittAnhaengen } from "../fern/methoden-rezept.ts";
+import { alsFernFehler, nutzerKontext, rezeptGeflacht, schrittAnhaengen, schrittVorbereiten, type SchrittAnhaengen } from "../fern/methoden-rezept.ts";
 import type { SkriptAntwort } from "../fern/protokoll.ts";
 import { fehlerBild } from "../fern/verteiler.ts";
 
-// Die Antworten, die Louis dem Befehl gab, in der Form der Fernsteuerung (SkriptAntwort) – gleiche Wirkung beim Abspielen
+// Die Antworten, die der Nutzer dem Befehl gab, in der Form der Fernsteuerung (SkriptAntwort) – gleiche Wirkung beim Abspielen
 const punktAlsSkript = (p: Punkt): SkriptAntwort => ({ punkt: p.p, ...(p.objekt !== undefined && { objekt: p.objekt }), ...(p.tag !== undefined && { tag: p.tag }), ...(p.normale !== undefined && { normale: p.normale }), ...(p.fang !== undefined && { fang: p.fang }) });
-// Ein Strich (Trimmen per Ziehen, F11 B5) wird zu den Klicks, die der Befehl dafür nennt – gleiche Geometrie beim Abspielen
+// Ein Strich (Trimmen per Ziehen) wird zu den Klicks, die der Befehl dafür nennt – gleiche Geometrie beim Abspielen
 export const antwortenAlsSkript = (liste: readonly Antwort[]): SkriptAntwort[] =>
   liste.flatMap((a) => (a.art === "strich" ? (a.klicks ?? []).map(punktAlsSkript) : [antwortAlsSkript(a)].filter((x): x is SkriptAntwort => x !== null)));
 export function antwortAlsSkript(a: Antwort): SkriptAntwort | null {
@@ -54,7 +54,7 @@ const schlaf = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function anhaengen(i: UebernahmeInfo, teile: SchrittAnhaengen["teile"]): Promise<void> {
   for (let n = 0; aktiv.peek() && n < 200; n++) await schlaf(15); // der Befehl muss zu Ende sein
   try {
-    const r = await schrittAnhaengen(schrittAus(i, teile), louisKontext(), { louis: true, herkunft: { quelle: "nutzer" } });
+    const r = await schrittAnhaengen(schrittAus(i, teile), nutzerKontext(), { vomNutzer: true, herkunft: { quelle: "nutzer" } });
     const w = r.ergebnis.warnungen ?? [];
     meldung.value = { text: `Rezept ‚${r.rezept.name}‘: + ${i.befehl.name}${w.length ? ` · ${w[0]}` : ""}`, art: "info" };
   } catch (e) {
@@ -82,7 +82,7 @@ async function entscheiden(i: UebernahmeInfo, flach: SchrittAnhaengen["teile"]):
         { wert: "ja", name: "Ja – ins Rezept", taste: "j", hinweis: grund ?? "Der Schritt kommt ans Rezept, alle Teile spielen neu ab", ...(grund !== null && { gesperrt: true }) },
         { wert: "nein", name: "Nein – Rezept lösen", taste: "n", hinweis: "Das Teil wird flach; das Rezept bleibt im Projekt" },
       ],
-      info: grund ? [{ name: "Ins Rezept geht nicht", wert: grund }] : [{ wert: "Ja: Louis' Schritt wird Teil des Rezepts. Nein: nur dieses Teil wird flach." }],
+      info: grund ? [{ name: "Ins Rezept geht nicht", wert: grund }] : [{ wert: "Ja: dein Schritt wird Teil des Rezepts. Nein: nur dieses Teil wird flach." }],
       ...(abgelehnt && { abgelehnt: { grund: abgelehnt } }),
     });
     if (a.art !== "wahl") continue;

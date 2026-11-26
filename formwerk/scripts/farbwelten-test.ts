@@ -1,10 +1,10 @@
-// Farbwelten (F14 B1): Runde 2 = die 35 Variablen aus dem Design, jede Welt löst alle 3D-Tokens auf, eigener Akzent
-// leitet die Knopf-Tokens ab, Thema v1 → v2. Liegt die Design-Datei vor, wird Runde 2 zusätzlich gegen sie geprüft.
+// Farbwelten: Lavendel = die 35 Variablen aus dem Design, jede Welt löst alle 3D-Tokens auf, eigener Akzent
+// leitet die Knopf-Tokens ab, Thema v1 → v2. Liegt die Design-Datei vor, wird Lavendel zusätzlich gegen sie geprüft.
 //   node scripts/farbwelten-test.ts
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
-import { type EigeneWelt, FARBWELTEN, themaAufloesen, themaFachLesen, themaLesen, einstellungenLesen } from "../src/daten/schema.ts";
-import { AA, eigeneFarbwelt, FARBWELT, FARBWELT_LISTE, farbweltVariablen, knopfTokens, kontrast, mischen, RUNDE2_DESIGN, schriftVariablen, SPEED_LINES, weltVon, WELT_VARIABLEN } from "../src/stil/farbwelten.ts";
+import { ALT_FARBWELTEN, type EigeneWelt, FARBWELTEN, themaAufloesen, themaFachLesen, themaLesen, einstellungenLesen } from "../src/daten/schema.ts";
+import { AA, eigeneFarbwelt, FARBWELT, FARBWELT_LISTE, farbweltVariablen, knopfTokens, kontrast, mischen, LAVENDEL_DESIGN, schriftVariablen, SPEED_LINES, weltVon, WELT_VARIABLEN } from "../src/stil/farbwelten.ts";
 import { type AnsichtFarben, farbenAusCss, FARB_TOKENS, STANDARD_FARBEN } from "../src/app/ansicht/farben.ts";
 
 let n = 0;
@@ -27,10 +27,10 @@ function stilVon(v: Record<string, string>) {
 const farben = (id: (typeof FARBWELTEN)[number], t: { akzent?: string; hintergrund?: string } = {}): AnsichtFarben =>
   farbenAusCss(stilVon(farbweltVariablen({ farbwelt: id, ...(t.akzent && { akzent: t.akzent }), ...(t.hintergrund && { farben: { hintergrund: t.hintergrund } }), speedLines: true })));
 
-test("Runde 2: 35 Variablen wörtlich aus dem Design, dazu die abgeleiteten (§2.2)", () => {
-  assert.equal(Object.keys(RUNDE2_DESIGN).length, 35);
+test("Lavendel: 35 Variablen wörtlich aus dem Design, dazu die abgeleiteten", () => {
+  assert.equal(Object.keys(LAVENDEL_DESIGN).length, 35);
   const t = FARBWELT.lavendel.tokens;
-  for (const [k, v] of Object.entries(RUNDE2_DESIGN)) if (k !== "--dim" && k !== "--danger") assert.equal(t[k], v, k);
+  for (const [k, v] of Object.entries(LAVENDEL_DESIGN)) if (k !== "--dim" && k !== "--danger") assert.equal(t[k], v, k);
   assert.equal(t["--dim"], "#858585", "Lesbarkeit über dem ursprünglichen Design");
   assert.equal(t["--danger"], "#f53b3b", "1.0 Kontrast: Fehlertext lesbar (Design #f20000)");
   assert.equal(t["--border-focus"], "#4a4a4a");
@@ -42,17 +42,17 @@ test("Runde 2: 35 Variablen wörtlich aus dem Design, dazu die abgeleiteten (§2
 });
 
 // Die Design-Datei (HTML-Export des Entwurfs) liegt nicht im Repo; mit FORMWERK_DESIGN_DATEI=<pfad> wird verglichen.
-test("Runde 2 gegen die Design-Datei (wenn angegeben): style der Section data-screen-label=\"Runde 2\"", () => {
+test("Lavendel gegen die Design-Datei (wenn angegeben): style der Section mit passendem data-screen-label", () => {
   const pfad = process.env.FORMWERK_DESIGN_DATEI;
   if (!pfad || !existsSync(pfad)) return console.log("  (FORMWERK_DESIGN_DATEI nicht gesetzt – übersprungen)");
   const html = readFileSync(pfad, "utf8");
   const m = /<section data-screen-label="Runde 2" style="([^"]*)"/.exec(html);
   assert.ok(m, "Section gefunden");
   const var2 = Object.fromEntries([...m[1].matchAll(/(--[a-z0-9-]+):([^;]+);/g)].map((x) => [x[1], x[2].trim()]));
-  assert.deepEqual(var2, { ...RUNDE2_DESIGN }, "Design-Variablen = RUNDE2_DESIGN");
+  assert.deepEqual(var2, { ...LAVENDEL_DESIGN }, "Design-Variablen = LAVENDEL_DESIGN");
 });
 
-test("Jede Welt löst alle 3D-Tokens auf; Runde 2 färbt Körper und Kante lavendel", () => {
+test("Jede Welt löst alle 3D-Tokens auf; Lavendel färbt Körper und Kante lavendel", () => {
   for (const id of FARBWELTEN) {
     const f = farben(id);
     for (const k of Object.keys(FARB_TOKENS) as (keyof AnsichtFarben)[]) assert.ok(Number.isFinite(f[k]), `${id}.${k}`);
@@ -68,11 +68,11 @@ test("Jede Welt löst alle 3D-Tokens auf; Runde 2 färbt Körper und Kante laven
   assert.equal(r2.region, 0x5a4cff, "Region folgt --accent");
   const r1 = farben("midnight");
   void r1;
-  assert.deepEqual(r1, { ...STANDARD_FARBEN, auswahl: 0xa855f7, hover: 0xc084fc, fang: 0xc084fc }, "Runde 1 = die bisherigen Farben");
+  assert.deepEqual(r1, { ...STANDARD_FARBEN, auswahl: 0xa855f7, hover: 0xc084fc, fang: 0xc084fc }, "Midnight = die bisherigen Farben");
   assert.equal(r1.koerper, 0xb8bfcc);
 });
 
-test("Eigener Akzent: Akzent-Tokens und Knopf abgeleitet, 3D-Auswahl folgt ihm; Runde 1 behält den flachen Knopf", () => {
+test("Eigener Akzent: Akzent-Tokens und Knopf abgeleitet, 3D-Auswahl folgt ihm; Midnight behält den flachen Knopf", () => {
   const v = farbweltVariablen({ farbwelt: "lavendel", akzent: "#ff0000", speedLines: true });
   assert.equal(v["--accent"], "#ff0000");
   assert.equal(v["--knopf-primaer-grund"], mischen("#ff0000", "#ffffff", 0.8));
@@ -85,7 +85,7 @@ test("Eigener Akzent: Akzent-Tokens und Knopf abgeleitet, 3D-Auswahl folgt ihm; 
   assert.equal(f.auswahl, 0xff0000);
   assert.equal(f.koerper, 0xd7d7ff, "Körper bleibt");
   const m = farbweltVariablen({ farbwelt: "midnight", akzent: "#ff0000", speedLines: false });
-  assert.ok(!("--knopf-primaer-grund" in m), "Runde 1: Knopf folgt über var(--accent)");
+  assert.ok(!("--knopf-primaer-grund" in m), "Midnight: Knopf folgt über var(--accent)");
   assert.equal(farbweltVariablen({ farbwelt: "hell", speedLines: true })["color-scheme"], "light");
 });
 
@@ -97,14 +97,14 @@ test("3D-Fläche: Standard je Welt, eigene Farbe gewinnt; WELT_VARIABLEN deckt a
   assert.ok(FARBWELT_LISTE.every((w) => w.hintergruende.length >= 3 && w.hintergruende.every((h) => /^#[0-9a-f]{6}$/.test(h))));
 });
 
-test("Speed-Lines: nur Runde 2, sieben Striche wie im Design", () => {
+test("Speed-Lines: nur Lavendel, sieben Striche wie im Design", () => {
   assert.deepEqual(FARBWELT_LISTE.filter((w) => w.speedLines).map((w) => w.id), ["lavendel"]);
   assert.equal(SPEED_LINES.length, 7);
   assert.deepEqual(SPEED_LINES[0], { seite: "links", von: "oben", prozent: 13, laenge: 130, dicke: 3, farbe: "#ffffff", deckkraft: 0.85 });
   assert.equal(SPEED_LINES.filter((s) => s.dicke === 3).length, 4);
 });
 
-test("Thema v1 → v2: midnight → Runde 2, übrige bleiben, Kaputtes/Fremdes → Standard, Midnight-Werte bleiben erhalten", () => {
+test("Thema v1 → v2: midnight → Lavendel, übrige bleiben, Kaputtes/Fremdes → Standard, Midnight-Werte bleiben erhalten", () => {
   const e = (thema: unknown) => einstellungenLesen({ oberflaeche: { thema } });
   assert.deepEqual(themaLesen(e(undefined)), { farbwelt: "lavendel", speedLines: true }, "ohne Fach");
   assert.deepEqual(themaLesen(e({ v: 1, daten: { vorlage: "midnight" } })), { farbwelt: "lavendel", speedLines: true }, "v1 midnight war nur der Standard");
@@ -114,10 +114,10 @@ test("Thema v1 → v2: midnight → Runde 2, übrige bleiben, Kaputtes/Fremdes �
   assert.deepEqual(fach.je, { midnight: { akzent: "#112233" } }, "Akzent/Fläche nach je.midnight");
   assert.deepEqual(themaLesen(e({ v: 7, daten: { farbwelt: "hell" } })), { farbwelt: "lavendel", speedLines: true }, "fremde Version");
   assert.deepEqual(themaLesen(e({ v: 2, daten: { farbwelt: "lila", je: 5, speedLines: "x" } })), { farbwelt: "lavendel", speedLines: true }, "kaputtes v2");
-  assert.deepEqual(themaLesen(e({ v: 2, daten: { farbwelt: "voron", je: { voron: { akzent: "rot", hintergrund: "#010203" } }, speedLines: false } })), { farbwelt: "voron", farben: { hintergrund: "#010203" }, speedLines: false });
+  assert.deepEqual(themaLesen(e({ v: 2, daten: { farbwelt: "rot", je: { rot: { akzent: "rot", hintergrund: "#010203" } }, speedLines: false } })), { farbwelt: "rot", farben: { hintergrund: "#010203" }, speedLines: false });
 });
 
-test("Lesbarkeit (GPT-Review F14): Beschriftungen ≥ 4,5:1 auf Panel in jeder Welt; gedämpfte Werkzeuge dämpfen nur das Symbol", () => {
+test("Lesbarkeit: Beschriftungen ≥ 4,5:1 auf Panel in jeder Welt; gedämpfte Werkzeuge dämpfen nur das Symbol", () => {
   const lum = (hex: string) => {
     const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
     return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
@@ -181,22 +181,33 @@ test("Eigene Farbwelt: aus Grundton + Akzent alle Tokens (auch 3D), hell/dunkel 
   assert.equal(farbweltVariablen({ farbwelt: "lavendel", eigen: EIGENE[1]!, speedLines: true })["color-scheme"], "light");
   assert.equal(eigeneFarbwelt(EIGENE[0]!).hell, false);
   assert.equal(farbweltVariablen({ farbwelt: "lavendel", eigen: { ...EIGENE[0]!, hintergrund: "#123456" }, speedLines: true })["--ansicht-hintergrund"], "#123456");
-  assert.equal(weltVon({ farbwelt: "voron" }).id, "voron");
-  assert.equal(weltVon({ farbwelt: "voron", eigen: EIGENE[2]! }).name, "Wald");
+  assert.equal(weltVon({ farbwelt: "rot" }).id, "rot");
+  assert.equal(weltVon({ farbwelt: "rot", eigen: EIGENE[2]! }).name, "Wald");
 });
 test("Thema 1.0 (additiv in v2): eigene Welten, gewählte eigene, System-Folge – Kaputtes fällt weg, ältere Felder bleiben", () => {
   const e = (daten: unknown) => einstellungenLesen({ oberflaeche: { thema: { v: 2, daten } } });
-  const f = themaFachLesen(e({ farbwelt: "voron", je: {}, speedLines: true, eigen: "w1", eigene: [EIGENE[0], { id: "W!", grundton: "#000000", akzent: "#ffffff" }, { id: "w9", grundton: "rot", akzent: "#ffffff" }, { ...EIGENE[0], name: "doppelt" }, { id: "w3", grundton: "#0f2a1d", akzent: "#22c55e", name: "" }] }));
+  const f = themaFachLesen(e({ farbwelt: "rot", je: {}, speedLines: true, eigen: "w1", eigene: [EIGENE[0], { id: "W!", grundton: "#000000", akzent: "#ffffff" }, { id: "w9", grundton: "rot", akzent: "#ffffff" }, { ...EIGENE[0], name: "doppelt" }, { id: "w3", grundton: "#0f2a1d", akzent: "#22c55e", name: "" }] }));
   assert.deepEqual(f.eigene, [EIGENE[0], { id: "w3", name: "Eigene Welt", grundton: "#0f2a1d", akzent: "#22c55e" }]);
   assert.equal(f.eigen, "w1");
-  assert.deepEqual(themaAufloesen(f), { farbwelt: "voron", speedLines: true, eigen: EIGENE[0] });
-  assert.equal(themaFachLesen(e({ farbwelt: "voron", eigen: "weg", eigene: [] })).eigen, undefined, "unbekannte eigene → die Farbwelt");
-  const sys = themaFachLesen(e({ farbwelt: "zaribo", eigene: [EIGENE[1]], system: { hell: "eigen:w2", dunkel: "midnight" } }));
+  assert.deepEqual(themaAufloesen(f), { farbwelt: "rot", speedLines: true, eigen: EIGENE[0] });
+  assert.equal(themaFachLesen(e({ farbwelt: "rot", eigen: "weg", eigene: [] })).eigen, undefined, "unbekannte eigene → die Farbwelt");
+  const sys = themaFachLesen(e({ farbwelt: "orange", eigene: [EIGENE[1]], system: { hell: "eigen:w2", dunkel: "midnight" } }));
   assert.deepEqual(sys.system, { hell: "eigen:w2", dunkel: "midnight" });
   assert.equal(themaAufloesen(sys, false).eigen?.name, "Papier", "System hell → eigene helle Welt");
   assert.equal(themaAufloesen(sys, true).farbwelt, "midnight", "System dunkel");
-  assert.deepEqual(themaFachLesen(e({ farbwelt: "zaribo", system: { hell: "eigen:gibtsnicht", dunkel: 7 } })).system, { hell: "hell", dunkel: "zaribo" }, "kaputte Wahl → Hell bzw. die Farbwelt");
+  assert.deepEqual(themaFachLesen(e({ farbwelt: "orange", system: { hell: "eigen:gibtsnicht", dunkel: 7 } })).system, { hell: "hell", dunkel: "orange" }, "kaputte Wahl → Hell bzw. die Farbwelt");
   assert.deepEqual(themaLesen(e({ farbwelt: "hell" })), { farbwelt: "hell", speedLines: true }, "ohne die neuen Felder wie bisher");
+});
+test("Frühere Farbwelt-Ids (bis 1.2): zaribo → orange, voron → rot – Wahl, je-Werte, System-Folge und Thema v1", () => {
+  const e = (thema: unknown) => einstellungenLesen({ oberflaeche: { thema } });
+  assert.deepEqual(ALT_FARBWELTEN, { zaribo: "orange", voron: "rot" });
+  assert.ok(Object.keys(ALT_FARBWELTEN).every((alt) => !(FARBWELTEN as readonly string[]).includes(alt)), "alte Ids sind keine Farbwelten mehr");
+  assert.deepEqual(themaLesen(e({ v: 2, daten: { farbwelt: "voron", je: { voron: { akzent: "#e3262f", hintergrund: "#010203" } }, speedLines: false } })), { farbwelt: "rot", akzent: "#e3262f", farben: { hintergrund: "#010203" }, speedLines: false });
+  const f = themaFachLesen(e({ v: 2, daten: { farbwelt: "zaribo", je: { zaribo: { akzent: "#ff7a00" }, orange: { hintergrund: "#111111" } }, speedLines: true, system: { hell: "hell", dunkel: "voron" } } }));
+  assert.equal(f.farbwelt, "orange");
+  assert.deepEqual(f.je, { orange: { hintergrund: "#111111" } }, "sind beide gespeichert, gilt die neue Id");
+  assert.deepEqual(f.system, { hell: "hell", dunkel: "rot" });
+  assert.deepEqual(themaLesen(e({ v: 1, daten: { vorlage: "zaribo", akzent: "#ff7a00" } })), { farbwelt: "orange", akzent: "#ff7a00", speedLines: true }, "Thema v1");
 });
 test("UI-Skalierung und Schriftgröße: Standard 100 %, Grenzen 90–150 % bzw. 85–130 %, Schrift-Tokens × Faktor", () => {
   assert.equal(einstellungenLesen({}).uiSkalierung, 1);

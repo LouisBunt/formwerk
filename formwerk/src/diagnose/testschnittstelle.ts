@@ -1,8 +1,8 @@
 // Test-Schnittstelle `window.__fw` für die Playwright-E2E-Tests (e2e/). Nur im Testmodus: Electron startet
 // mit FORMWERK_TEST=1, das Preload meldet das als `window.formwerkTest`. In der normalen App gibt es sie nicht.
 //
-// Die Oberfläche meldet ihre Teile an (szene, untaetig, welt2bild) – so überlebt die Schnittstelle den
-// Umbau der Oberfläche in Abschnitt A, die Tests sprechen immer dieselben Funktionen an.
+// Die Oberfläche meldet ihre Teile an (szene, untaetig, welt2bild) – so überlebt die Schnittstelle einen
+// Umbau der Oberfläche, die Tests sprechen immer dieselben Funktionen an.
 
 import type { KernV2 } from "../kern2/protokoll.ts";
 import { leistung, type Leistungsdaten } from "./leistung.ts";
@@ -14,9 +14,10 @@ export interface TestAnbieter {
   kernBeschaeftigt(): boolean;
   bildStand?(): { ansicht: number; bild: number } | null; // aktive Ansicht und ihr Zähler fertig gezeichneter Bilder (null: keine Ansicht) – für untaetig
   welt2bild(p: Punkt3): { x: number; y: number } | null; // Fensterkoordinaten (clientX/Y) oder null hinter der Kamera
-  kamera?(): { position: Punkt3; ziel: Punkt3; fov: number; ortho: boolean } | null; // F13 A1
-  anordnungSetzen?(id: string): void; // F14: Anordnung wählen (Werkstatt, Werkbank, Geführt, Klassisch)
-  schnittSetzen?(z: number | null): void; // F14 B5: Schnittregler auf Höhe z (mm) bzw. aus
+  kamera?(): { position: Punkt3; ziel: Punkt3; fov: number; ortho: boolean } | null;
+  kameraSetzen?(position: Punkt3, ziel: Punkt3): Promise<void>; // Kamera ohne Fahrt setzen (Ortho: gleichwertige Perspektive)
+  anordnungSetzen?(id: string): void; // Anordnung wählen (Werkstatt, Werkbank, Geführt, Klassisch)
+  schnittSetzen?(z: number | null): void; // Schnittregler auf Höhe z (mm) bzw. aus
   bildPunkt?(x: number, y: number, breite: number, hoehe: number): Promise<[number, number, number] | null>; // Fern-Bild der aktuellen Ansicht: Farbe eines Bildpunkts
 }
 
@@ -26,24 +27,28 @@ export interface TestSchnittstelle {
   szene(): unknown;
   untaetig(zeitlimitMs?: number): Promise<void>;
   welt2bild(p: Punkt3): { x: number; y: number } | null;
-  kamera(): { position: Punkt3; ziel: Punkt3; fov: number; ortho: boolean } | null; // F13 A1: Projektion der Ansicht
+  kamera(): { position: Punkt3; ziel: Punkt3; fov: number; ortho: boolean } | null; // Projektion der Ansicht
+  kameraSetzen(position: Punkt3, ziel: Punkt3): Promise<void>; // Kamera ohne Fahrt setzen (Navigationstests)
   leistung(): Leistungsdaten;
-  anordnungSetzen(id: string): void; // F14
-  schnittSetzen(z: number | null): void; // F14 B5
-  bildPunkt(x: number, y: number, breite?: number, hoehe?: number): Promise<[number, number, number] | null>; // F14 B5: Bild wie für Vorschaubild und MCP (nie mit Schnitt)
+  anordnungSetzen(id: string): void;
+  schnittSetzen(z: number | null): void;
+  bildPunkt(x: number, y: number, breite?: number, hoehe?: number): Promise<[number, number, number] | null>; // Bild wie für Vorschaubild und MCP (nie mit Schnitt)
   fehler: string[]; // gesammelte unbehandelte Fehler der Seite
 }
 
 declare global {
   interface Window {
     formwerkTest?: boolean;
+    formwerkWillkommen?: boolean; // E2E: Willkommensschritt trotz Testmodus (preload.cjs, FORMWERK_WILLKOMMEN=1)
     formwerkUnsichtbar?: boolean; // eigene unsichtbare Fern-Instanz (preload.cjs): kein Live-Modus, kein Zeiger
     formwerkOhneNativ?: boolean; // kein natives Addon oder FORMWERK_OHNE_NATIV=1 (preload.cjs)
+    formwerkKernKennung?: string; // 12 Zeichen der Bau-Kennung des nativen Kerns (preload.cjs) – für „Über Formwerk“
     __fw?: TestSchnittstelle;
   }
 }
 
 export const testmodus = () => typeof window !== "undefined" && window.formwerkTest === true;
+export const willkommenTest = () => typeof window !== "undefined" && window.formwerkWillkommen === true;
 
 export function testSchnittstelleEinrichten(a: TestAnbieter) {
   if (!testmodus()) return;
@@ -85,6 +90,7 @@ export function testSchnittstelleEinrichten(a: TestAnbieter) {
       }),
     welt2bild: (p) => a.welt2bild(p),
     kamera: () => a.kamera?.() ?? null,
+    kameraSetzen: async (position, ziel) => void (await a.kameraSetzen?.(position, ziel)),
     leistung,
     anordnungSetzen: (id) => a.anordnungSetzen?.(id),
     schnittSetzen: (z) => a.schnittSetzen?.(z),

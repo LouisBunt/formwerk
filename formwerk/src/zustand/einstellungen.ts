@@ -1,31 +1,48 @@
 // Nutzer-Einstellungen: geprüft mit zod, gespeichert im localStorage der App (pro Nutzer, nicht im Projekt), dazu
-// „zuletzt benutzt“ je Befehl (Plan §1.3 Nr. 7). Seit 0.8.6 (F13) ohne Drucker, Material und eingemessene Werte:
+// „zuletzt benutzt“ je Befehl. Seit 0.8.6 ohne Drucker, Material und eingemessene Werte:
 // Spiele und Zugaben sind Parameter mit Startwert (daten/startwerte.ts).
 
 import { computed, effect, signal } from "@preact/signals";
-import { type Belegung, STANDARD, zusammenfuehren } from "../befehle/tasten.ts";
+import { gefuehrtQuelle } from "../befehle/fassung.ts";
+import { befehl } from "../befehle/register.ts";
+import { beiStandardAenderung, type Belegung, fuerAnordnung, standardBelegung, zusammenfuehren } from "../befehle/tasten.ts";
+import { anordnung } from "../app/ui/leisten.ts";
+import { ALT_BEFEHLE } from "../erzeuger/alt-arten.ts";
 import { istHell } from "../stil/farbwelten.ts";
 import { type BohrungVorgaben, EIGENE_WELTEN_MAX, type EigeneWelt, type Einstellungen, einstellungenLesen, EinstellungenSchema, FARBWELT_STANDARD, type FarbweltId, type OberflaechenFach, type ParamWert, type ThemaDaten, type ThemaFach, THEMA_VERSION, themaAufloesen, themaFachLesen, type WeltWahl, weltWahlVon } from "../daten/schema.ts";
 
 const SCHLUESSEL = "formwerk.einstellungen";
 
+// Nichts gespeichert = frischer Nutzerordner (null, für den Willkommensschritt); ein kaputter Speicher gilt als bestehender Nutzer
 function laden(): Einstellungen {
   try {
-    return einstellungenLesen(JSON.parse(localStorage.getItem(SCHLUESSEL) ?? "{}"));
+    const roh = localStorage.getItem(SCHLUESSEL);
+    // „null“ als Text ist kein leerer Speicher, sondern ein gespeicherter (kaputter) Wert
+    return einstellungenLesen(roh === null ? null : (JSON.parse(roh) ?? {}));
   } catch {
     return einstellungenLesen({});
   }
 }
 
 export const einstellungen = signal<Einstellungen>(laden());
+// Texte in zwei Fassungen (befehle/fassung.ts) folgen der gewählten Anordnung: „Geführt“ in Alltagssprache
+gefuehrtQuelle(() => anordnung(einstellungen.peek()) === "gefuehrt");
 
 export function einstellen<K extends keyof Einstellungen>(k: K, v: Einstellungen[K]) {
   einstellungen.value = { ...einstellungen.value, [k]: v };
 }
 
-// ── App-Rahmen (F0-4): Belegung, Thema, Einheit, Zurücksetzen je Bereich ───────────────────────────────────────
+// ── App-Rahmen: Belegung, Thema, Einheit, Zurücksetzen je Bereich ───────────────────────────────────────
 // Wirksame Tastenbelegung: Standard + eigene Änderungen (tastatur.ts, Menü, Einstellungen)
-export const belegung = computed<readonly Belegung[]>(() => zusammenfuehren(STANDARD, einstellungen.value.tasten));
+const standard = signal(standardBelegung()); // Kern-Tasten und die der angemeldeten Plugins
+beiStandardAenderung(() => void (standard.value = standardBelegung()));
+// Eigene Tasten für Plugin-Befehle, die es gerade nicht gibt (Plugin aus oder entfernt), zählen nicht. Fehlen kann nur
+// ein Befehl aus einer Zelle (bruecke.ts zellenBefehl: „erzeuger.…“ oder die alte Kennung eines ausgezogenen Erzeugers,
+// z. B. „gridfinity.behaelter“) – Aktionen der Oberfläche (tastatur.ts) stehen gar nicht im Register, Kern-Befehle
+// immer. befehl() hängt am Register-Stand: lädt das Plugin wieder, gilt die Taste wieder.
+const tasteZaehlt = (id: string) => !(id.startsWith("erzeuger.") || ALT_BEFEHLE.has(id)) || befehl(id) !== undefined;
+export const belegung = computed<readonly Belegung[]>(() =>
+  fuerAnordnung(zusammenfuehren(standard.value, einstellungen.value.tasten, { bekannt: tasteZaehlt }), anordnung(einstellungen.value) === "gefuehrt", einstellungen.value.tasten));
 export const tastenSetzen = (t: readonly Belegung[]) => einstellen("tasten", t.map((x) => ({ ...x })));
 
 // Farbwelt (Oberflächen-Fach „thema“, v 2): lesen (aufgelöst für die wirksame Welt) und teilweise ändern. Akzent und
@@ -96,7 +113,7 @@ export function eigeneWeltLoeschen(id: string) {
   const { eigen, system, eigene: _alt, ...rest } = f;
   fachSchreiben({ ...rest, ...(eigene.length && { eigene }), ...(eigen && eigen !== id && { eigen }), ...(system && { system: { hell: weg(system.hell, "hell"), dunkel: weg(system.dunkel, f.farbwelt === "hell" ? FARBWELT_STANDARD : f.farbwelt) } }) });
 }
-// „Hell/dunkel folgt dem System“ an (die gewählte Welt gilt im passenden Modus, die andere Seite bekommt Hell bzw. Runde 2) oder aus
+// „Hell/dunkel folgt dem System“ an (die gewählte Welt gilt im passenden Modus, die andere Seite bekommt Hell bzw. Schwarz & Lavendel) oder aus
 export function systemFolgen(an: boolean) {
   const f = themaFach.peek();
   if (!an) {
@@ -126,13 +143,14 @@ export const BEREICH_FELDER = {
   allgemein: ["einheit", "raster", "winkelRaster", "autosave", "autosaveMinuten", "sicherungen", "zuletztAnzahl", "startfenster", "einfuehrung", "update", "slicer"],
   aussehen: ["maus", "fangen", "fangArten", "fangRadius", "uiSkalierung", "schriftGroesse"],
   tasten: ["tasten"],
+  plugins: [], // Einstellungen → Plugins: An/Aus führt der Hauptprozess (plugins.json), hier gibt es nichts zurückzusetzen
 } as const satisfies Record<string, readonly (keyof Einstellungen)[]>;
 export type Bereich = keyof typeof BEREICH_FELDER;
 export function bereichZuruecksetzen(b: Bereich) {
   const std = einstellungenLesen({});
   const e = { ...einstellungen.peek() } as Record<string, unknown>;
   for (const k of BEREICH_FELDER[b]) e[k] = std[k];
-  // F13 A2: auch die Anordnung; eigene Farbwelten (1.0) bleiben erhalten, gewählt ist danach wieder der Standard
+  // auch die Anordnung; eigene Farbwelten (1.0) bleiben erhalten, gewählt ist danach wieder der Standard
   const eigene = themaFach.peek().eigene;
   if (b === "aussehen") e.oberflaeche = { ...einstellungen.peek().oberflaeche, thema: eigene?.length ? ({ v: THEMA_VERSION, daten: { farbwelt: FARBWELT_STANDARD, je: {}, speedLines: true, eigene } } as unknown as OberflaechenFach) : undefined, layout: undefined };
   einstellungen.value = e as Einstellungen;
@@ -144,7 +162,7 @@ export function bohrungMerken(teil: Partial<BohrungVorgaben>) {
   einstellen("bohrung", { ...einstellungen.peek().bohrung, ...teil });
 }
 
-// ── Vorgaben je Befehl („zuletzt benutzt“, G16 vorgaben.merken/lesen) ──────────────────────────────────────────
+// ── Vorgaben je Befehl („zuletzt benutzt“, vorgaben.merken/lesen) ──────────────────────────────────────────
 const VORGABEN_SCHEMA = EinstellungenSchema.shape.befehlsVorgaben;
 const kopie = (v: ParamWert): ParamWert => (Array.isArray(v) ? [v[0], v[1], v[2]] : v);
 

@@ -1,22 +1,22 @@
-// F5 Gehäuse – Parameter (rein, ohne Kern): Schema, Vorgaben (Startwerte), Ableitungen und Prüfungen
-// (entwurf/funktionen/F05 Endfassung §3, §4.0–4.6; Plan „Ideen 1–10“ W2-4: D1 + v1; F13 D2: v2 ohne Drucker).
+// Gehäuse – Parameter (rein, ohne Kern): Schema, Vorgaben (Startwerte), Ableitungen und Prüfungen
+// (v1; v2 ohne Drucker).
 //
 // v1: Boden + Schraubdeckel auf 4 Eck-Domen (Einschmelzmutter ruthex oder direkt eingedreht, Senkkopf ISO 10642 oder
 // aufliegender Zylinderkopf ISO 4762), Öffnungsliste bis 24 (rund, Kabelverschraubung, Einbauteil, Kerbe, Rechteck),
 // Lüftungsschlitze (Seiten mit 45°-Dach, Deckel ohne), Platinen-Säulen nach Rechteck-Lochbild (Pi-4/5-Vorbelegung).
-// Alle v1-Felder haben `.default(…)`: gespeicherte D1-Gehäuse bleiben lesbar (gleiche Version 1).
+// Alle v1-Felder haben `.default(…)`: gespeicherte Gehäuse der ersten Fassung bleiben lesbar (gleiche Version 1).
 //
-// Lokales System (§4.0): Ursprung in der Mitte des Innengrundrisses auf dem Boden (Z = 0), X = Breite, Y = Tiefe (−Y = vorne),
+// Lokales System: Ursprung in der Mitte des Innengrundrisses auf dem Boden (Z = 0), X = Breite, Y = Tiefe (−Y = vorne),
 // Z = Druckrichtung des Bodens. Ba = Bi + 2w, Ta = Ti + 2w, Hb = b + Hi.
 //
-// v2 (F13 D2, druckerfrei): Spiel, Bodenfase und die Zugaben (Loch, Senkung, Einschmelz, Kernloch) sind Parameter mit
+// v2 (druckerfrei): Spiel, Bodenfase und die Zugaben (Loch, Senkung, Einschmelz, Kernloch) sind Parameter mit
 // Startwert (daten/startwerte.ts); Boden und Deckel gelten ungerundet; „0 = auto“ bleiben Wand (2,0), Deckeldicke
 // (max(2; Senkungstiefe + Restboden)), Restboden (0,6), Schlitz-Steg und -Länge. Kein Bauraum mehr.
-// Alle Zahlen hier sind Konstruktionsregeln aus F5 mit Quelle; Normmaße aus daten/normteile.ts, Bauteile aus
+// Alle Zahlen hier sind Konstruktionsregeln mit Quelle; Normmaße aus daten/normteile.ts, Bauteile aus
 // daten/{einbauteile,durchfuehrungen,platinen}.ts, feste Grenzen (Mindestwand 0,9 = zwei Linien) aus startwerte.ts.
 //
-// Öffnungsliste (§1.3 Nr. 3, G7): `oeffnungen` ist der versionierte JSON-Text {"liste":[…],"v":1} – die Wahrheit. Die
-// Felder typ/seite/teil/u/v/d/ob/oh zeigen die ZULETZT gesetzte Öffnung (F5 §2.2: „u, v, Ø bzw. B/H ändern die zuletzt
+// Öffnungsliste: `oeffnungen` ist der versionierte JSON-Text {"liste":[…],"v":1} – die Wahrheit. Die
+// Felder typ/seite/teil/u/v/d/ob/oh zeigen die ZULETZT gesetzte Öffnung („u, v, Ø bzw. B/H ändern die zuletzt
 // gesetzte Öffnung“), bei leerer Liste die Vorlage der nächsten. `oeffnung` = neu | weg ist eine Aktion (neu: Kopie der
 // letzten daneben; weg: die letzte entfernen, Rücktaste), `oref` der Fingerabdruck der Öffnung, aus der die Felder
 // stammen. Der Abgleich (oeffnungenAbgleichen, vor dem Schema) entscheidet eindeutig: Stimmt die letzte Öffnung noch mit
@@ -24,16 +24,11 @@
 // JSON-Feld) → die Liste gilt, die Felder folgen ihr.
 
 import { z } from "zod";
-import type { InfoZeile } from "../../befehle/rahmen.ts";
+import type { InfoZeile } from "../../api/befehl.ts";
 import { DURCHFUEHRUNG_IDS, durchfuehrung, istDurchfuehrungId, ringwulst } from "../../daten/durchfuehrungen.ts";
-import { EINBAUTEIL_IDS, einbauteil, istEinbauteilId, randFrei } from "../../daten/einbauteile.ts";
-import { altRaster, altSchichtMax, altWert, altZRaster, altZugabe, type MigrationsKontext, uebernommenJson, uebernommenListe } from "../../daten/migration.ts";
-import { type Groesse, groesseText, type LochMasse, lochMasse, NORMTEILE, type Zugabe, zahl as mm } from "../../daten/normteile.ts";
+import { altRaster, altSchichtMax, altWert, altZRaster, altZugabe, einbauteil, EINBAUTEIL_IDS, type Groesse, groesseText, istEinbauteilId, kanonischesJson, listenJson, type LochMasse, lochMasse, type MigrationsKontext, NORMTEILE, randFrei, STARTWERTE, startZugabe, uebernommenJson, uebernommenListe, zahl as mm, type Zugabe } from "../../api/daten.ts";
 import { EIGEN_DICKE, EIGEN_RAND, type Platine, PLATINEN } from "../../daten/platinen.ts";
-import { kanonischesJson, listenJson } from "../../daten/schema.ts";
-import { STARTWERTE, startZugabe } from "../../daten/startwerte.ts";
-import { type ListenDef, listenParam, listeLesen } from "../param.ts";
-import type { Parameter } from "../typen.ts";
+import { listeLesen, type ListenDef, listenParam, type Parameter } from "../../api/erzeuger.ts";
 
 // ── Wahlwerte ─────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -45,9 +40,9 @@ export const KOEPFE = ["senk", "zylinder"] as const; // Senkkopf ISO 10642 bzw. 
 export type Kopf = (typeof KOEPFE)[number];
 export const MASSBEZUEGE = ["innen", "aussen"] as const;
 export type Massbezug = (typeof MASSBEZUEGE)[number];
-export const LUEFTUNGEN = ["aus", "seiten", "deckel", "beide"] as const; // F5 §3: aus / Seiten / Deckel / beide
+export const LUEFTUNGEN = ["aus", "seiten", "deckel", "beide"] as const; // aus / Seiten / Deckel / beide
 export type Lueftung = (typeof LUEFTUNGEN)[number];
-export const LOCHBILDER = ["aus", "eigen", "pi"] as const; // F5 §3: aus / eigenes Rechteck / Pi-4/5-Vorbelegung
+export const LOCHBILDER = ["aus", "eigen", "pi"] as const; // aus / eigenes Rechteck / Pi-4/5-Vorbelegung
 export type Lochbild = (typeof LOCHBILDER)[number];
 export const PLATINEN_GEWINDE = ["M2.5", "M3"] as const satisfies readonly Groesse[];
 export const DREHUNGEN = ["0", "90"] as const;
@@ -61,11 +56,11 @@ export type Seite = (typeof SEITEN)[number];
 export const TEILE = [...DURCHFUEHRUNG_IDS, ...EINBAUTEIL_IDS] as const; // Verschraubungen und Einbauteile
 export type Teil = (typeof TEILE)[number];
 export const OEFFNUNG_AKTIONEN = ["", "neu", "weg"] as const;
-export const OEFFNUNGEN_MAX = 24; // F5 §3
+export const OEFFNUNGEN_MAX = 24;
 export const TYP_NAMEN: Readonly<Record<OeffnungsTyp, string>> = { rund: "Rund", verschraubung: "Kabelverschraubung", einbauteil: "Einbauteil", kerbe: "Kerbe", rechteck: "Rechteck" };
 export const SEITEN_NAMEN: Readonly<Record<Seite, string>> = { vorne: "vorne", hinten: "hinten", links: "links", rechts: "rechts", deckel: "Deckel" };
 
-// ── Öffnungsliste (G7) ────────────────────────────────────────────────────────────────────────────────────
+// ── Öffnungsliste ────────────────────────────────────────────────────────────────────────────────────
 
 const LAGE_MAX = 400;
 const ZahlLage = z.number().min(-LAGE_MAX).max(LAGE_MAX);
@@ -128,7 +123,7 @@ export const oeffnungenText = (liste: readonly OeffnungEintrag[]): string => lis
 
 export const GEHAEUSE_VERSION = 2;
 const zugabeZahl = (start: number) => z.number().min(-1).max(2).default(start);
-// Bereiche wie F5 §3; was von anderen Werten abhängt (B ≥ 2·D + 10, Eckradius …), prüft masseAbleiten mit Feld
+// Bereiche der Konstruktionsregeln; was von anderen Werten abhängt (B ≥ 2·D + 10, Eckradius …), prüft masseAbleiten mit Feld
 const GehaeuseObjekt = z.object({
   breite: z.number().min(10).max(400), // innen (Maßbezug „aussen“: außen)
   tiefe: z.number().min(10).max(400),
@@ -140,7 +135,7 @@ const GehaeuseObjekt = z.object({
   deckel: z.number().min(0).max(8), // 0 = auto: Mindestdicke
   randhoehe: z.number().min(2).max(15), // Zentrierrand f
   spiel: z.number().min(0.1).max(1), // je Seite Deckelrand ↔ Boden (v1: 0 = Profilwert)
-  // v2 (F13 D2): Bodenfase (0 = aus), Restboden (0 = auto 0,6), Zugaben, „aus 0.8 übernommen“ (Migration)
+  // v2: Bodenfase (0 = aus), Restboden (0 = auto 0,6), Zugaben, „aus 0.8 übernommen“ (Migration)
   bodenfase: z.number().min(0).max(2).default(STARTWERTE.fase.bodenfaseGehaeuse),
   restboden: z.number().min(0).max(5).default(0),
   zugabeLoch: zugabeZahl(STARTWERTE.zugabe.loch),
@@ -149,17 +144,17 @@ const GehaeuseObjekt = z.object({
   zugabeKernloch: zugabeZahl(STARTWERTE.zugabe.kernloch),
   uebernommen: z.string().max(500).default(""),
   // Mindestwand (Dome, Zentrierrand, Stege, Säulen): 0 = Startwert 0,9; nur die Migration setzt den Wert eines alten
-  // Profils (2 × Linie), wenn er die Maße ändert (F13 Review „Geometrie bleibt“)
+  // Profils (2 × Linie), wenn er die Maße ändert (Regel „Geometrie bleibt“)
   minWand: z.number().min(0).max(5).default(0),
   schraube: z.enum(SCHRAUBEN),
   befestigung: z.enum(BEFESTIGUNGEN),
   kopf: z.enum(KOEPFE),
-  // v1: Lüftung (F5 §3)
+  // v1: Lüftung
   lueftung: z.enum(LUEFTUNGEN).default("aus"),
   schlitzBreite: z.number().min(1).max(5).default(2), // Nennbreite, gebaut + Bohrzugabe
   schlitzSteg: z.number().min(0).max(10).default(0), // 0 = auto: max(2,0; 2·Linie)
   schlitzLaenge: z.number().min(0).max(100).default(0), // 0 = auto: min(20; 0,5·Hi)
-  // v1: Öffnungen (G7-Liste + Felder der letzten Öffnung)
+  // v1: Öffnungen (Listen-JSON + Felder der letzten Öffnung)
   oeffnungen: listenParam(OEFFNUNGS_LISTE).default(LEERE_LISTE),
   typ: z.enum(OEFFNUNGS_TYPEN).default("rund").meta({ intern: true }),
   seite: z.enum(SEITEN).default("vorne").meta({ intern: true }),
@@ -171,7 +166,7 @@ const GehaeuseObjekt = z.object({
   oh: z.number().min(OEFFNUNG_BH[0]).max(OEFFNUNG_BH[1]).default(5).meta({ intern: true }),
   oeffnung: z.enum(OEFFNUNG_AKTIONEN).default("").meta({ intern: true }),
   oref: z.string().max(2000).default("").meta({ intern: true }),
-  // v1: Platinen-Säulen (F5 §3)
+  // v1: Platinen-Säulen
   lochbild: z.enum(LOCHBILDER).default("aus"),
   lochB: z.number().min(5).max(300).default(58), // eigenes Lochbild (Lochmitten)
   lochT: z.number().min(5).max(300).default(49),
@@ -271,7 +266,7 @@ export const NEU_ABSTAND = 3; // zusätzlich zur Näherungsbreite
 
 // Nächster freier Platz neben der letzten Öffnung (derselben Wand): zuerst in Richtung der Mitte, dann zur anderen Seite,
 // je Schritt Näherungsbreite + NEU_ABSTAND. Liegt nichts frei, bleibt es beim Schritt zur Mitte (das Schema meldet die
-// Überlappung). So landet die dritte Öffnung nicht wieder auf der ersten (Befund GPT: u 0 → 12 → 0).
+// Überlappung). So landet die dritte Öffnung nicht wieder auf der ersten (u 0 → 12 → 0).
 function freierPlatz(liste: readonly OeffnungEintrag[], letzte: OeffnungEintrag): number {
   const gleich = liste.filter((x) => x.seite === letzte.seite);
   const breite = naeherungsBreite(letzte);
@@ -325,46 +320,46 @@ export const GehaeuseSchema = z.preprocess(oeffnungenAbgleichen, GehaeuseObjekt)
 export type GehaeuseParameter = z.output<typeof GehaeuseObjekt>;
 
 
-// ── Konstruktionsregeln (F5, mit Quelle) ───────────────────────────────────────────────────────────────────
+// ── Konstruktionsregeln (mit Quelle) ───────────────────────────────────────────────────────────────────
 
-export const INNEN_VORGABE = [100, 60, 40] as const; // §3 „zuletzt benutzt, sonst 100 × 60 × 40“
-export const WAND_VORGABE = 2.0; // §3: Hubs ≥ 2 mm (auto)
+export const INNEN_VORGABE = [100, 60, 40] as const; // „zuletzt benutzt, sonst 100 × 60 × 40“
+export const WAND_VORGABE = 2.0; // Hubs ≥ 2 mm (auto)
 export const MIN_WAND = STARTWERTE.grenze.wand; // zwei Linien 0,45 (Startwert-Grenze; Dome, Rand, Stege)
 export const mindestwand = (p: Pick<GehaeuseParameter, "minWand">): number => (p.minWand > 0 ? p.minWand : MIN_WAND);
-export const WAND_MIN = 1.2; // §3: Bereich max(2·Linie; 1,2) … 8
-export const BODEN_VORGABE = 2.0; // §3
-export const DECKEL_MIN = 2.0; // §3: d = max(2,0; Senkungstiefe + Restboden)
+export const WAND_MIN = 1.2; // Bereich max(2·Linie; 1,2) … 8
+export const BODEN_VORGABE = 2.0;
+export const DECKEL_MIN = 2.0; // d = max(2,0; Senkungstiefe + Restboden)
 export const RESTBODEN_VORGABE = STARTWERTE.hoehe.restboden; // 0,6: Restboden unter Domloch und Senkung (war 2·schichtMax)
-export const ECKRADIUS_VORGABE = 3; // §3 (Hubs)
-export const RAND_HOEHE = 4; // §3: Zentrierrand f
-export const RAND_DICKE_MIN = 1.5; // §3: tl = max(1,5; 2·Linie) → 1,5 / 2,1
-export const SPIEL_MIN = 0.1; // §3: Spiel 0,1 … 1 je Seite
+export const ECKRADIUS_VORGABE = 3; // Hubs
+export const RAND_HOEHE = 4; // Zentrierrand f
+export const RAND_DICKE_MIN = 1.5; // tl = max(1,5; 2·Linie) → 1,5 / 2,1
+export const SPIEL_MIN = 0.1; // Spiel 0,1 … 1 je Seite
 export const SPIEL_VORGABE = STARTWERTE.spiel.gehaeuse; // 0,2 je Seite
-export const SCHRAUBEN_LAENGEN = [6, 8, 10, 12, 16, 20] as const; // §3: Normlängen
-export const EINSCHRAUB_EINSATZ = 0.8; // §3: e ≥ 0,8·L_E (Einschmelzmutter)
-export const EINSCHRAUB_EINDREHEN = 2; // §3: e ≥ 2·d (EJOT)
-export const DOM_FAKTOR_EINSATZ = 2; // §3: Dom-Ø = 2·D1 (SPIROL), mindestens Loch + 2·ruthex-Wand
-export const DOM_FAKTOR_EINDREHEN = 2.5; // §3: Dom-Ø = 2,5·d (EJOT 2·d, für FDM 2,5·d)
-export const DOM_ABSTAND = 10; // §4.6: Dome passen nur bei B, T ≥ 2·D + 10
-export const DOM_IN_WAND = 0.5; // §4.0 Regel 3 / §4.1: Dom-Mitte D/2 − 0,5 von beiden Innenwänden
-// Zwickel-Quader füllt die Ecke zwischen Dom und Wänden. F5 §4.1 sagt „bis 0,5 in die Ecke“ – bei 0,5 läge aber die
-// Quaderkante genau auf dem Dom-Mantel (der Dom reicht ebenfalls 0,5 in die Wand: tangential, §1.3 Nr. 10). 0,25
+export const SCHRAUBEN_LAENGEN = [6, 8, 10, 12, 16, 20] as const; // Normlängen
+export const EINSCHRAUB_EINSATZ = 0.8; // e ≥ 0,8·L_E (Einschmelzmutter)
+export const EINSCHRAUB_EINDREHEN = 2; // e ≥ 2·d (EJOT)
+export const DOM_FAKTOR_EINSATZ = 2; // Dom-Ø = 2·D1 (SPIROL), mindestens Loch + 2·ruthex-Wand
+export const DOM_FAKTOR_EINDREHEN = 2.5; // Dom-Ø = 2,5·d (EJOT 2·d, für FDM 2,5·d)
+export const DOM_ABSTAND = 10; // Dome passen nur bei B, T ≥ 2·D + 10
+export const DOM_IN_WAND = 0.5; // Dom-Mitte D/2 − 0,5 von beiden Innenwänden
+// Zwickel-Quader füllt die Ecke zwischen Dom und Wänden. Die Regel sagt „bis 0,5 in die Ecke“ – bei 0,5 läge aber die
+// Quaderkante genau auf dem Dom-Mantel (der Dom reicht ebenfalls 0,5 in die Wand: tangential). 0,25
 // reicht in die Wand und schneidet den Mantel quer; das Volumen im Innenraum ändert sich nicht.
 export const ZWICKEL_IN_WAND = 0.25;
-export const VERSENKT = 0.01; // §4.0 Regel 3: Anbauten 0,01 versenkt (Dom/Zwickel im Boden, Rand in der Platte)
-export const UEBERSTAND = 0.5; // §1.3 Nr. 10: offene Enden 0,5 nach außen
-export const LOCH_ZUSCHLAG_EINSATZ = 0.5; // §4.1: T = max(L_E + 0,8; e + 0,5) – L_E + 0,8 ist die Einsatztiefe
-export const LOCH_ZUSCHLAG_EINDREHEN = 1; // §4.1: Kernloch T = e + 1
-export const KANTE_SICHER = 0.1; // Abstand, ab dem zwei Flächen sicher nicht mehr „fast tangential“ sind (§4.6 ≥ 0,1)
-// Lüftung (F5 §3, §4.1, §4.2)
+export const VERSENKT = 0.01; // Anbauten 0,01 versenkt (Dom/Zwickel im Boden, Rand in der Platte)
+export const UEBERSTAND = 0.5; // offene Enden 0,5 nach außen
+export const LOCH_ZUSCHLAG_EINSATZ = 0.5; // T = max(L_E + 0,8; e + 0,5) – L_E + 0,8 ist die Einsatztiefe
+export const LOCH_ZUSCHLAG_EINDREHEN = 1; // Kernloch T = e + 1
+export const KANTE_SICHER = 0.1; // Abstand, ab dem zwei Flächen sicher nicht mehr „fast tangential“ sind (≥ 0,1)
+// Lüftung
 export const SCHLITZ_LAENGE_MAX = 20; // min(20; 0,5·H)
 export const SCHLITZ_LAENGE_MIN = 4;
 export const SCHLITZ_AB_BODEN = 3; // z ab b + 3
 export const SCHLITZ_DOM_ZUSCHLAG = 3; // L_frei = Innenlänge − 2·(D/2 + 3)
 export const DECKEL_SCHLITZ_ABSTAND = 2; // Deckel: Abstand ≥ tl + s + 2 zu den Wänden
-// Randzone (F5 §4.3): Seitenöffnungen samt Wulst und Freistich enden unterhalb der obersten f + 1 mm
+// Randzone: Seitenöffnungen samt Wulst und Freistich enden unterhalb der obersten f + 1 mm
 export const RANDZONE_ZUSCHLAG = 1;
-// Platinen-Säulen (F5 §3)
+// Platinen-Säulen
 export const SAEULE_D_MIN = 6; // eindrehen: max(6; Kernloch + 4·Linie)
 export const SAEULE_ZUSCHLAG = STARTWERTE.linie.saeuleZuschlag; // 4 Linien 0,45 = 1,8
 export const MASSHALTIG_MIN = STARTWERTE.linie.masshaltigMin; // Kernloch ab 3 Linien (1,35) eindrehen, darunter Einschmelzmutter
@@ -486,7 +481,7 @@ export const gehaeuseZugabe = (p: Pick<GehaeuseParameter, "zugabeLoch" | "zugabe
   ...startZugabe(), loch: p.zugabeLoch, kopf: p.zugabeKopf, einschmelz: p.zugabeEinschmelz, kernloch: p.zugabeKernloch,
 });
 
-// Dom-Ø je Befestigung (F5 §3): Einschmelz 2·D1, eindrehen 2,5·d – mindestens so groß, dass um das Loch die
+// Dom-Ø je Befestigung: Einschmelz 2·D1, eindrehen 2,5·d – mindestens so groß, dass um das Loch die
 // Mindestwand bleibt (ruthex-Wand bzw. 2·Linie)
 export function domDurchmesser(groesse: Schraube, befestigung: Befestigung, loch: LochMasse, minWand: number): number {
   const zeile = NORMTEILE[groesse];
@@ -508,7 +503,7 @@ export function eckradiusMax(w: number, r: number): number {
   return Math.max(0, Math.min(w + Math.max(0, riMax), Math.max(w - ZWICKEL_IN_WAND, raZwickel)));
 }
 
-// Freier Rand der Seitenschlitze zu den Ecken (F5 §4.1: D/2 + 3). Dazu die Sehne des Doms dort, wo das Schlitzwerkzeug
+// Freier Rand der Seitenschlitze zu den Ecken (D/2 + 3). Dazu die Sehne des Doms dort, wo das Schlitzwerkzeug
 // 0,5 in den Innenraum ragt (c − 0,5 von der Dom-Mitte): Große Dome (Ø > 13) reichten sonst an den letzten Schlitz.
 export function schlitzRand(dom: { r: number; c: number }): number {
   const a = dom.c - UEBERSTAND;
@@ -592,7 +587,7 @@ export function masseAbleiten(p: GehaeuseParameter): MasseErgebnis {
   const raMax = eckradiusMax(w, domR);
   if (ra > raMax + 1e-9) return fehler(`Eckradius höchstens ${mm(Math.floor(raMax * 100) / 100)} mm – sonst sitzen die Dome (Ø ${mm(domD)}) nicht sauber in den Ecken`, "eckradius");
   const riRoh = r6(ra - w);
-  const ri = riRoh > 0.01 ? riRoh : 0; // §4.1: Innenrundung nur, falls ri > 0,01
+  const ri = riRoh > 0.01 ? riRoh : 0; // Innenrundung nur, falls ri > 0,01
 
   // Spiel, Zentrierrand
   const s = p.spiel;
@@ -602,7 +597,7 @@ export function masseAbleiten(p: GehaeuseParameter): MasseErgebnis {
   const tl = r6(Math.max(RAND_DICKE_MIN, mw));
   if (f > hi - 1 + 1e-9) return fehler(`Randhöhe höchstens ${mm(hi - 1)} mm (Innenhöhe ${mm(hi)} − 1)`, "randhoehe");
 
-  // Schraube: kleinste Normlänge mit e ≥ eSoll; Restboden unter dem Domloch ≥ rest, sonst kürzer (§4.1)
+  // Schraube: kleinste Normlänge mit e ≥ eSoll; Restboden unter dem Domloch ≥ rest, sonst kürzer
   const zeile = NORMTEILE[g];
   const eSoll = r6(p.befestigung === "einschmelz" ? EINSCHRAUB_EINSATZ * domMasse.einsatz!.laenge : EINSCHRAUB_EINDREHEN * zeile.d);
   const lochTiefe = (e: number) => r6(p.befestigung === "einschmelz" ? Math.max(domMasse.einsatz!.tiefe, e + LOCH_ZUSCHLAG_EINSATZ) : e + LOCH_ZUSCHLAG_EINDREHEN);
@@ -630,7 +625,7 @@ export function masseAbleiten(p: GehaeuseParameter): MasseErgebnis {
   ].map(([x, y]) => [r6(x), r6(y)] as [number, number]);
   const randzone = r6(hb - f - RANDZONE_ZUSCHLAG - KANTE_SICHER);
 
-  // Lüftung (§3, §4.1, §4.2)
+  // Lüftung
   let lueftung: LueftungMasse | null = null;
   if (p.lueftung !== "aus") {
     const seiten = p.lueftung === "seiten" || p.lueftung === "beide";
@@ -655,7 +650,7 @@ export function masseAbleiten(p: GehaeuseParameter): MasseErgebnis {
     lueftung = { seiten, deckel, breite, steg, laenge, deckelLaenge, z0 };
   }
 
-  // Platine (§3, §4.1, §4.6)
+  // Platine
   let platine: PlatinenMasse | null = null;
   if (p.lochbild !== "aus") {
     const r = platineAbleiten(p, zugabe, { b, hi, f, rest, minWand: mw });
@@ -690,7 +685,7 @@ function zugabenText(m: GehaeuseMasse): string {
   return teile.join(" · ");
 }
 
-// Säulen der Platine: Befestigung nach dem Kernloch (unter 3 Linien = 1,35 → Einschmelzmutter, F5 §3), Säulen-Ø, Bund
+// Säulen der Platine: Befestigung nach dem Kernloch (unter 3 Linien = 1,35 → Einschmelzmutter), Säulen-Ø, Bund
 // unter der Auflage, Lochtiefe; die Säule wird angehoben, wenn das Loch sonst nicht passt
 function platineAbleiten(
   p: GehaeuseParameter,
@@ -725,7 +720,7 @@ function platineAbleiten(
   if (saeuleD > SAEULE_D_MAX + 1e-9) return { ok: false, fehler: `Säulen-Ø ${mm(saeuleD)} > ${SAEULE_D_MAX} mm`, feld: "gewinde" };
   const auflage = daten ? daten.auflage : null;
   const bund = auflage !== null && saeuleD > auflage + 1e-9 ? PLATINE_BUND : 0;
-  // Lochtiefe ab Säulenoberkante bis Restboden über der Bodenunterseite – nie durch (§4.1)
+  // Lochtiefe ab Säulenoberkante bis Restboden über der Bodenunterseite – nie durch
   const rest = k.rest;
   const tiefeMin = befestigung === "eindrehen" ? PLATINE_EINDREHEN_TIEFE * NORMTEILE[g].d : bund + loch.einsatz!.tiefe;
   const hMin = r6(Math.max(bund + KANTE_SICHER, tiefeMin + rest - k.b));
@@ -739,7 +734,7 @@ function platineAbleiten(
   const umriss: [number, number] = daten ? [daten.umriss[0], daten.umriss[1]] : [r6(p.lochB + 2 * EIGEN_RAND), r6(p.lochT + 2 * EIGEN_RAND)];
   const dicke = daten ? daten.dicke : EIGEN_DICKE;
   const bauteilhoehe = daten ? daten.bauteilhoehe : 0;
-  // Höhe (§4.6): Säule + Platine + Bauteile ≤ Hi − f
+  // Höhe: Säule + Platine + Bauteile ≤ Hi − f
   const oben = r6(saeuleH + dicke + bauteilhoehe);
   if (oben > k.hi - k.f + 1e-9) return { ok: false, fehler: `Platine zu hoch: Säule ${mm(saeuleH)} + Platine ${mm(dicke)} + Bauteile ${mm(bauteilhoehe)} = ${mm(oben)} > ${mm(k.hi - k.f)} mm (Innenhöhe − Randhöhe)`, feld: "saeule" };
   if (bund) hinweise.push(`Säulen-Ø ${mm(saeuleD)} > Auflage Ø ${mm(auflage!)}: Bund Ø ${mm(auflage!)} × ${mm(bund)}, Einsatz durch den Bund einschmelzen`);
@@ -768,7 +763,7 @@ function platineAbleiten(
   };
 }
 
-// Info-Zeilen (F5 §2.2; F13: wirksame Werte, z. B. „Spiel 0,2 je Seite · Loch Ø3,6 (3,4 + 0,2)“)
+// Info-Zeilen (wirksame Werte, z. B. „Spiel 0,2 je Seite · Loch Ø3,6 (3,4 + 0,2)“)
 function masseInfo(m: GehaeuseMasse, p: GehaeuseParameter): InfoZeile[] {
   const g = groesseText(m.schraube.groesse);
   const einsatz = m.domLoch.masse.einsatz;
@@ -801,7 +796,7 @@ const UEBERNOMMEN_NAMEN: Readonly<Record<string, string>> = { deckel: "Deckel", 
 export const uebernommenText = (p: GehaeuseParameter): string =>
   uebernommenListe(p.uebernommen, p).map(([k, v]) => `${UEBERNOMMEN_NAMEN[k] ?? k} ${mm(v)}`).join(" · ");
 
-// ── Migration v1 → v2 (F13 §D2, „Geometrie bleibt“) ──────────────────────────────────────────────────────────
+// ── Migration v1 → v2 („Geometrie bleibt“) ──────────────────────────────────────────────────────────
 // Profilwerte → Parameter: spiel 0 → passung.spielGehaeuse, bodenfase ← bettfase.gehaeuse, Zugaben ← zugabe.*
 // („Druckzugaben aus“ → 0). Auf das Schichtraster gerundet: boden ← zRaster(boden). Auto-Werte, die anders würden,
 // frieren ein: Restboden (war 2·schichtMax, jetzt 0,6), Deckeldicke (war zRaster(max(2; Senkung + 2·schichtMax))),

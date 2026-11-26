@@ -1,32 +1,30 @@
-// F6a: Taschen in vorhandenen Körpern. G1-Einstieg und atomare Paar-Bearbeitung;
+// Taschen in vorhandenen Körpern. Einstieg über den Erzeuger-Rahmen und atomare Paar-Bearbeitung;
 // Vorgänger-Erzeuger werden wie bei Bohrung aufgelöst, ihre fertige Geometrie bleibt als Basis erhalten.
 import { z } from "zod";
-import { ausfuehrungSetzen } from "../../befehle/register.ts";
-import { type Kontext, type Punkt, type Feld, meldung } from "../../befehle/rahmen.ts";
-import { Vorschau } from "../../befehle/vorschau.ts";
-import { vorschauListe, vorschauErsetztListe } from "../../app/hilfen.ts";
+import { type Befehl, type Feld, type Kontext, meldung, type Punkt, spielFeld, Vorschau } from "../../api/befehl.ts";
+import { type Abmelden, registriere } from "../../api/plugin.ts";
+import { stand as standZaehler, uebernehmen as zustandUebernehmen, vorschauErsetztListe, vorschauListe, zustand } from "../../api/app.ts";
 import { MAGNETE, MAGNET_IDS, eigenerMagnet } from "../../daten/magnete.ts";
-import { spielFeld } from "../../befehle/zugaben.ts";
-import type { MigrationsKontext } from "../../daten/migration.ts";
-import type { Vec3, Ebene, Handle } from "../../kern2/protokoll.ts";
-import { KoerperCache, ortAusPunkt, type Koerper } from "../../werkzeuge/bohrung-ort.ts";
-import { anwenden, invers, einheit, EINS, mal, minus, plus, punkt, richtungAnwenden, aufEbene, ausEbene } from "../../werkzeuge/mathe.ts";
+import { type MigrationsKontext, vorgabenMerken } from "../../api/daten.ts";
+import { type Ebene, type Handle, type Vec3, verdraengtFreigeben } from "../../api/kern.ts";
+import { type Koerper, KoerperCache, ortAusPunkt } from "../../api/geometrie.ts";
+import { anwenden, aufEbene, ausEbene, einheit, EINS, invers, mal, minus, plus, punkt, richtungAnwenden } from "../../api/mathe.ts";
 import { DECKE_START, LUFT_START, magnetPlan, MAGNET_ARTEN, type MagnetArt, type MagnetPlan, SPIEL_START, WAND_START } from "../../werkzeuge/magnetplan.ts";
-import { verdraengtFreigeben } from "../../werkzeuge/werkzeugbau.ts";
-import { geometrieErsetzen, merkmaleSperre } from "../../werkzeuge/merkmale.ts";
-import { mitObjekt, ohneObjekte, neueId } from "../../szene/szene.ts";
-import { erzeugerAusfuehrung, antwortAnwenden, fragenMitWerten, kopplungAnwenden, startParameter, nachjustierbar, erzeugerLaufMerken } from "../ablauf.ts";
-import { erzeugerAnmelden, erzeugerDef, platzierungPruefen, bearbeitbar } from "../registry.ts";
-import type { ErzeugerDef, Parameter, Fragen } from "../typen.ts";
-import { zustand, stand as standZaehler, uebernehmen as zustandUebernehmen } from "../../app/zustand.ts";
-import { vorgabenMerken } from "../../zustand/einstellungen.ts";
+import { geometrieErsetzen, merkmaleSperre, mitObjekt, neueId, ohneObjekte } from "../../api/szene.ts";
+import { antwortAnwenden, bearbeitbar, erzeugerAusfuehrung, type ErzeugerDef, erzeugerLaufMerken, type Fragen, fragenMitWerten, kopplungAnwenden, nachjustierbar, type Parameter, platzierungPruefen, startParameter } from "../../api/erzeuger.ts";
 import { magnetBauen, type MagnetBau } from "./bauen.ts";
+import { MAGNET_SKRIPT } from "./skript.ts";
 
 export const MAGNET_BEFEHL = "druck.magnet";
+export const MAGNET_KATALOG: Befehl = {
+  id: MAGNET_BEFEHL, typ: "werkzeug", kategorie: "verbinden", kontext: { rang: 28, wenn: ["eben"] }, name: "Magnettaschen", leistenName: "Magnet\u00adtaschen", gruppe: "erzeuger", symbol: "⊙",
+  alltag: "Platz für Magnete", suchbegriffe: ["magnet", "magnetverschluss", "scheibenmagnet", "einlage"],
+  beschreibung: "Offene oder eingeschlossene Magnettaschen mit Druckpause in bestehende Körper setzen und ändern",
+};
 const V = z.tuple([z.number().finite(), z.number().finite(), z.number().finite()]);
 const QUELLEN = z.array(z.object({ id: z.string(), orte: z.array(V).min(1).max(100), normale: V, flaeche: z.number(), punkt: V, x: V, innen: z.boolean() })).max(2);
 type Quelle = z.infer<typeof QUELLEN>[number];
-// v2 (F13 D2, druckerfrei): Spiel (auf den Ø), Luft über dem Magneten und Decke statt Drucker/Material/Profil und
+// v2 (druckerfrei): Spiel (auf den Ø), Luft über dem Magneten und Decke statt Drucker/Material/Profil und
 // „Abdeckung in Schichten“; je Seite A/B eigene Spiel- und Luftwerte (die Art setzt sie auf ihren Startwert)
 export const MAGNET_VERSION = 2;
 const spielZahl = z.number().finite().min(-0.5).max(2), luftZahl = z.number().finite().min(0).max(3);
@@ -257,7 +255,7 @@ export async function magnetAusfuehrung(k: Kontext, opt: { bearbeite?: string; s
 export const MAGNET_DEF: ErzeugerDef<MagnetWerte, MagnetWerte> = {
   art: "magnet", version: MAGNET_VERSION, befehl: MAGNET_BEFEHL, name: "Magnettaschen", schema: SCHEMA, vorgaben, migrieren: magnetMigrieren, kopplung: MAGNET_KOPPLUNG,
   plan: p => ({ ok: true, plan: p }), fragen: magnetFragen, ausfuehren: magnetAusfuehrung, mehrteilVorschau: true,
-  // Die gekoppelte Zielgeometrie rechnet der spezialisierte G1-Lauf aus ihrer gespeicherten Basis.
+  // Die gekoppelte Zielgeometrie rechnet der spezialisierte Lauf des Rahmens aus ihrer gespeicherten Basis.
   bauen: async (kern, p, o) => {
     const st = await standFuer({ kern, signal: o.signal, zustand: () => zustand.peek() }, p);
     const teile = [];
@@ -268,12 +266,10 @@ export const MAGNET_DEF: ErzeugerDef<MagnetWerte, MagnetWerte> = {
     return { teile, info: st.info, hinweise: st.hinweise };
   },
 };
-export function magnetAnmelden(): void {
-  if (!erzeugerDef("magnet")) erzeugerAnmelden(MAGNET_DEF);
-  ausfuehrungSetzen(MAGNET_BEFEHL, erzeugerAusfuehrung(MAGNET_DEF));
-}
+export const magnetAnmelden = (): Abmelden =>
+  registriere({ id: "magnet", name: "Magnettaschen", erzeuger: [MAGNET_DEF], befehle: [{ katalog: MAGNET_KATALOG, ausfuehrung: erzeugerAusfuehrung(MAGNET_DEF), skript: MAGNET_SKRIPT }] });
 
-// ── Migration v1 → v2 (F13 §D2) ──────────────────────────────────────────────────────────────────────────────
+// ── Migration v1 → v2 ──────────────────────────────────────────────────────────────────────────────
 // Aus den Einlagen des Objekts und seines Satz-Partners (Rolle a/b): spiel = dTasche − d, Luft = Tiefe − Magnethöhe
 // (eingeschlossen zusätzlich − Toleranz = roheLichteHoehe), Decke = Abdeckung (mm). So rechnet ein Neubau dieselben
 // Taschen; Drucker, Material, Schicht-Vorgabe und „Abdeckung in Schichten“ entfallen. Mindestwand ← minWand der Einlage.

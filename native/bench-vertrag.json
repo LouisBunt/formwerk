@@ -1,7 +1,7 @@
 {
-  "datum": "2026-10-18T05:45:03.311Z",
+  "datum": "2026-10-18",
   "node": "v26.10.0",
-  "cpu": "AMD Ryzen 7 5700X 8-Core Processor",
+  "cpu": "x64, 8 Kerne (16 Threads)",
   "platform": "linux",
   "arch": "x64",
   "rounds": 20,

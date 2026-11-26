@@ -1,4 +1,4 @@
-// Rahmen-Kern G2a über die Fernsteuerung (entwurf/plan-ideen-1-10.md §2.1 G2a, Paket W1-1): befehl.ausfuehren und
+// Rahmen-Kern über die Fernsteuerung: befehl.ausfuehren und
 // befehl.antworten mit der Feld-Kurzschrift („breite=40“, „text="Hallo"“, „kursiv=an“, {feld, wert}, {text}) gegen
 // einen Test-Befehl mit allen Feldarten – durch den Verteiler wie vom Kleber. Ein Schein-Kern reicht: der Befehl
 // rechnet nichts. Dazu: Skripte bekommen keine Gleichheitsregel (sie sagen „fertig“ selbst), eine unpassende
@@ -52,7 +52,7 @@ befehlAnmelden({
   suchbegriffe: ["feldtest"],
   gruppe: "erzeuger", typ: "baustein", kategorie: "vorlagen",
   symbol: "·",
-  beschreibung: "Test des Rahmen-Kerns G2a",
+  beschreibung: "Test des Rahmen-Kerns",
   ausfuehren: async (k) => {
     let s = { breite: 30, tiefe: 20, text: "", hoehe: 5, kursiv: false };
     for (;;) {

@@ -1,17 +1,17 @@
-// 3D-Ansicht 2.0 (Fahrplan Abschnitt A, Optik-Durchgang): reine three.js-Schicht ohne App-Logik.
-// - Kamera: camera-controls, Z oben; mittlere Taste dreht, Umschalt+Mitte schiebt, Rad zoomt zum Cursor
-//   (Louis' Wahl 18.10.2026); links bleibt frei für Auswahl und Befehle.
+// 3D-Ansicht 2.0: reine three.js-Schicht ohne App-Logik.
+// - Kamera: camera-controls, Z oben; mittlere Taste dreht, Umschalt+Mitte schiebt, Rad zoomt zum Cursor;
+//   links bleibt frei für Auswahl und Befehle.
 // - Objekte: ein Mesh je Körper (Platzierung als Matrix), Kanten als Fat Lines, Kurven als Fat Lines,
 //   Regionen als halbtransparente Flächen. Flächen haben eigene Eckpunkte → Flächentönung per Eckpunktfarbe.
-// - Hervorhebung (Gr1, farben.ts): Hover und Auswahl eines ganzen Körpers nur über Uniforms (Material je Körper,
-//   Kantenfarbe), der Farbpuffer nur für Flächen; dazu der Umriss (Gr7, umriss.ts). Farben aus `--ansicht-*`.
+// - Hervorhebung (farben.ts): Hover und Auswahl eines ganzen Körpers nur über Uniforms (Material je Körper,
+//   Kantenfarbe), der Farbpuffer nur für Flächen; dazu der Umriss (umriss.ts). Farben aus `--ansicht-*`.
 // - Treffer: Flächen per BVH-Strahl, Kanten/Kurven per Bildschirmabstand (Pixel), Bett/Ebene als Rückfall.
 // - Fernsteuerung: Kamera lesen/setzen und Bilder in beliebiger Größe (bildAufnehmen) – mit eigener Kamera,
 //   die sichtbare bleibt, wie sie ist.
-// - Konstruktionsebenen (F11 A2): halbtransparentes Rechteck (Füllung 10 %, Rahmen 70 %, --ansicht-ebene) mit Namen,
+// - Konstruktionsebenen: halbtransparentes Rechteck (Füllung 10 %, Rahmen 70 %, --ansicht-ebene) mit Namen,
 //   verwaist gestrichelt; der Rahmen ist auf 6 px pickbar (vor Körpern, wenn er davor liegt), die Füllung nur dort, wo
 //   kein Körper und keine Region liegt.
-// - F13 A1: unendliches Raster am Boden statt Druckbett (raster.ts, Shader), Lineal oben und links (lineal.ts, gezeichnet
+// - unendliches Raster am Boden statt Druckbett (raster.ts, Shader), Lineal oben und links (lineal.ts, gezeichnet
 //   von Lineal.tsx aus dem Signal `lineal`), Ortho-Kamera (Ziel, Blickrichtung und Maßstab am Ziel bleiben; gezoomt
 //   wird über camera.zoom). Picking, Gizmo, Fang-Verdeckung (paralleler Strahl) und Bilder für den MCP gelten für beide
 //   Projektionen.
@@ -42,7 +42,7 @@ import { rasterFarbenSetzen, rasterNachfuehren, rasterNetz, rasterStufe, sichtTi
 
 export const RAND_ALLES = 1.4; // Rahmung „Alles zeigen“ (Blender)
 export const RAND_AUSWAHL = 1.1; // Rahmung F „Auswahl zeigen“
-import { kameraTasten, mausBelegung, mausPreset, rechtsFuerKamera } from "./navigation.ts";
+import { type KameraAktion, kameraTasten, mausBelegung, mausPreset, radEingriff, radFaktor, rechtsFuerKamera, zielAufTiefe, zoomZumPunkt } from "./navigation.ts";
 import type { VerbundKarte, ZeigerMod } from "../../befehle/rahmen.ts";
 import type { Ebene, Matrix4, Netz, Tag, Vec3 } from "../../kern2/protokoll.ts";
 import type { HilfsLinie, VorschauStil } from "../hilfen.ts";
@@ -53,10 +53,10 @@ THREE.BufferGeometry.prototype.computeBoundsTree = computeBoundsTree;
 THREE.BufferGeometry.prototype.disposeBoundsTree = disposeBoundsTree;
 THREE.Mesh.prototype.raycast = acceleratedRaycast;
 
-// Alle Farben kommen als Tokens der Farbwelt (farben.ts, farbenSetzen; F14)
+// Alle Farben kommen als Tokens der Farbwelt (farben.ts, farbenSetzen)
 let ansichtZaehler = 0;
 const LEERE = 0x080a0d; // bis die Farbwelt (--ansicht-hintergrund) gelesen ist
-// Ortho (F13 A1): die Kamera steht so weit zurück, dass Nah- und Fernebene nichts abschneiden; der Maßstab kommt aus
+// Ortho: die Kamera steht so weit zurück, dass Nah- und Fernebene nichts abschneiden; der Maßstab kommt aus
 // der Frustumhöhe, nicht aus dem Abstand
 const ORTHO_ABSTAND = 6000;
 const MAX_ABSTAND = 100_000; // mm – weitester Kameraabstand (100 m), auch als kleinster Ortho-Zoom
@@ -74,30 +74,31 @@ export interface Treffer {
   bildschirm: { x: number; y: number }; // Fensterkoordinaten
   // Bewegung (Ziehen, G): Punkt auf der Zugebene bzw. der gesperrten Achse; fehlt, wenn der Strahl ihn nicht bestimmt
   roh?: Vec3;
-  ebene?: Ebene; // F11 A1: Treffer auf einer Ebene (Bett/Zeichenebene, Konstruktionsebene) – Raster in ihren Koordinaten
+  ebene?: Ebene; // Treffer auf einer Ebene (Bett/Zeichenebene, Konstruktionsebene) – Raster in ihren Koordinaten
   mod?: ZeigerMod; // Umschalt (fein), Strg (frei), Alt beim Ereignis
 }
 
-// Zeiger-Automat (Gr3, greifen-synthese §3.3): ab ZUG_SCHWELLE Pixeln fragt die Ansicht die Bindung, was der Druck
+// Zeiger-Automat: ab ZUG_SCHWELLE Pixeln fragt die Ansicht die Bindung, was der Druck
 // ist – Zug (Befehl transform.ziehen), Rechteck-Auswahl oder weiter ein Klick (Punktfrage: Loslassen beantwortet sie).
 // Keine Zeitschwelle: ein langsamer Klick bleibt ein Klick.
 export const ZUG_SCHWELLE = 4;
-export type ZugEntscheidung = "zug" | "rechteck" | "klick";
+type DruckPhase = "offen" | "zug" | "rechteck" | "klick" | "kamera" | "verbraucht";
+export type ZugEntscheidung = "zug" | "rechteck" | "klick" | "kamera"; // kamera: linke Taste dreht die Ansicht (Maus-Preset „einfach“)
 export interface ZugStart {
   art: "koerper" | "griff";
-  griff?: GriffArt | DirektArt; // F13 A4/A6: auch Wandpfeil und Kantengriff
+  griff?: GriffArt | DirektArt; // auch Wandpfeil und Kantengriff
   treffer: Treffer; // beim Drücken
   mod: ZeigerMod;
 }
 // Dauer der Zug-Auswertung je Bild (Treffer → Bindung → Befehl → Anzeige), ms – über die Bilder des letzten Zugs
-// (jeder Zug beginnt neu) – für den Leistungstest (E12)
+// (jeder Zug beginnt neu) – für den Leistungstest
 export interface ZugMessung {
   anzahl: number;
   median: number;
   p95: number;
   max: number;
 }
-// Was die Vorschau-Liste (G4) gerade zeigt – für Tests
+// Was die Vorschau-Liste gerade zeigt – für Tests
 export interface VorschauDiagnose {
   anzahl: number;
   matrizen: Matrix4[];
@@ -143,7 +144,7 @@ interface KoerperDarstellung {
   flaechenEcken: Map<Tag, [number, number]>; // Tag → Eckpunkt-Bereich [von, bis)
   kantenPolylinien: Map<Tag, Float32Array>; // lokal
   faerbung: KoerperFaerbung; // Ton (Uniforms) und Flächenfarben (Puffer)
-  netzkoerper?: true; // Objektart „netz“ (G11b): ohne Flächen/Kanten-Tags, nur als Ganzes wählbar
+  netzkoerper?: true; // Objektart „netz“: ohne Flächen/Kanten-Tags, nur als Ganzes wählbar
   huelle?: "quader" | "konvex"; // 1.1: als Hüllkörper gezeigt (wie ein Netzkörper nur als Ganzes wählbar)
   geteilt: GeteiltesNetz; // 1.1: Puffer und BVH gemeinsam mit allen Körpern desselben Netzes (gleiches Handle)
   kantenDa: boolean; // hat Kantenlinien (sonst bleiben sie unsichtbar, auch nach dem Größen-Culling)
@@ -175,16 +176,16 @@ interface LinienDarstellung {
   flaeche?: THREE.Mesh;
   polylinien: Float32Array[];
   tags?: (Tag | undefined)[]; // je Polylinie (Skizzen: Element-Nummer → Treffer.kante)
-  skizze?: { aktiv: boolean }; // F11 B1: im Skizzenmodus vorn und je Element eingefärbt (keine Tönung als Ganzes)
+  skizze?: { aktiv: boolean }; // im Skizzenmodus vorn und je Element eingefärbt (keine Tönung als Ganzes)
 }
 
-// Skizze in der Ansicht (F11 B1): je Element die Polylinie (Welt) mit Zustand; aktiv = im Skizzenmodus (vorn, ohne
+// Skizze in der Ansicht: je Element die Polylinie (Welt) mit Zustand; aktiv = im Skizzenmodus (vorn, ohne
 // Tiefentest, Farben nach Bestimmtheit), sonst wie eine Kurve
 export interface SkizzenAnzeige {
   elemente: { n: Tag; punkte: Float32Array; hilfs: boolean; ton: "frei" | "fest" | "konflikt" }[];
   aktiv: boolean;
   gewaehlt?: ReadonlySet<Tag>;
-  hervor?: ReadonlySet<Tag>; // F11 B2: Beteiligte des überfahrenen Bedingungssymbols (Hover-Farbe, breiter)
+  hervor?: ReadonlySet<Tag>; // Beteiligte des überfahrenen Bedingungssymbols (Hover-Farbe, breiter)
 }
 interface EbenenDarstellung {
   art: "ebene";
@@ -217,25 +218,25 @@ export interface AnsichtDiagnose {
   gizmo: boolean;
   zug: ZugMessung & { laeuft: boolean };
   vorschau: VorschauDiagnose;
-  netzkoerper?: { id: string; dreiecke: number; kanten: number; matrix: Matrix4 }[]; // gezeichnete Netzkörper (G11b), Matrix wie gezeigt
-  ebenen?: { id: string; ecken: Vec3[]; verwaist: boolean; sichtbar: boolean }[]; // F11 A2: gezeichnete Konstruktionsebenen (Welt)
+  netzkoerper?: { id: string; dreiecke: number; kanten: number; matrix: Matrix4 }[]; // gezeichnete Netzkörper, Matrix wie gezeigt
+  ebenen?: { id: string; ecken: Vec3[]; verwaist: boolean; sichtbar: boolean }[]; // gezeichnete Konstruktionsebenen (Welt)
   // 1.1 Baugruppen: gezeichnete Körper, gemeinsame Netze (Puffer je Handle), im letzten Bild ohne Netz bzw. ohne Kanten
   // (Größen-Culling) und die als Hüllkörper gezeigten
   baugruppe?: { koerper: number; geteilteNetze: number; ohneNetz: number; ohneKanten: number; grob: number; huellen: { id: string; art: "quader" | "konvex"; dreiecke: number }[] };
-  // F11 B1/B5: gezeichnete Skizzen (aktiv = vorn, nach Bestimmtheit gefärbt; Farben 0xRRGGBB je Linie) und das
+  // gezeichnete Skizzen (aktiv = vorn, nach Bestimmtheit gefärbt; Farben 0xRRGGBB je Linie) und das
   // hervorgehobene Teilstück beim Trimmen (Punkte, Farbe)
   skizzen?: { id: string; aktiv: boolean; elemente: number; farben: number[]; sichtbar: boolean }[];
   trimm?: { punkte: number; stuecke: number; farbe: number } | null; // stuecke: hervorgehobene Teilstücke (Strich)
-  // F13 A1: Raster (Linien an/aus, Achsen immer), Stufe am Ziel in mm, Projektion
+  // Raster (Linien an/aus, Achsen immer), Stufe am Ziel in mm, Projektion
   raster?: { linien: boolean; achsen: boolean; schritt: number };
   ortho?: boolean;
-  // F13 A4/A6: Wandpfeil (Mitte des Pfeils) und Kantengriff (Raute), wenn sichtbar
+  // Wandpfeil (Mitte des Pfeils) und Kantengriff (Raute), wenn sichtbar
   direkt?: { wand: Vec3 | null; kante: Vec3 | null };
-  // F14: Instanz der Ansicht (bleibt beim Wechsel der Anordnung gleich), Leerfarbe der 3D-Fläche und gelesene Farb-Tokens
+  // Instanz der Ansicht (bleibt beim Wechsel der Anordnung gleich), Leerfarbe der 3D-Fläche und gelesene Farb-Tokens
   id?: number;
   leere?: number;
   farben?: AnsichtFarben;
-  // F14 B5: Schnittregler – Höhe der Schnittebene (null = aus), Zahl der gezeichneten Schnittflächen, Höhenbereich der Körper
+  // Schnittregler – Höhe der Schnittebene (null = aus), Zahl der gezeichneten Schnittflächen, Höhenbereich der Körper
   schnitt?: { z: number | null; deckel: number; bereich: SchnittBereich | null };
 }
 
@@ -278,7 +279,7 @@ export class Ansicht2 {
   onZeigen?: (t: Treffer) => void;
   onKlick?: (t: Treffer, mod: { umschalt: boolean; strg: boolean; doppelt: boolean }) => void;
   onRechteck?: (a: { x: number; y: number }, b: { x: number; y: number }, mod: { umschalt: boolean; strg: boolean }) => void;
-  // Zeiger-Automat (Gr3): Entscheidung ab 4 px, Ende (Treffer synchron aus dem Loslassen), Abbruch (rechte Taste,
+  // Zeiger-Automat: Entscheidung ab 4 px, Ende (Treffer synchron aus dem Loslassen), Abbruch (rechte Taste,
   // pointercancel, Capture verloren, Fenster ohne Fokus), Klick ohne Zug auf einen Griff, Rechtsklick ohne Zug
   onZugStart?: (z: ZugStart) => ZugEntscheidung;
   onZugEnde?: (t: Treffer, mod: ZeigerMod) => void;
@@ -293,7 +294,7 @@ export class Ansicht2 {
   get bildStand(): { ansicht: number; bild: number } {
     return { ansicht: this.ansichtNr, bild: this.bildNr };
   }
-  // Greifen und Verschieben (entwurf/greifen-anforderungen.md): im Körper-Modus ganzer Körper, Achsen-Pfeile am
+  // Greifen und Verschieben: im Körper-Modus ganzer Körper, Achsen-Pfeile am
   // gewählten Objekt. Gezogen wird im Befehlsrahmen (ziehen.ts): die Ansicht entscheidet nur, was ein Druck ist, und
   // liefert während einer Bewegung Punkte auf der Zugebene; angezeigt wird über Matrizen (anzeigeLagenSetzen).
   // Der Modus entscheidet auch, was Hover meint (farben.ts hoverZiel) und ob Kanten bevorzugt werden; ein Wechsel
@@ -328,7 +329,7 @@ export class Ansicht2 {
   // Bewegung (Ziehen, G): Punkte auf dieser Ebene bzw. – mit `achse` – auf der Achse; Hover steht still
   zugEbene: Ebene | null = null;
   ignorieren: ReadonlySet<string> = new Set(); // vom Strahl übergangen (gezogene Objekte: kein Selbsttreffer)
-  // Gruppen als Einheit (szene.verbundKarte, G8 füllt sie): Hover tönt alle Mitglieder
+  // Gruppen als Einheit (szene.verbundKarte, gefüllt von den Gruppen): Hover tönt alle Mitglieder
   get verbund(): VerbundKarte {
     return this.verbundKarte;
   }
@@ -345,13 +346,13 @@ export class Ansicht2 {
   private kameraP = new THREE.PerspectiveCamera(35, 1, 0.1, 20000);
   private kameraO = new THREE.OrthographicCamera(-100, 100, 100, -100, 1, 40000);
   private orthoWert = false;
-  // Die gerade gezeichnete Kamera (F13 A1: perspektivisch oder orthografisch)
+  // Die gerade gezeichnete Kamera (perspektivisch oder orthografisch)
   private get kamera(): THREE.PerspectiveCamera | THREE.OrthographicCamera {
     return this.orthoWert ? this.kameraO : this.kameraP;
   }
   // Was das Lineal und die Statusleiste zuletzt bekamen (nur bei Änderung neu gesetzt)
   onLineal?: (l: LinealStand | null) => void;
-  onKamera?: () => void; // F13 A5: Kamera oder Größe geändert (Maß-Etiketten neu projizieren)
+  onKamera?: () => void; // Kamera oder Größe geändert (Maß-Etiketten neu projizieren)
   onRasterSchritt?: (mm: number) => void;
   private linealZuletzt: LinealStand | null = null;
   private rasterSchrittZuletzt = 0;
@@ -363,7 +364,7 @@ export class Ansicht2 {
   private linienMaterialien: LineMaterial[] = [];
   private objekte = new Map<string, Darstellung>();
   private objektGruppe = new THREE.Group();
-  private bett = new THREE.Group(); // Boden: das Raster (F13 A1) – Name bleibt für BildOptionen.bett
+  private bett = new THREE.Group(); // Boden: das Raster – Name bleibt für BildOptionen.bett
   private raster = rasterNetz({ fein: STANDARD_FARBEN.rasterFein, grob: STANDARD_FARBEN.rasterGrob, achseX: STANDARD_FARBEN.achseX, achseY: STANDARD_FARBEN.achseY });
   private hilfen = new THREE.Group();
   private vorschau = new THREE.Group();
@@ -373,14 +374,14 @@ export class Ansicht2 {
   private hoverGanz = new Set<string>(); // als Ganzes überfahren (mit Verbund-Mitgliedern)
   private verbundKarte: VerbundKarte = new Map();
   private farben: AnsichtFarben = { ...STANDARD_FARBEN };
-  private readonly ansichtNr = ++ansichtZaehler; // F14: dieselbe Zahl = dieselbe Ansicht (Anordnungswechsel hängt nicht neu ein)
+  private readonly ansichtNr = ++ansichtZaehler; // dieselbe Zahl = dieselbe Ansicht (Anordnungswechsel hängt nicht neu ein)
   private fuellLicht!: THREE.DirectionalLight; // Fülllicht (Token --ansicht-licht, -staerke)
   private farbStand = 0; // zählt farbenSetzen – die Färbungen vergleichen ihn
   private umriss = new Umriss();
   private farbUploads = 0;
   private hoverKante: LineSegments2;
   private auswahlKanten: LineSegments2;
-  private fangLinien = new THREE.Group(); // F11 A1: gestrichelte Hilfslinien vom Merkpunkt in Achsfarbe
+  private fangLinien = new THREE.Group(); // gestrichelte Hilfslinien vom Merkpunkt in Achsfarbe
   private bildRahmen: DOMRect | null = null; // Lage der Leinwand, je Bild einmal gelesen (projizieren je Fangpunkt)
   private raycaster = new THREE.Raycaster();
   private letzteBewegung: PointerEvent | null = null;
@@ -389,7 +390,8 @@ export class Ansicht2 {
   private gesperrtWert: ReadonlySet<string> = new Set();
   // Ein Druck der linken (Auswahl, Zug) oder rechten Taste (Kontext), vom Drücken bis zum Loslassen. `phase`: offen
   // (noch Klick), zug (Befehl transform.ziehen läuft, Bindung entschied), rechteck, klick (Punktfrage: Loslassen
-  // beantwortet sie trotz Wackeln), verbraucht (Würfel, abgebrochener Zug: das Loslassen tut nichts mehr)
+  // beantwortet sie trotz Wackeln), kamera (Ziehen im Leeren dreht die Ansicht: kein Klick, kein Rechteck), verbraucht
+  // (Würfel, abgebrochener Zug: das Loslassen tut nichts mehr)
   private druck: {
     zeiger: number; // pointerId – andere Zeiger (zweiter Finger, Stift) zählen nicht
     knopf: number;
@@ -398,7 +400,8 @@ export class Ansicht2 {
     griff: GriffArt | DirektArt | null;
     t0: Treffer | null;
     mod: ZeigerMod;
-    phase: "offen" | "zug" | "rechteck" | "klick" | "verbraucht";
+    phase: DruckPhase;
+    vorher?: { x: number; y: number }; // kamera: Zeigerstelle beim letzten Drehschritt
   } | null = null;
   private rechteck: HTMLDivElement;
   private umschalt = false;
@@ -407,15 +410,15 @@ export class Ansicht2 {
   private beendet = false;
   private befehlLaeuft = false;
   private gizmo = new Gizmo();
-  private direkt = new DirektGriffe(); // F13 A4/A6: Wandpfeil, Kantengriff
+  private direkt = new DirektGriffe(); // Wandpfeil, Kantengriff
   zeigerAufDirekt: DirektArt | null = null; // Hover über einem direkten Griff (die Bindung hält ihn dann fest)
   // Szenenstand je Objekt, wie ihn die Bindung zuletzt gesetzt hat, und die Anzeige-Lagen darüber (Ziehen, wartende
   // Übernahmen): gezeigt wird die Anzeige-Lage, sonst der Szenenstand
   private szeneLagen = new Map<string, Matrix4>();
   private anzeigeLagen = new Map<string, Matrix4>();
-  private ausgeblendetListe = new Set<string>(); // G4: Originale, die die Vorschau-Liste ersetzt
+  private ausgeblendetListe = new Set<string>(); // Originale, die die Vorschau-Liste ersetzt
   private vorschauListeGruppe = new THREE.Group();
-  // Schnittregler (F14 B5): Höhe der Schnittebene in mm oder null; die Kappe schneidet und schließt die Schnittfläche
+  // Schnittregler: Höhe der Schnittebene in mm oder null; die Kappe schneidet und schließt die Schnittfläche
   private kappe = new Schnittkappe();
   private schnittZ: number | null = null;
   private schnittWar = false;
@@ -424,7 +427,7 @@ export class Ansicht2 {
   onZBereich?: (b: SchnittBereich | null) => void; // Höhenbereich der sichtbaren Körper und Netze hat sich geändert
   private vorschauEintraege: { netz: Netz; stil: VorschauStil; gruppe: THREE.Group; mesh: THREE.Mesh; kanten: LineSegments2; matrix: Matrix4 | null }[] = [];
   private achsLinie: LineSegments2;
-  private sektorLinie: LineSegments2; // Drehen (F11 A3): Sektor in der Achsfarbe
+  private sektorLinie: LineSegments2; // Drehen: Sektor in der Achsfarbe
   private zugZeiten = new Float64Array(240); // Ring: Auswertung je Zug-Bild (ms)
   private zugPos = 0;
   private zugVoll = false;
@@ -541,6 +544,108 @@ export class Ansicht2 {
   // Maus-Navigation nach Belegung (navigation.ts); die linke Taste gehört immer der Auswahl
   private mausBelegen() {
     Object.assign(this.steuerung.mouseButtons, kameraTasten(mausBelegung(mausPreset.peek(), { umschalt: this.umschalt, strg: this.strg, alt: this.alt }), CameraControls.ACTION, this.orthoWert));
+    // Schieben 1:1 mit der Maus: camera-controls rechnet in der Perspektive mit der halben Bildhöhe (tan(fov/2)), im
+    // Ortho mit der ganzen Frustumbreite – dort ergäbe derselbe Faktor 2 das Doppelte (100 px Maus → 200 px Bild)
+    this.steuerung.truckSpeed = this.orthoWert ? 1 : 2;
+  }
+
+  // ── Schieben und Zoomen in der Tiefe unter dem Zeiger (Mathe und Begründung: navigation.ts) ─────────
+  private navStrahl = new THREE.Raycaster();
+  private navKamera = new THREE.PerspectiveCamera();
+  // Strahl unter dem Zeiger aus der Kamera am Ende ihrer Fahrt (Endwerte): gezoomt und geschoben wird von dort aus –
+  // mitten in einer Fahrt (schnelles Rad) läge der Punkt aus dem gerade gezeichneten Bild daneben
+  private strahlAmEnde(e: { clientX: number; clientY: number }) {
+    const k = this.navKamera;
+    k.copy(this.kameraP);
+    k.position.copy(this.steuerung.getPosition(new THREE.Vector3(), true));
+    k.up.set(0, 0, 1);
+    k.lookAt(this.steuerung.getTarget(new THREE.Vector3(), true));
+    k.updateMatrixWorld();
+    this.navStrahl.setFromCamera(this.ndc(e), k);
+  }
+  private letzterWisch = 0; // Zeit des letzten Touchpad-Schiebens: das Ziel wird je Wischgeste einmal gelegt
+  // Punkt unter dem Zeiger: sichtbarer Körper oder Region (über dem Schnitt Weggeschnittenes zählt nicht), sonst das
+  // Bett z = 0 in Reichweite; null: nichts davon (dann bleibt die Tiefe des Ziels)
+  private punktUnterZeiger(e: { clientX: number; clientY: number }): THREE.Vector3 | null {
+    const s = this.navStrahl;
+    this.strahlAmEnde(e);
+    const meshes: THREE.Object3D[] = [];
+    for (const [id, d] of this.objekte) {
+      if (!this.pickbar(id, d)) continue;
+      if (d.art === "koerper") meshes.push(d.mesh);
+      else if (d.art !== "ebene" && d.flaeche) meshes.push(d.flaeche);
+    }
+    // Mit Schnitt wie beim Klicken (schnittTreffer): Weggeschnittenes übergehen, steckt der Strahl dahinter im Körper,
+    // ist der Treffer die Schnittfläche
+    const z = this.schnittHoehe;
+    const hit = z === null ? s.intersectObjects(meshes, false)[0] : this.schnittTreffer(meshes, z, s)[0];
+    if (hit) return hit.point;
+    const bett = s.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1), 0), new THREE.Vector3());
+    return bett && bett.distanceTo(s.ray.origin) < MAX_ABSTAND ? bett : null;
+  }
+  // Das Ziel (Drehpunkt) auf die Tiefe des Punkts unter dem Zeiger legen; die Kamera bleibt, das Bild ändert sich nicht.
+  // Danach schiebt camera-controls diesen Punkt 1:1 mit der Maus (Ebene durch das Ziel). Nur Perspektive: im Ortho
+  // hängt das Schieben nicht von der Tiefe ab.
+  private zielAnkern(e: { clientX: number; clientY: number }) {
+    if (this.orthoWert) return;
+    this.fahrtAnhalten();
+    const p = this.punktUnterZeiger(e);
+    if (!p) return;
+    const pos = this.steuerung.getPosition(new THREE.Vector3(), true);
+    const ziel = zielAufTiefe({ position: v3(pos), ziel: v3(this.steuerung.getTarget(new THREE.Vector3(), true)) }, v3(p));
+    if (ziel) void this.steuerung.setLookAt(pos.x, pos.y, pos.z, ziel[0], ziel[1], ziel[2], false);
+  }
+  // Rad zoomt (Perspektive) zum Punkt unter dem Zeiger statt zur Ebene durch das Ziel: Kamera und Ziel rücken auf ihn
+  // zu, er bleibt im Bild stehen, jeder Schritt rückt um denselben Anteil – nah wie fern. Ohne Punkt: die Ebene
+  // durch das Ziel (wie bisher in camera-controls).
+  private radZoom(e: WheelEvent) {
+    const p = this.zoomPunkt(e);
+    if (p) this.zoomUm(p, radFaktor(e), true);
+  }
+  private zoomPunkt(e: { clientX: number; clientY: number }): THREE.Vector3 | null {
+    const pos = this.steuerung.getPosition(new THREE.Vector3(), true);
+    const ziel = this.steuerung.getTarget(new THREE.Vector3(), true);
+    const blick = ziel.clone().sub(pos).normalize();
+    const p = this.punktUnterZeiger(e);
+    if (p && p.clone().sub(pos).dot(blick) > 1e-6) return p;
+    this.strahlAmEnde(e);
+    return this.navStrahl.ray.intersectPlane(new THREE.Plane().setFromNormalAndCoplanarPoint(blick, ziel), new THREE.Vector3());
+  }
+  private zoomUm(p: THREE.Vector3, faktor: number, uebergang: boolean) {
+    const pos = this.steuerung.getPosition(new THREE.Vector3(), true);
+    const ziel = this.steuerung.getTarget(new THREE.Vector3(), true);
+    const k = zoomZumPunkt({ position: v3(pos), ziel: v3(ziel) }, v3(p), faktor, { min: this.steuerung.minDistance, max: MAX_ABSTAND });
+    void this.steuerung.setLookAt(...k.position, ...k.ziel, uebergang);
+  }
+  // Kamera-Zug mit gehaltener Taste (Ereignisse unten). Zoomen per Ziehen (Strg+Mitte, Alt+Rechts) in der Perspektive:
+  // auf den Punkt zu, der beim Wechsel zum Zoomen unter dem Zeiger lag; Richtung wie bisher (nach oben: weiter weg,
+  // 8 px = ein Schritt × 0,95)
+  private kameraZug: { zeiger: number; knopf: number; x: number; y: number; art: KameraAktion; p: THREE.Vector3 | null } | null = null;
+  // Aktion des Zugs mit den Zusatztasten des Ereignisses abgleichen; beim Wechsel den Anker an der letzten Zeigerstelle
+  // setzen (Schieben: Ziel auf die Tiefe, Zoomen: der Punkt)
+  private kameraZugArt(e: { shiftKey: boolean; ctrlKey: boolean; metaKey: boolean; altKey: boolean }) {
+    const z = this.kameraZug;
+    if (!z) return;
+    const b = mausBelegung(mausPreset.peek(), { umschalt: e.shiftKey, strg: e.ctrlKey || e.metaKey, alt: e.altKey });
+    const art = z.knopf === 1 ? b.mitte : b.rechts;
+    if (art === z.art) return;
+    z.art = art;
+    z.p = null;
+    if (this.orthoWert) return; // Ortho: camera-controls schiebt und zoomt selbst (Schieben hängt nicht von der Tiefe ab)
+    const stelle = { clientX: z.x, clientY: z.y };
+    if (art === "schieben") this.zielAnkern(stelle);
+    else if (art === "zoomen") {
+      this.fahrtAnhalten();
+      z.p = this.zoomPunkt(stelle);
+    }
+  }
+  // Laufende Kamerafahrt (Radzoom, Übergang) dort anhalten, wo sie gerade ist: Endwerte = das gezeichnete Bild.
+  // Ein Zug, der mitten in einer Fahrt beginnt, rechnet dann vom sichtbaren Bild aus, statt ans Ende zu springen.
+  private fahrtAnhalten() {
+    const pos = this.steuerung.getPosition(new THREE.Vector3(), false);
+    const ziel = this.steuerung.getTarget(new THREE.Vector3(), false);
+    if (pos.distanceToSquared(this.steuerung.getPosition(new THREE.Vector3(), true)) < 1e-18 && ziel.distanceToSquared(this.steuerung.getTarget(new THREE.Vector3(), true)) < 1e-18) return;
+    void this.steuerung.setLookAt(pos.x, pos.y, pos.z, ziel.x, ziel.y, ziel.z, false);
   }
   // Maus-Belegung gewechselt (Einstellungen): wirkt sofort
   mausNeu() {
@@ -550,7 +655,7 @@ export class Ansicht2 {
   // Alles einpassen, die Blickrichtung bleibt (wie ansicht.kamera {einpassen}). Nicht über camera-controls fitToBox:
   // das rastet die Drehung auf 90°-Schritte ein – nach dem ersten Körper, Pos1 oder dem Laden stünde die Kamera
   // waagrecht vor dem Bett (Bett von der Kante), und ein gegriffener Körper zöge dort in X/Z statt auf dem Bett
-  // (flacher Blick → senkrechte Zugebene, greifen-synthese §3.4).
+  // (flacher Blick → senkrechte Zugebene).
   alles(uebergang = true) {
     const richtung = this.steuerung.getPosition(new THREE.Vector3(), true).sub(this.steuerung.getTarget(new THREE.Vector3(), true));
     if (richtung.lengthSq() < 1e-12) richtung.set(...RICHTUNG.iso);
@@ -563,7 +668,7 @@ export class Ansicht2 {
     void this.blickSetzen(p, m, true);
   }
 
-  // ── Ortho (F13 A1) ─────────────────────────────────────────────────────
+  // ── Ortho ─────────────────────────────────────────────────────
   // Gerechnet wird immer wie mit der Perspektive (Position, Ziel, Abstand). Im Ortho steht die Kamera ORTHO_ABSTAND
   // zurück, der Abstand wird zum Maßstab: Frustumhöhe = 2·d·tan(fov/2), gezoomt über camera.zoom.
   get ortho(): boolean {
@@ -636,8 +741,8 @@ export class Ansicht2 {
     return p.clone().sub(this.kameraO.position).dot(dir) - this.kameraO.near;
   }
 
-  // Hülle der gezeichneten Objekte (alle oder diese Ids); leer, wenn nichts davon gezeichnet ist. Seit F13 (A1) ohne
-  // Bett: „Alles zeigen“ richtet sich nur nach den Objekten.
+  // Hülle der gezeichneten Objekte (alle oder diese Ids); leer, wenn nichts davon gezeichnet ist. Seit 0.8.6
+  // ohne Bett: „Alles zeigen“ richtet sich nur nach den Objekten.
   private huelle(ids?: readonly string[]): THREE.Box3 {
     const box = new THREE.Box3();
     for (const id of ids ?? this.objekte.keys()) {
@@ -768,14 +873,14 @@ export class Ansicht2 {
         this.kleineAusblenden();
         r.clear();
         r.render(this.szene, this.kamera);
-        this.ansichtsWuerfel.render(r);
+        if (this.wuerfelAn) this.ansichtsWuerfel.render(r);
       }
     }
     const png = await pngKodieren(rgba, b, h, raster ? kacheln : []);
     return { png, breite: b, hoehe: h, kamera: kamera ?? this.kameraLesen() };
   }
 
-  // F12 D4: Zugang für Prüfbilder (pruefbild.ts) – Kacheln, Ortho, Hervorheben, Schnitt, Gelenk nur fürs Bild; was
+  // Zugang für Prüfbilder (pruefbild.ts) – Kacheln, Ortho, Hervorheben, Schnitt, Gelenk nur fürs Bild; was
   // pruefbild.ts dabei ändert, nimmt es im selben Task zurück
   pruefbildZugang(): PruefbildZugang {
     return {
@@ -813,7 +918,7 @@ export class Ansicht2 {
     };
   }
 
-  // Kamera für ein Bild in der aktuellen Projektion (F13 A1: im Ortho orthografisch mit demselben Maßstab)
+  // Kamera für ein Bild in der aktuellen Projektion (im Ortho orthografisch mit demselben Maßstab)
   private bildKamera(v: "aktuell" | Voreinstellung, aspect: number, einpassen?: Einpassen): { kamera: THREE.PerspectiveCamera | THREE.OrthographicCamera; stand: KameraStand; ziel: THREE.Vector3; abstand: number } {
     const fov = this.kameraP.fov;
     let position: THREE.Vector3, ziel: THREE.Vector3;
@@ -850,7 +955,7 @@ export class Ansicht2 {
     return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height, tiefe: this.tiefeVon(this.projV.set(p[0], p[1], p[2])) };
   }
 
-  // Verdeckung (F11 A1): trifft der Strahl von der Kamera zu p vorher eine Körperfläche? Toleranz max(1e-5 · Tiefe,
+  // Verdeckung: trifft der Strahl von der Kamera zu p vorher eine Körperfläche? Toleranz max(1e-5 · Tiefe,
   // 0,01 mm); die gerade getroffene Fläche verdeckt nie (Punkte auf ihr und ihren Kanten), `ohne` (gezogene Objekte)
   // auch nicht. Druckhilfen sind durchscheinend – sie verdecken nichts.
   private verdeckStrahl = new THREE.Raycaster();
@@ -858,7 +963,7 @@ export class Ansicht2 {
     const schnittZ = this.schnittHoehe;
     if (oberhalb(schnittZ, p[2])) return true; // über dem Schnitt gibt es nichts zu fangen
     const ziel = new THREE.Vector3(...p);
-    // Ortho: paralleler Strahl aus der Nahebene (F11 A1 Fang-Verdeckung, F13 A1)
+    // Ortho: paralleler Strahl aus der Nahebene (Fang-Verdeckung)
     const von = this.orthoWert
       ? ziel.clone().addScaledVector(this.kameraO.getWorldDirection(new THREE.Vector3()), -this.tiefeVon(ziel))
       : this.kamera.position.clone();
@@ -893,7 +998,7 @@ export class Ansicht2 {
     return true;
   }
 
-  // Gestrichelte Fang-Hilfslinien (F11 A1) vom Merkpunkt bis zum Fangpunkt, in Achsfarbe (u/v: Hilfsfarbe)
+  // Gestrichelte Fang-Hilfslinien vom Merkpunkt bis zum Fangpunkt, in Achsfarbe (u/v: Hilfsfarbe)
   fangLinienSetzen(linien: readonly { a: Vec3; b: Vec3; achse: "x" | "y" | "z" | "u" | "v" }[]) {
     for (const c of [...this.fangLinien.children]) {
       this.fangLinien.remove(c);
@@ -932,7 +1037,7 @@ export class Ansicht2 {
     this.umriss.farbenSetzen(f.umrissHover, f.umrissAuswahl);
     for (const id of this.objekte.keys()) this.einfaerben(id);
     for (const e of this.vorschauEintraege) this.vorschauFaerben(e);
-    for (const [id, d] of [...this.skizzenDaten]) this.skizzeSetzen(id, d); // Skizzen färben je Element (F11 B1)
+    for (const [id, d] of [...this.skizzenDaten]) this.skizzeSetzen(id, d); // Skizzen färben je Element
   }
 
   // Tokens neu aus dem CSS lesen (Variablen am :root oder am Container der Ansicht)
@@ -963,7 +1068,7 @@ export class Ansicht2 {
 
   // Neue Geometrie für ein Objekt: es steht im Szenenstand; eine Anzeige-Lage galt der alten Geometrie (die Bindung
   // setzt sie gleich danach neu, falls sie noch gilt – anzeigeLagenSetzen)
-  // Netzkörper (G11b, `netzkoerper`): ein Mesh wie ein Körper (Hover, Auswahl, Umriss, Gizmo gleich), aber ohne
+  // Netzkörper (`netzkoerper`): ein Mesh wie ein Körper (Hover, Auswahl, Umriss, Gizmo gleich), aber ohne
   // Flächen und ohne Kanten-Tags – die Kantenlinien kommen als fertige Strecken (netzanzeige.ts, scharfe Kanten).
   koerperSetzen(id: string, netz: Netz, platzierung: Matrix4, o: { netzkoerper?: boolean; kantenSegmente?: Float32Array; huelle?: "quader" | "konvex" } = {}) {
     // Erst das gemeinsame Netz holen, dann die alte Darstellung entfernen: zeichnet der Körper dasselbe Netz neu (Farbe,
@@ -1092,7 +1197,7 @@ export class Ansicht2 {
     this.einfaerben(id);
   }
 
-  // Trimmen (F11 B5): die Teilstücke unter dem Zeiger bzw. unter dem Strich (je eine Polylinie), vorn in der
+  // Trimmen: die Teilstücke unter dem Zeiger bzw. unter dem Strich (je eine Polylinie), vorn in der
   // Fehlerfarbe; null = weg
   private trimmLinie: LineSegments2 | null = null;
   private trimmStuecke = 0;
@@ -1117,7 +1222,7 @@ export class Ansicht2 {
     if (i >= 0) this.linienMaterialien.splice(i, 1);
   }
 
-  // Skizze (F11 B1): Linien je Zustand; Hilfselemente gestrichelt; gewählte Elemente in der Auswahlfarbe
+  // Skizze: Linien je Zustand; Hilfselemente gestrichelt; gewählte Elemente in der Auswahlfarbe
   private skizzenDaten = new Map<string, SkizzenAnzeige>(); // für eine neue Farbwelt (farbenSetzen)
   skizzeSetzen(id: string, d: SkizzenAnzeige) {
     this.entfernenIntern(id);
@@ -1192,7 +1297,7 @@ export class Ansicht2 {
     this.auswahlKantenAktualisieren();
   }
 
-  // Anzeige-Lagen (Ziehen, wartende Übernahmen, Gr3): genau diese Objekte stehen woanders als im Szenenstand. Was
+  // Anzeige-Lagen (Ziehen, wartende Übernahmen): genau diese Objekte stehen woanders als im Szenenstand. Was
   // nicht mehr dabei ist, kehrt in den Szenenstand zurück. Nur Matrizen – kein Netz, kein Puffer.
   anzeigeLagenSetzen(lagen: ReadonlyMap<string, Matrix4>) {
     if (lagen.size === 0 && this.anzeigeLagen.size === 0) return; // der häufige Fall: jede Szenen- und Auswahländerung
@@ -1266,7 +1371,7 @@ export class Ansicht2 {
     return n;
   }
 
-  // Ausblenden, solange eine Vorschau das Objekt ersetzt: einzeln (vorschauErsetzt) und als Liste (G4)
+  // Ausblenden, solange eine Vorschau das Objekt ersetzt: einzeln (vorschauErsetzt) und als Liste
   ausblenden(id: string | null) {
     const alt = this.ausgeblendet;
     this.ausgeblendet = id;
@@ -1286,7 +1391,7 @@ export class Ansicht2 {
     if (d?.art === "ebene") d.name.hidden = !d.gruppe.visible;
   }
 
-  // ── Konstruktionsebenen (F11 A2) ────────────────────────────────────────────────────────────────────────────
+  // ── Konstruktionsebenen ────────────────────────────────────────────────────────────────────────────
   // Zeichnen bzw. aktualisieren; gleiche Daten bauen nichts neu (die Bindung ruft nach jeder Szenenänderung)
   ebeneSetzen(id: string, b: EbenenBild) {
     const schluessel = JSON.stringify([b.ebene, b.mitte, b.groesse, !!b.verwaist]);
@@ -1391,7 +1496,7 @@ export class Ansicht2 {
     return best;
   }
 
-  // G4: mehrere Vorschaukörper, je mit Matrix und Stil (Hilfsfarben aus den Tokens). Gleiches Netz und gleicher Stil
+  // mehrere Vorschaukörper, je mit Matrix und Stil (Hilfsfarben aus den Tokens). Gleiches Netz und gleicher Stil
   // an derselben Stelle bleiben stehen und bekommen nur die neue Matrix – eine Kopie, die der Maus folgt, kostet je
   // Bild nur Matrizen.
   vorschauListeSetzen(neu: readonly { netz: Netz; matrix: Matrix4 | null; stil: VorschauStil }[]) {
@@ -1453,7 +1558,7 @@ export class Ansicht2 {
     (this.achsLinie.material as LineMaterial).color.setHex(farbe);
   }
 
-  // Drehen (F11 A3): Sektor als Strecken (je zwei Punkte) in der Farbe der Drehachse; null = keiner
+  // Drehen: Sektor als Strecken (je zwei Punkte) in der Farbe der Drehachse; null = keiner
   sektorSetzen(s: { achse: "x" | "y" | "z"; strecken: readonly Vec3[] } | null) {
     this.linienAktualisieren(this.sektorLinie, s ? s.strecken.flat() : []);
     if (s) (this.sektorLinie.material as LineMaterial).color.setHex(s.achse === "x" ? this.farben.achseX : s.achse === "y" ? this.farben.achseY : this.farben.achseZ);
@@ -1504,7 +1609,7 @@ export class Ansicht2 {
     }
   }
 
-  // F9: farbige Hilfslinien – Farbe aus den Tokens je Rolle (hilfen.ts HilfsFarbe)
+  // farbige Hilfslinien – Farbe aus den Tokens je Rolle (hilfen.ts HilfsFarbe)
   farbigeLinienSetzen(linien: readonly HilfsLinie[]) {
     for (const c of [...this.hilfen.children]) if (c.userData.farbig) {
       this.hilfen.remove(c);
@@ -1714,8 +1819,8 @@ export class Ansicht2 {
       mod: { umschalt: this.umschalt, strg: this.strg, alt: this.alt },
     };
     // Bewegung (Ziehen, G): nur der Punkt auf der Achse bzw. der Zugebene – kein Körper-Pick (Fang an fremden Punkten
-    // kommt mit G10). Kein Messwert, wenn der Strahl die Ebene nicht schneidet bzw. fast entlang der Achse blickt
-    // (dort bestimmten wenige Pixel Hunderte Millimeter, K3) – dann fehlt roh, der Wert bleibt stehen.
+    // kommt später). Kein Messwert, wenn der Strahl die Ebene nicht schneidet bzw. fast entlang der Achse blickt
+    // (dort bestimmten wenige Pixel Hunderte Millimeter) – dann fehlt roh, der Wert bleibt stehen.
     if (this.zugEbene) {
       const a = this.achse;
       const u = new THREE.Vector3(...(a ? a.ursprung : this.zugEbene.ursprung));
@@ -1764,7 +1869,7 @@ export class Ansicht2 {
       t.p = linie.p;
       return t;
     }
-    // Rahmen einer Konstruktionsebene (6 px) – vor einem Körper nur, wenn er davor liegt (F11 A2), und nicht hinter der
+    // Rahmen einer Konstruktionsebene (6 px) – vor einem Körper nur, wenn er davor liegt, und nicht hinter der
     // Füllung einer anderen Ebene, die hier gälte (kein Körper, keine Region im Strahl): Wer mitten auf eine schräge
     // Ebene klickt, zeichnet auf ihr, auch wenn der Rahmen einer tieferen Ebene durchscheint
     const ebenenTreffer = (id: string, p: Vec3, d: EbenenDarstellung) => {
@@ -1819,12 +1924,13 @@ export class Ansicht2 {
     return t;
   }
 
-  // Treffer mit Schnitt (F14 B5): was über dem Schnitt liegt, ist weg und wird übergangen; der Deckel ist nicht treffbar,
+  // Treffer mit Schnitt: was über dem Schnitt liegt, ist weg und wird übergangen; der Deckel ist nicht treffbar,
   // der Strahl meint den Körper dahinter. Steckt der Strahl hinter der Schnittebene im Körper (er trat über dem Schnitt
   // ein), ist der Treffer die Schnittfläche selbst: ein Treffer auf der Ebene am Körper, ohne Fläche. Dafür trifft der
   // Strahl Körper doppelseitig und ohne „nur der erste Treffer“.
-  private schnittTreffer(meshes: THREE.Object3D[], z: number): SchnittHit[] {
-    const r = this.raycaster as THREE.Raycaster & { firstHitOnly?: boolean };
+  private schnittTreffer(meshes: THREE.Object3D[], z: number, strahl: THREE.Raycaster = this.raycaster): SchnittHit[] {
+    const r = strahl as THREE.Raycaster & { firstHitOnly?: boolean };
+    const vorher = r.firstHitOnly;
     const seiten = new Map<THREE.Material, THREE.Side>();
     for (const m of meshes) {
       const mat = (m as THREE.Mesh).material as THREE.Material;
@@ -1838,7 +1944,7 @@ export class Ansicht2 {
     try {
       alle = r.intersectObjects(meshes, false);
     } finally {
-      r.firstHitOnly = true;
+      r.firstHitOnly = vorher;
       for (const [mat, seite] of seiten) mat.side = seite;
     }
     const ray = r.ray;
@@ -1856,7 +1962,9 @@ export class Ansicht2 {
         drin.set(h.object, ueber);
         if (!ueber) aus.push(h);
       } else if (ueber) drin.set(h.object, false);
-      else if (drin.get(h.object)) {
+      else if (drin.get(h.object) || (!drin.has(h.object) && oberhalb(z, ray.origin.z))) {
+        // (zweiter Fall: erster Treffer am Körper ist eine Rückseite – der Strahl beginnt in ihm, über dem Schnitt;
+        // so steht die Kamera, wenn man nah an die Schnittfläche heranzoomt)
         drin.set(h.object, false);
         const k = strahlAufSchnitt([ray.origin.x, ray.origin.y, ray.origin.z], [ray.direction.x, ray.direction.y, ray.direction.z], z);
         if (k && k.t < h.distance) aus.push({ distance: k.t, point: new THREE.Vector3(...k.p), object: h.object, kappe: true });
@@ -1870,7 +1978,7 @@ export class Ansicht2 {
     const mx = e.clientX - r.left, my = e.clientY - r.top;
     const a = new THREE.Vector3(), b = new THREE.Vector3();
     let best: { art: TrefferArt; objekt: string; tag?: Tag; p: Vec3; tiefe: number; d: number; vorn?: boolean } | null = null;
-    // vorn: Elemente der aktiven Skizze (F11 B1) gewinnen gegen alles, was nicht auch vorn ist
+    // vorn: Elemente der aktiven Skizze gewinnen gegen alles, was nicht auch vorn ist
     const pruefen = (id: string, art: TrefferArt, tag: Tag | undefined, p: Float32Array, m: THREE.Matrix4, vorn = false) => {
       for (let i = 0; i + 5 < p.length; i += 3) {
         a.set(p[i], p[i + 1], p[i + 2]).applyMatrix4(m);
@@ -1927,10 +2035,10 @@ export class Ansicht2 {
       if (e.button === 2 && rechtsFuerKamera(mausPreset.peek())) return; // Plasticity: rechte Taste dreht die Kamera
       if (e.button !== 0 && e.button !== 2) return; // mittlere Taste: Kamera
       const t0 = e.button === 0 ? this.treffer(e) : null;
-      const neu = { zeiger: e.pointerId, knopf: e.button, x: e.clientX, y: e.clientY, griff: null as GriffArt | DirektArt | null, t0, mod: this.modJetzt(), phase: "offen" as "offen" | "zug" | "rechteck" | "klick" | "verbraucht" };
+      const neu = { zeiger: e.pointerId, knopf: e.button, x: e.clientX, y: e.clientY, griff: null as GriffArt | DirektArt | null, t0, mod: this.modJetzt(), phase: "offen" as DruckPhase };
       if (e.button === 0) {
         el.setPointerCapture(e.pointerId);
-        // Klick in den Ansichtswürfel dreht die Ansicht (eigener Hörer unten) – kein Klick, kein Zug, Auswahl bleibt (K6)
+        // Klick in den Ansichtswürfel dreht die Ansicht (eigener Hörer unten) – kein Klick, kein Zug, Auswahl bleibt
         if (this.imWuerfel(e)) neu.phase = "verbraucht";
         else neu.griff = this.gizmoTreffer(e);
       }
@@ -1967,8 +2075,15 @@ export class Ansicht2 {
             this.griffeHervorheben(null, d.griff);
             this.hoverSetzen({});
             this.renderer.domElement.style.cursor = "grabbing";
-          } else if (d.griff && d.phase !== "klick") d.phase = "verbraucht"; // Griff ohne Zug: nie Rechteck, nie Klick (K1)
+          } else if (d.griff && d.phase !== "klick") d.phase = "verbraucht"; // Griff ohne Zug: nie Rechteck, nie Klick
         }
+      }
+      if (d.phase === "kamera") {
+        // Drehen wie camera-controls mit der Maus (eine Bildhöhe = eine Umdrehung); Touch dreht camera-controls selbst
+        const v = d.vorher ?? { x: d.x, y: d.y };
+        d.vorher = { x: e.clientX, y: e.clientY };
+        const h = this.renderer.domElement.clientHeight || 1;
+        if (e.pointerType !== "touch") void this.steuerung.rotate((-2 * Math.PI * (e.clientX - v.x)) / h, (-2 * Math.PI * (e.clientY - v.y)) / h, false);
       }
       if (d.phase === "rechteck") {
         const r = this.container.getBoundingClientRect();
@@ -2002,10 +2117,73 @@ export class Ansicht2 {
     window.addEventListener("keydown", this.modTaste);
     window.addEventListener("keyup", this.modTaste);
     el.addEventListener("pointerdown", (e) => {
+      // Kamera-Zug mit der mittleren (bzw. in Plasticity der rechten) Taste. Was er tut, richtet sich bei jeder
+      // Bewegung nach den gerade gehaltenen Zusatztasten – wie camera-controls, das seine Aktion auch je Bewegung neu
+      // liest: wird er zum Schieben, kommt das Ziel auf die Tiefe unter dem Zeiger, zum Zoomen (Perspektive) zoomt die
+      // Ansicht selbst auf den Punkt unter dem Zeiger (camera-controls hat dafür keine Aktion, kameraTasten)
+      if ((e.button !== 1 && e.button !== 2) || this.beendet || !this.steuerung.enabled) return;
+      if (e.button === 2 && !rechtsFuerKamera(mausPreset.peek())) return;
+      this.kameraZug = { zeiger: e.pointerId, knopf: e.button, x: e.clientX, y: e.clientY, art: "keine", p: null };
+      this.kameraZugArt(e);
+      try {
+        el.setPointerCapture(e.pointerId); // der Zug geht über den Rand der Leinwand weiter
+      } catch {
+        // Zeiger schon wieder weg (oder nachgebaut): ohne Einfangen
+      }
+    });
+    el.addEventListener("pointermove", (e) => {
+      const z = this.kameraZug;
+      if (!z || e.pointerId !== z.zeiger) return;
+      if ((e.buttons & (z.knopf === 1 ? 4 : 2)) === 0) {
+        this.kameraZug = null; // Taste ohne pointerup losgelassen
+        return;
+      }
+      this.kameraZugArt(e); // vor camera-controls (das hört am Dokument): Anker steht, bevor es schiebt
+      const dy = z.y - e.clientY;
+      z.x = e.clientX;
+      z.y = e.clientY;
+      if (z.art === "zoomen" && z.p && dy !== 0) this.zoomUm(z.p, Math.pow(0.95, -dy / 8), false);
+    });
+    const kameraZugEnde = (e: PointerEvent) => {
+      if (this.kameraZug && e.pointerId === this.kameraZug.zeiger && (e.type !== "pointerup" || e.button === this.kameraZug.knopf)) this.kameraZug = null;
+    };
+    el.addEventListener("pointerup", kameraZugEnde);
+    el.addEventListener("pointercancel", kameraZugEnde);
+    el.addEventListener("lostpointercapture", kameraZugEnde);
+    el.addEventListener("pointerdown", (e) => {
       // Klick in den Ansichtswürfel dreht die Ansicht
       if (e.button === 0 && this.imWuerfel(e)) (this.ansichtsWuerfel as unknown as { handleClick(e: PointerEvent): boolean }).handleClick(e);
     });
+    // Rad vor camera-controls (Einfangphase am Container): nur Touchpad-Wischen im Maus-Preset „einfach“ dreht bzw. schiebt,
+    // alles andere (Mausrad, Zange) geht unberührt weiter und zoomt wie bisher. Nur Ereignisse über der Leinwand selbst:
+    // Listen, Karten und Panels im Container scrollen ihren Inhalt
+    this.container.addEventListener("wheel", this.radVorab, { capture: true, passive: false });
   }
+
+  private radVorab = (e: WheelEvent) => {
+    if (this.beendet || !this.steuerung.enabled) return;
+    const ueberLeinwand = e.target === this.renderer.domElement;
+    const art = radEingriff(mausPreset.peek(), e, ueberLeinwand);
+    if (!art) {
+      // Zoomen: in der Perspektive selbst zum Punkt unter dem Zeiger; im Ortho zoomt camera-controls (camera.zoom zum Zeiger)
+      if (!ueberLeinwand || this.orthoWert) return;
+      e.preventDefault();
+      e.stopPropagation();
+      this.radZoom(e);
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    const h = this.renderer.domElement.clientHeight || 1;
+    if (art === "drehen") void this.steuerung.rotate((-2 * Math.PI * e.deltaX) / h, (-2 * Math.PI * e.deltaY) / h, false);
+    else {
+      // Touchpad-Schieben: zu Beginn jeder Wischgeste das Ziel auf die Tiefe unter dem Zeiger (sonst kriecht es nah dran)
+      if (e.timeStamp - this.letzterWisch > 250) this.zielAnkern(e);
+      this.letzterWisch = e.timeStamp;
+      const mmJePixel = this.sichtHoehe() / h;
+      void this.steuerung.truck(e.deltaX * mmJePixel, e.deltaY * mmJePixel, false);
+    }
+  };
 
   // Tasten aus einem Zeigerereignis übernehmen (die echte Lage, falls ein keyup am Fenster vorbeiging)
   private modAus(e: { shiftKey: boolean; ctrlKey: boolean; metaKey: boolean; altKey: boolean }) {
@@ -2021,7 +2199,7 @@ export class Ansicht2 {
   }
 
   // Ende eines Drucks: Zug → onZugEnde mit dem Treffer AUS DEM LOSLASSEN (synchron, nicht aus dem letzten Bild);
-  // Rechteck → Auswahl; Griff ohne Zug → Zahleneingabe (nie ein Klick, K1); sonst Klick bzw. Rechtsklick
+  // Rechteck → Auswahl; Griff ohne Zug → Zahleneingabe (nie ein Klick); sonst Klick bzw. Rechtsklick
   private loslassen(e: PointerEvent) {
     const d = this.druck;
     if (!d) return;
@@ -2036,6 +2214,7 @@ export class Ansicht2 {
         this.rechteck.hidden = true;
         this.onRechteck?.({ x: d.x, y: d.y }, { x: e.clientX, y: e.clientY }, mod);
         break;
+      case "kamera":
       case "verbraucht":
         break;
       default:
@@ -2078,7 +2257,19 @@ export class Ansicht2 {
     return this.druck?.phase === "zug";
   }
 
+  // Achsen-Kugeln unten rechts zeigen (Vorgabe). Aus, wenn die Oberfläche einen eigenen Würfel darüberlegt
+  // (Anordnung „Geführt“): dann zeichnet die Ansicht sie nicht, und ein Druck in die Ecke ist ein normaler Druck.
+  // Bilder (bildAufnehmen, Prüfbilder) zeichnen sie weiter.
+  private wuerfelAn = true;
+  get wuerfelZeigen(): boolean {
+    return this.wuerfelAn;
+  }
+  set wuerfelZeigen(an: boolean) {
+    this.wuerfelAn = an;
+  }
+
   private imWuerfel(e: { clientX: number; clientY: number }) {
+    if (!this.wuerfelAn) return false;
     const g = this.wuerfelBereich();
     return e.clientX >= g.x && e.clientY >= g.y;
   }
@@ -2114,7 +2305,7 @@ export class Ansicht2 {
     return this.raycaster;
   }
 
-  // Das Gizmo geht vor (seine Griffe liegen im Bild oft über der Oberseite); dann Wandpfeil und Kantengriff (F13 A4/A6)
+  // Das Gizmo geht vor (seine Griffe liegen im Bild oft über der Oberseite); dann Wandpfeil und Kantengriff
   // – beide vor dem Körper. Steht der Wandpfeil koaxial über dem Z-Pfeil, greift man ihn an seinem oberen Teil.
   private gizmoTreffer(e: { clientX: number; clientY: number }): GriffArt | DirektArt | null {
     if (this.befehlAktiv) return null;
@@ -2127,7 +2318,7 @@ export class Ansicht2 {
     this.direkt.hervorheben(istDirekt(hover) ? hover : null, istDirekt(aktiv) ? aktiv : null);
   }
 
-  // F13 A4/A6: Wandpfeil bzw. Kantengriff setzen (die Bindung entscheidet, wo) – null blendet aus
+  // Wandpfeil bzw. Kantengriff setzen (die Bindung entscheidet, wo) – null blendet aus
   direktSetzen(art: DirektArt, ziel: DirektZiel | null) {
     this.direkt.setzen(art, ziel);
     this.direkt.groesseAnpassen(this.kamera, this.orthoWert ? this.sichtHoehe() / 2 : undefined, this.schnittHoehe);
@@ -2136,7 +2327,7 @@ export class Ansicht2 {
     return this.direkt.zielVon(art);
   }
 
-  // Das Gizmo gehört zum Körper- und Kurven-Modus (greifen-synthese §3.5) – im Flächen-/Kanten-Modus wird nie gezogen
+  // Das Gizmo gehört zum Körper- und Kurven-Modus – im Flächen-/Kanten-Modus wird nie gezogen
   private gizmoModus() {
     return this.modus === "koerper" || this.modus === "kurve";
   }
@@ -2165,14 +2356,14 @@ export class Ansicht2 {
   }
 
   // Weltpunkte der Gizmo-Griffe (für Tests/Fernsteuerung); null, wenn das Gizmo nicht sichtbar ist. Ringe: Mitte der
-  // vorderen Hälfte (F11 A3), Würfel: seine Mitte
+  // vorderen Hälfte, Würfel: seine Mitte
   gizmoPunkte(): Record<GriffArt, Vec3> | null {
     if (!this.gizmo.gruppe.visible) return null;
     const arten: GriffArt[] = ["x", "y", "z", "xy", "xz", "yz", "rx", "ry", "rz", "skal"];
     return Object.fromEntries(arten.map((a) => [a, v3(this.gizmo.griffPunkt(a))])) as Record<GriffArt, Vec3>;
   }
 
-  // Mitte der Hülle der angezeigten Objekte (Drehpunkt der Drehringe, F11 A3); null ohne gezeichnete
+  // Mitte der Hülle der angezeigten Objekte (Drehpunkt der Drehringe); null ohne gezeichnete
   auswahlMitte(ids: readonly string[]): Vec3 | null {
     const box = new THREE.Box3();
     for (const id of ids) {
@@ -2184,7 +2375,7 @@ export class Ansicht2 {
 
   // Tiefster Punkt (Welt-z) der gezeichneten Objekte, wenn sie zusätzlich um m bewegt würden – aus den Punkten ihres
   // Anzeige-Netzes bzw. ihrer Polylinien, auf die Anzeige-Toleranz genau (Drehen um X/Y hält die Auswahl damit schon in
-  // der Vorschau auf dem Boden, F11 A3; das Ergebnis rechnet der Kern exakt). null ohne gezeichnete.
+  // der Vorschau auf dem Boden; das Ergebnis rechnet der Kern exakt). null ohne gezeichnete.
   minZ(ids: readonly string[], m: Matrix4): number | null {
     let z = Infinity;
     for (const id of ids) {
@@ -2203,7 +2394,7 @@ export class Ansicht2 {
   }
 
   // ── Zeichnen ───────────────────────────────────────────────────────────
-  // Cursor über einem Treffer (greifen-synthese §3.2): grab über Griff und greifbarem Körper, not-allowed über einem
+  // Cursor über einem Treffer: grab über Griff und greifbarem Körper, not-allowed über einem
   // gesperrten; grabbing setzt der Zug selbst. Während eines Befehls bleibt er normal (Klicks sind dort Punkte).
   private cursorFuer(t: Treffer, griff: GriffArt | DirektArt | null): string {
     if (griff) return "grab";
@@ -2218,7 +2409,7 @@ export class Ansicht2 {
     const dt = this.uhr.update().getDelta();
     this.kameraBewegt = this.steuerung.update(dt);
     // Rad, Kamerafahrt: unter der stehenden Maus liegt etwas anderes – beim Ziehen (und G) gilt der Punkt auf der
-    // Zugebene unter der stehenden Maus neu (greifen-synthese §3.3: „Ein Kamerazoom rechnet mit dem letzten Zeiger neu“)
+    // Zugebene unter der stehenden Maus neu („Ein Kamerazoom rechnet mit dem letzten Zeiger neu“)
     if (this.kameraBewegt) {
       if (this.bewegungLaeuft()) this.neuAuswerten();
       else this.hoverNeu();
@@ -2226,7 +2417,7 @@ export class Ansicht2 {
     this.gizmoAktualisieren();
     this.ebenenNamenSetzen();
     this.bodenNachfuehren();
-    // Zeiger je Bild gebündelt: im Zug nur der Punkt auf der Zugebene an die Bindung (gemessen, E12), sonst Hover,
+    // Zeiger je Bild gebündelt: im Zug nur der Punkt auf der Zugebene an die Bindung (gemessen), sonst Hover,
     // Cursor und Punkt; während eines anderen Drucks (Rechteck, Klick) bleibt die Bewegung liegen bis zum Loslassen
     if (this.letzteBewegung && this.druck?.phase === "zug") {
       const e = this.letzteBewegung;
@@ -2262,10 +2453,10 @@ export class Ansicht2 {
       this.gizmo.gruppe.visible = true;
       r.render(this.gizmo.gruppe, this.kamera);
     }
-    // Direkte Griffe (F13 A4/A6) immer obenauf – auch über Umriss und Gizmo
+    // Direkte Griffe immer obenauf – auch über Umriss und Gizmo
     if (this.direkt.sichtbar) r.render(this.direkt.gruppe, this.kamera);
     if (this.ansichtsWuerfel.animating) this.ansichtsWuerfel.update(dt);
-    this.ansichtsWuerfel.render(r);
+    if (this.wuerfelAn) this.ansichtsWuerfel.render(r);
     bildGezeichnet(start, performance.now(), r.info.render);
     this.bildNr++;
   }
@@ -2342,7 +2533,7 @@ export class Ansicht2 {
     this.linealGroesse = "";
   }
 
-  // ── Schnitt (F14 B5) ───────────────────────────────────────────────────
+  // ── Schnitt ───────────────────────────────────────────────────
   // Höhe der Schnittebene (null = kein Schnitt). Wirkt im nächsten Bild; Treffer und Griffe richten sich danach.
   schnittSetzen(z: number | null) {
     this.schnittZ = z !== null && Number.isFinite(z) ? z : null;
@@ -2391,7 +2582,7 @@ export class Ansicht2 {
     this.schnittWar = an;
   }
 
-  // ── Boden: Raster, Lineal, Stufe (F13 A1) ──────────────────────────────
+  // ── Boden: Raster, Lineal, Stufe ──────────────────────────────
   // Je Bild: Raster ans Ziel (CPU nur ein paar Uniforms). Das Lineal rechnet nur, wenn sich Kamera oder Größe geändert
   // haben, und meldet nur einen neuen Stand.
   private linealGroesse = "";
@@ -2501,6 +2692,7 @@ export class Ansicht2 {
     window.removeEventListener("keydown", this.modTaste);
     window.removeEventListener("keyup", this.modTaste);
     window.removeEventListener("blur", this.fensterWeg);
+    this.container.removeEventListener("wheel", this.radVorab, { capture: true });
     this.vorschauEintraege = []; // ihre Gruppen entsorgt entsorgen(this.szene)
     this.gizmo.entsorgen();
     this.direkt.entsorgen();

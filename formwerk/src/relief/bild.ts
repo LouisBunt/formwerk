@@ -1,4 +1,4 @@
-// Graubilder fürs Bild-Relief (BR v1): Testbilder (rein), Dekodieren (nur Oberfläche: createImageBitmap + Canvas),
+// Graubilder fürs Bild-Relief (v1): Testbilder (rein), Dekodieren (nur Oberfläche: createImageBitmap + Canvas),
 // Umrechnen aufs Gitter des Reliefs, Glätten und Tonwerte. Ohne Kern.
 //
 // Umrechnen: Verkleinern mittelt über die Fläche (jedes Quellpixel geht mit seinem überdeckten Anteil ein – die Summe

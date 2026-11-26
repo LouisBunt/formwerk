@@ -1,12 +1,11 @@
-// F6b: reine Passgeometrie. Seit F13 (0.8.6, druckerfrei): Spiel radial und axial sind Parameter (Passung eng/normal/
+// reine Passgeometrie. Seit 0.8.6 (druckerfrei): Spiel radial und axial sind Parameter (Passung eng/normal/
 // lose setzt beide: 0,15/0,2/0,3), die Nasenmaße kommen aus den Startwerten (STARTWERTE.bajonett, Bestand der 0,4er),
 // Höhen gelten wie eingegeben (kein Schichtraster), Probering und Bett-Prüfung entfallen. Alte Projekte, deren Profil
-// andere Formmaße hatte (Bear CHT 1,0, gerasterte Nasen), behalten sie im verborgenen Parameter `form` (Migration).
+// andere Formmaße hatte (Düse 1,0, gerasterte Nasen), behalten sie im verborgenen Parameter `form` (Migration).
 import { z } from "zod";
-import { altRasterOderStandard, altWert, type MigrationsKontext } from "../daten/migration.ts";
-import { STARTWERTE } from "../daten/startwerte.ts";
-import { drehprofilAusEcken, type DrehProfil, type P2 } from "./drehprofil.ts";
-import type { Parameter, PlanErgebnis } from "../erzeuger/typen.ts";
+import { altRasterOderStandard, altWert, type MigrationsKontext, STARTWERTE } from "../api/daten.ts";
+import { type DrehProfil, drehprofilAusEcken, type P2 } from "../api/geometrie.ts";
+import type { Parameter, PlanErgebnis } from "../api/erzeuger.ts";
 
 export const BAJONETT_VERSION = 2;
 export const B = STARTWERTE.bajonett;
@@ -17,7 +16,7 @@ export const PASSUNG_SPIEL: Readonly<Record<"eng" | "normal" | "lose", { spiel: 
 });
 export const BAJONETT_KOPPLUNG = { passung: PASSUNG_SPIEL };
 
-// Formmaße aus dem Profil (F13 Review „Geometrie bleibt“): die Startwerte, für alte Projekte die Werte von damals.
+// Formmaße aus dem Profil (Regel „Geometrie bleibt“): die Startwerte, für alte Projekte die Werte von damals.
 // `form` ist JSON {Feld: Wert} mit den abweichenden Feldern – nur die Migration setzt es, die Info nennt es.
 export const FORM_FELDER = ["nasenTiefe", "nasenHoehe", "nasenLage", "halsWand", "verankerung", "restWand", "stegMin", "randMin", "rastSanft", "rastFest", "rastRadius", "minWand"] as const;
 type FormFeld = (typeof FORM_FELDER)[number];
@@ -140,7 +139,7 @@ function rechnen(p: BajonettParameter): PlanErgebnis<BajonettPlan> {
   return { ok:true, plan, info:[{name:"Passung", wert:`Spiel r/t/z ${de(sr, 2)} / ${de(sr, 2)} / ${de(sz, 2)} mm · θmax ${de(winkelMax, 1)}° · Axialspiel ${de(sz+sz/cos, 2)} mm`}, ...(alt.length ? [{ name: "aus 0.8 übernommen", wert: alt.join(" · ") }] : [])], hinweise };
 }
 
-// ── Migration v1 → v2 (F13 §D2) ──────────────────────────────────────────────────────────────────────────────
+// ── Migration v1 → v2 ──────────────────────────────────────────────────────────────────────────────
 // spiel ← passung.spielGleiten · f, spielAxial ← max(s/2; s·f) (f eng 0,7 · normal 1 · lose 1,4; s = Schicht „wie
 // gebaut“). Mit „Z ins Schichtraster“ frieren Halshöhe (samt Anhebung auf die Mindesthöhe), Deckplatte und Einführung
 // gerastert ein; Probering und zRaster entfallen (Probe-Teile werden flach). Gesperrte Passmaße („fest.passung“) folgen.

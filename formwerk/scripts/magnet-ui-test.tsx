@@ -1,4 +1,4 @@
-// F6a: die tatsächlichen G2-Seitenfelder als HTML prüfen, ohne Electron. Seit F13 (druckerfrei): Spiel, Luft und
+// Magnet: die tatsächlichen Seitenfelder als HTML prüfen, ohne Electron. Seit 0.8.6 (druckerfrei): Spiel, Luft und
 // Decke im Abschnitt „Passung“ (eingeklappt, Werte mit Startwert), keine Drucker-, Material- oder Profilwahl.
 import assert from "node:assert/strict";
 import { render } from "preact-render-to-string";
@@ -23,7 +23,7 @@ for (const werte of [p, { ...p, g: "eigen", u: "magnet" as const }]) {
   einstellen("abschnitteOffen", []);
   const { f, html } = panel(werte);
   for (const text of ["Art A", "Sockel", "Gegenstück", "Passung"]) assert.ok(html.includes(text), text);
-  for (const text of ["Slicer-Profil", "Drucker", "Material", "Abdeckung (0 = Profil)"]) assert.ok(!html.includes(text), `${text} gibt es seit F13 nicht mehr`);
+  for (const text of ["Slicer-Profil", "Drucker", "Material", "Abdeckung (0 = Profil)"]) assert.ok(!html.includes(text), `${text} gibt es seit 0.8.6 nicht mehr`);
   // Passung eingeklappt: Titel als Knopf, Felder erst aufgeklappt
   assert.equal(aufgeklappt(html, "Passung"), "false");
   assert.ok(!html.includes('data-testid="feld-spiel"'), "eingeklappt ohne Felder");

@@ -112,8 +112,8 @@ function feinesNetzVon(kern: KernV2, h: Handle): Promise<Netzchen> {
 // ein eigener Speicher so groß wie große Szenen – der Info-Speicher (app/infos.ts) ist nach Größe begrenzt, bei vielen
 // großen Teilen verfehlte die Breitphase sonst jedes Mal. Woher: schon bekannte Info, die gemerkte Hülle aus Info oder
 // gezeichnetem Netz (app/infos.ts, ± ihre Toleranz – auch die grob gezeichneten Importe großer Baugruppen), das
-// Anzeige-Netz der Ansicht (± Sehne), sonst `info` im Kern (bei vielen Flächen der teure Teil: ≈ 100 ms für eine Platte
-// mit 100 Bohrungen).
+// Anzeige-Netz der Ansicht (± Sehne), sonst `huelle` im Kern (seit 1.2: ≈ 1 ms; `info` brauchte bei vielen Flächen
+// ≈ 100 ms für eine Platte mit 100 Bohrungen).
 type Huelle = { min: Vec3; max: Vec3 };
 const HUELLEN_MAX = 20_000;
 const huellenAblagen = new WeakMap<KernV2, Map<Handle, Promise<Huelle>>>();
@@ -134,7 +134,7 @@ function lokaleHuelle(kern: KernV2, h: Handle): Promise<Huelle> {
     : l
       ? { min: l.min.map((v) => v - l.toleranz) as Vec3, max: l.max.map((v) => v + l.toleranz) as Vec3 }
       : anzeigeHuelle(h);
-  const p = sofort ? Promise.resolve(sofort) : kern.anfrage("info", { handle: h }).then((x) => ({ min: x.min, max: x.max }));
+  const p = sofort ? Promise.resolve(sofort) : kern.anfrage("huelle", { handle: h }).then((x) => ({ min: x.min, max: x.max }));
   const ablage = a;
   ablage.set(h, p);
   p.catch(() => ablage.get(h) === p && ablage.delete(h));
@@ -237,7 +237,7 @@ export async function kollisionenSzene(s: Szene, a: KollisionsAuftrag, r: Kollis
         .filter((x): x is { f: RohBefund; rang: number } => x.rang !== null)
         .sort((x, y) => x.rang - y.rang || Number(y.f.durchdringung) - Number(x.f.durchdringung) || (y.f.tiefe ?? 0) - (x.f.tiefe ?? 0) || x.f.abstand - y.f.abstand);
       const liste = gereiht.map((x) => x.f);
-      // Was knapp ist und unbestätigt bleibt (Budget, Kernfehler), sagt der Bericht (API-Review 1.1)
+      // Was knapp ist und unbestätigt bleibt (Budget, Kernfehler), sagt der Bericht
       zaehlen = () => (unsicher = gereiht.filter((x) => x.rang === 0 && !exakte.has(x.f)).length);
       for (const [nr, f] of liste.entries()) {
         weiter();

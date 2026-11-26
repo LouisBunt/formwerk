@@ -1,4 +1,4 @@
-// Spiegeln und Muster (F13 A7) – gegen den Kern, wie per Fern bedient. Sollwerte analytisch:
+// Spiegeln und Muster – gegen den Kern, wie per Fern bedient. Sollwerte analytisch:
 // Spiegeln
 //   1. L-Profil (0,0)…(30,20) hochgezogen 10, an X durch x = 15, kopie=aus → Ecke (5, 20) ↦ (25, 20), V 2 250, det −1
 //   2. Ohne Angabe (Standard Kopie) an der Fläche bei x = 0 → Original bleibt, Kopie-Hülle x −30 … 0
@@ -23,6 +23,7 @@ import { methodenSzeneAnmelden, objektGeometrie } from "../src/fern/methoden-sze
 import type { BefehlErgebnis } from "../src/fern/protokoll.ts";
 import { ausfuehren } from "../src/fern/verteiler.ts";
 import type { KernV2, Vec3 } from "../src/kern2/protokoll.ts";
+import { netzAnlegen } from "../src/netz/objekte.ts";
 import type { SzObjekt } from "../src/szene/szene.ts";
 import { musterMatrizen, musterSchritt, spiegelMatrix } from "../src/werkzeuge/anordnen.ts";
 import { exportDaten } from "../src/werkzeuge/export.ts";
@@ -147,6 +148,75 @@ await test("Spiegeln 4: Quader-Erzeuger gespiegelt → gesperrt mit Grund (das O
   const b = bearbeitbar(objekt(r.neu[0]));
   assert.equal(b.ok, false);
   assert.match((b as { grund: string }).grund, /gespiegelt/);
+});
+
+// Entscheidung zur Alltagssprache: Werkstatt, Werkbank und Klassisch behalten ihre Wörter, „Geführt“ sagt „STL-Teil“
+await test("Meldungen zu Netzkörpern: ohne Auswahl, Schale, Muster mit Vereinen – die Werkstatt sagt „Netzkörper“ wie bisher, „Geführt“ „STL-Teil“", async () => {
+  const { anordnungSetzen } = await import("../src/app/ui/anordnung.ts");
+  await neu();
+  const netz = await netzAnlegen("Würfel", new Float32Array([0, 0, 0, 10, 0, 0, 0, 10, 0]));
+  const text = async (id: string, antworten: string[], objekte?: string[]) => {
+    try {
+      await rufen("befehl.ausfuehren", { id, antworten, ...(objekte && { auswahl: { objekte, teile: [] } }) });
+    } catch (e) {
+      const d = (e as { daten?: { text?: string } }).daten;
+      return d?.text ?? (e as Error).message;
+    }
+    return assert.fail(`${id}: hätte ablehnen müssen`);
+  };
+  const texte = async () => [
+    await text("transform.spiegeln", ["ebene=x", "fertig"], []),
+    await text("transform.muster", ["art=linear", "richtung=x", "anzahl=2", "abstand=15", "vereinen=an", "fertig"], [netz]),
+    await text("bearbeiten.schale", ["2"], [netz]),
+  ];
+  try {
+    anordnungSetzen("werkstatt");
+    assert.deepEqual(await texte(), [
+      "Erst Objekte auswählen (Körper, Netzkörper, Kurven)",
+      "Netzkörper vereinen: über Netz-Boolean (erst Kopien, dann Netz → Boolean)",
+      "Netzkörper: Schale geht nur mit Körpern",
+    ]);
+    anordnungSetzen("gefuehrt");
+    assert.deepEqual(await texte(), [
+      "Erst Objekte auswählen (Körper, STL-Teile, Kurven)",
+      "STL-Teile vereinen: erst die Kopien anlegen, dann die STL-Teile verbinden (Befehl „STL-Teile verbinden oder abziehen“)",
+      "STL-Teil: Schale geht nur mit Körpern",
+    ]);
+  } finally {
+    anordnungSetzen("werkstatt");
+  }
+});
+
+await test("Anordnung „Geführt“: Spiegeln und Muster sagen Hilfsebene, änderbare Maße und „STL-Teile verbinden oder abziehen“ – die Werkstatt behält Konstruktionsebene, Erzeuger und Netz-Boolean", async () => {
+  const { anordnungSetzen } = await import("../src/app/ui/anordnung.ts");
+  const { fachwoerterIn } = await import("../src/befehle/woerter.ts");
+  const { musterKopienHinweis, spiegelEbeneHinweis } = await import("../src/werkzeuge/anordnen.ts");
+  const stl = async () => {
+    await neu();
+    const netz = await netzAnlegen("Würfel", new Float32Array([0, 0, 0, 10, 0, 0, 0, 10, 0]));
+    try {
+      await rufen("befehl.ausfuehren", { id: "transform.muster", antworten: ["art=linear", "richtung=x", "anzahl=2", "abstand=15", "vereinen=an", "fertig"], auswahl: { objekte: [netz], teile: [] } });
+    } catch (e) {
+      return (e as { daten?: { text?: string } }).daten?.text ?? (e as Error).message;
+    }
+    return assert.fail("hätte ablehnen müssen");
+  };
+  try {
+    anordnungSetzen("werkstatt");
+    assert.equal(spiegelEbeneHinweis(), "Eine ebene Fläche oder Konstruktionsebene anklicken – oder X/Y/Z");
+    assert.equal(musterKopienHinweis(), "n − 1 Kopien in einer Gruppe (Erzeuger bleiben parametrisch)");
+    assert.equal(await stl(), "Netzkörper vereinen: über Netz-Boolean (erst Kopien, dann Netz → Boolean)");
+    anordnungSetzen("gefuehrt");
+    const texteGefuehrt = [spiegelEbeneHinweis(), musterKopienHinweis(), await stl()];
+    assert.deepEqual(texteGefuehrt, [
+      "Eine ebene Fläche oder Hilfsebene anklicken – oder X/Y/Z",
+      "n − 1 Kopien in einer Gruppe (die Maße der Kopien bleiben änderbar)",
+      "STL-Teile vereinen: erst die Kopien anlegen, dann die STL-Teile verbinden (Befehl „STL-Teile verbinden oder abziehen“)",
+    ]);
+    assert.deepEqual(texteGefuehrt.flatMap((t) => fachwoerterIn(t).map((f) => f.treffer)), [], "kein Fachwort in „Geführt“");
+  } finally {
+    anordnungSetzen("werkstatt");
+  }
 });
 
 await test("Muster 1: Quader 10×10×5 linear X 4 × 15 → 4 Körper, Hülle x 0 … 55, Gruppe „Muster 1“", async () => {

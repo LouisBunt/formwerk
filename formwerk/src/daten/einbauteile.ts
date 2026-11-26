@@ -1,20 +1,19 @@
-// Einbauteile-Katalog (G17, Plan „Ideen 1–10“ §2.1): Frontplatten-Bauteile für Eurorack-Panels (F2) und
-// Gehäuse-Öffnungen (F5) – Klinke, Potis, Drehgeber, LEDs, Kippschalter, Taster. Ein gemeinsamer Katalog,
+// Einbauteile-Katalog: Frontplatten-Bauteile für Eurorack-Panels und
+// Gehäuse-Öffnungen – Klinke, Potis, Drehgeber, LEDs, Kippschalter, Taster. Ein gemeinsamer Katalog,
 // damit Panel und Gehäuse dieselben Löcher, dieselbe Gewinde-Reserve-Regel (gewindeBereich) und dieselben Quellen sehen.
-// Rein und ohne Seiteneffekte; im Befehlscode stehen keine Bauteilmaße (§1.3 Nr. 13).
+// Rein und ohne Seiteneffekte; im Befehlscode stehen keine Bauteilmaße.
 //
-// Regeln (wie alle Kataloge, §5.1): jede Zeile nennt ihr Datenblatt (URL + Stelle), und jede Änderung ist im
+// Regeln (wie alle Kataloge): jede Zeile nennt ihr Datenblatt (URL + Stelle), und jede Änderung ist im
 // Schnappschuss (scripts/kataloge-test.ts) sichtbar. Was das Datenblatt nicht nennt, steht in `unsicher` (Anzeige „≈“) – geschätzt wird nur dort,
 // und nur mit Begründung.
 //
 // Maße in mm. Lage am Bauteil (Blick auf die Front, Achse = Lochmitte): „unten“ ist die Seite, die
 // `bezugUnten` nennt (meist die Anschlüsse); Winkel zählen gegen den Uhrzeigersinn ab „unten“.
-// Recherche 19.10.2026 an den Datenblättern (gegengeprüft mit GPT-Recherche und -Gutachten: poti9, drehgeber,
-// taster12 Feld für Feld). Offen und markiert: Muttermaße der Thonkiconn, Hardware des Kippschalters, Lage
+// Werte aus den Datenblättern (Stand 19.10.2026; poti9, drehgeber und taster12 Feld für Feld gegengeprüft). Offen und markiert: Muttermaße der Thonkiconn, Hardware des Kippschalters, Lage
 // der Nase am 16-mm-Poti.
 //
-// Ins Modell (F2/F5): lochImModell und nasenMassImModell geben das Maß samt Lochzugabe – stehend gedruckt;
-// Öffnungen in einer Wand (liegend gedruckt, F5) bekommen fest STARTWERTE.spiel.bohrungLiegend (0,1) dazu.
+// Ins Modell: lochImModell und nasenMassImModell geben das Maß samt Lochzugabe – stehend gedruckt;
+// Öffnungen in einer Wand (liegend gedruckt) bekommen fest STARTWERTE.spiel.bohrungLiegend (0,1) dazu.
 // Randabstand: `rand` gilt für Kanten parallel zu den Bauteilachsen (Drehung in 90°-Schritten), randFrei für jede
 // Drehung. Platinenlage: platinenAbstand(z, t) – beim Taster hängt sie von der Plattendicke ab.
 
@@ -154,7 +153,7 @@ const rundRadius = (z: Pick<Einbauteil, "loch" | "mutter" | "scheibe">) => {
 // Randabstand je Richtung: das Größte von Loch, Mutter, Scheibe/Ring, Hüllmaß hinter der Platte und
 // Verdrehsicherung (fertige Tasche bzw. fertiges Loch in seiner Lage) – bündig, ohne Steg. Den Steg zur Kante
 // gibt der Erzeuger dazu (Mindestwand). Gilt NUR für Kanten parallel
-// zu den Bauteilachsen, also Drehung in 90°-Schritten wie in F2 (Richtungen tauschen dann). randMax ist bei
+// zu den Bauteilachsen, also Drehung in 90°-Schritten wie am Eurorack-Panel (Richtungen tauschen dann). randMax ist bei
 // schräger Kante zu klein (die Ecken der Hülle liegen weiter außen) – bei freier Drehung randFrei nehmen.
 const RICHTUNGEN = { oben: [0, 1], unten: [0, -1], links: [-1, 0], rechts: [1, 0] } as const;
 export function randAus(z: Pick<Einbauteil, "loch" | "mutter" | "scheibe" | "koerper" | "nase">): EinbauRand {
@@ -318,7 +317,7 @@ const ZEILEN: Readonly<Record<EinbauteilId, Zeile>> = {
     nase: { art: "loch", abstand: 6.1, winkel: 180, breite: 2.38, dicke: 2.38, hoehe: 0.74, zugabe: "loch", bezug: "durchmesser", herkunft: "startwert" },
     quellen: [
       { url: QUELLE.eswitch, stelle: "S. 2 Gehäuse SPDT, S. 6 Bushing B1, S. 7 Panel Mounting ¼″" },
-      { url: QUELLE.dailywell, stelle: "S. 6 Hardware: Mutter, Sicherungsring (nur über GPT-Recherche)" },
+      { url: QUELLE.dailywell, stelle: "S. 6 Hardware: Mutter, Sicherungsring (Datenblatt nicht selbst eingesehen)" },
     ],
     unsicher: {
       "mutter.sw": "E-Switch nennt keine Hardware; Dailywell-2M-Mutter 5/16″",
@@ -397,7 +396,7 @@ export function einbauteil(id: EinbauteilId | string): Readonly<Einbauteil> {
   return EINBAUTEILE[id];
 }
 
-// Gewinde-Reserve (F2 und F5 gleich). Die Mutter muss ganz auf dem Gewinde sitzen und oben einen Gang
+// Gewinde-Reserve (Eurorack-Panel und Gehäuse gleich). Die Mutter muss ganz auf dem Gewinde sitzen und oben einen Gang
 // überstehen lassen: tMax = Buchse − Mutter − Scheibe/Ring − Steigung. Unten beginnt das Gewinde erst bei
 // Buchse − Gewindelänge (Thonkiconn: 1,0 glatter Hals): tMin = Buchse − Gewindelänge − Scheibe/Ring.
 // sicher = false, wenn eins der Eingangsmaße „≈“ ist. null bei gewindelosen Teilen.
@@ -426,7 +425,7 @@ export function gewindeReicht(z: Pick<Einbauteil, "gewinde" | "mutter" | "scheib
 
 // Loch, wie es ins Modell kommt: fertiges Maß + Zugabe (Feld laut loch.zugabe, auf Ø bzw. Kante). Ohne `liegend`
 // für stehend gedruckte Löcher (Achse senkrecht zum Boden: Panel, Deckel). Liegend gedruckt (Öffnung in einer
-// Gehäusewand, F5) kommt fest STARTWERTE.spiel.bohrungLiegend (0,1) auf den Ø dazu – zusätzlich, nicht statt der
+// Gehäusewand) kommt fest STARTWERTE.spiel.bohrungLiegend (0,1) auf den Ø dazu – zusätzlich, nicht statt der
 // Lochzugabe: liegende Löcher hängen oben durch und fallen eher kleiner aus als stehende. Mit „Zugaben aus“
 // (ohneZugaben) fällt nur die Lochzugabe weg; der Aufschlag für liegende Löcher bleibt.
 const liegendPlus = (liegend: boolean) => (liegend ? STARTWERTE.spiel.bohrungLiegend : 0);
@@ -443,7 +442,7 @@ export function nasenMassImModell(z: Pick<Einbauteil, "nase">, zugabe: Pick<Zuga
   return { breite: r6(n.breite + plus), dicke: r6(n.dicke + plus) };
 }
 
-// Plattenrückseite → Platine bei Plattendicke t (F5 Platinen-Säulen, F2 Tiefe). Gewindeteile: fest (Auflage an
+// Plattenrückseite → Platine bei Plattendicke t (Platinen-Säulen im Gehäuse, Tiefe am Panel). Gewindeteile: fest (Auflage an
 // der Rückseite). Taster: Kappe oben → Platine minus t minus Überstand der Kappe über die Front (0 = bündig).
 // null = Platine frei. Wirft NormFehler bei t ≤ 0, Überstand < 0 oder wenn kein Platz mehr bleibt.
 export function platinenAbstand(z: Pick<Einbauteil, "platine">, t: number, ueberstand = 0): number | null {

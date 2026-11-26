@@ -1,8 +1,8 @@
-// TX Text zu Objekt (Plan „Ideen 1–10“ W3-3): echte App, echte Tastatur. Die Schriftliste kommt aus einem Testordner
+// Text zu Objekt: echte App, echte Tastatur. Die Schriftliste kommt aus einem Testordner
 // (FORMWERK_SCHRIFTORDNER, nur im Testmodus): die Testschrift (src/text/testschrift.ts) und IBM Plex Sans SemiBold
 // als WOFF2 aus @fontsource. Geprüft: Taste t, Schriftwahl in der Trefferliste, ein Text voller Befehlsbuchstaben
 // löst nichts aus, Enter legt den Text an, fehlende Schriftdatei → Meldung im Panel statt Absturz.
-// FORMWERK_DIST=<privater Build> npx playwright test -c e2e/playwright.config.ts e2e/text.spec.ts
+// FORMWERK_DIST=<eigener Build> npx playwright test -c e2e/playwright.config.ts e2e/text.spec.ts
 import { expect, test } from "@playwright/test";
 import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

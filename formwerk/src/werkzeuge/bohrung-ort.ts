@@ -1,8 +1,8 @@
 // Lochorte für den Bohrungs-Befehl: Aus einem Klick (oder einer Skript-Antwort „@x,y,z“, einem vorausgewählten
 // Kreis) werden Zielkörper, ebene Fläche und Lochsystem – gerechnet im LOKALEN System des Körpers, damit
-// Platzierung und Flächen-Tags erhalten bleiben (kritik §4.3, wie Rundung und Fase). Ungleichmäßig skalierte
-// oder gescherte Platzierungen lassen sich so nicht abbilden und werden abgelehnt (kritik §1.2 Nr. 4).
-// v1 bohrt nur in ebene Flächen: Achse = −Flächennormale, „oben“ = Szenen-Z (Druckrichtung, Louis 19.10.).
+// Platzierung und Flächen-Tags erhalten bleiben (wie Rundung und Fase). Ungleichmäßig skalierte
+// oder gescherte Platzierungen lassen sich so nicht abbilden und werden abgelehnt.
+// v1 bohrt nur in ebene Flächen: Achse = −Flächennormale, „oben“ = Szenen-Z (Druckrichtung).
 // Fehlt die Fläche (Klick neben den Körper, Skript ohne Objekt), kommt ein Grund statt eines Ortes zurück –
 // der Befehl lehnt die Antwort damit ab (k.ablehnen), statt still ein Loch zu wenig zu bohren.
 
@@ -21,6 +21,8 @@ type Kurve = Extract<SzObjekt, { art: "kurve" }>;
 // Anzeige-Netz (Float32, eben exakt) – mit Tag reicht dafür eine gröbere Ebenen-Toleranz, projiziert wird ohnehin
 export const AUF_FLAECHE = 1e-3;
 const AUF_EBENE_MIT_TAG = 0.05;
+// Klick auf eine runde oder gewölbte Fläche (Seite eines Zylinders …): Loch und Bohrung gehen nur in flache Stellen
+export const NICHT_FLACH = "Diese Fläche ist nicht flach – ein Loch geht nur in flache Stellen. Klick oben, unten oder auf eine gerade Seite";
 
 export interface BohrOrt {
   welt: LochSystem; // Lochmitte auf der Fläche, Achse ins Material – Welt (Hilfslinien, Abstände)
@@ -140,7 +142,7 @@ export async function ortAusPunkt(k: Kontext, cache: KoerperCache, p: Punkt, zie
     const info = await cache.info(o.handle);
     let f: FlaechenInfo | undefined;
     const mitTag = o === getroffen && p.tag !== undefined ? info.flaechen.find((x) => x.tag === p.tag) : undefined;
-    if (mitTag && (mitTag.typ !== "eben" || !mitTag.ebene)) return { grund: `Bohren geht in v1 nur in ebene Flächen – die angeklickte Fläche ist „${mitTag.typ}“` };
+    if (mitTag && (mitTag.typ !== "eben" || !mitTag.ebene)) return { grund: NICHT_FLACH };
     if (mitTag?.ebene && Math.abs(abstandEbene(pL, mitTag.ebene)) <= rand) {
       // Auch mit Tag muss der Punkt IN der Fläche liegen (ein Skript kann einen falschen Tag schicken); die Mitte
       // eines vorhandenen Lochs hat ortAmZentrum schon genommen
@@ -169,7 +171,7 @@ export async function ortAusPunkt(k: Kontext, cache: KoerperCache, p: Punkt, zie
   return { grund: gruende[0] ?? "Daneben – dort liegt keine ebene Körperfläche (Fläche eines Körpers anklicken)" };
 }
 
-// Fang „Zentrum“ auf die Mitte eines vorhandenen Lochs (Senkung nachträglich, bohrung.md §1.5): Der Zeiger liegt
+// Fang „Zentrum“ auf die Mitte eines vorhandenen Lochs (Senkung nachträglich): Der Zeiger liegt
 // dann IM Loch – getroffen ist das Bett, die Lochwand (Zylinder-Tag) oder die Kreiskante (Kanten-Tag), per Fern
 // oft gar nichts. Maßgeblich ist deshalb der Kreis, nicht der Treffer: eine Kreiskante dieses Körpers mit Mitte ≈ p
 // und die ebene Fläche, an der sie liegt (Ebene enthält p, Normale ∥ Kreisnormale, Kantenpunkt per `messen` auf

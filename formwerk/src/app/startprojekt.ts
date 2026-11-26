@@ -2,11 +2,11 @@
 // laufender App. Den Pfad sucht und prüft der Hauptprozess (electron/startdatei.cjs). Ein Formwerk-Projekt (3MF mit
 // Metadata/formwerk.json) wird geöffnet wie „Zuletzt geöffnet“; eine fremde 3MF (Slicer, Netz) kommt wie
 // Datei → Importieren in ein neues Projekt – beides mit Nachfrage bei Ungespeichertem. Fehler: Meldung.
-// Nur in Louis' Fenster (nicht in der unsichtbaren Instanz).
+// Nur im sichtbaren Fenster (nicht in der unsichtbaren Instanz).
 import { effect } from "@preact/signals";
-import { unzipSync } from "fflate";
 import { Abbruch, meldung } from "../befehle/rahmen.ts";
 import { dateiImportieren } from "../import/ablauf.ts";
+import { zipOeffnen } from "../import/zip.ts";
 import { rahmenPlattform, type Startprojekt } from "../plattform.ts";
 import { neuesProjekt } from "./tastatur.ts";
 import { zuletztOeffnen } from "./ui/Startfenster.tsx";
@@ -14,10 +14,12 @@ import { kernBereit } from "./zustand.ts";
 
 const PROJEKT_EINTRAG = "Metadata/formwerk.json";
 
-// Ist das ein Formwerk-Projekt? Nur der Eintrag Metadata/formwerk.json wird entpackt; kein Zip → nein
+// Ist das ein Formwerk-Projekt? Steht Metadata/formwerk.json im Inhaltsverzeichnis – entpackt wird dafür nichts (eine
+// falsche Größenangabe darin kostet so keinen Speicher; das Öffnen prüft sie). Kein lesbares Zip → nein, dann meldet
+// der Import, was mit der Datei nicht stimmt.
 export function istFormwerkProjekt(daten: Uint8Array): boolean {
   try {
-    return PROJEKT_EINTRAG in unzipSync(daten, { filter: (f) => f.name === PROJEKT_EINTRAG });
+    return zipOeffnen(daten, "Die Datei").hat(PROJEKT_EINTRAG);
   } catch {
     return false;
   }

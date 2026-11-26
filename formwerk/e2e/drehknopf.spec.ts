@@ -1,10 +1,12 @@
-// F3 Drehknopf-Fabrik (Plan „Ideen 1–10“ §4.4 W3-6; entwurf/funktionen/F03 Endfassung §9 E2E) in der echten App, nur
-// mit Tasten: K, „15 ⇥ 16 ⏎“, Enter legt EINEN „Drehknopf 1“ an (Vorschau vorher sichtbar); K auf dem gewählten Knopf
+// Drehknopf-Fabrik in der echten App, nur mit Tasten:
+// K, „15 ⇥ 16 ⏎“, Enter legt EINEN „Drehknopf 1“ an (Vorschau vorher sichtbar); K auf dem gewählten Knopf
 // bearbeitet ihn mit gleicher Id, Strg+Z nimmt Anlage und Nachjustieren zusammen zurück (Regler-Redo); W schaltet die Welle, Esc
-// bricht ohne Reste ab. Seit F13 (druckerfrei) ohne Wellenprobe: die Suche findet sie nicht mehr, die Zugabe steht als
+// bricht ohne Reste ab. Seit 0.8.6 (druckerfrei) ohne Wellenprobe: die Suche findet sie nicht mehr, die Zugabe steht als
 // Feld (Startwert 0,2) im Abschnitt „Zugaben“.
 // Sollwerte (Volumen, Hülle, Serie) prüft scripts/drehknopf-test.ts; hier geht es um Tasten.
-// Privater Build:
+// Seit 1.2 ist der Drehknopf ein mitgeliefertes Zell-Plugin (plugins/drehknopf): Befehl und Taste K gibt
+// es erst, wenn seine Zelle läuft – der Test wartet darauf, bevor er K drückt.
+// Mit eigenem Build:
 //   npx vite build --outDir /tmp/…/dist-drehknopf && FORMWERK_DIST=/tmp/…/dist-drehknopf npx playwright test -c e2e/playwright.config.ts e2e/drehknopf.spec.ts
 import { expect, test } from "@playwright/test";
 import { appStarten, fw, type Sitzung } from "./app.ts";
@@ -19,6 +21,7 @@ const knoepfe = async () => (await szene()).objekte.filter((o) => o.name.startsW
 
 test.beforeAll(async () => {
   s = await appStarten();
+  await expect.poll(() => s.seite.evaluate(() => !!window.__fwZelle!.zustand("drehknopf")?.verbunden), { timeout: 30_000 }).toBe(true);
   await ruhig();
 });
 
@@ -58,7 +61,7 @@ test("K, 15 ⇥ 16 ⏎, Enter: EIN „Drehknopf 1“; K auf dem Knopf bearbeitet
   expect(nachher.map((o) => o.id)).toEqual([knopf.id]);
   expect(nachher[0].handle).not.toBe(knopf.handle);
 
-  // Regler-Redo (W2b-2): das Nachjustieren direkt nach dem Anlegen ersetzt dessen Schritt – EIN Strg+Z nimmt beides
+  // Regler-Redo: das Nachjustieren direkt nach dem Anlegen ersetzt dessen Schritt – EIN Strg+Z nimmt beides
   await s.seite.keyboard.press("Control+z");
   await ruhig();
   expect(await knoepfe()).toHaveLength(0);
@@ -85,7 +88,7 @@ test("Ablehnung mit Grund (Ø 7 zu klein), W schaltet die Welle, Esc ohne Reste"
   expect((await szene()).befehl).toBeNull();
 });
 
-test("F13: keine Wellenprobe in der Suche; die Zugabe ist ein Feld mit Startwert 0,2 (Abschnitt „Zugaben“)", async () => {
+test("Keine Wellenprobe in der Suche; die Zugabe ist ein Feld mit Startwert 0,2 (Abschnitt „Zugaben“)", async () => {
   await s.seite.keyboard.press("Escape");
   await s.seite.keyboard.press("Space");
   await s.seite.keyboard.type("wellenprobe");

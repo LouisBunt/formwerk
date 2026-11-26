@@ -1,16 +1,16 @@
-// Exporteinheiten (G15 starre Einheiten im Plan „Ideen 1–10“; F13 D3: früher „Druckeinheiten“ samt Druckhilfen): was
+// Exporteinheiten (starre Einheiten; früher „Druckeinheiten“ samt Druckhilfen): was
 // der Export und das Slicer-Netz im Projekt als EIN Objekt behandeln. Rein, ohne Kern.
 //
 // Eine Exporteinheit ist starr – sie wird als Ganzes gedreht, abgelegt und angeordnet und landet als ein Objekt im 3MF:
 // alle Körper/Netze mit derselben `einheit`-Id (Print-in-Place-Paar, Satz mit gemeinsamer Lage), auch ausgeblendete
 // (ein halbes Scharnier druckt man nicht).
-// Filter (Export-Pipeline Auswahl → exportEinheiten → Inlay-Regel → Ausgabe, F8 §1.6):
+// Filter (Export-Pipeline Auswahl → exportEinheiten → Inlay-Regel → Ausgabe):
 // - mit Auswahl: genau die gewählten Körper/Netze, auch nicht exportierte („Im Export“ aus);
 // - ohne Auswahl: alle sichtbaren mit „Im Export“, ohne Inlays (sie liegen in ihrer Tasche – nur gewählt, mit Hinweis);
-// - Platzhalter-Stäbe der Armierung (Erzeuger „armierungsstab“, F9) NIE – auch nicht gewählt oder mit „Im Export“ an
-//   (Louis 04.11.: Halbzeug, kein Druckteil); stehen sie zur Wahl, nennt ein Hinweis „n Platzhalter nicht exportiert“.
-// Flachlage (G15, §1.3 Nr. 8): `oben` = Weltrichtung, die beim Flachlegen nach oben zeigen soll – aus `druckOben`
-// des ersten Teils, sonst aus `druckOben` seiner Einlagen (F6a: Stellung, für die die Pause geplant ist).
+// - Platzhalter-Stäbe der Armierung (Erzeuger „armierungsstab“) NIE – auch nicht gewählt oder mit „Im Export“ an
+//   (Halbzeug, kein Druckteil); stehen sie zur Wahl, nennt ein Hinweis „n Platzhalter nicht exportiert“.
+// Flachlage: `oben` = Weltrichtung, die beim Flachlegen nach oben zeigen soll – aus `druckOben`
+// des ersten Teils, sonst aus `druckOben` seiner Einlagen (Stellung, für die die Pause geplant ist).
 
 import type { Matrix4, Vec3 } from "../kern2/protokoll.ts";
 import { flachMatrix } from "./ablage.ts";
@@ -72,7 +72,7 @@ export const weltOben = (o: Pick<EinheitObjekt, "druckOben" | "einlagen" | "plat
 };
 // Steht eine Richtung (fast) senkrecht nach oben? (0,5° wie die Achsprüfung der Einlagen)
 export const zeigtNachOben = (v: Vec3 | null, cosTol = Math.cos((0.5 * Math.PI) / 180)): boolean => !v || v[2] >= cosTol;
-// Drehung einer Einheit in die Flachlage (oben → +Z, kleinster Winkel, G8); null = steht schon so bzw. ohne druckOben
+// Drehung einer Einheit in die Flachlage (oben → +Z, kleinster Winkel); null = steht schon so bzw. ohne druckOben
 export const stellungsMatrix = (e: Pick<ExportEinheitPlan, "oben">): Matrix4 | null => (e.oben && !zeigtNachOben(e.oben) ? flachMatrix(e.oben, 1) : null);
 
 export function exportEinheiten(objekte: ReadonlyMap<string, EinheitObjekt>, o: ExportEinheitenOptionen = {}): ExportEinheitenErgebnis {

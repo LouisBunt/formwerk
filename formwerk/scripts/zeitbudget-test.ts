@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { Worker } from "node:worker_threads";
 import { availableParallelism, loadavg } from "node:os";
-import { dauerGrenze, dauerGrenzeBei, lastFaktor, RECHEN_LAST_MAX, rechenzeit, type ThreadZeiten, uhrStarten, V8_HELFER, warteFrist, wirksam, zeitFaktor } from "./zeitbudget.ts";
+import { dauerGrenze, dauerGrenzeBei, LAST_RAMPE_MAX, lastFaktor, lastFaktorBei, RECHEN_LAST_MAX, rechenzeit, type ThreadZeiten, uhrStarten, V8_HELFER, warteFrist, warteRuhig, wirksam, zeitFaktor } from "./zeitbudget.ts";
 
 let n = 0;
 async function test(name: string, f: () => unknown) {
@@ -74,17 +74,35 @@ await test("Aussagekraft: doppelte Arbeit → doppelte wirksame Dauer (± Rausch
   assert.ok(b / a > 1.5 && b / a < 2.6, `${a} → ${b}`);
 });
 
-await test("dauerGrenze: Rechen-Lastfaktor ab halber Kernzahl, gedeckelt bei 1,5 – eine Verlangsamung ×2,6 fällt auch bei Load 21 auf (Review)", () => {
+await test("dauerGrenze: Rechen-Lastfaktor ab halber Kernzahl, gedeckelt bei 1,5 – eine Verlangsamung ×2,6 fällt auch bei Load 21 auf", () => {
   const z = zeitFaktor();
   // 16 Kerne: bis Load 8 kein Zuschlag, Load 10 → ×1,25, ab Load 12 gedeckelt (früher Load 21 → ×2,63)
-  assert.equal(dauerGrenzeBei(1000, 4, 16), 1000 * z);
-  assert.equal(dauerGrenzeBei(1000, 10, 16), 1250 * z);
+  assert.equal(dauerGrenzeBei(1000, 1, 16), 1000 * z, "Leerlauf: das Budget selbst");
+  assert.equal(dauerGrenzeBei(1000, 4, 16), 1000 * z, "bis ein Viertel der Kerne belegt ist");
+  assert.equal(dauerGrenzeBei(1000, 8, 16), 1250 * z, "halbe Kernzahl: ×1,25 (gemessen ×1,12–1,21 bei Load 6–9)");
+  assert.equal(dauerGrenzeBei(1000, 10, 16), 1375 * z);
+  assert.equal(dauerGrenzeBei(1000, 12, 16), 1000 * RECHEN_LAST_MAX * z, "ab drei Vierteln gedeckelt");
+  assert.ok(dauerGrenzeBei(500, 6.4, 16) >= 544 * z && dauerGrenzeBei(500, 6.4, 16) < 600 * z, "der gemessene Fall passt, eine Verlangsamung um ein Fünftel darüber fiele auf");
   assert.equal(dauerGrenzeBei(1000, 21, 16), 1000 * RECHEN_LAST_MAX * z);
   assert.equal(dauerGrenzeBei(1000, 30, 16), 1000 * RECHEN_LAST_MAX * z);
-  // Bau-Ziel 2 s (F5 Test 20) bei Load 21: früher waren 5,26 s erlaubt – eine 2,6-fache Verlangsamung blieb unbemerkt
+  // Bau-Ziel 2 s (Gehäuse-Matrix) bei Load 21: früher waren 5,26 s erlaubt – eine 2,6-fache Verlangsamung blieb
+  // unbemerkt
   assert.ok(dauerGrenzeBei(2000, 21, 16) < 2.6 * 2000 * z, "eine 2,6-fache Verlangsamung bliebe sonst unbemerkt");
   assert.ok(lastFaktor() >= 1);
-  assert.equal(dauerGrenze(1000), dauerGrenzeBei(1000, loadavg()[0], availableParallelism()));
+  // die Last ist das Größere aus 1-Minuten-Mittel und jetzt lauffähigen Prozessen: nie weniger als das Mittel allein
+  assert.ok(dauerGrenze(1000) >= dauerGrenzeBei(1000, loadavg()[0], availableParallelism()));
+});
+
+await test("lastFaktorBei: 1 bis ein Viertel der Kerne, linear bis ×1,8 bei der halben Kernzahl, darüber Load / (Kerne/2)", () => {
+  assert.equal(lastFaktorBei(0, 16), 1);
+  assert.equal(lastFaktorBei(4, 16), 1, "bis ein Viertel der Kerne");
+  assert.ok(Math.abs(lastFaktorBei(6, 16) - 1.4) < 1e-9, "Load 6 → ×1,4 (der Löser-Zug brauchte bei Load 5–6 bis ×1,2)");
+  assert.ok(Math.abs(lastFaktorBei(8, 16) - LAST_RAMPE_MAX) < 1e-9, "halbe Kernzahl: ×1,8");
+  assert.ok(5 * lastFaktorBei(9, 16) >= 6.2 * 1.4, "Löser-Zug (Budget 5 ms): bei Load 9 gemessen 6,2 ms, mit Reserve ×1,4");
+  assert.ok(5 * lastFaktorBei(14, 16) >= 7.5 * 1.2, "Löser-Zug (Budget 5 ms): bei Load 14 gemessen bis 7,5 ms, mit Reserve ×1,2");
+  assert.equal(lastFaktorBei(16, 16), 2, "darüber Load / (Kerne/2)");
+  for (let l = 0; l < 30; l += 0.5) assert.ok(lastFaktorBei(l + 0.5, 16) >= lastFaktorBei(l, 16), "wächst mit der Last");
+  assert.ok(lastFaktor() >= zeitFaktor());
 });
 
 await test("warteFrist: ohne Last nach der Frist abgelaufen (Hängen fällt auf)", async () => {
@@ -105,6 +123,17 @@ await test("warteFrist: blockierte Runden (Last, synchrone Arbeit) zählen je h�
     assert.equal(f.abgelaufen(), false, `Runde ${i}: nach ${f.gezaehlt()} ms gezählt schon abgelaufen`);
   }
   assert.ok(f.gezaehlt() <= 40 + 1e-9, `gezählt ${f.gezaehlt()}`);
+});
+
+await test("warteRuhig: kehrt erst nach dem Ruhefenster zurück, eine Störung setzt es zurück; nie ruhig → Zeitüberschreitung", async () => {
+  const t0 = performance.now();
+  await warteRuhig(() => true, 60, "immer ruhig");
+  assert.ok(performance.now() - t0 >= 55, `zu früh: ${performance.now() - t0} ms`);
+  // Störung nach ~40 ms: das Fenster beginnt danach neu
+  const t1 = performance.now();
+  await warteRuhig(() => performance.now() - t1 < 10 || performance.now() - t1 > 40, 60, "gestört");
+  assert.ok(performance.now() - t1 >= 95, `Störung setzte nicht zurück: ${performance.now() - t1} ms`);
+  await assert.rejects(warteRuhig(() => false, 20, "nie ruhig", 60), /wird nicht ruhig/);
 });
 
 assert.ok(Number.isFinite(senke)); // die Arbeit wird benutzt (kein Wegoptimieren)

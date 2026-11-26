@@ -1,6 +1,10 @@
-// Claim-Bot: `/claim` und `/unclaim` an Issues, ein PR mit Issue-Bezug beansprucht das Issue, und die tägliche
-// Runde gibt verwaiste Ansprüche frei (CONTRIBUTING.md, „Claim“). Läuft über .github/workflows/claim.yml mit
-// actions/github-script; alles nimmt den `github`-Client und `context` entgegen, damit die Tests Attrappen reichen.
+// Claim-Bot: `/claim` und `/unclaim` an Issues, ein PR mit Issue-Bezug beansprucht das Issue (auch ein Bezug, der erst
+// nachträglich in Titel oder Text kommt), und die tägliche Runde gibt verwaiste Ansprüche frei (CONTRIBUTING.md,
+// „Claim“). Läuft über .github/workflows/claim.yml mit actions/github-script; alles nimmt den `github`-Client und
+// `context` entgegen, damit die Tests Attrappen reichen.
+// Eine Sperre je Issue: `targets` nennt die Issues, die ein Ereignis betrifft, und claim.yml lässt danach je Issue
+// einen Lauf in der Gruppe claim-<Nummer> laufen – für /claim, /unclaim, den beanspruchenden PR und die Runde
+// dieselbe. Darum lädt jeder Schritt das Issue frisch, statt dem Stand im Ereignis zu trauen.
 // Portiert von SolidCraft scripts/claim/claim.js (https://github.com/tangency-labs/solidcraft, MIT OR Apache-2.0),
 // angepasst an Formwerk (deutsche Antworten, Label „in Arbeit“). Siehe formwerk/NOTICE.
 'use strict';
@@ -12,6 +16,9 @@ const CLAIM_HOURS = 72;
 const PR_IDLE_DAYS = 14;
 const HOUR = 3600 * 1000;
 const BOT = 'github-actions[bot]';
+// Höchstens so viele Issues je Runde (ein Lauf je Issue; GitHub erlaubt bis zu 256 je Matrix). Der Rest folgt am
+// nächsten Tag.
+const MAX_SWEEP = 100;
 // Anfang der Bot-Antwort, die einen Anspruch festhält – recordedClaimant liest ihn wieder.
 const CLAIMED = 'Beansprucht von @';
 
@@ -120,12 +127,16 @@ async function lastPush(github, context, pr) {
     ...repoArgs(context),
     ref: data.head.sha,
   });
-  return new Date(commit.commit.committer.date).getTime();
+  // Das Committer-Datum setzt, wer committet. Ein Datum in der Zukunft verlängerte den Anspruch beliebig – es zählt
+  // höchstens bis zur letzten Änderung am PR, die GitHub selbst festhält (updated_at).
+  const committed = new Date(commit.commit.committer.date).getTime();
+  const updated = new Date(data.updated_at || 0).getTime();
+  return updated > 0 ? Math.min(committed, updated) : committed;
 }
 
 // Stand eines beanspruchten Issues: wann der Anspruch verfällt und ob er jetzt frei wird.
-async function claimStatus(github, context, issue, now) {
-  const timeline = await getTimeline(github, context, issue.number);
+async function claimStatus(github, context, issue, now, timeline = null) {
+  timeline = timeline || (await getTimeline(github, context, issue.number));
   const since = await labeledAt(github, context, issue, timeline);
   const pulls = linkedPulls(timeline, context, issue.number);
   if (pulls.length === 0) {
@@ -177,8 +188,21 @@ async function release(github, context, issue, assignees) {
   }
 }
 
+// Der Stand im Ereignis ist so alt wie der Kommentar. Läuft dieser Lauf hinter einem anderen /claim desselben Issues
+// (ein Lauf je Issue, claim.yml), stünde der eben vergebene Anspruch nicht darin – beide gewännen. Darum neu laden.
+async function freshIssue(github, context) {
+  const old = context.payload.issue;
+  try {
+    const { data } = await github.rest.issues.get({ ...repoArgs(context), issue_number: old.number });
+    return data || old;
+  } catch (e) {
+    return old; // lieber mit dem Stand des Ereignisses als gar nicht
+  }
+}
+
 async function claim(github, context, now) {
-  const issue = context.payload.issue;
+  const issue = await freshIssue(github, context);
+  if (issue.state !== 'open' || issue.locked) return; // inzwischen geschlossen oder gesperrt
   const user = context.payload.comment.user.login;
   const n = issue.number;
   const cache = new Map();
@@ -193,15 +217,27 @@ async function claim(github, context, now) {
   let held = assignees.length > 0 || hasLabel(issue);
   let status = null;
   if (held) {
+    // Nur das Label: wer es hält, steht in der Antwort des Bots (GitHub weist Nicht-Mitwirkende nicht zu).
+    let timeline = null;
+    let recorded = null;
+    if (!assignees.length) {
+      timeline = await getTimeline(github, context, n);
+      recorded = recordedClaimant(timeline);
+      if (recorded === user) {
+        await react(github, context, '+1'); // gehört schon dir, nur ohne Zuweisung
+        return;
+      }
+    }
     let maintained = false;
     for (const a of assignees) maintained = maintained || (await isMaintainer(github, context, a, cache));
     if (!maintained) {
-      status = await claimStatus(github, context, issue, now);
+      status = await claimStatus(github, context, issue, now, timeline);
       if (status.release) held = false;
     }
     if (held) {
       await react(github, context, 'eyes');
-      const who = assignees.length ? assignees.map((a) => '@' + a).join(', ') + ' hat' : 'Jemand hat';
+      const holder = assignees.length ? assignees.map((a) => '@' + a).join(', ') : recorded && '@' + recorded;
+      const who = holder ? holder + ' hat' : 'Jemand hat';
       const when = maintained || !status ? '' : ` Der Anspruch verfällt am ${fmt(status.expires)}, wenn sich nichts tut.`;
       await reply(github, context, `${who} das schon beansprucht (already claimed).${when}`);
       return;
@@ -242,7 +278,7 @@ async function claim(github, context, now) {
 }
 
 async function unclaim(github, context) {
-  const issue = context.payload.issue;
+  const issue = await freshIssue(github, context);
   const user = context.payload.comment.user.login;
   const assignees = (issue.assignees || []).map((a) => a.login);
   if (!hasLabel(issue) && assignees.length === 0) {
@@ -291,16 +327,37 @@ function referencedIssues(title, body) {
   return [...found].filter((n) => n > 0).slice(0, MAX_REFS);
 }
 
-// Ein PR wurde geöffnet: er beansprucht jedes offene Issue mit Bezug, das noch niemand hält – ein Entwurfs-PR
-// genügt also (CONTRIBUTING.md).
-async function handlePull({ github, context }) {
-  const pull = context.payload.pull_request;
+// Issue-Nummern, die ein PR-Ereignis beansprucht. Bei „edited“ nur die, die mit dieser Bearbeitung dazukamen (ein
+// nachträglich ergänzter Bezug): ein schon vorhandener wurde beim Öffnen behandelt – sonst käme der Hinweis „schon
+// vergeben“ bei jeder Bearbeitung neu. Bearbeitungen durch Bots (etwa eine Review-Zusammenfassung im PR-Text) zählen
+// nicht.
+function pullTargets(payload) {
+  const pull = payload && payload.pull_request;
   if (!pull || pull.state !== 'open') return [];
   const author = pull.user && pull.user.login;
   if (!author || pull.user.type === 'Bot' || author.endsWith('[bot]')) return [];
+  let refs = referencedIssues(pull.title, pull.body).filter((n) => n !== pull.number);
+  if (payload.action === 'edited') {
+    const sender = payload.sender;
+    if (!sender || sender.type === 'Bot' || String(sender.login || '').endsWith('[bot]')) return [];
+    const changes = payload.changes || {};
+    const title = changes.title && 'from' in changes.title ? changes.title.from : pull.title;
+    const body = changes.body && 'from' in changes.body ? changes.body.from : pull.body;
+    const before = new Set(referencedIssues(title, body));
+    refs = refs.filter((n) => !before.has(n));
+  }
+  return refs;
+}
+
+// Ein PR wurde geöffnet, wieder geöffnet oder bekam einen Issue-Bezug: er beansprucht jedes offene Issue mit Bezug,
+// das noch niemand hält – ein Entwurfs-PR genügt also (CONTRIBUTING.md). `only`: nur dieses Issue (ein Lauf je Issue,
+// claim.yml).
+async function handlePull({ github, context, only = null }) {
+  const pull = context.payload.pull_request;
+  const author = pull && pull.user && pull.user.login;
   const claimed = [];
-  for (const n of referencedIssues(pull.title, pull.body)) {
-    if (n === pull.number) continue;
+  for (const n of pullTargets(context.payload)) {
+    if (only !== null && n !== only) continue;
     let issue;
     try {
       ({ data: issue } = await github.rest.issues.get({ ...repoArgs(context), issue_number: n }));
@@ -318,11 +375,18 @@ async function handlePull({ github, context }) {
       continue;
     }
     if (assignees.length || hasLabel(issue)) {
-      const who = assignees.length ? assignees.map((a) => '@' + a).join(', ') : 'jemand anderes';
+      // Nur das Label: wer es hält, steht in der Antwort des Bots. Hält es der Autor selbst (etwa über seinen ersten
+      // PR, ohne Zuweisung), ist nichts zu tun.
+      let holder = assignees.map((a) => '@' + a).join(', ');
+      if (!assignees.length) {
+        const recorded = recordedClaimant(await getTimeline(github, context, n));
+        if (recorded === author) continue;
+        holder = recorded ? '@' + recorded : 'jemand anderes';
+      }
       await github.rest.issues.createComment({
         ...repoArgs(context),
         issue_number: pull.number,
-        body: `#${n} hat schon ${who} beansprucht. Falls dieser PR dieselbe Arbeit macht, bitte schließen oder dort Hilfe anbieten. (#${n} is already claimed.)`,
+        body: `#${n} hat schon ${holder} beansprucht. Falls dieser PR dieselbe Arbeit macht, bitte schließen oder dort Hilfe anbieten. (#${n} is already claimed.)`,
       });
       continue;
     }
@@ -354,40 +418,72 @@ async function handlePull({ github, context }) {
   return claimed;
 }
 
-// Die tägliche Runde über offene Issues mit dem Label.
-async function sweep({ github, context, now = Date.now() }) {
+// Offene Issues mit dem Label, für die tägliche Runde (älteste zuerst, höchstens MAX_SWEEP).
+async function sweepTargets({ github, context }) {
   const issues = await github.paginate(github.rest.issues.listForRepo, {
     ...repoArgs(context),
     state: 'open',
     labels: LABEL,
+    sort: 'created',
+    direction: 'asc',
     per_page: 100,
   });
+  return issues.filter((i) => !i.pull_request && !i.locked).map((i) => i.number).slice(0, MAX_SWEEP);
+}
+
+// Ein Issue der täglichen Runde: gibt den Anspruch frei, wenn er verfallen ist. Lädt das Issue neu – zwischen dem
+// Auflisten und diesem Lauf kann jemand /claim oder /unclaim geschrieben haben.
+async function sweepIssue({ github, context, number, now = Date.now(), cache = new Map() }) {
+  let issue;
+  try {
+    ({ data: issue } = await github.rest.issues.get({ ...repoArgs(context), issue_number: number }));
+  } catch (e) {
+    if (e.status === 404 || e.status === 410) return false;
+    throw e;
+  }
+  if (!issue || issue.pull_request || issue.locked || issue.state !== 'open' || !hasLabel(issue)) return false;
+  const assignees = (issue.assignees || []).map((a) => a.login);
+  for (const a of assignees) if (await isMaintainer(github, context, a, cache)) return false;
+  const status = await claimStatus(github, context, issue, now);
+  if (!status.release) return false;
+  await release(github, context, issue, assignees);
+  await github.rest.issues.createComment({
+    ...repoArgs(context),
+    issue_number: issue.number,
+    body:
+      status.reason === 'no PR'
+        ? `Innerhalb von ${CLAIM_HOURS} h kam kein Entwurfs-PR, deshalb ist das wieder frei. Jeder kann es mit \`/claim\` übernehmen. (Free again.)`
+        : `Seit ${PR_IDLE_DAYS} Tagen wurde nichts gepusht, deshalb ist das wieder frei. Jeder kann es mit \`/claim\` übernehmen. (Free again.)`,
+  });
+  return true;
+}
+
+// Die ganze Runde in einem Lauf (claim.yml verteilt sie auf einen Lauf je Issue).
+async function sweep({ github, context, now = Date.now() }) {
   const cache = new Map();
   const released = [];
-  for (const issue of issues) {
-    if (issue.pull_request || issue.locked) continue;
-    const assignees = (issue.assignees || []).map((a) => a.login);
-    let skip = false;
-    for (const a of assignees) skip = skip || (await isMaintainer(github, context, a, cache));
-    if (skip) continue;
-    const status = await claimStatus(github, context, issue, now);
-    if (!status.release) continue;
-    await release(github, context, issue, assignees);
-    await github.rest.issues.createComment({
-      ...repoArgs(context),
-      issue_number: issue.number,
-      body:
-        status.reason === 'no PR'
-          ? `Innerhalb von ${CLAIM_HOURS} h kam kein Entwurfs-PR, deshalb ist das wieder frei. Jeder kann es mit \`/claim\` übernehmen. (Free again.)`
-          : `Seit ${PR_IDLE_DAYS} Tagen wurde nichts gepusht, deshalb ist das wieder frei. Jeder kann es mit \`/claim\` übernehmen. (Free again.)`,
-    });
-    released.push(issue.number);
+  for (const number of await sweepTargets({ github, context })) {
+    if (await sweepIssue({ github, context, number, now, cache })) released.push(number);
   }
   return released;
 }
 
+// Welche Issues ein Ereignis betrifft – claim.yml startet danach je Issue einen Lauf in der Gruppe claim-<Nummer>.
+async function targets({ github, context }) {
+  const { eventName, payload } = context;
+  if (eventName === 'issue_comment') {
+    const { issue, comment } = payload;
+    if (!issue || issue.pull_request || !comment || issue.state !== 'open' || issue.locked) return [];
+    if (comment.user.type === 'Bot' || comment.user.login.endsWith('[bot]')) return [];
+    return parseCommand(comment.body) ? [issue.number] : [];
+  }
+  if (eventName === 'pull_request_target') return pullTargets(payload);
+  return sweepTargets({ github, context });
+}
+
 module.exports = {
   LABEL,
+  MAX_SWEEP,
   parseCommand,
   referencedIssues,
   recordedClaimant,
@@ -395,6 +491,10 @@ module.exports = {
   linkedPulls,
   claimStatus,
   handleComment,
+  pullTargets,
   handlePull,
+  sweepTargets,
+  sweepIssue,
   sweep,
+  targets,
 };

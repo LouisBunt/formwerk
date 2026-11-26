@@ -1,14 +1,14 @@
-// Greifen und Verschieben ohne Oberfläche (entwurf/greifen-anforderungen.md, Funde der Prüfung vom 19.10.2026):
+// Greifen und Verschieben ohne Oberfläche (dazu Regressionen):
 // 1. Zug-Mathe (src/app/ansicht/zugmathe.ts): Umschalt = Präzision ohne Sprung, verankert am sichtbaren Wert;
 //    Zahl tippen während des Ziehens (exakter Abstand, Ebenen mit Tab und x/y/z)
 // 2. Gizmo mit echten three.js-Strahlen: ein Pfeil entlang des Blicks ist nicht greifbar (kein Riesenversatz)
 // 3. transform.ts gegen den Kern: gedrehte Kugel auf das Bett (exakt), zwei schnelle Kurvenzüge (beide kommen an),
 //    Auswahl während des Einbackens, Rückgängig während des Einbackens (verwirft, Wiederholen bleibt)
-// Dazu A1 (W1-8, greifen-synthese §6): Farb-Tokens und Hover-Ziele, Tönung ohne Puffer-Upload bei 5000 Flächen,
-// L7 (gedrehter Zylinder liegt exakt auf, z = 5 → 0, schon aufliegend → kein Schritt), Druck-Check-Knopf, Weltgröße
-// 5. W2-6 (Gr3/Gr4, G4): transform.ziehen im Rahmen (L4), Zugebene (L3), relatives Raster (L1), Umschalt+D (L9), G ohne
-//    Maus (L10), G folgt der Maus, Basispunkt, Kopie, Griff-Klick, wartende Kurven-Übernahmen,
-//    Vorschau-Liste G4 (3 Körper mit Matrizen, 2 Originale ausgeblendet, nach Esc alle Handles frei)
+// Dazu: Farb-Tokens und Hover-Ziele, Tönung ohne Puffer-Upload bei 5000 Flächen,
+// Aufs Bett legen (gedrehter Zylinder liegt exakt auf, z = 5 → 0, schon aufliegend → kein Schritt), Weltgröße
+// 5. Zug-Automat, Kopie, Vorschau-Liste: transform.ziehen im Rahmen, Zugebene, relatives Raster, Umschalt+D,
+//    G ohne Maus, G folgt der Maus, Basispunkt, Kopie, Griff-Klick, wartende Kurven-Übernahmen,
+//    Vorschau-Liste (3 Körper mit Matrizen, 2 Originale ausgeblendet, nach Esc alle Handles frei)
 //   node scripts/greifen-test.ts               → 1, 2 und 3 mit WASM, danach 3 mit fwkern (eigener Prozess)
 //   node scripts/greifen-test.ts --kern=nativ  → nur 3 mit fwkern
 import assert from "node:assert/strict";
@@ -22,7 +22,7 @@ import { Gizmo, type GriffArt } from "../src/app/ansicht/gizmo.ts";
 import { eingabeText, eingabeVersatz, feinAnker, GRENZE_ACHSE, sperrVersatz, zugEingabe, type ZugEingabe, zugGetippt, zugRohwert, zugTasteAus, zugText, zugTippen, zugVersatz, zugZahl, type ZugAnker } from "../src/app/ansicht/zugmathe.ts";
 import type { KernV2, Matrix4, Vec3 } from "../src/kern2/protokoll.ts";
 import type { ZugParameter } from "../src/app/ansicht/ziehen.ts";
-import { warteFrist } from "./zeitbudget.ts";
+import { warteFrist, warteRuhig } from "./zeitbudget.ts";
 
 const kernArg = process.argv.find((a) => a.startsWith("--kern="))?.split("=")[1];
 const kernArt = kernArg ?? "wasm";
@@ -277,7 +277,7 @@ if (!kernArg) {
 
   await test("Grenze wie TransformControls: 0,99", () => assert.equal(GRENZE_ACHSE, 0.99));
 
-  // ── 2b. Farben und Hervorhebung (Gr1) ────────────────────────────────────
+  // ── 2b. Farben und Hervorhebung ──────────────────────────────────────────
   await test("Farb-Tokens lesen: Hex, rgb(), hsl(), Namen; Unlesbares (oklch, var, ohne %) gilt nicht", () => {
     assert.equal(farbeLesen("#a855f7"), 0xa855f7);
     assert.equal(farbeLesen("  #ABC "), 0xaabbcc);
@@ -495,7 +495,7 @@ const nahe3 = (a: readonly number[], b: readonly number[], tol = 1e-6) => a.ever
 const handle = (id: string) => (objekt(id) as { handle: number }).handle;
 const kurvenMin = async (id: string) => (await k().anfrage("info", { handle: handle(id) })).min;
 const lageVon = (id: string) => (objekt(id) as { platzierung: Matrix4 }).platzierung.slice(12, 15);
-// Freie Kurve (Rechteck 10 × 10 am Ursprung) – seit F11 B1 zeichnet „Rechteck“ in Skizzen; der Einback-Weg gilt weiter
+// Freie Kurve (Rechteck 10 × 10 am Ursprung) – inzwischen zeichnet „Rechteck“ in Skizzen; der Einback-Weg gilt weiter
 // für freie Kurven (Import, alte Projekte)
 async function freiesRechteck(): Promise<string> {
   const h = (await k().anfrage("kurve", { def: { art: "polylinie", punkte: [[0, 0, 0], [10, 0, 0], [10, 10, 0], [0, 10, 0]], geschlossen: true } })).kurve;
@@ -599,7 +599,7 @@ await test(`[${kernArt}] Körper allein übernimmt synchron (die Ansicht verläs
   assert.deepEqual(verschiebung([1, 2, 3]).slice(12, 15), [1, 2, 3]); // Spaltenmatrix wie three.js
 });
 
-// ── 4. Aufs Bett (L7), Größe in Weltlage (den Druck-Check-Knopf Gr6 gibt es seit F13 nicht mehr) ───────
+// ── 4. Aufs Bett, Größe in Weltlage (den Druck-Check-Knopf gibt es seit 0.8.6 nicht mehr) ──────────────
 const { netzPruefen } = await import("./netzpruefung.ts");
 const { achsenparallel, eckenHuelle, netzHuelle } = await import("../src/app/ansicht/bindung2.ts");
 const platz = (id: string) => (objekt(id) as { platzierung: Matrix4 }).platzierung;
@@ -610,7 +610,7 @@ const setzen = (id: string, platzierung: Matrix4, name = "Platzieren") => {
 // Unterste Stelle des Export-Netzes in Weltlage (das Netz liegt höchstens um die Sehnentoleranz innerhalb des Körpers)
 const netzBoden = async (id: string) => (await netzPruefen(k(), handle(id), platz(id))).min[2];
 
-await test(`[${kernArt}] L7: gedrehter Zylinder (r 8, h 30) liegt nach „Auf Bett legen“ exakt auf – z_min = 0 ± 1e-6, analytisch`, async () => {
+await test(`[${kernArt}] Aufs Bett: gedrehter Zylinder (r 8, h 30) liegt nach „Auf Bett legen“ exakt auf – z_min = 0 ± 1e-6, analytisch`, async () => {
   await bedienen("datei.neu");
   await bedienen("koerper.zylinder", klick([0, 0, 0]), tippen(8), tippen(30));
   const [o] = objekte();
@@ -625,7 +625,7 @@ await test(`[${kernArt}] L7: gedrehter Zylinder (r 8, h 30) liegt nach „Auf Be
   }
 });
 
-await test(`[${kernArt}] L7: Quader auf z = 5 → genau 0 (≤ 1e-9); noch einmal → kein Schritt, nur „Liegt schon auf dem Boden“`, async () => {
+await test(`[${kernArt}] Aufs Bett: Quader auf z = 5 → genau 0 (≤ 1e-9); noch einmal → kein Schritt, nur „Liegt schon auf dem Boden“`, async () => {
   await bedienen("datei.neu");
   await bedienen("koerper.quader", klick([0, 0, 0]), tippen(20, 10), tippen(5));
   const [o] = objekte();
@@ -685,10 +685,10 @@ await test(`[${kernArt}] Größe in Weltlage (Eigenschaften): Umdrehen exakt und
   assert.equal(netzHuelle(new Float32Array(0), schraeg), null);
 });
 
-// Gutachten W1-8 (GPT, 21.10.): gleichmäßig skalierte Platzierung – Netz-Toleranz und Größe in Weltlage
+// Regression: gleichmäßig skalierte Platzierung – Netz-Toleranz und Größe in Weltlage
 const skaliert = new THREE.Matrix4().makeTranslation(0, 0, 120).multiply(new THREE.Matrix4().makeRotationX(Math.PI / 2)).multiply(new THREE.Matrix4().makeRotationZ(0.094)).multiply(new THREE.Matrix4().makeScale(30, 30, 30)).toArray() as Matrix4;
 
-await test(`[${kernArt}] Gutachten: Zylinder r 4 × 30 (gleichmäßig skaliert) exakt abgelegt – das Netz berührt z = 0 (Toleranz mitskaliert)`, async () => {
+await test(`[${kernArt}] Zylinder r 4 × 30 (gleichmäßig skaliert) exakt abgelegt – das Netz berührt z = 0 (Toleranz mitskaliert)`, async () => {
   await bedienen("datei.neu");
   await bedienen("koerper.zylinder", klick([0, 0, 0]), tippen(4), tippen(5));
   const [o] = objekte();
@@ -699,7 +699,7 @@ await test(`[${kernArt}] Gutachten: Zylinder r 4 × 30 (gleichmäßig skaliert) 
   assert.ok(boden >= -1e-6 && boden <= toleranz + 1e-6, `Netz-Boden ${boden} (Toleranz × 30 = ${toleranz})`);
 });
 
-await test(`[${kernArt}] Gutachten: Größe in Weltlage schräg und skaliert exakt (240 × 150 × 240), nicht aus dem Netz`, async () => {
+await test(`[${kernArt}] Größe in Weltlage schräg und skaliert exakt (240 × 150 × 240), nicht aus dem Netz`, async () => {
   const { exakteWeltHuelle } = await import("../src/app/ansicht/bindung2.ts");
   await bedienen("datei.neu");
   await bedienen("koerper.zylinder", klick([0, 0, 0]), tippen(4), tippen(5));
@@ -715,7 +715,7 @@ await test(`[${kernArt}] Gutachten: Größe in Weltlage schräg und skaliert exa
   assert.equal(await exakteWeltHuelle(handle(z.id), schraeg), g, "gemerkt: kein zweiter Kernaufruf");
 });
 
-// ── 5. W2-6: Zug-Automat im Rahmen (Gr3), G/Umschalt+D/Kopie (Gr4), Vorschau-Liste (G4) ─────────────────────
+// ── 5. Zug-Automat im Rahmen, G/Umschalt+D/Kopie, Vorschau-Liste ────────────────────────────────────────────
 const Z = await import("../src/app/ansicht/ziehen.ts");
 const H = await import("../src/app/hilfen.ts");
 const { befehl, befehlAnmelden } = await import("../src/befehle/register.ts");
@@ -736,15 +736,16 @@ const frage = () => anforderung.value!;
 const punktBei = (p: Vec3, extra: { fein?: boolean; frei?: boolean } = {}): Antwort => ({ art: "punkt", punkt: { p, roh: p, ...extra } });
 const vorschauFrei = () => H.vorschauBewegung.value === null && H.vorschauListe.value.length === 0 && H.vorschauAuswahl.value === null && H.zugAnzeige.value === null;
 async function handlesNachAufraeumen(): Promise<number> {
-  for (let i = 0; i < 500 && (offeneAnfragen() > 0 || aktiv.value); i++) await schlaf(5);
+  // Ruhe herstellen, Aufräumen anstoßen und abwarten: eine ausgelastete Oberfläche versucht es nach 50 ms noch einmal, daher
+  // 60 ms ohne offene Anfrage (gezählt wie in warteFrist: nur eigene Wartezeit, unter Last länger)
+  await warteRuhig(() => offeneAnfragen() === 0 && !aktiv.value, 10, "Ruhe vor dem Aufräumen");
   aufraeumenPlanen();
-  await schlaf(60);
-  for (let i = 0; i < 500 && offeneAnfragen() > 0; i++) await schlaf(5);
+  await warteRuhig(() => offeneAnfragen() === 0, 60, "Aufräumen");
   return (await k().anfrage("status", {})).handles;
 }
 
 if (!kernArg) {
-  await test("L1 (W2-6): relatives Raster – Basis 0,3 + Maus 10,6 → 10; Raster 5 → 10, fein → 0,5er-Schritte; frei ungerundet", () => {
+  await test("Relatives Raster – Basis 0,3 + Maus 10,6 → 10; Raster 5 → 10, fein → 0,5er-Schritte; frei ungerundet", () => {
     const anker = { roh: V(), wert: V() };
     assert.equal(Z.versatz(anker, V(10.6 - 0.3), false, false, 1).x, 10);
     assert.equal(Z.versatz(anker, V(12.4), false, false, 5).x, 10);
@@ -756,7 +757,7 @@ if (!kernArg) {
       assert.deepEqual(Z.versatz(anker, V(roh), fein, frei, 1).toArray(), zugVersatz(anker, V(roh), fein, frei).toArray());
   });
 
-  await test("L3 (W2-6): Zugebene – Iso waagrecht; Vorne XZ; Rechts YZ; 15° Höhe noch senkrecht, 25° waagrecht; ohne Blick waagrecht", () => {
+  await test("Zugebene – Iso waagrecht; Vorne XZ; Rechts YZ; 15° Höhe noch senkrecht, 25° waagrecht; ohne Blick waagrecht", () => {
     const n = (b: Vec3 | null) => Z.zugEbeneFuer(b, [1, 2, 3]).normale;
     assert.deepEqual(n([1, -1.3, 1]), [0, 0, 1]);
     assert.deepEqual(n([0, -1, 0]), [0, 1, 0]);
@@ -776,7 +777,7 @@ if (!kernArg) {
 let zq = "";
 const lageM = (id: string) => (objekt(id) as { platzierung: Matrix4 }).platzierung;
 
-await test(`[${kernArt}] L4 transform.ziehen: erste Frage synchron, Vorschau ohne Kern, Punkt (50,10,10) bei Basis (20,10,10) → exakt T(30,0,0)·M0, ein Schritt samt Auswahl`, async () => {
+await test(`[${kernArt}] transform.ziehen: erste Frage synchron, Vorschau ohne Kern, Punkt (50,10,10) bei Basis (20,10,10) → exakt T(30,0,0)·M0, ein Schritt samt Auswahl`, async () => {
   await bedienen("datei.neu");
   await bedienen("koerper.quader", klick([0, 0, 0]), tippen(20, 20), tippen(10));
   zq = objekte()[0].id;
@@ -806,7 +807,7 @@ await test(`[${kernArt}] L4 transform.ziehen: erste Frage synchron, Vorschau ohn
   wiederholen();
 });
 
-await test(`[${kernArt}] L4: „z“ + 7 getippt → nur m[14] + 7; abbrechen → Zustand identisch, kein Schritt; Umschalt-Folge im 0,1-Raster ohne Sprung`, async () => {
+await test(`[${kernArt}] transform.ziehen: „z“ + 7 getippt → nur m[14] + 7; abbrechen → Zustand identisch, kein Schritt; Umschalt-Folge im 0,1-Raster ohne Sprung`, async () => {
   const m1 = lageM(zq);
   const lauf = ziehenStarten({ ids: [zq], basis: [20, 10, 10] });
   antworten({ art: "achse", achse: "z" });
@@ -843,7 +844,7 @@ await test(`[${kernArt}] L4: „z“ + 7 getippt → nur m[14] + 7; abbrechen �
   assert.deepEqual(lageM(zq), matMal(verschiebung([3.4, 0, 0]), m3));
 });
 
-await test(`[${kernArt}] Gr3: getippt wartet das Loslassen nicht ab – ein Klick übernimmt exakt den getippten Wert; Griff-Klick = Zahlenmodus (Feld Z)`, async () => {
+await test(`[${kernArt}] Zug-Automat: getippt wartet das Loslassen nicht ab – ein Klick übernimmt exakt den getippten Wert; Griff-Klick = Zahlenmodus (Feld Z)`, async () => {
   const m0 = lageM(zq);
   const lauf = ziehenStarten({ ids: [zq], basis: [20, 10, 10] });
   const f = frage();
@@ -868,7 +869,7 @@ await test(`[${kernArt}] Gr3: getippt wartet das Loslassen nicht ab – ein Klic
   assert.deepEqual(zustand.value.auswahl.objekte, [zq]);
 });
 
-await test(`[${kernArt}] Gr4 Kopie (c): Original bleibt, Kopie am Ziel und gewählt, Vorschau über die Liste – ein Schritt`, async () => {
+await test(`[${kernArt}] Kopie (c): Original bleibt, Kopie am Ziel und gewählt, Vorschau über die Liste – ein Schritt`, async () => {
   const m0 = lageM(zq), n = objekte().length;
   const lauf = ziehenStarten({ ids: [zq], basis: [20, 10, 10] });
   antworten({ art: "wahl", wert: "kopie" });
@@ -889,7 +890,7 @@ await test(`[${kernArt}] Gr4 Kopie (c): Original bleibt, Kopie am Ziel und gewä
   assert.equal(objekte().length, n);
 });
 
-await test(`[${kernArt}] L9 Umschalt+D + Bewegen = ein Rückgängig-Schritt; Esc → die Kopie bleibt deckungsgleich`, async () => {
+await test(`[${kernArt}] Umschalt+D + Bewegen = ein Rückgängig-Schritt; Esc → die Kopie bleibt deckungsgleich`, async () => {
   waehlen([zq]);
   H.mausPunkt.value = null;
   const m0 = lageM(zq), n = objekte().length;
@@ -924,7 +925,7 @@ await test(`[${kernArt}] L9 Umschalt+D + Bewegen = ein Rückgängig-Schritt; Esc
   rueckgaengig();
 });
 
-await test(`[${kernArt}] L10 G ohne Maus: „x“, 15 → Δ (15,0,0) – für die Oberfläche wie für Fern; G folgt der Maus, Klick setzt; b = Basispunkt (Punkt zu Punkt)`, async () => {
+await test(`[${kernArt}] G ohne Maus: „x“, 15 → Δ (15,0,0) – für die Oberfläche wie für Fern; G folgt der Maus, Klick setzt; b = Basispunkt (Punkt zu Punkt)`, async () => {
   waehlen([zq]);
   H.mausPunkt.value = null;
   const m0 = lageM(zq);
@@ -971,7 +972,7 @@ await test(`[${kernArt}] L10 G ohne Maus: „x“, 15 → Δ (15,0,0) – für d
   assert.deepEqual(lageM(zq), matMal(verschiebung([3.25, 7, 3]), m3));
 });
 
-await test(`[${kernArt}] Gr3 Kurven: zwei schnelle Züge (der zweite vor dem Einbacken des ersten) kommen beide an; die Anzeige hält die wartende Lage am alten Handle; Rückgängig verwirft`, async () => {
+await test(`[${kernArt}] Zug-Automat, Kurven: zwei schnelle Züge (der zweite vor dem Einbacken des ersten) kommen beide an; die Anzeige hält die wartende Lage am alten Handle; Rückgängig verwirft`, async () => {
   await bedienen("datei.neu");
   const kurve = await freiesRechteck();
   const min0 = await kurvenMin(kurve);
@@ -1000,7 +1001,7 @@ await test(`[${kernArt}] Gr3 Kurven: zwei schnelle Züge (der zweite vor dem Ein
   assert.equal(zustand.value.szene, vorher.szene);
 });
 
-await test(`[${kernArt}] G4 Vorschau-Liste: 3 Vorschaukörper mit Matrizen und Stil, 2 Originale ausgeblendet; nach Esc Liste leer und alle Handles frei`, async () => {
+await test(`[${kernArt}] Vorschau-Liste: 3 Vorschaukörper mit Matrizen und Stil, 2 Originale ausgeblendet; nach Esc Liste leer und alle Handles frei`, async () => {
   const { ansichtBinden2 } = await import("../src/app/ansicht/bindung2.ts");
   const gezeichnet = new Set<string>();
   const liste: { matrix: Matrix4 | null; stil: string; dreiecke: number }[][] = [];
@@ -1088,7 +1089,7 @@ async function mitAttrappe(f: (teile: Record<string | symbol, unknown>) => Promi
 type Haken = (...a: unknown[]) => unknown;
 const treffer = (objekt: string | undefined, p: Vec3, roh?: Vec3) => ({ art: objekt ? "koerper" : "leer", ...(objekt && { objekt }), p, ...(roh && { roh }), strahl: { ursprung: [0, 0, 100] as Vec3, richtung: [0, 0, -1] as Vec3 }, bildschirm: { x: 0, y: 0 }, mod: { umschalt: false, strg: false, alt: false } });
 
-await test(`[${kernArt}] Gutachten W2-6 Fund 1: Loslassen ohne Messwert (Blick entlang der gesperrten Achse) übernimmt den zuletzt gezeigten Wert – nicht den Platzhalter (0,0,0)`, async () => {
+await test(`[${kernArt}] Loslassen ohne Messwert (Blick entlang der gesperrten Achse) übernimmt den zuletzt gezeigten Wert – nicht den Platzhalter (0,0,0)`, async () => {
   await mitAttrappe(async (teile) => {
     await bedienen("datei.neu");
     await bedienen("koerper.quader", klick([0, 0, 0]), tippen(20, 20), tippen(10));
@@ -1106,7 +1107,7 @@ await test(`[${kernArt}] Gutachten W2-6 Fund 1: Loslassen ohne Messwert (Blick e
   });
 });
 
-await test(`[${kernArt}] Gutachten W2-6 Fund 2: Rechtsklick bricht „G folgt der Maus“ und Umschalt+D ab (wie Esc), nichts übernommen bzw. Kopie deckungsgleich`, async () => {
+await test(`[${kernArt}] Rechtsklick bricht „G folgt der Maus“ und Umschalt+D ab (wie Esc), nichts übernommen bzw. Kopie deckungsgleich`, async () => {
   await mitAttrappe(async (teile) => {
     const [o] = objekte();
     waehlen([o.id]);

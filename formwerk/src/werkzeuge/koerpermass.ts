@@ -1,6 +1,6 @@
-// Körpermaße (F11 B3 „Körper: sofort“, Smart Dimension): ein Maß direkt am Körper anklicken und ändern. Getriebene
+// Körpermaße (am Körper sofort, Smart Dimension): ein Maß direkt am Körper anklicken und ändern. Getriebene
 // Direktmaße – die Zahl wird immer live gemessen (app/ui/KoerperMasse.tsx), `wert` im Schema-Objekt `mass` ist der
-// zuletzt gemessene Stand. Ändern = Direktbearbeitung über Push/Pull (Kern `flaechenVersetzen`, F11 B6), ein Schritt
+// zuletzt gemessene Stand. Ändern = Direktbearbeitung über Push/Pull (Kern `flaechenVersetzen`), ein Schritt
 // aus Geometrie plus Maß („Maß 10 → 15 mm“); der Körper wird flach (Erzeuger: die Info sagt es vorher).
 //
 // | Klick                              | Maß          | Ändern                                                     |
@@ -27,10 +27,22 @@ import type { Handle, Info, Matrix4, Tag, TagHistorie, Vec3 } from "../kern2/pro
 import { mitObjekt, neueId, type Szene, type SzObjekt, type Teilauswahl } from "../szene/szene.ts";
 import { anwenden, einheit, invers, kreuz, laenge, mal, minus, plus, normaleAnwenden, punkt, richtungAnwenden } from "./mathe.ts";
 import { geometrieErsetzen, uebernehmenMitHinweisen } from "./merkmale.ts";
+import { inGefuehrt } from "../befehle/fassung.ts";
 import { radial, rundLage } from "./pushpull.ts";
 import { ankerPunkt, ankerVon } from "./punktanker.ts";
 
 export const KOERPERMASS_ID = "messen.mass";
+// Werkstatt, Werkbank und Klassisch behalten ihre Fachwörter, „Geführt“ sagt es in Alltagssprache. Die Werkstatt-Texte
+// stehen hier gesammelt – der Wächter für die Alltagssprache liest diese Konstante nicht.
+const WERKSTATT_TEXTE = {
+  kantenAbstand: "Abstand zweier Kanten – nur Anzeige (für Push/Pull zwei Flächen wählen)",
+  flach: (name: string) => `‚${name}‘ wird flach – stattdessen Parameter ändern (Umschalt+E)`,
+  netz: "Netzkörper: erst in Körper umwandeln",
+} as const;
+// Grund, warum der Abstand zweier Kanten sich nicht ändern lässt
+export const kantenAbstandGrund = () => (inGefuehrt() ? "Abstand zweier Kanten – nur Anzeige (zum Ändern zwei Flächen wählen)" : WERKSTATT_TEXTE.kantenAbstand);
+// Hinweis der Infozeile: ein Teil mit Maßen wird durch das Ändern eines Körpermaßes flach
+export const koerperFlachHinweis = (name: string) => (inGefuehrt() ? `‚${name}‘ wird flach – ändere stattdessen die Einstellungen des Teils (Umschalt+E)` : WERKSTATT_TEXTE.flach(name));
 export type KoerperMassArt = "abstand" | "durchmesser" | "radius" | "laenge" | "winkel";
 export type Bewegt = "a" | "b" | "beide";
 type MassObjekt = Extract<SzObjekt, { art: "mass" }>;
@@ -129,7 +141,7 @@ export function kantenMass(a: [Vec3, Vec3], b: [Vec3, Vec3]): KoerperMass {
     const quer = minus(d, mal(ua, punkt(d, ua)));
     if (laenge(quer) < 1e-9) throw fehler("Die Kanten liegen auf einer Geraden – Abstand 0");
     const fuss = plus(a[0], mal(ua, punkt(minus(mal(plus(b[0], b[1]), 0.5), a[0]), ua)));
-    return { massArt: "abstand", wert: laenge(quer), aenderbar: false, grund: "Abstand zweier Kanten – nur Anzeige (für Push/Pull zwei Flächen wählen)", linie: [fuss, plus(fuss, quer)] };
+    return { massArt: "abstand", wert: laenge(quer), aenderbar: false, grund: kantenAbstandGrund(), linie: [fuss, plus(fuss, quer)] };
   }
   // Ecke: das Endpunktpaar mit dem kleinsten Abstand; die Schenkel zeigen von ihm weg
   let best = { i: 0, j: 0, d: Infinity };
@@ -144,7 +156,7 @@ export function kantenMass(a: [Vec3, Vec3], b: [Vec3, Vec3]): KoerperMass {
   return { massArt: "winkel", wert: w, aenderbar: false, grund: "Winkel – nur Anzeige", linie: [mal(plus(a[0], a[1]), 0.5), mal(plus(b[0], b[1]), 0.5)] };
 }
 
-// Zwei Punkte (Fang, Welt): Abstand, nur Anzeige (F11 B3 „zwei Punkte (Fang) → Abstand“)
+// Zwei Punkte (Fang, Welt): Abstand, nur Anzeige
 export function punktMass(a: Vec3, b: Vec3): KoerperMass {
   const w = laenge(minus(b, a));
   if (w < 1e-9) throw fehler("Beide Punkte liegen aufeinander – Abstand 0");
@@ -163,7 +175,7 @@ export function punktTeilMass(info: Info, platzierung: readonly number[], p: Vec
   };
   const f = info.flaechen.find((x) => x.tag === tag);
   if (f?.typ === "eben" && f.ebene) {
-    // Normale mit der inversen Transponierten (GPT-Review 1.1: ungleichmäßig skalierte Platzierung)
+    // Normale mit der inversen Transponierten (ungleichmäßig skalierte Platzierung)
     const n = einheit(normaleAnwenden(m, f.ebene.normale)), o = anwenden(m, f.mitte);
     return mass(minus(p, mal(n, punkt(minus(p, o), n))));
   }
@@ -331,7 +343,7 @@ async function teileAnklicken(k: Kontext): Promise<{ teile: Teilauswahl[] } | { 
     const q = r.punkt;
     const objekt = q.quelle?.objekt ?? q.objekt;
     // Punktfang (Ecke, Zentrum) an einem Körper: zwei Punkte → Abstand (nur Anzeige). Ausnahme: das Zentrum, während
-    // der Zeiger auf einer Zylinderwand steht (Bohrung, Bolzen – Abnahme B8.2) – gemeint ist die Wand (Ø), nicht ihr
+    // der Zeiger auf einer Zylinderwand steht (Bohrung, Bolzen) – gemeint ist die Wand (Ø), nicht ihr
     // Mittelpunkt in der Luft
     if (!teile.length && q.fang && PUNKT_FANG.has(q.fang) && !(punkte.length === 0 && (await zentrumAufWand(k, q)))) {
       const o = objekt ? k.zustand().szene.objekte.get(objekt) : undefined;
@@ -396,14 +408,14 @@ export async function koerperMessen(k: Kontext) {
   const id = teile[0].objekt;
   if (teile.some((t) => t.objekt !== id)) throw fehler("Beide Teile müssen zum selben Körper gehören");
   const o = z.szene.objekte.get(id);
-  if (o?.art === "netz") throw fehler("Netzkörper: erst in Körper umwandeln (0.95)");
+  if (o?.art === "netz") throw fehler(inGefuehrt() ? "STL-Teil: erst in einen Körper umwandeln" : WERKSTATT_TEXTE.netz);
   if (o?.art !== "koerper") throw fehler("Maße gibt es nur an Körpern");
   const info: Info = await k.kern.anfrage("info", { handle: o.handle }, { signal: k.signal });
   let rund: "durchmesser" | "radius" = vorhanden?.massArt === "radius" ? "radius" : "durchmesser";
   let bewegt: Bewegt = vorhanden?.bewegt ?? "b";
   const ziele = teile.map((t) => ({ tag: t.tag }));
   let mass = koerperMass(info, o.platzierung, ziele, { rund });
-  const erzeugerHinweis: InfoZeile[] = o.erzeuger ? [{ name: "Hinweis", wert: `‚${o.name}‘ wird flach – stattdessen Parameter ändern (Umschalt+E)` }] : [];
+  const erzeugerHinweis: InfoZeile[] = o.erzeuger ? [{ name: "Hinweis", wert: koerperFlachHinweis(o.name) }] : [];
 
   // Geometrie für einen neuen Wert: die Push/Pull-Schritte nacheinander auf denselben Körper (Vorschau und Enter)
   type Geometrie = { handle: Handle; historien: TagHistorie[] };
@@ -428,7 +440,7 @@ export async function koerperMessen(k: Kontext) {
     }
     return { handle: h, historien };
   };
-  // F11 B3: eigener Vorschau-Körper, solange getippt wird (Esc verwirft ihn, Enter übernimmt ihn ohne Neurechnen).
+  // eigener Vorschau-Körper, solange getippt wird (Esc verwirft ihn, Enter übernimmt ihn ohne Neurechnen).
   // Schlüssel = Wert, bewegt und Ø/R – dieselbe Zahl bedeutet mit anderer Wahl eine andere Geometrie.
   const schluessel = (neu: number) => `${neu}|${bewegt}|${rund}`;
   const schritteVon = (key: string) => massSchritte(mass, Number(key.split("|")[0]), bewegt);

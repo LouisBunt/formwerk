@@ -1,6 +1,6 @@
-// Ecken abrunden/fasen und Versatz in der Skizze (F11 §B5) als reine Modell-Funktionen.
+// Ecken abrunden/fasen und Versatz in der Skizze als reine Modell-Funktionen.
 //
-// Ecke (W4): Die Löser-Hülle meldet `ecke` als „nicht unterstützt“ (F11 §B0), darum baut Formwerk die Ecke selbst –
+// Ecke: Die Löser-Hülle meldet `ecke` als „nicht unterstützt“, darum baut Formwerk die Ecke selbst –
 // aber parametrisch, mit Bedingungen: Die beiden Linien enden an neuen Tangentenpunkten, der alte Eckpunkt bleibt als
 // virtuelle Ecke (Hilfspunkt mit punktAufKurve an beiden Linien) und trägt weiter seine Bedingungen und Maße. Längen-
 // maße der Linien werden zu Abständen zwischen ihren (virtuellen) Ecken, so bleibt ein 60×40-Rechteck 60×40.
@@ -9,7 +9,7 @@
 // - Fase: Linie zwischen den Tangentenpunkten, beide Schenkel als Abstand zur virtuellen Ecke bemaßt.
 // - „gleich“ (Linienlänge) und „mittelpunkt“ an einer gekürzten Linie fallen weg (Meldung „n Bedingungen entfernt“).
 //
-// Versatz (W5): Kette = zusammenhängende Elemente ab dem gewählten; der Löser versetzt, Formwerk legt die Ziele mit
+// Versatz: Kette = zusammenhängende Elemente ab dem gewählten; der Löser versetzt, Formwerk legt die Ziele mit
 // geteilten Ecken an und merkt sich die Kette am Maß „versatz“ (skizze/modell.ts rechnet sie nach jedem Lösen neu).
 
 import * as G from "./geom2d.ts";
@@ -348,7 +348,7 @@ export function eckeFasen(m: SkizzenModell, punkt: number, s: number, s2 = s, er
   return fertig(v.modell, linie, entfernt + v.geloest);
 }
 
-// Versatz durch die Ecke (W5 × W4): Die Kette bekommt das neue Element zwischen den beiden Schenkeln, die Ziele ein
+// Versatz durch die Ecke (Versatz und Ecke zugleich, skizze/modell.ts): Die Kette bekommt das neue Element zwischen den beiden Schenkeln, die Ziele ein
 // passendes neues Element (der Löser versetzt den Rundungsbogen konzentrisch, die Fasenlinie parallel); der alte
 // gemeinsame Zielpunkt fällt weg (oder bleibt als Hilfspunkt, wenn Regeln an ihm hängen). Ergibt der Versatz der neuen
 // Kette nicht genau ein Ziel mehr (nach innen zu klein gerundet), löst sich der Versatz wie bisher.

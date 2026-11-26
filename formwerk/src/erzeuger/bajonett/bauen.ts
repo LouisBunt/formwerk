@@ -1,8 +1,8 @@
-// F6b: G5-Cache; Hals und Deckel je ein Boolean, Rast ein weiteres.
-import type { Handle, KernV2, Matrix4 } from "../../kern2/protokoll.ts";
+// Teil-Cache; Hals und Deckel je ein Boolean, Rast ein weiteres.
+import type { Handle, KernV2, Matrix4 } from "../../api/kern.ts";
 import { B, type BajonettPlan, type BajonettProfil } from "../../werkzeuge/bajonettgeometrie.ts";
-import { verschiebung } from "../../werkzeuge/mathe.ts";
-import type { BauErgebnis, BauOptionen } from "../typen.ts";
+import { verschiebung } from "../../api/mathe.ts";
+import type { BauErgebnis, BauOptionen } from "../../api/erzeuger.ts";
 export async function bajonettTeileBauen(kern: KernV2, p: BajonettPlan, o: BauOptionen): Promise<{ hals: Handle; deckel: Handle }> {
   const drehen = (w: BajonettProfil) => o.cache.werkzeug({ art:"drehprofil", ...w });
   const boolean = (art: "vereinen" | "abziehen", ziel: Handle, werkzeuge: Handle[]) => o.cache.teil(`bajonett:${art}:${ziel}:${werkzeuge.join(",")}`, async h => (await kern.anfrage("boolean", { art, ziel, werkzeuge }, { signal:h.signal ?? o.signal })).koerper);

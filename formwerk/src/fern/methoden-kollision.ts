@@ -1,6 +1,6 @@
 // Fern-Methode kollisionen.pruefen (1.1): Kollisionen und zu kleine Abstände einer ganzen Szene – dieselbe Rechnung wie
 // der Befehl „Kollisionen prüfen“ (werkzeuge/kollision-szene.ts). Lesend und frei wie messen: gerechnet wird mit
-// Netzen und eingebackenen Kopien, die danach wieder frei werden; Szene, Verlauf und Louis' Auswahl bleiben. Der
+// Netzen und eingebackenen Kopien, die danach wieder frei werden; Szene, Verlauf und die Auswahl des Nutzers bleiben. Der
 // Fortschritt geht als $/fortschritt an den Client, ein Abbruch beendet auch den Worker. DOM-frei (Test:
 // scripts/kollision-test.ts).
 
@@ -73,7 +73,7 @@ export async function kollisionenRechnen(p: Params<"kollisionen.pruefen">, kx: {
   );
   const kurz = p.detail === "kurz";
   const max = p.max ?? BEFUNDE_START;
-  const ab = p.ab ?? 0; // Blättern (Schluss-Review 1.1): die Rechnung läuft neu, die Reihenfolge der Befunde ist fest
+  const ab = p.ab ?? 0; // Blättern: die Rechnung läuft neu, die Reihenfolge der Befunde ist fest
   const kollisionen = r.befunde.filter((b) => b.art === "kollision").length;
   const aus = r.ausgelassen.gruppe + r.ausgelassen.gesperrt;
   return {

@@ -1,4 +1,4 @@
-// Planung des Bild-Reliefs (BR v1): Gitter (Auflösung im Dreiecks-Budget), Höhen je Pixel, Volumen und die
+// Planung des Bild-Reliefs (v1): Gitter (Auflösung im Dreiecks-Budget), Höhen je Pixel, Volumen und die
 // Wechselhöhe. Rein, ohne Kern – Befehl, Vorschau und Tests rechnen hiermit.
 //
 // Höhe je Bildpixel (t = Tonwert 0 … 1 nach Glätten, Kontrast, Helligkeit, Gamma, Invertieren):
@@ -6,7 +6,7 @@
 //   Schwarz-Weiß, hell unten:              h = Basis + Relief · (1 − t)  (dunkel = mehr dunkles Filament oben)
 //   Lithophan (Gegenlicht):                h = Basis + Relief · (1 − t)  (dunkel = dick)
 // Rahmenpixel haben die Rahmenhöhe (ohne Angabe Basis + Relief). Volumen = pX · pY · Σ h (exakt das Netz, netz.ts).
-// Die Wechselhöhe gilt wie eingegeben (F13, druckerfrei – ohne Vorgabe die Basis); den Filamentwechsel setzt Louis im
+// Die Wechselhöhe gilt wie eingegeben (druckerfrei – ohne Vorgabe die Basis); den Filamentwechsel setzt der Nutzer im
 // Slicer auf die erste Schicht über dieser Höhe.
 
 import { glaetten, tonwert, umrechnen } from "./bild.ts";

@@ -1,9 +1,9 @@
 // Datei-Befehle der Oberfläche 2.0: Neu, Öffnen, Speichern, Speichern unter (Projektformat v2, app/projekt.ts)
-// und Importieren aller Formate (F0-2, src/import/: Dateidialog mit Filtern, Ziehen und Ablegen, kurzer Dialog je Datei,
-// je Datei ein Verlaufsschritt; früher nur STEP, G19a).
+// und Importieren aller Formate (src/import/: Dateidialog mit Filtern, Ziehen und Ablegen, kurzer Dialog je Datei,
+// je Datei ein Verlaufsschritt; früher nur STEP).
 
 import { aktiveAnsicht2 } from "../app/ansicht/bindung2.ts";
-import { alsZustand, gespeicherterZustand, ohneBezugText, projektLesen, projektMeldung, projektName, projektPfad, projektSchreiben, vonHandOhneBezugMerken } from "../app/projekt.ts";
+import { alsZustand, gespeicherterZustand, neuereVersion, ohneBezugText, projektGeneration, projektLesen, projektMeldung, projektName, projektPfad, projektSchreiben, ueberschreibenFrage, ueberschreibenKlaeren, vonHandOhneBezugMerken } from "../app/projekt.ts";
 import { laden, neu, zustand } from "../app/zustand.ts";
 import { meldung } from "../befehle/rahmen.ts";
 import { ausfuehrungSetzen, befehl, direktSetzen } from "../befehle/register.ts";
@@ -11,28 +11,67 @@ import { testmodus } from "../diagnose/testschnittstelle.ts";
 import { importBefehl, importVorgeben } from "../import/ablauf.ts";
 import { referenzbilderEntfernen } from "../import/referenzbild.ts";
 import { ablegen, ablegenAnmelden } from "../import/ziehen.ts";
-import { plattform } from "../plattform.ts";
+import { importPlattform, plattform, speicherWarnungNehmen } from "../plattform.ts";
 import { einstellungen } from "../zustand/einstellungen.ts";
 import { exportErstellen, exportMeldung } from "./export.ts";
 
 let ablegenAb: (() => void) | null = null;
+const NICHTS_GESPEICHERT = "Nichts gespeichert – dein Teil ist noch da.";
 
 async function speichern(unter: boolean) {
-  // Genau dieser Stand landet in der Datei – was während Schreiben/Dialog passiert (Strg+Z, Fern …), bleibt ungespeichert
+  // Gespeichert wird das Projekt, das jetzt geladen ist: seine Generation gleich zu Beginn festhalten (app/projekt.ts
+  // projektGeneration) – öffnet der Nutzer währenddessen ein anderes (Zuletzt), gehört nichts davon zu diesem
+  const generation = projektGeneration();
+  const anderesGeladen = () => generation !== projektGeneration();
+  // Projekt aus einer neueren Formwerk-Version: vor dem ersten Überschreiben fragen – „Speichern unter …“ lässt die
+  // Datei stehen, Abbrechen speichert nicht (app/projekt.ts ueberschreibenKlaeren)
+  const wahl = unter ? "unter" : await ueberschreibenKlaeren();
+  if (wahl === "abbrechen") {
+    // (eine neue Rückfrage löst die alte ab: dann ist sie nicht vom Nutzer abgebrochen und schweigt)
+    if (!ueberschreibenFrage.peek()) meldung.value = { text: NICHTS_GESPEICHERT, art: "info" };
+    return;
+  }
+  if (anderesGeladen()) {
+    // Die Antwort galt dem vorigen Projekt – nichts schreiben (die Ungespeichert-Nachfrage hält damit einmal an)
+    const text = "Nicht gespeichert: inzwischen ist ein anderes Projekt geöffnet";
+    meldung.value = { text, art: "warnung" };
+    vonHandOhneBezugMerken(text);
+    return;
+  }
+  // Genau dieser Stand landet in der Datei – was während Schreiben/Dialog passiert (Strg+Z, Fern …), bleibt ungespeichert.
+  // Ziel und Name gehören zu ihm: mit ihm festhalten, vor dem ersten Warten – nie die Bytes von A unter dem Pfad von B
   const z = zustand.peek();
+  const name = projektName.peek();
+  const ziel = wahl === "unter" ? null : projektPfad.peek();
   const daten = await projektSchreiben(z);
-  const pfad = await plattform.speichern(`${projektName.peek()}.3mf`, daten, unter ? null : projektPfad.peek());
-  if (plattform.istDesktop && !pfad) return; // Dialog abgebrochen
+  // Scheitert das Schreiben (voller Datenträger, keine Rechte), wirft das hier mit dem Grund in Worten: der Stand
+  // bleibt ungespeichert, die bisherige Datei unversehrt (electron/atomar.cjs)
+  const pfad = await plattform.speichern(`${name}.3mf`, daten, ziel);
+  if (plattform.istDesktop && !pfad) {
+    // Dialog abgebrochen: die Szene bleibt, wie sie ist – ungespeichert, die Nachfrage beim Schließen kommt weiter
+    meldung.value = { text: NICHTS_GESPEICHERT, art: "info" };
+    return;
+  }
+  // Maße ohne Bezug stehen nicht in der Datei (projektSchreiben), in der Szene bleiben sie – jedes Mal als Warnung;
+  // ebenso eine Sicherungskopie der bisherigen Datei, die sich nicht anlegen ließ (gespeichert ist trotzdem)
+  const text = pfad ? `Gespeichert: ${pfad}` : "Projekt heruntergeladen";
+  const warnungen = [ohneBezugText(daten), speicherWarnungNehmen()].filter(Boolean).join(" · ");
+  if (anderesGeladen()) {
+    // Inzwischen ist ein anderes Projekt geladen: die Datei liegt da, aber Pfad, Name, Hinweis und „gespeichert“
+    // gehören zu dem anderen und bleiben, wie sie sind – sonst ersetzte sein nächstes Speichern diese Datei ohne Rückfrage
+    const aus = `${text} – „${name}“ ist inzwischen nicht mehr geöffnet${warnungen ? ` · ${warnungen}` : ""}`;
+    meldung.value = { text: aus, art: "warnung" };
+    vonHandOhneBezugMerken(aus);
+    return;
+  }
   if (pfad) {
     projektPfad.value = pfad;
     projektName.value = pfad.split(/[\\/]/).pop()!.replace(/\.3mf$/i, "");
   }
   gespeicherterZustand.value = z;
-  // Maße ohne Bezug stehen nicht in der Datei (projektSchreiben), in der Szene bleiben sie – jedes Mal als Warnung
-  const text = pfad ? `Gespeichert: ${pfad}` : "Projekt heruntergeladen";
-  const ohne = ohneBezugText(daten);
-  meldung.value = ohne ? { text: `${text} · ${ohne}`, art: "warnung" } : { text, art: "info" };
-  vonHandOhneBezugMerken(ohne && `${text} · ${ohne}`); // die Ungespeichert-Nachfrage hält damit einmal an (app/projekt.ts)
+  neuereVersion.value = null; // die Datei stammt jetzt von dieser Version
+  meldung.value = warnungen ? { text: `${text} · ${warnungen}`, art: "warnung" } : { text, art: "info" };
+  vonHandOhneBezugMerken(warnungen ? `${text} · ${warnungen}` : null); // die Ungespeichert-Nachfrage hält damit einmal an (app/projekt.ts)
 }
 
 async function oeffnen() {
@@ -44,12 +83,13 @@ async function oeffnen() {
   projektName.value = d.name.replace(/\.3mf$/i, "");
   gespeicherterZustand.value = zustand.peek();
   setTimeout(() => aktiveAnsicht2()?.alles(), 300);
-  meldung.value = { text: geoeffnetText(d.name, szene), art: "info" };
+  meldung.value = geoeffnet(d.name, szene);
 }
-// „x.3mf geöffnet – 12 Objekte“, bei einem 0.8-Projekt dazu die Migration („Aus 0.8 übernommen: …“, F13 §1.3)
-function geoeffnetText(name: string, szene: Parameters<typeof projektMeldung>[0]): string {
-  const migration = projektMeldung(szene);
-  return `${name} geöffnet – ${szene.objekte.size} Objekte${migration ? ` · ${migration}` : ""}`;
+// „x.3mf geöffnet – 12 Objekte“, bei einem 0.8-Projekt dazu die Migration („Aus 0.8 übernommen: …“) und bei
+// einem Projekt aus einer neueren Formwerk-Version der Hinweis, was beim Speichern verloren ginge – dann als Warnung
+function geoeffnet(name: string, szene: Parameters<typeof projektMeldung>[0]): { text: string; art: "info" | "warnung" } {
+  const zusatz = projektMeldung(szene);
+  return { text: `${name} geöffnet – ${szene.objekte.size} Objekte${zusatz ? ` · ${zusatz}` : ""}`, art: neuereVersion.peek() ? "warnung" : "info" };
 }
 
 // „Im Slicer öffnen“ (1.0, daten/slicer.ts): wie Exportieren ohne Dialog – die Auswahl, sonst alles Sichtbare mit „Im
@@ -61,8 +101,8 @@ async function imSlicer() {
   meldung.value = { text: exportMeldung(e, `Im Slicer geöffnet: ${wer}`), art: "info" };
 }
 
-// ── Import aller Formate (F0-2, src/import/) ─────────────────────────────────────────────────────────────
-// Die Schnittstelle aus W0-6 (STEP) bleibt: dateiImportieren, importFern, importName, importNamen, stepKopfPruefen,
+// ── Import aller Formate (src/import/) ─────────────────────────────────────────────────────────────
+// Die frühere Schnittstelle (STEP) bleibt: dateiImportieren, importFern, importName, importNamen, stepKopfPruefen,
 // einpassenZeiten – jetzt für STEP, IGES, BREP, STL, OBJ, 3MF, PLY, glTF/GLB, AMF, FBX, SVG, DXF, Bilder und .scad.
 export { dateiImportieren, dateienImportieren, type ImportBild, type ImportBericht, type ImportDatei, type ImportErgebnis, type ImportKoerper, importFern } from "../import/ablauf.ts";
 export { einpassenZeiten, importName, importNamen, stepKopfPruefen } from "../import/hilfen.ts";
@@ -70,11 +110,12 @@ export { einpassenZeiten, importName, importNamen, stepKopfPruefen } from "../im
 declare global {
   interface Window {
     // Nur im Testmodus (E2E): nächste Import-Datei vorgeben, dann Strg+I – wie Strg+S dort ohne Dialog speichert.
-    // o.dialog: der kurze Import-Dialog wie bei Louis (Standard aus: importiert sofort mit den gemerkten Optionen)
+    // o.dialog: der kurze Import-Dialog wie in der Oberfläche (Standard aus: importiert sofort mit den gemerkten Optionen)
     __fwImportVorgeben?: (name: string, daten: string | Uint8Array, o?: { dialog?: boolean; optionen?: Record<string, unknown> }) => void;
-    // Nur im Testmodus: Dateien wie beim Ziehen und Ablegen importieren (mit Dialog)
-    __fwAblegen?: (dateien: { name: string; daten: string | Uint8Array }[]) => Promise<void>;
-    // Nur im Testmodus: ein Projekt (3MF, base64 oder Bytes) öffnen wie Datei → Öffnen – ohne Dialog (F11 A2 E2E)
+    // Nur im Testmodus: Dateien wie beim Ziehen und Ablegen importieren (mit Dialog); pfad wie aus dem Dateimanager
+    // (sonst hat eine erzeugte Datei keinen – .fwplugin braucht ihn, e2e/plugin-regal.spec.ts)
+    __fwAblegen?: (dateien: { name: string; daten: string | Uint8Array; pfad?: string }[]) => Promise<void>;
+    // Nur im Testmodus: ein Projekt (3MF, base64 oder Bytes) öffnen wie Datei → Öffnen – ohne Dialog (E2E)
     __fwProjektOeffnen?: (name: string, daten: string | Uint8Array) => Promise<number>;
   }
 }
@@ -91,7 +132,7 @@ export function dateiAnmelden() {
   ausfuehrungSetzen("datei.speichernUnter", () => speichern(true));
   ausfuehrungSetzen("datei.oeffnen", oeffnen);
   if (befehl("datei.imSlicer")) ausfuehrungSetzen("datei.imSlicer", imSlicer);
-  // Erst mit dem Katalog-Eintrag (Integrator W0-6) – vorher bleibt alles andere startfähig
+  // Erst mit dem Katalog-Eintrag – vorher bleibt alles andere startfähig
   if (befehl("datei.importieren")) ausfuehrungSetzen("datei.importieren", importBefehl);
   if (befehl("ansicht.referenzbilderEntfernen")) direktSetzen("ansicht.referenzbilderEntfernen", () => {
     const n = referenzbilderEntfernen();
@@ -110,13 +151,21 @@ export function dateiAnmelden() {
     window.__fwImportVorgeben = (name, daten, o = {}) => {
       importVorgeben([{ name, daten: typeof daten === "string" ? base64Bytes(daten) : daten }], o);
     };
-    window.__fwAblegen = (dateien) => ablegen(dateien.map((d) => new File([(typeof d.daten === "string" ? base64Bytes(d.daten) : d.daten) as BlobPart], d.name)));
+    window.__fwAblegen = (dateien) => {
+      const pfade = new Map<File, string>();
+      const files = dateien.map((d) => {
+        const f = new File([(typeof d.daten === "string" ? base64Bytes(d.daten) : d.daten) as BlobPart], d.name);
+        if (d.pfad) pfade.set(f, d.pfad);
+        return f;
+      });
+      return ablegen(files, (f) => pfade.get(f) ?? importPlattform.pfadVon(f));
+    };
     window.__fwProjektOeffnen = async (name, daten) => {
       const szene = await projektLesen(typeof daten === "string" ? base64Bytes(daten) : daten);
       laden(alsZustand(szene));
       projektName.value = name.replace(/\.3mf$/i, "");
       gespeicherterZustand.value = zustand.peek();
-      meldung.value = { text: geoeffnetText(name, szene), art: "info" };
+      meldung.value = geoeffnet(name, szene);
       return szene.objekte.size;
     };
   }

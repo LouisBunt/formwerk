@@ -1,17 +1,17 @@
-// Regler-Panel (G2b, Plan §2.1): die rechte Spalte des laufenden Befehls – Felder mit ort:"seite" nach Abschnitten,
+// Regler-Panel: die rechte Spalte des laufenden Befehls – Felder mit ort:"seite" nach Abschnitten,
 // Gruppen mit ort:"seite", Ablehnung und die vollständige Zusatzinfo. Eine eigene Komponente, damit sie später ein
-// andockbares Panel wird (UI2); Farben nur über Tokens (app2.css). Dazu die Bedienelemente, die Befehlsleiste und
-// Panel teilen: Optionen und Gruppen (Chips, Ausklappliste) und die Feldarten aus G2a (zahl, text, regler, schalter,
+// andockbares Panel wird; Farben nur über Tokens (app2.css). Dazu die Bedienelemente, die Befehlsleiste und
+// Panel teilen: Optionen und Gruppen (Chips, Ausklappliste) und die Feldarten des Rahmens (zahl, text, regler, schalter,
 // datei) – nur Zahlenfelder und das erste Textfeld der Leiste baut Kopf.tsx selbst (Enter schickt „werte“/„text“).
 //
 // Antworten ohne Enter (Zusage des Rahmens, rahmen.ts FeldArt): Felder der Seite antworten mit { art: "feld" } –
 // Zahl, Text und Datei beim Übernehmen (Enter, Tab, Fokus weg), Regler bei jeder Bewegung, Schalter beim Umschalten.
 // Die Frage endet damit, der Befehl rechnet und fragt neu. Was in dieser Lücke („rechnet …“) kommt – Regler
 // weitergezogen, nächstes Feld übernommen, Klick auf eine Option, OK –, wartet hier und geht mit der nächsten Frage
-// hinaus: je Feld bzw. Gruppe nur der neueste Wert (Plan §1.3 Nr. 9 „neueste gewinnt“), eine Antwort je Frage.
+// hinaus: je Feld bzw. Gruppe nur der neueste Wert („neueste gewinnt“), eine Antwort je Frage.
 // Der Stand gehört dem Befehlslauf; ferngesteuert schickt die Oberfläche nichts (nur der Client antwortet).
 //
-// Tasten im Panel – das Panel selbst, nicht tastatur.ts (§2.1 G2b): Enter übernimmt das Feld, ohne Änderung ist es OK
+// Tasten im Panel – das Panel selbst, nicht tastatur.ts: Enter übernimmt das Feld, ohne Änderung ist es OK
 // wie in der Leiste; Tab/⇧Tab übernehmen und springen zum nächsten/vorigen Feld; Esc verwirft Getipptes, ohne
 // Getipptes bricht es den Befehl ab (tastatur.ts); ↑/↓ ändern Zahlen mit `schritt` (⇧ ×10). Alle anderen Tasten
 // gehören dem Feld: tastatur.ts lässt Eingabefelder außerhalb der Zahlenfelder der Leiste in Ruhe – „gross“ tippen
@@ -26,6 +26,7 @@ import {
   anforderung,
   type Antwort,
   antworten,
+  erweitertTeilen,
   type Feld,
   feldArt,
   feldId,
@@ -39,12 +40,13 @@ import {
   zahlLesen,
 } from "../../befehle/rahmen.ts";
 import { befehl, befehlAnmelden, type Befehl } from "../../befehle/register.ts";
-import { normieren } from "../../befehle/tasten.ts";
+import { normieren, tastenFuer } from "../../befehle/tasten.ts";
 import { EINKLAPPBAR } from "../../befehle/zugaben.ts";
-import { einstellen, einstellungen } from "../../zustand/einstellungen.ts";
+import { belegung, einstellen, einstellungen } from "../../zustand/einstellungen.ts";
 import { testmodus } from "../../diagnose/testschnittstelle.ts";
 import { plattform } from "../../plattform.ts";
 import { bestaetigen, offeneListe } from "../tastatur.ts";
+import { anordnungAktiv } from "./anordnung.ts";
 
 // ── Anzeige ────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -89,6 +91,12 @@ export function tasteAnzeige(taste: string): string {
   return [...teile.map((m) => (m === "Umschalt" ? "⇧" : `${m}+`)), name].join("");
 }
 
+// Alle Tasten der Befehlssuche aus der wirksamen Belegung, schon für die Anzeige – so liest sie auch der Tooltip der
+// Suchknöpfe; in „Geführt“ fehlt die Leertaste, dort steht nur Strg+K
+export const sucheTasten = (): string[] => tastenFuer(belegung.value, "befehle.suchen").map(tasteAnzeige);
+// Die Taste, die Hinweise nennen („Leertaste“, in „Geführt“ „Strg+K“); leer, wenn die Suche keine Taste hat
+export const sucheTaste = (): string => sucheTasten()[0] ?? "";
+
 // ── Abschnitte ─────────────────────────────────────────────────────────────────────────────────────────
 
 export interface Abschnitt {
@@ -116,7 +124,7 @@ export function abschnitte(f: Pick<Anforderung, "felder" | "gruppen">): Abschnit
   return [ohne, ...benannt].filter((t) => t.felder.length > 0 || t.gruppen.length > 0);
 }
 
-// F13 D2: „Passung“ und „Zugaben“ sind eingeklappt (die Werte nennt die Info), aufgeklappt bleibt gemerkt
+// „Passung“ und „Zugaben“ sind eingeklappt (die Werte nennt die Info), aufgeklappt bleibt gemerkt
 export const istEingeklappt = (name: string | null): boolean => name !== null && EINKLAPPBAR.includes(name) && !einstellungen.value.abschnitteOffen.includes(name);
 export function abschnittUmschalten(name: string): void {
   const offen = einstellungen.peek().abschnitteOffen;
@@ -399,10 +407,15 @@ function nachreichen(f: Anforderung) {
 // Leiste verschwänden sonst bei jeder Kern-Rechnung kurz, die Spalte spränge, und ein gezogener Regler risse ab
 export const letzteFrage = signal<Anforderung | null>(null);
 
+// „Mehr“ aufgeklappt (nur „Geführt“): Felder und Gruppen mit `erweitert` in Leiste und rechter Spalte – ein Knopf für
+// beide, je Lauf wieder zu
+export const mehrOffen = signal(false);
+
 // Neuer Lauf (oder Ende): nichts von vorher gilt
 aktiv.subscribe(() => {
   if (panelStand.peek() !== LEER) panelStand.value = LEER;
   if (letzteFrage.peek()) letzteFrage.value = null;
+  if (mehrOffen.peek()) mehrOffen.value = false;
   frageSchluessel = "";
 });
 anforderung.subscribe((f) => {
@@ -638,6 +651,9 @@ function DateiWahl({ x, fern }: { x: Feld; fern: boolean }) {
 // Tooltip einer Option: Erklärung des Befehls, bei gesperrten zuerst der Hinweis, dass sie nicht geht
 const optionTitel = (o: WahlOption) => (o.gesperrt ? `Nicht wählbar${o.hinweis ? `: ${o.hinweis}` : ""}` : o.hinweis);
 
+// Tooltip des Tasten-Kennzeichens einer Option: sagt in Worten, was die Taste tut (ein einzelner Buchstabe allein erklärt nichts)
+const tasteTitel = (o: WahlOption, taste: string) => `Taste ${taste} wählt „${o.name}“${o.gesperrt ? " – geht gerade nicht" : ""}`;
+
 // Option als Chip. Gesperrte bleiben anklickbar: der Befehl erfährt so, was gewollt war, und sagt, warum es nicht
 // geht. `an`: Anzeige (auch vorgemerkt, während der Befehl rechnet).
 export function OptionKnopf({ o, gruppe, fern, testid, an = !!o.an }: { o: WahlOption; gruppe?: string; fern: boolean; testid: string; an?: boolean }) {
@@ -652,7 +668,7 @@ export function OptionKnopf({ o, gruppe, fern, testid, an = !!o.an }: { o: WahlO
       onClick={() => wahlSenden(o.wert, gruppe)}
     >
       {o.name}
-      {o.taste && <kbd>{tasteAnzeige(o.taste)}</kbd>}
+      {o.taste && <kbd title={tasteTitel(o, tasteAnzeige(o.taste))}>{tasteAnzeige(o.taste)}</kbd>}
     </button>
   );
 }
@@ -705,7 +721,7 @@ function Ausklappliste({ g, fern }: { g: WahlGruppe; fern: boolean }) {
               >
                 <span class="a-name">{o.name}</span>
                 {o.hinweis && !o.gesperrt && <span class="a-hinweis">{o.hinweis}</span>}
-                {o.taste && <kbd>{tasteAnzeige(o.taste)}</kbd>}
+                {o.taste && <kbd title={tasteTitel(o, tasteAnzeige(o.taste))}>{tasteAnzeige(o.taste)}</kbd>}
               </button>
             </li>
           ))}
@@ -743,7 +759,7 @@ export function GruppeAuswahl({ g, fern = false }: { g: WahlGruppe; fern?: boole
 
 // ── Panel ──────────────────────────────────────────────────────────────────────────────────────────────
 
-// „◇ Startwert 0,2“ – ein Klick setzt das Feld auf seinen Startwert zurück (F13 D1); Leiste und Panel
+// „◇ Startwert 0,2“ – ein Klick setzt das Feld auf seinen Startwert zurück; Leiste und Panel
 export function StartwertKnopf({ x, fern, testid, klasse, kurz = false }: { x: Feld; fern: boolean; testid: string; klasse: string; kurz?: boolean }) {
   const s = x.startwert!;
   const text = `Startwert ${zahlText(s)}${x.einheit ? ` ${x.einheit}` : ""}`;
@@ -789,6 +805,45 @@ export function ReglerPanel({ f }: { f: Anforderung }) {
   const fern = a?.quelle === "fern";
   const info = infoZeilen(f.info);
   const wartet = anforderung.value !== f;
+  // Felder und Gruppen mit `erweitert` stehen nur in „Geführt“ hinter „Mehr“ (Werkstatt und Klassisch zeigen alles)
+  const einklappen = anordnungAktiv.value === "gefuehrt";
+  const felder = erweitertTeilen(f.felder.filter((x) => x.ort === "seite"), einklappen);
+  const gruppen = erweitertTeilen((f.gruppen ?? []).filter((g) => g.ort === "seite"), einklappen);
+  const mehrDa = felder.mehr.length > 0 || gruppen.mehr.length > 0;
+  const mehrAuf = mehrOffen.value;
+  const teile = abschnitte({ felder: felder.sofort, gruppen: gruppen.sofort });
+  const mehrTeile = mehrDa && mehrAuf ? abschnitte({ felder: felder.mehr, gruppen: gruppen.mehr }) : [];
+  // Ein Abschnitt kann oben und unter „Mehr“ stehen – der untere trägt „mehr-“ vor Schlüssel und Test-Id
+  const abschnittZeigen = (t: Abschnitt, mehrTeil: boolean) => {
+    const zu = istEingeklappt(t.name);
+    const klappbar = t.name !== null && EINKLAPPBAR.includes(t.name);
+    return (
+      <div key={`${mehrTeil ? "mehr:" : ""}${t.name ?? ""}`} class={`p-abschnitt${zu ? " zu" : ""}`} data-testid={`${mehrTeil ? "mehr-" : ""}${t.name === null ? "abschnitt" : `abschnitt-${t.name}`}`} role="group" aria-label={t.name ?? undefined}>
+        {t.name !== null &&
+          (klappbar ? (
+            <button type="button" class="p-abschnitt-titel klappbar" aria-expanded={!zu} data-testid={`abschnitt-klappe-${t.name}`} onClick={() => abschnittUmschalten(t.name!)}>
+              {zu ? "▸" : "▾"} {t.name}
+            </button>
+          ) : (
+            <div class="p-abschnitt-titel">{t.name}</div>
+          ))}
+        {!zu && t.felder.length > 0 && (
+          <div class="p-felder">
+            {t.felder.map((x) => (
+              <PanelFeld key={feldId(x)} x={x} fern={fern} />
+            ))}
+          </div>
+        )}
+        {!zu && t.gruppen.length > 0 && (
+          <div class="p-gruppen">
+            {t.gruppen.map((g) => (
+              <GruppeAuswahl key={g.id} g={g} fern={fern} />
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  };
   return (
     <section class={`befehl-panel${wartet ? " wartet" : ""}${fern ? " fern" : ""}`} data-testid="befehl-panel">
       <div class="w-titel">
@@ -796,36 +851,13 @@ export function ReglerPanel({ f }: { f: Anforderung }) {
         {fern && <span class="zahl">· ferngesteuert</span>}
         {wartet && <span class="zahl">· rechnet …</span>}
       </div>
-      {abschnitte(f).map((t) => {
-        const zu = istEingeklappt(t.name);
-        const klappbar = t.name !== null && EINKLAPPBAR.includes(t.name);
-        return (
-        <div key={t.name ?? ""} class={`p-abschnitt${zu ? " zu" : ""}`} data-testid={t.name === null ? "abschnitt" : `abschnitt-${t.name}`} role="group" aria-label={t.name ?? undefined}>
-          {t.name !== null &&
-            (klappbar ? (
-              <button type="button" class="p-abschnitt-titel klappbar" aria-expanded={!zu} data-testid={`abschnitt-klappe-${t.name}`} onClick={() => abschnittUmschalten(t.name!)}>
-                {zu ? "▸" : "▾"} {t.name}
-              </button>
-            ) : (
-              <div class="p-abschnitt-titel">{t.name}</div>
-            ))}
-          {!zu && t.felder.length > 0 && (
-            <div class="p-felder">
-              {t.felder.map((x) => (
-                <PanelFeld key={feldId(x)} x={x} fern={fern} />
-              ))}
-            </div>
-          )}
-          {!zu && t.gruppen.length > 0 && (
-            <div class="p-gruppen">
-              {t.gruppen.map((g) => (
-                <GruppeAuswahl key={g.id} g={g} fern={fern} />
-              ))}
-            </div>
-          )}
-        </div>
-        );
-      })}
+      {teile.map((t) => abschnittZeigen(t, false))}
+      {mehrDa && (
+        <button type="button" class="mehr-knopf" data-testid="mehr" aria-expanded={mehrAuf} onClick={() => (mehrOffen.value = !mehrAuf)}>
+          {mehrAuf ? "Weniger ▴" : "Mehr ▾"}
+        </button>
+      )}
+      {mehrTeile.map((t) => abschnittZeigen(t, true))}
       {f.abgelehnt && (
         <div class="p-abgelehnt" role="alert">
           ✕ {f.abgelehnt.grund}

@@ -1,20 +1,25 @@
-// Robuster Box-Schnitt (G18 im Plan „Ideen 1–10“, aus F1 §4.6–4.8): ein Körper in WELTLAGE wird mit einem
+// Robuster Box-Schnitt: ein Körper in WELTLAGE wird mit einem
 // achsparallelen Quader geschnitten – ohne Restwände unter der Mindestwand (Ebenen-Fang mit Seitenbedingung), ohne
-// Fast-Koplanarität (ε-Band) und mit genau einem Wiederholversuch, wenn der Kern scheitert. Nutzer: Passprobe (F1),
-// Gehäuse-Rand-Probe (F5), Gridfinity-Plattenprobe (F4), später STL-Zerleger und „Teilen an Ebene“.
+// Fast-Koplanarität (ε-Band) und mit genau einem Wiederholversuch, wenn der Kern scheitert. Nutzer: Ausschnitt (früher
+// Passprobe), Gehäuse-Rand-Probe, Gridfinity-Plattenprobe, später STL-Zerleger und „Teilen an Ebene“.
 //
 // Ebenen einer Box: Index 2·achse + (0 = min-Seite, 1 = max-Seite) – 0 x-min, 1 x-max, 2 y-min, 3 y-max, 4 z-min
 // (Unterseite), 5 z-max. Reine Teile (achsFlaechen, ebenenFang, versetzt) ohne Kern; boxSchneiden und inWelt rufen ihn.
 //
-// Reihenfolge beim Aufrufer: erst Fang, dann ε-Band (seit F13 ohne Schichtraster – Maße gelten wie eingegeben).
+// Reihenfolge beim Aufrufer: erst Fang, dann ε-Band (seit 0.8.6 ohne Schichtraster – Maße gelten wie eingegeben).
 // Gefangene Ebenen liegen EXAKT auf dem Flächenwert.
 //
-// Eigentum (§1.3 Nr. 15): Jedes Handle, das hier entsteht, geht sofort an `belegen` (im Befehl k.belegen) – auch wenn
+// Eigentum: Jedes Handle, das hier entsteht, geht sofort an `belegen` (im Befehl k.belegen) – auch wenn
 // danach etwas scheitert. Freigegeben wird nie direkt (kein K0): der Rahmen bzw. `aufraeumen {lebend}` räumt ab.
 
 import type { Box } from "../daten/ablage.ts";
 import type { AnfrageOptionen, Handle, Info, KernV2, Matrix4, Netz, Vec3 } from "../kern2/protokoll.ts";
 import { istEins } from "./mathe.ts";
+import { inGefuehrt } from "../befehle/fassung.ts";
+
+// Die Werkstatt behält ihr Wort („BRepCheck“), „Geführt“ sagt es ohne (befehle/fassung.ts) – der Wächter für die
+// Alltagssprache liest diese Konstante nicht
+const WERKSTATT_TEXTE = { ungueltig: "Schnitt ungültig (BRepCheck)" } as const;
 
 export type { Box };
 export type Achse = 0 | 1 | 2;
@@ -122,7 +127,7 @@ export interface FangErgebnis {
   gefangen: Gefangen[];
 }
 
-// Ebenen-Fang mit Seitenbedingung (F1 §4.6), dann ε-Band (§4.7). Gefangen wird eine Box-Ebene von einer ebenen
+// Ebenen-Fang mit Seitenbedingung, dann ε-Band. Gefangen wird eine Box-Ebene von einer ebenen
 // Fläche, wenn (a) die Normale parallel zur Ebene ist, (b) die Fläche im Box-Inneren im Abstand 0 < d < Fang liegt,
 // (c) ihre Außennormale ins Box-Innere zeigt – zwischen Ebene und Fläche liegt also Material, eine dünne Restwand –
 // und (d) sie die Box-Fläche in der Projektion überlappt. Von mehreren Kandidaten gewinnt der fernste: dann bleibt
@@ -226,7 +231,7 @@ export async function boxSchneiden(kern: KernV2, ziel: Handle, box: Box, o: Schn
     const r = mein((await kern.anfrage("boolean", { art: "schneiden", ziel, werkzeuge: [q] }, opt)).koerper);
     const info = await kern.anfrage("info", { handle: r }, opt);
     const leer = info.koerper === 0 || info.volumen < LEER_VOLUMEN;
-    if (!leer && !info.gueltig) throw Object.assign(new Error("Schnitt ungültig (BRepCheck)"), { code: "geometrie_fehlgeschlagen" });
+    if (!leer && !info.gueltig) throw Object.assign(new Error(inGefuehrt() ? "Der Schnitt ist ungültig" : WERKSTATT_TEXTE.ungueltig), { code: "geometrie_fehlgeschlagen" });
     return { handle: leer ? null : r, info, box: b, wiederholt: n === 1 };
   };
   try {

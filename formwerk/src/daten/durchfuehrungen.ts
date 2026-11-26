@@ -1,18 +1,17 @@
-// Kabelverschraubungen für Gehäusewände (F5 Gehäuse §3, §4.3; Plan „Ideen 1–10“ §2.1 G17: der Katalog gehört F5,
-// mit denselben Regeln wie einbauteile.ts). Rein und ohne Seiteneffekte; im Befehlscode stehen keine Maße (§1.3 Nr. 13).
+// Kabelverschraubungen für Gehäusewände (Katalog des Gehäuse-Erzeugers, mit denselben Regeln wie einbauteile.ts). Rein und ohne Seiteneffekte; im Befehlscode stehen keine Maße.
 //
 // Regeln: jede Zeile nennt ihr Datenblatt (URL + Stelle), und jede Änderung ist im
 // Schnappschuss (scripts/gehaeuse-test.ts) sichtbar. Was das Datenblatt nicht nennt, steht in `unsicher` („≈“).
 //
-// Vorgabe ist LAPP SKINTOP ST-M (Polyamid): Messing (MS-M) mit Gegenmutter kann PLA zerdrücken (F5 Risiko 4) – MS-M
+// Vorgabe ist LAPP SKINTOP ST-M (Polyamid): Messing (MS-M) mit Gegenmutter kann PLA zerdrücken – MS-M
 // fehlt darum bewusst (Maße nicht belegt). Die Bohrung nennt kein Datenblatt: „Nenn + 0,5“ ist eine gekennzeichnete
-// Annahme (F5 §3), dazu kommt die Lochzugabe des Erzeugers. Die PA-Gegenmutter M16 (SW 22 × 5) ist eine Händlerangabe
+// Annahme, dazu kommt die Lochzugabe des Erzeugers. Die PA-Gegenmutter M16 (SW 22 × 5) ist eine Händlerangabe
 // (nachmessen); für M12/M20 fehlen die Muttermaße – dann gibt es keinen Ringwulst, nur den Hinweis.
 //
 // Maße in mm. eckmass = ØA (Eckmaß des Sechskants am Körper), sw = Schlüsselweite des Körpers, gewinde.laenge = Länge
 // des Anschlussgewindes (Wand + Gegenmutter müssen darauf passen).
 
-import { NormFehler } from "./normteile.ts";
+import { NormFehler } from "../api/daten.ts";
 
 export const DURCHFUEHRUNG_IDS = ["M12", "M16", "M20"] as const;
 export type DurchfuehrungId = (typeof DURCHFUEHRUNG_IDS)[number];
@@ -43,9 +42,9 @@ const QUELLE = {
   haendler: "https://www.elektromax24.de/100-st.-lapp-kabelverschraubung-skintop-st-m-16x1-5-schwarz",
 } as const;
 
-// Bohrung = Nenn + 0,5 (+ Lochzugabe des Erzeugers): F5 §3 „Annahme, kein Datenblatt nennt die Bohrung“
+// Bohrung = Nenn + 0,5 (+ Lochzugabe des Erzeugers): Annahme, kein Datenblatt nennt die Bohrung
 export const BOHRUNG_ZUSCHLAG = 0.5;
-// Ringwulst (F5 §3): Wanddicke an der Verschraubung w_V = Gewindelänge − Mutterhöhe − 0,5 (ein Gang Reserve);
+// Ringwulst: Wanddicke an der Verschraubung w_V = Gewindelänge − Mutterhöhe − 0,5 (ein Gang Reserve);
 // Ring-Ø = max(ØA; Eckmaß der Mutter) + 4, ohne Mutterdaten ØA + 8 (Sperrzone, eben)
 export const GEWINDE_RESERVE = 0.5;
 export const RING_ZUSCHLAG = 4;
@@ -107,7 +106,7 @@ const r6 = (x: number) => Math.round(x * 1e6) / 1e6;
 // Bohrung in der Wand (Ø, wie sie ins Modell kommt): Nenn + Zuschlag + Bohrzugabe des Profils (auf den Ø)
 export const verschraubungLoch = (z: Pick<Durchfuehrung, "nenn" | "bohrungZuschlag">, bohrzugabe: number): number => r6(z.nenn + z.bohrungZuschlag + bohrzugabe);
 
-// Ringwulst und Sperrzone (F5 §3, §4.3): Wanddicke an der Verschraubung und Ring-Ø. Ohne Mutterdaten: kein Wulst
+// Ringwulst und Sperrzone: Wanddicke an der Verschraubung und Ring-Ø. Ohne Mutterdaten: kein Wulst
 // (wandV = null), Sperrzone ØA + 8.
 export function ringwulst(z: Pick<Durchfuehrung, "gewinde" | "eckmass" | "mutter">): { wandV: number | null; ringD: number } {
   const m = z.mutter;

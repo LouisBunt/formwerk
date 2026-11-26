@@ -1,4 +1,4 @@
-// STL lesen (F0-2) nach Blender-Erkenntnis 05 §1.1: binär oder ASCII über die Dateigröße (84 + 50·n), dazu die
+// STL lesen wie Blender: binär oder ASCII über die Dateigröße (84 + 50·n), dazu die
 // Rückfälle, die Blender fehlen – Binär-STL mit Fülldaten am Ende, Kopf ohne „solid“, abgeschnittene Datei. Ein leeres
 // Ergebnis ist immer ein Fehler. Verschweißen (exakt), entartete/doppelte Dreiecke und gegensinnige Duplikate erledigt
 // die Netz-API (netz/netz.ts aufbereiten) – hier entsteht nur die Dreieckssuppe (drei Punkte je Dreieck).

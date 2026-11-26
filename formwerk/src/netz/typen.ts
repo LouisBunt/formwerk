@@ -1,4 +1,4 @@
-// Netzkörper (G11a, Plan „Ideen 1–10“ §2.1 G11 und §10 „Netzkörper-Reparatur“): gemeinsame Typen von Netz-Kern
+// Netzkörper und ihre Reparatur: gemeinsame Typen von Netz-Kern
 // (netz.ts, reparatur.ts, manifold.ts, logik.ts – laufen im Worker oder in Node) und Oberfläche (dienst.ts, objekte.ts).
 //
 // Ein Netz ist eine Dreiecksliste mit geteilten Punkten (NetzDaten aus szene.ts): Float32 x y z je Punkt, Uint32
@@ -8,12 +8,12 @@ import type { NetzDaten } from "../szene/szene.ts";
 
 export type { NetzDaten };
 
-// Grenzen (§5.4): darüber wird gar nicht erst gerechnet, sondern klar gemeldet
+// Grenzen: darüber wird gar nicht erst gerechnet, sondern klar gemeldet
 export const GRENZE_DREIECKE = 5_000_000;
 export const GRENZE_PUNKTE = 3 * GRENZE_DREIECKE; // Dreieckssuppe: drei Punkte je Dreieck
 
 export type NetzFehlerArt =
-  | "leer" // nach dem Aufräumen bleibt kein Dreieck (leeres Ergebnis ist immer ein Fehler, Blender-Erkenntnis 05 §1.1)
+  | "leer" // nach dem Aufräumen bleibt kein Dreieck (leeres Ergebnis ist immer ein Fehler, wie in Blender)
   | "ungueltig" // Längen passen nicht (Punktzahl, Dreieckszahl)
   | "nicht-manifold" // offen, Mehrfachkanten oder gegenläufige Windung – reparierbar
   | "zu-gross" // mehr als GRENZE_DREIECKE oder manifold-3d: ResultTooLarge
@@ -21,7 +21,7 @@ export type NetzFehlerArt =
   | "abgebrochen"
   | "unbekannt";
 
-// Fehler mit Operand (Boolean: welcher Eingang, 0-basiert) und Reparatur-Angebot – nie still (Erkenntnis 02 §1.2)
+// Fehler mit Operand (Boolean: welcher Eingang, 0-basiert) und Reparatur-Angebot – nie still
 export class NetzFehler extends Error {
   art: NetzFehlerArt;
   operand: number | undefined;
@@ -50,7 +50,7 @@ export const fehlerDaten = (e: unknown): NetzFehlerDaten =>
     : { art: "unbekannt", text: e instanceof Error ? e.message : String(e), reparierbar: false };
 export const fehlerAusDaten = (d: NetzFehlerDaten): NetzFehler => new NetzFehler(d.art, d.text, { operand: d.operand, reparierbar: d.reparierbar });
 
-// Was beim Einlesen/Aufbereiten auffiel (Zähler für Import-Bericht und Eigenschaften, Erkenntnis 05 §1.2)
+// Was beim Einlesen/Aufbereiten auffiel (Zähler für Import-Bericht und Eigenschaften)
 export interface Aufbereitung {
   verschweisst: number; // Punkte, die exakt (bitgleich) mit einem anderen zusammenfielen
   nichtEndlich: number; // Dreiecke mit NaN/∞-Punkt, verworfen
@@ -81,7 +81,7 @@ export interface NetzBericht extends NetzPruefung {
   aufbereitung: Aufbereitung;
 }
 
-// Reparaturkette (Erkenntnis 01 §8, Reihenfolge wie Blender „Make Manifold“): Zähler je Schritt, vorher/nachher
+// Reparaturkette (Reihenfolge wie Blender „Make Manifold“): Zähler je Schritt, vorher/nachher
 export interface ReparaturBericht {
   vorher: NetzPruefung;
   nachher: NetzPruefung;

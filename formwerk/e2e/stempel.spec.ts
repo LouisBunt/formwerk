@@ -1,7 +1,7 @@
 // 0.95 Stempel-Maker: echte App, echte Tasten. Suche „Stempel“ → Text-Stempel mit der Testschrift (Schriftordner wie
 // text.spec), Bild-Stempel aus einer echten PNG-Datei (Chromium dekodiert), Parameter ändern (Umschalt+E) mit Undo,
 // dazu die Skript-Hilfe über den echten Fernsocket. Sollwerte analytisch (src/stempel/stempel.ts Kopf).
-// FORMWERK_DIST=<privater Build> npx playwright test -c e2e/playwright.config.ts e2e/stempel.spec.ts
+// FORMWERK_DIST=<eigener Build> npx playwright test -c e2e/playwright.config.ts e2e/stempel.spec.ts
 import { expect, test } from "@playwright/test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -175,6 +175,26 @@ test("Bild-Stempel aus einer PNG-Datei: Motiv Bild, Pfad im Panel, „Wählen �
   // Block 40 × 20 px à 0,5 mm, vier Ecken je ⅛ px² abgeschnitten (Marching Squares): (800 − ½) · 0,25 mm²
   expect(await volumen(o.id)).toBeCloseTo((26 * 16 - ECKE) * 3 + (800 - 0.5) * 0.25 * 2, 3);
   expect(await fw(s.seite, (f) => f.fehler)).toEqual([]);
+});
+
+test("Die selbst gewählte Datei bleibt gemerkt: nach einem Neuladen der Oberfläche liest der Stempel block.png auch per Fern – eine nie gewählte Datei lehnt er mit vollem Pfad und dem Weg zur Freigabe ab", async () => {
+  test.setTimeout(90_000);
+  // Neuladen: Zwischenspeicher und alles, was die Oberfläche in dieser Sitzung weiß, sind weg – der Speicher der App
+  // (dort liegen auch die Einstellungen) bleibt
+  await s.seite.reload();
+  await s.seite.waitForFunction(() => window.__fw !== undefined, null, { timeout: 30_000 });
+  await expect.poll(async () => ((await c.aufruf("hallo")) as { bereit?: boolean }).bereit, { timeout: 45_000 }).toBe(true);
+  await ruhig();
+  await c.aufruf("projekt.neu", { verwerfen: true });
+  const antworten = (pfad: string) => ["quelle=bild", `bild=${pfad}`, "griff=ohne", "50 2", "fertig"];
+  const r = await c.aufruf("befehl.ausfuehren", { id: "erzeuger.stempel", antworten: antworten(join(ordner, "block.png")) });
+  expect(r.neu).toHaveLength(1);
+  const fremd = join(ordner, "fremd.png");
+  writeFileSync(fremd, png(100, 50, (i) => (i < 50 ? 0 : 255)));
+  const grund = await c.aufruf("befehl.ausfuehren", { id: "erzeuger.stempel", antworten: antworten(fremd) }).then(() => "angenommen", (e: unknown) => String((e as Error)?.message ?? e));
+  expect(grund).toContain(`„${fremd}“ nicht gelesen`);
+  expect(grund).toContain("Motiv „Bild“, bei „Bild“ auf „Wählen …“");
+  expect((await szene()).objekte).toHaveLength(1);
 });
 
 for (const [nr, b] of STEMPEL_SKRIPT.beispiele.entries())

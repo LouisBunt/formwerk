@@ -71,7 +71,7 @@ test("Läuft schon: zweiter Start mit Datei öffnet sie im vorhandenen Fenster �
   test.setTimeout(180_000);
   const d = neuerOrdner();
   copyFileSync(daten("handyhalter.3mf"), join(d, "halter.3mf"));
-  copyFileSync(daten("bear_fuss_loch.3mf"), join(d, "fuss.3mf"));
+  copyFileSync(daten("fuss-loch.3mf"), join(d, "fuss.3mf"));
   const o = neuerOrdner();
   const { app, seite } = await starten(o);
   expect(await objekte(seite)).toHaveLength(0);

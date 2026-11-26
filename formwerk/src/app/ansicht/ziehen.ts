@@ -1,4 +1,4 @@
-// Ziehen und Verschieben im Befehlsrahmen (greifen-synthese §3.3–§3.6, Plan „Ideen 1–10“ W2-6: Gr3 Zug-Automat + Gr4).
+// Ziehen und Verschieben im Befehlsrahmen (Zug-Automat und Verschieben mit Vorschau).
 //
 // - `transform.ziehen` (intern): Die Ansicht startet ihn ab 4 px Zug am Körper oder an einem Gizmo-Griff
 //   (bindung2.ts onZugStart) mit {ids, basis, griff?, ebene?}. Seine ERSTE Frage steht synchron nach starten() – kein
@@ -19,7 +19,7 @@
 //   Kurven backen ein und laufen dafür der Reihe nach (bewegungUebernehmen): ein zweiter Zug, losgelassen während der
 //   erste noch rechnet, setzt auf dessen Ergebnis auf. Ändert sich die Szene in der Zwischenzeit (Rückgängig),
 //   verfallen die wartenden Züge mit Meldung.
-// - F11 A1 (Fangen beim Ziehen und bei G): liefert die Ansicht einen FREMDEN Fangpunkt (Ecke, Mitte, Zentrum, Schnitt,
+// - Fangen beim Ziehen und bei G: liefert die Ansicht einen FREMDEN Fangpunkt (Ecke, Mitte, Zentrum, Schnitt,
 //   Kante, Hilfslinie – fang.ts), gilt Δ = Fangpunkt − Basis voll in 3D: der Körper verlässt die Zugebene, wenn die
 //   Zielecke höher liegt. Mit Achsensperre (x/y/z, Pfeil) wird Δ auf die Achse projiziert, mit einem Ebenengriff auf
 //   die Griffebene. Umschalt und Strg schalten den Fang ab (die Ansicht fängt dann nicht), getippte Zahlen gehen vor.
@@ -39,7 +39,7 @@ import type { GriffArt } from "./gizmo.ts";
 import { feinAnker, type ZugAnker, zugText } from "./zugmathe.ts";
 
 export const ZIEHEN_ID = "transform.ziehen";
-// Zahlenmodus am Gizmo (Klick ohne Zug): Pfeil → Ziehen, Ring → Drehen, Würfel → Skalieren (F11 A3, transform.ts)
+// Zahlenmodus am Gizmo (Klick ohne Zug): Pfeil → Ziehen, Ring → Drehen, Würfel → Skalieren (transform.ts)
 export const ZAHLENMODUS_IDS: ReadonlySet<string> = new Set([ZIEHEN_ID, "transform.drehen", "transform.skalieren"]);
 
 export type Achse = "x" | "y" | "z";
@@ -62,9 +62,9 @@ export interface ZugParameter {
 
 // ── Reine Helfer ────────────────────────────────────────────────────────────────────────────────────────
 
-// Zugebene durch einen Punkt (§3.4): waagrecht; bei flachem Blick (Höhenwinkel < 20°, |blick·z| < 0,342) die
+// Zugebene durch einen Punkt: waagrecht; bei flachem Blick (Höhenwinkel < 20°, |blick·z| < 0,342) die
 // senkrechte Achsebene, die der Kamera am meisten zugewandt ist (Vorne → XZ, Rechts → YZ) – sonst schnitte der
-// Strahl die waagrechte Ebene streifend, und der Körper spränge (K2). Ohne Blick (Tests, Fern) waagrecht.
+// Strahl die waagrechte Ebene streifend, und der Körper spränge. Ohne Blick (Tests, Fern) waagrecht.
 export const FLACHER_BLICK = 0.342;
 export function zugEbeneFuer(blick: readonly number[] | null | undefined, durch: Vec3): Ebene {
   const l = blick ? Math.hypot(blick[0], blick[1], blick[2]) : 0;
@@ -152,7 +152,7 @@ async function bewegungFragen(k: Kontext, o: Bewegung): Promise<BewegungErgebnis
   let neuVerankern = false; // Achse gewechselt: nächster Rohwert kommt aus anderer Geometrie – dort ohne Sprung ansetzen
   let fein = false, frei = false;
   let d = new THREE.Vector3(); // Mausversatz
-  let fangText: string | null = null; // Fang am Ziel (F11 A1): Name für den Zug-HUD
+  let fangText: string | null = null; // Fang am Ziel: Name für den Zug-HUD
   let tipp: (number | null)[] = []; // Getipptes der Felder (beiEingabe), Reihenfolge wie felderAchsen()
   const felderAchsen = () => (achse ? [achse] : o.feldAchsen);
   const getipptVersatz = (): THREE.Vector3 | null => {
@@ -319,7 +319,7 @@ async function bewegungFragen(k: Kontext, o: Bewegung): Promise<BewegungErgebnis
 // ── Übernehmen ─────────────────────────────────────────────────────────────────────────────────────────
 
 // Szene mit verschobenen Objekten: Körper bekommen nur eine neue Matrix, Kurven werden eingebacken (Regionen brauchen
-// sie in Weltkoordinaten), ihre Ebene wandert mit; fixierte Konstruktionsebenen (F11 A2) wandern wie eine Kurvenebene.
+// sie in Weltkoordinaten), ihre Ebene wandert mit; fixierte Konstruktionsebenen wandern wie eine Kurvenebene.
 // Gesperrtes bleibt liegen.
 async function versetzt(s: Szene, ids: readonly string[], d: Vec3, einbacken: (h: Handle, m: Matrix4) => Promise<Handle>): Promise<Szene> {
   for (const id of ids) {
@@ -330,7 +330,7 @@ async function versetzt(s: Szene, ids: readonly string[], d: Vec3, einbacken: (h
       const ebene = o.ebene ? { ...o.ebene, ursprung: plus(o.ebene.ursprung, d) } : undefined;
       s = mitObjekt(s, { ...o, handle, ebene, erzeuger: undefined });
     } else if (o.art === "koerper" || o.art === "netz") s = mitObjekt(s, { ...o, platzierung: matMal(verschiebung(d), o.platzierung) });
-    else if ((o.art === "ebene" || o.art === "skizze") && !o.bezug) s = mitObjekt(s, { ...o, ebene: { ...o.ebene, ursprung: plus(o.ebene.ursprung, d) } }); // freie Skizzen (F11 B1) wie fixierte Ebenen
+    else if ((o.art === "ebene" || o.art === "skizze") && !o.bezug) s = mitObjekt(s, { ...o, ebene: { ...o.ebene, ursprung: plus(o.ebene.ursprung, d) } }); // freie Skizzen wie fixierte Ebenen
   }
   return s;
 }
@@ -397,7 +397,7 @@ async function jetzt(ids: readonly string[], d: Vec3, auswahl: readonly string[]
   });
   if (s === z.szene) return "nichts";
   // Nur eine geänderte SZENE verwirft (Rückgängig, Befehl, Fernsteuerung während des Einbackens); eine Auswahl, die
-  // Louis inzwischen geändert hat, gilt dann auch im übernommenen Schritt
+  // der Nutzer inzwischen geändert hat, gilt dann auch im übernommenen Schritt
   const neu = zustand.peek();
   if (neu.szene !== z.szene) {
     meldung.value = { text: "Verschieben verworfen – die Szene hat sich inzwischen geändert", art: "info" };
@@ -446,7 +446,7 @@ const beweglich = (s: Szene, id: string) => {
   return !!o && !o.gesperrt && (o.art === "koerper" || o.art === "kurve" || o.art === "netz" || ((o.art === "ebene" || o.art === "skizze") && !o.bezug));
 };
 
-// Ebenen mit Bezug folgen ihm – G, Ziehen, Drehen und Skalieren erklären, warum sie stehen bleiben (F11 A2)
+// Ebenen mit Bezug folgen ihm – G, Ziehen, Drehen und Skalieren erklären, warum sie stehen bleiben
 export function folgtFehler(s: Szene, ids: readonly string[]): Error | null {
   for (const id of ids) {
     const o = s.objekte.get(id);

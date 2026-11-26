@@ -1,6 +1,6 @@
-// F8: unabhängige analytische Orakel für Passung, 2D-Plan und echte Körper in beiden Kernen. Seit F13 (druckerfrei):
-// die Fuge je Seite ist ein Parameter (Sitz klemm/kleb/lose setzt 0,1/0,15/0,25), Tiefe und Überstand gelten wie
-// eingegeben (kein Schichtraster), feste Grenzen Steg 0,4 · Wand 0,9, Restboden 0,6.
+// Inlay: unabhängige analytische Orakel für Passung, 2D-Plan und echte Körper in beiden Kernen. Seit 0.8.6
+// (druckerfrei): die Fuge je Seite ist ein Parameter (Sitz klemm/kleb/lose setzt 0,1/0,15/0,25), Tiefe und Überstand
+// gelten wie eingegeben (kein Schichtraster), feste Grenzen Steg 0,4 · Wand 0,9, Restboden 0,6.
 // node scripts/inlay-plan-test.ts [--kern=nativ]
 import assert from "node:assert/strict";
 import { alleRinge, flaeche, kreis, rechteck, teil, vereinigen, type Kontur2D } from "../src/geometrie/kontur2d.ts";
@@ -24,7 +24,7 @@ const eingabe = { kontur: rect, flaeche: face, zFlaeche: 9.95, zMinimum: 0, tief
 // Rechteck 20 × 10 mit Fuge s (kleb 0,15): Tasche um s/2 nach außen (Ecken rund, Radius s/2), Einleger s/2 nach innen
 const S = .15, aT = (20 + S) * (10 + S) - (4 - Math.PI) * (S / 2) ** 2, aI = (20 - S) * (10 - S);
 
-await test("Neuer Fall 5: Sitz setzt die Fuge – kleb 0,15, klemm 0,1, lose 0,25; danach frei änderbar", () => {
+await test("Sitz setzt die Fuge – kleb 0,15, klemm 0,1, lose 0,25; danach frei änderbar", () => {
   assert.deepEqual(SITZ_SPALT, { klemm: .1, kleb: .15, lose: .25 });
   for (const sitz of ["klemm", "kleb", "lose"] as const) nah(inlayPlan({ ...eingabe, sitz }).spalt, SITZ_SPALT[sitz]);
   nah(inlayPlan({ ...eingabe, sitz: "klemm", spalt: .3 }).spalt, .3);
@@ -33,7 +33,7 @@ await test("Neuer Fall 5: Sitz setzt die Fuge – kleb 0,15, klemm 0,1, lose 0,2
   nah(inlayPlan({ ...eingabe, tiefe: undefined }).tiefe, 1);
 });
 await test("Migration v1 → v2: Fuge aus den alten Profilen (k_T + k_I + g), Tiefe/Überstand wie gebaut", () => {
-  // k Zaribo 0,0625 · Bear 1,0 0,1125 · 0,4er 0,05; PETG + 0,0125; g klemm 0 · kleb 0,05 · lose 0,15
+  // k zaribo-cht0.5 0,0625 · bear-cht1.0 0,1125 · 0,4er 0,05; PETG + 0,0125; g klemm 0 · kleb 0,05 · lose 0,15
   nah(altInlaySpalt({ druckerTasche: "zaribo-cht0.5", druckerInlay: "auto", sitz: "kleb" }), .175);
   nah(altInlaySpalt({ druckerTasche: "bear-cht1.0", druckerInlay: "zaribo-cht0.5", sitz: "klemm" }), .175);
   nah(altInlaySpalt({ druckerTasche: "bear-0.4", druckerInlay: "auto", sitz: "kleb", materialTasche: "PETG", materialInlay: "PETG" }), .175);
@@ -43,7 +43,7 @@ await test("Migration v1 → v2: Fuge aus den alten Profilen (k_T + k_I + g), Ti
   const mitSpalt = inlayParameterMigrieren({ sitz: "lose", spalt: .3, tiefe: 1.5, ueberstand: .5 }, { tiefeModell: 1.45, hoehe: 1.95 });
   assert.deepEqual(mitSpalt, { sitz: "lose", spalt: .3, tiefe: 1.45, ueberstand: .5 });
 });
-await test("R3 Mittiger Versatz: Rechteck-Flächen analytisch, Tiefe und Höhe wie eingegeben", () => {
+await test("Mittiger Versatz: Rechteck-Flächen analytisch, Tiefe und Höhe wie eingegeben", () => {
   const q = inlayPlan(eingabe); assert.equal(q.machbar, true, q.fehler.join("; "));
   nah(flaeche(q.tasche), aT, .001);
   nah(flaeche(q.inlay), aI, .00001);
@@ -53,7 +53,7 @@ await test("R3 Mittiger Versatz: Rechteck-Flächen analytisch, Tiefe und Höhe w
   nah(q.tiefeModell, 1); nah(q.hoehe, 1); nah(q.delta, 0); nah(q.bodenZ, 8.95);
   const u = inlayPlan({ ...eingabe, tiefe: 1.3, ueberstand: .5 }); nah(u.tiefeModell, 1.3); nah(u.hoehe, 1.8); nah(u.delta, .5);
 });
-await test("R3 Ring: Loch wird erweitert, Außenrand erodiert; Flächen π·77,25 und π·72,75", () => {
+await test("Ring: Loch wird erweitert, Außenrand erodiert; Flächen π·77,25 und π·72,75", () => {
   // Tasche: 10,075² − 4,925² = 77,25 · Einleger: 9,925² − 5,075² = 72,75
   const q = inlayPlan({ ...eingabe, kontur: teil(kreis([0, 0], 10, { toleranz: .0001 }), [kreis([0, 0], 5, { toleranz: .0001 })]) });
   assert.ok(q.machbar, q.fehler.join("; "));
@@ -61,7 +61,7 @@ await test("R3 Ring: Loch wird erweitert, Außenrand erodiert; Flächen π·77,2
   nah(flaeche(q.tasche), Math.PI * 77.25, .13); nah(flaeche(q.inlay), Math.PI * 72.75, .13);
   assert.equal(q.inlay.length, 1); assert.equal(q.inlay[0].loecher.length, 1);
 });
-await test("R4 eckentolerant: großes Quadrat bleibt machbar; dünner Strich hart mit Mindestgröße (Steg 0,4)", () => {
+await test("Eckentolerant: großes Quadrat bleibt machbar; dünner Strich hart mit Mindestgröße (Steg 0,4)", () => {
   assert.ok(inlayPlan({ ...eingabe, kontur: teil(rechteck(-10, -10, 10, 10)) }).machbar);
   // Strich 0,5 breit: Einleger 0,5 − 0,15 = 0,35 < 0,4 → nicht machbar; ab Faktor f mit 0,5·f − 0,15 ≥ 0,4 → f = 1,1
   const q = inlayPlan({ ...eingabe, kontur: teil(rechteck(-10, -.25, 10, .25)) });
@@ -75,17 +75,17 @@ await test("Randabstand und Restboden: harte Fehler statt stiller Verkleinerung"
   const boden = inlayPlan({ ...eingabe, restboden: .5 });
   assert.equal(boden.machbar, false); assert.ok(boden.fehler.some(x => /boden/i.test(x)));
 });
-await test("W6 Restboden berücksichtigt die Taschentiefe: 1,0 und 1,35 erlaubt (Rest 0,6), 1,4 bei 1,95 Gesamtdicke abgelehnt", () => {
+await test("Restboden berücksichtigt die Taschentiefe: 1,0 und 1,35 erlaubt (Rest 0,6), 1,4 bei 1,95 Gesamtdicke abgelehnt", () => {
   for (const tiefe of [1, 1.35]) { const a = inlayPlan({ ...eingabe, zFlaeche: 1.95, restboden: 1.95, tiefe }); assert.ok(a.machbar, a.fehler.join("; ")); }
   const c = inlayPlan({ ...eingabe, zFlaeche: 1.95, restboden: 1.95, tiefe: 1.4 });
   assert.equal(c.machbar, false); assert.ok(c.fehler.some(x => /boden/i.test(x)));
 });
-await test("W5 Unterseite: Taschentiefe wie eingegeben und Warnung vor Brücke/Fuge", () => {
+await test("Unterseite: Taschentiefe wie eingegeben und Warnung vor Brücke/Fuge", () => {
   const q = inlayPlan({ ...eingabe, kontur: teil(rechteck(-10, -10, 10, 10)), zFlaeche: 0, unten: true, restboden: 9.95 });
   assert.ok(q.machbar, q.fehler.join("; ")); nah(q.tiefeModell, 1); nah(q.bodenZ, 1);
   assert.ok(q.warnungen.some(x => /Brücke/.test(x))); assert.ok(q.warnungen.some(x => /Fuge/.test(x)));
 });
-await test("R7 gespeicherte Kontur enthält den Originalrand; Hin-/Rückweg erhält Fläche und Löcher", () => {
+await test("Gespeicherte Kontur enthält den Originalrand; Hin-/Rückweg erhält Fläche und Löcher", () => {
   for (const kontur of [rect, teil(kreis([0, 0], 10, { toleranz: .0001 }), [kreis([0, 0], 5, { toleranz: .0001 })])]) {
     const q = inlayPlan({ ...eingabe, kontur }); nah(flaeche(svgLesen(q.konturSvg)), flaeche(kontur), .002);
     assert.equal(svgLesen(q.konturSvg).length, kontur.length);
@@ -122,7 +122,7 @@ async function bau(kontur: Kontur2D, extra: Partial<InlayParameter> = {}, e = eb
   assert.ok(grund.gueltig); assert.ok(inlays.every(i => i.gueltig));
   return { p, r, grund, inlays };
 }
-await test("R6 echte Region mit Kreisloch: Konturfläche 800 − 25π, Loch erhalten", async () => {
+await test("Echte Region mit Kreisloch: Konturfläche 800 − 25π, Loch erhalten", async () => {
   const e: Ebene = { ursprung: [0, 0, 0], normale: [0, 0, 1], xRichtung: [1, 0, 0] };
   const a = (await kern.anfrage("kurve", { def: { art: "polylinie", geschlossen: true, punkte: [[-20, -10, 0], [20, -10, 0], [20, 10, 0], [-20, 10, 0]] } })).kurve;
   const c = (await kern.anfrage("kurve", { def: { art: "kreis", mitte: [0, 0, 0], normale: [0, 0, 1], radius: 5 } })).kurve;
@@ -132,29 +132,29 @@ await test("R6 echte Region mit Kreisloch: Konturfläche 800 − 25π, Loch erha
   const k = await regionKontur(kern, rs[ri], e);
   nah(flaeche(k), 800 - 25 * Math.PI, .00072); assert.equal(k.length, 1); assert.equal(k[0].loecher.length, 1);
 });
-await test("W1 Rechteck: Grund 15920 − A_T; Einleger A_I · 1; volle analytische Volumenbilanz", async () => {
+await test("Rechteck: Grund 15920 − A_T; Einleger A_I · 1; volle analytische Volumenbilanz", async () => {
   const { grund, inlays } = await bau(rect);
   assert.equal(grund.koerper, 1); assert.equal(inlays.length, 1);
   nah(grund.volumen, 15920 - aT, .002); nah(inlays[0].volumen, aI, .002);
   nah(grund.volumen + inlays[0].volumen + (aT - aI), 15920, .002);
   nah(inlays[0].max[2], 9.95, 1e-6); nah(inlays[0].min[2], 8.95, 1e-6);
 });
-await test("W2 Ring: ein geschlossener Grund mit verbundener Insel, ein hohler Einleger", async () => {
+await test("Ring: ein geschlossener Grund mit verbundener Insel, ein hohler Einleger", async () => {
   const { grund, inlays } = await bau(teil(kreis([0, 0], 10, { toleranz: .0001 }), [kreis([0, 0], 5, { toleranz: .0001 })]));
   assert.equal(grund.koerper, 1); assert.equal(inlays.length, 1); assert.equal(inlays[0].koerper, 1);
   nah(15920 - grund.volumen, Math.PI * 77.25, .13); nah(inlays[0].volumen, Math.PI * 72.75, .13);
 });
-await test("W3 getrennte Kontur: zwei echte Solids und eine gemeinsame Tasche", async () => {
+await test("getrennte Kontur: zwei echte Solids und eine gemeinsame Tasche", async () => {
   const kontur = vereinigen(teil(rechteck(-3, -8, 3, 2)), teil(rechteck(-3, 5, 3, 11)));
   const { grund, inlays } = await bau(kontur);
   assert.equal(grund.koerper, 1); assert.equal(inlays.reduce((sum, i) => sum + i.koerper, 0), 2);
   nah(inlays.reduce((sum, i) => sum + i.volumen, 0), 5.85 * 9.85 + 5.85 ** 2, .002);
 });
-await test("W4 Überstand +0,5: Höhe 1,5, Volumen 293,2838, Oberkante 10,45", async () => {
+await test("Überstand +0,5: Höhe 1,5, Volumen 293,2838, Oberkante 10,45", async () => {
   const { inlays } = await bau(rect, { ueberstand: .5 });
   nah(inlays[0].volumen, aI * 1.5, .002); nah(inlays[0].volumen, 293.28375, .002); nah(inlays[0].max[2], 10.45, 1e-6);
 });
-await test("G5 Cache: neue Tiefe verwendet das breite Prisma erneut, beide Abzüge analytisch korrekt", async () => {
+await test("Werkzeug-Cache: neue Tiefe verwendet das breite Prisma erneut, beide Abzüge analytisch korrekt", async () => {
   const basis = (await kern.anfrage("primitiv", { def: { art: "quader", ecke: [-20, -20, 0], groesse: [40, 40, 9.95] } })).koerper;
   const wb = new Werkzeugbau(kern, { lebend: () => [basis] });
   for (const tiefe of [1, 1.25]) {
@@ -179,11 +179,11 @@ await test("Abbruch vor dem Bau allokiert keinen fertigen Körper", async () => 
   await assert.rejects(() => inlayBauen(kern, { basis, ebene, plan: inlayPlan(eingabe), signal: c.signal }));
 });
 
-// ── G12: Inlay auf dem Gehäusedeckel, dann das Gehäuse bearbeiten (Review P2 „Inlay-Taschen verschwinden“) ──────────
+// ── Merkmale: Inlay auf dem Gehäusedeckel, dann das Gehäuse bearbeiten (Fehlerbild „Inlay-Taschen verschwinden“) ────────
 // Echter Ablauf: Gehäuse-Befehl, Region auf der Deckel-Außenseite (in Drucklage unten, z = 0), Inlay-Befehl, dann
 // erzeuger.setzen (Fern) bzw. Umschalt+E. Erwartet: die Tasche folgt dem Anker auf „deckel-aussen“ (der Deckel liegt
-// neben dem Boden und rückt bei 120 weiter nach außen – seit F13 gibt es kein Bett mehr, das ihn dahinter zwänge), der
-// Einleger mit; passt sie nicht mehr auf die Fläche, ist sie verwaist + Meldung, nie still weg.
+// neben dem Boden und rückt bei 120 weiter nach außen – seit 0.8.6 gibt es kein Bett mehr, das ihn dahinter zwänge),
+// der Einleger mit; passt sie nicht mehr auf die Fläche, ist sie verwaist + Meldung, nie still weg.
 {
   const { effect } = await import("@preact/signals");
   const Z = await import("../src/app/zustand.ts");
@@ -284,7 +284,7 @@ await test("Abbruch vor dem Bau allokiert keinen fertigen Körper", async () => 
     assert.ok(inv!.ok, inv!.grund);
   }
 
-  await test(`[${kernArt}] G12 Gehäuse 100 → 120 (Deckel rückt weiter) → 80: Tasche und Einleger folgen dem Deckel; ein Schritt, Undo; Rahmen überlebt Speichern`, async () => {
+  await test(`[${kernArt}] Gehäuse 100 → 120 (Deckel rückt weiter) → 80: Tasche und Einleger folgen dem Deckel; ein Schritt, Undo; Rahmen überlebt Speichern`, async () => {
     const { boden, deckel, dv } = await aufbau(0);
     await lage(deckel, 0, dv, "angelegt");
     const vorher = Z.zustand.value, e0 = einleger()[0], x0 = (await mitte(objekt(deckel)))[0];
@@ -306,7 +306,7 @@ await test("Abbruch vor dem Bau allokiert keinen fertigen Körper", async () => 
     assert.deepEqual(objekt(deckel).erzeuger!.bezugsFlaechen, vor);
     assert.ok(vor.every(b => b.rahmen));
   });
-  await test(`[${kernArt}] G12 Tasche nahe am Rand, Gehäuse 100 → 80 (Umschalt+E): verwaist + Meldung, nicht abgezogen, Einleger bleibt; Undo; zurück → wieder aktiv`, async () => {
+  await test(`[${kernArt}] Tasche nahe am Rand, Gehäuse 100 → 80 (Umschalt+E): verwaist + Meldung, nicht abgezogen, Einleger bleibt; Undo; zurück → wieder aktiv`, async () => {
     const { boden, deckel, dv } = await aufbau(35);
     const d0 = objekt(deckel), m0 = tasche(d0), e0 = einleger()[0];
     const vorher = Z.zustand.value;
@@ -328,9 +328,9 @@ await test("Abbruch vor dem Bau allokiert keinen fertigen Körper", async () => 
     await lage(deckel, 35, dv, "zurück auf 100");
     assert.equal(einleger()[0].handle, e0.handle, "Einleger stand schon richtig");
   });
-  // Ohne Bett springt der Deckel nicht mehr hinter den Boden (F13): verwaist wird die körperlokale Tasche, wenn der
-  // Deckel schrumpft und sie über den Rand ragt (35 neben der Mitte, Gehäuse 100 → 80)
-  await test(`[${kernArt}] G12 Tasche ohne Anker (älteres Projekt), Gehäuse 100 → 80: verwaist + Meldung statt still verschwunden`, async () => {
+  // Ohne Bett springt der Deckel nicht mehr hinter den Boden (druckerfrei): verwaist wird die körperlokale Tasche, wenn
+  // der Deckel schrumpft und sie über den Rand ragt (35 neben der Mitte, Gehäuse 100 → 80)
+  await test(`[${kernArt}] Tasche ohne Anker (älteres Projekt), Gehäuse 100 → 80: verwaist + Meldung statt still verschwunden`, async () => {
     const { boden, deckel } = await aufbau(35);
     // wie vor den Bezugsflächen gespeichert: Gehäuse ohne bezugsFlaechen, Tasche körperlokal ohne Anker
     let s = Z.zustand.value.szene;
@@ -346,7 +346,7 @@ await test("Abbruch vor dem Bau allokiert keinen fertigen Körper", async () => 
     assert.equal(d.handle, d.basisHandle);
     assert.equal(einleger()[0].handle, e0.handle, "Einleger unverändert");
   });
-  await test(`[${kernArt}] G12 Inlay ändern nach dem Verbreitern: neu gebaut an der nachgeführten Stelle, keine Lageänderung`, async () => {
+  await test(`[${kernArt}] Inlay ändern nach dem Verbreitern: neu gebaut an der nachgeführten Stelle, keine Lageänderung`, async () => {
     const { boden, deckel } = await aufbau(-20);
     await setzen(boden, { breite: 120 });
     const e = einleger()[0];
@@ -359,7 +359,8 @@ await test("Abbruch vor dem Bau allokiert keinen fertigen Körper", async () => 
     nah(ce[0] - c[0], -20, 1e-6); nah(ce[1] - c[1], 0, 1e-6);
     assert.equal(tasche(d).orte[0].anker?.bezug, "deckel-aussen");
   });
-  // Restpunkte 0.8 (F8 + G12): verwaiste Tasche neu platzieren; Restboden beim Nachrechnen auf dünnerem Deckel
+  // Restpunkte 0.8 (Inlay und Merkmale): verwaiste Tasche neu platzieren; Restboden beim Nachrechnen auf dünnerem
+  // Deckel
   async function regionAuf(deckelId: string, dx: number, id: string) {
     const d = objekt(deckelId), c = await mitte(d), w = await welt(d), p: Vec = [c[0] + dx, c[1], w.min[2]];
     await imBefehl(async k => {
@@ -399,8 +400,8 @@ await test("Abbruch vor dem Bau allokiert keinen fertigen Körper", async () => 
     assert.equal(tasche(objekt(deckel)).verwaist, true);
   });
   await test(`[${kernArt}] Restboden bei dünnerem Deckel: Tasche 2,2 tief; Deckel 3 und 2,8 (Boden genau 0,6 = RESTBODEN_MIN) bleiben, 2,7 verwaist mit Meldung statt durchzuschneiden; 3 → wieder aktiv`, async () => {
-    // Seit F13 ohne Schichtraster: die Deckeldicke gilt wie eingegeben. Taschentiefe von der Außenseite 2,2; Restboden =
-    // Deckel − 2,2 gegen RESTBODEN_MIN 0,6 (früher 3 Schichten).
+    // Seit 0.8.6 ohne Schichtraster: die Deckeldicke gilt wie eingegeben. Taschentiefe von der Außenseite 2,2;
+    // Restboden = Deckel − 2,2 gegen RESTBODEN_MIN 0,6 (früher 3 Schichten).
     const { boden, deckel } = await aufbau(0);
     await setzen(boden, { deckel: 3.5 });
     await setzen(einleger()[0].id, { tiefe: 2.2 });

@@ -1,4 +1,4 @@
-// Skizzen-Befehle für Bedingungen, Maße, Ecken und Versatz (F11 §B2, §B3, §B5) – nur im Skizzenmodus (per Fern: die
+// Skizzen-Befehle für Bedingungen, Maße, Ecken und Versatz – nur im Skizzenmodus (per Fern: die
 // gewählte Skizze). Die Modell-Regeln stehen in skizze/bedingungen.ts und skizze/ecken.ts, der Löser hinter
 // skizze/modell.ts.
 //
@@ -29,7 +29,7 @@ import { elementVon, formVon, punktLage, type SkizzenObjekt, type UV, uvVon } fr
 
 const fehler = (text: string) => Object.assign(new Error(text), { code: "ungueltige_eingabe" });
 
-// Überfahrenes Bedingungssymbol bzw. Maß (B2): die beteiligten Elemente leuchten in --ansicht-hover
+// Überfahrenes Bedingungssymbol bzw. Maß: die beteiligten Elemente leuchten in --ansicht-hover
 export const skizzenHover = signal<{ id: string; regel: number; elemente: readonly number[] } | null>(null);
 
 // Rot aufleuchtende Teile nach einer Ablehnung (1 s), die Ansicht färbt sie mit --ansicht-fehler
@@ -42,10 +42,10 @@ export function warnen(id: string, elemente: readonly number[]) {
 }
 
 // Die Skizze des Befehls: die aktive, per Fern die gewählte
-// Die Skizze eines Befehls: die offene – per Fern auch die gewählte bzw. die der gewählten Elemente (F11 B7)
+// Die Skizze eines Befehls: die offene – per Fern auch die gewählte bzw. die der gewählten Elemente
 export function skizzeZurHand(k: Kontext): SkizzenObjekt | undefined {
   const z = k.zustand();
-  // Fern: die ausdrücklich adressierte Skizze (Elemente, dann Objekt) vor der in Louis' Fenster geöffneten
+  // Fern: die ausdrücklich adressierte Skizze (Elemente, dann Objekt) vor der im Fenster des Nutzers geöffneten
   if (k.quelle !== "nutzer") {
     const id = z.auswahl.teile.find((t) => t.art === "element")?.objekt ?? z.auswahl.objekte.find((x) => z.szene.objekte.get(x)?.art === "skizze");
     const x = id ? z.szene.objekte.get(id) : undefined;
@@ -119,7 +119,7 @@ function slotTeil(o: SkizzenObjekt, p: Punkt, s: Slot): number | string {
 }
 const SLOT_TEXT: Record<Slot, string> = { p: "Punkt", l: "Linie", r: "Kreis/Bogen", k: "Linie, Kreis oder Bogen" };
 
-// ── Bedingung von Hand (B2) ─────────────────────────────────────────────────────────────────────────────────────
+// ── Bedingung von Hand ─────────────────────────────────────────────────────────────────────────────────────
 // Passende Arten zu schon gewählten Elementen (Vorschlag in der Wahl)
 export function passendeArten(m: SkizzenModell, ns: readonly number[]): BedingungsArt[] {
   const els = ns.map((n) => elementVon(m, n));
@@ -173,7 +173,7 @@ async function bedingungBefehl(k: Kontext) {
     vorgewaehlt.length = 0;
     return ok;
   };
-  // Per Fern mit Art und passenden Teilen: genau diese eine Bedingung (F11 B7) – sonst geht es mit Klicks weiter
+  // Per Fern mit Art und passenden Teilen: genau diese eine Bedingung – sonst geht es mit Klicks weiter
   if (vorab() && k.quelle !== "nutzer") return;
   for (;;) {
     const slots = art ? BEDINGUNG_SLOTS[art]! : null;
@@ -225,7 +225,7 @@ function slotPasst(m: SkizzenModell, n: number, s: Slot): boolean {
   return s === "k" || (s === "l" ? e.art === "linie" : e.art !== "linie");
 }
 
-// ── Maße (B3) ─────────────────────────────────────────────────────────────────────────────────────────────────
+// ── Maße ─────────────────────────────────────────────────────────────────────────────────────────────────
 // Welches Maß ergibt sich aus den angeklickten Teilen und der Platzierung?
 export function massVorschlag(m: SkizzenModell, a: Teil, b: Teil | null, lage: UV, rundArt?: "radius" | "durchmesser"): { art: MassArt; refs: number[]; extra?: Partial<SkMass> } | string {
   if (!b) {
@@ -275,7 +275,7 @@ function winkelVorschlag(na: number, nb: number, f1: G.Linie, f2: G.Linie, d1: G
   return { art: "winkel", refs: [nb, na], ...(wahl.s1 !== wahl.s2 && { extra: { gegenrichtung: true } }) };
 }
 
-// messen.mass ist ein Befehl für beide Welten (F11 B3): in einer Skizze (offen, oder per Fern eine gewählte Skizze bzw.
+// messen.mass ist ein Befehl für beide Welten: in einer Skizze (offen, oder per Fern eine gewählte Skizze bzw.
 // ein gewähltes Element) bemaßt er die Skizze, sonst ist es das Körpermaß (werkzeuge/koerpermass.ts).
 async function massBefehl(k: Kontext) {
   const p = (k.parameter ?? {}) as { id?: string; teile?: Teilauswahl[] };
@@ -285,7 +285,7 @@ async function massBefehl(k: Kontext) {
   if (o0.gesperrt) throw Object.assign(new Error(`${sperrText(o0)} – messen mit „Abstand messen“ (m)`), { code: "verboten" });
   const id = o0.id;
   let angelegt = 0;
-  // Per Fern vorgewählt (ein oder zwei Teile): ein Maß, platziert neben den Teilen, dann nur der Wert (F11 B7)
+  // Per Fern vorgewählt (ein oder zwei Teile): ein Maß, platziert neben den Teilen, dann nur der Wert
   const vor = k.quelle === "nutzer" ? [] : vorgewaehlteNummern(k, id);
   if (vor.length > 2) throw fehler("Ein Maß nimmt ein oder zwei Teile einer Skizze");
   // Ein vorgewähltes Maß: nur den Wert ändern (wie Doppelklick auf die Zahl)
@@ -407,7 +407,7 @@ function massLage(o: SkizzenObjekt, a: Teil, b: Teil | null): UV {
   return [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
 }
 
-// messen.abstand in einer Skizze (F11 B3): ein oder zwei Teile messen wie ein Maß, ohne es anzulegen; „a“ (als Maß
+// messen.abstand in einer Skizze: ein oder zwei Teile messen wie ein Maß, ohne es anzulegen; „a“ (als Maß
 // behalten) legt es danach mit dem Istwert an – treibend, oder getrieben, wenn es überbestimmen würde
 export interface SkizzenMessung {
   art: MassArt;
@@ -428,7 +428,7 @@ export function skizzenMessung(o: SkizzenObjekt, a: Teil, b: Teil | null): Skizz
   return { ...v, lage, wert: v.art === "winkel" && ist >= 180 ? ist - 180 : ist };
 }
 export function skizzenMassBehalten(k: Kontext, o0: SkizzenObjekt, m: SkizzenMessung): string {
-  // der Stand von jetzt (nicht der der Messung): inzwischen gesperrt (K1) bzw. gelöscht → ablehnen
+  // der Stand von jetzt (nicht der der Messung): inzwischen gesperrt bzw. gelöscht → ablehnen
   const o = jetztVon(k, o0.id);
   if (!o) throw fehler("Die Skizze gibt es nicht mehr");
   aenderbar(o);
@@ -485,7 +485,7 @@ async function regelLoeschenBefehl(k: Kontext) {
   setzen(k, o, regelnLoeschen(o.modell, ns), ns.length > 1 ? `${ns.length} Bedingungen gelöscht` : masse ? "Maß gelöscht" : "Bedingung gelöscht");
 }
 
-// W6: Vorschläge bestätigen (n fehlt = alle der Skizze) oder mit `verwerfen` löschen
+// Vorschläge bestätigen (n fehlt = alle der Skizze) oder mit `verwerfen` löschen
 async function vorschlagBefehl(k: Kontext) {
   const p = k.parameter as { skizze?: string; n?: number[] | number; verwerfen?: boolean } | undefined;
   const o = p?.skizze ? jetztVon(k, p.skizze) : undefined;
@@ -502,7 +502,7 @@ async function vorschlagBefehl(k: Kontext) {
   setzen(k, o, r.modell, r.anzahl === 1 ? "Vorschlag übernommen" : `${r.anzahl} Vorschläge übernommen`);
 }
 
-// ── Ecken (B5) ────────────────────────────────────────────────────────────────────────────────────────────────
+// ── Ecken ────────────────────────────────────────────────────────────────────────────────────────────────
 async function eckeBefehl(k: Kontext) {
   const o0 = skizzeDes(k, "Ecken");
   const id = o0.id;
@@ -519,7 +519,7 @@ async function eckeBefehl(k: Kontext) {
   };
   let ecken = 0;
   const gruppe = (): WahlGruppe => ({ id: "art", name: "Ecke", taste: "Tab", optionen: [{ wert: "rundung", name: "Rundung", an: art === "rundung" }, { wert: "fase", name: "Fase", an: art === "fase" }] });
-  // Per Fern vorgewählte Eckpunkte: alle in einem Lauf, dann fertig (F11 B7); die erste Rundung trägt das Radius-Maß
+  // Per Fern vorgewählte Eckpunkte: alle in einem Lauf, dann fertig; die erste Rundung trägt das Radius-Maß
   const vor = k.quelle === "nutzer" ? [] : vorgewaehlteNummern(k, id).filter((n) => o0.modell.punkte.some((x) => x.n === n));
   for (const punkt of vor) {
     const o = jetztVon(k, id)!;
@@ -575,7 +575,7 @@ async function eckeBefehl(k: Kontext) {
     }
     // Fase: der angeklickte Schenkel (auch nahe der Ecke, wo der Klick den Eckpunkt trifft) bekommt den ersten Wert
     const angeklickt = r.punkt.objekt === o.id && r.punkt.tag !== undefined && elementVon(o.modell, r.punkt.tag) ? r.punkt.tag : undefined;
-    // Erst der Löser (W4); er kann es noch nicht → Formwerk baut die Ecke (skizze/ecken.ts)
+    // Erst der Löser; er kann es noch nicht → Formwerk baut die Ecke (skizze/ecken.ts)
     const l = eckeLoeser(o.modell, punkt, art === "rundung" ? { radius: wert } : { fase: wert });
     if (l && "fehler" in l && typeof l.fehler === "string") {
       k.ablehnen(l.fehler);
@@ -595,7 +595,7 @@ async function eckeBefehl(k: Kontext) {
   if (!ecken && k.quelle !== "nutzer") throw fehler("Keine Ecke angelegt");
 }
 
-// ── Versatz (B5) ──────────────────────────────────────────────────────────────────────────────────────────────
+// ── Versatz ──────────────────────────────────────────────────────────────────────────────────────────────
 // Die Seite, deren Versatz näher an der Maus liegt – gemessen an den Kurven selbst, nicht an ihren Definitionspunkten
 // (ein Kreis hat nur den Mittelpunkt, der für beide Seiten gleich ist)
 export function versatzSeiteAn(m: SkizzenModell, kette: readonly number[], d: number, q: UV): 1 | -1 {

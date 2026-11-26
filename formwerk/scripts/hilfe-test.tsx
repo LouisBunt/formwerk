@@ -29,7 +29,8 @@ const L = await import("../src/app/ui/leisten.ts");
 const { anordnungSetzen, reiterSetzen } = await import("../src/app/ui/anordnung.ts");
 const { tasteAnzeige } = await import("../src/app/ui/ReglerPanel.tsx");
 const { App2 } = await import("../src/app/ui/App2.tsx");
-const { Titelleiste } = await import("../src/app/ui/Kopf.tsx");
+const { Titelleiste, Befehlsleiste } = await import("../src/app/ui/Kopf.tsx");
+const { Outliner, Szenenbaum } = await import("../src/app/ui/Seiten.tsx");
 const { HilfeFenster } = await import("../src/app/ui/Hilfe.tsx");
 const { Einfuehrung, LeerHinweis } = await import("../src/app/ui/Einfuehrung.tsx");
 const { tippFuer, tippTaste } = await import("../src/app/ui/Tooltip.tsx");
@@ -54,6 +55,7 @@ const finden = Reg.befehl;
 // ── SSR-HTML: Knöpfe mit Attributen ───────────────────────────────────────────────────────────────────────────────
 const ENT: Record<string, string> = { "&quot;": '"', "&amp;": "&", "&lt;": "<", "&gt;": ">", "&#39;": "'", "&#x27;": "'" };
 const entschluesseln = (t: string) => t.replace(/&(quot|amp|lt|gt|#39|#x27);/g, (m) => ENT[m] ?? m);
+const entschluesselt = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 interface Knopf {
   attr: Record<string, string>;
   text: string;
@@ -234,6 +236,34 @@ await test("Hilfe-Inhalt: fünf Abschnitte, jeder gefüllt; jedes Werkzeug des K
   // Fernsteuerung nennt die MCP-Hilfe-Themen
   assert.match(alle.find((e) => e.id === "fern:themen")!.text, /arbeitsweise.*kosten/);
 });
+await test("Hilfe für Einsteiger: der Export-Eintrag nennt den Knopf, wie er heißt; Maße ändern und die Buchstaben neben den Einstellungen sind erklärt; „Das erste Teil“ nennt „Fertige Teile“ und den Reiter der Werkstatt; „Erzeuger“ steht in „Erste Schritte“ und „Drucken“ nur als dieser Reiter", () => {
+  const alle = I.hilfeEintraege(quellen());
+  const taste = I.platzhalterTaste(E.belegung.peek(), tasteAnzeige);
+  const text = (id: string) => I.textFlach(alle.find((e) => e.id === id)!.text, taste, (x) => finden(x)?.name ?? x);
+  assert.equal(alle.find((e) => e.id === "drucken:export")!.titel, "Für den Slicer speichern");
+  assert.match(text("drucken:export"), /heißt in „Geführt“ „Für den Slicer speichern“/);
+  assert.match(text("drucken:export"), /In den anderen Anordnungen heißt er „Exportieren“/);
+  assert.match(text("erste:masse-aendern"), /Klick das Teil an und drück .*oder doppelklick es in der Liste „Deine Teile“/);
+  assert.match(text("erste:buchstaben"), /Buchstabe.*Abkürzung für die Tastatur.*mit Umschalt zur vorigen.*anklicken/);
+  // „Das erste Teil“ gilt in jeder Anordnung: „Fertige Teile“ heißt der Bereich in „Geführt“, „Erzeuger“ der Reiter der
+  // Werkstatt – genannt wie bei „Maße eines Teils später ändern“ („Deine Teile“ (Werkstatt: „Szene“))
+  assert.ok(
+    text("erste:erstes-teil").includes("Fertige Teile wie Quader, Gehäuse oder Gridfinity-Behälter findest du unter „Fertige Teile“ (Werkstatt: „Erzeuger“) und in der Suche."),
+    text("erste:erstes-teil"),
+  );
+  assert.match(text("erste:masse-aendern"), /„Deine Teile“ \(Werkstatt: „Szene“\)/);
+  assert.ok(L.REITER.some((x) => x.name === "Erzeuger"), "„Erzeuger“ ist der Name eines Werkstatt-Reiters");
+  for (const e of alle.filter((x) => x.abschnitt === "erste-schritte" || x.abschnitt === "drucken")) assert.doesNotMatch(`${e.titel} ${text(e.id)}`.replaceAll("(Werkstatt: „Erzeuger“)", ""), /Erzeuger/, e.id);
+});
+await test("Hilfe: „Rückgängig und Speichern“ und der Export-Eintrag trennen das Projekt zum Weiterbearbeiten von der Datei für den Slicer", () => {
+  const alle = I.hilfeEintraege(quellen());
+  const taste = I.platzhalterTaste(E.belegung.peek(), tasteAnzeige);
+  const text = (id: string) => I.textFlach(alle.find((e) => e.id === id)!.text, taste, (x) => finden(x)?.name ?? x);
+  assert.match(text("erste:verlauf"), /speichert das Projekt.*zum Weiterbearbeiten/);
+  assert.match(text("erste:verlauf"), /Die Datei für den Slicer ist etwas anderes.*Für den Slicer speichern.*sonst „Exportieren“/);
+  assert.match(text("drucken:export"), /Projekt \(zum Weiterbearbeiten\) und die Datei für den Slicer \(zum Drucken\) sind zweierlei/);
+  assert.match(text("drucken:export"), /sichert das Projekt, der Export schreibt die Druckdatei/);
+});
 await test("Hilfe-Suche: über alle Abschnitte, Titel zuerst, jedes Wort muss passen, Umlaute egal", () => {
   const alle = I.hilfeEintraege(quellen());
   const taste = I.platzhalterTaste(E.belegung.peek(), tasteAnzeige);
@@ -327,7 +357,7 @@ await test("Leere Szene: Hinweis nennt die gebundenen Such-Tasten (Leertaste / S
 });
 
 // ══ Einführung ═══════════════════════════════════════════════════════════════════════════════════════════════════
-await test("Tour: 5–7 Schritte (Suche, Zeichnen, Push/Pull, Szenenbaum, Export, Hilfe); jeder findet in jeder Anordnung ein echtes Element", () => {
+await test("Tour: 5–7 Schritte (Suche, Zeichnen, Hochziehen, Teileliste, Export, Hilfe); jeder findet in jeder Anordnung ein echtes Element", () => {
   assert.ok(Tour.TOUR.length >= 5 && Tour.TOUR.length <= 7);
   assert.deepEqual(Tour.TOUR.map((s) => s.id), ["suche", "zeichnen", "hochziehen", "szene", "export", "hilfe"]);
   // Auswahl → Attribut-Probe im SSR-HTML (nur die Formen, die die Tour benutzt)
@@ -407,6 +437,164 @@ await test("Tooltip-Komponente liest dieselben Attribute wie der Test (data-befe
   assert.deepEqual(tippFuer(el({}, "Alles zeigen (Pos1)")), { name: "Alles zeigen", taste: "Pos1" });
   assert.deepEqual(tippFuer(el({ tipTitel: "Ausblenden" })), { name: "Ausblenden" }, "title beim Überfahren weggenommen");
   assert.deepEqual(tippFuer(el({ tipName: "Befehl suchen", tipTaste: "Leertaste", tip: "x" })), { name: "Befehl suchen", taste: "Leertaste", text: "x" });
+});
+
+await test("Hilfe-Fenster zeigt in „Geführt“ bei Werkzeugen mit Anleitung „So geht's in „Geführt“:“ mit Schritten und Beispiel – ohne Anleitung keinen Block", () => {
+  anordnungSetzen("gefuehrt");
+  H.hilfeZeigen({ befehl: "koerper.quader" });
+  let h = render(<HilfeFenster />);
+  assert.match(h, /data-testid="hilfe-anleitung-koerper.quader"/);
+  assert.match(h, /So geht's in „Geführt“:/);
+  assert.match(h, /Klick unter „Fertige Teile“ auf „Quader“\./);
+  assert.match(h, /Beispiel: Quader 40 × 20 × 15 mm/);
+  // Gegenprobe: ein Werkzeug ohne Anleitung hat den Block nicht
+  H.hilfeZeigen({ befehl: "kurven.polylinie" });
+  h = render(<HilfeFenster />);
+  assert.match(h, /data-testid="hilfe-eintrag-befehl:kurven.polylinie"/);
+  assert.doesNotMatch(h, /data-testid="hilfe-anleitung-kurven.polylinie"/);
+  H.hilfeSchliessen();
+  zuruecksetzen();
+});
+
+await test("Hilfe-Fenster: in Werkstatt, Werkbank und Klassisch keine „So geht's in „Geführt“:“-Blöcke und keine Suchtreffer auf ihre Schritte und Beispiele – „Übung starten“ bleibt überall", () => {
+  // Zwei Wörter, die es nur in den Anleitungen gibt: „Vierteldrehung“ nur in einem Schritt (Drehen), „angeschrägt“ nur
+  // im Beispiel (Fase). Die Vorbedingung prüft der Test selbst – ändert sich ein Text, sagt er, welches Wort zu tauschen ist.
+  const roh = I.hilfeEintraege(quellen());
+  const taste = I.platzhalterTaste(E.belegung.peek(), tasteAnzeige);
+  const flach = (t: string) => I.textFlach(t, taste, (id) => finden(id)?.name ?? id);
+  const glatt = (t: string) => Reg.normal(t).replaceAll("ae", "a").replaceAll("oe", "o").replaceAll("ue", "u");
+  const ohneAnleitung = (e: (typeof roh)[number]) => glatt([e.titel, e.unter ?? "", flach(e.text), ...(e.tasten ?? []), ...(e.suchbegriffe ?? []), e.befehl ?? ""].join(" "));
+  const schritteVon = (e: (typeof roh)[number]) => glatt((e.schritte ?? []).map(flach).join(" "));
+  const beispielVon = (e: (typeof roh)[number]) => glatt(e.beispiel ?? "");
+  const proben = [
+    { wort: "Vierteldrehung", eintrag: "befehl:transform.drehen", in: "Schritt" },
+    { wort: "angeschrägt", eintrag: "befehl:bearbeiten.fase", in: "Beispiel" },
+  ] as const;
+  for (const p of proben) {
+    const w = glatt(p.wort);
+    const da = (e: (typeof roh)[number]) => (p.in === "Schritt" ? schritteVon(e) : beispielVon(e)).includes(w);
+    const anderswo = (e: (typeof roh)[number]) => ohneAnleitung(e).includes(w) || (p.in === "Schritt" ? beispielVon(e) : schritteVon(e)).includes(w);
+    assert.deepEqual(roh.filter(da).map((e) => e.id), [p.eintrag], `„${p.wort}“ steht genau in einem ${p.in} von ${p.eintrag}`);
+    assert.deepEqual(roh.filter(anderswo).map((e) => e.id), [], `„${p.wort}“ steht auch außerhalb dieses ${p.in}s – ein anderes Wort wählen`);
+  }
+  const nurSchritt = "Klick unter „Fertige Teile“ auf „Quader“"; // steht nur in der Anleitung des Quaders
+  for (const a of ["werkstatt", "werkbank", "klassisch", "gefuehrt"] as const) {
+    anordnungSetzen(a);
+    H.hilfeZeigen({ befehl: "koerper.quader" });
+    let h = render(<HilfeFenster />);
+    assert.match(h, /data-testid="hilfe-eintrag-befehl:koerper.quader"/, a);
+    if (a === "gefuehrt") {
+      assert.match(h, /data-testid="hilfe-anleitung-koerper.quader"/);
+      assert.match(h, /So geht's in „Geführt“:/);
+    } else {
+      assert.doesNotMatch(h, /data-testid="hilfe-anleitung-/, `${a}: kein Anleitungsblock`);
+      assert.doesNotMatch(h, /So geht's in/, a);
+      assert.doesNotMatch(h, new RegExp(nurSchritt), `${a}: keine Schritte`);
+    }
+    H.hilfeSchliessen();
+    // Die Suche des Fensters: in „Geführt“ ein Treffer je Wort (der Eintrag mit der Anleitung), sonst keiner
+    for (const p of proben) {
+      H.hilfeZeigen({ suche: p.wort });
+      h = render(<HilfeFenster />);
+      if (a === "gefuehrt") {
+        assert.match(h, /data-testid="hilfe-treffer">1 Treffer</, `${a}: „${p.wort}“`);
+        assert.match(h, new RegExp(`data-testid="hilfe-eintrag-${p.eintrag}"`), `${a}: „${p.wort}“ findet ${p.eintrag}`);
+      } else {
+        assert.match(h, new RegExp(`data-testid="hilfe-treffer">Nichts zu „${p.wort}“ gefunden`), `${a}: „${p.wort}“ findet nichts`);
+        assert.doesNotMatch(h, /data-testid="hilfe-eintrag-/, `${a}: „${p.wort}“ – kein Eintrag`);
+      }
+      H.hilfeSchliessen();
+    }
+    H.hilfeZeigen({ abschnitt: "erste-schritte" });
+    h = render(<HilfeFenster />);
+    assert.match(h, /data-testid="hilfe-uebung"/, `${a}: Übung starten`);
+    H.hilfeSchliessen();
+  }
+  zuruecksetzen();
+});
+
+// Entscheidung zur Alltagssprache: die Beschreibung eines Werkzeugs bleibt in Werkstatt, Werkbank und Klassisch im
+// Wortlaut des Katalogs; „Geführt“ zeigt die aus befehle/alltag.ts – in der Hilfe und im Tooltip
+await test("Werkzeug-Beschreibung: Werkstatt, Werkbank und Klassisch im Wortlaut des Katalogs, „Geführt“ in Alltagssprache – Hilfe-Eintrag und Tooltip", () => {
+  const b = finden("koerper.hochziehen")!;
+  assert.equal(b.beschreibung, "Region oder Fläche zu einem Körper ziehen, mit Auto-Boolean");
+  assert.equal(b.beschreibungAlltag, "Gezeichnete Fläche oder Fläche eines Teils zu einem Körper hochziehen – berührt sie ein Teil, wird es verbunden oder abgezogen");
+  const el = { dataset: { befehl: b.id }, getAttribute: () => null } as unknown as Element;
+  for (const a of ["werkstatt", "werkbank", "klassisch", "gefuehrt"] as const) {
+    anordnungSetzen(a);
+    const erwartet: string = a === "gefuehrt" ? b.beschreibungAlltag! : b.beschreibung;
+    assert.equal(tippFuer(el)!.text, erwartet, `${a}: Tooltip`);
+    H.hilfeZeigen({ befehl: b.id });
+    const h = render(<HilfeFenster />);
+    assert.ok(h.includes(entschluesselt(erwartet)), `${a}: Hilfe-Eintrag zeigt „${erwartet}“`);
+    assert.ok(!h.includes(entschluesselt(a === "gefuehrt" ? b.beschreibung : b.beschreibungAlltag!)), `${a}: nicht die andere Fassung`);
+    H.hilfeSchliessen();
+  }
+  zuruecksetzen();
+});
+
+// „Geführt“: der Leerzustand nennt nur Strg+K (die Leertaste öffnet dort keine Suche); Werkstatt wie bisher
+await test("Leerzustand in „Geführt“ nennt Strg+K statt Leertaste; zurück in der Werkstatt wieder Leertaste und Strg+K", () => {
+  anordnungSetzen("gefuehrt");
+  let h = render(<LeerHinweis />);
+  assert.match(h, /<kbd>Strg\+K<\/kbd>/);
+  assert.doesNotMatch(h, /Leertaste/);
+  // Gegenprobe: zurück in der Werkstatt steht die Leertaste wieder vorn
+  anordnungSetzen("werkstatt");
+  h = render(<LeerHinweis />);
+  assert.match(h, /<kbd>Leertaste<\/kbd><\/span><span> \/ <kbd>Strg\+K<\/kbd><\/span> Befehl suchen …/);
+  zuruecksetzen();
+});
+
+// „Geführt“: auch die festen Hinweise (leere Befehlsleiste, „Suche“-Knopf, leere Teileliste) nennen die wirksame Taste
+await test("Leere Befehlsleiste und leere Teileliste nennen in „Geführt“ Strg+K, nie die Leertaste; Werkstatt, Werkbank und Klassisch wie bisher", () => {
+  const hinweise = () => [render(<Befehlsleiste />), render(<Outliner />), render(<Szenenbaum />)];
+  anordnungSetzen("gefuehrt");
+  const [leiste, outliner, baum] = hinweise();
+  assert.match(leiste, /Suche <kbd>Strg\+K<\/kbd>/, "Suchknopf der leeren Befehlsleiste");
+  for (const h of [leiste, outliner, baum]) assert.doesNotMatch(h, /Leertaste/);
+  for (const h of [outliner, baum]) assert.match(h, /Noch leer – Strg\+K drücken und „Rechteck“ oder „Quader“ wählen\./);
+  // Gegenprobe: dieselben Hinweise in den übrigen Anordnungen, Zeichen für Zeichen wie vorher
+  for (const a of ["werkstatt", "werkbank", "klassisch"] as const) {
+    anordnungSetzen(a);
+    const [l, o, b] = hinweise();
+    if (a !== "werkbank") assert.match(l, /Suche <kbd>Leertaste<\/kbd>/, `${a}: Suchknopf`);
+    for (const h of [o, b]) assert.match(h, /Noch leer – Leertaste drücken und „Rechteck“ oder „Quader“ wählen\./, `${a}: Leer-Hinweis`);
+  }
+  // umbelegt: der Hinweis folgt der wirksamen Belegung
+  anordnungSetzen("werkstatt");
+  E.tastenSetzen(T.tasteSetzen([], "befehle.suchen", "ansicht", "F7"));
+  const [lu, ou] = hinweise();
+  assert.match(lu, /Suche <kbd>F7<\/kbd>/);
+  assert.match(ou, /Noch leer – F7 drücken/);
+  zuruecksetzen();
+});
+
+// „Geführt“ sagt „gezeichnete Flächen“ und beschreibt den Zustand der Skizze in Alltagssprache; Werkstatt wie vorher
+await test("Gezeichnete Flächen in der Teileliste, Zustand der Skizze: Geführt in Alltagssprache, Werkstatt unverändert", async () => {
+  const { regionen } = await import("../src/app/regionen.ts");
+  const { statusText, statusTextAlltag } = await import("../src/skizze/modell.ts");
+  regionen.value = [{ id: "region:a", handle: 1, ebene: { ursprung: [0, 0, 0], x: [1, 0, 0], y: [0, 1, 0], n: [0, 0, 1] }, kurven: [] }] as unknown as typeof regionen.value;
+  anordnungSetzen("gefuehrt");
+  assert.match(render(<Szenenbaum />), /· 1 gezeichnete Flächen/);
+  assert.doesNotMatch(render(<Szenenbaum />), /Region/);
+  anordnungSetzen("werkstatt");
+  assert.match(render(<Szenenbaum />), /· 1 Regionen/, "Gegenprobe Werkstatt");
+  assert.match(render(<Outliner />), /· 1 Regionen/, "Outliner der Werkstatt");
+  regionen.value = [];
+  const st = (x: object) => ({ geladen: true, freiheitsgrade: 0, status: "unterbestimmt", elemente: new Map(), widerspruechlich: [], ueberzaehlig: [], ...x }) as Parameters<typeof statusText>[0];
+  const faelle: [Parameters<typeof statusText>[0], string, string][] = [
+    [st({ geladen: false }), "Löser fehlt", "Die Skizze lässt sich gerade nicht berechnen"],
+    [st({ status: "ueberbestimmt" }), "überbestimmt", "Maße widersprechen sich"],
+    [st({ freiheitsgrade: 0 }), "voll bestimmt · 0 Freiheitsgrade", "alles festgelegt"],
+    [st({ freiheitsgrade: 4 }), "4 Freiheitsgrade", "noch beweglich"],
+    [st({ freiheitsgrade: 1 }), "1 Freiheitsgrad", "noch beweglich"],
+    [st({ status: "fehler", grenze: "Skizze zu groß für den Löser (8 Elemente und Bedingungen, höchstens 7)" }), "Skizze zu groß für den Löser (8 Elemente und Bedingungen, höchstens 7)", "Die Skizze ist zu groß zum Berechnen"],
+  ];
+  for (const [status, werkstatt, alltag] of faelle) {
+    assert.equal(statusText(status), werkstatt);
+    assert.equal(statusTextAlltag(status), alltag);
+  }
 });
 
 console.log(`\n${n} Tests bestanden`);

@@ -1,0 +1,16 @@
+/* Willkommensschritt beim allerersten Start (app/ui/Willkommen.tsx): zwei große Wahlknöpfe nebeneinander */
+.rahmen-dialog.willkommen { width: 560px; max-width: calc(100vw - 32px); padding: 22px 24px; }
+.rahmen-dialog.willkommen h3 { font-size: var(--text-14); }
+.willkommen-knoepfe { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-6); margin: var(--space-9) 0 var(--space-6); }
+.rahmen-dialog .willkommen-wahl {
+  display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); text-align: left;
+  background: var(--raised); border: 1px solid var(--border); border-radius: var(--r-8); padding: var(--space-8); color: var(--text); cursor: pointer;
+}
+.rahmen-dialog .willkommen-wahl:hover { background: var(--raised-2); }
+.rahmen-dialog .willkommen-wahl.primaer { background: var(--accent-bg); border-color: var(--accent-border); }
+.rahmen-dialog .willkommen-wahl.primaer:hover { border-color: var(--accent-hi); }
+.rahmen-dialog .willkommen-wahl:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 2px; }
+.willkommen-wahl .w-titel { font-size: var(--text-10); font-weight: 600; color: var(--text); }
+.willkommen-wahl .w-text { font-size: var(--text-9); font-weight: 400; color: var(--text-soft); line-height: 1.4; }
+.rahmen-dialog.willkommen .w-hinweis { font-size: var(--text-8); }
+@media (max-width: 520px) { .willkommen-knoepfe { grid-template-columns: 1fr; } }

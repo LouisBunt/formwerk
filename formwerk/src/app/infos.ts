@@ -1,6 +1,6 @@
 // Kern-Info je Handle: Shapes sind unveränderlich und Handle-Nummern kommen nie zweimal vor – die Info je Handle gilt
-// für immer. Ein Zwischenspeicher für Fern (objekt.info, teile.suchen), Import, Fang (exakte Kanten, F11 A1) und
-// Konstruktionsebenen (F11 A2: Ableiten ohne Kern, sobald die Info einmal da ist – infoFertig).
+// für immer. Ein Zwischenspeicher für Fern (objekt.info, teile.suchen), Import, Fang (exakte Kanten) und
+// Konstruktionsebenen (Ableiten ohne Kern, sobald die Info einmal da ist – infoFertig).
 //
 // 1.1 Baugruppen: der Speicher ist nach Größe begrenzt (Flächen + Kanten je Info, INFO_BUDGET), nicht mehr nach
 // Anzahl – bei 256 Einträgen fragte eine Szene mit 2 500 Körpern dieselben Infos im Kreis neu (Hinweise, Fang, Fern).
@@ -8,7 +8,7 @@
 // gezeichnete Netz (bindung2.ts); Vorfilter wie ebeneAmPunkt fragen erst ihn und holen die volle Info nur für
 // Kandidaten, deren Hülle den Punkt enthält.
 //
-// Schluss-Review 1.1: Anzeigen, die viele Infos zugleich brauchen, dürfen nicht im Kreis fragen. Sonst verdrängte bei
+// Anzeigen, die viele Infos zugleich brauchen, dürfen nicht im Kreis fragen. Sonst verdrängte bei
 // zwei großen Körpern (je mehr als das halbe Budget) die zweite Info die erste, die Anzeige holte sie neu – der Kern
 // rechnete ohne Ende, Panel und Maße blieben bei „…“. Darum: Halter (infosHalten, infoLeser) für Anzeigen, die volle
 // Infos brauchen (Panel Messen, Körpermaße, Flächenart der Auswahl, Ebenen-Bezüge); die Gültigkeit je Handle
@@ -200,9 +200,9 @@ export function anzeigeHuelle(h: Handle): { min: Vec3; max: Vec3 } | undefined {
   return { min: [min[0] - n.toleranz, min[1] - n.toleranz, min[2] - n.toleranz], max: [max[0] + n.toleranz, max[1] + n.toleranz, max[2] + n.toleranz] };
 }
 
-// Welt-Hülle eines gedrehten Körpers (F13 A5, Maß-Etiketten): die Ecken der lokalen Hülle zu drehen überschätzt runde
+// Welt-Hülle eines gedrehten Körpers (Maß-Etiketten): die Ecken der lokalen Hülle zu drehen überschätzt runde
 // Körper – eingebacken gemessen, das eingebackene Shape gleich wieder frei. Je Handle und Platzierung zwischengespeichert,
-// zuletzt benutzt am Ende (weltHuelleFertig rückt nach hinten). Schluss-Review 1.1: 256 Einträge waren zu wenig – eine
+// zuletzt benutzt am Ende (weltHuelleFertig rückt nach hinten). 256 Einträge waren zu wenig – eine
 // Auswahl von 300 gedrehten Teilen verdrängte sich selbst im Kreis; die Etiketten fragen jetzt nur die Teile am Rand der
 // gemeinsamen Hülle (app/ui/masshuelle.ts) und höchstens die Hälfte dieses Speichers.
 export const WELTHUELLEN_MAX = 4096;

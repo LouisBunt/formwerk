@@ -1,5 +1,5 @@
-// Formwerk finden, bei Bedarf starten und verbinden – „beides wählbar“ (Louis, 18.10.2026):
-// - andocken (Standard): an Louis' laufendes, sichtbares Fenster; er sieht zu, Esc bricht ab. Läuft keins, wird
+// Formwerk finden, bei Bedarf starten und verbinden – beides wählbar:
+// - andocken (Standard): an das laufende, sichtbare Fenster des Nutzers; er sieht zu, Esc bricht ab. Läuft keins, wird
 //   Formwerk SICHTBAR gestartet (losgelöst – es läuft weiter, wenn CLI/MCP enden) und der Client dockt an.
 // - unsichtbar: eine eigene Instanz ohne Fenster (--ozone-platform=headless) mit eigenem Nutzerordner und eigenem
 //   Socket. Sie gehört dem Client und endet mit ihm (beenden(), notfalls beim Prozessende).
@@ -176,7 +176,7 @@ export interface Verbunden {
   pid: number | null; // gestartetes Programm
   nutzerdaten: string | null; // nur unsichtbar
   // Verbindung trennen; eine selbst gestartete unsichtbare Instanz beenden und ihren Ordner löschen.
-  // Eine sichtbare App bleibt immer offen – sie gehört Louis.
+  // Eine sichtbare App bleibt immer offen – sie gehört dem Nutzer.
   beenden(): Promise<void>;
 }
 
@@ -227,7 +227,7 @@ function angedockt(client: FernClient, gestartet: boolean, pid: number | null): 
 
 // Eigene unsichtbare Instanz: eigener Nutzerordner (eigene Single-Instance-Sperre, eigenes Kern-Journal), eigener
 // Socket neben dem Standard (u-<kennung>.sock), Ausgaben der App in <nutzerdaten>/start.log. Ein ausdrücklicher
-// Socket muss frei sein und darf nicht der Standard-Socket sein – dort erwarten Andock-Clients Louis' Fenster.
+// Socket muss frei sein und darf nicht der Standard-Socket sein – dort erwarten Andock-Clients das Fenster des Nutzers.
 async function unsichtbarStarten(o: StartOptionen, umgebung: Umgebung): Promise<Verbunden> {
   const log = o.log ?? ((t: string) => process.stderr.write(`${t}\n`));
   const kennung = randomUUID();
@@ -235,7 +235,7 @@ async function unsichtbarStarten(o: StartOptionen, umgebung: Umgebung): Promise<
   if (o.socket) {
     socket = socketFinden({ socket: o.socket });
     if (socket === socketFinden({ umgebung: { ...umgebung, [FERN_UMGEBUNG.socket]: undefined } })) {
-      throw new FernFehler("start_fehlgeschlagen", `${socket} ist der Standard-Socket für Louis' Fenster – die unsichtbare Instanz bekommt ohne --socket einen eigenen`, { socket });
+      throw new FernFehler("start_fehlgeschlagen", `${socket} ist der Standard-Socket für das Fenster des Nutzers – die unsichtbare Instanz bekommt ohne --socket einen eigenen`, { socket });
     }
     if (await socketErreichbar(socket)) {
       throw new FernFehler("start_fehlgeschlagen", `Unter ${socket} lauscht schon eine Formwerk-Instanz – für eine unsichtbare Instanz einen freien Socket-Pfad angeben oder ohne --socket starten`, { socket });
@@ -359,8 +359,8 @@ async function aufInstanzWarten(
       }
     }
     if (client) {
-      // Eigene unsichtbare Instanz: genau unsere Kennung und unsichtbar – alles andere (auch Louis' Fenster ohne
-      // Kennung, das sich den Pfad geschnappt hat) ist fremd
+      // Eigene unsichtbare Instanz: genau unsere Kennung und unsichtbar – alles andere (auch das Fenster des Nutzers
+      // ohne Kennung, das sich den Pfad geschnappt hat) ist fremd
       if (o.kennung && (client.hallo.kennung !== o.kennung || client.hallo.unsichtbar !== true)) {
         client.schliessen();
         throw new FernFehler("start_fehlgeschlagen", `Unter ${socket} antwortet eine andere Formwerk-Instanz (nicht die eben gestartete)`, { socket });

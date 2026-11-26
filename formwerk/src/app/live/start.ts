@@ -1,8 +1,8 @@
-// Live-Modus einhängen (F12 E): Bühne und Haken (fern/live.ts), Einstellungen `live`, Louis' Vorrang (Auto-Pause bei Klick
-// oder Taste, Esc bricht das Vorspiel ab) und die Übergabe. Nur in Louis' Fenster – die unsichtbare Instanz und der reine
+// Live-Modus einhängen: Bühne und Haken (fern/live.ts), Einstellungen `live`, Vorrang des Nutzers (Auto-Pause bei
+// Klick oder Taste, Esc bricht das Vorspiel ab) und die Übergabe. Nur im sichtbaren Fenster – die unsichtbare Instanz und der reine
 // Browser bleiben ohne (niemand sähe den Zeiger).
 import { effect } from "@preact/signals";
-import { liveEsc, liveKonfig, liveLouisAusEinstellung, liveNutzerEingriff, liveStarten } from "../../fern/live.ts";
+import { liveEsc, liveKonfig, liveNutzerWahlAusEinstellung, liveNutzerEingriff, liveStarten } from "../../fern/live.ts";
 import { methodenLiveAnmelden } from "../../fern/methoden-live.ts";
 import { einstellen, einstellungen } from "../../zustand/einstellungen.ts";
 import { domBuehne } from "./buehne.ts";
@@ -18,14 +18,14 @@ export function liveAppStarten(): () => void {
   let letzte = JSON.stringify(einstellungen.peek().live);
   liveKonfig.value = { ...einstellungen.peek().live };
   const aus = liveStarten(domBuehne(), {
-    // nur Louis' eigene Wahl über die gespeicherten Werte legen (Claudes flüchtige bleiben ungespeichert)
-    speichern: (louis) => {
-      const neu = { ...einstellungen.peek().live, ...louis };
+    // nur die eigene Wahl des Nutzers über die gespeicherten Werte legen (Claudes flüchtige bleiben ungespeichert)
+    speichern: (wahl) => {
+      const neu = { ...einstellungen.peek().live, ...wahl };
       letzte = JSON.stringify(neu);
       einstellen("live", neu);
     },
   });
-  liveLouisAusEinstellung(einstellungen.peek().live);
+  liveNutzerWahlAusEinstellung(einstellungen.peek().live);
   // Änderungen in den Einstellungen (nicht die der Fernsteuerung) gelten sofort
   const e = effect(() => {
     const l = einstellungen.value.live;
@@ -33,9 +33,9 @@ export function liveAppStarten(): () => void {
     if (json === letzte) return;
     letzte = json;
     liveKonfig.value = { ...l };
-    liveLouisAusEinstellung(l);
+    liveNutzerWahlAusEinstellung(l);
   });
-  // Louis' Vorrang (E4): ein Klick oder eine Taste außerhalb der Leiste friert Claude ein; Kamera drehen und zoomen zählt nicht
+  // Der Nutzer hat Vorrang: ein Klick oder eine Taste außerhalb der Leiste friert Claude ein; Kamera drehen und zoomen zählt nicht
   const maus = (ev: PointerEvent) => {
     if (!ev.isTrusted || (ev.target as Element | null)?.closest?.(IM_SLOT)) return;
     const aufLeinwand = (ev.target as Element | null)?.closest?.(".ansicht2-canvas, canvas");

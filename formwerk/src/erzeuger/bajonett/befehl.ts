@@ -1,21 +1,14 @@
-// G1 übernimmt Satz/Paar und Parameter ändern in einem Schritt. F13 D2: Spiel radial/axial unter „Passung“ (die Wahl
+// Der Erzeuger-Rahmen übernimmt Satz/Paar und Parameter ändern in einem Schritt. Spiel radial/axial unter „Passung“ (die Wahl
 // eng/normal/lose setzt beide), kein Probering, kein Schichtraster.
-import type { Feld, Kontext, Punkt } from "../../befehle/rahmen.ts";
-import { ausfuehrungSetzen, skriptSetzen, type Befehl } from "../../befehle/register.ts";
-import { ABSCHNITT_PASSUNG } from "../../befehle/zugaben.ts";
-import type { SkriptHilfe } from "../../fern/protokoll.ts";
-import { STARTWERTE } from "../../daten/startwerte.ts";
+import { ABSCHNITT_PASSUNG, type Befehl, type Feld, type Kontext, type Punkt } from "../../api/befehl.ts";
+import { type BauErgebnis, type BauOptionen, erzeugerAusfuehrung, type ErzeugerDef, erzeugerLauf, type Fragen, type Parameter, type SkriptHilfe } from "../../api/erzeuger.ts";
+import { type Abmelden, registriere } from "../../api/plugin.ts";
+import { STARTWERTE, vorgabenMerken } from "../../api/daten.ts";
 import { B, BAJONETT_KOPPLUNG, BAJONETT_VERSION, bajonettFest, bajonettMigrieren, BajonettSchema, bajonettPlan, bajonettVorgaben, PASSUNG_SPIEL, type BajonettParameter, type BajonettPlan } from "../../werkzeuge/bajonettgeometrie.ts";
-import { erzeugerAusfuehrung, erzeugerLauf } from "../ablauf.ts";
-import { erzeugerAnmelden, erzeugerDef } from "../registry.ts";
-import type { ErzeugerDef, Fragen, Parameter } from "../typen.ts";
-import { vorgabenMerken } from "../../zustand/einstellungen.ts";
-import { EINS } from "../../werkzeuge/mathe.ts";
-import { durchgangsTiefeRing } from "../../werkzeuge/strahl.ts";
-import { flach } from "../../werkzeuge/merkmale.ts";
-import { mitObjekt, ohneObjekte, type SzObjekt } from "../../szene/szene.ts";
-import type { KernV2 } from "../../kern2/protokoll.ts";
-import type { BauOptionen, BauErgebnis } from "../typen.ts";
+import { EINS } from "../../api/mathe.ts";
+import { durchgangsTiefeRing } from "../../api/geometrie.ts";
+import { flach, mitObjekt, ohneObjekte, type SzObjekt } from "../../api/szene.ts";
+import type { KernV2 } from "../../api/kern.ts";
 import { bajonettBauen } from "./bauen.ts";
 export const BAJONETT_KATALOG: Befehl = {id:"druck.bajonett",name:"Bajonett",gruppe:"erzeuger",typ:"baustein",kategorie:"vorlagen",symbol:"↻",suchbegriffe:["baj","bayonet","drehverschluss","bajonett"],beschreibung:"Hals und Deckel mit 2–4 Nasen, Halteflanke und Rast"};
 export function bajonettFragen(p: BajonettParameter): Fragen {
@@ -114,8 +107,4 @@ function beispielSoll(n:number) {
   return {neu:2,volumen:hals+deckel,min:[n===2?-26.5:-25,-28.2,0] as [number,number,number],max:[94.6,28.2,14] as [number,number,number]};
 }
 export const BAJONETT_SKRIPT:SkriptHilfe={ablauf:["Mitte anklicken oder @x,y,z eingeben", "Ø Hals, Halshöhe, Drehwinkel oder benannte Parameter eingeben", "fertig übernimmt das Paar in einem Schritt"],hinweise:["Keine globale Taste; Leertaste baj/bayonet/drehverschluss", "passung=eng|normal|lose setzt spiel und spielAxial (0,15 / 0,2 / 0,3); danach frei änderbar (spiel=…, spielAxial=…).", "Druckstellung daneben legt den Deckel umgedreht neben den Hals (Abstand 10)."],beispiele:[2,3].map(n=>({antworten:["@0,0,0","durchmesser=50",`nasen=${n}`,"flanke=flach","rast=aus","einfuehrung=0","fertig"],ergebnis:`Bajonett Ø50, ${n} Nasen, flache Halteflanke, ohne Rast und Fasen; Hals und umgedrehter Deckel`,erwartet:beispielSoll(n)}))};
-export function bajonettAnmelden():void {
-  if (!erzeugerDef(BAJONETT.art)) erzeugerAnmelden(BAJONETT);
-  ausfuehrungSetzen(BAJONETT.befehl,erzeugerAusfuehrung(BAJONETT));
-  skriptSetzen(BAJONETT.befehl,BAJONETT_SKRIPT);
-}
+export const bajonettAnmelden=():Abmelden=>registriere({id:"bajonett",name:"Bajonett",erzeuger:[BAJONETT],befehle:[{katalog:BAJONETT_KATALOG,ausfuehrung:erzeugerAusfuehrung(BAJONETT),skript:BAJONETT_SKRIPT}]});

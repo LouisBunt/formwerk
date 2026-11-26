@@ -1,4 +1,4 @@
-// STEP-Baugruppen ohne XCAF (1.1, Strang „baugruppe“): beide Kerne lesen STEP flach (STEPControl_Reader, je Solid ein
+// STEP-Baugruppen ohne XCAF (1.1): beide Kerne lesen STEP flach (STEPControl_Reader, je Solid ein
 // Handle, ohne Namen und ohne Instanzen – native/src/fwkern/io.cpp, kern2/wasm/wasmkern.ts). Diese Datei liest die
 // Struktur selbst aus dem Klartext (ISO 10303-21): Produkte (Namen), Baugruppen-Verweise
 // (NEXT_ASSEMBLY_USAGE_OCCURRENCE) mit ihrer Lage (CONTEXT_DEPENDENT_SHAPE_REPRESENTATION → ITEM_DEFINED_TRANSFORMATION),
@@ -29,7 +29,7 @@ export interface StepStruktur {
   unsicherheit: number;
 }
 
-// ── Grenzen (1.1, Reviews): die Datei ist fremd – kaputt oder böswillig darf sie weder hängen noch den Speicher
+// ── Grenzen (seit 1.1): die Datei ist fremd – kaputt oder böswillig darf sie weder hängen noch den Speicher
 // sprengen. Wird eine Grenze überschritten, gibt es keine Struktur (null) und der Import läuft flach wie vor 1.1.
 class ZuViel extends Error {}
 const DATEI_MAX = 480 * 1024 * 1024; // Bytes: darüber passt der Text nicht mehr in eine Zeichenkette (V8 ≈ 512 MB)
@@ -357,6 +357,11 @@ const norm = (v: Vec3): Vec3 => {
 const SOLIDS = new Set(["MANIFOLD_SOLID_BREP", "BREP_WITH_VOIDS", "FACETED_BREP"]);
 // Namen, die nichts sagen (OpenCascade benennt ungenannte Produkte so) – wie ohne Namen behandelt
 const GENERISCH = /^(open cascade step translator\b.*|unknown|unbenannt|none|)$/i;
+// Derselbe Filter für Namen, die der Kern liefert (importieren mit struktur)
+export const nameBereinigt = (n: string): string => {
+  const t = n.trim();
+  return GENERISCH.test(t) ? "" : t;
+};
 const ref = (w: Wert | undefined): number => (w && typeof w === "object" && "ref" in w ? w.ref : 0);
 const refs = (w: Wert | undefined): number[] => (Array.isArray(w) ? w.map(ref).filter((x) => x > 0) : []);
 const text = (w: Wert | undefined): string => (typeof w === "string" ? w : "");

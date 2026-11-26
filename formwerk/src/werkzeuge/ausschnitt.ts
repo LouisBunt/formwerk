@@ -1,5 +1,5 @@
-// Ausschnitt (F13 D3; früher Passprobe F1, Paket W1-5): Befehle „bearbeiten.ausschnitt“ (P) und
-// „bearbeiten.ausschnitteEntfernen“ (nur Suche). Louis klickt eine Stelle an – Bohrung, Lochrand, Deckellippe, Zapfen –,
+// Ausschnitt (früher Passprobe): Befehle „bearbeiten.ausschnitt“ (P) und
+// „bearbeiten.ausschnitteEntfernen“ (nur Suche). Der Nutzer klickt eine Stelle an – Bohrung, Lochrand, Deckellippe, Zapfen –,
 // Formwerk legt eine Box darum und löst aus JEDEM getroffenen Körper das Stück heraus: „Ausschnitt n · <Körper>“ als
 // normaler, flacher Körper (exportierbar) in der Gruppe „Ausschnitte“, in Einbaulage rechts neben der Szene.
 // Netzkörper werden über den Netz-Kern (manifold) geschnitten, ihr Stück bleibt ein Netz.
@@ -11,7 +11,7 @@
 // bleibt der letzte gültige Stand (k.ablehnen).
 //
 // Kern: geschnitten wird in WELT (boxschnitt.ts: inWelt, boxSchneiden mit Ebenen-Fang/ε-Band und Wiederholversuch).
-// Jedes Handle geht sofort an k.belegen; freigegeben wird nie direkt (Eigentumsregel §1.3 Nr. 15).
+// Jedes Handle geht sofort an k.belegen; freigegeben wird nie direkt (Eigentumsregel).
 
 import { hilfslinien, vorschauKoerper, vorschauMatrix } from "../app/hilfen.ts";
 import { Abbruch, type Anforderung, type Antwort, type InfoZeile, type Kontext, meldung, type Punkt, type WahlGruppe, type WahlOption } from "../befehle/rahmen.ts";
@@ -66,6 +66,11 @@ import {
 } from "./ausschnitt-plan.ts";
 import { boxSchneiden, flaechenHuellen, inWelt, type SchnittErgebnis } from "./boxschnitt.ts";
 import { anwenden } from "./mathe.ts";
+import { inGefuehrt } from "../befehle/fassung.ts";
+
+// Die Werkstatt behält ihr Wort („Netz“), „Geführt“ sagt „STL-Teil“ (befehle/fassung.ts) – der Wächter für die
+// Alltagssprache liest diese Konstante nicht
+const WERKSTATT_TEXTE = { netz: " · Netz" } as const;
 
 // Test-Haken: vorVersuch läuft vor jedem Schnitt-Versuch (darf werfen, z. B. geometrie_fehlgeschlagen)
 export const ausschnittHaken: { vorVersuch?: (versuch: 0 | 1, quelle: string) => void } = {};
@@ -482,7 +487,7 @@ async function ausschnitt(k: Kontext) {
     const z: InfoZeile[] = [{ name: "Box", wert: boxZeile(s.box!, s.rand) }];
     if (e.stuecke.length) z.push({ name: "Getroffen", wert: e.stuecke.map((x) => x.quelle.name).join(", ") });
     for (const x of e.stuecke) {
-      z.push({ name: x.quelle.name, wert: `${volumenText(x.volumen)}${x.art === "netz" ? " · Netz" : ""}` });
+      z.push({ name: x.quelle.name, wert: `${volumenText(x.volumen)}${x.art === "netz" ? (inGefuehrt() ? " · STL-Teil" : WERKSTATT_TEXTE.netz) : ""}` });
       for (const w of x.warnungen) z.push({ name: "Warnung", wert: w });
     }
     if (e.leer !== null) z.push({ name: "Warnung", wert: `${e.leer} – Stelle anklicken oder Maße ändern` });

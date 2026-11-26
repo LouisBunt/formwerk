@@ -1,6 +1,6 @@
-// Befehls-Rahmen ohne Kern (Paket P1, entwurf/kritik.md §4.1): Optionsgruppen und Tasten, Laufergebnis von
+// Befehls-Rahmen ohne Kern: Optionsgruppen und Tasten, Laufergebnis von
 // starten, ereignisgesteuertes Warten auf die nächste Anforderung (Fernsteuerung), Ablehnung ohne Befehlsende.
-// Dazu der Rahmen-Kern G2a (entwurf/plan-ideen-1-10.md §2.1, Paket W1-1): Feldarten, Feld- und Text-Antworten ohne
+// Dazu der Rahmen-Kern: Feldarten, Feld- und Text-Antworten ohne
 // bzw. mit Enter, Gleichheitsregel, Prüfung gegen min/max, Fern-Kurzschrift bis zum Befehl, Kontext.parameter,
 // interne Befehle, uebernehmen {ersetzen}, getippt/eingabe, Befehls-Undo.
 // Eigene Test-Befehle und ein Schein-Zustand – so prüft der Test nur den Rahmen.
@@ -18,6 +18,7 @@ import {
   antworten,
   type Ausfuehrung,
   eingabe,
+  erweitertTeilen,
   type Feld,
   feldAntwort,
   feldSchluessel,
@@ -37,12 +38,17 @@ import {
   unveraendert,
   type WahlGruppe,
   type WahlOption,
+  eingabeAbweisen,
+  eingabeSatz,
+  eingabeZuruecknehmen,
+  folgeFelder,
   werteFuerFelder,
+  zahlenVerteilen,
   Zeitlimit,
   zuletzt,
 } from "../src/befehle/rahmen.ts";
 import { alleBefehle, befehlAnmelden, direktSetzen, suchen } from "../src/befehle/register.ts";
-import { antwortAuslegen } from "../src/fern/antwort.ts";
+import { anforderungBild, antwortAuslegen } from "../src/fern/antwort.ts";
 import type { SkriptAntwort } from "../src/fern/protokoll.ts";
 import type { KernV2 } from "../src/kern2/protokoll.ts";
 import type { Zustand } from "../src/szene/szene.ts";
@@ -162,8 +168,17 @@ T("test.ablehnenEnde", async (k) => {
   await k.frage(FRAGE);
   k.ablehnen("passt nicht");
 });
+// Ablehnen und Zurücknehmen: „zu groß“ auf der offenen Frage, dann wieder gültig (wie die Live-Prüfung des Lochs)
+const zurueck: { k?: Kontext } = {};
+T("test.zuruecknehmen", async (k) => {
+  zurueck.k = k;
+  for (;;) {
+    const a = await k.frage({ hinweis: "Wert", punkt: false, felder: [{ name: "Wert" }], fertigErlaubt: true }, { danach: ["Höhe"] });
+    if (a.art === "fertig") return;
+  }
+});
 
-// G2a: ein Befehl mit allen Feldarten – Zahl und Text in der Leiste, Regler/Zahl/Schalter/Datei auf der Seite. Er
+// Rahmen-Kern: ein Befehl mit allen Feldarten – Zahl und Text in der Leiste, Regler/Zahl/Schalter/Datei auf der Seite. Er
 // übernimmt jede Feld-Antwort in seinen Stand und fragt neu; „fertig“ legt einen Schritt an. felderLog = was ankam.
 interface FelderStand {
   tiefe: number;
@@ -222,7 +237,7 @@ T("test.ersetzen", async (k) => {
   k.uebernehmen("Duplizieren", k.zustand(), { ersetzen: true }); // noch kein eigener Schritt → ein neuer
   k.uebernehmen("Duplizieren + Verschieben", k.zustand(), { ersetzen: true }); // ersetzt den eigenen
 });
-// Gleicher Hinweis, gleicher Feldname – aber ein anderes Feld (Id): Getipptes gilt danach nicht mehr (GPT-Fund 2)
+// Gleicher Hinweis, gleicher Feldname – aber ein anderes Feld (Id): Getipptes gilt danach nicht mehr
 T("test.ids", async (k) => {
   await k.frage({ hinweis: "Maß", punkt: false, felder: [{ name: "Maß", id: "x" }], fertigErlaubt: false });
   await k.frage({ hinweis: "Maß", punkt: false, felder: [{ name: "Maß", id: "y" }], fertigErlaubt: false });
@@ -291,7 +306,7 @@ await test("anforderungsTasten wirft bei Doppelbelegung, reservierten Tasten und
 
 await test("anforderungsTasten: Gruppe ohne wählbare Option legt die übrigen Tasten nicht lahm", () => {
   const v = { wert: "x", name: "X", taste: "v" };
-  // leere Liste (verfuegbar() für einen Typ auf dem Bear): Gruppen-Taste ohne Ziel, v gilt weiter
+  // leere Liste (verfuegbar() liefert für einen Typ nichts): Gruppen-Taste ohne Ziel, v gilt weiter
   const leer = anforderungsTasten({ gruppen: [{ id: "groesse", name: "Größe", taste: "g", optionen: [] }], wahl: [v] });
   assert.deepEqual([...leer.entries()], [["v", { wert: "x" }]]);
   // alles gesperrt: die Gruppen-Taste bleibt bei der gewählten (der Befehl erklärt, warum nichts geht)
@@ -583,6 +598,59 @@ await test("ablehnen ohne weitere Frage: Laufergebnis trägt die Ablehnung", asy
   assert.deepEqual(await lauf, { status: "fertig", schritte: [], abgelehnt: { grund: "passt nicht" } });
 });
 
+await test("ablehnungZuruecknehmen: die offene Frage verliert den Grund (neues Objekt), mit Grund nur genau diesen; auch für die nächste Frage; folgeFelder bleiben", async () => {
+  const lauf = starten("test.zuruecknehmen");
+  const f1 = await erste();
+  const k = zurueck.k!;
+  assert.deepEqual(folgeFelder(f1), ["Höhe"]);
+  k.ablehnen("zu groß");
+  const f2 = anforderung.value!;
+  assert.deepEqual(f2.abgelehnt, { grund: "zu groß" });
+  k.ablehnungZuruecknehmen!("passt nicht");
+  assert.equal(anforderung.value, f2, "anderer Grund: bleibt stehen");
+  k.ablehnungZuruecknehmen!("zu groß");
+  const f3 = anforderung.value!;
+  assert.notEqual(f3, f2, "neues Objekt: das Signal feuert");
+  assert.equal(f3.abgelehnt, undefined);
+  assert.equal(f3.hinweis, "Wert");
+  assert.deepEqual(folgeFelder(f3), ["Höhe"], "folgeFelder gelten auch für die Kopien");
+  assert.deepEqual(folgeFelder(f2), ["Höhe"]);
+  k.ablehnungZuruecknehmen!(); // nichts abgelehnt: nichts passiert
+  assert.equal(anforderung.value, f3);
+  k.ablehnen("x");
+  k.ablehnungZuruecknehmen!(); // ohne Grund: jeder
+  assert.equal(anforderung.value?.abgelehnt, undefined);
+  // Ohne offene Frage (der Befehl rechnet) gilt es für die nächste: ablehnen, dann zurücknehmen → die nächste ist frei
+  antworten({ art: "werte", werte: [1] });
+  k.ablehnen("später");
+  k.ablehnungZuruecknehmen!("später");
+  const f4 = (await naechsteAnforderung(f3))!;
+  assert.equal(f4.abgelehnt, undefined);
+  antworten({ art: "fertig" });
+  assert.deepEqual(await lauf, { status: "fertig", schritte: [] }, "keine Ablehnung am Ergebnis");
+  assert.deepEqual(folgeFelder(null), []);
+});
+
+await test("eingabeAbweisen/eingabeZuruecknehmen: der Satz der Oberfläche steht an der Frage; Weitertippen nimmt nur ihn zurück, nicht den Grund des Befehls; auch die Abweisung durch antworten()", async () => {
+  assert.equal(eingabeAbweisen("ohne Frage"), false, "kein Befehl: nichts");
+  const lauf = starten("test.zuruecknehmen");
+  await erste();
+  const k = zurueck.k!;
+  assert.equal(eingabeAbweisen("„4o“ ist keine Zahl"), true);
+  assert.deepEqual(anforderung.value?.abgelehnt, { grund: "„4o“ ist keine Zahl" });
+  eingabeZuruecknehmen();
+  assert.equal(anforderung.value?.abgelehnt, undefined);
+  k.ablehnen("Das Loch wäre größer als das Teil");
+  eingabeZuruecknehmen();
+  assert.deepEqual(anforderung.value?.abgelehnt, { grund: "Das Loch wäre größer als das Teil" }, "Grund des Befehls bleibt");
+  eingabeAbweisen("leer");
+  k.ablehnen("Befehl danach");
+  eingabeZuruecknehmen();
+  assert.deepEqual(anforderung.value?.abgelehnt, { grund: "Befehl danach" }, "was danach kam, bleibt");
+  abbrechen();
+  await lauf;
+});
+
 await test("Abbruch während abgelehnter Frage räumt die Kopie weg", async () => {
   const lauf = starten("test.ablehnen");
   const f1 = await erste();
@@ -594,11 +662,11 @@ await test("Abbruch während abgelehnter Frage räumt die Kopie weg", async () =
   assert.equal((await lauf).status, "abgebrochen");
 });
 
-// ── G2a: Felder, Antworten, Gleichheitsregel (W1-1) ─────────────────────────────────────────────────────
+// ── Rahmen-Kern: Felder, Antworten, Gleichheitsregel ────────────────────────────────────────────────────
 
 const naechste = async (f: Anforderung) => (await naechsteAnforderung(f))!;
 
-await test("G2a Regler ändert ohne Enter: Feld-Antwort kommt mit der Feld-Id an, der Befehl fragt neu, kein Schritt", async () => {
+await test("Regler ändert ohne Enter: Feld-Antwort kommt mit der Feld-Id an, der Befehl fragt neu, kein Schritt", async () => {
   felderLog.length = 0;
   const lauf = starten("test.felder");
   let f = await erste();
@@ -628,7 +696,7 @@ await test("G2a Regler ändert ohne Enter: Feld-Antwort kommt mit der Feld-Id an
   assert.deepEqual(r.schritte, []);
 });
 
-await test("G2a Feld-Antwort, die nicht passt (min/max, Art, Endung, unbekannt): kommt nicht an, die Frage zeigt den Grund", async () => {
+await test("Feld-Antwort, die nicht passt (min/max, Art, Endung, unbekannt): kommt nicht an, die Frage zeigt den Grund", async () => {
   felderLog.length = 0;
   const lauf = starten("test.felder");
   await erste();
@@ -655,7 +723,7 @@ await test("G2a Feld-Antwort, die nicht passt (min/max, Art, Endung, unbekannt):
   await lauf;
 });
 
-await test("G2a Text-Feld: Enter im Textfeld der Leiste → „text“; Feld-Antwort darauf wird „text“; ohne Textfeld abgelehnt", async () => {
+await test("Text-Feld: Enter im Textfeld der Leiste → „text“; Feld-Antwort darauf wird „text“; ohne Textfeld abgelehnt", async () => {
   felderLog.length = 0;
   const lauf = starten("test.felder");
   let f = await erste();
@@ -676,7 +744,7 @@ await test("G2a Text-Feld: Enter im Textfeld der Leiste → „text“; Feld-Ant
   await ohne;
 });
 
-await test("G2a Gleichheitsregel: Enter mit unveränderten Werten = fertig (Zahlen, Text), geändert = Werte; ohne fertigErlaubt bleibt es Werte", async () => {
+await test("Gleichheitsregel: Enter mit unveränderten Werten = fertig (Zahlen, Text), geändert = Werte; ohne fertigErlaubt bleibt es Werte", async () => {
   felderLog.length = 0;
   let lauf = starten("test.felder");
   let f = await erste();
@@ -708,7 +776,7 @@ await test("G2a Gleichheitsregel: Enter mit unveränderten Werten = fertig (Zahl
   }
 });
 
-await test("G2a unveraendert/gleichheitsRegel rein: nur Zahlenfelder der Leiste, `leer` zählt, gekürzt nur ohne Wert", () => {
+await test("unveraendert/gleichheitsRegel rein: nur Zahlenfelder der Leiste, `leer` zählt, gekürzt nur ohne Wert", () => {
   const felder: Feld[] = [{ name: "X", wert: 1 }, { name: "R", art: "regler", wert: 9 }, { name: "Y", leer: 0 }, { name: "Z" }];
   const a = { felder, fertigErlaubt: true };
   assert.deepEqual(leistenZahlen(a).map((x) => x.name), ["X", "Y", "Z"]);
@@ -728,7 +796,7 @@ await test("G2a unveraendert/gleichheitsRegel rein: nur Zahlenfelder der Leiste,
   assert.deepEqual(gleichheitsRegel(a, { art: "punkt", punkt: { p: [0, 0, 0] } }), { art: "punkt", punkt: { p: [0, 0, 0] } });
 });
 
-await test("G2a feldAntwort/werteFuerFelder rein: übrige Felder wie angezeigt, leer und Kürzen wie die Leiste", () => {
+await test("feldAntwort/werteFuerFelder rein: übrige Felder wie angezeigt, leer und Kürzen wie die Leiste", () => {
   const a = { felder: [{ name: "X", wert: 1 }, { name: "Y", leer: 0 }, { name: "Z" }] as Feld[] };
   assert.deepEqual(feldAntwort(a, "Y", 5), { ok: true, antwort: { art: "werte", werte: [1, 5] } }, "Z leer am Ende: gekürzt");
   assert.deepEqual(feldAntwort(a, "z", 7), { ok: true, antwort: { art: "werte", werte: [1, 0, 7] } }, "Y leer → sein `leer`");
@@ -746,7 +814,35 @@ await test("G2a feldAntwort/werteFuerFelder rein: übrige Felder wie angezeigt, 
   assert.deepEqual(antwortPruefen(zwei, { art: "achse", achse: "x" }), { ok: true, antwort: { art: "achse", achse: "x" } }, "Punkte/Achsen/Wahl prüft der Befehl");
 });
 
-await test("G2a Fern-Kurzschrift bis zum Befehl: „breite=40“, „tiefe=30“, „text=\"…\"“, „kursiv=an“, {feld, wert}, „fertig“", async () => {
+// Was in den Zahlenfeldern nicht geht, sagt einen Grund: keine Zahl (mit dem falschen Stück), zu viele Maße; ein Feld nur
+// aus Leerzeichen ist leer; ein Trenner ohne zweites Maß („40;“) ist keine Reihe. Mit `danach` gehen überzählige Maße in
+// `rest` (die Höhe beim Quader).
+await test("zahlenVerteilen: Gründe (keine Zahl, zu viele), leere Felder aus Leerzeichen, „40;“ ist keine Reihe, `danach` gibt den Rest", () => {
+  assert.deepEqual(zahlenVerteilen(["4o"]), { ok: false, feld: 0, warum: "keine_zahl", text: "4o" });
+  assert.deepEqual(zahlenVerteilen(["40 2o", ""]), { ok: false, feld: 0, warum: "keine_zahl", text: "2o" });
+  assert.deepEqual(zahlenVerteilen(["40 20 15", ""]), { ok: false, feld: 0, warum: "zu_viele", text: "40 20 15" });
+  for (const t of ["40;", ";40", "40 ;", "x40"]) assert.equal(zahlenVerteilen([t, ""]).ok, false, `„${t}“`);
+  assert.deepEqual(zahlenVerteilen(["   ", "5"]), { ok: true, texte: ["", "5"], rest: [] }, "nur Leerzeichen = leer");
+  assert.deepEqual(zahlenVerteilen([" 40 ", ""]), { ok: true, texte: ["40", ""], rest: [] });
+  assert.deepEqual(zahlenVerteilen(["40 20 15", ""], { danach: 1 }), { ok: true, texte: ["40", "20"], rest: ["15"] });
+  assert.deepEqual(zahlenVerteilen(["40 20", ""], { danach: 1 }), { ok: true, texte: ["40", "20"], rest: [] }, "ohne Überzahl kein Rest");
+  assert.deepEqual(zahlenVerteilen(["5 20"], { danach: 1 }), { ok: true, texte: ["5"], rest: ["20"] }, "ein einziges Feld (Zylinder: Radius) gibt die zweite Zahl an die Höhe");
+  assert.deepEqual(zahlenVerteilen(["5 20"], { danach: 0 }), { ok: false, feld: 0, warum: "zu_viele", text: "5 20" }, "ein einziges Feld ohne Folgefrage (Kugel): abgewiesen");
+  assert.deepEqual(zahlenVerteilen(["40 20 15 5", ""], { danach: 1 }), { ok: false, feld: 0, warum: "zu_viele", text: "40 20 15 5" });
+  assert.deepEqual(zahlenVerteilen(["7", "20 15"], { danach: 1 }), { ok: true, texte: ["7", "20"], rest: ["15"] }, "auch aus dem letzten Feld");
+});
+await test("eingabeSatz: was nicht geht und was stattdessen zu tippen ist", () => {
+  const namen = ["Breite", "Tiefe"];
+  assert.equal(eingabeSatz({ warum: "keine_zahl", feld: 0, text: "4o" }, namen), "„4o“ ist keine Zahl – tipp nur Ziffern, zum Beispiel 15");
+  assert.equal(eingabeSatz({ warum: "zu_viele", feld: 0, text: "1 2 3" }, namen), "Zu viele Zahlen – hier gehören nur Breite und Tiefe hinein");
+  assert.equal(eingabeSatz({ warum: "zu_viele", feld: 1, text: "1 2" }, namen), "Zu viele Zahlen – hier gehört nur Tiefe hinein");
+  assert.equal(eingabeSatz({ warum: "zu_viele", feld: 0, text: "1 2 3 4" }, namen, ["Höhe"]), "Zu viele Zahlen – hier gehören nur Breite, Tiefe und Höhe hinein");
+  assert.equal(eingabeSatz({ warum: "fehlt", feld: 0 }, namen), "Breite fehlt – tipp dort eine Zahl");
+  assert.equal(eingabeSatz({ warum: "leer", punkt: true }, namen), "Noch keine Zahl getippt – tipp Breite und Tiefe oder klick in die Ansicht");
+  assert.equal(eingabeSatz({ warum: "leer", punkt: false }, ["Höhe"]), "Noch keine Zahl getippt – tipp Höhe");
+});
+
+await test("Fern-Kurzschrift bis zum Befehl: „breite=40“, „tiefe=30“, „text=\"…\"“, „kursiv=an“, {feld, wert}, „fertig“", async () => {
   felderLog.length = 0;
   const lauf = starten("test.felder", { quelle: "fern" });
   let f = await erste();
@@ -774,14 +870,14 @@ await test("G2a Fern-Kurzschrift bis zum Befehl: „breite=40“, „tiefe=30“
   assert.deepEqual(await lauf, { status: "fertig", schritte: ["Felder 40×30"] });
 });
 
-await test("G2a Kontext.parameter: was starten mitgibt, kommt beim Befehl an; ohne: undefined", async () => {
+await test("Kontext.parameter: was starten mitgibt, kommt beim Befehl an; ohne: undefined", async () => {
   await starten("test.parameter", { parameter: { ids: ["o1"], basis: [1, 2, 3] } });
   assert.deepEqual(parameterImBefehl, { ids: ["o1"], basis: [1, 2, 3] });
   await starten("test.parameter");
   assert.equal(parameterImBefehl, undefined);
 });
 
-await test("G2a intern: nicht in Suche, Liste und „zuletzt“; nie der jüngste Lauf, dem naechsteAnforderung folgt", async () => {
+await test("intern: nicht in Suche, Liste und „zuletzt“; nie der jüngste Lauf, dem naechsteAnforderung folgt", async () => {
   assert.equal(alleBefehle().some((b) => b.id === "test.intern"), false);
   assert.equal(alleBefehle(true).some((b) => b.id === "test.intern"), true);
   assert.deepEqual(suchen("internzug"), []);
@@ -796,7 +892,7 @@ await test("G2a intern: nicht in Suche, Liste und „zuletzt“; nie der jüngst
   assert.equal(zuletzt.value.includes("test.intern"), false);
 });
 
-await test("G2a uebernehmen {ersetzen}: ersetzt nur den eigenen letzten Schritt – ein Undo-Schritt", async () => {
+await test("uebernehmen {ersetzen}: ersetzt nur den eigenen letzten Schritt – ein Undo-Schritt", async () => {
   const aufrufe: [string, boolean][] = [];
   rahmenEinrichten({ kern: () => ({}) as KernV2, zustand: () => stand, uebernehmen: (name, neu, o) => (aufrufe.push([name, o?.ersetzen === true]), (stand = neu)) });
   try {
@@ -810,7 +906,7 @@ await test("G2a uebernehmen {ersetzen}: ersetzt nur den eigenen letzten Schritt 
   }
 });
 
-await test("G2a getippt/eingabe: Hülle um beiEingabe; neue Felder oder Befehlsende setzen zurück, Feld-Antworten nicht", async () => {
+await test("getippt/eingabe: Hülle um beiEingabe; neue Felder oder Befehlsende setzen zurück, Feld-Antworten nicht", async () => {
   const lauf = starten("test.felder");
   let f = await erste();
   f.beiEingabe?.([7]);
@@ -838,7 +934,7 @@ await test("G2a getippt/eingabe: Hülle um beiEingabe; neue Felder oder Befehlse
   await l2;
 });
 
-await test("G2a feldSchluessel: Feld-Id, Art und Ort zählen, Werte nicht; Trennzeichen in Namen vermengen nichts (GPT-Fund 2)", async () => {
+await test("feldSchluessel: Feld-Id, Art und Ort zählen, Werte nicht; Trennzeichen in Namen vermengen nichts", async () => {
   const h = (felder: Feld[]) => feldSchluessel({ hinweis: "Maß", felder });
   assert.notEqual(h([{ name: "Maß", id: "x" }]), h([{ name: "Maß", id: "y" }]));
   assert.notEqual(h([{ name: "Maß" }]), h([{ name: "Maß", art: "regler" }]));
@@ -861,7 +957,7 @@ await test("G2a feldSchluessel: Feld-Id, Art und Ort zählen, Werte nicht; Trenn
   await lauf;
 });
 
-await test("G2a intern als allererster Lauf: naechsteAnforderung ohne Anker folgt ihm nicht (frische Rahmen-Instanz, GPT-Fund 1)", async () => {
+await test("intern als allererster Lauf: naechsteAnforderung ohne Anker folgt ihm nicht (frische Rahmen-Instanz)", async () => {
   // Eigene Modul-Instanz des Rahmens (Abfrage-Teil in der URL): dort wurde noch nie ein normaler Befehl gestartet
   const url = `${new URL("../src/befehle/rahmen.ts", import.meta.url).href}?frisch`;
   const frisch = (await import(url)) as typeof import("../src/befehle/rahmen.ts");
@@ -876,13 +972,55 @@ await test("G2a intern als allererster Lauf: naechsteAnforderung ohne Anker folg
   assert.equal(frisch.anforderung.value, null);
 });
 
-await test("G2a rueckgaengigAntwort: die Option aus `rueckgaengig`, nur wenn wählbar – sonst null (Strg+Z wie bisher)", () => {
+await test("rueckgaengigAntwort: die Option aus `rueckgaengig`, nur wenn wählbar – sonst null (Strg+Z wie bisher)", () => {
   const wahl = [{ wert: "zurueck", name: "Letztes Loch weg", taste: "Rücktaste" }];
   assert.deepEqual(rueckgaengigAntwort({ rueckgaengig: "zurueck", wahl }), { art: "wahl", wert: "zurueck" });
   assert.equal(rueckgaengigAntwort({ wahl }), null);
   assert.equal(rueckgaengigAntwort({ rueckgaengig: "zurueck", wahl: [{ ...wahl[0], gesperrt: true }] }), null);
   assert.equal(rueckgaengigAntwort({ rueckgaengig: "weg", wahl }), null);
   assert.equal(rueckgaengigAntwort(null), null);
+});
+
+// ── Oberflächen-Felder: Schrittanzeige, Beschriftung des OK-Knopfs, Einklappen unter „Mehr“ ──────────────────
+await test("erweitertTeilen: ohne Einklappen alles sofort, sonst getrennt in gleicher Reihenfolge; leer bleibt leer", () => {
+  const liste = [{ id: "a" }, { id: "b", erweitert: true as const }, { id: "c" }, { id: "d", erweitert: true as const }];
+  assert.deepEqual(erweitertTeilen(liste, false), { sofort: liste, mehr: [] });
+  const t = erweitertTeilen(liste, true);
+  assert.deepEqual(t.sofort.map((x) => x.id), ["a", "c"]);
+  assert.deepEqual(t.mehr.map((x) => x.id), ["b", "d"]);
+  assert.deepEqual(erweitertTeilen([], true), { sofort: [], mehr: [] }, "Gegenprobe: leere Liste");
+  assert.deepEqual(erweitertTeilen([], false), { sofort: [], mehr: [] });
+});
+
+const oberflaechenFrage = (): Anforderung => ({
+  hinweis: "Fläche anklicken",
+  punkt: true,
+  felder: [{ name: "Durchmesser", id: "d", einheit: "mm", wert: 6 }, { name: "Tiefe", id: "t", ort: "seite", erweitert: true }],
+  fertigErlaubt: true,
+  gruppen: [{ id: "ende", name: "Ende", optionen: [{ wert: "durch", name: "durch", an: true }, { wert: "wand", name: "Wand" }], ort: "seite", erweitert: true }],
+  schritt: { nummer: 1, von: 2 },
+  okText: "Loch bohren",
+  beantworten() {},
+});
+
+await test("feldSchluessel: schritt, okText und erweitert setzen Getipptes nicht zurück; ein anderer Hinweis schon", () => {
+  const mit = oberflaechenFrage();
+  const ohne: Anforderung = { ...mit, felder: mit.felder.map(({ erweitert: _e, ...x }) => x), gruppen: mit.gruppen!.map(({ erweitert: _e, ...g }) => g) };
+  delete ohne.schritt;
+  delete ohne.okText;
+  assert.equal(feldSchluessel(mit), feldSchluessel(ohne));
+  assert.equal(feldSchluessel({ ...mit, schritt: { nummer: 2, von: 2 } } as Anforderung), feldSchluessel(mit), "nächster Schritt, gleiche Felder");
+  assert.notEqual(feldSchluessel({ ...mit, hinweis: "Tiefe eingeben" }), feldSchluessel(mit), "Gegenprobe: anderer Hinweis");
+});
+
+await test("anforderungBild: schritt, okText und erweitert gehen nicht über den Draht, der Hinweis schon", () => {
+  const bild = anforderungBild(oberflaechenFrage(), "test.loch");
+  const text = JSON.stringify(bild);
+  // Feld.schritt (Raster der Pfeiltasten) geht weiter über den Draht – gemeint ist hier Anforderung.schritt
+  assert.ok(!("schritt" in bild) && !("okText" in bild), "schritt/okText im Fern-Abbild");
+  assert.ok(!text.includes('"erweitert"') && !text.includes("Loch bohren") && !text.includes('"von"'), "Oberflächen-Felder im Fern-Abbild");
+  assert.equal(bild.hinweis, "Fläche anklicken", "Gegenprobe: der Hinweis ist drin");
+  assert.ok(text.includes('"Durchmesser"') && text.includes('"ende"'), "Felder und Gruppen selbst bleiben im Abbild");
 });
 
 // Kontext-Typ bleibt für Befehle nutzbar, die nur das Alte kennen (kein Pflichtfeld dazugekommen)

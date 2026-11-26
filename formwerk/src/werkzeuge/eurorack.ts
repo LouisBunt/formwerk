@@ -1,21 +1,21 @@
-// F2 Eurorack-Panel – Bau, Befehl „Eurorack-Panel“ (druck.eurorack) und Erzeuger „eurorack-panel“ v1 über G1
-// (Plan „Ideen 1–10“ §4.3 W2-5, §1.3 Nr. 1–6, 9, 13–15; entwurf/funktionen/F02 Endfassung §2, §6.3–§6.5).
+// Eurorack-Panel – Bau, Befehl „Eurorack-Panel“ (druck.eurorack) und Erzeuger „eurorack-panel“ v1 über den
+// Erzeuger-Rahmen.
 //
-// Bau (§6.3, kein neuer Kernbedarf): Platte als Quader in Drucklage, Kantenfase an den 4 Frontkanten am nackten Quader,
+// Bau (kein neuer Kernbedarf): Platte als Quader in Drucklage, Kantenfase an den 4 Frontkanten am nackten Quader,
 // Rippen in EINEM `vereinen`, dann EIN `abziehen` mit allen Werkzeugen (Befestigung als Langloch über den Rundquader
-// aus G5 bzw. Zylinder, Bauteil-Löcher samt Lochfase als bohrgeometrie-Segmente). Jeder Zwischenstand ist ein Eintrag
-// im Teil-Cache (G5) – gleiche Teile ohne Kernaufruf, Eigentum nach §1.3 Nr. 15. Der Endkörper muss gültig sein und
+// aus dem Werkzeugbau bzw. Zylinder, Bauteil-Löcher samt Lochfase als bohrgeometrie-Segmente). Jeder Zwischenstand ist ein Eintrag
+// im Teil-Cache – gleiche Teile ohne Kernaufruf, Handle-Eigentum wie überall. Der Endkörper muss gültig sein und
 // genau einen Körper haben.
 //
-// Der Befehl hat drei Schritte (§2): 1 Panel (TE ⇥ Dicke ⇥ Rippe ⇥ Abzug, Vorlage/Rippen/Löcher), 2 Bauteile setzen
+// Der Befehl hat drei Schritte: 1 Panel (TE ⇥ Dicke ⇥ Rippe ⇥ Abzug, Vorlage/Rippen/Löcher), 2 Bauteile setzen
 // (Schleife: Klick oder X ⇥ Y, Tasten k/p/⇧p/d/l/⇧l/s/o, r Drehung, n Raster, Rücktaste, Aufnehmen), 3 Zusammenfassung.
-// Der gemeinsame Ablauf G1 (erzeuger/ablauf.ts) fragt nur Felder und Gruppen ohne Punkte – darum führt dieser Befehl
-// seinen Dialog selbst und nutzt von G1 die Bausteine: Start-Parameter („zuletzt benutzt“), Satz-Auflösung, Teile-Zuordnung, Übernehmen als EIN Schritt (uebernahmeBauen + Merkmale) und den Teil-Cache. Die
-// Vorschau rechnet im Hintergrund („neueste gewinnt“, befehle/vorschau.ts), die nächste Frage kommt sofort (Fund 4).
-// Fern erzeuger.setzen und Umschalt+E laufen über G1 (EURORACK.fragen: die Panel-Maße); mit dem kleinen G1-Haken
-// ErzeugerDef.lauf (Patch des Integrators) öffnen Umschalt+E und „Parameter ändern“ diesen Dialog.
+// Der gemeinsame Ablauf (erzeuger/ablauf.ts) fragt nur Felder und Gruppen ohne Punkte – darum führt dieser Befehl
+// seinen Dialog selbst und nutzt vom Rahmen die Bausteine: Start-Parameter („zuletzt benutzt“), Satz-Auflösung, Teile-Zuordnung, Übernehmen als EIN Schritt (uebernahmeBauen + Merkmale) und den Teil-Cache. Die
+// Vorschau rechnet im Hintergrund („neueste gewinnt“, befehle/vorschau.ts), die nächste Frage kommt sofort.
+// Fern erzeuger.setzen und Umschalt+E laufen über den Rahmen (EURORACK.fragen: die Panel-Maße); mit dem kleinen Haken
+// ErzeugerDef.lauf öffnen Umschalt+E und „Parameter ändern“ diesen Dialog.
 //
-// Lage (§6.1): Der Körper entsteht in Drucklage (Front bei z = 0 auf den Boden), die Platzierung ist eine reine
+// Lage: Der Körper entsteht in Drucklage (Front bei z = 0 auf den Boden), die Platzierung ist eine reine
 // Verschiebung. Gesetzt wird in der Arbeitslage (Front oben) – nur als Vorschau-Matrix P·A; ein Klick p gilt, wenn
 // starrInvers(P·A)·p auf der Front liegt (|z'| < 1e-3), sonst „neben dem Panel“.
 
@@ -78,11 +78,11 @@ import { merkmaleUebernehmen } from "./merkmale.ts";
 import { kantenInEbene } from "./rundrechteck.ts";
 import { type BauHilfe, type Sitzung, type TeilCache, type Werkzeugbau, werkzeugbauFuer } from "./werkzeugbau.ts";
 
-const DRUCK_OBEN: Vec3 = [0, 0, 1]; // lokal = Drucklage (G15: der Export legt ein von Hand gedrehtes Panel wieder so)
+const DRUCK_OBEN: Vec3 = [0, 0, 1]; // lokal = Drucklage (der Export legt ein von Hand gedrehtes Panel wieder so)
 const VOR_FRONT = 0.05; // Hilfslinien 0,05 vor der Front
-const AUF_FRONT = 1e-3; // Klick gilt auf der Front, wenn |z'| darunter liegt (§6.1)
-const RUHE_MS = 300; // getippte Werte: Kern erst nach dieser Ruhezeit (§1.3 Nr. 9)
-const SZENE_LUECKE = 5; // neues Panel rechts neben der Szene (§6.1)
+const AUF_FRONT = 1e-3; // Klick gilt auf der Front, wenn |z'| darunter liegt
+const RUHE_MS = 300; // getippte Werte: Kern erst nach dieser Ruhezeit
+const SZENE_LUECKE = 5; // neues Panel rechts neben der Szene
 const AUTO_NAME = (te: number) => `${EURORACK_NAME} ${te} TE`;
 
 // ── Bau ────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -132,7 +132,7 @@ export async function eurorackTeileBauen(kern: KernV2, pl: EurorackPlan, o: { ca
   return { platte, basis, panel };
 }
 
-// Volumen statt Gewicht (F13 §D2)
+// Volumen statt Gewicht
 export const volumenText = (pl: EurorackPlan): string => `${mm(pl.soll.volumen / 1000)} cm³`;
 
 // ErzeugerDef.bauen: ein Teil „panel“ in Drucklage
@@ -145,15 +145,15 @@ export async function eurorackBauen(kern: KernV2, pl: EurorackPlan, o: BauOption
   };
 }
 
-// ── Fragen für den gemeinsamen Ablauf G1 (Umschalt+E, „Parameter ändern“ ohne den Haken): nur die Panel-Maße ──────
+// ── Fragen für den gemeinsamen Ablauf (Umschalt+E, „Parameter ändern“ ohne den Haken): nur die Panel-Maße ──────
 
 const RIPPEN_OPTIONEN = [
-  { wert: "rahmen", name: "Rahmen", hinweis: "Längs- und Querrippen wie die Pult-Blindplatte, ohne Bauteile mit Mittelrippe" },
+  { wert: "rahmen", name: "Rahmen", hinweis: "Längs- und Querrippen wie eine Blindplatte, ohne Bauteile mit Mittelrippe" },
   { wert: "seiten", name: "Seiten", hinweis: "nur die beiden Längsrippen" },
   { wert: "aus", name: "aus", hinweis: "glatte Platte" },
 ];
 const LOCH_OPTIONEN = [
-  { wert: "langloch", name: "Langloch", hinweis: "2,4 waagrecht wie im Pult – gleicht die Teilung aus" },
+  { wert: "langloch", name: "Langloch", hinweis: "2,4 waagrecht – gleicht die Teilung aus" },
   { wert: "rund", name: "rund", hinweis: "rundes Loch Ø 3,2 + Zugabe" },
 ];
 
@@ -180,7 +180,7 @@ function panelGruppen(p: EurorackParameter, vorlage: Vorlage | null, mitVorlage:
   if (!mitVorlage) return g;
   const namen: Record<Vorlage, [string, string]> = {
     leer: ["leer", "ohne Bauteile, dann setzen"],
-    blindplatte: ["Blindplatte", "wie im Pult (Rahmen mit Mittelrippe) – Enter übernimmt sofort"],
+    blindplatte: ["Blindplatte", "Rahmen mit Mittelrippe – Enter übernimmt sofort"],
     probeleiste: ["Probeleiste", "6 TE mit LED 3, LED 5, Klinke, M7 und Kippschalter – Lochmaße prüfen"],
   };
   return [{ id: "vorlage", name: "Vorlage", ort: "seite", abschnitt: "Panel", optionen: VORLAGEN.map((v) => ({ wert: v, name: namen[v][0], hinweis: namen[v][1], an: vorlage === v })) }, ...g];
@@ -188,7 +188,7 @@ function panelGruppen(p: EurorackParameter, vorlage: Vorlage | null, mitVorlage:
 
 export function eurorackFragen(p: EurorackParameter): Fragen {
   return {
-    felder: panelFelder(p, false), // G1 setzt wert/an aus den Parametern (fragenMitWerten)
+    felder: panelFelder(p, false), // der Rahmen setzt wert/an aus den Parametern (fragenMitWerten)
     gruppen: panelGruppen(p, null, false),
     info: [{ name: "Bauteile", wert: "setzen und verschieben: Panel wählen, dann „Eurorack-Panel“ (Leertaste „euro“)" }],
   };
@@ -197,8 +197,8 @@ export function eurorackFragen(p: EurorackParameter): Fragen {
 // ── Erzeuger ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
 export type EurorackDef = ErzeugerDef<EurorackParameter, EurorackPlan> & {
-  kurz(p: EurorackParameter): string; // Eigenschaften-Zeile (R2 erzeugerKurz)
-  lauf(k: Kontext, o: { bearbeite?: string }): Promise<void>; // eigener Dialog (G1-Haken, Patch des Integrators)
+  kurz(p: EurorackParameter): string; // Eigenschaften-Zeile (erzeugerKurz)
+  lauf(k: Kontext, o: { bearbeite?: string }): Promise<void>; // eigener Dialog (Haken des Rahmens)
 };
 
 export const EURORACK: EurorackDef = {
@@ -217,7 +217,7 @@ export const EURORACK: EurorackDef = {
 };
 const DEF = EURORACK as unknown as BeliebigerErzeuger;
 
-// ── Bau im Befehl (wie G1: Sitzung im Teil-Cache, eigene Handles nach der Eigentumsregel) ────────────────────────
+// ── Bau im Befehl (wie der Rahmen: Sitzung im Teil-Cache, eigene Handles nach der Eigentumsregel) ────────────────────────
 
 interface Bau {
   ergebnis: BauErgebnis;
@@ -328,7 +328,7 @@ const istAbbruch = (e: unknown, k: Kontext) => k.signal.aborted || e instanceof 
 type Start = { ziel: SatzAufloesung | null; objekt: Extract<SzObjekt, { art: "koerper" }> | null; p: EurorackParameter; migriert: boolean };
 function laufStart(k: Kontext, bearbeite?: string): Start | { grund: string } {
   if (bearbeite === undefined) {
-    // „zuletzt benutzt“ gilt für die Panel-Werte; ein neues Panel beginnt immer ohne Bauteile (der gemeinsame Lauf G1
+    // „zuletzt benutzt“ gilt für die Panel-Werte; ein neues Panel beginnt immer ohne Bauteile (der gemeinsame Lauf
     // merkt sich beim Bearbeiten über Umschalt+E alle Parameter samt Liste)
     return { ziel: null, objekt: null, p: { ...(startParameter(DEF) as EurorackParameter), bauteile: KEINE_BAUTEILE }, migriert: false };
   }
@@ -529,7 +529,7 @@ export async function eurorackLauf(k: Kontext, o: { bearbeite?: string } = {}): 
     if (hinweise.length) meldung.value = { text: hinweise.join(" · "), art: "info" };
     if (k.quelle === "nutzer") {
       try {
-        vorgabenMerken(EURORACK_BEFEHL, OHNE_LISTE(s.p)); // „zuletzt benutzt“ ohne die Bauteile (G16, §1.3 Nr. 7)
+        vorgabenMerken(EURORACK_BEFEHL, OHNE_LISTE(s.p)); // „zuletzt benutzt“ ohne die Bauteile
       } catch {
         /* nicht gemerkt */
       }
@@ -537,13 +537,13 @@ export async function eurorackLauf(k: Kontext, o: { bearbeite?: string } = {}): 
     return true;
   };
 
-  // Übernehmen wie G1: Zustand bauen (Merkmale nachrechnen), EIN Schritt, Bau-Handles nach Eigentum
+  // Übernehmen wie der Rahmen: Zustand bauen (Merkmale nachrechnen), EIN Schritt, Bau-Handles nach Eigentum
   async function uebernehmenPanel(s: Stand, bau: Bau): Promise<Uebernahme> {
     const z = ziel;
     let u: Uebernahme;
     try {
       u = await merkmaleUebernehmen(k, teileZuordnen(z, bau.ergebnis.teile).liste, bau.ergebnis, (erg) => uebernahmeBauen(k.zustand(), DEF, s.p, erg, z, tagsAbfrage(k)));
-      // Neue Panels heißen „Eurorack-Panel 8 TE“ (G1 nummeriert „… 1“); bearbeitete behalten ihren Namen (G1)
+      // Neue Panels heißen „Eurorack-Panel 8 TE“ (der Rahmen nummeriert „… 1“); bearbeitete behalten ihren Namen
       if (!z)
         for (const id of u.neu) {
           const x = u.zustand.szene.objekte.get(id);
@@ -605,7 +605,7 @@ export async function eurorackLauf(k: Kontext, o: { bearbeite?: string } = {}): 
       grund = null;
       ruheAus();
       // Eine Live-Eingabe, deren Ruhezeit ruheAus() gerade verworfen hat, hat die Vorschau evtl. auf einem Zwischenstand
-      // gelassen („fertig“ ruft setzen() nicht auf) – die Vorschau zeigt darum den übernommenen Stand (Gutachten W2-5, Fund 1)
+      // gelassen („fertig“ ruft setzen() nicht auf) – die Vorschau zeigt darum den übernommenen Stand
       if (a.art === "fertig" && st) vorschauAnstossen();
       if (a.art === "werte" || a.art === "fertig") {
         if (a.art === "werte") {
@@ -809,7 +809,7 @@ export async function eurorackLauf(k: Kontext, o: { bearbeite?: string } = {}): 
 
 // ── Befehl ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
-// Was ein Starter mitgeben kann: {bearbeite: id} bzw. {setzen} (Fern erzeuger.setzen über G1)
+// Was ein Starter mitgeben kann: {bearbeite: id} bzw. {setzen} (Fern erzeuger.setzen über den Rahmen)
 export async function eurorackAusfuehrung(k: Kontext): Promise<void> {
   const par = typeof k.parameter === "object" && k.parameter !== null ? (k.parameter as { setzen?: unknown; bearbeite?: unknown }) : undefined;
   if (par?.setzen) return erzeugerAusfuehrung(DEF)(k);
@@ -824,7 +824,7 @@ export async function eurorackAusfuehrung(k: Kontext): Promise<void> {
   return eurorackLauf(k, { bearbeite });
 }
 
-// Der Eintrag für befehle/katalog.ts (Integrator) – hier zum Nachschlagen und für Tests
+// Der Eintrag für befehle/katalog.ts – hier zum Nachschlagen und für Tests
 export const EURORACK_KATALOG: Befehl = {
   typ: "baustein",
   kategorie: "vorlagen",
@@ -833,11 +833,11 @@ export const EURORACK_KATALOG: Befehl = {
   suchbegriffe: ["eurorack", "euro", "frontplatte", "panel", "faceplate", "modular", "modul", "synth", "blindplatte", "blank panel", "te", "hp", "klinke", "poti", "jack"],
   gruppe: "erzeuger",
   symbol: "⫼",
-  beschreibung: "3U-Frontplatte fürs Pult: Breite in TE, Klinken, Potis, LEDs und Schalter per Klick, Rippen, gleich in Drucklage",
+  beschreibung: "3U-Frontplatte fürs Eurorack-Gehäuse: Breite in TE, Klinken, Potis, LEDs und Schalter per Klick, Rippen, gleich in Drucklage",
 };
 
 let angemeldet = false;
-// Einmal nach katalogAnmelden (der Katalog-Eintrag EURORACK_KATALOG muss stehen): Erzeuger ins Register (G1),
+// Einmal nach katalogAnmelden (der Katalog-Eintrag EURORACK_KATALOG muss stehen): Erzeuger ins Register,
 // Ausführung und Skript-Hilfe an den Befehl
 export function eurorackAnmelden(): void {
   if (angemeldet) return;

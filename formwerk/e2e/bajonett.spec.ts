@@ -20,7 +20,7 @@ test("Bajonett: Mittelpunkt, Parameterpanel, Mehrteilvorschau, Paar, Bearbeitung
  // Nach dem Erzeugen ist das Paar gewählt: Umschalt+E bearbeitet den ganz gewählten Satz direkt, Esc ändert nichts
  await canvas.hover();await s.seite.keyboard.press("Shift+E");await expect(s.seite.getByTestId("feld-deckplatte")).toBeVisible();
  await s.seite.keyboard.press("Escape");await fw(s.seite,f=>f.untaetig(60_000));expect((await szene()).objekte).toEqual(sz.objekte);
- // Ein einzeln gewähltes Teil (§1.3 Nr. 2b) ebenso
+ // Ein einzeln gewähltes Teil ebenso
  const hals=sz.objekte.find(o=>o.art==="koerper")!;await s.seite.getByTestId(`outliner-${hals.id}`).click();await canvas.hover();
  await s.seite.keyboard.press("Shift+E");await expect(s.seite.getByTestId("befehl-panel")).toBeVisible();await expect(s.seite.getByTestId("feld-deckplatte")).toBeVisible();
  await s.seite.keyboard.press("Escape");await fw(s.seite,f=>f.untaetig(60_000));

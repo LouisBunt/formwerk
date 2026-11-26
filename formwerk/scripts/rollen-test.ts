@@ -4,7 +4,7 @@ import { mitObjekt } from "../src/szene/szene.ts";
 import { erzeugerDef } from "../src/erzeuger/registry.ts";
 import { BohrungVorgabenSchema } from "../src/daten/schema.ts";
 import { bohrungMerken } from "../src/zustand/einstellungen.ts";
-// F12 C: reale Befehle und Kerngeometrie, beide Kerne; analytische Hüllen und Volumen.
+// Rollen und Parameter per Fern: reale Befehle und Kerngeometrie, beide Kerne; analytische Hüllen und Volumen.
 import assert from "node:assert/strict";
 import { kernSetzen, zustand, verlaufStand, stand, uebernehmen } from "../src/app/zustand.ts";
 import { regionenStarten } from "../src/app/regionen.ts";
@@ -78,9 +78,25 @@ await test("Schema aller angemeldeten Erzeuger: kein internes Feld, Standards g�
   assert.deepEqual(schema.befehle.map((b) => b.id),["koerper.quader"]);
   const s = await ruf("erzeuger.schema", {}); assert.ok(s.erzeuger.length >= 4);
   for (const e of s.erzeuger) assert.ok(!Object.keys(e.standard).includes("oref"));
+  // Rollen sind eine Angabe an der Definition (ErzeugerDef.rollen), keine Tabelle im Fern-Code
+  const rollenVon = (art: string) => s.erzeuger.find((e) => e.art === art)?.rollen;
+  assert.deepEqual(rollenVon("quader"), ["unten", "oben", "vorne", "hinten", "links", "rechts"]);
+  assert.deepEqual(rollenVon("zylinder"), ["boden", "deckel", "mantel"]);
+  assert.deepEqual(rollenVon("kugel"), ["kugel"]);
+  assert.deepEqual(rollenVon("gehaeuse"), []);
   const g = await ruf("erzeuger.anlegen", {art:"gehaeuse"}); assert.ok(g.neu.length >= 2);
   const b = [...zustand.peek().szene.objekte.values()].find((o) => o.art === "koerper" && o.erzeuger?.satz?.rolle === "boden")!;
   assert.ok(b);
+});
+await test("Erzeuger-Schema als Kurztext: Felder mit Typ, Vorgabe und Grenzen, Rollen – viel kürzer als das JSON-Schema", async () => {
+  const { kurzfassung } = await import("../src/fern/client.ts");
+  const r = await ruf("erzeuger.schema", {art:"quader"});
+  const t = kurzfassung("erzeuger.schema", r).join("\n");
+  assert.match(t, /^quader \(Version \d+\)/m);
+  assert.match(t, /Rollen: unten, oben, vorne, hinten, links, rechts/);
+  assert.ok(t.length < JSON.stringify(r).length / 2, `${t.length} vs ${JSON.stringify(r).length}`);
+  const alle = kurzfassung("erzeuger.schema", await ruf("erzeuger.schema", {})).join("\n");
+  assert.ok(alle.length < 12000, `alle Erzeuger: ${alle.length} Zeichen`);
 });
 await test("Erzeuger-Listen als JSON und flacher Satzpartner nur nach trotzdem", async () => {
   const g = await ruf("erzeuger.anlegen",{art:"gehaeuse",parameter:{oeffnungen:[]},ablage:"mitte"});

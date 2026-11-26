@@ -1,7 +1,7 @@
-// Kantengriff (F13 A6), rein: wo die Raute sitzt und welchen Wert ein Zug ergibt. Die Raute steht an der Mitte der
+// Kantengriff, rein: wo die Raute sitzt und welchen Wert ein Zug ergibt. Die Raute steht an der Mitte der
 // ersten gewählten Kante, gezogen wird entlang der Winkelhalbierenden der beiden Nachbarflächen nach innen; der
-// Zugweg ist der Radius (Rundung) bzw. die Breite (Fase, Taste C). Raster 0,5, Umschalt fein 0,1 (= Raster/5 – die
-// Spezifikation nennt 0,1), Strg frei. Ausgeführt wird über bearbeiten.rundung/fase (grundwerkzeuge.ts kantenBefehl).
+// Zugweg ist der Radius (Rundung) bzw. die Breite (Fase, Taste C). Raster 0,5, Umschalt fein 0,1 (= Raster/5), Strg
+// frei. Ausgeführt wird über bearbeiten.rundung/fase (grundwerkzeuge.ts kantenBefehl).
 //
 // Nachbarflächen aus der Kern-Info (ohne Topologie): Flächen, auf denen Anfang, Mitte und Ende der Kante liegen –
 // ebene über ihre Ebene, Zylinder über Achse und Radius. Normale am Kantenmittelpunkt: Ebene = Außennormale,

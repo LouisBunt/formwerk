@@ -1,4 +1,4 @@
-// Einheitliche Tooltips (1.0, Hilfe-Strang) statt der nativen `title`-Blasen: einmal in App2 eingehängt, hört auf die Maus
+// Einheitliche Tooltips (1.0) statt der nativen `title`-Blasen: einmal in App2 eingehängt, hört auf die Maus
 // im ganzen Fenster. Nach TIPP_VERZOEGERUNG (400 ms) Ruhe über einem Element mit `data-befehl` (Name, Kurzbeschreibung,
 // Taste aus dem Katalog bzw. der wirksamen Belegung), `data-tip` oder `title` erscheint der Tooltip – unter dem Element,
 // sonst darüber, nie aus dem Fenster (app/hilfe/tipp.ts). Klick, Taste, Rad oder Wegfahren schließen ihn; nach einem
@@ -9,12 +9,13 @@
 import { signal } from "@preact/signals";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import "../../stil/hilfe.css";
-import { befehl } from "../../befehle/register.ts";
+import { befehl, beschreibungIn } from "../../befehle/register.ts";
 import { tastenFuer } from "../../befehle/tasten.ts";
 import { belegung } from "../../zustand/einstellungen.ts";
 import { tippBefehl } from "../hilfe/zustand.ts";
 import { TIPP_VERZOEGERUNG, type TippInhalt, tippInhalt, tippLage } from "../hilfe/tipp.ts";
 import { tasteAnzeige } from "./ReglerPanel.tsx";
+import { anordnungAktiv } from "./anordnung.ts";
 
 interface Tipp {
   inhalt: TippInhalt;
@@ -28,9 +29,14 @@ export const tippTaste = (id: string) => {
   const t = tastenFuer(belegung.peek(), id)[0];
   return t ? tasteAnzeige(t) : "";
 };
+// Katalog-Eintrag für den Tooltip – in „Geführt“ mit der Beschreibung in Alltagssprache (register.ts beschreibungIn)
+const befehlFuerTipp = (id: string) => {
+  const b = befehl(id);
+  return b && anordnungAktiv.peek() === "gefuehrt" ? { ...b, beschreibung: beschreibungIn(b, "gefuehrt") } : b;
+};
 export const tippFuer = (el: Element): TippInhalt | null => {
   const h = el as HTMLElement;
-  return tippInhalt({ befehl: h.dataset.befehl, tip: h.dataset.tip, titel: h.getAttribute("title") ?? h.dataset.tipTitel, name: h.dataset.tipName, taste: h.dataset.tipTaste }, befehl, tippTaste);
+  return tippInhalt({ befehl: h.dataset.befehl, tip: h.dataset.tip, titel: h.getAttribute("title") ?? h.dataset.tipTitel, name: h.dataset.tipName, taste: h.dataset.tipTaste }, befehlFuerTipp, tippTaste);
 };
 
 // ── Ereignisse ─────────────────────────────────────────────────────────────────────────────────────────────────

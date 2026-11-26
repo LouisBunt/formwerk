@@ -1,4 +1,4 @@
-// OBJ lesen (F0-2, Blender-Erkenntnis 05 §1.5): „v“ Punkte, „f“ Flächen (auch v/vt/vn und negative Indizes),
+// OBJ lesen (wie Blender): „v“ Punkte, „f“ Flächen (auch v/vt/vn und negative Indizes),
 // „o“ beginnt ein neues Objekt (je Objekt ein Teil). Vielecke (auch konkave) per Ohrenschneiden zerlegt. Achsen/Einheit rechnet erst
 // der Import um (OBJ ist meist Y oben). Normalen, Texturen und Materialien werden nicht gebraucht.
 

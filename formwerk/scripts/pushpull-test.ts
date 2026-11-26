@@ -1,12 +1,12 @@
-// Wand ziehen (F13 A4, Push/Pull eben) – gegen den Kern, wie per Fern bedient (befehl.ausfuehren mit Flächen als
+// Wand ziehen (Push/Pull eben) – gegen den Kern, wie per Fern bedient (befehl.ausfuehren mit Flächen als
 // Auswahl, Antwort „5“). Quader 20 × 20 × 10 mit Ecke im Ursprung. Sollwerte analytisch:
 //   1. Oberseite +5 → V 6 000; −3 → 2 800; −10 → abgelehnt („höchstens −10 mm“)
 //   2. Platte mit Durchgangsbohrung Ø 6 mittig, Oberseite +5 → V = 6 000 − 135π = 5 575,88, die Bohrung wächst mit
 //   3. Tags von Ober- und Seitenflächen bleiben; eine Ebene auf der Oberseite folgt (z = 15)
-//   4. WASM: Fase an der Oberkante, Oberseite −1 → nicht unterstützt; nativ → V 3 590 (F11 B6 Nr. 3)
+//   4. WASM: Fase an der Oberkante, Oberseite −1 → nicht unterstützt; nativ → V 3 590
 //   5. Zugmathe des Pfeils: 37 px bei 0,1 mm/px → 3,7 → Raster 4; fein → 3,7; Fang auf eine Ecke bei z = 12 → +2
 //   6. Zeit ≤ 150 ms nativ (WASM ≤ 400) je Vorschau-Rechnung
-//   F11 B6 rund: Bohrung Ø 6 +1 → Ø 4 (4 000 − 40π), Ø neu 8 → 4 000 − 160π, +3 abgelehnt; Zylinder r 5 +1 → 360π;
+//   rund: Bohrung Ø 6 +1 → Ø 4 (4 000 − 40π), Ø neu 8 → 4 000 − 160π, +3 abgelehnt; Zylinder r 5 +1 → 360π;
 //   Kugel nur nativ (r 6); Helfer für Radius, Ø und den radialen Pfeil
 //   node scripts/pushpull-test.ts [--kern=nativ]
 import assert from "node:assert/strict";
@@ -133,6 +133,65 @@ await test("1. Oberseite +5 → V 6 000 (ein Schritt, Quader-Erzeuger wird flach
   assert.equal(zustand.peek().szene, vorher.szene, "Abstand 0: kein Schritt");
 });
 
+// Entscheidung zur Alltagssprache: Werkstatt, Werkbank und Klassisch behalten ihre Wörter, „Geführt“ sagt „STL-Teil“
+await test("1b. Netzkörper: Wand ziehen mit gewähltem Netz lehnt ab – Werkstatt „Netzkörper: erst in Körper umwandeln“, „Geführt“ „STL-Teil: erst in einen Körper umwandeln“, keine Versionsnummer", async () => {
+  const { anordnungSetzen } = await import("../src/app/ui/anordnung.ts");
+  await neu();
+  const { netzAnlegen } = await import("../src/netz/objekte.ts");
+  const stl = await netzAnlegen("Figur", new Float32Array([0, 0, 0, 10, 0, 0, 0, 10, 0]));
+  try {
+    anordnungSetzen("werkstatt");
+    assert.equal(((await befehl("bearbeiten.versatz", ["5"], { objekte: [stl] })) as { fehler?: string }).fehler, "Wand ziehen: Netzkörper: erst in Körper umwandeln");
+    anordnungSetzen("gefuehrt");
+    assert.equal(((await befehl("bearbeiten.versatz", ["5"], { objekte: [stl] })) as { fehler?: string }).fehler, "Wand ziehen: STL-Teil: erst in einen Körper umwandeln");
+  } finally {
+    anordnungSetzen("werkstatt");
+  }
+});
+
+await test("1c. Maße an einem Netzkörper lehnen ab – Werkstatt „Netzkörper: erst in Körper umwandeln“, „Geführt“ „STL-Teil: …“ (ohne Versionsnummer)", async () => {
+  const { anordnungSetzen } = await import("../src/app/ui/anordnung.ts");
+  await neu();
+  const { netzAnlegen } = await import("../src/netz/objekte.ts");
+  const stl = await netzAnlegen("Figur", new Float32Array([0, 0, 0, 10, 0, 0, 0, 10, 0]));
+  uebernehmen("Fläche gewählt", { ...zustand.peek(), auswahl: { objekte: [], teile: [{ objekt: stl, art: "flaeche", tag: 1 }] } }); // an einem Netzkörper gibt es keine Flächen zum Anklicken – die Auswahl wird gesetzt
+  try {
+    anordnungSetzen("werkstatt");
+    let t = JSON.stringify(await befehl("messen.mass", []));
+    assert.match(t, /Netzkörper: erst in Körper umwandeln/);
+    assert.doesNotMatch(t, /STL-Teil|0\.95/);
+    anordnungSetzen("gefuehrt");
+    t = JSON.stringify(await befehl("messen.mass", []));
+    assert.match(t, /STL-Teil: erst in einen Körper umwandeln/);
+    assert.doesNotMatch(t, /Netzkörper|0\.95/);
+  } finally {
+    anordnungSetzen("werkstatt");
+  }
+});
+
+await test("1d. Anordnung „Geführt“: Hinweise zu Teilen mit Maßen und zum Abstand zweier Kanten ohne Push/Pull, Erzeuger und parametrisch – die Werkstatt behält ihre Wörter", async () => {
+  const { anordnungSetzen } = await import("../src/app/ui/anordnung.ts");
+  const { fachwoerterIn } = await import("../src/befehle/woerter.ts");
+  const { kantenAbstandGrund, koerperFlachHinweis } = await import("../src/werkzeuge/koerpermass.ts");
+  const { flachHinweis } = await import("../src/werkzeuge/pushpull.ts");
+  try {
+    anordnungSetzen("werkstatt");
+    assert.equal(flachHinweis("Platte"), "macht ‚Platte‘ flach – Maß/Parameter ändern hält es parametrisch");
+    assert.equal(koerperFlachHinweis("Platte"), "‚Platte‘ wird flach – stattdessen Parameter ändern (Umschalt+E)");
+    assert.equal(kantenAbstandGrund(), "Abstand zweier Kanten – nur Anzeige (für Push/Pull zwei Flächen wählen)");
+    anordnungSetzen("gefuehrt");
+    const texte = [flachHinweis("Platte"), koerperFlachHinweis("Platte"), kantenAbstandGrund()];
+    assert.deepEqual(texte, [
+      "macht ‚Platte‘ flach – mit „Einstellungen des Teils ändern“ bleiben die Maße änderbar",
+      "‚Platte‘ wird flach – ändere stattdessen die Einstellungen des Teils (Umschalt+E)",
+      "Abstand zweier Kanten – nur Anzeige (zum Ändern zwei Flächen wählen)",
+    ]);
+    assert.deepEqual(texte.flatMap((t) => fachwoerterIn(t).map((f) => f.treffer)), []);
+  } finally {
+    anordnungSetzen("werkstatt");
+  }
+});
+
 await test("2. Platte mit Bohrung Ø 6 mittig: Oberseite +5 → V = 6 000 − 135π = 5 575,88, die Bohrung wächst mit (ein Zylinder)", async () => {
   await neu();
   const id = await quader();
@@ -182,7 +241,7 @@ await test("4. Fase an der Oberkante, Oberseite −1 → WASM „nur im Desktop-
   nahe((await info(id)).volumen, 3590, 1e-6);
 });
 
-await test("F11 B6 rund: Helfer – Bohrung r 3 bei Punkt r 2 → +1, Bolzen r 5 bei r 6 → +1; Ø neu ↔ Abstand; Pfeil radial an der Zeigerstelle", () => {
+await test("rund: Helfer – Bohrung r 3 bei Punkt r 2 → +1, Bolzen r 5 bei r 6 → +1; Ø neu ↔ Abstand; Pfeil radial an der Zeigerstelle", () => {
   const bohrung: Rund = { punkt: [10, 10, 0], achse: [0, 0, 1], radius: 3, bohrung: true };
   const bolzen: Rund = { punkt: [0, 0, 0], achse: [0, 0, 1], radius: 5, bohrung: false };
   nahe(rundAbstand(bohrung, [12, 10, 7]), 1);
@@ -203,7 +262,7 @@ await test("F11 B6 rund: Helfer – Bohrung r 3 bei Punkt r 2 → +1, Bolzen r 5
   nahe(ohne.punkt[2], 10);
 });
 
-await test("F11 B6 Nr. 2 rund: Platte mit Bohrung Ø 6 – Wand +1 → Ø 4 (4 000 − 40π), Ø neu 8 → 4 000 − 160π; ein Schritt; Tag bleibt", async () => {
+await test("rund: Platte mit Bohrung Ø 6 – Wand +1 → Ø 4 (4 000 − 40π), Ø neu 8 → 4 000 − 160π; ein Schritt; Tag bleibt", async () => {
   await neu();
   const id = await quader();
   await fertig("koerper.bohrung", ["groesse=M5", "typ=durchgang", "passung=normal", "tropfen=auto", "zugabeLoch=0.5", "@10,10,10", "fertig"]);
@@ -228,7 +287,7 @@ await test("F11 B6 Nr. 2 rund: Platte mit Bohrung Ø 6 – Wand +1 → Ø 4 (4 0
   assert.match(JSON.stringify(f), /höchstens \+3 mm/);
 });
 
-await test("F11 B6 rund: Zylinder r 5 Mantel +1 → V 360π (Erzeuger wird flach); Kugel → WASM „nur im Desktop-Kern“, nativ r 6", async () => {
+await test("rund: Zylinder r 5 Mantel +1 → V 360π (Erzeuger wird flach); Kugel → WASM „nur im Desktop-Kern“, nativ r 6", async () => {
   await neu();
   const z = await fertig("koerper.zylinder", ["@0,0,0", "5", "10"]);
   const mantel = (await info(z.neu[0])).flaechen.find((f) => f.typ === "zylinder")!;
@@ -247,10 +306,10 @@ await test("F11 B6 rund: Zylinder r 5 Mantel +1 → V 360π (Erzeuger wird flach
   }
 });
 
-// ── F11 B3 Körpermaße (B6 Nr. 5) ───────────────────────────────────────────────────────────────────────────
+// ── Körpermaße ─────────────────────────────────────────────────────────────────────────────────────────────
 const masse = () => [...zustand.peek().szene.objekte.values()].filter((o): o is Extract<SzObjekt, { art: "mass" }> => o.art === "mass");
 
-await test("B3 Helfer: Abstand oben/unten 10 → 15 bewegt die zweite +5 (erste die untere, beide je Δ/2); Ø 6 → 5 = Bohrung +0,5; Winkel und Länge nur Anzeige", () => {
+await test("Körpermaß-Helfer: Abstand oben/unten 10 → 15 bewegt die zweite +5 (erste die untere, beide je Δ/2); Ø 6 → 5 = Bohrung +0,5; Winkel und Länge nur Anzeige", () => {
   const eins = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
   const info = {
     flaechen: [
@@ -291,7 +350,7 @@ await test("B3 Helfer: Abstand oben/unten 10 → 15 bewegt die zweite +5 (erste 
   assert.equal(massSchrittName("abstand", 10, 15), "Maß 10 → 15 mm");
 });
 
-await test("B6 Nr. 5 Körpermaß: Abstand Ober-/Unterseite 10 → 15 → V 6 000 (ein Schritt, Maß bleibt); Bohrung Ø 6 → 5 → V 4 000 − 62,5π; Enter unverändert legt nur das Maß an", async () => {
+await test("Körpermaß: Abstand Ober-/Unterseite 10 → 15 → V 6 000 (ein Schritt, Maß bleibt); Bohrung Ø 6 → 5 → V 4 000 − 62,5π; Enter unverändert legt nur das Maß an", async () => {
   await neu();
   const id = await quader();
   const i0 = await info(id);
@@ -344,7 +403,7 @@ await test("B6 Nr. 5 Körpermaß: Abstand Ober-/Unterseite 10 → 15 → V 6 000
   assert.match(JSON.stringify(f), /nur Anzeige/);
 });
 
-// ── F11 B3 messen.abstand und Körpermaß-Ergänzungen (Strang K2) ────────────────────────────────────────────
+// ── messen.abstand und Körpermaß-Ergänzungen ───────────────────────────────────────────────────────────────
 const schlaf = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 async function warteAuf<T>(f: () => T | null | undefined | false, was: string, ms = 20000): Promise<T> {
   const ende = Date.now() + ms;
@@ -383,7 +442,7 @@ const naheV = (a: readonly number[], b: readonly number[]) => a.every((x, j) => 
 const welt = (id: string, p: Vec3) => anwenden(objekt(id).platzierung as Parameters<typeof anwenden>[0], p);
 const lokal = (id: string, p: Vec3) => anwenden(invers(objekt(id).platzierung), p);
 
-await test("B3 Helfer: zwei Kanten → Winkel 90° (gemeinsame Ecke) bzw. 45° spitz ohne Ecke; parallel → Abstand 20; zwei Punkte → Abstand; Maß-Objekt mit Punkten folgt dem Körper", () => {
+await test("Körpermaß-Helfer: zwei Kanten → Winkel 90° (gemeinsame Ecke) bzw. 45° spitz ohne Ecke; parallel → Abstand 20; zwei Punkte → Abstand; Maß-Objekt mit Punkten folgt dem Körper", () => {
   const w = kantenMass([[0, 0, 10], [20, 0, 10]], [[0, 0, 10], [0, 20, 10]]);
   assert.equal(w.massArt, "winkel");
   nahe(w.wert, 90);
@@ -413,7 +472,7 @@ await test("B3 Helfer: zwei Kanten → Winkel 90° (gemeinsame Ecke) bzw. 45° s
   assert.equal(objektSymbol(k1).zeichen, "◼");
 });
 
-await test("B3 messen.abstand: Ober-/Unterseite → Abstand 10, a legt das Körpermaß an; Kante → Länge 20, zweite Kante → Winkel 90°; Bohrung → Ø und R; zwei Ecken → 30 mm, a = Punktmaß; Punkte per Fern wie bisher", async () => {
+await test("messen.abstand: Ober-/Unterseite → Abstand 10, a legt das Körpermaß an; Kante → Länge 20, zweite Kante → Winkel 90°; Bohrung → Ø und R; zwei Ecken → 30 mm, a = Punktmaß; Punkte per Fern wie bisher", async () => {
   await neu();
   const id = await quader();
   const i = await info(id);
@@ -459,7 +518,7 @@ await test("B3 messen.abstand: Ober-/Unterseite → Abstand 10, a legt das Körp
   const r = await fertig("messen.abstand", [`@0,0,10|${id}|${ob.tag}`, "@30,40,10"]);
   assert.equal(r.status, "fertig");
   assert.match(meldung.value?.text ?? "", /^Abstand 50 mm/);
-  // das Panel Messen nennt den Client, der gemessen hat (Review: dort stand für jeden Fern-Client „Claude“)
+  // das Panel Messen nennt den Client, der gemessen hat (dort stand für jeden Fern-Client „Claude“)
   const { letzterMesswert } = await import("../src/werkzeuge/messen.ts");
   assert.deepEqual({ ...letzterMesswert.peek(), text: undefined }, { text: undefined, quelle: "fern", client: "pushpull-test" });
   // Fern: vorgewählte Teile werden sofort gemessen
@@ -547,7 +606,7 @@ await test("1.1 Punktmaß folgt der Form: Ecken mit Anker wandern bei Push/Pull 
   const r = await wert();
   assert.equal(r.verloren, true);
   naheVec(welt(id, nach.ziele[1].punkt as Vec3), [17, 20, 15]);
-  // Die untere Ecke behält ihren Anker – die Rundung berührt ihre Kanten nicht (Review: im WASM-Kern hielt IsDeleted sie
+  // Die untere Ecke behält ihren Anker – die Rundung berührt ihre Kanten nicht (im WASM-Kern hielt IsDeleted sie
   // für gelöscht, die Ecke galt als verloren; ihre Lage allein zu prüfen verdeckte das, sie ändert sich hier nicht) …
   assert.equal(nach.ziele[0].verloren, undefined, JSON.stringify(nach.ziele[0]));
   assert.equal(nach.ziele[0].anker?.kanten.length, 3, JSON.stringify(nach.ziele[0]));
@@ -566,7 +625,7 @@ await test("1.1 Punktmaß folgt der Form: Ecken mit Anker wandern bei Push/Pull 
   assert.equal(r2.verloren, true, "die obere bleibt verloren");
 });
 
-await test("1.1 Review: Rundung an zwei von drei Kanten einer Ecke – Bezug verloren (Hinweis), das Maß springt nicht auf den Rundungsbeginn", async () => {
+await test("Rundung an zwei von drei Kanten einer Ecke – Bezug verloren (Hinweis), das Maß springt nicht auf den Rundungsbeginn", async () => {
   await neu();
   const id = await quader(); // Welt [0, 20]² × [0, 10]
   await bedienen("messen.mass", {}, eckeKlick(id, [0, 0, 0]), eckeKlick(id, [20, 20, 10]), ENTER);
@@ -588,7 +647,7 @@ await test("1.1 Review: Rundung an zwei von drei Kanten einer Ecke – Bezug ver
   assert.equal(m.ziele[0].verloren, undefined, "die untere Ecke bleibt");
 });
 
-await test("1.1 Review: Naht-Ecke eines Zylinders – Anker aus Naht und Deckelkreis; Deckel +10 → die Ecke oben (√394), nicht die Unterkante", async () => {
+await test("Naht-Ecke eines Zylinders – Anker aus Naht und Deckelkreis; Deckel +10 → die Ecke oben (√394), nicht die Unterkante", async () => {
   await neu();
   const z = (await fertig("koerper.zylinder", ["@0,0,0", "5", "3"])).neu[0]; // r 5, h 3
   const q = (await fertig("koerper.quader", ["@20,0,0", "10 10", "10"])).neu[0]; // Ecke (20, 0, 0)
@@ -610,7 +669,7 @@ await test("1.1 Review: Naht-Ecke eines Zylinders – Anker aus Naht und Deckelk
   nahe(r.wert, Math.hypot(15, 0, 13));
 });
 
-await test("1.1 Review: Anker rein – zwei passende Enden nur mit der letzten Lage, zwei von drei Kanten genügen, eine weggerundete Ecke ist verloren, eine geteilte Kante geht mit ihrem Tag weiter", async () => {
+await test("Anker rein – zwei passende Enden nur mit der letzten Lage, zwei von drei Kanten genügen, eine weggerundete Ecke ist verloren, eine geteilte Kante geht mit ihrem Tag weiter", async () => {
   const { ankerNachfuehren, ankerPunkt } = await import("../src/werkzeuge/punktanker.ts");
   const kante = (tag: number, a: Vec3, b: Vec3, typ: "linie" | "kreis" = "linie") => ({ tag, typ, laenge: Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]), a, b, mitte: a });
   const mit = (...kanten: ReturnType<typeof kante>[]) => ({ kanten }) as unknown as Info;
@@ -634,7 +693,7 @@ await test("1.1 Review: Anker rein – zwei passende Enden nur mit der letzten L
   assert.equal(ankerNachfuehren({ art: "mitte", kanten: [9] }, new Map([[9, [9, 20]]])), null, "die Mitte eines Stücks ist nicht die der Kante");
 });
 
-await test("1.1 Review: Spitze mit 20 Kanten (Pyramide aus einem Netz) – der Anker nimmt höchstens 16 und findet die Spitze, das Projekt lässt sich speichern und laden", async () => {
+await test("Spitze mit 20 Kanten (Pyramide aus einem Netz) – der Anker nimmt höchstens 16 und findet die Spitze, das Projekt lässt sich speichern und laden", async () => {
   const { netzZuKoerper } = await import("../src/umwandeln/ablauf.ts");
   const { projektLesen, projektSchreiben } = await import("../src/app/projekt.ts");
   const { ANKER_KANTEN_MAX, ankerPunkt } = await import("../src/werkzeuge/punktanker.ts");
@@ -681,7 +740,7 @@ await test("1.1 Punktmaß nach einem Boolean in Weltlage: die gespeicherten Punk
   nahe(r.wert, Math.sqrt(500));
 });
 
-await test("Zusammenführung f11-rest (Abnahme B8.2): messen.mass – Zentrum-Fang auf der Bohrungswand meint die Wand (Ø), Zentrum auf der Oberseite startet das Punktmaß", async () => {
+await test("Zusammenspiel Bohrung und Maß: messen.mass – Zentrum-Fang auf der Bohrungswand meint die Wand (Ø), Zentrum auf der Oberseite startet das Punktmaß", async () => {
   await neu();
   const id = await quader();
   await fertig("koerper.bohrung", ["groesse=M5", "typ=durchgang", "passung=normal", "tropfen=auto", "zugabeLoch=0.5", "@10,10,10", "fertig"]);
@@ -707,7 +766,7 @@ await test("Zusammenführung f11-rest (Abnahme B8.2): messen.mass – Zentrum-Fa
   await lauf2;
 });
 
-await test("B3 Körpermaß: zwei Ecken (Fang) → Abstand, nur Anzeige; Vorschau-Körper vor Enter (Esc verwirft, Enter übernimmt dieselbe Geometrie)", async () => {
+await test("Körpermaß: zwei Ecken (Fang) → Abstand, nur Anzeige; Vorschau-Körper vor Enter (Esc verwirft, Enter übernimmt dieselbe Geometrie)", async () => {
   await neu();
   const id = await quader();
   // zwei Punkte → Abstand 30 (Enter legt an), ein Wert wird nicht abgefragt
@@ -750,7 +809,7 @@ await test("B3 Körpermaß: zwei Ecken (Fang) → Abstand, nur Anzeige; Vorschau
   nahe(g.volumen, 6000);
   naheVec([g.min[2], g.max[2]], [-5, 10]);
   assert.equal(vorschauListe.value.length, 0);
-  // Review masse: ein gesperrter Körper zeigt keine Vorschau (Enter lehnt ohnehin ab)
+  // ein gesperrter Körper zeigt keine Vorschau (Enter lehnt ohnehin ab)
   uebernehmen("Sperren", { ...zustand.peek(), szene: mitObjekt(zustand.peek().szene, { ...objekt(id), gesperrt: true }) });
   const lauf3 = starten("messen.mass", { parameter: { teile } });
   const frage4 = await warteAuf(() => anforderung.value, "Frage Wert gesperrt");

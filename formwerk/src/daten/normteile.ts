@@ -1,15 +1,15 @@
 // Normteile für Schraubverbindungen im 3D-Druck: Tabelle M2…M8 (Durchgang, Kernloch, Köpfe mit Senkungen,
 // Muttern, Scheiben, Einschmelzmuttern) und die Umrechnung in konkrete Lochmaße samt Zugaben.
 // Rein und ohne Imports, damit Befehl, Erzeuger, Fernsteuerung und Tests dieselben Zahlen sehen.
-// Werte aus entwurf/normteile-recherche.json; wo die Entwürfe sich widersprechen, gilt entwurf/kritik.md §2/§3.
+// Werte aus einer Recherche der Normen und Herstellerdaten (Quellen unten).
 // Alle Maße in mm. Die Tabelle beschreibt das ideal gefertigte Loch – was der Druck daraus macht, gleicht die
-// Zugabe aus (seit F13 ein normaler Parameter mit Startwert, daten/startwerte.ts; Maße gelten wie eingegeben,
+// Zugabe aus (seit 0.8.6 ein normaler Parameter mit Startwert, daten/startwerte.ts; Maße gelten wie eingegeben,
 // Tiefen werden nicht mehr auf Schichten gerundet).
 
 export const GROESSEN = ["M2", "M2.5", "M3", "M4", "M5", "M6", "M8"] as const;
 export type Groesse = (typeof GROESSEN)[number];
 
-// „gewinde“ hat die Unteroption GewindeArt; die Passung gilt nur für Durchgang bzw. Schaft (kritik §1.2 Nr. 15)
+// „gewinde“ hat die Unteroption GewindeArt; die Passung gilt nur für Durchgang bzw. Schaft
 export const LOCH_TYPEN = ["durchgang", "zylinderkopf", "linsenkopf", "senkkopf", "mutter", "einschmelz", "gewinde"] as const;
 export type LochTyp = (typeof LOCH_TYPEN)[number];
 export const KOPF_TYPEN = ["zylinderkopf", "linsenkopf", "senkkopf"] as const satisfies readonly LochTyp[];
@@ -71,14 +71,14 @@ const tiefFrieren = <T>(o: T): T => {
   return Object.freeze(o);
 };
 
-// Quellen (Links und Unsicherheiten in entwurf/normteile-recherche.json): ISO 273, 4762, 10642, 7380-1, 4032,
+// Quellen: ISO 273, 4762, 10642, 7380-1, 4032,
 // 4035, 7089 über fasten.it und Schrauben-Lexikon; DIN 974-1 und DIN 74:2003 über Ifanger-Katalog VFL und
 // neue-physik.de; ISO 2306 über amesweb; Einschmelzmuttern nach ruthex-Datenblättern (D3 = Loch, D1 = außen,
 // W = Mindestwand); eindrehen M2–M4 nach Bambu-Lab-Messungen („How to Design Screw Holes for 3D Printing“),
-// einheitlich PLA Basic, Spalte „horizontal“ (normteile-fdm.md: Achse Z): 2,10 / 2,50 / 2,90 / 3,75.
-// Die Recherche-JSON hat für M2/M2,5 2,0 und 2,45 (PETG-HF-Wert bzw. keiner der Messwerte) – hier korrigiert.
+// einheitlich PLA Basic, Spalte „horizontal“ (Achse Z): 2,10 / 2,50 / 2,90 / 3,75.
+// M2/M2,5 bewusst nicht 2,0 und 2,45 (das wäre der PETG-HF-Wert bzw. keiner der Messwerte).
 // Senkkopf M2/M2,5: ISO 10642 nennt sie erst in neueren Ausgaben (Herstellerwerte), DIN 74 gar nicht.
-// Senkung = dk theoretisch – die Werte aus dem Bohrungs-Entwurf (3,8/4,7, ISO 7046 Ist-Maß) wären zu klein.
+// Senkung = dk theoretisch – die Ist-Maße nach ISO 7046 (3,8/4,7) wären zu klein.
 // Linsenkopf M2/M2,5: ISO 7380-1 beginnt bei M3, Werte von accu-components.
 // Eindrehen M5–M8: nach Faustformel Flankendurchmesser + 0,2 hochgerechnet, nicht gemessen.
 export const NORMTEILE: Readonly<Record<Groesse, Readonly<NormZeile>>> = tiefFrieren({
@@ -98,7 +98,7 @@ export const NORMTEILE: Readonly<Record<Groesse, Readonly<NormZeile>>> = tiefFri
     senkkopf: { dk: 5.88, k: 1.69, senkD: 5.88, din74: false },
     linsenkopf: { dk: 4.7, k: 1.5, norm: false },
     mutter: { sw: 5, e: 5.45, m: 2 }, mutterFlach: { sw: 5, m: 1.6 }, scheibe: { d2: 6, h: 0.5 },
-    // gleicher Körper wie M3 – das Loch ist 4,0, nicht 3,6 (kritik §1.2 Nr. 4)
+    // gleicher Körper wie M3 – das Loch ist 4,0, nicht 3,6
     einschmelz: { d: 4, l: 5.7, d1: 4.6, wand: 1.6, quelle: "ruthex M2,5×5,7" },
   },
   M3: {
@@ -145,12 +145,12 @@ export const NORMTEILE: Readonly<Record<Groesse, Readonly<NormZeile>>> = tiefFri
     senkkopf: { dk: 17.92, k: 4.96, senkD: 18.25, din74: true },
     linsenkopf: { dk: 14, k: 4.4, norm: true },
     mutter: { sw: 13, e: 14.38, m: 6.8 }, mutterFlach: { sw: 13, m: 4 }, scheibe: { d2: 16, h: 1.6 },
-    // CNC Kitchen M8 hätte 9,7 – Herstellerwahl ist offen (kritik, offene Fragen)
+    // CNC Kitchen M8 hätte 9,7 – die Herstellerwahl ist offen
     einschmelz: { d: 9.6, l: 12.7, d1: 10.1, wand: 4.5, quelle: "ruthex M8×12,7" },
   },
 });
 
-// Einschmelzmutter im Sackloch: Platz für die verdrängte Schmelze unter dem Einsatz (kritik §2)
+// Einschmelzmutter im Sackloch: Platz für die verdrängte Schmelze unter dem Einsatz
 export const EINSATZ_ZUSCHLAG = 0.8;
 // 45°-Einführfase am Eintritt von Einsatz- und Gewindelöchern (zentriert Einsatz bzw. Schraubenanfang)
 export const EINFUEHRFASE = 0.3;
@@ -273,7 +273,7 @@ export function lochMasse(groesse: Groesse, typ: LochTyp, optionenRoh: LochOptio
   let kopf: LochMasse["kopf"];
   if (typ === "zylinderkopf" || typ === "linsenkopf") {
     const zk = z.zylinderkopf!;
-    // Linsenkopf: Senkung wie beim Zylinderkopf (DIN 974-1), Tiefe k + dasselbe Tiefenspiel (kritik §2)
+    // Linsenkopf: Senkung wie beim Zylinderkopf (DIN 974-1), Tiefe k + dasselbe Tiefenspiel
     const k = typ === "linsenkopf" ? z.linsenkopf!.k : zk.k;
     const tiefeNorm = Math.round((k + zk.senkT - zk.k) * 1e6) / 1e6;
     kopf = {

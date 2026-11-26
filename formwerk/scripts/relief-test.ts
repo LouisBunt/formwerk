@@ -1,11 +1,11 @@
-// Bild-Relief (BR v1, Paket W2-8): Höhenfeld-Netz, Wechselhöhe, 3MF/STL, Befehl über Rahmen und Fernsteuerung.
+// Bild-Relief (v1): Höhenfeld-Netz, Wechselhöhe, 3MF/STL, Befehl über Rahmen und Fernsteuerung.
 //   node scripts/relief-test.ts [--kern=wasm|nativ]
 // Sollwerte analytisch aus der Definition der Testbilder (nicht aus dem Code): Volumen = Pixelfläche · Σ Höhe, Höhe =
 // Basis + Relief · Ton. Netz: jede Kante genau zwei Dreiecke mit Gegenrichtung, Euler 2, kein entartetes Dreieck,
-// Normalen außen (Volumen > 0). Seit F13 (druckerfrei): Wechselhöhe wie eingegeben (Vorgabe = Basis), 3MF und STL ohne
-// Ereignis, der Wechsel steht als Hinweis „Farbwechsel bei Z … – im Slicer setzen“; Simulation stufenlos; Dreiecks-Budget.
-// Der Befehl ruft den Kern nie: ohne --kern läuft er gegen einen Wächter-Kern, der jede Anfrage zählt (mit --kern
-// gegen WASM bzw. nativ, ebenfalls gezählt).
+// Normalen außen (Volumen > 0). Seit 0.8.6 (druckerfrei): Wechselhöhe wie eingegeben (Vorgabe = Basis), 3MF und STL
+// ohne Ereignis, der Wechsel steht als Hinweis „Farbwechsel bei Z … – im Slicer setzen“; Simulation stufenlos;
+// Dreiecks-Budget. Der Befehl ruft den Kern nie: ohne --kern läuft er gegen einen Wächter-Kern, der jede Anfrage zählt
+// (mit --kern gegen WASM bzw. nativ, ebenfalls gezählt).
 
 import assert from "node:assert/strict";
 import { strFromU8, unzipSync } from "fflate";
@@ -248,7 +248,7 @@ await test("Dreiecks-Budget: Netz ≤ Budget, Zahl = Formel, Auflösung gesenkt 
   assert.deepEqual([klein.px, klein.py], [60, 45]);
 });
 
-await test("Streifenbilder (GPT-Fund): Budget auch bei 1 × 2048 px, Höhe exakt bei 2048 × 1 px – kein Verzerren durch ganze Pixel", () => {
+await test("Streifenbilder: Budget auch bei 1 × 2048 px, Höhe exakt bei 2048 × 1 px – kein Verzerren durch ganze Pixel", () => {
   const hoch = bildAus(1, 2048, (_, j) => (j % 2) * 1);
   const ph = planen(hoch, P({ breite: 10, budget: 10_000 }));
   assert.ok(ph.dreiecke <= 10_000, `${ph.dreiecke} Dreiecke`);
@@ -268,7 +268,7 @@ await test("Streifenbilder (GPT-Fund): Budget auch bei 1 × 2048 px, Höhe exakt
 
 // ══ Raster und Ereignis ═════════════════════════════════════════════════════════════════════════════════════
 
-await test("Wechselhöhe wie eingegeben (F13): folgt der Basis, eigener Wunsch ungerundet, über dem Relief und beim Lithophan kein Wechsel; Hinweis statt Ereignis", () => {
+await test("Wechselhöhe wie eingegeben (druckerfrei): folgt der Basis, eigener Wunsch ungerundet, über dem Relief und beim Lithophan kein Wechsel; Hinweis statt Ereignis", () => {
   const v = testbild("verlauf");
   assert.equal(planen(v, P({ breite: 40 })).wechsel, 0.6, "Basis 0,6");
   assert.equal(planen(v, P({ breite: 40, basis: 0.45 })).wechsel, 0.45, "nicht auf ein Schichtraster gerundet");
@@ -292,7 +292,7 @@ function dreiMfLesen(daten: Uint8Array) {
   return { dateien: Object.keys(z), gcode: Object.entries(z).some(([n, d]) => /custom_gcode/i.test(n) || /custom_gcode|M600|M117/.test(strFromU8(d))), punkte, dreiecke };
 }
 
-await test("3MF und STL (F13): kein Ereignis in der Datei (kein Prusa_Slicer_custom_gcode, kein M600), Drucklage mittig um den Ursprung, z ab 0; Hinweis nennt die Wechselhöhe", () => {
+await test("3MF und STL (druckerfrei): kein Ereignis in der Datei (kein Prusa_Slicer_custom_gcode, kein M600), Drucklage mittig um den Ursprung, z ab 0; Hinweis nennt die Wechselhöhe", () => {
   const p = P({ breite: 40, pxProMm: 4 });
   const plan = planen(testbild("verlauf"), p);
   const d = reliefDateien(plan, p, "verlauf-relief");
@@ -326,7 +326,7 @@ await test("Lithophan: kein Wechsel, keine G-Code-Daten; hell unten: dunkel = di
   assert.equal(reliefDateien(planen(testbild("verlauf"), gross), gross, "g").wechsel, "Farbwechsel bei Z 0,6 mm – im Slicer setzen (dann Weiß)", "300 mm: keine Bettgrenze mehr");
 });
 
-await test("Simulation (stufenlos, F13): unter der Wechselhöhe dunkel, ab TD über ihr hell, Lithophan dunkler mit Dicke; Vorschau-Wände in Bändern", () => {
+await test("Simulation (stufenlos, druckerfrei): unter der Wechselhöhe dunkel, ab TD über ihr hell, Lithophan dunkler mit Dicke; Vorschau-Wände in Bändern", () => {
   const plan = planen(testbild("verlauf"), P({ breite: 30, pxProMm: 2 }));
   const sp = P({});
   const [d0] = aussehen(0.6, plan, sp), [d1] = aussehen(0.6 + 2, plan, sp), [dm] = aussehen(1.6, plan, sp);
@@ -351,7 +351,7 @@ await test("Simulation (stufenlos, F13): unter der Wechselhöhe dunkel, ab TD ü
   assert.ok(unten > 0 && oben > 0);
 });
 
-// ══ Befehl über den Rahmen (wie Louis) ═══════════════════════════════════════════════════════════════════════
+// ══ Befehl über den Rahmen (wie im Fenster) ══════════════════════════════════════════════════════════════════
 
 const gespeichert: { vorschlag: string; pfad: string | null; daten: Uint8Array }[] = [];
 let speichernAntwort: (v: string, p: string | null) => string | null = (v, p) => p ?? `/dialog/${v}`;

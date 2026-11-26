@@ -1,9 +1,9 @@
-// Fern-Client, Start-Logik, CLI und MCP-Server (P9) in reinem Node gegen den echten Transport
+// Fern-Client, Start-Logik, CLI und MCP-Server in reinem Node gegen den echten Transport
 // (electron/fern/server.cjs) mit einer Attrappe statt der Oberfläche: Verbinden und hallo, Params-Prüfung,
 // Fehler mit Kürzel und offener Frage, Zeitlimits (Transport und eigene Frist), Abbruch über $/abbrechen,
 // Verbindungsende, Programmsuche, Andocken/sichtbarer Start und unsichtbare Instanz (mit einer Attrappen-App),
 // MCP-Werkzeugliste und -Aufrufe über einen In-Process-Client des SDK, Bild als image-Inhalt, „formwerk-cli mcp“
-// über stdio (nur Protokoll auf stdout) und die CLI mit Exit-Codes. Dazu die Regressionen aus dem Gutachten:
+// über stdio (nur Protokoll auf stdout) und die CLI mit Exit-Codes. Dazu Regressionen:
 // unsichtbar auf belegtem/fremdem Socket, parallele MCP-Aufrufe beim Wechsel, FORMWERK_START=nie, Leerlauf,
 // verwaiste Nutzerordner, Socket-/Ordnerprüfung im Client, /run/user-Rückfall (Codex), --offen, Exit 130.
 import assert from "node:assert/strict";
@@ -300,10 +300,10 @@ await test("Fehler der Oberfläche: Kürzel, Daten, offene Frage; Befehlsfrist �
   assert.deepEqual(t.aufrufe.at(-1)?.params.antworten, ["@0,0,0"]);
   assert.ok(anforderungZeilen({ ...ANFORDERUNG, abgelehnt: { grund: "daneben" } }).some((z) => z.includes("Abgelehnt: daneben")));
   t.verhalten = async () => {
-    throw new TransportFehler("belegt", "Louis bedient gerade einen Befehl", { befehl: { id: "koerper.hochziehen", name: "Hochziehen", quelle: "nutzer" } });
+    throw new TransportFehler("belegt", "Der Nutzer bedient gerade einen Befehl", { befehl: { id: "koerper.hochziehen", name: "Hochziehen", quelle: "nutzer" } });
   };
   const b = await wirft(() => c.aufruf("befehl.ausfuehren", { id: "koerper.quader" }), "belegt");
-  assert.match(b.fuerMenschen(), /Louis arbeitet in der App/);
+  assert.match(b.fuerMenschen(), /Der Nutzer arbeitet in der App/);
   // ohne eigene Frist: Standard der Oberfläche + Puffer, damit sie zuerst (sauber) abbricht
   assert.equal(t.aufrufe.at(-1)?.kontext.zeitlimitMs, METHODEN["befehl.ausfuehren"].zeitlimitMs + ZEITLIMIT_PUFFER_MS);
   await wirft(() => c.aufruf("befehl.antworten", { antworten: ["5"] }), "belegt");
@@ -396,6 +396,29 @@ await test("Eigene Frist: stumme Instanz → zeitlimit (Ausgang unbekannt) und $
   assert.equal(a.daten.ausgang, "unbekannt");
   c.schliessen();
   stumm.close();
+});
+
+await test("Neuer Client an alter App (Protokoll davor): nur status, alles andere „version“ mit beiden Nummern und dem Hinweis auf denselben Stand", async () => {
+  const sock = path.join(neuerOrdner(), "alt.sock");
+  const alt = net.createServer((s) => {
+    let rest = "";
+    s.on("data", (d) => {
+      rest += d.toString();
+      for (let i; (i = rest.indexOf("\n")) >= 0; ) {
+        const m = JSON.parse(rest.slice(0, i));
+        rest = rest.slice(i + 1);
+        s.write(`${JSON.stringify({ jsonrpc: "2.0", id: m.id, result: { app: "formwerk", version: "0.9.0", protokoll: FERN_PROTOKOLL - 1, pid: 1, methoden: ["hallo", "status", "szene.lesen"], oberflaeche: 2, bereit: true, testmodus: true, unsichtbar: false, kennung: null } })}\n`);
+      }
+    });
+  });
+  await new Promise<void>((r) => alt.listen(sock, () => r()));
+  const c = await verbinden(sock);
+  const e = await wirft(() => c.aufruf("szene.lesen", {}), "version");
+  assert.match(e.message, new RegExp(`Protokoll ${FERN_PROTOKOLL - 1}\\b`));
+  assert.match(e.message, new RegExp(`Protokoll ${FERN_PROTOKOLL}\\b`));
+  assert.match(e.message, /denselben Stand/);
+  c.schliessen();
+  alt.close();
 });
 
 await test("Verbindungsende: offene Aufrufe enden, danach verbindung_weg, beiTrennung gerufen", async () => {
@@ -687,13 +710,13 @@ await test("unsichtbar mit --socket: belegter Pfad, Standard-Socket und fremde I
   const state = neuerOrdner();
   const notiz = path.join(appOrdner, "kollision.json");
   const umgebung = testUmgebung({ XDG_RUNTIME_DIR: xdg, XDG_STATE_HOME: state, FORMWERK_APP: APP, FW_TEST_MITSCHRIFT: notiz });
-  // „Louis' Fenster“: normale Instanz ohne Kennung unter einem ausdrücklichen Pfad
-  const louis = await serverStarten(path.join(neuerOrdner(), "louis.sock"));
-  const e = await wirft(() => formwerkVerbinden({ umgebung, modus: "unsichtbar", socket: louis.socket, log: () => {} }), "start_fehlgeschlagen");
+  // „Das sichtbare Fenster“: normale Instanz ohne Kennung unter einem ausdrücklichen Pfad
+  const fenster = await serverStarten(path.join(neuerOrdner(), "fenster.sock"));
+  const e = await wirft(() => formwerkVerbinden({ umgebung, modus: "unsichtbar", socket: fenster.socket, log: () => {} }), "start_fehlgeschlagen");
   assert.match(e.message, /lauscht schon/);
   assert.ok(!fs.existsSync(notiz), "nichts gestartet");
-  assert.ok(fs.lstatSync(louis.socket).isSocket() && fs.existsSync(sidecarZu(louis.socket)), "Louis' Socket und Sidecar unberührt");
-  assert.ok(await socketErreichbar(louis.socket));
+  assert.ok(fs.lstatSync(fenster.socket).isSocket() && fs.existsSync(sidecarZu(fenster.socket)), "Socket und Sidecar des Fensters unberührt");
+  assert.ok(await socketErreichbar(fenster.socket));
   // der Standard-Socket ist tabu, auch wenn dort gerade keiner lauscht
   const std = await wirft(() => formwerkVerbinden({ umgebung, modus: "unsichtbar", socket: path.join(xdg, "formwerk", "fern.sock"), log: () => {} }), "start_fehlgeschlagen");
   assert.match(std.message, /Standard-Socket/);
@@ -715,7 +738,7 @@ await test("unsichtbar mit --socket: belegter Pfad, Standard-Socket und fremde I
   assert.ok(await socketErreichbar(frei));
   assert.deepEqual(fs.readdirSync(path.join(state, "formwerk", "unsichtbar")), [], "eigener Nutzerordner weg");
   await fremd.s.schliessen();
-  await louis.s.schliessen();
+  await fenster.s.schliessen();
 });
 
 await test("verwaiste Nutzerordner: Tote weg, Lebende/Frische bleiben; kein leerer Ordner ohne Programm; Start abbrechbar", async () => {
@@ -781,7 +804,7 @@ await test("verwaiste Nutzerordner: Tote weg, Lebende/Frische bleiben; kein leer
 });
 
 // ── MCP ──────────────────────────────────────────────────────────────────────────────────────────────────
-// Die Attrappe der Oberfläche antwortet wie die echte: kurz, wenn kurz gefragt ist (MCP 2.0 fragt immer kurz)
+// Die Attrappe der Oberfläche antwortet wie die echte: kurz, wenn kurz gefragt ist (der MCP-Server fragt immer kurz)
 const SZENE_KURZ = {
   stand: 7,
   projekt: { name: "Halter", ungespeichert: true },
@@ -810,7 +833,7 @@ type Inhalt = { type: string; text?: string; data?: string; mimeType?: string };
 const inhalt = (r: unknown) => (r as { content: Inhalt[] }).content;
 const textVon = (r: unknown) => inhalt(r).find((x) => x.type === "text")?.text ?? "";
 
-await test("MCP: Werkzeugliste mit Beschreibungen, strikten Schemas und Hinweisen (Klassen nach F12 §A5)", async () => {
+await test("MCP: Werkzeugliste mit Beschreibungen, strikten Schemas und Hinweisen (Klassen nach Wirkung)", async () => {
   const { client, trennen } = await mcpClient(t.socket);
   const { tools } = await client.listTools();
   const namen = tools.map((w) => w.name).sort();
@@ -960,7 +983,7 @@ function attrappenVerbinden(log: string[], o: { startMs?: number } = {}) {
         return offen;
       },
       socket: "/attrappe.sock",
-      hallo: { app: "formwerk", version: "9.9.9", protokoll: 2, unsichtbar: modus === "unsichtbar", kennung: null },
+      hallo: { app: "formwerk", version: "9.9.9", protokoll: FERN_PROTOKOLL, unsichtbar: modus === "unsichtbar", kennung: null },
       async aufruf(m: string) {
         if (!offen) throw new FernFehler("verbindung_weg", "Verbindung geschlossen");
         log.push(`${m} → ${ich}`);
@@ -968,7 +991,7 @@ function attrappenVerbinden(log: string[], o: { startMs?: number } = {}) {
         if (m === "befehl.abbrechen") return { abgebrochen: true, befehl: { id: "koerper.quader", name: "Quader", quelle: "fern" } };
         if (m === "befehle.liste") return { gruppen: { koerper: ["koerper.quader"] }, anzahl: 1 };
         if (m === "szene.lesen") return SZENE_KURZ;
-        return { app: "formwerk", version: "9.9.9", protokoll: 2, pid: nr, oberflaeche: 2, bereit: true, unsichtbar: modus === "unsichtbar", methoden: [], clients: [] };
+        return { app: "formwerk", version: "9.9.9", protokoll: FERN_PROTOKOLL, pid: nr, oberflaeche: 2, bereit: true, unsichtbar: modus === "unsichtbar", methoden: [], clients: [] };
       },
       schliessen() {
         offen = false;
@@ -999,7 +1022,7 @@ async function mcpMit(o: McpOptionen) {
 await test("MCP parallel: Aufruf hinter formwerk_app landet beim neuen Ziel, kein Zurückwechseln; lesende verbinden nur", async () => {
   const log: string[] = [];
   const m = await mcpMit({ start: { umgebung: {} }, verbinden: attrappenVerbinden(log, { startMs: 200 }) });
-  await m.rufen("formwerk_status"); // an „Louis' Fenster“ angedockt – lesend: nur verbinden (modus nie)
+  await m.rufen("formwerk_status"); // an das sichtbare Fenster angedockt – lesend: nur verbinden (modus nie)
   const [st, be] = await Promise.all([m.rufen("formwerk_app", { unsichtbar: true }), warten(50).then(() => m.rufen("formwerk_befehle"))]);
   assert.ok(!st.isError && !be.isError, textVon(st) + textVon(be));
   await m.rufen("formwerk_szene");
@@ -1042,7 +1065,7 @@ await test("MCP mit FORMWERK_START=nie: formwerk_app startet nichts (unsichtbar 
   });
   const s = await m.rufen("formwerk_status");
   assert.equal(s.isError, true);
-  assert.match(textVon(s), /Louis bitten, Formwerk zu öffnen/);
+  assert.match(textVon(s), /Den Nutzer bitten, Formwerk zu öffnen/);
   assert.doesNotMatch(textVon(s), /formwerk_app|formwerk-cli starten/);
   assert.equal((await m.rufen("formwerk_app", { unsichtbar: false })).isError, true);
   const u = await m.rufen("formwerk_app", { unsichtbar: true });
@@ -1134,7 +1157,7 @@ await test("formwerk-cli mcp über stdio: nur MCP auf stdout, Werkzeuge rufbar",
 
 // ── CLI ──────────────────────────────────────────────────────────────────────────────────────────────────
 type CliErgebnis = { code: number | null; out: string; err: string };
-// Sicherheitsnetz: Findet ein CLI-Test keine Attrappe, startet er nie das echte Formwerk sichtbar auf Louis'
+// Sicherheitsnetz: Findet ein CLI-Test keine Attrappe, startet er nie das echte Formwerk sichtbar auf dem
 // Bildschirm, sondern dieses Programm, das sofort endet (FORMWERK_APP)
 const KEIN_START = endetSofort(7);
 // stdin bekommt `eingabe` und wird dann geschlossen (Eingabeende)

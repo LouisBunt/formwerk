@@ -1,4 +1,4 @@
-// F12 Abschnitt D (entwurf/funktionen/F12-mcp2.md §D): messen (Ø, Mitte–Mitte, Wand, Abstand, Kollision,
+// Lesen, Messen, Bilder (docs/fernsteuerung.md#lesen-messen-bilder): messen (Ø, Mitte–Mitte, Wand, Abstand, Kollision,
 // Überlappung, Winkel), Abfragen nach Topologie (konvex/konkav, angrenzend, Loch, Rolle, Länge, Fläche, Achse,
 // naechsteZu, nicht/oder, sortieren), objekt.info (Nachbarflächen, Knick, Rollen, Netzkörper, ids, Schema) und pruefe
 // mit messen im Stapel. Node mit WASM-Kern bzw. nativ und echtem Verteiler (wie fern-stapel-test) – alle Sollwerte
@@ -30,10 +30,10 @@ async function kernLaden(): Promise<KernV2> {
   setOC(await (await import("replicad-opencascadejs")).default({ print: () => {} }));
   return new (await import("../src/kern2/wasm/wasmkern.ts")).WasmKern();
 }
-// Ein Schalter lässt den Kern-Boolean scheitern (Review D: Fehler beim Überlappen gehen an den Client)
+// Ein Schalter lässt den Kern-Boolean scheitern (Fehler beim Überlappen gehen an den Client)
 const rohKern = await kernLaden();
 let booleanScheitert = false;
-const anfragen = new Map<string, number>(); // Kern-Anfragen je Art (Review: Kosten von messen mit „innen = 0“)
+const anfragen = new Map<string, number>(); // Kern-Anfragen je Art (Kosten von messen mit „innen = 0“)
 kernSetzen({
   anfrage: (art, d, o) => {
     anfragen.set(art, (anfragen.get(art) ?? 0) + 1);
@@ -153,7 +153,7 @@ await test("Quader: 12 konvexe Kanten, keine konkave; angrenzend an die oberste 
 await test("Quader mit Tasche: 8 konkave Kanten (4 am Boden, 4 in den Ecken), die übrigen 16 konvex; nicht/oder; sortieren", async () => {
   await neueSzene();
   // 40 × 40 × 10, Tasche 20 × 20 × 5 von oben in der Mitte
-  // (ein Startpunkt mit z ≠ 0 läge bis C1 auf der Zeichenebene – darum erst bauen, dann um 5 nach oben schieben)
+  // (ein Startpunkt mit z ≠ 0 lag früher auf der Zeichenebene – darum erst bauen, dann um 5 nach oben schieben)
   const r = await stapel({ schritte: [quader("@-20,-20,0", "40 40", "10", "$b"), quader("@-10,-10,0", "20 20", "10", "$t"), { befehl: "transform.verschieben", auswahl: { objekte: ["$t"] }, antworten: ["0 0 5"] }, { befehl: "koerper.abziehen", auswahl: { objekte: ["$b", "$t"] } }] });
   const id = r.aliase.$b!;
   const konkav = await teile({ objekt: id, art: "kante", filter: { kante: "konkav" } });
@@ -235,7 +235,7 @@ await test("Zwei Quader: Abstand 4 ohne Kollision; überlappend: Kollision und �
   const ber = await messen({ a: { objekt: (await stapel({ schritte: [quader("@0,20,0", "10 10", "10", "$e")] })).aliase.$e! }, b: { objekt: d10 }, art: "ueberlappung" });
   assert.equal(ber.kollision, true);
   nahe(ber.ueberlappung!.volumen, 0);
-  // scheitert der Kern-Boolean, ist das kein „0 mm³“, sondern ein Fehler (Review D)
+  // scheitert der Kern-Boolean, ist das kein „0 mm³“, sondern ein Fehler
   booleanScheitert = true;
   try {
     assert.equal((await fehler("messen", { a: { objekt: a }, b: { objekt: c }, art: "ueberlappung" }, "kern_fehler")).daten.kernCode, "geometrie_fehlgeschlagen");
@@ -262,7 +262,7 @@ await test("Zwei Quader: Abstand 4 ohne Kollision; überlappend: Kollision und �
   assert.equal((await fehler("messen", { a: { objekt: a, art: "kante", filter: { richtung: [0, 0, 1], extrem: "rechts" } } }, "nicht_gefunden")).daten.treffer, 2);
 });
 
-await test("1.1 innen = 0 auch nach Push/Pull: der Kern misst einen Compound zum Rand (Ursache), messen sagt 0, Kollision, Überlappung", async () => {
+await test("innen = 0 auch nach Push/Pull: der Kern erkennt „innen“ auch im Compound (seit 1.2), messen sagt 0, Kollision, Überlappung", async () => {
   await neueSzene();
   // Platte 20 × 20 × 10 ab dem Ursprung, Oberseite +2 (Push/Pull) → Welt [0, 20]² × [0, 12]; Würfel 2 mm frei darin
   const r = await stapel({ schritte: [quader("@0,0,0", "20 20", "10", "$q"), { befehl: "bearbeiten.versatz", auswahl: { teile: [{ objekt: "$q", art: "flaeche", filter: { extrem: "oben" } }] }, antworten: ["2"] }, quader("@9,9,0", "2 2", "2", "$k"), { befehl: "transform.verschieben", auswahl: { objekte: ["$k"] }, antworten: ["0 0 5"] }] });
@@ -270,13 +270,16 @@ await test("1.1 innen = 0 auch nach Push/Pull: der Kern misst einen Compound zum
   const iq = await messen({ a: { objekt: q.id } });
   nahe(iq.a.volumen, 20 * 20 * 12, 1e-6, "Dicke 12");
   naheVec(iq.a.max, [20, 20, 12], 1e-6);
-  // Ursache (beide Kerne): flaechenVersetzen liefert einen Compound – oberste Form im brep-text „Co“, nicht „So“ –, und
-  // BRepExtrema_DistShapeShape erkennt „innen“ nur an einem Solid: roh 6 mm bis zur nächsten Deckfläche
+  // Hintergrund (beide Kerne): flaechenVersetzen liefert einen Compound – oberste Form im brep-text „Co“, nicht „So“ –, und
+  // BRepExtrema_DistShapeShape erkennt „innen“ nur an einem Solid (roh 6 mm bis zur nächsten Deckfläche). Seit 1.2 prüft
+  // der Kern die Solids des Compounds selbst: Abstand 0, innen
   const brep = new TextDecoder().decode((await k().anfrage("schreiben", { handle: q.handle, format: "brep-text" })).daten);
   const arten = brep.slice(brep.indexOf("TShapes")).split("\n").map((z) => z.trim()).filter((z) => /^(Ve|Ed|Wi|Fa|Sh|So|Co)$/.test(z));
   assert.equal(arten.at(-1), "Co", "Push/Pull-Ergebnis ist ein Compound");
   const lokal = anwenden(invers(q.platzierung as Matrix4), [10, 10, 6]);
-  nahe((await k().anfrage("messen", { a: { punkt: lokal }, b: { handle: q.handle } })).abstand, 6, 1e-6, "Kern roh");
+  const roh = await k().anfrage("messen", { a: { punkt: lokal }, b: { handle: q.handle } });
+  nahe(roh.abstand, 0, 1e-9, "Kern roh");
+  assert.equal(roh.innen, true, "Kern meldet innen");
   // messen (Welt): Punkt innen → 0, außen unverändert; der Würfel darin kollidiert, Überlappung = sein Volumen
   const innen = await messen({ a: { punkt: [10, 10, 6] }, b: { objekt: q.id } });
   nahe(innen.abstand!.min, 0, 1e-9, "Punkt innen");
@@ -290,7 +293,7 @@ await test("1.1 innen = 0 auch nach Push/Pull: der Kern misst einen Compound zum
   nahe(kq.ueberlappung!.volumen, 8, 1e-6, "Überlappung = Volumen des Würfels");
   // die andere Reihenfolge ebenso
   nahe((await messen({ a: { objekt: q.id }, b: { objekt: r.aliase.$k! } })).abstand!.min, 0, 1e-9, "Reihenfolge");
-  // Review: Fläche und Kante des Würfels innen ebenso 0 (vorher 6 bzw. 4 – nur Punkte und Körper waren umgangen); eine
+  // Fläche und Kante des Würfels innen ebenso 0 (vorher 6 bzw. 4 – nur Punkte und Körper waren umgangen); eine
   // Fläche außen misst weiter zum Rand
   const wk = zustand.peek().szene.objekte.get(r.aliase.$k!) as Extract<SzObjekt, { art: "koerper" }>;
   const iw = await k().anfrage("info", { handle: wk.handle });
@@ -299,16 +302,16 @@ await test("1.1 innen = 0 auch nach Push/Pull: der Kern misst einen Compound zum
     nahe((await messen({ a, b: { objekt: q.id } })).abstand!.min, 0, 1e-9, `${a.art} innen`);
     nahe((await messen({ a: { objekt: q.id }, b: a })).abstand!.min, 0, 1e-9, `${a.art} innen, andere Reihenfolge`);
   }
-  // Kosten: zwei Körper → ein Boolean (a ∩ b ist symmetrisch, früher zweimal) und keine Kern-Info der Weltkopien (Hülle
-  // und Volumen kennt das Teilbild); Punkt → ein Würfelchen, ein Boolean
+  // Kosten (1.2): innen entscheidet der Kern in der einen messen-Anfrage – kein Boolean, keine Kern-Info mehr
   for (const [was, p] of [["Körper", { a: { objekt: r.aliase.$k! }, b: { objekt: q.id } }], ["Punkt", { a: { punkt: [10, 10, 6] }, b: { objekt: q.id } }]] as const) {
     await messen(p); // Infos der Objekte liegen danach im Zwischenspeicher wie in der App
     anfragen.clear();
     nahe((await messen(p)).abstand!.min, 0, 1e-9, was);
-    assert.equal(anfragen.get("boolean") ?? 0, 1, `${was}: ${JSON.stringify(Object.fromEntries(anfragen))}`);
-    assert.equal(anfragen.get("info") ?? 0, 1, `${was}: nur die Info des Schnitts – ${JSON.stringify(Object.fromEntries(anfragen))}`);
+    assert.equal(anfragen.get("messen") ?? 0, 1, `${was}: ${JSON.stringify(Object.fromEntries(anfragen))}`);
+    assert.equal(anfragen.get("boolean") ?? 0, 0, `${was}: ${JSON.stringify(Object.fromEntries(anfragen))}`);
+    assert.equal(anfragen.get("info") ?? 0, 0, `${was}: ${JSON.stringify(Object.fromEntries(anfragen))}`);
   }
-  // ein Punkt außerhalb der Hülle der Platte: kein Boolean
+  // ein Punkt außerhalb der Platte: ebenso
   anfragen.clear();
   nahe((await messen({ a: { punkt: [30, 10, 6] }, b: { objekt: q.id } })).abstand!.min, 10, 1e-6, "Punkt neben der Platte");
   assert.equal(anfragen.get("boolean") ?? 0, 0, "außerhalb der Hülle: kein Boolean");
@@ -454,9 +457,9 @@ await test("Stapel: Aliase auch tief in Abfragen (angrenzend, nicht) und Messzie
   nahe(v, 4000 - 40 + 4 / 3, 1e-6, "Volumen nach vier Fasen");
 });
 
-// ══ D4: Prüfbild-Optionen ohne three.js (das Bild selbst prüft e2e/fern-bild.spec.ts) ═════════════════════
+// ══ Prüfbild-Optionen ohne three.js (das Bild selbst prüft e2e/fern-bild.spec.ts) ═════════════════════════
 
-await test("Lineal: Schritt 1/2/5 · 10^k mm mit ≥ 56 px, Teilstriche ≥ 5 px (F13 A1: 4 px/mm → 2 cm)", async () => {
+await test("Lineal: Schritt 1/2/5 · 10^k mm mit ≥ 56 px, Teilstriche ≥ 5 px (4 px/mm → 2 cm)", async () => {
   assert.deepEqual(linealTeilung(0.25), { schrittMm: 20, teilMm: 2, stellen: 0 }); // 4 px/mm: 2 cm, Striche je 2 mm (8 px)
   assert.deepEqual(linealTeilung(1), { schrittMm: 100, teilMm: 10, stellen: 0 }); // 1 px/mm
   assert.equal(linealTeilung(0.01).schrittMm, 1); // 100 px/mm: 1 mm, Zahlen „0,1“ cm
@@ -501,7 +504,7 @@ await test("Prüfbild-Optionen: Schnitt als Ebene, Kacheln und raster, Namen →
   assert.equal(o.hervorheben!.flaechen.get(r.aliase.$kiste!)?.length, 1);
   const k = await bildOptionenAufloesen({ kacheln: [{ ansicht: "iso" }, { ansicht: "iso", gelenk: { satz: deckel, winkel: 90 } }] }, kontext());
   assert.equal(k.kacheln[1]!.drehungen?.[0]?.id, deckel);
-  assert.equal((await bildOptionenAufloesen({}, kontext())).projektion, "perspektive", "aktuell: wie Louis' Ansicht");
+  assert.equal((await bildOptionenAufloesen({}, kontext())).projektion, "perspektive", "aktuell: wie die Ansicht im Fenster");
   await assert.rejects(bildOptionenAufloesen({ gelenk: { satz: r.aliase.$kiste!.slice(0, -1), winkel: 1 } }, kontext()));
   // ein Objekt ohne Satz → nicht_gefunden
   const q = (await stapel({ schritte: [quader("@100,0,0", "5 5", "5", "$einzeln")] })).aliase.$einzeln!;
