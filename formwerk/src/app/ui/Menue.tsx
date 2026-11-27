@@ -5,6 +5,7 @@
 // gehören alle Tasten dem Menü (tastatur.ts rahmenModal).
 // Dazu das Fenster „Über Formwerk“.
 
+import { Fragment } from "preact";
 import { signal } from "@preact/signals";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { aktiv, meldung } from "../../befehle/rahmen.ts";
@@ -18,6 +19,7 @@ import { aktiveAnsicht2 } from "../ansicht/bindung2.ts";
 import { schnitt, schnittBereich } from "../ansicht/schnitt.ts";
 import type { Voreinstellung } from "../ansicht/ansicht2.ts";
 import { kernHinweis } from "../kernhinweis.ts";
+import { UNTERSTUETZEN, projektLinks } from "../links.ts";
 import { zuletztListe } from "../projekt.ts";
 import { UPDATE_BEFEHL, updateSucht, updateSuchen } from "../update.ts";
 import { hilfeZeigen, tourStarten } from "../hilfe/zustand.ts";
@@ -177,6 +179,8 @@ export const MENUES: readonly Hauptmenue[] = [
       },
       // 0.96 Auto-Updater (app/update.ts)
       { name: "Nach Updates suchen …", id: UPDATE_BEFEHL, gesperrt: !updatePlattform.moeglich || updateSucht.value, titel: "Im Update-Ordner (Einstellungen → Allgemein) nach einer neueren Version suchen", tun: () => void updateSuchen({ manuell: true }) },
+      // Nur ein Eintrag – bei mehreren Wegen (UNTERSTUETZEN) öffnet er den ersten; die Zeile im Über-Fenster nennt alle
+      { name: "Formwerk unterstützen …", testid: "unterstuetzen", titel: "Formwerk ist kostenlos – freiwillige Unterstützung im Browser öffnen", tun: () => void window.open(UNTERSTUETZEN[0].url, "_blank", "noopener,noreferrer") },
       "—",
       { name: `Über Formwerk ${VERSION}`, tun: () => (ueberOffen.value = true), testid: "ueber" },
     ],
@@ -447,6 +451,17 @@ export function UeberFenster() {
             „lizenzen“) · three.js, Preact (MIT)
           </dd>
         </dl>
+        <p class="u-links" data-testid="ueber-links">
+          Formwerk ist kostenlos.{" "}
+          {projektLinks().map((l, i) => (
+            <Fragment key={l.url}>
+              {i > 0 && " · "}
+              <a href={l.url} target="_blank" rel="noopener noreferrer" data-testid={`ueber-link-${i}`}>
+                {l.name}
+              </a>
+            </Fragment>
+          ))}
+        </p>
         <div class="d-knoepfe">
           <button type="button" class="primaer" onClick={() => (ueberOffen.value = false)} autoFocus>
             Schließen

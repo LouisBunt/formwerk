@@ -99,6 +99,9 @@ button.gefahr:hover { border-color: var(--danger); color: #f87171; }
 .ueber .raute { color: var(--accent); }
 .ueber .u-version { font-family: var(--font-mono); color: var(--dim); font-size: var(--text-8); margin: var(--space-1) 0 var(--space-5); }
 .ueber dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; font-size: var(--text-8); margin: var(--space-5) 0 0; }
+.ueber .u-links { font-size: var(--text-8); color: var(--dim); margin: var(--space-5) 0 0; }
+.ueber .u-links a { color: var(--text-quiet); text-underline-offset: 2px; }
+.ueber .u-links a:hover { color: var(--accent); }
 .ueber dt { color: var(--dim); }
 .ueber dd { margin: 0; color: var(--text-quiet); }
 

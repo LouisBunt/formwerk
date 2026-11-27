@@ -3,3 +3,6 @@ contact_links:
   - name: Sicherheitslücke melden
     url: https://github.com/LouisBunt/formwerk/security/advisories/new
     about: Bitte privat melden, nicht als öffentliches Issue (siehe SECURITY.md).
+  - name: Fragen & Hilfe
+    url: https://github.com/LouisBunt/formwerk/discussions
+    about: Fragen zur Bedienung, Ideen und Austausch gehören in die Diskussionen, nicht in ein Issue.

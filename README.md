@@ -4,6 +4,8 @@
 parametrische Vorlagen wie Gehäuse, Drehknöpfe oder Gridfinity-Behälter, und Export für jeden Slicer.
 Formwerk lässt sich außerdem vom Terminal und von KI-Agenten über MCP fernsteuern.
 
+<!-- Bilder: docs/bilder/ wird später gefüllt (Screenshots der Oberfläche). Erst einbinden, wenn die Dateien da sind. -->
+
 > ### In English
 > Formwerk is a free desktop CAD app for 3D printing: direct modelling on real solids (OpenCascade B-rep), sketches
 > with constraints, parametric templates (enclosures, knobs, Gridfinity bins …) and export to any slicer. It is
@@ -32,6 +34,8 @@ Formwerk kennt keinen bestimmten Drucker: Maße gelten wie eingegeben, Passungen
 
 ## Unterlagen
 
+- **[Änderungsverlauf](CHANGELOG.md)** und **[Fahrplan](ROADMAP.md):** was in welcher Version neu ist, was kommt und wo Hilfe gesucht wird.
+- **[Beispiele](beispiele/LIESMICH.md):** fünf fertige Projekte zum Ausprobieren – Box mit Loch, Winkel, Box als Rezept, Gehäuse, Gridfinity-Behälter.
 - **[Bedienung](formwerk/LIESMICH.md):** Werkzeuge, Tasten, Installieren und was jede Version neu bringt.
 - **[Fernsteuerung](docs/fernsteuerung.md):** Formwerk vom Terminal und von KI-Agenten aus bedienen – `formwerk-cli`,
   MCP-Server und das Protokoll für eigene Programme.
@@ -40,8 +44,13 @@ Formwerk kennt keinen bestimmten Drucker: Maße gelten wie eingegeben, Passungen
 
 ## Installation (Linux)
 
-Fertige Pakete gibt es unter **Releases**: am einfachsten die eine Datei `Formwerk-Setup-<version>.run`
-(selbstentpackend, mit AppImage und pacman-Paket):
+Fertige Pakete gibt es unter **[Releases](https://github.com/LouisBunt/formwerk/releases/latest)**. Die Dateinamen
+tragen die Versionsnummer, darum gibt es keinen festen „latest“-Link auf eine einzelne Datei – öffne die Release-Seite und
+nimm:
+
+- `Formwerk-Setup-<version>.run` – am einfachsten: eine selbstentpackende Datei (mit AppImage und pacman-Paket),
+- `Formwerk-<version>.AppImage` – läuft ohne Installation,
+- `formwerk-<version>-x86_64.pacman` – pacman-Paket für Arch und Ableger.
 
 ```bash
 sh Formwerk-Setup-<version>.run          # mit Dialogen (KDE: kdialog, sonst zenity oder Terminal)
@@ -49,9 +58,31 @@ sh Formwerk-Setup-<version>.run --still  # ohne Fragen, nur für dich (--art sys
 formwerk-deinstallieren                  # wieder entfernen
 ```
 
-Alternativ läuft `Formwerk-<version>.AppImage` ohne Installation. Einzelheiten: „Installieren“ in
-[formwerk/LIESMICH.md](formwerk/LIESMICH.md#installieren). Windows ist vorbereitet (`npm run paket:win`), aber noch nicht
-erprobt.
+Einzelheiten: „Installieren“ in [formwerk/LIESMICH.md](formwerk/LIESMICH.md#installieren). Windows ist vorbereitet
+(`npm run paket:win`), aber noch nicht erprobt; macOS gibt es nicht – siehe [ROADMAP.md](ROADMAP.md).
+
+**Neue Versionen nicht verpassen:** Auf GitHub oben rechts **Watch → Custom → Releases** wählen; dann bekommst du eine
+Nachricht zu jedem neuen Release. Was sich ändert, steht im [CHANGELOG](CHANGELOG.md). Ein Update-Hinweis in der App
+selbst ist für 1.3 geplant.
+
+## Was du brauchst
+
+Zum Bauen aus dem Quellcode und für die Oberflächen-Tests brauchst du **Node.js ≥ 23.6**, git und – für Electron –
+ein paar Systembibliotheken. Die Pakete aus der CI (Ubuntu 24.04), je als eine Zeile:
+
+```bash
+# Ubuntu / Debian
+sudo apt-get install -y git xvfb libnss3 libgbm1 libasound2t64 libgtk-3-0 fonts-dejavu-core
+# Fedora
+sudo dnf install -y git xorg-x11-server-Xvfb nss mesa-libgbm alsa-lib gtk3 dejavu-sans-fonts
+# Arch / CachyOS / Manjaro
+sudo pacman -S --needed git xorg-server-xvfb nss mesa alsa-lib gtk3 ttf-dejavu
+```
+
+Node.js ≥ 23.6 holst du dir von [nodejs.org](https://nodejs.org) oder über deinen Versionsverwalter (nvm, fnm …).
+Nur wer den optionalen nativen Kern baut, braucht zusätzlich CMake ≥ 3.20, einen C++17-Compiler und OpenCascade 7.9.3
+([native/README.md](native/README.md)). Die Fedora- und Arch-Namen sind nach dem Muster der Ubuntu-Pakete gewählt;
+Rückmeldung zu Abweichungen gern als Issue.
 
 ## Aus dem Quellcode bauen
 
@@ -83,7 +114,7 @@ Formwerk soll mit Menschen **und** ihren KI-Agenten wachsen. So geht's:
 Alles Weitere – Regeln, Labels, geschützte Bereiche – steht in [CONTRIBUTING.md](CONTRIBUTING.md). Agenten lesen
 zuerst [AGENTS.md](AGENTS.md) und die Anleitungen in [skills/](skills/).
 
-**Fragen** stellst du im passenden Issue oder im PR · Sicherheitslücken bitte privat melden:
+**Fragen** stellst du in den [GitHub Discussions](https://github.com/LouisBunt/formwerk/discussions) (oder im passenden Issue bzw. PR) · Sicherheitslücken bitte privat melden:
 [SECURITY.md](SECURITY.md) · Verhaltensregeln: [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
 
 ## Mit deinem KI-Agenten mitmachen
@@ -126,6 +157,16 @@ Task (keep one line, delete the other):
 Stop and ask me wherever WORKER.md says “Stopp”. Open pull requests as drafts only.
 Finish with a short report: what you did, what was checked, what I have to do now.
 ```
+
+## Unterstützen / Support
+
+Formwerk ist frei und wird in der Freizeit gebaut. Wenn es dir hilft, kannst du das Projekt unterstützen:
+über **[GitHub Sponsors](https://github.com/sponsors/LouisBunt)** (der Knopf „Sponsor“ im Repository). Patreon folgt.
+Mindestens so wertvoll: Fehlerberichte, Ideen in den [Discussions](https://github.com/LouisBunt/formwerk/discussions)
+und Beiträge nach [CONTRIBUTING.md](CONTRIBUTING.md).
+
+_English: if Formwerk helps you, you can support it via [GitHub Sponsors](https://github.com/sponsors/LouisBunt);
+Patreon follows. Bug reports, ideas and contributions are just as welcome._
 
 ## Lizenz
 

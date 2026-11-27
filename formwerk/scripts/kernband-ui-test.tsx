@@ -1094,6 +1094,29 @@ await test("Ohne Chromium-Sandbox gestartet (preload.cjs: formwerkOhneSandbox): 
   mitBruecke();
 });
 
+await test("Über Formwerk: ruhige Zeile „Formwerk ist kostenlos.“ mit Quellcode, Fehler melden, Unterstützen – nur https, sicher in neuem Fenster", async () => {
+  frisch();
+  mitBruecke();
+  ueberOffen.value = true;
+  const h = render(<UeberFenster />);
+  ueberOffen.value = false;
+  assert.ok(h.includes('data-testid="ueber-links"'), h);
+  const t = sichtbarerText(h);
+  assert.ok(t.includes("Formwerk ist kostenlos."), t);
+  for (const [name, url] of [
+    ["Quellcode", "https://github.com/LouisBunt/formwerk"],
+    ["Fehler melden", "https://github.com/LouisBunt/formwerk/issues/new/choose"],
+    ["Unterstützen", "https://github.com/sponsors/LouisBunt"],
+  ]) {
+    assert.ok(t.includes(name), `${name}: ${t}`);
+    assert.ok(h.includes(`href="${url}"`), `${url}: ${h}`);
+  }
+  for (const a of h.match(/<a [^>]*ueber-link-[^>]*>/g) ?? []) {
+    assert.ok(/href="https:\/\//.test(a) && /target="_blank"/.test(a) && /rel="noopener noreferrer"/.test(a), a);
+  }
+  assert.equal((h.match(/ueber-link-\d/g) ?? []).length, 3);
+});
+
 await test("Meldung des Kern-Hosts „kann nicht schreiben“ (kommt mit einem Zustand, je Störung einmal): volle Platte nennt den fehlenden Platz und sagt, was zu tun ist; andere Gründe nennen den Grund; fehlt nur der Absturz-Bericht, heißt es „rechnet weiter“; Unbekanntes und Nachrichten fremder Rahmen zeigen nichts – alles ohne Fachwort", async () => {
   frisch();
   mitBruecke();
