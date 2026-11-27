@@ -161,17 +161,26 @@ function teileAus(ts: string[]): Teilauswahl[] {
 const istBefehlsId = (t: string) => /^[a-z][A-Za-z0-9]*(\.[A-Za-z0-9]+)+$/.test(t);
 
 // Arbeitsordner des Aufrufers: relative Dateipfade gelten dort. Unter „npm run fern -- …“ läuft der Prozess im
-// Paketordner; INIT_CWD nennt dann den Ordner, aus dem npm gerufen wurde (ohne npm zählt INIT_CWD nicht – es könnte
-// aus einer fremden Umgebung geerbt sein). Derselbe Ordner geht beim Verbinden an die App (relative Pfade von bild,
-// export, import, oeffnen, speichern).
+// Paketordner; INIT_CWD nennt dann den Ordner, aus dem npm gerufen wurde. Das gilt nur, wenn der Prozess wirklich im
+// Ordner des npm-Pakets läuft (npm_package_json): startet ein anderer npm-Lauf die CLI in einem eigenen Ordner (Tests,
+// eigene Skripte), erbt sie dessen npm-Variablen, und dann zählt ihr eigener Arbeitsordner. Ohne npm zählt INIT_CWD
+// nie. Derselbe Ordner geht beim Verbinden an die App (relative Pfade von bild, export, import, oeffnen, speichern).
 function arbeitsordner(): string {
   const init = process.env.INIT_CWD;
-  if ((process.env.npm_lifecycle_event || process.env.npm_command) && init && path.isAbsolute(init)) {
+  const paket = process.env.npm_package_json;
+  if ((process.env.npm_lifecycle_event || process.env.npm_command) && init && path.isAbsolute(init) && paket && imPaketordner(paket)) {
     try {
       if (fs.statSync(init).isDirectory()) return init;
     } catch {}
   }
   return process.cwd();
+}
+function imPaketordner(paketJson: string): boolean {
+  try {
+    return fs.realpathSync(path.dirname(paketJson)) === fs.realpathSync(process.cwd());
+  } catch {
+    return false;
+  }
 }
 
 // Eine Eingabedatei (JSON …) lesen: „-“ = Standardeingabe, „~/“ = Home, relativ = im Arbeitsordner des Aufrufers.

@@ -281,7 +281,7 @@ fall("Dateipfade (stapel, rezept anlegen/aendern) gelten im Arbeitsordner des Au
     fs.writeFileSync(path.join(aufrufer, "teile", "halter.json"), '{"schritte":[{"befehl":"koerper.quader"}],"name":"Halter"}');
     fs.writeFileSync(path.join(aufrufer, "rezept.json"), '{"name":"Dose","parameter":{"b":10},"schritte":[{"befehl":"koerper.quader"}],"ergebnis":["$a"]}');
     // npm run fern -- stapel …: der Prozess läuft im Paketordner (eigener), INIT_CWD nennt den Aufrufer
-    const npm = { npm_lifecycle_event: "fern", INIT_CWD: aufrufer };
+    const npm = { npm_lifecycle_event: "fern", INIT_CWD: aufrufer, npm_package_json: path.join(eigener, "package.json") };
     const s = plan(["stapel", "teile/halter.json"], { cwd: eigener, env: npm });
     assert.equal(s.exit, 0, s.err);
     assert.equal(s.plan?.methode, "stapel.ausfuehren");
@@ -294,6 +294,10 @@ fall("Dateipfade (stapel, rezept anlegen/aendern) gelten im Arbeitsordner des Au
     // ohne npm gilt der eigene Arbeitsordner – INIT_CWD allein (z. B. aus der Umgebung geerbt) ändert nichts
     assert.equal(plan(["stapel", "teile/halter.json"], { cwd: aufrufer, env: { npm_lifecycle_event: undefined, npm_command: undefined, INIT_CWD: eigener } }).exit, 0, "ohne npm: Arbeitsordner");
     assert.equal(plan(["stapel", "teile/halter.json"], { cwd: eigener, env: { npm_lifecycle_event: undefined, npm_command: undefined, INIT_CWD: aufrufer } }).exit, 2, "ohne npm: INIT_CWD zählt nicht");
+    // von einem anderen npm-Lauf geerbt (Tests, eigene Skripte): die CLI läuft nicht im Paketordner → ihr Arbeitsordner zählt
+    const geerbt = { npm_lifecycle_event: "test", INIT_CWD: eigener, npm_package_json: path.join(eigener, "package.json") };
+    assert.equal(plan(["stapel", "teile/halter.json"], { cwd: aufrufer, env: geerbt }).exit, 0, "geerbtes npm: Arbeitsordner");
+    assert.equal(plan(["stapel", "teile/halter.json"], { cwd: aufrufer, env: { ...geerbt, npm_package_json: undefined } }).exit, 0, "npm ohne Paketangabe: Arbeitsordner");
     // fehlende Datei: der aufgelöste Pfad und der Arbeitsordner stehen in der Meldung
     const f = plan(["stapel", "gibtsnicht.json"], { cwd: eigener, env: { npm_lifecycle_event: undefined, npm_command: undefined } });
     assert.equal(f.exit, 2);
