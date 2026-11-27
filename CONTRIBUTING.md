@@ -98,7 +98,7 @@ Release. Zeitgrenzen sind in der CI großzügiger (`FORMWERK_ZEITFAKTOR=3`), bek
 
 ## Mit deinem KI-Agenten beitragen
 KI-Agenten sind ausdrücklich willkommen – auch wenn du selbst kaum programmierst („Vibe-Coding“). Gib deinem Agenten
-(Claude Code, Codex, Cursor …) den Auftrag aus der [README](README.md#mit-deinem-ki-agenten-mitmachen). Er arbeitet nach
+(Claude Code, Codex, Cursor, Copilot, Gemini …) den Auftrag aus der [README](README.md#mit-deinem-ki-agenten-mitmachen). Er arbeitet nach
 [AGENTS.md](AGENTS.md) und der [Worker-Anweisung](skills/formwerk-mitmachen/WORKER.md): Er arbeitet ein Issue ab oder
 pflegt im Rundgang deine offenen PRs.
 
