@@ -46,12 +46,13 @@ import { vorgabenLesen, vorgabenMerken } from "../zustand/einstellungen.ts";
 import { bearbeitbar } from "./registry.ts";
 import { type SatzAufloesung, satzAufloesen, satzFelder, type SatzKoerper } from "./satz.ts";
 import type { BauErgebnis, BeliebigerErzeuger, Fragen, Parameter, PlanErgebnis, TeilErgebnis } from "./typen.ts";
+import { tr } from "../sprache/sprache.ts";
 
 // ── Parameter ──────────────────────────────────────────────────────────────────────────────────────────────
 
 const schemaFehler = (issues: readonly { path: readonly PropertyKey[]; message: string }[]) => {
   const i = issues[0];
-  return { grund: `${i?.path.length ? `${String(i.path[0])}: ` : ""}${i?.message ?? "ungültig"}`, feld: i?.path.length ? String(i.path[0]) : undefined };
+  return { grund: `${i?.path.length ? `${String(i.path[0])}: ` : ""}${i?.message ?? tr("ungültig")}`, feld: i?.path.length ? String(i.path[0]) : undefined };
 };
 
 // Startwerte eines neuen Erzeugers: seine Vorgaben (Startwerte), darüber die gemerkten Werte (nur bekannte Namen, und
@@ -119,7 +120,7 @@ export function fragenMitWerten(f: Fragen, p: Parameter): Fragen {
 export function antwortAnwenden(def: BeliebigerErzeuger, f: Fragen, p: Parameter, a: Antwort): { ok: true; p: Parameter } | { ok: false; grund: string } {
   const neu: Record<string, unknown> = { ...p };
   const setzen = (id: string, v: unknown) => {
-    if (!Object.hasOwn(p, id)) return `„${id}“ ist kein Parameter von ${def.name}`;
+    if (!Object.hasOwn(p, id)) return tr`„${id}“ ist kein Parameter von ${def.name}`;
     const alt = p[id];
     neu[id] = typeof alt === "boolean" && typeof v === "string" ? v === "an" || v === "true" || v === "ja" : typeof alt === "number" && typeof v === "string" ? Number(v.replace(",", ".")) : v;
     return null;
@@ -128,7 +129,7 @@ export function antwortAnwenden(def: BeliebigerErzeuger, f: Fragen, p: Parameter
   switch (a.art) {
     case "werte": {
       const felder = leistenZahlen(f);
-      a.werte.forEach((w, i) => (grund ??= felder[i] ? setzen(feldId(felder[i]), w) : `Nur ${felder.length} Zahlenfelder`));
+      a.werte.forEach((w, i) => (grund ??= felder[i] ? setzen(feldId(felder[i]), w) : tr`Nur ${felder.length} Zahlenfelder`));
       break;
     }
     case "feld":
@@ -136,14 +137,14 @@ export function antwortAnwenden(def: BeliebigerErzeuger, f: Fragen, p: Parameter
       break;
     case "text": {
       const t = leistenText(f);
-      grund = t ? setzen(feldId(t), a.text) : "Kein Textfeld";
+      grund = t ? setzen(feldId(t), a.text) : tr("Kein Textfeld");
       break;
     }
     case "wahl":
-      grund = a.gruppe && f.gruppen?.some((g) => g.id === a.gruppe) ? setzen(a.gruppe, a.wert) : `Option „${a.wert}“ gibt es hier nicht`;
+      grund = a.gruppe && f.gruppen?.some((g) => g.id === a.gruppe) ? setzen(a.gruppe, a.wert) : tr`Option „${a.wert}“ gibt es hier nicht`;
       break;
     default:
-      grund = `${def.name} nimmt keine Punkte oder Achsen – Maße in die Felder tippen`;
+      grund = tr`${def.name} nimmt keine Punkte oder Achsen – Maße in die Felder tippen`;
   }
   if (grund) return { ok: false, grund };
   if (a.art === "wahl" && a.gruppe) Object.assign(neu, gekoppelt(def, a.gruppe, neu[a.gruppe]));
@@ -201,14 +202,14 @@ export function teileZuordnen(ziel: SatzAufloesung | null, teile: readonly TeilE
   for (const teil of offen) {
     if (verloren) {
       ausgelassen.push(teil);
-      hinweise.push(`Teil „${teil.name}“ nicht neu angelegt – ein Partner ist gelöscht, flach oder mehrdeutig`);
+      hinweise.push(tr`Teil „${teil.name}“ nicht neu angelegt – ein Partner ist gelöscht, flach oder mehrdeutig`);
       continue;
     }
     const platzierung = bezug ? matMal(bezug.platzierung, matMal(invers(bezug.teil.anordnung), teil.anordnung)) : teil.anordnung;
     liste.push({ teil, platzierung });
   }
   const entfallen = ziel.mitglieder.filter((m) => !genutzt.has(m.id));
-  for (const m of entfallen) hinweise.push(`Teil „${m.name}“ entfällt`);
+  for (const m of entfallen) hinweise.push(tr`Teil „${m.name}“ entfällt`);
   return { liste, entfallen, ausgelassen, hinweise };
 }
 
@@ -235,7 +236,7 @@ type TagsVon = (h: Handle) => Promise<Set<Tag>>;
 // gefragt, wenn an einem vorhandenen Teil Flächenfarben, Maße oder Teilauswahl hängen.
 export async function uebernahmeBauen(z: Zustand, def: BeliebigerErzeuger, p: Parameter, bau: BauErgebnis, ziel: SatzAufloesung | null, tagsVon: TagsVon): Promise<Uebernahme> {
   const zo = teileZuordnen(ziel, bau.teile);
-  if (!zo.liste.length) throw new Error(`${def.name}: kein Teil zum Übernehmen`);
+  if (!zo.liste.length) throw new Error(tr`${def.name}: kein Teil zum Übernehmen`);
   const hinweise = [...(ziel?.hinweise ?? []), ...zo.hinweise, ...bau.hinweise];
   const ids = zo.liste.map((e) => e.objekt?.id ?? neueId());
   // Verlorene Partner (gelöscht, flach, mehrdeutig, gesperrt) bleiben im Satz genannt: so behält ein übrig gebliebenes
@@ -310,9 +311,9 @@ export async function uebernahmeBauen(z: Zustand, def: BeliebigerErzeuger, p: Pa
       });
     }
   }
-  if (farbenWeg) hinweise.push(`${farbenWeg === 1 ? "Eine Flächenfarbe" : `${farbenWeg} Flächenfarben`} auf alten Flächen entfernt`);
+  if (farbenWeg) hinweise.push(tr`${farbenWeg === 1 ? tr("Eine Flächenfarbe") : tr`${farbenWeg} Flächenfarben`} auf alten Flächen entfernt`);
   const masseWeg = weg.size - masseVorher;
-  if (masseWeg) hinweise.push(`${masseWeg === 1 ? "Ein Maß" : `${masseWeg} Maße`} auf alten Flächen entfernt`);
+  if (masseWeg) hinweise.push(tr`${masseWeg === 1 ? tr("Ein Maß") : tr`${masseWeg} Maße`} auf alten Flächen entfernt`);
   if (weg.size) szene = ohneObjekte(szene, weg);
   const neu = ids.filter((_, i) => !zo.liste[i].objekt);
   const auswahl = ziel
@@ -339,7 +340,7 @@ async function bauen(k: Kontext, wb: Werkzeugbau, def: BeliebigerErzeuger, plan:
   };
   try {
     const ergebnis = await def.bauen(k.kern, plan, { signal: k.signal, cache: sitzung, belegen });
-    if (!ergebnis.teile.length) throw new Error(`${def.name}: der Bau lieferte kein Teil`);
+    if (!ergebnis.teile.length) throw new Error(tr`${def.name}: der Bau lieferte kein Teil`);
     const aus = new Set(ergebnis.teile.map((t) => t.handle));
     for (const h of aus) if (!wb.hat(h)) belegen(h); // auch ohne belegen gemeldete Ergebnisse gehören dem Lauf
     const zwischen = [...eigene].filter((h) => !aus.has(h) && !wb.hat(h));
@@ -468,12 +469,12 @@ export function satzPruefen(ziel: SatzAufloesung, def: BeliebigerErzeuger): Satz
     ...ziel,
     mitglieder: ziel.mitglieder.filter((m) => !weg.has(m)),
     flach: [...ziel.flach, ...weg],
-    hinweise: [...ziel.hinweise, ...gesperrt.map((x) => `Partner „${x.m.name}“: ${(x.b as { grund: string }).grund} – bleibt unverändert`)],
+    hinweise: [...ziel.hinweise, ...gesperrt.map((x) => tr`Partner „${x.m.name}“: ${(x.b as { grund: string }).grund} – bleibt unverändert`)],
   };
 }
 
 function verlaufsName(def: BeliebigerErzeuger, ziel: SatzAufloesung | null) {
-  return ziel ? `${def.name} geändert` : def.name;
+  return ziel ? tr`${def.name} geändert` : def.name;
 }
 
 interface UebernehmenOptionen {
@@ -670,9 +671,9 @@ export async function erzeugerLauf(k: Kontext, def: BeliebigerErzeuger, o: LaufO
     const roh: Fragen = def.fragen?.(p) ?? { felder: [] };
     const f = fragenMitWerten(roh, p);
     const info: InfoZeile[] = [...(f.info ?? []), ...(st?.info ?? []), ...bauInfo, ...(ziel?.hinweise ?? []).map((wert) => ({ wert }))];
-    if (bauFehler) info.push({ name: "Vorschau", wert: bauFehler });
+    if (bauFehler) info.push({ name: tr("Vorschau"), wert: bauFehler });
     const a = await k.frage({
-      hinweis: f.hinweis ?? (ziel ? `${def.name} bearbeiten – Werte ändern, Enter übernimmt` : `${def.name} – Werte eingeben, Enter übernimmt`),
+      hinweis: f.hinweis ?? (ziel ? tr`${def.name} bearbeiten – Werte ändern, Enter übernimmt` : tr`${def.name} – Werte eingeben, Enter übernimmt`),
       punkt: false,
       felder: f.felder,
       ...(f.gruppen && { gruppen: f.gruppen }),
@@ -697,13 +698,13 @@ export async function erzeugerLauf(k: Kontext, def: BeliebigerErzeuger, o: LaufO
         }
         if (k.signal.aborted) continue; // die nächste Frage endet mit dem Abbruch
         if (st !== vorher) {
-          if (st) k.ablehnen(`${def.plugin?.name ?? def.name} wurde neu geladen – die Vorschau ist neu gerechnet, Enter übernimmt`);
+          if (st) k.ablehnen(tr`${def.plugin?.name ?? def.name} wurde neu geladen – die Vorschau ist neu gerechnet, Enter übernimmt`);
           continue; // ohne Stand hat das Neuplanen den Grund schon genannt
         }
       }
       if (wieVorher(p)) return; // nichts geändert – kein Schritt
       if (!st) {
-        k.ablehnen("Mit diesen Werten geht es nicht – erst ein Feld ändern");
+        k.ablehnen(tr("Mit diesen Werten geht es nicht – erst ein Feld ändern"));
         continue;
       }
       let bau: Bau;
@@ -714,7 +715,7 @@ export async function erzeugerLauf(k: Kontext, def: BeliebigerErzeuger, o: LaufO
       } catch (e) {
         fertigLaeuft = false;
         if (istAbbruch(e, k)) throw e;
-        k.ablehnen(`${def.name} ging nicht: ${fehlerText(e)}`);
+        k.ablehnen(tr`${def.name} ging nicht: ${fehlerText(e)}`);
         const n = nachholen as ((id: string) => void) | null; // im Haken gesetzt – TS sieht das nicht
         nachholen = null;
         if (n && def.plugin) n(def.plugin.id);
@@ -773,12 +774,12 @@ export class SetzenFehler extends Error {
 // SetzenFehler. Der Plan kommt mit setzenPlanen dazu (er kann aus einer Plugin-Zelle kommen und dauert dann).
 export function setzenPruefen(szene: Szene, id: string, parameter: Readonly<Parameter>) {
   const o = szene.objekte.get(id);
-  if (!o) throw new SetzenFehler({ ok: false, kuerzel: "nicht_gefunden", text: `Objekt „${id}“ gibt es nicht` });
+  if (!o) throw new SetzenFehler({ ok: false, kuerzel: "nicht_gefunden", text: tr`Objekt „${id}“ gibt es nicht` });
   const b = bearbeitbar(o);
   if (!b.ok) throw new SetzenFehler({ ok: false, kuerzel: "verboten", text: b.grund });
   const def = b.def;
   for (const name of Object.keys(parameter))
-    if (!Object.hasOwn(b.p, name)) throw new SetzenFehler({ ok: false, kuerzel: "params", text: `„${name}“ ist kein Parameter von ${def.name} (${Object.keys(b.p).join(", ")})`, feld: name });
+    if (!Object.hasOwn(b.p, name)) throw new SetzenFehler({ ok: false, kuerzel: "params", text: tr`„${name}“ ist kein Parameter von ${def.name} (${Object.keys(b.p).join(", ")})`, feld: name });
   const r = def.schema.safeParse(kopplungAnwenden(def, b.p, parameter));
   if (!r.success) {
     const f = schemaFehler(r.error.issues);
@@ -816,7 +817,7 @@ async function setzenLauf(k: Kontext, auftrag: SetzenAuftrag): Promise<void> {
     throw e;
   }
   if (v.def.ausfuehren) {
-    if (v.unveraendert) return melden({ ok: true, geaendert: [], info: [], hinweise: ["Parameter unverändert – nichts neu gerechnet"], unveraendert: true });
+    if (v.unveraendert) return melden({ ok: true, geaendert: [], info: [], hinweise: [tr("Parameter unverändert – nichts neu gerechnet")], unveraendert: true });
     const vorher = k.zustand().szene.objekte;
     // Lehnt der Befehl ab (k.ablehnen, z. B. Magnetpaar ohne Gegenstück), ist das eine saubere Absage mit Grund – kein
     // Fehler des Laufs: der Fern-Aufruf bekommt befehl_fehler mit dem Grund, die Szene bleibt, keine Fehlermeldung.
@@ -826,7 +827,7 @@ async function setzenLauf(k: Kontext, auftrag: SetzenAuftrag): Promise<void> {
       await v.def.ausfuehren(kx, { bearbeite: auftrag.id, setzen: v.p });
       const geaendert = [...k.zustand().szene.objekte].filter(([id, o]) => vorher.get(id) !== o).map(([id]) => id);
       if (!geaendert.length && absage.grund !== null) return melden({ ok: false, kuerzel: "befehl_fehler", text: absage.grund });
-      if (!geaendert.length) throw new SetzenFehler({ ok: false, kuerzel: "befehl_fehler", text: "Parameter konnten nicht übernommen werden" });
+      if (!geaendert.length) throw new SetzenFehler({ ok: false, kuerzel: "befehl_fehler", text: tr("Parameter konnten nicht übernommen werden") });
       return melden({ ok: true, geaendert, info: [], hinweise: [], unveraendert: false });
     } catch (e) {
       if (!istAbbruch(e, k)) melden(e instanceof SetzenFehler ? e.bericht : { ok: false, kuerzel: "befehl_fehler", text: fehlerText(e) });
@@ -834,13 +835,13 @@ async function setzenLauf(k: Kontext, auftrag: SetzenAuftrag): Promise<void> {
     }
   }
   const ziel = satzPruefen(satzAufloesen(k.zustand().szene, auftrag.id), v.def);
-  if (v.unveraendert) return melden({ ok: true, geaendert: [], info: [...(v.plan.info ?? [])], hinweise: ["Parameter unverändert – nichts neu gerechnet"], unveraendert: true });
+  if (v.unveraendert) return melden({ ok: true, geaendert: [], info: [...(v.plan.info ?? [])], hinweise: [tr("Parameter unverändert – nichts neu gerechnet")], unveraendert: true });
   const wb = werkzeugbauFuer(k);
   let b: Bau;
   try {
     b = await bauen(k, wb, v.def, v.plan.plan);
   } catch (e) {
-    if (!istAbbruch(e, k)) melden({ ok: false, kuerzel: "befehl_fehler", text: `${v.def.name} ging nicht: ${fehlerText(e)}`, ...(typeof (e as { code?: unknown })?.code === "string" && { kernCode: (e as { code: string }).code }) });
+    if (!istAbbruch(e, k)) melden({ ok: false, kuerzel: "befehl_fehler", text: tr`${v.def.name} ging nicht: ${fehlerText(e)}`, ...(typeof (e as { code?: unknown })?.code === "string" && { kernCode: (e as { code: string }).code }) });
     throw e;
   }
   const st: Stand = { p: v.p, plan: v.plan.plan, info: [...(v.plan.info ?? [])], hinweise: v.plan.hinweise ?? [] };
@@ -894,7 +895,7 @@ export async function erzeugerBearbeitenAusfuehrung(k: Kontext): Promise<void> {
   const z = k.zustand();
   const id = typeof par?.id === "string" ? par.id : z.auswahl.objekte.length === 1 ? z.auswahl.objekte[0] : satzVonAuswahl(z);
   if (id === undefined) {
-    meldung.value = { text: "Erzeuger bearbeiten: genau ein Objekt mit Erzeuger auswählen", art: "info" };
+    meldung.value = { text: tr("Erzeuger bearbeiten: genau ein Objekt mit Erzeuger auswählen"), art: "info" };
     return;
   }
   const b = bearbeitbar(z.szene.objekte.get(id));
@@ -912,7 +913,7 @@ export function erzeugerBearbeitenAnmelden(): void {
   skriptSetzen("erzeuger.bearbeiten", {
     fern: false,
     stattdessen: "erzeuger.setzen",
-    ablauf: ["Parameter eines Erzeuger-Teils ändern: erzeuger.setzen {id, parameter} – Namen wie in szene.lesen (objekte[].erzeuger.parameter)"],
+    ablauf: [tr("Parameter eines Erzeuger-Teils ändern: erzeuger.setzen {id, parameter} – Namen wie in szene.lesen (objekte[].erzeuger.parameter)")],
     beispiele: [],
   });
 }
@@ -937,7 +938,7 @@ export async function erzeugerSetzenFern(p: Params<"erzeuger.setzen">, kx: FernK
   standPruefen(p.erwarteterStand);
   befehlFrei("erzeuger.setzen");
   // Der Nutzer sieht, welches Teil Claude ändert
-  if (kx.live) await kx.live.vorspiel(await planBauen({ befehl: "erzeuger.setzen", name: "Erzeuger ändern", parameter: p.parameter, auswahl: { objekte: [p.id], teile: [] }, ohneWerkzeug: true }));
+  if (kx.live) await kx.live.vorspiel(await planBauen({ befehl: "erzeuger.setzen", name: tr("Erzeuger ändern"), parameter: p.parameter, auswahl: { objekte: [p.id], teile: [] }, ohneWerkzeug: true }));
   await kernNoetig(kx);
   const o = zustand.peek().szene.objekte.get(p.id);
   const art = o && "erzeuger" in o ? o.erzeuger?.art : undefined;
@@ -946,7 +947,7 @@ export async function erzeugerSetzenFern(p: Params<"erzeuger.setzen">, kx: FernK
     try {
       if (o?.art === "koerper" && o.erzeuger && !p.trotzdem) {
         const flach = satzAufloesen(zustand.peek().szene, p.id).flach;
-        if (flach.length) throw new FernFehler("verboten", `${flach.map((o) => o.name).join(", ")} ist flach – trotzdem: true ändert nur die übrigen Teile`);
+        if (flach.length) throw new FernFehler("verboten", tr`${flach.map((o) => o.name).join(", ")} ist flach – trotzdem: true ändert nur die übrigen Teile`);
       }
       return setzenPruefen(zustand.peek().szene, p.id, parameter);
     } catch (e) {
@@ -956,7 +957,7 @@ export async function erzeugerSetzenFern(p: Params<"erzeuger.setzen">, kx: FernK
   };
   const v = pruefen();
   const b = befehl(v.def.befehl);
-  if (!b?.ausfuehren) throw new FernFehler("nicht_gebaut", `Der Befehl „${v.def.befehl}“ von ${v.def.name} ist in dieser Oberfläche nicht eingerichtet`, { id: v.def.befehl });
+  if (!b?.ausfuehren) throw new FernFehler("nicht_gebaut", tr`Der Befehl „${v.def.befehl}“ von ${v.def.name} ist in dieser Oberfläche nicht eingerichtet`, { id: v.def.befehl });
   // Plan vorab: lehnt er ab, kommt der Grund als Fehler, bevor der Befehl startet (ein Plugin plant in seiner Zelle –
   // darum hier, vor dem synchronen Teil; der Lauf plant noch einmal mit dem Stand, den er dann vorfindet)
   {
@@ -984,7 +985,7 @@ export async function erzeugerSetzenFern(p: Params<"erzeuger.setzen">, kx: FernK
   const fertig = bericht as SetzenBericht | null;
   if (r.status === "abgebrochen") throw new Abbruch(r.grund ?? "nutzer");
   if (fertig && !fertig.ok) throw fernFehler(fertig, { id: p.id });
-  if (r.status !== "fertig" || !fertig) throw new FernFehler("befehl_fehler", r.meldung ?? `${v.def.name}: nicht neu gerechnet (${r.status})`, { text: r.meldung ?? r.status, stand: stand.peek(), ...(r.code && { kernCode: r.code }) });
+  if (r.status !== "fertig" || !fertig) throw new FernFehler("befehl_fehler", r.meldung ?? tr`${v.def.name}: nicht neu gerechnet (${r.status})`, { text: r.meldung ?? r.status, stand: stand.peek(), ...(r.code && { kernCode: r.code }) });
   const szene = zustand.peek().szene;
   return {
     id: p.id,

@@ -14,9 +14,10 @@ import { ablegen, ablegenAnmelden } from "../import/ziehen.ts";
 import { importPlattform, plattform, speicherWarnungNehmen } from "../plattform.ts";
 import { einstellungen } from "../zustand/einstellungen.ts";
 import { exportErstellen, exportMeldung } from "./export.ts";
+import { tr } from "../sprache/sprache.ts";
 
 let ablegenAb: (() => void) | null = null;
-const NICHTS_GESPEICHERT = "Nichts gespeichert – dein Teil ist noch da.";
+const NICHTS_GESPEICHERT = tr("Nichts gespeichert – dein Teil ist noch da.");
 
 async function speichern(unter: boolean) {
   // Gespeichert wird das Projekt, das jetzt geladen ist: seine Generation gleich zu Beginn festhalten (app/projekt.ts
@@ -33,7 +34,7 @@ async function speichern(unter: boolean) {
   }
   if (anderesGeladen()) {
     // Die Antwort galt dem vorigen Projekt – nichts schreiben (die Ungespeichert-Nachfrage hält damit einmal an)
-    const text = "Nicht gespeichert: inzwischen ist ein anderes Projekt geöffnet";
+    const text = tr("Nicht gespeichert: inzwischen ist ein anderes Projekt geöffnet");
     meldung.value = { text, art: "warnung" };
     vonHandOhneBezugMerken(text);
     return;
@@ -54,12 +55,12 @@ async function speichern(unter: boolean) {
   }
   // Maße ohne Bezug stehen nicht in der Datei (projektSchreiben), in der Szene bleiben sie – jedes Mal als Warnung;
   // ebenso eine Sicherungskopie der bisherigen Datei, die sich nicht anlegen ließ (gespeichert ist trotzdem)
-  const text = pfad ? `Gespeichert: ${pfad}` : "Projekt heruntergeladen";
+  const text = pfad ? tr`Gespeichert: ${pfad}` : tr("Projekt heruntergeladen");
   const warnungen = [ohneBezugText(daten), speicherWarnungNehmen()].filter(Boolean).join(" · ");
   if (anderesGeladen()) {
     // Inzwischen ist ein anderes Projekt geladen: die Datei liegt da, aber Pfad, Name, Hinweis und „gespeichert“
     // gehören zu dem anderen und bleiben, wie sie sind – sonst ersetzte sein nächstes Speichern diese Datei ohne Rückfrage
-    const aus = `${text} – „${name}“ ist inzwischen nicht mehr geöffnet${warnungen ? ` · ${warnungen}` : ""}`;
+    const aus = tr`${text} – „${name}“ ist inzwischen nicht mehr geöffnet${warnungen ? ` · ${warnungen}` : ""}`;
     meldung.value = { text: aus, art: "warnung" };
     vonHandOhneBezugMerken(aus);
     return;
@@ -89,7 +90,7 @@ async function oeffnen() {
 // einem Projekt aus einer neueren Formwerk-Version der Hinweis, was beim Speichern verloren ginge – dann als Warnung
 function geoeffnet(name: string, szene: Parameters<typeof projektMeldung>[0]): { text: string; art: "info" | "warnung" } {
   const zusatz = projektMeldung(szene);
-  return { text: `${name} geöffnet – ${szene.objekte.size} Objekte${zusatz ? ` · ${zusatz}` : ""}`, art: neuereVersion.peek() ? "warnung" : "info" };
+  return { text: tr`${name} geöffnet – ${szene.objekte.size} Objekte${zusatz ? ` · ${zusatz}` : ""}`, art: neuereVersion.peek() ? "warnung" : "info" };
 }
 
 // „Im Slicer öffnen“ (1.0, daten/slicer.ts): wie Exportieren ohne Dialog – die Auswahl, sonst alles Sichtbare mit „Im
@@ -98,7 +99,7 @@ function geoeffnet(name: string, szene: Parameters<typeof projektMeldung>[0]): {
 async function imSlicer() {
   const e = await exportErstellen("3mf", null, { feinheit: "normal" });
   const wer = await plattform.slicerOeffnen(`${projektName.peek() || "Formwerk"}.3mf`, e.daten, { wahl: einstellungen.peek().slicer.wahl });
-  meldung.value = { text: exportMeldung(e, `Im Slicer geöffnet: ${wer}`), art: "info" };
+  meldung.value = { text: exportMeldung(e, tr`Im Slicer geöffnet: ${wer}`), art: "info" };
 }
 
 // ── Import aller Formate (src/import/) ─────────────────────────────────────────────────────────────
@@ -136,14 +137,14 @@ export function dateiAnmelden() {
   if (befehl("datei.importieren")) ausfuehrungSetzen("datei.importieren", importBefehl);
   if (befehl("ansicht.referenzbilderEntfernen")) direktSetzen("ansicht.referenzbilderEntfernen", () => {
     const n = referenzbilderEntfernen();
-    meldung.value = { text: n ? `${n} Referenzbild${n === 1 ? "" : "er"} entfernt` : "Keine Referenzbilder da", art: "info" };
+    meldung.value = { text: n ? tr`${n} Referenzbild${n === 1 ? "" : "er"} entfernt` : tr("Keine Referenzbilder da"), art: "info" };
   });
   // Ziehen und Ablegen aufs Fenster (nicht in Node-Tests)
   if (typeof window !== "undefined" && typeof document !== "undefined" && !ablegenAb) ablegenAb = ablegenAnmelden(window);
   direktSetzen("datei.neu", () => {
     neu();
     referenzbilderEntfernen();
-    projektName.value = "Neues Projekt";
+    projektName.value = tr("Neues Projekt");
     projektPfad.value = null;
     gespeicherterZustand.value = zustand.peek();
   });

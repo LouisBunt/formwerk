@@ -14,6 +14,7 @@ import { zustand } from "../../app/zustand.ts";
 import { werteBilden } from "../../rezepte/auswerten.ts";
 import { bearbeitbar, erzeugerAnmelden } from "../registry.ts";
 import type { ErzeugerDef, Parameter } from "../typen.ts";
+import { tr } from "../../sprache/sprache.ts";
 
 export const REZEPT_ART = "rezept";
 
@@ -32,7 +33,7 @@ export function rezeptFelder(rezept: Pick<Rezept, "name" | "parameter">, werte: 
     ...(p.schritt !== undefined && { schritt: p.schritt }),
     startwert: p.wert,
     ort: "seite" as const,
-    abschnitt: `Rezept ‚${rezept.name}‘`,
+    abschnitt: tr`Rezept ‚${rezept.name}‘`,
   }));
 }
 
@@ -43,7 +44,7 @@ async function ausfuehren(k: Kontext, o: { bearbeite?: string; setzen?: Paramete
   const z = k.zustand();
   const obj = id ? z.szene.objekte.get(id) : undefined;
   if (!obj) {
-    meldung.value = { text: "Rezept-Teile entstehen mit rezept.anlegen oder der Aufnahme – hier ist keins gewählt", art: "info" };
+    meldung.value = { text: tr("Rezept-Teile entstehen mit rezept.anlegen oder der Aufnahme – hier ist keins gewählt"), art: "info" };
     return;
   }
   const b = bearbeitbar(obj, REZEPT_ART);
@@ -62,7 +63,7 @@ async function ausfuehren(k: Kontext, o: { bearbeite?: string; setzen?: Paramete
   for (;;) {
     const felder = rezeptFelder(rezept, werte);
     const a: Antwort = await k.frage({
-      hinweis: `Rezept ‚${rezept.name}‘ – Werte ändern, Enter spielt neu ab`,
+      hinweis: tr`Rezept ‚${rezept.name}‘ – Werte ändern, Enter spielt neu ab`,
       punkt: false,
       felder,
       fertigErlaubt: true,
@@ -84,16 +85,16 @@ async function ausfuehren(k: Kontext, o: { bearbeite?: string; setzen?: Paramete
     }
     const neu = { ...werte };
     const setzen = (name: string, v: unknown): string | null => {
-      if (!namen.includes(name)) return `„${name}“ ist kein Parameter von Rezept „${rezept.name}“`;
+      if (!namen.includes(name)) return tr`„${name}“ ist kein Parameter von Rezept „${rezept.name}“`;
       const n = typeof v === "number" ? v : Number(String(v).replace(",", "."));
-      if (!Number.isFinite(n)) return `„${name}“ braucht eine Zahl`;
+      if (!Number.isFinite(n)) return tr`„${name}“ braucht eine Zahl`;
       neu[name] = n;
       return null;
     };
     let fehler: string | null = null;
     if (a.art === "feld") fehler = setzen(a.feld, a.wert);
     else if (a.art === "werte") a.werte.forEach((w, i) => (fehler ??= w === null ? null : namen[i] ? setzen(namen[i]!, w) : null));
-    else fehler = "Das Rezept nimmt nur Zahlen in den Feldern";
+    else fehler = tr("Das Rezept nimmt nur Zahlen in den Feldern");
     if (fehler) {
       k.ablehnen(fehler);
       continue;
@@ -106,12 +107,12 @@ export const rezeptDef: ErzeugerDef = {
   art: REZEPT_ART,
   version: 1,
   befehl: "erzeuger.rezept",
-  name: "Rezept",
+  name: tr("Rezept"),
   schema,
   vorgaben: () => ({ rezept: "", ergebnis: "" }),
   plan: (p) => ({ ok: true, plan: p }),
   bauen: async () => {
-    throw new Error("Ein Rezept-Teil wird durch das erneute Abspielen seines Rezepts neu gebaut (rezept.setzen)");
+    throw new Error(tr("Ein Rezept-Teil wird durch das erneute Abspielen seines Rezepts neu gebaut (rezept.setzen)"));
   },
   // Die Werte-Chips der Eigenschaften (Seiten.tsx erzeugerWerte): die Felder des Rezepts, wenn es im Projekt steht
   fragen(p) {

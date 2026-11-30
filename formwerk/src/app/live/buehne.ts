@@ -116,7 +116,7 @@ export function domBuehne(): Buehne {
   return {
     knopf: (befehl) => ersterSichtbarer(`[data-befehl="${esc(befehl)}"]`),
     suche: () => ersterSichtbarer("[data-befehl-suche]"),
-    feld: (id) => ersterSichtbarer(`input[data-feld="${esc(id)}"], [data-feld="${esc(id)}"] input, [data-feld="${esc(id)}"]`),
+    feld: (id) => ersterSichtbarer(`input[data-feld="${esc(id)}"], [data-feld="${esc(id)}"] input, [data-feld="${esc(id)}"]`), // sprache: fest
     projizieren(p: Vec3) {
       const q = aktiveAnsicht2()?.projizieren(p);
       return q ? { x: q.x, y: q.y } : null;

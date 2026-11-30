@@ -5,6 +5,7 @@
 
 import { computed, signal } from "@preact/signals";
 import type { Vec3 } from "../../kern2/protokoll.ts";
+import { gebiet, tr } from "../../sprache/sprache.ts";
 
 export interface SchnittStand {
   an: boolean;
@@ -104,9 +105,9 @@ export function schnittEingabe(text: string): number | null {
 
 // ── Texte ───────────────────────────────────────────────────────────────────────────────────────────────
 
-const zahlText = (v: number, stellen = 1) => v.toLocaleString("de-DE", { minimumFractionDigits: stellen, maximumFractionDigits: stellen });
+const zahlText = (v: number, stellen = 1) => v.toLocaleString(gebiet(), { minimumFractionDigits: stellen, maximumFractionDigits: stellen });
 export const schnittWert = (z: number) => `${zahlText(z)} mm`;
-export const schnittText = (z: number) => `Schnitt bei Z = ${schnittWert(z)}`;
+export const schnittText = (z: number) => tr`Schnitt bei Z = ${schnittWert(z)}`;
 // Beschriftung der Reglerenden (Ganzzahlen ohne Nachkommastellen)
 export const reglerEnde = (v: number) => (Math.abs(v - Math.round(v)) < 0.05 ? String(Math.round(v)) : zahlText(v));
 

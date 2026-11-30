@@ -8,6 +8,7 @@ import { SEHNEN_TOLERANZ } from "../geometrie/kontur2d.ts";
 import { svgZuege } from "../geometrie/svg.ts";
 import { type Kurve2D, kurveGueltig, type P2 } from "./kurven.ts";
 import { lokal, type XmlKnoten, xmlLesen } from "./xml.ts";
+import { tr } from "../sprache/sprache.ts";
 
 const fehler = (text: string) => Object.assign(new Error(text), { code: "ungueltige_eingabe" });
 
@@ -146,7 +147,7 @@ export function svgDokumentLesen(text: string, wo = "SVG"): SvgErgebnis {
     try {
       zuege = svgZuege(d, { toleranz: tol });
     } catch (e) {
-      warnungen.push(`Pfad übersprungen: ${e instanceof Error ? e.message : e}`);
+      warnungen.push(tr`Pfad übersprungen: ${e instanceof Error ? e.message : e}`);
       return;
     }
     for (const z of zuege) {
@@ -229,8 +230,8 @@ export function svgDokumentLesen(text: string, wo = "SVG"): SvgErgebnis {
     }
   };
   for (const c of svg.kinder) element(c, mal(spiegel, wurzel));
-  if (!physisch) warnungen.push("Keine echten Maße in der Datei – 96 px = 1 Zoll angenommen (Maßstab prüfen)");
-  if (uebersprungen.size) warnungen.push(`übersprungen: ${[...uebersprungen].map(([t, n]) => `${n}× <${t}>${t === "text" ? " (Text erst in Pfade umwandeln)" : ""}`).join(", ")}`);
-  if (!kurven.length) throw fehler(`„${wo}“ enthält keine Kurven`);
+  if (!physisch) warnungen.push(tr("Keine echten Maße in der Datei – 96 px = 1 Zoll angenommen (Maßstab prüfen)"));
+  if (uebersprungen.size) warnungen.push(tr`übersprungen: ${[...uebersprungen].map(([t, n]) => `${n}× <${t}>${t === "text" ? tr(" (Text erst in Pfade umwandeln)") : ""}`).join(", ")}`);
+  if (!kurven.length) throw fehler(tr`„${wo}“ enthält keine Kurven`);
   return { kurven, physisch, warnungen, elemente };
 }

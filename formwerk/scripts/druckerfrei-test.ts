@@ -1,5 +1,5 @@
 // Wächter „druckerfrei“: Seit 0.8.6 kennt Formwerk keinen Drucker. Dieser Test sucht in src/, electron/,
-// formwerk/LIESMICH.md und README.md der Repo-Wurzel (soweit vorhanden) nach Drucker-Wörtern (Druckerprofile, Presets,
+// formwerk/LIESMICH.md, formwerk/MANUAL.md und README.md der Repo-Wurzel (soweit vorhanden) nach Drucker-Wörtern (Druckerprofile, Presets,
 // Einmessen, Lochlehre, Brim-Ohren, Druck-Check, G-Code-Befehle). Erlaubt sind sie nur in der Migration (liest alte
 // Projekte), in den Startwerten (Quellkommentare „war: …“) und bei den Maus-Presets; die früheren Farbwelt-Ids
 // „zaribo“ und „voron“ sind ein Aussehen, kein Drucker.
@@ -27,6 +27,7 @@ const NEUTRAL = [
   /MausPreset|Maus-Preset|mausPreset/g,
   /„orange“ hieß „zaribo“/g, // frühere Farbwelt-Ids (daten/schema.ts ALT_FARBWELTEN)
   /zaribo: "orange", voron: "rot"/g,
+  /"\{0\} Brim-Ohren entfernt": "\{0\} brim ears removed"/g, // Übersetzung der Meldung aus daten/migration.ts (0.8-Projekte)
 ];
 
 // Übergang: Dateien, die ein späterer Abschnitt aufräumt (Abschnitt → wird dort druckerfrei)
@@ -45,7 +46,9 @@ function dateien(ordner: string): string[] {
 
 const treffer = new Map<string, string[]>();
 const wurzelMd = ["README.md"].map((d) => join(WURZEL, "..", d)).filter((p) => existsSync(p));
-const pfade = [...dateien(join(WURZEL, "src")), ...dateien(join(WURZEL, "electron")), join(WURZEL, "LIESMICH.md"), ...wurzelMd];
+// Englische Kataloge (1.3): die Übersetzungen sind Produkttext wie der deutsche
+const kataloge = ["src/sprache/en.json", "src/sprache/plugins-en.json", "electron/sprache-en.json"].map((d) => join(WURZEL, d));
+const pfade = [...dateien(join(WURZEL, "src")), ...dateien(join(WURZEL, "electron")), join(WURZEL, "LIESMICH.md"), join(WURZEL, "MANUAL.md"), ...wurzelMd, ...kataloge];
 for (const p of pfade) {
   const rel = relative(WURZEL, p);
   if (Object.hasOwn(ERLAUBT, rel)) continue;

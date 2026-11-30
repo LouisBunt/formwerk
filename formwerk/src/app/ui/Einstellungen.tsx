@@ -20,7 +20,7 @@ import { SLICER_NAME, SLICER_STANDARD, SLICER_WAHL, type SlicerWahl } from "../.
 import { updateOrdner, updateOrdnerLaden, updateOrdnerWaehlen, updateOrdnerZuruecksetzen, updateSucht, updateSuchen } from "../update.ts";
 import { akzentTokens, FARBWELT, FARBWELT_LISTE, farbweltVariablen, mischen, schriftVariablen, weltVon, WELT_VARIABLEN } from "../../stil/farbwelten.ts";
 import { type Bereich, bereichZuruecksetzen, belegung, eigeneWeltAendern, eigeneWeltAnlegen, eigeneWeltLoeschen, einstellen, einstellungen, massText, systemDunkel, systemFolgen, systemWeltSetzen, tastenSetzen, thema, themaFach, themaSetzen, weltWaehlen } from "../../zustand/einstellungen.ts";
-import { FANG_ARTEN } from "../ansicht/fang.ts";
+import { FANG_ARTEN, fangName } from "../ansicht/fang.ts";
 import { PRESET_NAMEN } from "../ansicht/navigation.ts";
 import { einstellungenOffen } from "../tastatur.ts";
 import { tasteAnzeige } from "./ReglerPanel.tsx";
@@ -29,12 +29,14 @@ import { ANORDNUNG_LISTE } from "./leisten.ts";
 import { AKTION_NAMEN } from "../hilfe/inhalt.ts";
 import { tourStarten } from "../hilfe/zustand.ts";
 import { PluginRegal } from "./PluginRegal.tsx";
+import { komma, SPRACH_NAMEN, tr } from "../../sprache/sprache.ts";
+import { neuStarten, neustartNoetig, SPRACH_WAHLEN, type SprachStand, type SprachWahl, spracheStand, spracheWaehlen } from "../../sprache/wahl.ts";
 
 export const BEREICHE: readonly { id: Bereich; name: string; unter?: boolean }[] = [
-  { id: "allgemein", name: "Allgemein" },
-  { id: "aussehen", name: "Aussehen & Bedienung" },
-  { id: "tasten", name: "Tastenkürzel", unter: true },
-  { id: "plugins", name: "Plugins" },
+  { id: "allgemein", name: tr("Allgemein") },
+  { id: "aussehen", name: tr("Aussehen & Bedienung") },
+  { id: "tasten", name: tr("Tastenkürzel"), unter: true },
+  { id: "plugins", name: tr("Plugins") },
 ];
 
 // ── Farbwelt ───────────────────────────────────────────────────────────────────────────────────────────────────
@@ -60,7 +62,7 @@ export function groesseAnwenden(e: { uiSkalierung: number; schriftGroesse: numbe
   for (const [k, v] of Object.entries(schriftVariablen(e.schriftGroesse))) v === null ? wurzel.style.removeProperty(k) : wurzel.style.setProperty(k, v);
 }
 
-const SCHRIFT_NAMEN: Readonly<Record<string, string>> = { "0.9": "Klein", "1": "Normal", "1.15": "Groß", "1.3": "Sehr groß" };
+const SCHRIFT_NAMEN: Readonly<Record<string, string>> = { "0.9": tr("Klein"), "1": tr("Normal"), "1.15": tr("Groß"), "1.3": tr("Sehr groß") };
 
 // ── Bausteine ──────────────────────────────────────────────────────────────────────────────────────────────────
 type ZahlFeld = "raster" | "winkelRaster" | "autosaveMinuten" | "sicherungen" | "zuletztAnzahl" | "fangRadius";
@@ -83,7 +85,7 @@ function Zahl({ k, einheit, schritt = 1, testid }: { k: ZahlFeld; einheit?: stri
         inputMode="decimal"
         data-testid={testid ?? `einst-${k}`}
         aria-invalid={falsch || undefined}
-        value={text ?? String(wert).replace(".", ",")}
+        value={text ?? komma(String(wert))}
         onInput={(e) => {
           const t = (e.currentTarget as HTMLInputElement).value;
           setText(t);
@@ -139,41 +141,61 @@ function Zeile({ name, hilfe, children }: { name: string; hilfe?: string; childr
 }
 
 // ── Bereiche ───────────────────────────────────────────────────────────────────────────────────────────────────
+// Sprache der Oberfläche (1.3): wirkt nach einem Neustart – Formwerk übersetzt beim Start (sprache/sprache.ts)
+function SpracheZeile() {
+  const [stand, setStand] = useState<SprachStand | null>(null);
+  useEffect(() => void spracheStand().then(setStand, () => setStand(null)), []);
+  if (!stand) return null;
+  const name = (w: SprachWahl) => (w === "system" ? tr`Wie das System (${SPRACH_NAMEN[stand.system]})` : SPRACH_NAMEN[w]);
+  return (
+    <Zeile name={tr("Sprache")} hilfe={neustartNoetig(stand) ? tr("Gilt nach einem Neustart von Formwerk") : tr("Sprache der Oberfläche – Language of the interface")}>
+      <Wahl werte={SPRACH_WAHLEN} wert={stand.wahl} setzen={(w) => void spracheWaehlen(w).then(setStand)} name={name} testid="einst-sprache" />
+      {neustartNoetig(stand) && (
+        <button type="button" class="e-klein" data-testid="einst-sprache-neustart" onClick={() => void neuStarten()}>
+          {tr("Jetzt neu starten")}
+        </button>
+      )}
+    </Zeile>
+  );
+}
+
 function Allgemein() {
   const e = einstellungen.value;
   return (
     <>
-      <h4>Einheiten und Fang</h4>
-      <Zeile name="Einheit" hilfe="Nur die Anzeige – gerechnet und gespeichert wird in mm">
-        <Wahl werte={["mm", "zoll"] as const} wert={e.einheit} setzen={(v) => einstellen("einheit", v)} name={(v) => (v === "mm" ? "Millimeter" : "Zoll")} testid="einst-einheit" />
+      <h4>{tr("Sprache")}</h4>
+      <SpracheZeile />
+      <h4>{tr("Einheiten und Fang")}</h4>
+      <Zeile name={tr("Einheit")} hilfe={tr("Nur die Anzeige – gerechnet und gespeichert wird in mm")}>
+        <Wahl werte={["mm", "zoll"] as const} wert={e.einheit} setzen={(v) => einstellen("einheit", v)} name={(v) => (v === "mm" ? tr("Millimeter") : tr("Zoll"))} testid="einst-einheit" />
       </Zeile>
-      <Zeile name="Fangschritt" hilfe={`Fang und Ziehen rasten auf ${massText(e.raster)} – nicht das sichtbare Raster (1 cm)`}>
+      <Zeile name={tr("Fangschritt")} hilfe={tr`Fang und Ziehen rasten auf ${massText(e.raster)} – nicht das sichtbare Raster (1 cm)`}>
         <Zahl k="raster" einheit="mm" schritt={0.5} />
       </Zeile>
-      <Zeile name="Winkel-Schritt" hilfe="Drehen rastet in diesen Schritten">
+      <Zeile name={tr("Winkel-Schritt")} hilfe={tr("Drehen rastet in diesen Schritten")}>
         <Zahl k="winkelRaster" einheit="°" schritt={5} />
       </Zeile>
-      <h4>Sichern</h4>
-      <Zeile name="Autosave" hilfe="Sichert ungespeicherte Arbeit im Nutzerordner – nach einem Absturz bietet das Startfenster sie an">
-        <Schalter k="autosave" text={e.autosave ? "an" : "aus"} />
+      <h4>{tr("Sichern")}</h4>
+      <Zeile name={tr("Autosave")} hilfe={tr("Sichert ungespeicherte Arbeit im Nutzerordner – nach einem Absturz bietet das Startfenster sie an")}>
+        <Schalter k="autosave" text={e.autosave ? tr("an") : tr("aus")} />
       </Zeile>
-      <Zeile name="Autosave alle">
+      <Zeile name={tr("Autosave alle")}>
         <Zahl k="autosaveMinuten" einheit="min" schritt={1} />
       </Zeile>
-      <Zeile name="Sicherungskopien" hilfe="Beim Speichern wandert die bisherige Datei nach „name (Sicherung 1).3mf“ – 0 = keine">
+      <Zeile name={tr("Sicherungskopien")} hilfe={tr("Beim Speichern wandert die bisherige Datei nach „name (Sicherung 1).3mf“ – 0 = keine")}>
         <Zahl k="sicherungen" />
       </Zeile>
-      <h4>Start</h4>
-      <Zeile name="Zuletzt geöffnet" hilfe="So viele Projekte zeigen Startfenster und Datei-Menü">
+      <h4>{tr("Start")}</h4>
+      <Zeile name={tr("Zuletzt geöffnet")} hilfe={tr("So viele Projekte zeigen Startfenster und Datei-Menü")}>
         <Zahl k="zuletztAnzahl" />
       </Zeile>
-      <Zeile name="Startfenster">
-        <Schalter k="startfenster" text="beim Start zeigen" />
+      <Zeile name={tr("Startfenster")}>
+        <Schalter k="startfenster" text={tr("beim Start zeigen")} />
       </Zeile>
-      <Zeile name="Einführung" hilfe="Kurze Tour durch die Oberfläche – Fertig oder Überspringen schaltet sie aus">
-        <Schalter k="einfuehrung" text="beim nächsten Start zeigen" />
+      <Zeile name={tr("Einführung")} hilfe={tr("Kurze Tour durch die Oberfläche – Fertig oder Überspringen schaltet sie aus")}>
+        <Schalter k="einfuehrung" text={tr("beim nächsten Start zeigen")} />
         <button type="button" class="e-klein" data-testid="einst-einfuehrung-jetzt" onClick={() => ((einstellungenOffen.value = null), tourStarten())}>
-          Jetzt starten
+          {tr("Jetzt starten")}
         </button>
       </Zeile>
       <SlicerWahlZeilen />
@@ -201,27 +223,27 @@ function SlicerWahlZeilen() {
       () => (setFehler(null), setNeu((n) => n + 1)),
       (f: unknown) => setFehler(f instanceof Error ? f.message : String(f)),
     );
-  const hilfe = fund === undefined ? "Datei → Im Slicer öffnen gibt die 3MF an diesen Slicer" : fund ? `Gefunden: ${fund.wo}` : `${SLICER_NAME[s.wahl]} nicht gefunden – Formwerk nimmt dann den nächsten installierten Slicer, zuletzt das Standardprogramm`;
+  const hilfe = fund === undefined ? tr("Datei → Im Slicer öffnen gibt die 3MF an diesen Slicer") : fund ? tr`Gefunden: ${fund.wo}` : tr`${SLICER_NAME[s.wahl]} nicht gefunden – Formwerk nimmt dann den nächsten installierten Slicer, zuletzt das Standardprogramm`;
   return (
     <>
-      <h4>Slicer</h4>
-      <Zeile name="Im Slicer öffnen mit" hilfe={hilfe}>
+      <h4>{tr("Slicer")}</h4>
+      <Zeile name={tr("Im Slicer öffnen mit")} hilfe={hilfe}>
         <select class="e-auswahl" data-testid="einst-slicer" value={s.wahl} onChange={(e) => setzen({ wahl: (e.currentTarget as HTMLSelectElement).value as SlicerWahl })}>
           {SLICER_WAHL.map((w) => (
             <option key={w} value={w}>
               {SLICER_NAME[w]}
-              {w === SLICER_STANDARD ? " (Standard)" : ""}
+              {w === SLICER_STANDARD ? tr(" (Standard)") : ""}
             </option>
           ))}
         </select>
       </Zeile>
       {s.wahl === "eigen" && (
-        <Zeile name="Programm" hilfe={fehler ?? "Eine ausführbare Datei (z. B. ein AppImage) – sie bekommt die 3MF als einziges Argument"}>
+        <Zeile name={tr("Programm")} hilfe={fehler ?? tr("Eine ausführbare Datei (z. B. ein AppImage) – sie bekommt die 3MF als einziges Argument")}>
           <span class="e-text e-pfad" data-testid="einst-slicer-pfad" title={fund?.wo}>
-            {fund?.wo ?? "noch keins gewählt"}
+            {fund?.wo ?? tr("noch keins gewählt")}
           </span>
           <button type="button" class="e-klein" data-testid="einst-slicer-waehlen" disabled={!plattform.istDesktop} onClick={waehlen}>
-            Programm wählen …
+            {tr("Programm wählen …")}
           </button>
         </Zeile>
       )}
@@ -237,34 +259,34 @@ function Updates() {
   useEffect(() => void updateOrdnerLaden(), []);
   return (
     <>
-      <h4>Updates</h4>
-      <Zeile name="Update-Ordner" hilfe="Je Version ein Unterordner „Formwerk X“ mit formwerk-X-x86_64.pacman und SHA256SUMS. Ändern nur über den Ordner-Dialog – ohne Ordner sucht Formwerk nicht">
+      <h4>{tr("Updates")}</h4>
+      <Zeile name={tr("Update-Ordner")} hilfe={tr("Je Version ein Unterordner „Formwerk X“ mit formwerk-X-x86_64.pacman und SHA256SUMS. Ändern nur über den Ordner-Dialog – ohne Ordner sucht Formwerk nicht")}>
         <span class="e-text e-pfad" data-testid="einst-update-ordner" title={o?.ordner ?? undefined}>
-          {o ? (o.ordner ?? "Kein Ordner gewählt") : "–"}
+          {o ? (o.ordner ?? tr("Kein Ordner gewählt")) : "–"}
         </span>
         <button type="button" class="e-klein" data-testid="einst-update-waehlen" disabled={!updatePlattform.moeglich} onClick={() => void updateOrdnerWaehlen()}>
-          Ändern …
+          {tr("Ändern …")}
         </button>
         {o?.ordner && (
-          <button type="button" class="e-klein" data-testid="einst-update-zuruecksetzen" title="Keinen Ordner mehr verwenden – dann sucht Formwerk nicht nach Updates" onClick={() => void updateOrdnerZuruecksetzen()}>
-            Zurücksetzen
+          <button type="button" class="e-klein" data-testid="einst-update-zuruecksetzen" title={tr("Keinen Ordner mehr verwenden – dann sucht Formwerk nicht nach Updates")} onClick={() => void updateOrdnerZuruecksetzen()}>
+            {tr("Zurücksetzen")}
           </button>
         )}
       </Zeile>
-      <Zeile name="Beim Start suchen" hilfe="Still: nur eine neuere Version zeigt einen Hinweis – nie wird ohne Nachfrage installiert">
+      <Zeile name={tr("Beim Start suchen")} hilfe={tr("Still: nur eine neuere Version zeigt einen Hinweis – nie wird ohne Nachfrage installiert")}>
         <label class="e-schalter">
           <input type="checkbox" data-testid="einst-update-start" checked={u.beimStart} onChange={(e) => setzen({ beimStart: (e.currentTarget as HTMLInputElement).checked })} />
           <span class="e-schiene" aria-hidden="true" />
-          {u.beimStart ? "an" : "aus"}
+          {u.beimStart ? tr("an") : tr("aus")}
         </label>
       </Zeile>
-      <Zeile name="Jetzt suchen" hilfe={u.uebersprungen ? `Übersprungen: Formwerk ${u.uebersprungen} (beim Start kein Hinweis dafür)` : undefined}>
+      <Zeile name={tr("Jetzt suchen")} hilfe={u.uebersprungen ? tr`Übersprungen: Formwerk ${u.uebersprungen} (beim Start kein Hinweis dafür)` : undefined}>
         <button type="button" class="e-klein" data-testid="einst-update-suchen" disabled={updateSucht.value || !updatePlattform.moeglich} onClick={() => void updateSuchen({ manuell: true })}>
-          Nach Updates suchen
+          {tr("Nach Updates suchen")}
         </button>
         {u.uebersprungen && (
           <button type="button" class="e-klein" data-testid="einst-update-uebersprungen" onClick={() => setzen({ uebersprungen: "" })}>
-            Überspringen zurücknehmen
+            {tr("Überspringen zurücknehmen")}
           </button>
         )}
       </Zeile>
@@ -273,7 +295,7 @@ function Updates() {
 }
 
 // Welt-Karten (1.0): die fünf Farbwelten, die eigenen und „＋ Eigene Farbwelt“; Name je Wahl für die System-Auswahl
-const weltName = (w: WeltWahl, eigene: readonly EigeneWelt[]) => (w.startsWith("eigen:") ? (eigene.find((e) => `eigen:${e.id}` === w)?.name ?? "Eigene Welt") : FARBWELT[w as keyof typeof FARBWELT].name);
+const weltName = (w: WeltWahl, eigene: readonly EigeneWelt[]) => (w.startsWith("eigen:") ? (eigene.find((e) => `eigen:${e.id}` === w)?.name ?? tr("Eigene Welt")) : FARBWELT[w as keyof typeof FARBWELT].name);
 
 function Aussehen() {
   const t = thema.value;
@@ -290,17 +312,17 @@ function Aussehen() {
   const wahlen: WeltWahl[] = [...FARBWELT_LISTE.map((w) => w.id), ...eigene.map((x) => `eigen:${x.id}` as WeltWahl)];
   return (
     <>
-      <h4>Farbwelt</h4>
-      <Zeile name="Hell/Dunkel folgt dem System" hilfe={fach.system ? `Das System ist gerade ${systemDunkel.value ? "dunkel" : "hell"} – eine Karte wählt die Welt für diesen Modus` : "Wechselt mit dem hellen bzw. dunklen Modus des Systems zwischen zwei Welten"}>
+      <h4>{tr("Farbwelt")}</h4>
+      <Zeile name={tr("Hell/Dunkel folgt dem System")} hilfe={fach.system ? tr`Das System ist gerade ${systemDunkel.value ? "dunkel" : "hell"} – eine Karte wählt die Welt für diesen Modus` : tr("Wechselt mit dem hellen bzw. dunklen Modus des Systems zwischen zwei Welten")}>
         <label class="e-schalter">
           <input type="checkbox" data-testid="einst-system" checked={!!fach.system} onChange={(x) => systemFolgen((x.currentTarget as HTMLInputElement).checked)} />
           <span class="e-schiene" aria-hidden="true" />
-          {fach.system ? "an" : "aus"}
+          {fach.system ? tr("an") : tr("aus")}
         </label>
       </Zeile>
       {fach.system &&
         (["hell", "dunkel"] as const).map((modus) => (
-          <Zeile key={modus} name={modus === "hell" ? "Bei hellem System" : "Bei dunklem System"}>
+          <Zeile key={modus} name={modus === "hell" ? tr("Bei hellem System") : tr("Bei dunklem System")}>
             <select class="e-auswahl" data-testid={`einst-system-${modus}`} value={fach.system![modus]} onChange={(x) => systemWeltSetzen(modus, (x.currentTarget as HTMLSelectElement).value as WeltWahl)}>
               {wahlen.map((w) => (
                 <option key={w} value={w}>
@@ -310,7 +332,7 @@ function Aussehen() {
             </select>
           </Zeile>
         ))}
-      <div class="e-themen" role="radiogroup" aria-label="Farbwelt">
+      <div class="e-themen" role="radiogroup" aria-label={tr("Farbwelt")}>
         {FARBWELT_LISTE.map((w) => (
           <button key={w.id} type="button" role="radio" aria-checked={aktiv === w.id} class={`e-thema${aktiv === w.id ? " an" : ""}`} data-testid={`einst-farbwelt-${w.id}`} title={w.text} onClick={() => weltWaehlen(w.id)}>
             <span class="e-muster" style={{ background: w.muster.flaeche }}>
@@ -334,75 +356,75 @@ function Aussehen() {
           );
         })}
         {eigene.length < EIGENE_WELTEN_MAX && (
-          <button type="button" class="e-thema neu" data-testid="einst-eigen-neu" title="Neue Farbwelt aus Grundton und Akzent – beginnt mit den Farben der jetzigen Welt" onClick={() => eigeneWeltAnlegen({ grundton: info.muster.flaeche, akzent: akzentWert })}>
+          <button type="button" class="e-thema neu" data-testid="einst-eigen-neu" title={tr("Neue Farbwelt aus Grundton und Akzent – beginnt mit den Farben der jetzigen Welt")} onClick={() => eigeneWeltAnlegen({ grundton: info.muster.flaeche, akzent: akzentWert })}>
             <span class="e-muster leer" aria-hidden="true">＋</span>
-            Eigene Farbwelt
+            {tr("Eigene Farbwelt")}
           </button>
         )}
       </div>
       {t.eigen && (
         <div class="e-eigen" data-testid="einst-eigen-editor">
-          <Zeile name="Name">
+          <Zeile name={tr("Name")}>
             <input type="text" class="e-pfad-eingabe" data-testid="einst-eigen-name" value={t.eigen.name} maxLength={40} onChange={(x) => eigeneWeltAendern(t.eigen!.id, { name: (x.currentTarget as HTMLInputElement).value })} />
           </Zeile>
-          <Zeile name="Grundton" hilfe={`Die Fläche des Fensters – Leisten, Karten und Schrift leiten sich davon ab (${info.hell ? "hell" : "dunkel"}, Schrift ≥ 4,5:1)`}>
+          <Zeile name={tr("Grundton")} hilfe={tr`Die Fläche des Fensters – Leisten, Karten und Schrift leiten sich davon ab (${info.hell ? "hell" : "dunkel"}, Schrift ≥ 4,5:1)`}>
             <input type="color" data-testid="einst-eigen-grundton" value={t.eigen.grundton} onInput={(x) => eigeneWeltAendern(t.eigen!.id, { grundton: (x.currentTarget as HTMLInputElement).value })} />
           </Zeile>
-          <Zeile name="Diese Welt löschen">
+          <Zeile name={tr("Diese Welt löschen")}>
             {loeschen === t.eigen.id ? (
               <>
                 <button type="button" class="e-klein warn" data-testid="einst-eigen-loeschen-ja" onClick={() => (eigeneWeltLoeschen(t.eigen!.id), setLoeschen(null))}>
-                  Ja, „{t.eigen.name}“ löschen
+                  {tr`Ja, „${t.eigen.name}“ löschen`}
                 </button>
                 <button type="button" class="e-klein" onClick={() => setLoeschen(null)}>
-                  Behalten
+                  {tr("Behalten")}
                 </button>
               </>
             ) : (
               <button type="button" class="e-klein" data-testid="einst-eigen-loeschen" onClick={() => setLoeschen(t.eigen!.id)}>
-                Löschen …
+                {tr("Löschen …")}
               </button>
             )}
           </Zeile>
         </div>
       )}
-      <Zeile name="Akzentfarbe" hilfe={t.eigen ? "Auswahl, Hervorhebung und Knöpfe dieser eigenen Welt" : "Auswahl, Hervorhebung und Knöpfe – gilt für diese Farbwelt"}>
+      <Zeile name={tr("Akzentfarbe")} hilfe={t.eigen ? tr("Auswahl, Hervorhebung und Knöpfe dieser eigenen Welt") : tr("Auswahl, Hervorhebung und Knöpfe – gilt für diese Farbwelt")}>
         <input type="color" data-testid="einst-akzent" value={akzentWert} onInput={(x) => themaSetzen({ akzent: (x.currentTarget as HTMLInputElement).value })} />
         {t.akzent && !t.eigen && (
           <button type="button" class="e-klein" data-testid="einst-akzent-standard" onClick={() => themaSetzen({ akzent: null })}>
-            Welt-Standard
+            {tr("Welt-Standard")}
           </button>
         )}
       </Zeile>
-      <Zeile name="3D-Fläche" hilfe="Die Farbe hinter dem Modell – gilt für diese Farbwelt">
+      <Zeile name={tr("3D-Fläche")} hilfe={tr("Die Farbe hinter dem Modell – gilt für diese Farbwelt")}>
         <span class="e-vorschlaege">
           {info.hintergruende.map((h) => (
-            <button key={h} type="button" class={`e-farbe${flaeche === h ? " an" : ""}`} style={{ background: h }} title={h} aria-label={`3D-Fläche ${h}`} data-testid={`einst-flaeche-${h.slice(1)}`} onClick={() => themaSetzen({ hintergrund: h })} />
+            <button key={h} type="button" class={`e-farbe${flaeche === h ? " an" : ""}`} style={{ background: h }} title={h} aria-label={tr`3D-Fläche ${h}`} data-testid={`einst-flaeche-${h.slice(1)}`} onClick={() => themaSetzen({ hintergrund: h })} />
           ))}
         </span>
         <input type="color" data-testid="einst-hintergrund" value={flaeche} onInput={(x) => themaSetzen({ hintergrund: (x.currentTarget as HTMLInputElement).value })} />
         {(t.eigen ? t.eigen.hintergrund : t.farben?.hintergrund) && (
           <button type="button" class="e-klein" data-testid="einst-hintergrund-standard" onClick={() => themaSetzen({ hintergrund: null })}>
-            Welt-Standard
+            {tr("Welt-Standard")}
           </button>
         )}
       </Zeile>
-      <Zeile name="Speed-Lines" hilfe={info.speedLines ? "Weiße Striche am Rand der 3D-Fläche" : `Diese Farbwelt hat keine Speed-Lines (nur „${FARBWELT.lavendel.name}“)`}>
-        <label class="e-schalter" title={info.speedLines ? "" : "Diese Farbwelt hat keine Speed-Lines"}>
+      <Zeile name={tr("Speed-Lines")} hilfe={info.speedLines ? tr("Weiße Striche am Rand der 3D-Fläche") : tr`Diese Farbwelt hat keine Speed-Lines (nur „${FARBWELT.lavendel.name}“)`}>
+        <label class="e-schalter" title={info.speedLines ? "" : tr("Diese Farbwelt hat keine Speed-Lines")}>
           <input type="checkbox" data-testid="einst-speedlines" checked={info.speedLines && t.speedLines} disabled={!info.speedLines} onChange={(x) => themaSetzen({ speedLines: (x.currentTarget as HTMLInputElement).checked })} />
           <span class="e-schiene" aria-hidden="true" />
-          {info.speedLines && t.speedLines ? "an" : "aus"}
+          {info.speedLines && t.speedLines ? tr("an") : tr("aus")}
         </label>
       </Zeile>
-      <h4>Größe</h4>
-      <Zeile name="UI-Skalierung" hilfe="Das ganze Fenster größer oder kleiner – wie der Zoom im Browser">
+      <h4>{tr("Größe")}</h4>
+      <Zeile name={tr("UI-Skalierung")} hilfe={tr("Das ganze Fenster größer oder kleiner – wie der Zoom im Browser")}>
         <Wahl werte={UI_SKALIERUNG.stufen.map(String) as readonly string[]} wert={String(e.uiSkalierung)} setzen={(v) => einstellen("uiSkalierung", Number(v))} name={(v) => `${Math.round(Number(v) * 100)} %`} testid="einst-skalierung" />
       </Zeile>
-      <Zeile name="Schriftgröße" hilfe="Nur die Schrift – Leisten und Abstände bleiben">
+      <Zeile name={tr("Schriftgröße")} hilfe={tr("Nur die Schrift – Leisten und Abstände bleiben")}>
         <Wahl werte={SCHRIFT_GROESSE.stufen.map(String) as readonly string[]} wert={String(e.schriftGroesse)} setzen={(v) => einstellen("schriftGroesse", Number(v))} name={(v) => SCHRIFT_NAMEN[v] ?? `${Math.round(Number(v) * 100)} %`} testid="einst-schrift" />
       </Zeile>
-      <h4>Anordnung</h4>
-      <div class="e-maus" role="radiogroup" aria-label="Anordnung">
+      <h4>{tr("Anordnung")}</h4>
+      <div class="e-maus" role="radiogroup" aria-label={tr("Anordnung")}>
         {ANORDNUNG_LISTE.map((v) => (
           <button key={v.id} type="button" role="radio" aria-checked={anordnung === v.id} class={`e-preset${anordnung === v.id ? " an" : ""}`} data-testid={`einst-anordnung-${v.id}`} onClick={() => anordnungSetzen(v.id)}>
             <span class="e-p-name">{v.name}</span>
@@ -410,8 +432,8 @@ function Aussehen() {
           </button>
         ))}
       </div>
-      <h4>Maus-Navigation</h4>
-      <div class="e-maus" role="radiogroup" aria-label="Maus-Navigation">
+      <h4>{tr("Maus-Navigation")}</h4>
+      <div class="e-maus" role="radiogroup" aria-label={tr("Maus-Navigation")}>
         {MAUS_PRESETS.map((p) => (
           <button key={p} type="button" role="radio" aria-checked={maus === p} class={`e-preset${maus === p ? " an" : ""}`} data-testid={`einst-maus-${p}`} onClick={() => einstellen("maus", p)}>
             <span class="e-p-name">{PRESET_NAMEN[p].name}</span>
@@ -419,11 +441,11 @@ function Aussehen() {
           </button>
         ))}
       </div>
-      <h4>Fang</h4>
-      <Zeile name="Fangen" hilfe="Punkte, Schnitte, Kanten, Flächen und Hilfslinien – Strg hält den Fang an, auch beim Ziehen">
-        <Schalter k="fangen" text={e.fangen ? "an" : "aus (nur Raster)"} />
+      <h4>{tr("Fang")}</h4>
+      <Zeile name={tr("Fangen")} hilfe={tr("Punkte, Schnitte, Kanten, Flächen und Hilfslinien – Strg hält den Fang an, auch beim Ziehen")}>
+        <Schalter k="fangen" text={e.fangen ? tr("an") : tr("aus (nur Raster)")} />
       </Zeile>
-      <Zeile name="Fangarten" hilfe="Einzeln abschaltbar; ein Befehl kann sie weiter einschränken (Bohrung: nur Zentren)">
+      <Zeile name={tr("Fangarten")} hilfe={tr("Einzeln abschaltbar; ein Befehl kann sie weiter einschränken (Bohrung: nur Zentren)")}>
         <span class="e-haken-liste">
           {FANG_ARTEN.map((art) => (
             <label key={art} class="e-haken">
@@ -433,15 +455,15 @@ function Aussehen() {
                 checked={e.fangArten[art] !== false}
                 onChange={(x) => einstellen("fangArten", { ...e.fangArten, [art]: (x.currentTarget as HTMLInputElement).checked })}
               />
-              {art}
+              {fangName(art)}
             </label>
           ))}
         </span>
       </Zeile>
-      <Zeile name="Fangradius" hilfe="So nah muss der Zeiger an einem Punkt sein (6–30 px)">
+      <Zeile name={tr("Fangradius")} hilfe={tr("So nah muss der Zeiger an einem Punkt sein (6–30 px)")}>
         <Zahl k="fangRadius" einheit="px" />
       </Zeile>
-      <Zeile name="Fangschritt" hilfe="Gefangen wird in der Zeichenebene, relativ zu ihrem Ursprung">
+      <Zeile name={tr("Fangschritt")} hilfe={tr("Gefangen wird in der Zeichenebene, relativ zu ihrem Ursprung")}>
         <Zahl k="raster" einheit="mm" schritt={0.5} testid="einst-fang-raster" />
       </Zeile>
     </>
@@ -451,7 +473,7 @@ function Aussehen() {
 // ── Tastenkürzel ───────────────────────────────────────────────────────────────────────────────────────────────
 // Namen der Aktionen ohne Katalog-Eintrag (tastatur.ts AKTIONEN) – gemeinsam mit der Hilfe (Tastenkürzel-Abschnitt)
 export { AKTION_NAMEN };
-const EBENE_NAME: Record<Ebene, string> = { global: "immer", ansicht: "ohne Befehl", befehl: "im Befehl" };
+const EBENE_NAME: Record<Ebene, string> = { global: tr("immer"), ansicht: tr("ohne Befehl"), befehl: tr("im Befehl") };
 
 export interface TastenZeile {
   befehl: string;
@@ -514,31 +536,31 @@ function Tastenkuerzel() {
   return (
     <>
       <div class="e-tasten-kopf">
-        <input type="search" class="e-suche" placeholder="Befehl oder Taste suchen …" value={suche} onInput={(e) => setSuche((e.currentTarget as HTMLInputElement).value)} data-testid="einst-tasten-suche" />
-        <span class="e-hilfe">Klick auf die Taste, dann die neue drücken · Esc bricht ab</span>
+        <input type="search" class="e-suche" placeholder={tr("Befehl oder Taste suchen …")} value={suche} onInput={(e) => setSuche((e.currentTarget as HTMLInputElement).value)} data-testid="einst-tasten-suche" />
+        <span class="e-hilfe">{tr("Klick auf die Taste, dann die neue drücken · Esc bricht ab")}</span>
       </div>
       {erfasst && erfasst.taste !== null && (
         <div class="e-konflikt" role="alert" data-testid="einst-konflikt">
           <span>
-            <b>{tasteAnzeige(erfasst.taste)}</b> gehört schon {erfasst.konflikte.map((k) => konfliktText(k, erfasst.zeile)).join(", ")}.
+            <b>{tasteAnzeige(erfasst.taste)}</b> {tr("gehört schon")} {erfasst.konflikte.map((k) => konfliktText(k, erfasst.zeile)).join(", ")}.
           </span>
           {erfasst.konflikte.some((k) => k.a.ebene === "befehl" || k.b.ebene === "befehl") ? (
-            <span class="e-hilfe">Tasten im Befehl (Enter, Esc, Tab, X/Y/Z) lassen sich nicht vergeben.</span>
+            <span class="e-hilfe">{tr("Tasten im Befehl (Enter, Esc, Tab, X/Y/Z) lassen sich nicht vergeben.")}</span>
           ) : (
             <button type="button" class="primaer" data-testid="einst-konflikt-ersetzen" onClick={() => {
                 const { befehl: b, ebene: eb } = erfasst.zeile;
                 tastenSetzen(erfasst.zuruecksetzen ? zuruecksetzenUebernehmen(eigene, b, eb) : tasteUebernehmen(eigene, b, eb, erfasst.taste!));
                 setErfasst(null);
               }}>
-              Dort entfernen und hier setzen
+              {tr("Dort entfernen und hier setzen")}
             </button>
           )}
           <button type="button" onClick={() => setErfasst(null)}>
-            Abbrechen
+            {tr("Abbrechen")}
           </button>
         </div>
       )}
-      <div class="e-tasten" role="table" aria-label="Tastenkürzel">
+      <div class="e-tasten" role="table" aria-label={tr("Tastenkürzel")}>
         {zeilen.map((z) => {
           const tasten = tastenFuer(wirksam, z.befehl, z.ebene);
           const eigen = eigene.some((x) => x.befehl === z.befehl && x.ebene === z.ebene);
@@ -553,17 +575,17 @@ function Tastenkuerzel() {
               </span>
               <span role="cell">
                 <button type="button" class={`e-t-taste${wartet ? " wartet" : ""}`} data-testid={`einst-taste-knopf-${z.befehl}`} onClick={() => setErfasst({ zeile: z, taste: null, konflikte: [] })}>
-                  {wartet ? "Taste drücken …" : tasten.length ? tasten.map((t) => <kbd key={t}>{tasteAnzeige(t)}</kbd>) : <span class="e-t-keine">—</span>}
+                  {wartet ? tr("Taste drücken …") : tasten.length ? tasten.map((t) => <kbd key={t}>{tasteAnzeige(t)}</kbd>) : <span class="e-t-keine">—</span>}
                 </button>
               </span>
               <span class="e-t-aktionen" role="cell">
                 {tasten.length > 0 && (
-                  <button type="button" class="e-klein" title="Keine Taste" onClick={() => tastenSetzen(tasteSetzen(eigene, z.befehl, z.ebene, ""))}>
+                  <button type="button" class="e-klein" title={tr("Keine Taste")} onClick={() => tastenSetzen(tasteSetzen(eigene, z.befehl, z.ebene, ""))}>
                     ✕
                   </button>
                 )}
                 {eigen && (
-                  <button type="button" class="e-klein" title="Standard" data-testid={`einst-taste-standard-${z.befehl}`} onClick={() => {
+                  <button type="button" class="e-klein" title={tr("Standard")} data-testid={`einst-taste-standard-${z.befehl}`} onClick={() => {
                       // Zurück auf den Standard nur ohne Konflikt – sonst dieselbe Rückfrage wie beim Belegen
                       const k = konflikteVon(tasteZuruecksetzen(eigene, z.befehl, z.ebene), z.befehl, z.ebene);
                       if (k.length === 0) tastenSetzen(tasteZuruecksetzen(eigene, z.befehl, z.ebene));
@@ -582,7 +604,7 @@ function Tastenkuerzel() {
 }
 
 // ── Fenster ────────────────────────────────────────────────────────────────────────────────────────────────────
-const RESET_TEXT: Record<Bereich, string | null> = { allgemein: "Allgemein zurücksetzen", aussehen: "Aussehen zurücksetzen", tasten: "Alle Tastenkürzel zurücksetzen", plugins: null };
+const RESET_TEXT: Record<Bereich, string | null> = { allgemein: tr("Allgemein zurücksetzen"), aussehen: tr("Aussehen zurücksetzen"), tasten: tr("Alle Tastenkürzel zurücksetzen"), plugins: null };
 
 export function EinstellungenFenster() {
   const bereich = einstellungenOffen.value;
@@ -614,7 +636,7 @@ export function EinstellungenFenster() {
       ref={fenster}
       class="rahmen-fenster einstellungen"
       role="dialog"
-      aria-label="Einstellungen"
+      aria-label={tr("Einstellungen")}
       tabIndex={-1}
       data-testid="einstellungen"
       style={pos ? { left: `${pos.x}px`, top: `${pos.y}px`, transform: "none" } : undefined}
@@ -626,13 +648,13 @@ export function EinstellungenFenster() {
       }}
     >
       <header class="e-kopf" onPointerDown={ziehen} onPointerMove={bewegen} onPointerUp={() => (zug.current = null)}>
-        <span class="e-titel">Einstellungen</span>
-        <button type="button" class="e-zu" onClick={schliessen} aria-label="Schließen" data-testid="einstellungen-zu">
+        <span class="e-titel">{tr("Einstellungen")}</span>
+        <button type="button" class="e-zu" onClick={schliessen} aria-label={tr("Schließen")} data-testid="einstellungen-zu">
           ✕
         </button>
       </header>
       <div class="e-koerper">
-        <nav class="e-bereiche" aria-label="Bereiche">
+        <nav class="e-bereiche" aria-label={tr("Bereiche")}>
           {BEREICHE.map((b) => (
             <button key={b.id} type="button" class={`${bereich === b.id ? "an" : ""}${b.unter ? " unter" : ""}`} data-testid={`einst-bereich-${b.id}`} onClick={() => (einstellungenOffen.value = b.id)}>
               {b.name}

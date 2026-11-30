@@ -3,6 +3,7 @@
 // dem Regal“ ist eine Kopie im Projekt. Dieses Modul liest und schreibt nur Dateien und prüft Namen, Größen und die
 // Form grob – die Oberfläche prüft den Inhalt streng mit dem Rezept-Schema, bevor irgendetwas davon läuft (Regal-Dateien
 // sind Daten wie fremde Projekte). Kein Electron-Import: der Hauptprozess und die Tests rufen dieselben Funktionen.
+const { tr } = require("./sprache.cjs");
 const fs = require("node:fs/promises");
 const { constants: K } = require("node:fs");
 const path = require("node:path");
@@ -25,7 +26,7 @@ class RegalFehler extends Error {
 }
 
 const pfadVon = (ordner, id) => {
-  if (!idGut(String(id))) throw new RegalFehler("params", `Regal-Id „${String(id).slice(0, 40)}“ ist ungültig (A–Z, a–z, 0–9, _ und - , höchstens 64 Zeichen, kein Gerätename wie nul/con)`);
+  if (!idGut(String(id))) throw new RegalFehler("params", tr`Regal-Id „${String(id).slice(0, 40)}“ ist ungültig (A–Z, a–z, 0–9, _ und - , höchstens 64 Zeichen, kein Gerätename wie nul/con)`);
   return path.join(ordner, `${id}.json`);
 };
 
@@ -46,21 +47,21 @@ async function dateiLesen(datei, id) {
   try {
     h = await fs.open(datei, LESEN);
   } catch (e) {
-    if (e.code === "ENOENT") throw new RegalFehler("nicht_gefunden", `Im Rezept-Regal gibt es „${id}“ nicht`);
-    if (e.code === "ELOOP" || e.code === "EMLINK") throw new RegalFehler("params", `Regal-Datei „${id}“ ist ein Verweis – nur normale Dateien`);
+    if (e.code === "ENOENT") throw new RegalFehler("nicht_gefunden", tr`Im Rezept-Regal gibt es „${id}“ nicht`);
+    if (e.code === "ELOOP" || e.code === "EMLINK") throw new RegalFehler("params", tr`Regal-Datei „${id}“ ist ein Verweis – nur normale Dateien`);
     throw e;
   }
   try {
     const st = await h.stat();
-    if (!st.isFile()) throw new RegalFehler("params", `Regal-Datei „${id}“ ist keine normale Datei`);
-    if (st.size > MAX_BYTES) throw new RegalFehler("zu_gross", `Regal-Datei „${id}“ ist über ${MAX_BYTES / 1024} KB`);
+    if (!st.isFile()) throw new RegalFehler("params", tr`Regal-Datei „${id}“ ist keine normale Datei`);
+    if (st.size > MAX_BYTES) throw new RegalFehler("zu_gross", tr`Regal-Datei „${id}“ ist über ${MAX_BYTES / 1024} KB`);
     const puffer = Buffer.alloc(MAX_BYTES + 1);
     let n = 0;
     for (;;) {
       const { bytesRead } = await h.read(puffer, n, puffer.length - n, n);
       if (!bytesRead) break;
       n += bytesRead;
-      if (n > MAX_BYTES) throw new RegalFehler("zu_gross", `Regal-Datei „${id}“ ist über ${MAX_BYTES / 1024} KB`);
+      if (n > MAX_BYTES) throw new RegalFehler("zu_gross", tr`Regal-Datei „${id}“ ist über ${MAX_BYTES / 1024} KB`);
     }
     return puffer.subarray(0, n).toString("utf8");
   } finally {
@@ -79,13 +80,13 @@ async function liste(ordner) {
         text = await dateiLesen(path.join(ordner, n), id);
       } catch (e) {
         if (e instanceof RegalFehler && e.code === "zu_gross") {
-          aus.push({ id, name: id, parameter: [], ungueltig: `über ${MAX_BYTES / 1024} KB` });
+          aus.push({ id, name: id, parameter: [], ungueltig: tr`über ${MAX_BYTES / 1024} KB` });
           continue;
         }
         throw e;
       }
       const r = JSON.parse(text);
-      if (!r || typeof r !== "object" || typeof r.name !== "string") throw new Error("kein Rezept");
+      if (!r || typeof r !== "object" || typeof r.name !== "string") throw new Error(tr("kein Rezept"));
       aus.push({
         id,
         name: r.name.slice(0, 80),
@@ -109,19 +110,19 @@ async function lesen(ordner, id) {
 async function schreiben(ordner, id, text, ueberschreiben) {
   const ziel = pfadVon(ordner, id);
   const bytes = Buffer.byteLength(text, "utf8");
-  if (bytes > MAX_BYTES) throw new RegalFehler("zu_gross", `Rezept über ${MAX_BYTES / 1024} KB`);
+  if (bytes > MAX_BYTES) throw new RegalFehler("zu_gross", tr`Rezept über ${MAX_BYTES / 1024} KB`);
   let neu;
   try {
     neu = JSON.parse(text);
   } catch {
-    throw new RegalFehler("params", "Rezept ist kein gültiges JSON");
+    throw new RegalFehler("params", tr("Rezept ist kein gültiges JSON"));
   }
-  if (!neu || typeof neu !== "object" || typeof neu.name !== "string") throw new RegalFehler("params", "Rezept ohne Namen");
+  if (!neu || typeof neu !== "object" || typeof neu.name !== "string") throw new RegalFehler("params", tr("Rezept ohne Namen"));
   const vorhanden = await liste(ordner);
   const gleich = vorhanden.filter((v) => v.name === neu.name && v.id !== id);
   const selbst = vorhanden.some((v) => v.id === id);
-  if ((gleich.length || selbst) && !ueberschreiben) throw new RegalFehler("datei_existiert", `Im Rezept-Regal gibt es „${neu.name}“ schon – ersetzen nur mit ueberschreiben: true`);
-  if (!selbst && !gleich.length && vorhanden.length >= MAX_DATEIEN) throw new RegalFehler("zu_gross", `Das Rezept-Regal fasst höchstens ${MAX_DATEIEN} Rezepte`);
+  if ((gleich.length || selbst) && !ueberschreiben) throw new RegalFehler("datei_existiert", tr`Im Rezept-Regal gibt es „${neu.name}“ schon – ersetzen nur mit ueberschreiben: true`);
+  if (!selbst && !gleich.length && vorhanden.length >= MAX_DATEIEN) throw new RegalFehler("zu_gross", tr`Das Rezept-Regal fasst höchstens ${MAX_DATEIEN} Rezepte`);
   await ordnerAnlegen(ordner);
   await atomarSchreiben(ziel, text);
   for (const g of gleich) await fs.rm(path.join(ordner, `${g.id}.json`), { force: true });

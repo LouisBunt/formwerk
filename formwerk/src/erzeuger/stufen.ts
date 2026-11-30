@@ -22,6 +22,7 @@ import { type Anforderung, type Antwort, type Ausfuehrung, type FeldWert, type I
 import type { KernV2 } from "../kern2/protokoll.ts";
 import { erzeugerAusfuehrung, erzeugerLauf } from "./ablauf.ts";
 import type { BauErgebnis, BauOptionen, BeliebigerErzeuger, ErzeugerDef, Parameter, PlanErgebnis } from "./typen.ts";
+import { tr } from "../sprache/sprache.ts";
 
 export const VORSCHAU_GRUPPE = "vorschau";
 export const VORSCHAU_RECHNEN = "rechnen";
@@ -29,11 +30,11 @@ export const VORSCHAU_TASTE = "v";
 
 export const vorschauGruppe = (): WahlGruppe => ({
   id: VORSCHAU_GRUPPE,
-  name: "Vorschau",
-  optionen: [{ wert: VORSCHAU_RECHNEN, name: "Körper rechnen", taste: VORSCHAU_TASTE, hinweis: "Die Vorschau zeigt nur den Umriss (WASM-Kern bzw. großes Teil) – V baut den Körper einmal, Enter baut ihn immer" }],
+  name: tr("Vorschau"),
+  optionen: [{ wert: VORSCHAU_RECHNEN, name: tr("Körper rechnen"), taste: VORSCHAU_TASTE, hinweis: tr("Die Vorschau zeigt nur den Umriss (WASM-Kern bzw. großes Teil) – V baut den Körper einmal, Enter baut ihn immer") }],
 });
 
-export const UMRISS_INFO: InfoZeile = { name: "Vorschau", wert: "nur Umriss – V rechnet den Körper, Enter baut ihn" };
+export const UMRISS_INFO: InfoZeile = { name: tr("Vorschau"), wert: tr("nur Umriss – V rechnet den Körper, Enter baut ihn") };
 
 // Tests: Kern-Art übersteuern („wasm“ = nur Umriss bis V, „nativ“ = Budget) – null = Kern fragen (status.kern)
 let erzwungen: "nativ" | "wasm" | null = null;

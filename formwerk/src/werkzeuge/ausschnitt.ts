@@ -42,6 +42,7 @@ import {
   ganzeHoehe,
   gleicheMasse,
   GRUPPE_NAME,
+  istAusschnittGruppe,
   hinweisFrage1,
   hinweisFrage2,
   istAusschnitt,
@@ -67,10 +68,11 @@ import {
 import { boxSchneiden, flaechenHuellen, inWelt, type SchnittErgebnis } from "./boxschnitt.ts";
 import { anwenden } from "./mathe.ts";
 import { inGefuehrt } from "../befehle/fassung.ts";
+import { inAllenSprachen, tr } from "../sprache/sprache.ts";
 
 // Die Werkstatt behält ihr Wort („Netz“), „Geführt“ sagt „STL-Teil“ (befehle/fassung.ts) – der Wächter für die
 // Alltagssprache liest diese Konstante nicht
-const WERKSTATT_TEXTE = { netz: " · Netz" } as const;
+const WERKSTATT_TEXTE = { netz: tr(" · Netz") } as const;
 
 // Test-Haken: vorVersuch läuft vor jedem Schnitt-Versuch (darf werfen, z. B. geometrie_fehlgeschlagen)
 export const ausschnittHaken: { vorVersuch?: (versuch: 0 | 1, quelle: string) => void } = {};
@@ -178,7 +180,7 @@ async function ausschnitt(k: Kontext) {
           h = await inWelt(kern, x.handle, x.platzierung, { signal: k.signal, belegen: (y) => k.belegen(y) });
         } catch (e) {
           if (istAbbruch(e, k) || (e as { code?: unknown }).code !== "ungueltige_eingabe") throw e;
-          return { fehler: `„${x.name}“ übersprungen (ungleichmäßig skaliert)` };
+          return { fehler: tr`„${x.name}“ übersprungen (ungleichmäßig skaliert)` };
         }
         const original = h === x.handle;
         const info = original ? await lokalInfo(kern, h) : await kern.anfrage("info", { handle: h }, o());
@@ -283,7 +285,7 @@ async function ausschnitt(k: Kontext) {
         const b = netzHuelle(r.netz);
         if (!b) continue;
         const quellVolumen = Math.abs((await netzDienst().anfrage("masse", { netz: x.netz }, o())).volumen);
-        roh.push({ art: "netz", quelle: x, netz: r.netz, box: b, volumen: r.volumen, quellVolumen, warnungen: r.teile > 1 ? [`„${x.name}“ zerfällt in ${r.teile} Teile`] : [] });
+        roh.push({ art: "netz", quelle: x, netz: r.netz, box: b, volumen: r.volumen, quellVolumen, warnungen: r.teile > 1 ? [tr`„${x.name}“ zerfällt in ${r.teile} Teile`] : [] });
         continue;
       }
       const w = await welt(x);
@@ -296,11 +298,11 @@ async function ausschnitt(k: Kontext) {
       const r = await schneiden(w, qp);
       if (!r.handle) continue;
       const warnungen: string[] = [];
-      if (r.wiederholt) warnungen.push(`Schnitt mit ${zahl(0.05)} mm Versatz wiederholt`);
-      if (r.info.koerper > 1) warnungen.push(`„${x.name}“ zerfällt in ${r.info.koerper} Teile`);
+      if (r.wiederholt) warnungen.push(tr`Schnitt mit ${zahl(0.05)} mm Versatz wiederholt`);
+      if (r.info.koerper > 1) warnungen.push(tr`„${x.name}“ zerfällt in ${r.info.koerper} Teile`);
       roh.push({ art: "koerper", quelle: x, handle: r.handle, qp, wiederholt: r.wiederholt, box: { min: [...r.info.min], max: [...r.info.max] }, volumen: r.info.volumen, quellVolumen: w.info.volumen, warnungen });
     }
-    if (!roh.length) return leer(uebersprungen[0] ?? "Box trifft keinen Körper", uebersprungen);
+    if (!roh.length) return leer(uebersprungen[0] ?? tr("Box trifft keinen Körper"), uebersprungen);
     // Paar-Prüfung in Welt (wo die Stücke herkommen), B-Rep, höchstens 4 Quellen
     const paare: string[] = [];
     const vorne = roh.filter((x): x is Extract<StueckRoh, { art: "koerper" }> => x.art === "koerper").slice(0, PAAR_MAX);
@@ -308,7 +310,7 @@ async function ausschnitt(k: Kontext) {
       for (let b = a + 1; b < vorne.length; b++) {
         if (!ueberlappen(vorne[a].box, vorne[b].box)) continue;
         const v = await ueberschneidung(vorne[a].handle, vorne[b].handle);
-        if (v > DURCHDRINGUNG) paare.push(`„${vorne[a].quelle.name}“ und „${vorne[b].quelle.name}“ überschneiden sich (${zahl(v, v < 10 ? 2 : 0)} mm³)`);
+        if (v > DURCHDRINGUNG) paare.push(tr`„${vorne[a].quelle.name}“ und „${vorne[b].quelle.name}“ überschneiden sich (${zahl(v, v < 10 ? 2 : 0)} mm³)`);
       }
     const matrizen = ablage(await szeneBox(), roh.map((x) => ({ id: x.quelle.id, box: x.box })));
     const stuecke = roh.map((x, i) => ({ ...x, platzierung: matrizen[i] }) as Stueck);
@@ -348,7 +350,7 @@ async function ausschnitt(k: Kontext) {
       e = await rechnen(s);
     } catch (f) {
       if (istAbbruch(f, k) || !hatCode(f)) throw f;
-      const text = `Schnitt ging nicht: ${fehlerText(f)} – der letzte gültige Ausschnitt bleibt`;
+      const text = tr`Schnitt ging nicht: ${fehlerText(f)} – der letzte gültige Ausschnitt bleibt`;
       meldung.value = { text, art: "fehler" };
       return (k.ablehnen(text), false);
     }
@@ -402,7 +404,7 @@ async function ausschnitt(k: Kontext) {
         continue;
       case "werte": {
         if (!e || !s.box) {
-          k.ablehnen("Erst die Stelle anklicken");
+          k.ablehnen(tr("Erst die Stelle anklicken"));
           continue;
         }
         // der Nutzer bestätigt die angezeigten Maße → fertig (Skripte sagen „fertig“ ausdrücklich)
@@ -411,7 +413,7 @@ async function ausschnitt(k: Kontext) {
           continue;
         }
         if (!a.werte.every((v) => Number.isFinite(v) && v > 0)) {
-          k.ablehnen("Maße müssen größer als 0 sein");
+          k.ablehnen(tr("Maße müssen größer als 0 sein"));
           continue;
         }
         await versuchen({ ...s, box: boxMitMassen(s.box, a.werte), bearbeitet: true });
@@ -419,18 +421,18 @@ async function ausschnitt(k: Kontext) {
       }
       case "wahl": {
         if (!e || !s.box) {
-          k.ablehnen("Erst die Stelle anklicken");
+          k.ablehnen(tr("Erst die Stelle anklicken"));
           continue;
         }
         if (a.gruppe === undefined) {
           if (a.wert === "hoehe") await versuchen({ ...s, box: ganzeHoehe(s.box, await quellenHuellen(e)), bearbeitet: true });
-          else k.ablehnen(`Option „${a.wert}“ gibt es hier nicht`);
+          else k.ablehnen(tr`Option „${a.wert}“ gibt es hier nicht`);
           continue;
         }
         if (a.gruppe === "rand") {
           const r = Number(a.wert);
           if (!(r >= 0 && r <= 20)) {
-            k.ablehnen(`Rand „${a.wert}“ geht nicht (0 … 20 mm)`);
+            k.ablehnen(tr`Rand „${a.wert}“ geht nicht (0 … 20 mm)`);
             continue;
           }
           const n = { ...s, rand: r };
@@ -440,18 +442,18 @@ async function ausschnitt(k: Kontext) {
           } else await versuchen({ ...n, box: wachsen(s.box, r - s.rand) });
           continue;
         }
-        k.ablehnen(`„${a.gruppe}=${a.wert}“ gibt es hier nicht`);
+        k.ablehnen(tr`„${a.gruppe}=${a.wert}“ gibt es hier nicht`);
         continue;
       }
       case "fertig":
         if (!e) {
-          k.ablehnen("Erst die Stelle anklicken");
+          k.ablehnen(tr("Erst die Stelle anklicken"));
           continue;
         }
         if (fertig(e)) return;
         continue;
       default:
-        k.ablehnen("Diese Eingabe passt hier nicht");
+        k.ablehnen(tr("Diese Eingabe passt hier nicht"));
     }
   }
 
@@ -472,26 +474,26 @@ async function ausschnitt(k: Kontext) {
 
   // ── Fragen ──
   function frage1(): Omit<Anforderung, "beantworten"> {
-    return { hinweis: hinweisFrage1, punkt: true, felder: [], fertigErlaubt: false, fang: [...FANG_FILTER], info: [{ wert: "Löst eine Stelle als eigenes Teil heraus – z. B. um eine Passung zu prüfen" }] };
+    return { hinweis: hinweisFrage1, punkt: true, felder: [], fertigErlaubt: false, fang: [...FANG_FILTER], info: [{ wert: tr("Löst eine Stelle als eigenes Teil heraus – z. B. um eine Passung zu prüfen") }] };
   }
   function frage2(e: Ergebnis): Omit<Anforderung, "beantworten"> {
     const s = e.stand, box = s.box!;
     const g = box.max.map((v, i) => Math.round((v - box.min[i]) * 100) / 100);
     const feld = (name: string, i: number) => ({ name, einheit: "mm" as const, wert: g[i], leer: g[i] });
-    const gruppen: WahlGruppe[] = [{ id: "rand", name: "Rand", taste: "r", ort: "seite", kompakt: true, optionen: randOptionen().map((r) => opt(String(r), `${zahl(r)} mm`, String(s.rand))) }];
-    const wahl: (WahlOption & { taste: string })[] = [{ wert: "hoehe", name: "Ganze Höhe", taste: "h", hinweis: "Box-Z = Höhe der getroffenen Körper ± 1 mm" }];
-    return { hinweis: hinweisFrage2(box), punkt: true, felder: [feld("Breite", 0), feld("Tiefe", 1), feld("Höhe", 2)], fertigErlaubt: true, gruppen, wahl, fang: [...FANG_FILTER], info: infoZeilen(e) };
+    const gruppen: WahlGruppe[] = [{ id: "rand", name: tr("Rand"), taste: "r", ort: "seite", kompakt: true, optionen: randOptionen().map((r) => opt(String(r), `${zahl(r)} mm`, String(s.rand))) }];
+    const wahl: (WahlOption & { taste: string })[] = [{ wert: "hoehe", name: tr("Ganze Höhe"), taste: "h", hinweis: tr("Box-Z = Höhe der getroffenen Körper ± 1 mm") }];
+    return { hinweis: hinweisFrage2(box), punkt: true, felder: [feld(tr("Breite"), 0), feld(tr("Tiefe"), 1), feld(tr("Höhe"), 2)], fertigErlaubt: true, gruppen, wahl, fang: [...FANG_FILTER], info: infoZeilen(e) };
   }
   function infoZeilen(e: Ergebnis): InfoZeile[] {
     const s = e.stand;
-    const z: InfoZeile[] = [{ name: "Box", wert: boxZeile(s.box!, s.rand) }];
-    if (e.stuecke.length) z.push({ name: "Getroffen", wert: e.stuecke.map((x) => x.quelle.name).join(", ") });
+    const z: InfoZeile[] = [{ name: tr("Box"), wert: boxZeile(s.box!, s.rand) }];
+    if (e.stuecke.length) z.push({ name: tr("Getroffen"), wert: e.stuecke.map((x) => x.quelle.name).join(", ") });
     for (const x of e.stuecke) {
-      z.push({ name: x.quelle.name, wert: `${volumenText(x.volumen)}${x.art === "netz" ? (inGefuehrt() ? " · STL-Teil" : WERKSTATT_TEXTE.netz) : ""}` });
-      for (const w of x.warnungen) z.push({ name: "Warnung", wert: w });
+      z.push({ name: x.quelle.name, wert: `${volumenText(x.volumen)}${x.art === "netz" ? (inGefuehrt() ? tr(" · STL-Teil") : WERKSTATT_TEXTE.netz) : ""}` });
+      for (const w of x.warnungen) z.push({ name: tr("Warnung"), wert: w });
     }
-    if (e.leer !== null) z.push({ name: "Warnung", wert: `${e.leer} – Stelle anklicken oder Maße ändern` });
-    for (const w of [...e.paare, ...e.uebersprungen]) z.push({ name: "Warnung", wert: w });
+    if (e.leer !== null) z.push({ name: tr("Warnung"), wert: tr`${e.leer} – Stelle anklicken oder Maße ändern` });
+    for (const w of [...e.paare, ...e.uebersprungen]) z.push({ name: tr("Warnung"), wert: w });
     return z;
   }
 
@@ -500,7 +502,7 @@ async function ausschnitt(k: Kontext) {
     if (e.leer !== null) return (k.ablehnen(e.leer), false);
     const z = k.zustand();
     let szene: Szene = z.szene;
-    let gruppe = szene.gruppen.find((g) => g.name === GRUPPE_NAME);
+    let gruppe = szene.gruppen.find((g) => istAusschnittGruppe(g.name));
     if (!gruppe) {
       gruppe = { id: neueId("g"), name: GRUPPE_NAME, offen: false };
       szene = { ...szene, gruppen: [...szene.gruppen, gruppe] };
@@ -508,7 +510,7 @@ async function ausschnitt(k: Kontext) {
     const n = naechsteNummer(szene);
     const ids: string[] = [];
     for (const x of e.stuecke) {
-      const name = `Ausschnitt ${n} · ${x.quelle.name}`.slice(0, 200);
+      const name = tr`Ausschnitt ${n} · ${x.quelle.name}`.slice(0, 200);
       const objekt: SzObjekt =
         x.art === "koerper"
           ? { id: neueId(), name, art: "koerper", handle: x.handle, platzierung: x.platzierung, sichtbar: true, gesperrt: false, druckbar: true, flaechenFarben: [], gruppe: gruppe.id }
@@ -516,9 +518,9 @@ async function ausschnitt(k: Kontext) {
       szene = mitObjekt(szene, objekt);
       ids.push(objekt.id);
     }
-    k.uebernehmen(`Ausschnitt (${ids.length} ${ids.length === 1 ? "Teil" : "Teile"})`, { szene, auswahl: { objekte: ids, teile: [] } });
+    k.uebernehmen(tr`Ausschnitt (${ids.length} ${ids.length === 1 ? tr("Teil") : tr("Teile")})`, { szene, auswahl: { objekte: ids, teile: [] } });
     const v = e.stuecke.reduce((a, x) => a + x.volumen, 0);
-    meldung.value = { text: `Ausschnitt: ${ids.length} ${ids.length === 1 ? "Teil" : "Teile"} · ${volumenText(v)} – Strg+E exportiert die Auswahl`, art: "info" };
+    meldung.value = { text: tr`Ausschnitt: ${ids.length} ${ids.length === 1 ? tr("Teil") : tr("Teile")} · ${volumenText(v)} – Strg+E exportiert die Auswahl`, art: "info" };
     return true;
   }
 }
@@ -526,11 +528,15 @@ async function ausschnitt(k: Kontext) {
 const opt = (wert: string, name: string, gewaehlt: string): WahlOption => ({ wert, name, ...(wert === gewaehlt && { an: true }) });
 
 // „Ausschnitt n“: eine Nummer je Lauf, alle Stücke eines Laufs teilen sie
+const NUMMER_MUSTER = inAllenSprachen("Ausschnitt {0} · {1}").map((v) => new RegExp(`^${v.slice(0, v.indexOf("{0}")).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(\\d+)`));
 function naechsteNummer(s: Szene): number {
   let n = 0;
   for (const o of s.objekte.values()) {
-    const m = /^Ausschnitt (\d+) · /.exec(o.name);
-    if (m) n = Math.max(n, Number(m[1]));
+    // in jeder Sprache: ein deutsch gespeichertes Projekt zählt in einer englischen Sitzung weiter und umgekehrt
+    for (const muster of NUMMER_MUSTER) {
+      const m = muster.exec(o.name);
+      if (m) n = Math.max(n, Number(m[1]));
+    }
   }
   return n + 1;
 }
@@ -543,13 +549,13 @@ async function entfernen(k: Kontext) {
   const gruppen = ausschnittGruppen(z.szene);
   const ids = [...z.szene.objekte.values()].filter((x) => istAusschnitt(x, gruppen)).map((x) => x.id);
   if (!ids.length && !gruppen.size) {
-    meldung.value = { text: "Keine Ausschnitte in der Szene", art: "info" };
+    meldung.value = { text: tr("Keine Ausschnitte in der Szene"), art: "info" };
     return;
   }
   const ohne = ohneObjekte(z.szene, ids);
   const szene: Szene = { ...ohne, gruppen: ohne.gruppen.filter((g) => !gruppen.has(g.id)).map((g) => (g.eltern && gruppen.has(g.eltern) ? { ...g, eltern: undefined } : g)) };
-  k.uebernehmen(`Ausschnitte entfernen (${ids.length})`, { szene, auswahl: auswahlBereinigen(szene, z.auswahl) });
-  meldung.value = { text: `${ids.length} Ausschnitt${ids.length === 1 ? "" : "e"} entfernt`, art: "info" };
+  k.uebernehmen(tr`Ausschnitte entfernen (${ids.length})`, { szene, auswahl: auswahlBereinigen(szene, z.auswahl) });
+  meldung.value = { text: tr`${ids.length} Ausschnitt${ids.length === 1 ? "" : "e"} entfernt`, art: "info" };
 }
 
 let angemeldet = false;

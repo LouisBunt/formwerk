@@ -16,6 +16,7 @@ import type { KantenInfo, Vec3 } from "../kern2/protokoll.ts";
 import type { LochSystem } from "./bohrgeometrie.ts";
 import { laenge, minus, punkt } from "./mathe.ts";
 import { type StrahlNetz, strahlTreffer, type Treffer } from "./strahl.ts";
+import { tr } from "../sprache/sprache.ts";
 
 // null: Die Achse beginnt im Material (der Normalfall – strahl.ts rechnet) oder trifft gar nichts (offenes Netz).
 // fehler: Sie beginnt über einem Loch, die Wand daneben ließ sich aber nicht messen – lieber „Tiefe tippen“ als
@@ -26,7 +27,7 @@ const MITTE_MM = 0.05; // so nah muss eine Kreismitte an der Lochmitte liegen (w
 const RAND_MM = 0.25; // Abstand der Messstrahlen vom Lochrand: Netz-Sehnen liegen innerhalb des Kreises, also sicher im Material
 const STEIGUNG_MAX = 4; // wie strahl.ts: steiler gilt als streifend
 
-const NICHT_MESSBAR = "Die Lochmitte liegt über einem vorhandenen Loch, die Wand daneben ließ sich nicht messen – Tiefe tippen";
+const NICHT_MESSBAR = tr("Die Lochmitte liegt über einem vorhandenen Loch, die Wand daneben ließ sich nicht messen – Tiefe tippen");
 
 export function wandUeberLoch(netz: StrahlNetz, kanten: readonly KantenInfo[], sys: LochSystem, radius: number, n = 12): UeberLoch {
   const achse = strahlTreffer(netz, sys.ursprung, sys.achse);

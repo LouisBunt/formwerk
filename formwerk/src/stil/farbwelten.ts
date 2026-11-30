@@ -11,6 +11,7 @@
 // Rein (kein DOM): Tests und Oberfläche lesen dieselbe Tabelle.
 
 import { type EigeneWelt, type FarbweltId, FARBWELT_STANDARD, FARBWELTEN, type ThemaDaten } from "../daten/schema.ts";
+import { tr } from "../sprache/sprache.ts";
 
 export interface Farbwelt {
   id: FarbweltId;
@@ -90,27 +91,27 @@ const ROT: Record<string, string> = {
 
 export const FARBWELT: Readonly<Record<FarbweltId, Farbwelt>> = Object.freeze({
   lavendel: {
-    id: "lavendel", name: "Schwarz & Lavendel", text: "Schwarz und Grau, Lavendel als Akzent, Speed-Lines am Rand der 3D-Fläche",
+    id: "lavendel", name: tr("Schwarz & Lavendel"), text: tr("Schwarz und Grau, Lavendel als Akzent, Speed-Lines am Rand der 3D-Fläche"),
     tokens: Object.freeze(LAVENDEL), hintergruende: ["#000000", "#1a1a1a", "#2e2e2e", "#14123f"], speedLines: true, wortmarke: "graffiti", hell: false, erhaben: true,
     muster: { flaeche: "#0d0d0d", hintergrund: "#000000", akzent: "#5a4cff" },
   },
   midnight: {
-    id: "midnight", name: "Violett", text: "Das frühere Midnight mit violettem Akzent",
+    id: "midnight", name: tr("Violett"), text: tr("Das frühere Midnight mit violettem Akzent"),
     tokens: Object.freeze({ "--dim": "#858585", "--knopf-primaer-grund": "#994de1" }), hintergruende: ["#080a0d", "#0e1114", "#1a1226"], speedLines: false, wortmarke: "raute", hell: false, erhaben: false, // Knopf: Weiß auf #a855f7 nur 3,96:1
     muster: { flaeche: "#0e1114", hintergrund: "#080a0d", akzent: "#a855f7" },
   },
   hell: {
-    id: "hell", name: "Hell", text: "Helle Flächen, dunkle Schrift, Violett als Akzent",
+    id: "hell", name: tr("Hell"), text: tr("Helle Flächen, dunkle Schrift, Violett als Akzent"),
     tokens: Object.freeze(HELL), hintergruende: ["#dfe3e8", "#eceef2", "#ffffff"], speedLines: false, wortmarke: "raute", hell: true, erhaben: false,
     muster: { flaeche: "#f4f5f7", hintergrund: "#dfe3e8", akzent: "#7c3aed" },
   },
   orange: {
-    id: "orange", name: "Schwarz & Orange", text: "Schwarz mit Orange als Akzent",
+    id: "orange", name: tr("Schwarz & Orange"), text: tr("Schwarz mit Orange als Akzent"),
     tokens: Object.freeze(ORANGE), hintergruende: ["#0b0a09", "#14110d", "#1f1206"], speedLines: false, wortmarke: "raute", hell: false, erhaben: false,
     muster: { flaeche: "#121212", hintergrund: "#0b0a09", akzent: "#ff7a00" },
   },
   rot: {
-    id: "rot", name: "Schwarz & Rot", text: "Schwarz mit kräftigem Rot als Akzent",
+    id: "rot", name: tr("Schwarz & Rot"), text: tr("Schwarz mit kräftigem Rot als Akzent"),
     tokens: Object.freeze(ROT), hintergruende: ["#0a0a0a", "#141414", "#1e0a0b"], speedLines: false, wortmarke: "raute", hell: false, erhaben: false,
     muster: { flaeche: "#111111", hintergrund: "#0a0a0a", akzent: "#e3262f" },
   },
@@ -242,7 +243,7 @@ export function eigeneFarbwelt(e: EigeneWelt): Farbwelt {
     ...(hell && { "--agent-text": "#5b21b6", "--agent-bg": "rgba(139, 92, 246, .12)", "--agent-rand": "rgba(109, 40, 217, .55)", "--ansicht-skizze-frei": "#0369a1", "--ansicht-skizze-fest": "#15181d", "--ansicht-fehler": "#dc2626", "--ansicht-koerper": "#9aa3b2", "--ansicht-kante": "#3d4550" }),
   };
   return {
-    id: FARBWELT_STANDARD, name: e.name, text: `Eigene Welt: Grundton ${e.grundton}${g !== e.grundton ? ` (für lesbare Schrift ${g})` : ""}, Akzent ${e.akzent}`, tokens: Object.freeze(tokens),
+    id: FARBWELT_STANDARD, name: e.name, text: tr`Eigene Welt: Grundton ${e.grundton}${g !== e.grundton ? tr` (für lesbare Schrift ${g})` : ""}, Akzent ${e.akzent}`, tokens: Object.freeze(tokens),
     hintergruende: [flaechen["--void"], g, mischen(e.akzent, weg, 0.85)], speedLines: false, wortmarke: "raute", hell, erhaben: false,
     muster: { flaeche: g, hintergrund: flaechen["--void"], akzent: e.akzent },
   };

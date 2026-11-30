@@ -56,7 +56,7 @@ das Objekt `fw` und, solange es baut, den Kern. Netz, Dateien und Programme des 
   Schriften oder ein eigenes Panel. Das alles gibt es in einer Zelle nicht; solche Werkzeuge entstehen als Befehl im
   Programm ([`skills/formwerk-befehle`](../skills/formwerk-befehle/SKILL.md)).
 - Fehlt dem Kern eine Operation, die dein Plugin braucht, eröffne zuerst ein Issue. Neue Kern-Operationen sind ein
-  geschützter Bereich ([CONTRIBUTING.md](../CONTRIBUTING.md#geschützte-bereiche)).
+  geschützter Bereich ([CONTRIBUTING.md](../CONTRIBUTING.md#protected-areas)).
 
 ## Erste Schritte
 

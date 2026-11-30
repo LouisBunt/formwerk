@@ -14,6 +14,7 @@ import { infoLeser, infosHalten } from "../infos.ts";
 import { zustand } from "../zustand.ts";
 import { objektWaehlen } from "./Seiten.tsx";
 import { objektSymbol } from "./symbole.ts";
+import { tr } from "../../sprache/sprache.ts";
 
 type MassObjekt = Extract<SzObjekt, { art: "mass" }>;
 export const masseVon = (objekte: ReadonlyMap<string, SzObjekt>): MassObjekt[] => [...objekte.values()].filter((o): o is MassObjekt => o.art === "mass");
@@ -36,9 +37,9 @@ export function MessenPanel() {
     <section class="messen-panel" data-testid="messen-panel">
       {wert && (
         <div class="mp-wert" data-testid="messen-wert">
-          <span class="mp-titel">ZULETZT GEMESSEN{wert.quelle === "fern" ? ` · ${wert.client ?? "ferngesteuert"}` : ""}</span>
+          <span class="mp-titel">{tr("ZULETZT GEMESSEN")}{wert.quelle === "fern" ? ` · ${wert.client ?? tr("ferngesteuert")}` : ""}</span>
           <span class="mp-text">{wert.text}</span>
-          <button type="button" class="e-weg" title="Messwert ausblenden" aria-label="Messwert ausblenden" data-testid="messen-wert-weg" onClick={() => (letzterMesswert.value = null)}>
+          <button type="button" class="e-weg" title={tr("Messwert ausblenden")} aria-label={tr("Messwert ausblenden")} data-testid="messen-wert-weg" onClick={() => (letzterMesswert.value = null)}>
             ×
           </button>
         </div>
@@ -46,20 +47,20 @@ export function MessenPanel() {
       {masse.length > 0 && (
         <>
           <div class="sb-titel">
-            MASSE <span class="zahl">{masse.length}</span>
+            {tr("MASSE")} <span class="zahl">{masse.length}</span>
           </div>
           <ul class="mp-liste">
             {masse.map((m) => {
               const jetzt = massMessen(z.szene.objekte, m, (o) => info(o.handle) ?? null);
-              const text = jetzt === "warten" ? "…" : jetzt ? massText(jetzt.massArt, jetzt.wert) : "nicht messbar";
-              const warn = jetzt === null ? "Die Teile passen nicht mehr (z. B. nicht mehr parallel) oder der Körper ist ausgeblendet" : jetzt !== "warten" && jetzt.verloren ? jetzt.grund : undefined;
+              const text = jetzt === "warten" ? "…" : jetzt ? massText(jetzt.massArt, jetzt.wert) : tr("nicht messbar");
+              const warn = jetzt === null ? tr("Die Teile passen nicht mehr (z. B. nicht mehr parallel) oder der Körper ist ausgeblendet") : jetzt !== "warten" && jetzt.verloren ? jetzt.grund : undefined;
               const aenderbar = jetzt && jetzt !== "warten" && jetzt.aenderbar && !fern;
               return (
                 <li
                   key={m.id}
                   class={`o-zeile mp-zeile${z.auswahl.objekte.includes(m.id) ? " gewaehlt" : ""}${warn ? " warn" : ""}`}
                   data-testid={`messen-mass-${m.id}`}
-                  title={warn ?? (jetzt && jetzt !== "warten" ? `${massName(jetzt.massArt)} ${text}${jetzt.aenderbar ? "" : ` – ${jetzt.grund ?? "nur Anzeige"}`}` : m.name)}
+                  title={warn ?? (jetzt && jetzt !== "warten" ? `${massName(jetzt.massArt)} ${text}${jetzt.aenderbar ? "" : ` – ${jetzt.grund ?? tr("nur Anzeige")}`}` : m.name)}
                   onClick={(e) => objektWaehlen(z, m.id, e, fern)}
                 >
                   <span class="o-icon">{objektSymbol(m).zeichen}</span>
@@ -71,8 +72,8 @@ export function MessenPanel() {
                   )}
                   <span class="mp-zahl">{text}</span>
                   {aenderbar && (
-                    <button type="button" class="e-klein" title="Maß ändern (der Körper folgt)" data-testid={`messen-aendern-${m.id}`} onClick={(e) => (e.stopPropagation(), void starten(KOERPERMASS_ID, { parameter: { id: m.id } }))}>
-                      Ändern
+                    <button type="button" class="e-klein" title={tr("Maß ändern (der Körper folgt)")} data-testid={`messen-aendern-${m.id}`} onClick={(e) => (e.stopPropagation(), void starten(KOERPERMASS_ID, { parameter: { id: m.id } }))}>
+                      {tr("Ändern")}
                     </button>
                   )}
                 </li>

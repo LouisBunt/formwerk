@@ -8,21 +8,22 @@ import { aktiveAnsicht2 } from "../ansicht/bindung2.ts";
 import { projektLesen } from "../projekt.ts";
 import { kernBereit, stand, uebernehmen, zustand } from "../zustand.ts";
 import { zuletztOeffnen } from "../ui/Startfenster.tsx";
+import { tr } from "../../sprache/sprache.ts";
 
 export function uebergabeEinhaengen(): void {
   uebergabeAusfuehrerSetzen(async (wahl, u) => {
     if (wahl === "oeffnen") {
       // wie „Zuletzt geöffnet“: fragt bei Ungespeichertem (speichern/verwerfen/abbrechen)
       // Abgebrochen (Nachfrage) oder nicht zu öffnen: nichts ist geschehen – die Frage bleibt in der Leiste stehen
-      if (!(await zuletztOeffnen({ pfad: u.pfad, name: u.name } as never))) throw new Error(`„${u.name}“ nicht geöffnet – die Übergabe wartet weiter`);
+      if (!(await zuletztOeffnen({ pfad: u.pfad, name: u.name } as never))) throw new Error(tr`„${u.name}“ nicht geöffnet – die Übergabe wartet weiter`);
       return { stand: stand.peek() };
     }
-    if (!kernBereit.peek()) throw new Error("Der Kern startet noch – gleich noch einmal");
+    if (!kernBereit.peek()) throw new Error(tr("Der Kern startet noch – gleich noch einmal"));
     const d = await rahmenPlattform.projektLesenPfad(u.pfad);
     const quelle = await projektLesen(d.daten, { verlauf: false });
     const ein = szenenEinfuegen(zustand.peek().szene, quelle);
     // ein Schritt des Nutzers (er hat gewählt)
-    uebernehmen(`Von Claude übernommen: ${u.name}`, { szene: ein.szene, auswahl: { objekte: ein.neu, teile: [] } });
+    uebernehmen(tr`Von Claude übernommen: ${u.name}`, { szene: ein.szene, auswahl: { objekte: ein.neu, teile: [] } });
     for (const w of ein.warnungen) meldung.value = { text: w, art: "info" };
     setTimeout(() => void aktiveAnsicht2()?.kameraSetzen({ einpassen: ein.neu }, true), 100);
     return { neu: ein.neu, stand: stand.peek() };

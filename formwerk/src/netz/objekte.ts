@@ -25,19 +25,20 @@ import { netzDienst } from "./dienst.ts";
 import { maengelText } from "./netz.ts";
 import { type BooleanNetzArt, NetzFehler, type NetzBericht, type NetzDaten, type NetzOperand, type ReparaturBericht } from "./typen.ts";
 import { inGefuehrt } from "../befehle/fassung.ts";
+import { gebiet, tr } from "../sprache/sprache.ts";
 
 // Werkstatt, Werkbank und Klassisch behalten ihre Wörter, „Geführt“ sagt „STL-Teil“ (befehle/fassung.ts). Die
 // Werkstatt-Texte stehen hier gesammelt – der Wächter für die Alltagssprache liest diese Konstante nicht.
 const WERKSTATT_TEXTE = {
-  offen: (name: string, maengel: string) => `„${name}“ ist nicht dicht: ${maengel} – „Netz reparieren“ schließt das meist`,
-  keinNetz: (name: string) => `„${name}“ ist kein Körper und kein Netz`,
-  zuWenige: "Mindestens zwei Körper oder Netze wählen – das erste ist das Ziel",
-  masseWeg: (masse: string, ziel: string) => `${masse} auf „${ziel}“ entfernt – das Ergebnis ist ein Netzkörper`,
-  keinNetzGewaehlt: "Kein Netzkörper gewählt",
-  reparieren: (n: number) => `${n} Netze reparieren`,
-  entartet: "entartete/doppelte Dreiecke entfernt",
-  nurNetze: "Nur Netzkörper lassen sich so schneiden",
-  schneidetNicht: "Die Ebene schneidet das Netz nicht",
+  offen: (name: string, maengel: string) => tr`„${name}“ ist nicht dicht: ${maengel} – „Netz reparieren“ schließt das meist`,
+  keinNetz: (name: string) => tr`„${name}“ ist kein Körper und kein Netz`,
+  zuWenige: tr("Mindestens zwei Körper oder Netze wählen – das erste ist das Ziel"),
+  masseWeg: (masse: string, ziel: string) => tr`${masse} auf „${ziel}“ entfernt – das Ergebnis ist ein Netzkörper`,
+  keinNetzGewaehlt: tr("Kein Netzkörper gewählt"),
+  reparieren: (n: number) => tr`${n} Netze reparieren`,
+  entartet: tr("entartete/doppelte Dreiecke entfernt"),
+  nurNetze: tr("Nur Netzkörper lassen sich so schneiden"),
+  schneidetNicht: tr("Die Ebene schneidet das Netz nicht"),
 } as const;
 
 export type NetzObjekt = Extract<SzObjekt, { art: "netz" }>;
@@ -80,7 +81,7 @@ export function netzObjekt(name: string, netz: NetzDaten, o: { platzierung?: Mat
 // Text für eine Meldung, wenn ein Netz nicht geschlossen ist (sonst null)
 export function maengelMeldung(name: string, b: Pick<NetzBericht, "offeneKanten" | "mehrfachKanten" | "falscheKanten" | "geschlossen" | "volumen">): string | null {
   const m = maengelText(b);
-  return m ? (inGefuehrt() ? `„${name}“ ist nicht dicht: ${m} – Reparieren schließt das meist` : WERKSTATT_TEXTE.offen(name, m)) : null;
+  return m ? (inGefuehrt() ? tr`„${name}“ ist nicht dicht: ${m} – Reparieren schließt das meist` : WERKSTATT_TEXTE.offen(name, m)) : null;
 }
 
 export async function netzAnlegen(
@@ -93,14 +94,14 @@ export async function netzAnlegen(
   const { netz, bericht } = await netzVorbereiten(positionen, indizes, { signal: o.signal ?? kx.signal });
   const obj = netzObjekt(name, netz, o);
   const z = kx.zustand();
-  kx.uebernehmen(o.schritt ?? `${name} anlegen`, { szene: mitObjekt(z.szene, obj), auswahl: o.auswaehlen === false ? z.auswahl : { objekte: [obj.id], teile: [] } });
+  kx.uebernehmen(o.schritt ?? tr`${name} anlegen`, { szene: mitObjekt(z.szene, obj), auswahl: o.auswaehlen === false ? z.auswahl : { objekte: [obj.id], teile: [] } });
   const m = maengelMeldung(name, bericht);
   if (m) meldung.value = { text: m, art: "info" };
   return obj.id;
 }
 
 // ── Boolean ────────────────────────────────────────────────────────────────────────────────────────────────
-export const NETZ_BOOLEAN_NAMEN: Record<BooleanNetzArt, string> = { vereinen: "Vereinen", abziehen: "Abziehen", schneiden: "Schneiden" };
+export const NETZ_BOOLEAN_NAMEN: Record<BooleanNetzArt, string> = { vereinen: tr("Vereinen"), abziehen: tr("Abziehen"), schneiden: tr("Schneiden") };
 
 // Ergebnis ersetzt das Ziel (erstes Objekt) als Netzkörper – gleiche Id, Name, Platzierung und Druckfelder; Körper-
 // eigenes (Merkmale, Erzeuger, Flächenfarben) fällt weg, das Ergebnis ist ein Netz. Die Werkzeuge verschwinden.
@@ -120,8 +121,8 @@ function teileHolen(s: Szene, ids: readonly string[]): Teil[] {
   const teile: Teil[] = [];
   for (const id of ids) {
     const o = s.objekte.get(id);
-    if (!o) throw new NetzFehler("ungueltig", `Objekt ${id} gibt es nicht`, { reparierbar: false });
-    if (o.art !== "koerper" && o.art !== "netz") throw new NetzFehler("ungueltig", inGefuehrt() ? `„${o.name}“ ist weder ein Körper noch ein STL-Teil` : WERKSTATT_TEXTE.keinNetz(o.name), { reparierbar: false });
+    if (!o) throw new NetzFehler("ungueltig", tr`Objekt ${id} gibt es nicht`, { reparierbar: false });
+    if (o.art !== "koerper" && o.art !== "netz") throw new NetzFehler("ungueltig", inGefuehrt() ? tr`„${o.name}“ ist weder ein Körper noch ein STL-Teil` : WERKSTATT_TEXTE.keinNetz(o.name), { reparierbar: false });
     teile.push(o);
   }
   return teile;
@@ -130,7 +131,7 @@ function teileHolen(s: Szene, ids: readonly string[]): Teil[] {
 // Rechnet den Boolean (ohne die Szene zu ändern). Körper werden tesselliert (Qualität „export“), alles in die Lage
 // des Ziels gebracht. Ein Fehler nennt den Operanden beim Namen (NetzFehler.operand = Index in ids).
 export async function netzBooleanRechnen(s: Szene, art: BooleanNetzArt, ids: readonly string[], o: { signal?: AbortSignal } = {}): Promise<{ netz: NetzDaten; ziel: Teil; werkzeuge: Teil[] }> {
-  if (ids.length < 2) throw new NetzFehler("ungueltig", inGefuehrt() ? "Mindestens zwei Körper oder STL-Teile wählen – das erste ist das Ziel" : WERKSTATT_TEXTE.zuWenige, { reparierbar: false });
+  if (ids.length < 2) throw new NetzFehler("ungueltig", inGefuehrt() ? tr("Mindestens zwei Körper oder STL-Teile wählen – das erste ist das Ziel") : WERKSTATT_TEXTE.zuWenige, { reparierbar: false });
   const teile = teileHolen(s, ids);
   const ziel = teile[0];
   const inv = invers(ziel.platzierung);
@@ -178,7 +179,7 @@ export async function netzBoolean(art: BooleanNetzArt, ids: readonly string[], o
   if (masse) {
     // zusammen mit dem, was uebernehmen eben selbst gemeldet hat (Druckhilfe-Regeln)
     const regeln = meldung.peek() !== vorher ? meldung.peek() : null;
-    const text = inGefuehrt() ? `${masse === 1 ? "Ein Maß" : `${masse} Maße`} auf „${r.ziel.name}“ entfernt – das Ergebnis ist ein STL-Teil` : WERKSTATT_TEXTE.masseWeg(masse === 1 ? "Ein Maß" : `${masse} Maße`, r.ziel.name);
+    const text = inGefuehrt() ? tr`${masse === 1 ? tr("Ein Maß") : tr`${masse} Maße`} auf „${r.ziel.name}“ entfernt – das Ergebnis ist ein STL-Teil` : WERKSTATT_TEXTE.masseWeg(masse === 1 ? tr("Ein Maß") : tr`${masse} Maße`, r.ziel.name);
     // Stufe und Ort einer Warnung bleiben, nur der Text kommt dazu
     meldung.value = regeln ? { ...regeln, text: `${text} · ${regeln.text}` } : { text, art: "info" };
   }
@@ -189,7 +190,7 @@ export async function netzBoolean(art: BooleanNetzArt, ids: readonly string[], o
 export async function netzReparieren(ids: readonly string[], o: { kontext?: SchrittKontext } = {}): Promise<Map<string, ReparaturBericht>> {
   const kx = o.kontext ?? global;
   const netze = ids.map((id) => kx.zustand().szene.objekte.get(id)).filter((x): x is NetzObjekt => x?.art === "netz");
-  if (!netze.length) throw new NetzFehler("ungueltig", inGefuehrt() ? "Kein STL-Teil gewählt" : WERKSTATT_TEXTE.keinNetzGewaehlt, { reparierbar: false });
+  if (!netze.length) throw new NetzFehler("ungueltig", inGefuehrt() ? tr("Kein STL-Teil gewählt") : WERKSTATT_TEXTE.keinNetzGewaehlt, { reparierbar: false });
   const aus = new Map<string, ReparaturBericht>();
   const neu = new Map<string, NetzDaten>();
   for (const n of netze) {
@@ -204,23 +205,23 @@ export async function netzReparieren(ids: readonly string[], o: { kontext?: Schr
     const x = s.objekte.get(id);
     if (x?.art === "netz") s = mitObjekt(s, { ...x, netz });
   }
-  kx.uebernehmen(netze.length === 1 ? `${netze[0].name} reparieren` : inGefuehrt() ? `${netze.length} STL-Teile reparieren` : WERKSTATT_TEXTE.reparieren(netze.length), { szene: s, auswahl: z.auswahl });
+  kx.uebernehmen(netze.length === 1 ? tr`${netze[0].name} reparieren` : inGefuehrt() ? tr`${netze.length} STL-Teile reparieren` : WERKSTATT_TEXTE.reparieren(netze.length), { szene: s, auswahl: z.auswahl });
   return aus;
 }
 
 // Kurzbericht einer Reparatur für die Meldung
 export function reparaturText(name: string, b: ReparaturBericht): string {
   const s = b.schritte, teile: string[] = [];
-  const z = (n: number, t: string) => n && teile.push(`${n.toLocaleString("de-DE")} ${t}`);
-  z(s.aufbereitung.degeneriert + s.aufbereitung.doppelt, inGefuehrt() ? "defekte oder doppelte Dreiecke entfernt" : WERKSTATT_TEXTE.entartet);
-  z(s.innenflaechen, "Innenflächen entfernt");
-  z(s.nahGeschweisst, "Punkte verschweißt");
-  z(s.flach, "flache Dreiecke aufgelöst");
-  z(s.loecher, s.loecher === 1 ? "Loch geschlossen" : "Löcher geschlossen");
-  z(s.umgedreht, "Dreiecke umgedreht");
-  z(s.teileGewendet, "Teile gewendet");
+  const z = (n: number, t: string) => n && teile.push(`${n.toLocaleString(gebiet())} ${t}`);
+  z(s.aufbereitung.degeneriert + s.aufbereitung.doppelt, inGefuehrt() ? tr("defekte oder doppelte Dreiecke entfernt") : WERKSTATT_TEXTE.entartet);
+  z(s.innenflaechen, tr("Innenflächen entfernt"));
+  z(s.nahGeschweisst, tr("Punkte verschweißt"));
+  z(s.flach, tr("flache Dreiecke aufgelöst"));
+  z(s.loecher, s.loecher === 1 ? tr("Loch geschlossen") : tr("Löcher geschlossen"));
+  z(s.umgedreht, tr("Dreiecke umgedreht"));
+  z(s.teileGewendet, tr("Teile gewendet"));
   const rest = maengelText(b.nachher);
-  return `„${name}“: ${teile.length ? teile.join(", ") : "nichts zu reparieren"}${rest ? ` – bleibt: ${rest}` : " – dicht"}`;
+  return `„${name}“: ${teile.length ? teile.join(", ") : tr("nichts zu reparieren")}${rest ? tr` – bleibt: ${rest}` : " – dicht"}`;
 }
 
 // ── Ebenen-Schnitt ─────────────────────────────────────────────────────────────────────────────────────────
@@ -229,14 +230,14 @@ export function reparaturText(name: string, b: ReparaturBericht): string {
 export async function netzSchneiden(id: string, ebene: { punkt: Vec3; normale: Vec3 }, o: { kontext?: SchrittKontext } = {}): Promise<string[]> {
   const kx = o.kontext ?? global;
   const n = kx.zustand().szene.objekte.get(id);
-  if (n?.art !== "netz") throw new NetzFehler("ungueltig", inGefuehrt() ? "Nur STL-Teile lassen sich so schneiden" : WERKSTATT_TEXTE.nurNetze, { reparierbar: false });
+  if (n?.art !== "netz") throw new NetzFehler("ungueltig", inGefuehrt() ? tr("Nur STL-Teile lassen sich so schneiden") : WERKSTATT_TEXTE.nurNetze, { reparierbar: false });
   const m = n.platzierung;
   // n·(M y) = n·p  ⇔  (Mᵀ n)·y = n·p − n·t
   const nw = ebene.normale;
   const lokal: Vec3 = [m[0] * nw[0] + m[1] * nw[1] + m[2] * nw[2], m[4] * nw[0] + m[5] * nw[1] + m[6] * nw[2], m[8] * nw[0] + m[9] * nw[1] + m[10] * nw[2]];
   const abstand = nw[0] * (ebene.punkt[0] - m[12]) + nw[1] * (ebene.punkt[1] - m[13]) + nw[2] * (ebene.punkt[2] - m[14]);
   const r = await netzDienst().anfrage("schneiden", { netz: n.netz, ebene: { normale: lokal, abstand } }, { signal: kx.signal });
-  if (!r.oben || !r.unten) throw new NetzFehler("leer", inGefuehrt() ? "Die Ebene schneidet das STL-Teil nicht" : WERKSTATT_TEXTE.schneidetNicht, { reparierbar: false });
+  if (!r.oben || !r.unten) throw new NetzFehler("leer", inGefuehrt() ? tr("Die Ebene schneidet das STL-Teil nicht") : WERKSTATT_TEXTE.schneidetNicht, { reparierbar: false });
   const z = kx.zustand();
   // Erst die Hälften anlegen, dann das Original löschen (wie der Zerleger): liegt es allein in seiner Gruppe, bliebe die
   // sonst leer zurück und fiele weg – die Hälften zeigten auf eine Gruppe, die es nicht mehr gibt
@@ -248,6 +249,6 @@ export async function netzSchneiden(id: string, ebene: { punkt: Vec3; normale: V
     neu.push(x);
   }
   s = ohneObjekte(s, [id]);
-  kx.uebernehmen(`${n.name} schneiden`, { szene: s, auswahl: { objekte: neu.map((x) => x.id), teile: [] } });
+  kx.uebernehmen(tr`${n.name} schneiden`, { szene: s, auswahl: { objekte: neu.map((x) => x.id), teile: [] } });
   return neu.map((x) => x.id);
 }

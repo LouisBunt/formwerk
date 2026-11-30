@@ -28,6 +28,7 @@ import { kanalMass, type KanalStueck, type ProfilArt, stueckWerkzeug, zahl } fro
 import { anwenden, EINS, matMal, verschiebung } from "../werkzeuge/mathe.ts";
 import { werkzeugNetz } from "../werkzeuge/werkzeugnetz.ts";
 import { type Achse, type Duebel, type Teilung, ZERLEGER_START, type ZerlegerMass, type ZerlegerPlan } from "./plan.ts";
+import { tr } from "../sprache/sprache.ts";
 
 type Manifold = InstanceType<ManifoldModul["Manifold"]>;
 
@@ -261,7 +262,7 @@ function durchdringungVereint(M: ManifoldModul, original: Manifold, abbruch: () 
   }
 }
 /** Hinweistext zu vereinten Schalen (Rechnung und Befehl) */
-export const schalenHinweis = (name: string, doppelt: number) => `„${name}“: Schalen, die sich durchdringen (${zahl(doppelt, doppelt < 10 ? 2 : 0)} mm³ doppelt), wurden vor dem Zerlegen vereint`;
+export const schalenHinweis = (name: string, doppelt: number) => tr`„${name}“: Schalen, die sich durchdringen (${zahl(doppelt, doppelt < 10 ? 2 : 0)} mm³ doppelt), wurden vor dem Zerlegen vereint`;
 
 /** Für den Befehl, vor dem Planen: ein Netz aus Schalen, die sich durchdringen, als vereintes Netz – Plan (Dübel,
  *  Stab, Volumen) und Rechnung sehen dann denselben Körper. `netz: null`: nichts zu vereinen; `doppelt`: das doppelt
@@ -289,7 +290,7 @@ export function zerlegenRechnen(M: ManifoldModul, netz: NetzDaten, plan: Zerlege
     if (lebend.delete(m)) m.delete();
   };
   const abbruch = () => {
-    if (o.signal?.aborted) throw new NetzFehler("abgebrochen", "Abgebrochen", { reparierbar: false });
+    if (o.signal?.aborted) throw new NetzFehler("abgebrochen", tr("Abgebrochen"), { reparierbar: false });
   };
   try {
     let original = neu(alsManifold(M, aufbereiten(netz.positionen, netz.indizes).netz, { operand: 0, nahVerschweissen: !!o.koerper }));
@@ -321,7 +322,7 @@ export function zerlegenRechnen(M: ManifoldModul, netz: NetzDaten, plan: Zerlege
         weg(drin);
         if (fehlt > 1e-4 * v + 0.05) draussen += fehlt;
       }
-      if (draussen > 0) fehler.push(`Stabkanal ragt aus dem Material (${zahl(draussen, 1)} mm³ außerhalb) – er bräche durch die Haut: kleineren Stab wählen oder ohne Stab zerlegen`);
+      if (draussen > 0) fehler.push(tr`Stabkanal ragt aus dem Material (${zahl(draussen, 1)} mm³ außerhalb) – er bräche durch die Haut: kleineren Stab wählen oder ohne Stab zerlegen`);
     }
     // 1. Zellen nach dem Teilungsbaum des Plans (Gitter: erst X, dann je Scheibe Y, dann Z)
     const zerteilen = (m: Manifold, a: Achse, lagen: readonly number[]): Manifold[] => {
@@ -387,7 +388,7 @@ export function zerlegenRechnen(M: ManifoldModul, netz: NetzDaten, plan: Zerlege
         if (um) um.hohl.push(h.m);
         else {
           weg(h.m);
-          warnungen.push(`Zelle ${zi + 1}: ein Hohlraum ohne umschließenden Körper entfällt`);
+          warnungen.push(tr`Zelle ${zi + 1}: ein Hohlraum ohne umschließenden Körper entfällt`);
         }
       }
       for (const k of koerper) {
@@ -416,7 +417,7 @@ export function zerlegenRechnen(M: ManifoldModul, netz: NetzDaten, plan: Zerlege
           const p: Vec3 = [d.punkt[0] + innen[0], d.punkt[1] + innen[1], d.punkt[2] + innen[2]];
           const t = kand.length === 1 ? kand[0] : kand.find((r) => punktInnen(r.netz, p));
           if (t) t.loecher.push({ d, seite });
-          else warnungen.push(`Dübel ${d.nr}: an der Stelle liegt kein Teil – Loch entfällt`);
+          else warnungen.push(tr`Dübel ${d.nr}: an der Stelle liegt kein Teil – Loch entfällt`);
         }
     // 4. Kanäle abziehen, prüfen – vorher der Stabkanal (Werkzeuge von oben, je Teil nur die, deren Hülle es berührt)
     const teile: ZerlegerTeil[] = [];
@@ -454,16 +455,16 @@ export function zerlegenRechnen(M: ManifoldModul, netz: NetzDaten, plan: Zerlege
         netzAus = ausManifold(m);
         kanalGemessen = vorKanal - m.volume();
         const stuecke = koerperZahl(m);
-        if (stuecke !== 1) fehler.push(`Teil ${nr}: die Dübellöcher zerteilen das Teil in ${stuecke} Stücke`);
-        if (kanalGemessen < 0.97 * kanalAnalytisch) fehler.push(`Teil ${nr}: ein Dübelloch bricht durch (${zahl(kanalGemessen, 1)} statt ${zahl(kanalAnalytisch, 1)} mm³ abgezogen)`);
-        else if (kanalGemessen > 1.03 * kanalAnalytisch) fehler.push(`Teil ${nr}: Dübellöcher nehmen ${zahl(kanalGemessen, 1)} statt ${zahl(kanalAnalytisch, 1)} mm³`);
-      } else if (stab > 0 && koerperZahl(m) !== 1) fehler.push(`Teil ${nr}: der Stabkanal zerteilt das Teil`);
+        if (stuecke !== 1) fehler.push(tr`Teil ${nr}: die Dübellöcher zerteilen das Teil in ${stuecke} Stücke`);
+        if (kanalGemessen < 0.97 * kanalAnalytisch) fehler.push(tr`Teil ${nr}: ein Dübelloch bricht durch (${zahl(kanalGemessen, 1)} statt ${zahl(kanalAnalytisch, 1)} mm³ abgezogen)`);
+        else if (kanalGemessen > 1.03 * kanalAnalytisch) fehler.push(tr`Teil ${nr}: Dübellöcher nehmen ${zahl(kanalGemessen, 1)} statt ${zahl(kanalAnalytisch, 1)} mm³`);
+      } else if (stab > 0 && koerperZahl(m) !== 1) fehler.push(tr`Teil ${nr}: der Stabkanal zerteilt das Teil`);
       const volumen = m.volume();
       weg(m);
-      if (!r.lage.passt) fehler.push(`Teil ${nr} passt in keiner Lage ins nutzbare Bett ${plan.nutz.map((x) => zahl(x, 1)).join(" × ")} (${[...r.lage.groesse].sort((a, b) => b - a).map((x) => zahl(x, 1)).join(" × ")} mm)`);
+      if (!r.lage.passt) fehler.push(tr`Teil ${nr} passt in keiner Lage ins nutzbare Bett ${plan.nutz.map((x) => zahl(x, 1)).join(" × ")} (${[...r.lage.groesse].sort((a, b) => b - a).map((x) => zahl(x, 1)).join(" × ")} mm)`);
       const dicke = Math.min(r.max[0] - r.min[0], r.max[1] - r.min[1], r.max[2] - r.min[2]);
       if (volumen < ZERLEGER_START.splitterVolumen || dicke < ZERLEGER_START.splitterDicke)
-        warnungen.push(`Teil ${nr} ist ein Splitter (${zahl(volumen, 0)} mm³, ${zahl(dicke, 1)} mm dünn) – Schnitte verschieben`);
+        warnungen.push(tr`Teil ${nr} ist ein Splitter (${zahl(volumen, 0)} mm³, ${zahl(dicke, 1)} mm dünn) – Schnitte verschieben`);
       teile.push({ nr, zelle: r.zelle, netz: netzAus, volumen, volumenRoh: r.volumen, kanalAnalytisch, kanalGemessen, stab, min: r.min, max: r.max, lage: r.lage, loecher });
     });
     for (const w of stabWerkzeuge) weg(w.m);
@@ -471,11 +472,11 @@ export function zerlegenRechnen(M: ManifoldModul, netz: NetzDaten, plan: Zerlege
     const vTeile = teile.reduce((s, t) => s + t.volumen, 0);
     const ka = teile.reduce((s, t) => s + t.kanalAnalytisch, 0), kg = teile.reduce((s, t) => s + t.kanalGemessen, 0);
     const sa = plan.stab?.volumen ?? 0, sg = teile.reduce((s, t) => s + t.stab, 0);
-    if (plan.stab && sg < 0.97 * sa) fehler.push(`Stabkanal bricht durch (${zahl(sg, 1)} statt ${zahl(sa, 1)} mm³ abgezogen)`);
-    else if (plan.stab && sg > 1.03 * sa) fehler.push(`Stabkanal nimmt ${zahl(sg, 1)} statt ${zahl(sa, 1)} mm³`);
+    if (plan.stab && sg < 0.97 * sa) fehler.push(tr`Stabkanal bricht durch (${zahl(sg, 1)} statt ${zahl(sa, 1)} mm³ abgezogen)`);
+    else if (plan.stab && sg > 1.03 * sa) fehler.push(tr`Stabkanal nimmt ${zahl(sg, 1)} statt ${zahl(sa, 1)} mm³`);
     const abweichung = vOriginal - vTeile - ka - sa, grenze = 1e-3 * vOriginal;
     const bilanz: ZerlegerBilanz = { original: vOriginal, teile: vTeile, kanaeleAnalytisch: ka, kanaeleGemessen: kg, stabAnalytisch: sa, stabGemessen: sg, abweichung, grenze, ok: Math.abs(abweichung) <= grenze };
-    if (!bilanz.ok) fehler.push(`Bilanz: Σ Teile + Σ Kanäle${plan.stab ? " + Stabkanal" : ""} weicht um ${zahl(abweichung, 1)} mm³ vom Original ab (Grenze ${zahl(grenze, 1)})`);
+    if (!bilanz.ok) fehler.push(tr`Bilanz: Σ Teile + Σ Kanäle${plan.stab ? tr(" + Stabkanal") : ""} weicht um ${zahl(abweichung, 1)} mm³ vom Original ab (Grenze ${zahl(grenze, 1)})`);
     return { teile, fehler, warnungen, bilanz };
   } catch (e) {
     throw fehlerUebersetzen(e);

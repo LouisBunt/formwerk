@@ -6,11 +6,13 @@
 // `titel`: so heißt der Erzeuger, auch wenn das Plugin gerade fehlt (Eigenschaften, Outliner)
 // Ohne Importe: auch die Einstellungen (Tasten, zustand/einstellungen.ts) lesen sie, ohne die Registry zu laden.
 
+import { tr } from "../sprache/sprache.ts";
+
 export const ALT_ARTEN: Readonly<Record<string, { readonly id: string; readonly name: string; readonly befehl?: string; readonly titel?: string }>> = Object.freeze({
-  vase: { id: "vase", name: "Vase", titel: "Vase" },
-  "gridfinity-behaelter": { id: "gridfinity", name: "Gridfinity", befehl: "gridfinity.behaelter", titel: "Gridfinity-Behälter" },
-  "gridfinity-grundplatte": { id: "gridfinity", name: "Gridfinity", befehl: "gridfinity.grundplatte", titel: "Gridfinity-Grundplatte" },
-  drehknopf: { id: "drehknopf", name: "Drehknopf", befehl: "bauteile.drehknopf", titel: "Drehknopf" },
+  vase: { id: "vase", name: tr("Vase"), titel: tr("Vase") },
+  "gridfinity-behaelter": { id: "gridfinity", name: tr("Gridfinity"), befehl: "gridfinity.behaelter", titel: tr("Gridfinity-Behälter") },
+  "gridfinity-grundplatte": { id: "gridfinity", name: tr("Gridfinity"), befehl: "gridfinity.grundplatte", titel: tr("Gridfinity-Grundplatte") },
+  drehknopf: { id: "drehknopf", name: tr("Drehknopf"), befehl: "bauteile.drehknopf", titel: tr("Drehknopf") },
 });
 
 /** Befehls-Kennungen von Plugin-Erzeugern ohne „erzeuger.“ – sie fehlen, solange ihr Plugin aus ist. */

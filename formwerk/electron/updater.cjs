@@ -31,6 +31,7 @@
 // SHA256SUMS-Zeilen „<hex>  <name>“ bzw. „<hex> *<name>“ (expected_sha256), Prüfung wird nie übersprungen,
 // stille Suche beim Start, „Diese Version überspringen“.
 "use strict";
+const { tr } = require("./sprache.cjs");
 
 const fs = require("node:fs");
 const fsp = require("node:fs/promises");
@@ -53,15 +54,15 @@ const ROOT_SH = "/bin/sh";
 // pacman kommen als Argumente. Rückgabe 3: Prüfsumme der root-Kopie falsch, 4: Kopie gescheitert, sonst der Code von
 // pacman. Dieselbe Zeichenfolge steht im Setup (scripts/setup/formwerk-setup.sh).
 const ROOT_SKRIPT = [
-  "set -u",
-  "d=$(mktemp -d) || exit 4",
-  'cat -- "$1" > "$d/formwerk.pacman" || { rm -rf -- "$d"; exit 4; }',
-  'ist=$(sha256sum "$d/formwerk.pacman" | cut -d " " -f 1)',
-  'if [ "$ist" != "$2" ]; then rm -rf -- "$d"; echo "Formwerk: Prüfsumme der Paketkopie stimmt nicht – nichts installiert" >&2; exit 3; fi',
-  '"$3" -U --noconfirm "$d/formwerk.pacman"',
-  "rc=$?",
-  'rm -rf -- "$d"',
-  'exit "$rc"',
+  "set -u", // sprache: fest (Shell-Skript)
+  "d=$(mktemp -d) || exit 4", // sprache: fest (Shell-Skript)
+  'cat -- "$1" > "$d/formwerk.pacman" || { rm -rf -- "$d"; exit 4; }', // sprache: fest (Shell-Skript)
+  'ist=$(sha256sum "$d/formwerk.pacman" | cut -d " " -f 1)', // sprache: fest (Shell-Skript)
+  'if [ "$ist" != "$2" ]; then rm -rf -- "$d"; echo "Formwerk: Prüfsumme der Paketkopie stimmt nicht – nichts installiert" >&2; exit 3; fi', // sprache: fest (Shell-Skript)
+  '"$3" -U --noconfirm "$d/formwerk.pacman"', // sprache: fest (Shell-Skript)
+  "rc=$?", // sprache: fest (Shell-Skript)
+  'rm -rf -- "$d"', // sprache: fest (Shell-Skript)
+  'exit "$rc"', // sprache: fest (Shell-Skript)
 ].join("\n");
 // Argumentliste für pkexec: alles als eigene Argumente, keine Shell-Zusammensetzung
 const rootArgs = (name, paket, hex, pacman = PACMAN) => [ROOT_SH, "-c", ROOT_SKRIPT, name, paket, hex, pacman];
@@ -99,7 +100,7 @@ function versionLesen(text) {
 function versionVergleichen(a, b) {
   const x = Array.isArray(a) ? a : versionLesen(a);
   const y = Array.isArray(b) ? b : versionLesen(b);
-  if (!x || !y) throw new TypeError(`Keine Version: ${!x ? a : b}`);
+  if (!x || !y) throw new TypeError(tr`Keine Version: ${!x ? a : b}`);
   for (let i = 0; i < Math.max(x.length, y.length); i++) {
     const d = (x[i] ?? 0) - (y[i] ?? 0);
     if (d) return Math.sign(d);
@@ -126,7 +127,7 @@ function pruefsummeAusListe(text, name) {
     const datei = m[2].trim().replace(/^\.\//, "");
     if (datei === name) gefunden.add(m[1].toLowerCase());
   }
-  if (gefunden.size > 1) throw new UpdateFehler("summe_mehrdeutig", `${SUMMEN} nennt für ${name} zwei verschiedene Prüfsummen – Abbruch`);
+  if (gefunden.size > 1) throw new UpdateFehler("summe_mehrdeutig", tr`${SUMMEN} nennt für ${name} zwei verschiedene Prüfsummen – Abbruch`);
   return gefunden.size ? [...gefunden][0] : null;
 }
 // Zeilen im Format von sha256sum (für scripts/archiv-paket.mjs und Tests)
@@ -160,18 +161,18 @@ function neuTextAus({ neu, skript } = {}) {
 
 // ── Pfade ──────────────────────────────────────────────────────────────────────────────────────────────────────
 function ordnerAufloesen(roh, heim = os.homedir()) {
-  if (typeof roh !== "string" || roh.trim() === "") throw new UpdateFehler("ordner_ungueltig", "Kein Update-Ordner eingestellt");
-  if (roh.length > 4096 || /[\u0000-\u001f\u007f]/.test(roh)) throw new UpdateFehler("ordner_ungueltig", "Update-Ordner: ungültiger Pfad");
+  if (typeof roh !== "string" || roh.trim() === "") throw new UpdateFehler("ordner_ungueltig", tr("Kein Update-Ordner eingestellt"));
+  if (roh.length > 4096 || /[\u0000-\u001f\u007f]/.test(roh)) throw new UpdateFehler("ordner_ungueltig", tr("Update-Ordner: ungültiger Pfad"));
   let p = roh.trim();
   if (p === "~" || p.startsWith("~/")) p = path.join(heim, p.slice(1));
-  if (!path.isAbsolute(p)) throw new UpdateFehler("ordner_ungueltig", `Update-Ordner „${roh}“: bitte einen absoluten Pfad (oder ~/…) angeben`);
+  if (!path.isAbsolute(p)) throw new UpdateFehler("ordner_ungueltig", tr`Update-Ordner „${roh}“: bitte einen absoluten Pfad (oder ~/…) angeben`);
   let echt;
   try {
     echt = fs.realpathSync.native(path.resolve(p));
   } catch {
-    throw new UpdateFehler("ordner_fehlt", `Update-Ordner ${p} gibt es nicht`);
+    throw new UpdateFehler("ordner_fehlt", tr`Update-Ordner ${p} gibt es nicht`);
   }
-  if (!fs.statSync(echt).isDirectory()) throw new UpdateFehler("ordner_ungueltig", `${p} ist kein Ordner`);
+  if (!fs.statSync(echt).isDirectory()) throw new UpdateFehler("ordner_ungueltig", tr`${p} ist kein Ordner`);
   return echt;
 }
 
@@ -204,7 +205,7 @@ async function quelleScannen(roh, o = {}) {
   // Erst nach Ordnerversion sortieren (neueste zuerst), dann begrenzen – die neueste Version fällt nie weg
   const alle = (await fsp.readdir(wurzel, { withFileTypes: true })).filter((d) => d.isDirectory() && ordnerVersion(d.name));
   alle.sort((a, b) => versionVergleichen(ordnerVersion(b.name), ordnerVersion(a.name)));
-  if (alle.length > GRENZEN.ordner) hinweise.push(`${alle.length} Versionsordner – nur die ${GRENZEN.ordner} neuesten angesehen`);
+  if (alle.length > GRENZEN.ordner) hinweise.push(tr`${alle.length} Versionsordner – nur die ${GRENZEN.ordner} neuesten angesehen`);
   const kinder = alle.slice(0, GRENZEN.ordner);
   for (const d of kinder) {
     const ordner = path.join(wurzel, d.name);
@@ -213,18 +214,18 @@ async function quelleScannen(roh, o = {}) {
     try {
       dateien = (await fsp.readdir(ordner, { withFileTypes: true })).filter((x) => x.isFile()).map((x) => x.name);
     } catch (e) {
-      hinweise.push(`${d.name}: nicht lesbar (${e.code ?? e.message})`);
+      hinweise.push(tr`${d.name}: nicht lesbar (${e.code ?? e.message})`);
       continue;
     }
     const pakete = dateien.filter((n) => paketVersion(n));
     // Mehrere Pakete: das zur Ordnerversion; sonst ist der Ordner unklar
     const paket = pakete.length === 1 ? pakete[0] : pakete.find((n) => versionVergleichen(paketVersion(n), vOrdner) === 0);
     if (!paket) {
-      hinweise.push(`${d.name}: ${pakete.length ? "mehrere .pacman, keins passt zum Ordnernamen" : "kein formwerk-…-x86_64.pacman"}`);
+      hinweise.push(`${d.name}: ${pakete.length ? tr("mehrere .pacman, keins passt zum Ordnernamen") : tr("kein formwerk-…-x86_64.pacman")}`);
       continue;
     }
     const teile = paketVersion(paket);
-    if (versionVergleichen(teile, vOrdner) !== 0) hinweise.push(`${d.name}: Paket ${paket} hat eine andere Version als der Ordner – es gilt das Paket`);
+    if (versionVergleichen(teile, vOrdner) !== 0) hinweise.push(tr`${d.name}: Paket ${paket} hat eine andere Version als der Ordner – es gilt das Paket`);
     const [neu, skript, st] = await Promise.all([
       dateien.includes(NEU_DATEI) ? textLesen(path.join(ordner, NEU_DATEI), GRENZEN.neu) : null,
       dateien.includes(SKRIPT) ? textLesen(path.join(ordner, SKRIPT), GRENZEN.skript) : null,
@@ -262,7 +263,7 @@ function paketInfoLesen(ausgabe) {
     const m = new RegExp(`^${name}\\s*:\\s*(.+?)\\s*$`, "m").exec(String(ausgabe));
     return m ? m[1] : null;
   };
-  const name = feld("Name"), voll = feld("Version"), arch = feld("Architecture");
+  const name = feld("Name"), voll = feld("Version"), arch = feld("Architecture"); // sprache: fest
   if (!name || !voll) return null;
   const ohneEpoch = voll.replace(/^\d+:/, "");
   const strich = ohneEpoch.lastIndexOf("-");
@@ -274,16 +275,16 @@ async function paketInhaltPruefen(kopie, eintrag, jetzige, ausfuehren) {
   try {
     r = await ausfuehren(PACMAN, ["-Qip", kopie], { LC_ALL: "C", LANG: "C" });
   } catch (e) {
-    throw new UpdateFehler("paket_unlesbar", `Paketangaben nicht lesbar (${e?.code ?? e?.message ?? e}) – Abbruch`);
+    throw new UpdateFehler("paket_unlesbar", tr`Paketangaben nicht lesbar (${e?.code ?? e?.message ?? e}) – Abbruch`);
   }
   const info = r.code === 0 ? paketInfoLesen(r.ausgabe) : null;
-  if (!info) throw new UpdateFehler("paket_unlesbar", `${eintrag.paket} ist kein lesbares pacman-Paket – Abbruch`);
-  if (info.name !== "formwerk") throw new UpdateFehler("paket_fremd", `${eintrag.paket} enthält das Paket „${kuerzen(einzeilig(info.name), 60)}“, nicht formwerk – Abbruch`);
+  if (!info) throw new UpdateFehler("paket_unlesbar", tr`${eintrag.paket} ist kein lesbares pacman-Paket – Abbruch`);
+  if (info.name !== "formwerk") throw new UpdateFehler("paket_fremd", tr`${eintrag.paket} enthält das Paket „${kuerzen(einzeilig(info.name), 60)}“, nicht formwerk – Abbruch`);
   const v = versionLesen(info.version);
-  if (!v || versionVergleichen(v, eintrag.teile) !== 0) throw new UpdateFehler("paket_version", `${eintrag.paket} enthält Version „${kuerzen(einzeilig(info.version), 40)}“ statt ${eintrag.version} – Abbruch`);
+  if (!v || versionVergleichen(v, eintrag.teile) !== 0) throw new UpdateFehler("paket_version", tr`${eintrag.paket} enthält Version „${kuerzen(einzeilig(info.version), 40)}“ statt ${eintrag.version} – Abbruch`);
   const j = versionLesen(jetzige);
-  if (!j || versionVergleichen(v, j) <= 0) throw new UpdateFehler("nicht_neuer", `Formwerk ${info.version} ist nicht neuer als ${jetzige} – kein Downgrade`);
-  if (info.arch && info.arch !== "x86_64" && info.arch !== "any") throw new UpdateFehler("paket_arch", `${eintrag.paket} ist für ${info.arch} gebaut – Abbruch`);
+  if (!j || versionVergleichen(v, j) <= 0) throw new UpdateFehler("nicht_neuer", tr`Formwerk ${info.version} ist nicht neuer als ${jetzige} – kein Downgrade`);
+  if (info.arch && info.arch !== "x86_64" && info.arch !== "any") throw new UpdateFehler("paket_arch", tr`${eintrag.paket} ist für ${info.arch} gebaut – Abbruch`);
   return info;
 }
 
@@ -297,10 +298,10 @@ async function sha256Datei(datei) {
 
 // Erwartete Prüfsumme aus SHA256SUMS des Versionsordners – wirft mit lesbarem Grund. `datei`: Paket (Vorgabe) oder AppImage
 async function erwartetePruefsumme(eintrag, datei = eintrag.paket) {
-  const text = await textLesen(path.join(eintrag.ordner, SUMMEN), GRENZEN.summen, { zuGross: new UpdateFehler("summen_zu_gross", `${SUMMEN} in „${eintrag.ordnerName}“ ist unplausibel groß – Abbruch.`) });
-  if (text === null) throw new UpdateFehler("keine_summen", `In „${eintrag.ordnerName}“ fehlt ${SUMMEN} – Formwerk installiert nur geprüfte Pakete. Abbruch.`);
+  const text = await textLesen(path.join(eintrag.ordner, SUMMEN), GRENZEN.summen, { zuGross: new UpdateFehler("summen_zu_gross", tr`${SUMMEN} in „${eintrag.ordnerName}“ ist unplausibel groß – Abbruch.`) });
+  if (text === null) throw new UpdateFehler("keine_summen", tr`In „${eintrag.ordnerName}“ fehlt ${SUMMEN} – Formwerk installiert nur geprüfte Pakete. Abbruch.`);
   const hex = pruefsummeAusListe(text, datei);
-  if (!hex) throw new UpdateFehler("summe_fehlt", `${SUMMEN} in „${eintrag.ordnerName}“ nennt ${datei} nicht – Abbruch.`);
+  if (!hex) throw new UpdateFehler("summe_fehlt", tr`${SUMMEN} in „${eintrag.ordnerName}“ nennt ${datei} nicht – Abbruch.`);
   return hex;
 }
 
@@ -316,13 +317,13 @@ async function paketKopierenUndPruefen(eintrag, zielOrdner, o = {}) {
   try {
     ein = await fsp.open(quelle, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
   } catch (e) {
-    throw new UpdateFehler("paket_fehlt", `${datei} ist nicht lesbar (${e.code ?? e.message})`);
+    throw new UpdateFehler("paket_fehlt", tr`${datei} ist nicht lesbar (${e.code ?? e.message})`);
   }
   const h = crypto.createHash("sha256");
   try {
     const st = await ein.stat();
-    if (!st.isFile()) throw new UpdateFehler("paket_fehlt", `${datei} ist keine normale Datei`);
-    if (st.size > GRENZEN.paket) throw new UpdateFehler("paket_fehlt", `${datei} ist unplausibel groß`);
+    if (!st.isFile()) throw new UpdateFehler("paket_fehlt", tr`${datei} ist keine normale Datei`);
+    if (st.size > GRENZEN.paket) throw new UpdateFehler("paket_fehlt", tr`${datei} ist unplausibel groß`);
     const aus = await fsp.open(kopie, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_NOFOLLOW, 0o600);
     try {
       const puffer = Buffer.allocUnsafe(1 << 20);
@@ -343,7 +344,7 @@ async function paketKopierenUndPruefen(eintrag, zielOrdner, o = {}) {
   const hex = h.digest("hex");
   if (hex !== erwartet) {
     await fsp.rm(kopie, { force: true });
-    throw new UpdateFehler("summe_falsch", `Prüfsumme von ${datei} stimmt nicht mit ${SUMMEN} überein (erwartet ${erwartet.slice(0, 12)}…, ist ${hex.slice(0, 12)}…) – Paket beschädigt oder verändert, nichts installiert.`);
+    throw new UpdateFehler("summe_falsch", tr`Prüfsumme von ${datei} stimmt nicht mit ${SUMMEN} überein (erwartet ${erwartet.slice(0, 12)}…, ist ${hex.slice(0, 12)}…) – Paket beschädigt oder verändert, nichts installiert.`);
   }
   return { kopie, hex };
 }
@@ -382,22 +383,22 @@ async function installieren(eintrag, o) {
   try {
     const { kopie, hex } = await paketKopierenUndPruefen(eintrag, tmp);
     await paketInhaltPruefen(kopie, eintrag, o.jetzige, ausfuehren);
-    if (!o.bestaetigen || !(await o.bestaetigen(eintrag, hex))) throw new UpdateFehler("abgebrochen", "Installation abgebrochen – nichts geändert.");
+    if (!o.bestaetigen || !(await o.bestaetigen(eintrag, hex))) throw new UpdateFehler("abgebrochen", tr("Installation abgebrochen – nichts geändert."));
     let r;
     try {
       r = await ausfuehren(PKEXEC, rootArgs("formwerk-update", kopie, hex));
     } catch (e) {
-      throw new UpdateFehler(e?.code === "ENOENT" ? "pkexec_fehlt" : "pacman_fehler", e?.code === "ENOENT" ? `${PKEXEC} fehlt (polkit) – Installation nicht möglich` : `Start von pkexec fehlgeschlagen: ${e?.message ?? e}`);
+      throw new UpdateFehler(e?.code === "ENOENT" ? "pkexec_fehlt" : "pacman_fehler", e?.code === "ENOENT" ? tr`${PKEXEC} fehlt (polkit) – Installation nicht möglich` : tr`Start von pkexec fehlgeschlagen: ${e?.message ?? e}`);
     }
     if (r.signal) {
       liegenLassen = true;
-      throw new UpdateFehler("unterbrochen", `pkexec wurde durch ${r.signal} beendet – pacman läuft womöglich noch. Bitte mit „pacman -Q formwerk“ prüfen und Formwerk neu starten.`);
+      throw new UpdateFehler("unterbrochen", tr`pkexec wurde durch ${r.signal} beendet – pacman läuft womöglich noch. Bitte mit „pacman -Q formwerk“ prüfen und Formwerk neu starten.`);
     }
-    if (r.code === 126) throw new UpdateFehler("abgelehnt", "Installation abgebrochen – die Passwortabfrage wurde abgebrochen oder abgelehnt. Es wurde nichts geändert.");
-    if (r.code === 3) throw new UpdateFehler("summe_root", mitZeile("Die Paketkopie hatte beim Installieren eine andere Prüfsumme als geprüft – nichts installiert", r.ausgabe));
-    if (r.code === 4) throw new UpdateFehler("pacman_fehler", mitZeile("Das Paket ließ sich für die Installation nicht kopieren – nichts installiert", r.ausgabe));
-    if (r.code === 127) throw new UpdateFehler("keine_anmeldung", mitZeile("Keine Anmeldung möglich – kein Polkit-Agent aktiv oder pacman nicht gefunden. Es wurde nichts installiert", r.ausgabe));
-    if (r.code !== 0) throw new UpdateFehler("pacman_fehler", mitZeile(`pacman meldet einen Fehler (Code ${r.code})`, r.ausgabe));
+    if (r.code === 126) throw new UpdateFehler("abgelehnt", tr("Installation abgebrochen – die Passwortabfrage wurde abgebrochen oder abgelehnt. Es wurde nichts geändert."));
+    if (r.code === 3) throw new UpdateFehler("summe_root", mitZeile(tr("Die Paketkopie hatte beim Installieren eine andere Prüfsumme als geprüft – nichts installiert"), r.ausgabe));
+    if (r.code === 4) throw new UpdateFehler("pacman_fehler", mitZeile(tr("Das Paket ließ sich für die Installation nicht kopieren – nichts installiert"), r.ausgabe));
+    if (r.code === 127) throw new UpdateFehler("keine_anmeldung", mitZeile(tr("Keine Anmeldung möglich – kein Polkit-Agent aktiv oder pacman nicht gefunden. Es wurde nichts installiert"), r.ausgabe));
+    if (r.code !== 0) throw new UpdateFehler("pacman_fehler", mitZeile(tr`pacman meldet einen Fehler (Code ${r.code})`, r.ausgabe));
     return { version: eintrag.version, hex, ausgabe: r.ausgabe ?? "" };
   } finally {
     if (!liegenLassen) await fsp.rm(tmp, { recursive: true, force: true });
@@ -483,21 +484,21 @@ function nutzerInstallationFinden(umgebung = process.env) {
 // { art: "pacman" | "nutzer" | "test" | null, grund?, nutzer? (bei „nutzer“: { ordner, appimage, manifest }) }
 function installArt({ TEST = false, plattform = process.platform, gepackt = false, execPath = process.execPath, umgebung = process.env, gibt = fs.existsSync, schreibbar = (p) => (fs.accessSync(p, fs.constants.W_OK), true) } = {}) {
   if (TEST) return { art: "test" };
-  if (plattform !== "linux") return { art: null, grund: "Automatisch installieren geht nur unter Linux (pacman)" };
-  if (!gepackt) return { art: null, grund: "Entwicklungsstart – installiert wird nur die App unter /opt/Formwerk" };
+  if (plattform !== "linux") return { art: null, grund: tr("Automatisch installieren geht nur unter Linux (pacman)") };
+  if (!gepackt) return { art: null, grund: tr("Entwicklungsstart – installiert wird nur die App unter /opt/Formwerk") };
   if (umgebung.APPIMAGE) {
     const nutzer = nutzerInstallationFinden(umgebung);
-    if (!nutzer) return { art: null, grund: "Formwerk läuft als AppImage – die neue Version liegt im Ordner" };
+    if (!nutzer) return { art: null, grund: tr("Formwerk läuft als AppImage – die neue Version liegt im Ordner") };
     try {
       schreibbar(nutzer.ordner);
     } catch {
-      return { art: null, grund: `${nutzer.ordner} ist nicht beschreibbar` };
+      return { art: null, grund: tr`${nutzer.ordner} ist nicht beschreibbar` };
     }
     return { art: "nutzer", nutzer };
   }
-  if (!execPath.startsWith("/opt/Formwerk/")) return { art: null, grund: "Formwerk ist nicht unter /opt/Formwerk installiert" };
-  if (!gibt(PKEXEC)) return { art: null, grund: `${PKEXEC} fehlt (polkit)` };
-  if (!gibt(PACMAN)) return { art: null, grund: `${PACMAN} fehlt` };
+  if (!execPath.startsWith("/opt/Formwerk/")) return { art: null, grund: tr("Formwerk ist nicht unter /opt/Formwerk installiert") };
+  if (!gibt(PKEXEC)) return { art: null, grund: tr`${PKEXEC} fehlt (polkit)` };
+  if (!gibt(PACMAN)) return { art: null, grund: tr`${PACMAN} fehlt` };
   return { art: "pacman" };
 }
 
@@ -514,9 +515,9 @@ async function ausAppImageHolen(kopie, muster, datei, arbeit, ausfuehren) {
   try {
     r = await ausfuehren(kopie, ["--appimage-extract", muster], { LC_ALL: "C" }, { cwd: arbeit });
   } catch (e) {
-    throw new UpdateFehler("appimage_unlesbar", `Neues AppImage lässt sich nicht lesen (${e?.code ?? e?.message ?? e}) – nichts geändert`);
+    throw new UpdateFehler("appimage_unlesbar", tr`Neues AppImage lässt sich nicht lesen (${e?.code ?? e?.message ?? e}) – nichts geändert`);
   }
-  if (r.code !== 0) throw new UpdateFehler("appimage_unlesbar", mitZeile(`Neues AppImage lässt sich nicht lesen (Code ${r.code}) – nichts geändert`, r.ausgabe));
+  if (r.code !== 0) throw new UpdateFehler("appimage_unlesbar", mitZeile(tr`Neues AppImage lässt sich nicht lesen (Code ${r.code}) – nichts geändert`, r.ausgabe));
   const p = path.join(arbeit, "squashfs-root", datei);
   try {
     const st = await fsp.lstat(p);
@@ -558,12 +559,12 @@ async function installierenNutzer(eintrag, o) {
   const ausfuehren = o.ausfuehren ?? echtAusfuehren;
   const { ordner } = o.nutzer;
   const ziel = path.join(ordner, NUTZER_APPIMAGE);
-  if (!eintrag.appimage) throw new UpdateFehler("kein_appimage", `In „${eintrag.ordnerName}“ fehlt Formwerk-${eintrag.version}.AppImage – für die Installation „Für mich“ nötig. Abbruch.`);
+  if (!eintrag.appimage) throw new UpdateFehler("kein_appimage", tr`In „${eintrag.ordnerName}“ fehlt Formwerk-${eintrag.version}.AppImage – für die Installation „Für mich“ nötig. Abbruch.`);
   const m = APPIMAGE_RE.exec(eintrag.appimage);
   const v = m && versionLesen(m[1]);
-  if (!v || versionVergleichen(v, eintrag.teile) !== 0) throw new UpdateFehler("paket_version", `${eintrag.appimage} passt nicht zu Version ${eintrag.version} – Abbruch`);
+  if (!v || versionVergleichen(v, eintrag.teile) !== 0) throw new UpdateFehler("paket_version", tr`${eintrag.appimage} passt nicht zu Version ${eintrag.version} – Abbruch`);
   const j = versionLesen(o.jetzige);
-  if (!j || versionVergleichen(v, j) <= 0) throw new UpdateFehler("nicht_neuer", `Formwerk ${eintrag.version} ist nicht neuer als ${o.jetzige} – kein Downgrade`);
+  if (!j || versionVergleichen(v, j) <= 0) throw new UpdateFehler("nicht_neuer", tr`Formwerk ${eintrag.version} ist nicht neuer als ${o.jetzige} – kein Downgrade`);
   await fsp.mkdir(o.arbeitsOrdner, { recursive: true, mode: 0o700 });
   const arbeit = await fsp.mkdtemp(path.join(o.arbeitsOrdner, "appimage-"));
   const kopie = path.join(ordner, `.${NUTZER_APPIMAGE}.neu-${path.basename(arbeit).slice(-6)}`);
@@ -571,19 +572,19 @@ async function installierenNutzer(eintrag, o) {
   try {
     const { hex } = await paketKopierenUndPruefen(eintrag, ordner, { datei: eintrag.appimage, kopie });
     await fsp.chmod(kopie, 0o700);
-    if (!o.bestaetigen || !(await o.bestaetigen(eintrag, hex))) throw new UpdateFehler("abgebrochen", "Installation abgebrochen – nichts geändert.");
+    if (!o.bestaetigen || !(await o.bestaetigen(eintrag, hex))) throw new UpdateFehler("abgebrochen", tr("Installation abgebrochen – nichts geändert."));
     // Noch dieselbe Datei? (Dialog kann dauern) – erst dann ausführen bzw. einsetzen
     const nochGleich = async (wann) => {
-      if ((await sha256Datei(kopie)) !== hex) throw new UpdateFehler("summe_falsch", `Die geprüfte Kopie von ${eintrag.appimage} wurde ${wann} verändert – nichts geändert.`);
+      if ((await sha256Datei(kopie)) !== hex) throw new UpdateFehler("summe_falsch", tr`Die geprüfte Kopie von ${eintrag.appimage} wurde ${wann} verändert – nichts geändert.`);
     };
-    await nochGleich("nach der Bestätigung");
+    await nochGleich(tr("nach der Bestätigung"));
     // Version aus dem AppImage selbst
     const desktop = await ausAppImageHolen(kopie, "*.desktop", "formwerk.desktop", arbeit, ausfuehren);
     const text = desktop && (await textLesen(desktop, GRENZEN.desktop));
     const innen = text && desktopVersionLesen(text);
-    if (!innen) throw new UpdateFehler("appimage_unlesbar", `${eintrag.appimage} enthält keine lesbare Versionsangabe – nichts geändert`);
+    if (!innen) throw new UpdateFehler("appimage_unlesbar", tr`${eintrag.appimage} enthält keine lesbare Versionsangabe – nichts geändert`);
     const vi = versionLesen(innen);
-    if (!vi || versionVergleichen(vi, eintrag.teile) !== 0) throw new UpdateFehler("paket_version", `${eintrag.appimage} enthält Version „${kuerzen(einzeilig(innen), 40)}“ statt ${eintrag.version} – nichts geändert`);
+    if (!vi || versionVergleichen(vi, eintrag.teile) !== 0) throw new UpdateFehler("paket_version", tr`${eintrag.appimage} enthält Version „${kuerzen(einzeilig(innen), 40)}“ statt ${eintrag.version} – nichts geändert`);
     // CLI-Bündel (fern/formwerk-cli.mjs) mitziehen, damit formwerk-cli zur App passt
     // fehlt es oder lässt es sich nicht lesen, bleibt das alte – das App-Update scheitert daran nicht
     let cliInhalt = null;
@@ -594,7 +595,7 @@ async function installierenNutzer(eintrag, o) {
       cliInhalt = null;
     }
     await fsp.chmod(kopie, 0o755);
-    await nochGleich("vor dem Einsetzen");
+    await nochGleich(tr("vor dem Einsetzen"));
     await fsp.rename(kopie, ziel);
     ersetzt = true;
     // CLI-Bündel erst nach dem erfolgreichen Tausch (sonst passte die CLI zur alten App); scheitert es, bleibt das alte
@@ -616,7 +617,7 @@ async function installierenNutzer(eintrag, o) {
     } catch (e) {
       manifestFehler = String(e?.message ?? e);
     }
-    const hinweise = [manifestFehler && `installation.txt nicht aktualisiert: ${manifestFehler}`, cliFehler && `CLI-Bündel nicht ersetzt: ${cliFehler}`].filter(Boolean);
+    const hinweise = [manifestFehler && tr`installation.txt nicht aktualisiert: ${manifestFehler}`, cliFehler && tr`CLI-Bündel nicht ersetzt: ${cliFehler}`].filter(Boolean);
     return { version: eintrag.version, hex, ausgabe: hinweise.join(" · "), cli: !!cliInhalt };
   } finally {
     if (!ersetzt) await fsp.rm(kopie, { force: true });
@@ -629,7 +630,7 @@ const fehlerAntwort = (e) => ({ ok: false, code: e instanceof UpdateFehler ? e.c
 // Für „nutzer“ braucht es das AppImage im Versionsordner, sonst das .pacman (das hat jeder Eintrag)
 function fundFuerOberflaeche(e, art) {
   const ohneAppImage = art.art === "nutzer" && !e.appimage;
-  const grund = ohneAppImage ? `In „${e.ordnerName}“ fehlt Formwerk-${e.version}.AppImage` : art.grund;
+  const grund = ohneAppImage ? tr`In „${e.ordnerName}“ fehlt Formwerk-${e.version}.AppImage` : art.grund;
   return { version: e.version, ordnerName: e.ordnerName, neu: e.neu, summen: e.summen, installierbar: !!art.art && !ohneAppImage, ...(art.art && { art: art.art }), ...(grund && { grund }) };
 }
 
@@ -678,36 +679,36 @@ function updaterAnmelden({ ipcMain, app, shell, dialog, fenster = () => null, pr
       // Paketangaben: aus einer ersten Zeile „#PKGINFO name version“ der Test-Datei, sonst passend zum Dateinamen
       const kopf = /^#PKGINFO (\S+) (\S+)/.exec((await fsp.readFile(datei, "utf8")).slice(0, 200));
       const v = kopf ? kopf[2] : paketVersion(path.basename(datei))?.join(".");
-      return { code: 0, ausgabe: `Name            : ${kopf ? kopf[1] : "formwerk"}\nVersion         : ${v}-1\nArchitecture    : x86_64\n` };
+      return { code: 0, ausgabe: tr`Name            : ${kopf ? kopf[1] : "formwerk"}\nVersion         : ${v}-1\nArchitecture    : x86_64\n` };
     }
     haken.aufrufe.push({ befehl, args, existiert: fs.existsSync(datei), hex: await sha256Datei(datei) });
     const code = Number(umgebung.FORMWERK_TEST_UPDATE_CODE ?? 0);
-    return { code, ausgabe: code ? "Fehler: Test-Haken" : "Test-Haken: nichts installiert" };
+    return { code, ausgabe: code ? tr("Fehler: Test-Haken") : tr("Test-Haken: nichts installiert") };
   };
   const bestaetigen = async (e, hex, nutzer = false) => {
     // Ehrlich über die Prüfung: SHA256SUMS liegt im selben Ordner wie die Datei – es zeigt, dass sie unversehrt ist, nicht
     // von wem sie kommt
-    const pruefung = `Geprüft ist nur, dass die Datei unversehrt zur Liste SHA256SUMS im selben Ordner passt – nicht, woher sie stammt. Wer in den Ordner schreiben kann, kann auch die Liste ändern.`;
+    const pruefung = tr`Geprüft ist nur, dass die Datei unversehrt zur Liste SHA256SUMS im selben Ordner passt – nicht, woher sie stammt. Wer in den Ordner schreiben kann, kann auch die Liste ändern.`;
     const text = nutzer
-      ? { message: `Formwerk ${e.version} installieren?`, detail: `AppImage ${e.appimage}\naus ${e.ordner}\nSHA-256 ${hex}\n\n${pruefung}\n\nDas neue Programm wird dabei ausgeführt (zum Auspacken) und ersetzt dann die Installation „Für mich“ (ohne Passwort). Nur aus einem Ordner installieren, dem man vertraut. Danach Formwerk neu starten.` }
-      : { message: `Formwerk ${e.version} installieren?`, detail: `Paket ${e.paket}\naus ${e.ordner}\nSHA-256 ${hex}\n\n${pruefung}\n\nInstalliert wird mit den Rechten des Systems; Skripte im Paket laufen dabei als Administrator. Nur aus einem Ordner installieren, dem man vertraut.\n\nDas System fragt gleich nach dem Passwort (Polkit). Danach Formwerk neu starten.` };
+      ? { message: tr`Formwerk ${e.version} installieren?`, detail: tr`AppImage ${e.appimage}\naus ${e.ordner}\nSHA-256 ${hex}\n\n${pruefung}\n\nDas neue Programm wird dabei ausgeführt (zum Auspacken) und ersetzt dann die Installation „Für mich“ (ohne Passwort). Nur aus einem Ordner installieren, dem man vertraut. Danach Formwerk neu starten.` }
+      : { message: tr`Formwerk ${e.version} installieren?`, detail: `Paket ${e.paket}\naus ${e.ordner}\nSHA-256 ${hex}\n\n${pruefung}\n\nInstalliert wird mit den Rechten des Systems; Skripte im Paket laufen dabei als Administrator. Nur aus einem Ordner installieren, dem man vertraut.\n\nDas System fragt gleich nach dem Passwort (Polkit). Danach Formwerk neu starten.` };
     if (TEST) {
       haken.dialoge.push(text);
       return haken.bestaetigung === true;
     }
     dialogErlauben();
     const f = fenster();
-    const o = { type: "question", buttons: ["Abbrechen", "Installieren"], defaultId: 0, cancelId: 0, noLink: true, title: "Formwerk aktualisieren", ...text };
+    const o = { type: "question", buttons: [tr("Abbrechen"), tr("Installieren")], defaultId: 0, cancelId: 0, noLink: true, title: tr("Formwerk aktualisieren"), ...text };
     const r = f ? await dialog.showMessageBox(f, o) : await dialog.showMessageBox(o);
     return r.response === 1;
   };
   const stand = () => ({ ok: true, ordner: ordnerLesen(KONFIG) });
   const eintragHolen = async (version, ordnerName) => {
-    if (!letzterOrdner) throw new UpdateFehler("nicht_gesucht", "Erst nach Updates suchen");
-    if (typeof version !== "string" || typeof ordnerName !== "string") throw new UpdateFehler("params", "Version fehlt");
+    if (!letzterOrdner) throw new UpdateFehler("nicht_gesucht", tr("Erst nach Updates suchen"));
+    if (typeof version !== "string" || typeof ordnerName !== "string") throw new UpdateFehler("params", tr("Version fehlt"));
     const scan = await quelleScannen(letzterOrdner);
     const e = scan.eintraege.find((x) => x.version === version && x.ordnerName === ordnerName);
-    if (!e) throw new UpdateFehler("nicht_gefunden", `Formwerk ${version} liegt nicht mehr im Update-Ordner`);
+    if (!e) throw new UpdateFehler("nicht_gefunden", tr`Formwerk ${version} liegt nicht mehr im Update-Ordner`);
     return e;
   };
   // Liegengebliebene Kopien eines früheren Laufs (Absturz, Signal) weg – noch läuft hier keine Installation
@@ -722,7 +723,7 @@ function updaterAnmelden({ ipcMain, app, shell, dialog, fenster = () => null, pr
       if (TEST) wahl = haken.ordnerWahl;
       else {
         dialogErlauben();
-        const o = { title: "Update-Ordner wählen", properties: ["openDirectory"], defaultPath: ordnerAufloesenOderHeim(ordnerLesen(KONFIG)) };
+        const o = { title: tr("Update-Ordner wählen"), properties: ["openDirectory"], defaultPath: ordnerAufloesenOderHeim(ordnerLesen(KONFIG)) };
         const f = fenster();
         const r = f ? await dialog.showOpenDialog(f, o) : await dialog.showOpenDialog(o);
         wahl = r.canceled ? null : r.filePaths[0];
@@ -751,11 +752,11 @@ function updaterAnmelden({ ipcMain, app, shell, dialog, fenster = () => null, pr
     pruefen(ev);
     try {
       const ordner = ordnerLesen(KONFIG);
-      if (!ordner) throw new UpdateFehler("kein_ordner", "Kein Update-Ordner gewählt – unter Einstellungen → Allgemein → Updates einen wählen");
+      if (!ordner) throw new UpdateFehler("kein_ordner", tr("Kein Update-Ordner gewählt – unter Einstellungen → Allgemein → Updates einen wählen"));
       const scan = await quelleScannen(ordner);
       letzterOrdner = scan.ordner;
       for (const h of scan.hinweise) protokoll("[update]", "übersprungen:", h);
-      if (!versionLesen(jetzige())) throw new UpdateFehler("version_unlesbar", `Laufende Version „${jetzige()}“ ist nicht vergleichbar – kein Update angeboten`);
+      if (!versionLesen(jetzige())) throw new UpdateFehler("version_unlesbar", tr`Laufende Version „${jetzige()}“ ist nicht vergleichbar – kein Update angeboten`);
       const fund = neuesteWaehlen(scan, jetzige());
       return { ok: true, jetzige: jetzige(), ordner: scan.ordner, fund: fund && fundFuerOberflaeche(fund, art()) };
     } catch (e) {
@@ -764,15 +765,15 @@ function updaterAnmelden({ ipcMain, app, shell, dialog, fenster = () => null, pr
   });
   ipcMain.handle("update-installieren", async (ev, version, ordnerName) => {
     pruefen(ev);
-    if (laeuft) return fehlerAntwort(new UpdateFehler("laeuft", "Eine Installation läuft schon"));
+    if (laeuft) return fehlerAntwort(new UpdateFehler("laeuft", tr("Eine Installation läuft schon")));
     laeuft = true;
     try {
       const a = art();
       if (!a.art) throw new UpdateFehler("nicht_installierbar", a.grund);
       const e = await eintragHolen(version, ordnerName);
       const j = versionLesen(jetzige());
-      if (!j) throw new UpdateFehler("version_unlesbar", `Laufende Version „${jetzige()}“ ist nicht vergleichbar`);
-      if (versionVergleichen(e.teile, j) <= 0) throw new UpdateFehler("nicht_neuer", `Formwerk ${e.version} ist nicht neuer als ${jetzige()}`);
+      if (!j) throw new UpdateFehler("version_unlesbar", tr`Laufende Version „${jetzige()}“ ist nicht vergleichbar`);
+      if (versionVergleichen(e.teile, j) <= 0) throw new UpdateFehler("nicht_neuer", tr`Formwerk ${e.version} ist nicht neuer als ${jetzige()}`);
       protokoll("[update]", `installiere ${e.version} aus ${e.ordner}`);
       const r =
         a.art === "nutzer"

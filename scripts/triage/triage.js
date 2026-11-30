@@ -8,7 +8,7 @@
 
 const NEEDS_TRIAGE = 'ungesichtet';
 const NEEDS_TRIAGE_COLOR = 'ededed';
-const NEEDS_TRIAGE_DESCRIPTION = 'noch ohne Priorität; ein Maintainer sortiert mit /triage';
+const NEEDS_TRIAGE_DESCRIPTION = 'no priority yet; a maintainer sorts it with /triage';
 const BUG = 'fehler';
 const FEATURE_LABEL = 'wunsch';
 const PRIO = 'prio:';
@@ -65,18 +65,25 @@ const WORD_AREAS = [
   [/(oberfläche|oberflaeche|\bpanel|\bleiste|\bknopf|button|\bmenü|\bmenue|fenster|tastatur|\btaste|kürzel|kuerzel|\bansicht|farbwelt|tooltip|dialog)/i, 'bereich:ui'],
 ];
 
-const CRASH = /^\s*(absturz|crash)\b|abgestürzt|abgestuerzt|stürzt ab|stuerzt ab|\bfriert ein|daten ?verlust|datenverlust/i;
+const CRASH =
+  /^\s*(absturz|crash)\b|abgestürzt|abgestuerzt|stürzt ab|stuerzt ab|\bfriert ein|daten ?verlust|datenverlust|\bcrash(?:es|ed)\b|\bfreezes\b|\bdata ?loss\b/i;
 const FEATURE = /^\s*\[?(wunsch|idee|feature( request)?)\b/i;
-const BUG_TITLE = /^\s*\[?fehler\]?\s*[:\]]/i;
+const BUG_TITLE = /^\s*\[?(?:fehler|bug)\]?\s*[:\]]/i;
 
 function repoArgs(context) {
   return { owner: context.repo.owner, repo: context.repo.repo };
 }
 
-// Der Text unter einer Überschrift `## <name>` (`###` in Issue-Formularen) bis zur nächsten Überschrift.
+// Die Überschriften der Formular-Felder, wie GitHub sie in den Issue-Text schreibt: heute englisch, früher deutsch.
+const WAS_PASSIERT = ['What happened', 'Was ist passiert'];
+const SCHRITTE = ['Steps to reproduce', 'Schritte zum Nachstellen'];
+
+// Der Text unter einer Überschrift `## <name>` (`###` in Issue-Formularen) bis zur nächsten Überschrift. `name` darf
+// auch eine Liste gleichwertiger Überschriften sein.
 function section(body, name) {
   const lines = String(body || '').split('\n');
-  const start = lines.findIndex((l) => new RegExp(`^#{2,3}\\s*${name}\\s*$`, 'i').test(l.trim()));
+  const names = [].concat(name).join('|');
+  const start = lines.findIndex((l) => new RegExp(`^#{2,3}\\s*(?:${names})\\s*$`, 'i').test(l.trim()));
   if (start < 0) return '';
   const rest = lines.slice(start + 1);
   const end = rest.findIndex((l) => /^#{2,3}\s/.test(l));
@@ -99,7 +106,7 @@ function classifyIssue(title, body) {
   if (CRASH.test(t)) {
     labels.add(BUG);
     labels.add(PRIO + 'P1'); // ein Absturz kostet Arbeit
-  } else if (BUG_TITLE.test(t) || section(b, 'Was ist passiert').trim()) {
+  } else if (BUG_TITLE.test(t) || section(b, WAS_PASSIERT).trim()) {
     labels.add(BUG);
   } else if (FEATURE.test(t)) {
     labels.add(FEATURE_LABEL);
@@ -113,7 +120,7 @@ function classifyIssue(title, body) {
     }
   }
   if (!area) {
-    const own = `${t}\n${section(b, 'Schritte zum Nachstellen')}`;
+    const own = `${t}\n${section(b, SCHRITTE)}`;
     const m = /["`]([a-z]+)\.[a-zA-Z_][a-zA-Z_.]*["`]/.exec(own);
     area = (m && COMMAND_AREAS[m[1]]) || null;
   }
@@ -265,7 +272,7 @@ async function handleComment({ github, context }) {
     await github.rest.issues.createComment({
       ...repoArgs(context),
       issue_number: issue.number,
-      body: `Unbekanntes Label: ${unknown.map((n) => '`' + n + '`').join(', ')}. Nichts geändert.`,
+      body: `Unknown label${unknown.length > 1 ? 's' : ''}: ${unknown.map((n) => '`' + n + '`').join(', ')}. Nothing changed.`,
     });
     return 'unknown';
   }

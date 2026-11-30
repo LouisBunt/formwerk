@@ -12,6 +12,7 @@
 // des Anschlussgewindes (Wand + Gegenmutter müssen darauf passen).
 
 import { NormFehler } from "../api/daten.ts";
+import { tr } from "../api/sprache.ts";
 
 export const DURCHFUEHRUNG_IDS = ["M12", "M16", "M20"] as const;
 export type DurchfuehrungId = (typeof DURCHFUEHRUNG_IDS)[number];
@@ -54,31 +55,31 @@ type Zeile = Omit<Durchfuehrung, "id">;
 const ZEILEN: Readonly<Record<DurchfuehrungId, Zeile>> = {
   // DB53111000EN, Tabelle ST-M: SW / ØA / Gewindelänge / Klemmbereich je Größe
   M12: {
-    name: "ST-M12", modell: "LAPP SKINTOP ST-M 12×1,5", nenn: 12,
+    name: "ST-M12", modell: tr("LAPP SKINTOP ST-M 12×1,5"), nenn: 12,
     gewinde: { bez: "M12×1,5", steigung: 1.5, laenge: 8 }, sw: 15, eckmass: 16.6, klemm: [3.5, 7],
     mutter: null, bohrungZuschlag: BOHRUNG_ZUSCHLAG,
-    quellen: [{ url: QUELLE.stm, stelle: "DB53111000EN, Tabelle ST-M (M12×1,5)" }],
-    unsicher: { mutter: "PA-Gegenmutter M12 nicht belegt – nachmessen", bohrungZuschlag: "Annahme Nenn + 0,5, kein Datenblatt nennt die Bohrung" },
-    hinweise: ["nur handfest anziehen", "Gegenmutter-Maße fehlen – ohne Ringwulst"],
+    quellen: [{ url: QUELLE.stm, stelle: tr("DB53111000EN, Tabelle ST-M (M12×1,5)") }],
+    unsicher: { mutter: tr("PA-Gegenmutter M12 nicht belegt – nachmessen"), bohrungZuschlag: tr("Annahme Nenn + 0,5, kein Datenblatt nennt die Bohrung") },
+    hinweise: [tr("nur handfest anziehen"), tr("Gegenmutter-Maße fehlen – ohne Ringwulst")],
   },
   M16: {
-    name: "ST-M16", modell: "LAPP SKINTOP ST-M 16×1,5", nenn: 16,
+    name: "ST-M16", modell: tr("LAPP SKINTOP ST-M 16×1,5"), nenn: 16,
     gewinde: { bez: "M16×1,5", steigung: 1.5, laenge: 8 }, sw: 19, eckmass: 21.1, klemm: [4, 10],
     mutter: { sw: 22, hoehe: 5, material: "PA" }, bohrungZuschlag: BOHRUNG_ZUSCHLAG,
     quellen: [
-      { url: QUELLE.stm, stelle: "DB53111000EN, Tabelle ST-M (M16×1,5)" },
-      { url: QUELLE.haendler, stelle: "Händlerangabe SW 19, Gewinde 8; PA-Gegenmutter SW 22 × 5" },
+      { url: QUELLE.stm, stelle: tr("DB53111000EN, Tabelle ST-M (M16×1,5)") },
+      { url: QUELLE.haendler, stelle: tr("Händlerangabe SW 19, Gewinde 8; PA-Gegenmutter SW 22 × 5") },
     ],
-    unsicher: { "mutter.sw": "Händlerangabe – nachmessen", "mutter.hoehe": "Händlerangabe – nachmessen", bohrungZuschlag: "Annahme Nenn + 0,5, kein Datenblatt nennt die Bohrung" },
-    hinweise: ["nur handfest anziehen"],
+    unsicher: { "mutter.sw": tr("Händlerangabe – nachmessen"), "mutter.hoehe": tr("Händlerangabe – nachmessen"), bohrungZuschlag: tr("Annahme Nenn + 0,5, kein Datenblatt nennt die Bohrung") },
+    hinweise: [tr("nur handfest anziehen")],
   },
   M20: {
-    name: "ST-M20", modell: "LAPP SKINTOP ST-M 20×1,5", nenn: 20,
+    name: "ST-M20", modell: tr("LAPP SKINTOP ST-M 20×1,5"), nenn: 20,
     gewinde: { bez: "M20×1,5", steigung: 1.5, laenge: 9 }, sw: 25, eckmass: 27.6, klemm: [6, 13],
     mutter: null, bohrungZuschlag: BOHRUNG_ZUSCHLAG,
-    quellen: [{ url: QUELLE.stm, stelle: "DB53111000EN, Tabelle ST-M (M20×1,5)" }],
-    unsicher: { mutter: "PA-Gegenmutter M20 nicht belegt – nachmessen", bohrungZuschlag: "Annahme Nenn + 0,5, kein Datenblatt nennt die Bohrung" },
-    hinweise: ["nur handfest anziehen", "Gegenmutter-Maße fehlen – ohne Ringwulst"],
+    quellen: [{ url: QUELLE.stm, stelle: tr("DB53111000EN, Tabelle ST-M (M20×1,5)") }],
+    unsicher: { mutter: tr("PA-Gegenmutter M20 nicht belegt – nachmessen"), bohrungZuschlag: tr("Annahme Nenn + 0,5, kein Datenblatt nennt die Bohrung") },
+    hinweise: [tr("nur handfest anziehen"), tr("Gegenmutter-Maße fehlen – ohne Ringwulst")],
   },
 };
 
@@ -97,7 +98,7 @@ export const DURCHFUEHRUNGEN: Readonly<Record<DurchfuehrungId, Readonly<Durchfue
 export const istDurchfuehrungId = (x: unknown): x is DurchfuehrungId => (DURCHFUEHRUNG_IDS as readonly unknown[]).includes(x);
 
 export function durchfuehrung(id: string): Readonly<Durchfuehrung> {
-  if (!istDurchfuehrungId(id)) throw new NormFehler(`Unbekannte Kabelverschraubung „${id}“ – erlaubt: ${DURCHFUEHRUNG_IDS.join(", ")}`);
+  if (!istDurchfuehrungId(id)) throw new NormFehler(tr`Unbekannte Kabelverschraubung „${id}“ – erlaubt: ${DURCHFUEHRUNG_IDS.join(", ")}`);
   return DURCHFUEHRUNGEN[id];
 }
 

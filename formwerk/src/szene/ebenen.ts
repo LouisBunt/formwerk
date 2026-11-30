@@ -23,6 +23,7 @@
 import type { Ebene, Matrix4, Tag, Vec3 } from "../kern2/protokoll.ts";
 import { anwenden, einheit, kreuz, laenge, mal, minus, plus, punkt, richtungAnwenden } from "../werkzeuge/mathe.ts";
 import { mitObjekt, type Szene, type SzObjekt } from "./szene.ts";
+import { tr } from "../sprache/sprache.ts";
 
 export type EbenenObjekt = Extract<SzObjekt, { art: "ebene" }>;
 export type EbenenBezug = NonNullable<EbenenObjekt["bezug"]>;
@@ -103,13 +104,13 @@ export interface AbleitQuelle {
 }
 export type Ableitung = { ebene: Ebene } | { grund: string } | null; // null: unbekannt (Info fehlt)
 
-const GRUND = { fehlt: "Fläche entfernt", uneben: "Fläche nicht mehr eben", kanteFehlt: "Kante entfernt", krumm: "Kante nicht mehr gerade", koerper: "Körper gelöscht", ebene: "Bezugsebene gelöscht" } as const;
+const GRUND = { fehlt: tr("Fläche entfernt"), uneben: tr("Fläche nicht mehr eben"), kanteFehlt: tr("Kante entfernt"), krumm: tr("Kante nicht mehr gerade"), koerper: tr("Körper gelöscht"), ebene: tr("Bezugsebene gelöscht") } as const;
 
 export function ebeneAbleiten(b: EbenenBezug, q: AbleitQuelle): Ableitung {
   const s = b.versatz ?? 0;
   if (b.art === "bett") return { ebene: bettEbene(s) };
   const z0 = b.ziele[0];
-  if (!z0) return { grund: "Bezug ohne Ziel" };
+  if (!z0) return { grund: tr("Bezug ohne Ziel") };
   if (b.art === "ebene") {
     const e = q.ebene(z0.objekt);
     return e ? { ebene: ebeneZuEbene(e, s) } : { grund: GRUND.ebene };
@@ -127,7 +128,7 @@ export function ebeneAbleiten(b: EbenenBezug, q: AbleitQuelle): Ableitung {
     return !f ? null : "grund" in f ? f : { ebene: versetzteEbene(f.ebene, s, lage) };
   }
   const z1 = b.ziele[1];
-  if (!z1) return { grund: "Bezug ohne zweites Ziel" };
+  if (!z1) return { grund: tr("Bezug ohne zweites Ziel") };
   if (b.art === "mitte") {
     const f1 = flaeche(z0), f2 = flaeche(z1);
     if (f1 && "grund" in f1) return f1;
@@ -178,7 +179,7 @@ export function ebenenNachfuehren(alt: Szene, neu: Szene, h: NachfuehrHilfe): { 
   const verwaisen = (o: EbenenObjekt, grund: string) => {
     const war = alt.objekte.get(o.id);
     s = mitObjekt(s, { ...o, ebene: h.letzte(o.id) ?? o.ebene, verwaist: true } as SzObjekt);
-    if ((war?.art === "ebene" || war?.art === "skizze") && !war.verwaist) hinweise.push(`${o.name} verwaist (${grund})`);
+    if ((war?.art === "ebene" || war?.art === "skizze") && !war.verwaist) hinweise.push(tr`${o.name} verwaist (${grund})`);
   };
   // Der Reihe nach, Ebenen-Bezüge nach ihrem Ziel (höchstens so viele Runden, wie es Ebenen gibt)
   for (let runde = 0; runde <= ebenen.length && fertig.size < ebenen.length; runde++)
@@ -193,7 +194,7 @@ export function ebenenNachfuehren(alt: Szene, neu: Szene, h: NachfuehrHilfe): { 
         const war = alt.objekte.get(o.id);
         if ((war?.art === "ebene" || war?.art === "skizze") && !war.verwaist) {
           s = mitObjekt(s, { ...o, ebene: h.letzte(o.id) ?? o.ebene } as SzObjekt);
-          hinweise.push(`${o.name} verwaist (${GRUND.fehlt})`);
+          hinweise.push(tr`${o.name} verwaist (${GRUND.fehlt})`);
         }
         continue;
       }

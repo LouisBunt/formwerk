@@ -1,6 +1,7 @@
 import { KernFehler, type Abbruch, type Anfrage, type AnfrageOptionen, type Anfragen, type Antwort, type Art, type Ergebnisse, type Handle, type KernV2 } from "./protokoll.ts";
 import { ERGEBNIS_HANDLES, handlesIn, istHandle, type Uebersetzt, Umschreibung } from "./umschreiben.ts";
 import { kompakt, Vorrat, VORRAT_GRENZE, type VorratEintrag } from "./vorrat.ts";
+import { gebiet, tr } from "../sprache/sprache.ts";
 
 /** Kleinster gemeinsamer Nenner von DOM-MessagePort und Worker. */
 export interface KernEndpunkt {
@@ -34,7 +35,7 @@ export interface KernEndpunkt {
 export const K6_SCHWELLE = 2 ** 30; // 1 GiB – weit unter der 4-GB-Grenze von wasm32: Platz für schreiben im alten Heap
 export const K6_ZUWACHS = 8 * 2 ** 20; // Zuwachs seit Start/Neustart, ab dem der Neustart fällig ist
 export const K6_NACHSCHLAG = 256 * 2 ** 20; // nach einem Fehlschlag erst wieder ab Heap + Nachschlag versuchen
-export const K6_MELDUNG = "Speicher knapp – speichern und neu starten";
+export const K6_MELDUNG = tr("Speicher knapp – speichern und neu starten");
 const K6_FENSTER = 16; // höchstens so viele Handles zugleich zwischen „geschrieben“ und „geprüft“ (Speicher im UI-Faden)
 const K6_START_MS = 30000; // so lange darf der neue Worker zum Laden von OpenCascade brauchen
 const K6_ANFRAGE_MS = 120000; // je Anfrage an den neuen Worker: schweigt er länger, scheitert der Wechsel (statt ewig zu warten)
@@ -71,8 +72,8 @@ export interface NeustartOptionen {
 export const AUSFALL_STARTGRENZE = 3;
 export const AUSFALL_STABIL_MS = 10_000;
 // Texte für die Oberfläche ohne Fachwörter (src/befehle/woerter.ts: „Kern“ heißt für Anfänger einfach Formwerk)
-export const VORRAT_MELDUNG = "Die Absturz-Sicherung ist voll – neue Teile kämen nach einem Absturz nicht zurück. Bitte speichern.";
-export const AUSGEFALLEN_TEXT = "Die Berechnung ist ausgefallen und startet nicht mehr von selbst – bitte von Hand neu starten.";
+export const VORRAT_MELDUNG = tr("Die Absturz-Sicherung ist voll – neue Teile kämen nach einem Absturz nicht zurück. Bitte speichern.");
+export const AUSGEFALLEN_TEXT = tr("Die Berechnung ist ausgefallen und startet nicht mehr von selbst – bitte von Hand neu starten.");
 export interface AusfallOptionen {
   grenze?: number; // Speichergrenze des Vorrats in Bytes (Standard VORRAT_GRENZE)
   startgrenze?: number; // Fehlstarts in Folge bis „ausgefallen“ (Standard AUSFALL_STARTGRENZE)
@@ -137,10 +138,10 @@ interface Wartend {
   reject(e: unknown): void;
   abbruch(): void;
 }
-const abgestuerzt = () => new KernFehler({ code: "kern_abgestuerzt", text: "Der Rechenkern wurde unterbrochen." });
-const abgebrochen = () => new KernFehler({ code: "abgebrochen", text: "Die Anfrage wurde abgebrochen." });
+const abgestuerzt = () => new KernFehler({ code: "kern_abgestuerzt", text: tr("Der Rechenkern wurde unterbrochen.") });
+const abgebrochen = () => new KernFehler({ code: "abgebrochen", text: tr("Die Anfrage wurde abgebrochen.") });
 const ausgefallenFehler = () => new KernFehler({ code: "kern_abgestuerzt", text: AUSGEFALLEN_TEXT });
-const startetNicht = (ms: number) => `Die Berechnung startet nicht (keine Antwort nach ${(ms / 1000).toLocaleString("de-DE")} s).`;
+const startetNicht = (ms: number) => tr`Die Berechnung startet nicht (keine Antwort nach ${(ms / 1000).toLocaleString(gebiet())} s).`;
 const schlafen = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export class PortKern implements KernV2 {
@@ -223,7 +224,7 @@ export class PortKern implements KernV2 {
     this.k6 = optionen.neustart ?? null;
     this.k6Ab = optionen.neustart?.schwelle ?? K6_SCHWELLE;
     if (optionen.ausfall) {
-      if (!this.k6) throw new Error("PortKern: `ausfall` braucht `neustart` – der Ersatz-Worker kommt aus neustart.erzeugen");
+      if (!this.k6) throw new Error(tr("PortKern: `ausfall` braucht `neustart` – der Ersatz-Worker kommt aus neustart.erzeugen"));
       const a = optionen.ausfall;
       this.ausfallOpt = {
         grenze: a.grenze ?? VORRAT_GRENZE, startgrenze: a.startgrenze ?? AUSFALL_STARTGRENZE, stabilMs: a.stabilMs ?? AUSFALL_STABIL_MS, pauseMs: a.pauseMs ?? 100,
@@ -299,7 +300,7 @@ export class PortKern implements KernV2 {
    * nicht_unterstuetzt. Das Versprechen scheitert sonst nie – ein Fehlschlag steht im Bericht (ok = false).
    */
   vonHandNeuStarten(): Promise<WiederherstellungsBericht> {
-    if (!this.vorrat) return Promise.reject(new KernFehler({ code: "nicht_unterstuetzt", text: "Dieser Kern hat keinen Ersatz-Worker (den gibt es nur für den eingebauten WASM-Kern)." }));
+    if (!this.vorrat) return Promise.reject(new KernFehler({ code: "nicht_unterstuetzt", text: tr("Dieser Kern hat keinen Ersatz-Worker (den gibt es nur für den eingebauten WASM-Kern).") }));
     if (this.erholung) return this.erholung;
     this.gesperrt = false;
     this.fehlstarts = 0;
@@ -317,11 +318,11 @@ export class PortKern implements KernV2 {
   // knapp“: der alte Worker hat noch reichlich Platz, der nächste Versuch kommt erst ab Heap + K6_NACHSCHLAG.
   private wechselStarten(lebend: Iterable<Handle>, automatisch: boolean): Promise<NeustartBericht> {
     if (this.wechsel) return this.wechsel;
-    if (!this.k6) return Promise.reject(new KernFehler({ code: "nicht_unterstuetzt", text: "Dieser Kern hat keinen Speicher-Neustart – den gibt es nur für den WASM-Worker." }));
+    if (!this.k6) return Promise.reject(new KernFehler({ code: "nicht_unterstuetzt", text: tr("Dieser Kern hat keinen Speicher-Neustart – den gibt es nur für den WASM-Worker.") }));
     // Während einer Wiederherstellung kein K6 – ohne aktiven Worker scheiterte er ohnehin, und er
     // darf den Ersatz-Versuch nicht stören (beide führen einen Neuling). Nichts wird verändert; der Ersatz ist frisch.
     if (this.erholung)
-      return Promise.resolve({ ok: false, handles: 0, umschreibung: false, heapVorher: this.heapStand, heapNachher: this.heapStand, ms: 0, fehler: "Die Berechnung startet gerade neu – kein Speicher-Neustart nötig." });
+      return Promise.resolve({ ok: false, handles: 0, umschreibung: false, heapVorher: this.heapStand, heapNachher: this.heapStand, ms: 0, fehler: tr("Die Berechnung startet gerade neu – kein Speicher-Neustart nötig.") });
     const lauf = this.wechseln(this.k6, [...lebend], automatisch).finally(() => {
       this.wechsel = null;
       this.abarbeiten();
@@ -334,7 +335,7 @@ export class PortKern implements KernV2 {
   private anschliessen(endpunkt: KernEndpunkt) {
     const ausfall = (ev?: Event) => {
       const text = ev?.type === "error" ? (ev as ErrorEvent).message : undefined;
-      this.ausfall(endpunkt, text ? `Der Rechenkern ist ausgefallen (${text}).` : undefined);
+      this.ausfall(endpunkt, text ? tr`Der Rechenkern ist ausgefallen (${text}).` : undefined);
     };
     endpunkt.onmessage = ({ data: a }) => this.empfangen(endpunkt, a);
     endpunkt.onmessageerror = ausfall;
@@ -389,7 +390,7 @@ export class PortKern implements KernV2 {
   // Ausfall des aktiven Kerns: alles endet – mit `ausfall` übernimmt ein Ersatz (weggestorben). Ein K6-Neuling oder Ersatz
   // (oder ein schon abgekoppelter alter Worker): nur seine Anfragen – und der Neuling ist danach nicht mehr ansprechbar
   // (auch wenn gerade keine Anfrage offen war), der Wechsel bzw. dieser Ersatz-Versuch scheitert.
-  private ausfall(endpunkt: KernEndpunkt, grund = "Der Rechenkern ist ausgefallen.") {
+  private ausfall(endpunkt: KernEndpunkt, grund = tr("Der Rechenkern ist ausgefallen.")) {
     if (endpunkt === this.endpunkt) {
       if (this.vorrat && !this.gesperrt) return this.weggestorben(grund);
       return this.ausgefallen();
@@ -468,7 +469,7 @@ export class PortKern implements KernV2 {
       try { endpunkt.postMessage({ id, art, daten } as Anfrage); }
       catch (e) {
         this.wegnehmen(id)?.aufraeumen();
-        reject(new KernFehler({ code: "ungueltige_eingabe", text: `Anfrage kann nicht übertragen werden: ${String(e)}` }));
+        reject(new KernFehler({ code: "ungueltige_eingabe", text: tr`Anfrage kann nicht übertragen werden: ${String(e)}` }));
       }
     });
   }
@@ -555,8 +556,8 @@ export class PortKern implements KernV2 {
       // 4. Neuer Worker; die erste Antwort kommt, sobald OpenCascade geladen ist
       neu = this.neuling = k6.erzeugen();
       this.anschliessen(neu);
-      await frist(this.senden(neu, "status", {}), K6_START_MS, "Der neue Rechenkern startet nicht.");
-      const anNeu = <A extends Art>(art: A, daten: Anfragen[A]) => frist(this.senden(neu!, art, daten), K6_ANFRAGE_MS, "Der neue Rechenkern antwortet nicht.");
+      await frist(this.senden(neu, "status", {}), K6_START_MS, tr("Der neue Rechenkern startet nicht."));
+      const anNeu = <A extends Art>(art: A, daten: Anfragen[A]) => frist(this.senden(neu!, art, daten), K6_ANFRAGE_MS, tr("Der neue Rechenkern antwortet nicht."));
       // 5. Je Handle: schreiben (alt) → lesen unter derselben Nummer (neu) → prüfen. Die lesen-Anfragen gehen in
       //    aufsteigender Reihenfolge hinaus – der Kern nimmt Wunschnummern nur ab seinem Zähler an.
       const paare: [Handle, Handle][] = [];
@@ -574,7 +575,7 @@ export class PortKern implements KernV2 {
           throw e;
         }
         const p: Promise<void> = this.einlesen(anNeu, h, s, paare)
-          .catch((e) => { fehler ??= e ?? new Error(`Handle ${h} ließ sich nicht wiederherstellen`); })
+          .catch((e) => { fehler ??= e ?? new Error(tr`Handle ${h} ließ sich nicht wiederherstellen`); })
           .finally(() => laufend.delete(p));
         laufend.add(p);
       }
@@ -585,19 +586,19 @@ export class PortKern implements KernV2 {
       if (paare.every(([h, i]) => h === i)) {
         const z = await anNeu("zaehler", { handle: handleZaehler, ...(tagZaehler !== undefined && { tag: tagZaehler }) });
         if (z.handle < handleZaehler || (tagZaehler !== undefined && z.tag < tagZaehler))
-          throw new Error(`Zähler nicht fortgesetzt (Handle ${z.handle} < ${handleZaehler} oder Tag ${z.tag} < ${tagZaehler})`);
+          throw new Error(tr`Zähler nicht fortgesetzt (Handle ${z.handle} < ${handleZaehler} oder Tag ${z.tag} < ${tagZaehler})`);
       } else {
-        if (new Set(paare.map(([, i]) => i)).size !== paare.length) throw new Error("Der neue Kern vergab eine Nummer zweimal");
+        if (new Set(paare.map(([, i]) => i)).size !== paare.length) throw new Error(tr("Der neue Kern vergab eine Nummer zweimal"));
         tabelle = new Umschreibung(handleZaehler);
         for (const [h, i] of paare) tabelle.setzen(h, i);
         // Tags übersetzt die Tabelle nie: der Kern muss sie fortsetzen, sonst kämen Tags freigegebener Shapes wieder
         if (tagZaehler !== undefined) {
           const z = await anNeu("zaehler", { tag: tagZaehler });
-          if (z.tag < tagZaehler) throw new Error(`Tag-Zähler nicht fortgesetzt (${z.tag} < ${tagZaehler})`);
+          if (z.tag < tagZaehler) throw new Error(tr`Tag-Zähler nicht fortgesetzt (${z.tag} < ${tagZaehler})`);
         }
       }
       const st2 = await anNeu("status", {});
-      if (st2.handles !== paare.length) throw new Error(`Der neue Kern hält ${st2.handles} statt ${paare.length} Handles`);
+      if (st2.handles !== paare.length) throw new Error(tr`Der neue Kern hält ${st2.handles} statt ${paare.length} Handles`);
       // 7. Umschalten: erst jetzt, und nur, wenn weder der alte noch der neue Kern inzwischen ausgefallen ist
       if (this.endpunkt !== alt || this.neuling !== neu) throw abgestuerzt();
       this.endpunkt = neu;
@@ -644,7 +645,7 @@ export class PortKern implements KernV2 {
     const { handle: i } = await anNeu("lesen", { ...s, handle: h });
     paare.push([h, i]);
     const z = await anNeu("schreiben", { handle: i });
-    if (!gleich(s, z)) throw new Error(`Handle ${h} kam verändert aus dem neuen Kern zurück`);
+    if (!gleich(s, z)) throw new Error(tr`Handle ${h} kam verändert aus dem neuen Kern zurück`);
   }
 
   private melden(text: string) {
@@ -797,7 +798,7 @@ export class PortKern implements KernV2 {
     // Auch, was ein gescheiterter Lauf verlor (bis zur Startgrenze), steht im nächsten gelungenen Bericht – nie still
     const verloren = this.verlorenOffen;
     let versuche = 0;
-    let fehler = "Der Rechenkern ist ausgefallen.";
+    let fehler = tr("Der Rechenkern ist ausgefallen.");
     while (!this.gesperrt) {
       versuche++;
       const r = await this.ersatzVersuch(verloren);
@@ -830,7 +831,7 @@ export class PortKern implements KernV2 {
       this.anschliessen(neu);
       const startMs = this.ausfallOpt!.startMs;
       await frist(this.senden(neu, "status", {}), startMs, startetNicht(startMs));
-      const anNeu = <A extends Art>(art: A, daten: Anfragen[A]) => frist(this.senden(neu!, art, daten), K6_ANFRAGE_MS, "Der neue Rechenkern antwortet nicht.");
+      const anNeu = <A extends Art>(art: A, daten: Anfragen[A]) => frist(this.senden(neu!, art, daten), K6_ANFRAGE_MS, tr("Der neue Rechenkern antwortet nicht."));
       const paare: [Handle, Handle][] = [];
       const laufend = new Set<Promise<void>>();
       const gestorben: Handle[] = []; // lesen, die mit dem neuen Worker endeten
@@ -858,7 +859,7 @@ export class PortKern implements KernV2 {
         verloren.add(schuld);
         v.vergessen(schuld);
       }
-      if (tot || this.neuling !== neu) throw tot ?? new Error("Der neue Rechenkern ist ausgefallen.");
+      if (tot || this.neuling !== neu) throw tot ?? new Error(tr("Der neue Rechenkern ist ausgefallen."));
       // Zähler hinter jede je gesehene Nummer (auch verlorener Shapes; jedes Handle im Vorrat kam über neu() und zählt
       // dort mit) – sonst kämen Handle-Nummern oder Tags zweimal vor
       const handleZaehler = Math.max(v.naechstesHandle, this.umschreibung?.naechstesExtern ?? 1);
@@ -866,16 +867,16 @@ export class PortKern implements KernV2 {
       let tabelle: Umschreibung | null = null;
       if (paare.every(([h, i]) => h === i)) {
         const z = await anNeu("zaehler", { handle: handleZaehler, tag: tagZaehler });
-        if (z.handle < handleZaehler || z.tag < tagZaehler) throw new Error(`Zähler nicht fortgesetzt (Handle ${z.handle} < ${handleZaehler} oder Tag ${z.tag} < ${tagZaehler})`);
+        if (z.handle < handleZaehler || z.tag < tagZaehler) throw new Error(tr`Zähler nicht fortgesetzt (Handle ${z.handle} < ${handleZaehler} oder Tag ${z.tag} < ${tagZaehler})`);
       } else {
-        if (new Set(paare.map(([, i]) => i)).size !== paare.length) throw new Error("Der neue Kern vergab eine Nummer zweimal");
+        if (new Set(paare.map(([, i]) => i)).size !== paare.length) throw new Error(tr("Der neue Kern vergab eine Nummer zweimal"));
         tabelle = new Umschreibung(handleZaehler);
         for (const [h, i] of paare) tabelle.setzen(h, i);
         const z = await anNeu("zaehler", { tag: tagZaehler });
-        if (z.tag < tagZaehler) throw new Error(`Tag-Zähler nicht fortgesetzt (${z.tag} < ${tagZaehler})`);
+        if (z.tag < tagZaehler) throw new Error(tr`Tag-Zähler nicht fortgesetzt (${z.tag} < ${tagZaehler})`);
       }
       const st = await anNeu("status", {});
-      if (st.handles !== paare.length) throw new Error(`Der neue Kern hält ${st.handles} statt ${paare.length} Handles`);
+      if (st.handles !== paare.length) throw new Error(tr`Der neue Kern hält ${st.handles} statt ${paare.length} Handles`);
       // Umschalten: nur, wenn der neue Worker noch lebt und niemand von außen beendet hat
       if (this.gesperrt || this.neuling !== neu || this.endpunkt !== null) throw abgestuerzt();
       for (const h of v.ohneDatenEntnehmen()) verloren.add(h); // seit Beginn dieses Versuchs ohne Daten: nie still verlieren

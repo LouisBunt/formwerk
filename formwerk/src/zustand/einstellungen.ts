@@ -10,6 +10,7 @@ import { anordnung } from "../app/ui/leisten.ts";
 import { ALT_BEFEHLE } from "../erzeuger/alt-arten.ts";
 import { istHell } from "../stil/farbwelten.ts";
 import { type BohrungVorgaben, EIGENE_WELTEN_MAX, type EigeneWelt, type Einstellungen, einstellungenLesen, EinstellungenSchema, FARBWELT_STANDARD, type FarbweltId, type OberflaechenFach, type ParamWert, type ThemaDaten, type ThemaFach, THEMA_VERSION, themaAufloesen, themaFachLesen, type WeltWahl, weltWahlVon } from "../daten/schema.ts";
+import { gebiet, tr } from "../sprache/sprache.ts";
 
 const SCHLUESSEL = "formwerk.einstellungen";
 
@@ -96,7 +97,7 @@ export function eigeneWeltAnlegen(vorlage: { grundton: string; akzent: string; n
   let n = eigene.length + 1;
   while (eigene.some((e) => e.name === `Eigene Welt ${n}`)) n++;
   const id = `w${Date.now().toString(36)}${Math.floor(Math.random() * 1296).toString(36)}`.slice(0, 24);
-  const neu: EigeneWelt = { id, name: vorlage.name ?? `Eigene Welt ${n}`, grundton: vorlage.grundton, akzent: vorlage.akzent };
+  const neu: EigeneWelt = { id, name: vorlage.name ?? tr`Eigene Welt ${n}`, grundton: vorlage.grundton, akzent: vorlage.akzent };
   fachSchreiben({ ...f, eigene: [...eigene, neu] });
   weltWaehlen(`eigen:${id}`);
   return neu;
@@ -135,7 +136,7 @@ export const ZOLL_MM = 25.4;
 export function massText(mm: number, einheit = einstellungen.value.einheit): string {
   const zoll = einheit === "zoll";
   const v = zoll ? mm / ZOLL_MM : mm;
-  return `${v.toLocaleString("de-DE", { maximumFractionDigits: zoll ? 3 : 2 })} ${zoll ? "in" : "mm"}`;
+  return `${v.toLocaleString(gebiet(), { maximumFractionDigits: zoll ? 3 : 2 })} ${zoll ? "in" : "mm"}`;
 }
 
 // Bereiche des Einstellungsfensters und ihre Felder – „Zurücksetzen“ stellt genau diese auf den Standard
@@ -184,7 +185,7 @@ function vorgabeGueltig(befehlId: string, name: string, wert: ParamWert): boolea
 // demselben Schema wie beim Laden, im Speicher steht also, was der nächste Start liest. Rückgabe: die Namen, die
 // nicht gemerkt wurden (ungültiger Name oder Wert, Grenze). Eine ungültige Befehls-Id ist ein Programmierfehler.
 export function vorgabenMerken(befehlId: string, werte: Readonly<Record<string, ParamWert>>): string[] {
-  if (!Object.hasOwn(VORGABEN_SCHEMA.parse({ [befehlId]: {} }), befehlId)) throw new TypeError(`Ungültige Befehls-Id „${befehlId}“ für vorgabenMerken`);
+  if (!Object.hasOwn(VORGABEN_SCHEMA.parse({ [befehlId]: {} }), befehlId)) throw new TypeError(tr`Ungültige Befehls-Id „${befehlId}“ für vorgabenMerken`);
   const e = einstellungen.peek();
   const alt = e.befehlsVorgaben;
   const gueltig = Object.entries(werte).filter(([k, v]) => vorgabeGueltig(befehlId, k, v));

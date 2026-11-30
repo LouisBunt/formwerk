@@ -9,6 +9,7 @@
 import type { BufferGeometry, Matrix4, Object3D } from "three";
 import { NETZ_TEILE_MAX, type NetzTeil, netzUmfangPruefen } from "./netzteile.ts";
 import { deflateHoechstens, ZIP_GESAMT_FAKTOR, ZIP_GESAMT_SOCKEL } from "./zip.ts";
+import { gebiet, tr } from "../sprache/sprache.ts";
 
 const fehler = (text: string) => Object.assign(new Error(text), { code: "ungueltige_eingabe" });
 const ab = (d: Uint8Array): ArrayBuffer => (d.byteOffset === 0 && d.byteLength === d.buffer.byteLength ? (d.buffer as ArrayBuffer) : (d.slice().buffer as ArrayBuffer));
@@ -103,16 +104,16 @@ export async function plyLesen(d: Uint8Array, wo = "PLY"): Promise<NetzTeil[]> {
   try {
     g = new PLYLoader().parse(ab(d));
   } catch (e) {
-    throw fehler(`„${wo}“ ließ sich nicht lesen (${e instanceof Error ? e.message : e})`);
+    throw fehler(tr`„${wo}“ ließ sich nicht lesen (${e instanceof Error ? e.message : e})`);
   }
   // Flächen laut Kopf („element face N“): mit Flächenfarben/-UVs liefert der Lader eine Dreieckssuppe ohne Index
   const kopf = new TextDecoder("latin1").decode(d.subarray(0, Math.min(d.byteLength, 4096)));
   const ende = kopf.indexOf("end_header");
   const flaechen = Number(/^element\s+face\s+(\d+)/m.exec(ende >= 0 ? kopf.slice(0, ende) : kopf)?.[1] ?? 0);
   const p = g.getAttribute("position");
-  if (!flaechen || (g.index ? g.index.count === 0 : !p || p.count < 3)) throw fehler(`„${wo}“ enthält keine Flächen – nur eine Punktwolke (Scan); erst in einem Netz-Programm vernetzen`);
+  if (!flaechen || (g.index ? g.index.count === 0 : !p || p.count < 3)) throw fehler(tr`„${wo}“ enthält keine Flächen – nur eine Punktwolke (Scan); erst in einem Netz-Programm vernetzen`);
   const t = geometrieTeil(g, "");
-  if (!t) throw fehler(`„${wo}“ enthält keine Dreiecke`);
+  if (!t) throw fehler(tr`„${wo}“ enthält keine Dreiecke`);
   return [t];
 }
 
@@ -167,7 +168,7 @@ export type Gltf = {
   images?: { uri?: unknown }[];
 } & Record<string, unknown>;
 function gltfForm(j: Gltf, wo: string): void {
-  const kaputt = () => fehler(`„${wo}“ ist beschädigt: Eine Anzahl, ein Verweis oder eine Liste darin hat nicht die Form, die glTF verlangt.`);
+  const kaputt = () => fehler(tr`„${wo}“ ist beschädigt: Eine Anzahl, ein Verweis oder eine Liste darin hat nicht die Form, die glTF verlangt.`);
   const feld = (x: unknown): Record<string, unknown> => (x !== null && typeof x === "object" ? (x as Record<string, unknown>) : {});
   const liste = (x: unknown): unknown[] => {
     if (x !== undefined && !Array.isArray(x)) throw kaputt();
@@ -197,7 +198,7 @@ function gltfForm(j: Gltf, wo: string): void {
   // Nur Puffer: Bilder gibt gltfBereinigen nie an den Lader weiter, ihre Verweise laden also nichts nach
   for (const q of liste(j.buffers)) {
     const uri = feld(q).uri;
-    if (uri !== undefined && !(typeof uri === "string" && /^data:/i.test(uri))) throw fehler(`„${wo}“ verweist auf externe Dateien (.bin, Texturen) – bitte als .glb (alles in einer Datei) exportieren`);
+    if (uri !== undefined && !(typeof uri === "string" && /^data:/i.test(uri))) throw fehler(tr`„${wo}“ verweist auf externe Dateien (.bin, Texturen) – bitte als .glb (alles in einer Datei) exportieren`);
   }
 }
 
@@ -290,9 +291,9 @@ export function gltfVorpruefen(jsonText: string, wo: string, dateiBytes = jsonTe
   if (!roh || typeof roh !== "object") return null;
   gltfForm(roh, wo);
   const j = gltfBereinigen(roh);
-  if (gltfDraco(roh, j)) throw fehler(`„${wo}“ ist mit Draco komprimiert – das liest Formwerk nicht. Bitte ohne Draco-Kompression exportieren.`);
-  const z = (n: number) => n.toLocaleString("de-DE");
-  const zuGross = (text: string) => Object.assign(new Error(`„${wo}“ ist zu groß: ${text}`), { code: "zu_gross" });
+  if (gltfDraco(roh, j)) throw fehler(tr`„${wo}“ ist mit Draco komprimiert – das liest Formwerk nicht. Bitte ohne Draco-Kompression exportieren.`);
+  const z = (n: number) => n.toLocaleString(gebiet());
+  const zuGross = (text: string) => Object.assign(new Error(tr`„${wo}“ ist zu groß: ${text}`), { code: "zu_gross" });
   const accessoren = j.accessors ?? [];
   const anzahl = (i: number | undefined) => (i === undefined ? 0 : (accessoren[i]?.count ?? 0));
   let nullwerte = 0;
@@ -316,12 +317,12 @@ export function gltfVorpruefen(jsonText: string, wo: string, dateiBytes = jsonTe
     }
   }
   netzUmfangPruefen(wo, teile, Math.floor(dreiecke), punkte);
-  if (nullwerte > GLTF_NULLWERTE_MAX) throw zuGross(`Sie verlangt Platz für ${z(nullwerte)} Zahlen, die nicht in der Datei stehen – Formwerk legt höchstens ${z(GLTF_NULLWERTE_MAX)} an.`);
+  if (nullwerte > GLTF_NULLWERTE_MAX) throw zuGross(tr`Sie verlangt Platz für ${z(nullwerte)} Zahlen, die nicht in der Datei stehen – Formwerk legt höchstens ${z(GLTF_NULLWERTE_MAX)} an.`);
   const sichten = (j.bufferViews ?? []).reduce((s, v) => s + (v?.byteLength ?? 0), 0);
   const sichtenMax = Math.max(ZIP_GESAMT_SOCKEL, GLTF_SICHTEN_FAKTOR * dateiBytes);
   const mb = (b: number) => `${z(Math.max(1, Math.round(b / 1024 ** 2)))} MB`;
-  if (sichten > sichtenMax) throw zuGross(`Ihre Datenbereiche ergäben zusammen ${mb(sichten)} – aus einer Datei dieser Größe liest Formwerk höchstens ${mb(sichtenMax)}.`);
-  if (erreichbar.size > GLTF_KNOTEN_MAX) throw zuGross(`Ihre Szene hat ${z(erreichbar.size)} Knoten – Formwerk liest höchstens ${z(GLTF_KNOTEN_MAX)} aus einer Datei.`);
+  if (sichten > sichtenMax) throw zuGross(tr`Ihre Datenbereiche ergäben zusammen ${mb(sichten)} – aus einer Datei dieser Größe liest Formwerk höchstens ${mb(sichtenMax)}.`);
+  if (erreichbar.size > GLTF_KNOTEN_MAX) throw zuGross(tr`Ihre Szene hat ${z(erreichbar.size)} Knoten – Formwerk liest höchstens ${z(GLTF_KNOTEN_MAX)} aus einer Datei.`);
   return j;
 }
 
@@ -330,25 +331,25 @@ export function gltfVorpruefen(jsonText: string, wo: string, dateiBytes = jsonTe
 // sind mehrdeutig (die Prüfung läse einen anderen als der Lader) und darum ein Fehler. Wo der Lader scheiterte (Fassung
 // 1, ein Block über das Dateiende, kein JSON), scheitert das Lesen hier mit seiner Meldung – er bekommt die Datei nie.
 function glbBloecke(d: Uint8Array, wo: string): { json: string; bin: Uint8Array | null } {
-  const nicht = (grund: string) => fehler(`„${wo}“ ließ sich nicht lesen (${grund})`);
-  if (d.byteLength < 12) throw nicht("GLB-Kopf unvollständig");
+  const nicht = (grund: string) => fehler(tr`„${wo}“ ließ sich nicht lesen (${grund})`);
+  if (d.byteLength < 12) throw nicht(tr("GLB-Kopf unvollständig"));
   const dv = new DataView(d.buffer, d.byteOffset, d.byteLength);
-  if (dv.getUint32(4, true) < 2) throw nicht("GLB der Fassung 1");
+  if (dv.getUint32(4, true) < 2) throw nicht(tr("GLB der Fassung 1"));
   const laenge = dv.getUint32(8, true);
   let json: string | null = null;
   let bin: Uint8Array | null = null;
   for (let i = 12; i < laenge; ) {
-    if (i + 8 > d.byteLength) throw nicht("ein GLB-Block reicht über das Dateiende hinaus");
+    if (i + 8 > d.byteLength) throw nicht(tr("ein GLB-Block reicht über das Dateiende hinaus"));
     const n = dv.getUint32(i, true), art = dv.getUint32(i + 4, true);
     i += 8;
     if (art === 0x4e4f534a) {
-      if (json !== null) throw fehler(`„${wo}“ ist beschädigt: Sie enthält mehr als eine Beschreibung der Szene (JSON-Block) – welche gilt, ist nicht eindeutig.`);
-      if (i + n > d.byteLength) throw nicht("ein GLB-Block reicht über das Dateiende hinaus");
+      if (json !== null) throw fehler(tr`„${wo}“ ist beschädigt: Sie enthält mehr als eine Beschreibung der Szene (JSON-Block) – welche gilt, ist nicht eindeutig.`);
+      if (i + n > d.byteLength) throw nicht(tr("ein GLB-Block reicht über das Dateiende hinaus"));
       json = new TextDecoder().decode(d.subarray(i, i + n));
     } else if (art === 0x004e4942) bin = d.subarray(i, Math.min(i + n, d.byteLength));
     i += n;
   }
-  if (json === null) throw nicht("keine Beschreibung der Szene im GLB");
+  if (json === null) throw nicht(tr("keine Beschreibung der Szene im GLB"));
   return { json, bin };
 }
 
@@ -380,13 +381,13 @@ export async function gltfLesen(d: Uint8Array, wo = "glTF"): Promise<{ teile: Ne
   if (istGlb) {
     const { json, bin } = glbBloecke(d, wo);
     const j = gltfVorpruefen(json, wo, d.byteLength);
-    if (!j) throw fehler(`„${wo}“ ließ sich nicht lesen (die Beschreibung der Szene ist kein JSON)`);
+    if (!j) throw fehler(tr`„${wo}“ ließ sich nicht lesen (die Beschreibung der Szene ist kein JSON)`);
     daten = glbNeu(j, bin);
   } else {
     const text = new TextDecoder().decode(d);
-    if (/"uri"\s*:\s*"(?!data:)/.test(text)) throw fehler(`„${wo}“ verweist auf externe Dateien (.bin, Texturen) – bitte als .glb (alles in einer Datei) exportieren`);
+    if (/"uri"\s*:\s*"(?!data:)/.test(text)) throw fehler(tr`„${wo}“ verweist auf externe Dateien (.bin, Texturen) – bitte als .glb (alles in einer Datei) exportieren`);
     const j = gltfVorpruefen(text, wo, d.byteLength);
-    if (!j) throw fehler(`„${wo}“ ließ sich nicht lesen (kein JSON)`);
+    if (!j) throw fehler(tr`„${wo}“ ließ sich nicht lesen (kein JSON)`);
     daten = j; // als Objekt: der Lader nimmt es, wie es ist
   }
   const gltf = await new Promise<{ scene?: Object3D }>((ok, nein) => {
@@ -396,11 +397,11 @@ export async function gltfLesen(d: Uint8Array, wo = "glTF"): Promise<{ teile: Ne
       nein(e);
     }
   }).catch((e: unknown) => {
-    throw fehler(`„${wo}“ ließ sich nicht lesen (${e instanceof Error ? e.message : String(e)})`);
+    throw fehler(tr`„${wo}“ ließ sich nicht lesen (${e instanceof Error ? e.message : String(e)})`);
   });
   const { teile, uebersprungen } = gltf.scene ? szeneTeile(gltf.scene, wo) : { teile: [], uebersprungen: 0 };
-  if (!teile.length) throw fehler(`„${wo}“ enthält keine Dreiecksnetze`);
-  return { teile, warnungen: uebersprungen ? [`${uebersprungen} Linien/Punkt-Objekte übersprungen`] : [] };
+  if (!teile.length) throw fehler(tr`„${wo}“ enthält keine Dreiecksnetze`);
+  return { teile, warnungen: uebersprungen ? [tr`${uebersprungen} Linien/Punkt-Objekte übersprungen`] : [] };
 }
 
 // Binär-FBX vor dem Lader prüfen: gepackte Zahlenfelder (Kodierung ≠ 0) entpackt der Lader mit fflate ohne Grenze – ein
@@ -430,14 +431,14 @@ export async function gltfLesen(d: Uint8Array, wo = "glTF"): Promise<{ teile: Ne
 const FBX_ENTPACKT_MAX = 1024 * 1024 * 1024;
 export const FBX_VIELECKE_MAX = 50_000_000;
 export const FBX_MODELLE_MAX = NETZ_TEILE_MAX;
-const FBX_KENNUNG = "Kaydara FBX Binary  \0";
+const FBX_KENNUNG = "Kaydara FBX Binary  \0"; // sprache: fest
 const FBX_FEST: Readonly<Record<string, number>> = { C: 1, Y: 2, F: 4, I: 4, D: 8, L: 8 }; // Bytes je Einzelwert
 // Was Formwerk aus einer FBX nicht nutzt, der Lader aber je Verbindung, Schicht oder Verweis noch einmal aufbaut:
 // Formänderer und Skins (je Verbindung die ganze Geometrie bzw. je Paar Skelett–Modell Knochen und Gewichte),
 // Animationen (je Stapel Kopien der Kurven), Materialien mit Texturen und Bildern (die er von der Platte oder aus dem Netz
 // lüde), je Schicht Normalen, UVs, Farben und Materialnummern (je Schicht ein Gang über alle Ecken). Namen gleich lang
 // unkenntlich gemacht (alle Bytes des Namens): der Lader findet die Teile nicht, alle Versätze in der Datei bleiben.
-const FBX_UNGENUTZT = new Set(["Deformer", "AnimationStack", "AnimationLayer", "AnimationCurveNode", "AnimationCurve", "Material", "Texture", "LayeredTexture", "Video", "LayerElementNormal", "LayerElementUV", "LayerElementColor", "LayerElementMaterial"]);
+const FBX_UNGENUTZT = new Set([tr("Deformer"), "AnimationStack", "AnimationLayer", "AnimationCurveNode", "AnimationCurve", tr("Material"), tr("Texture"), "LayeredTexture", tr("Video"), "LayerElementNormal", "LayerElementUV", "LayerElementColor", "LayerElementMaterial"]);
 const FBX_NURBS = "NurbsCurve"; // Geometrie-Art, die der Lader mit Grad² Schritten je Punkt abtastet – Formwerk liest keine Kurven
 // Ob der Lader eine Zahl als Vieleck-Ende nimmt (Wert < 0), je Art so gelesen wie er sie liest
 const FBX_ENDE: Readonly<Record<string, (v: DataView, an: number) => boolean>> = {
@@ -467,7 +468,7 @@ function vieleckZaehler(wo: string) {
         summe += ecken * ecken;
         groesstes = Math.max(groesstes, ecken);
         if (summe > FBX_VIELECKE_MAX)
-          throw Object.assign(new Error(`„${wo}“ ist zu groß: Ihre Vielecke haben zusammen zu viele Ecken (das größte bisher ${groesstes.toLocaleString("de-DE")}), um sie in Dreiecke zu zerlegen – bitte vor dem Export triangulieren.`), { code: "zu_gross" });
+          throw Object.assign(new Error(tr`„${wo}“ ist zu groß: Ihre Vielecke haben zusammen zu viele Ecken (das größte bisher ${groesstes.toLocaleString(gebiet())}), um sie in Dreiecke zu zerlegen – bitte vor dem Export triangulieren.`), { code: "zu_gross" });
       }
       ecken = 0;
     },
@@ -477,10 +478,10 @@ function vieleckZaehler(wo: string) {
 function modellZaehler(wo: string) {
   let n = 0;
   return () => {
-    if (++n > FBX_MODELLE_MAX) throw Object.assign(new Error(`„${wo}“ ist zu groß: Sie enthält mehr als ${FBX_MODELLE_MAX.toLocaleString("de-DE")} Modelle – so viele liest Formwerk nicht aus einer Datei.`), { code: "zu_gross" });
+    if (++n > FBX_MODELLE_MAX) throw Object.assign(new Error(tr`„${wo}“ ist zu groß: Sie enthält mehr als ${FBX_MODELLE_MAX.toLocaleString(gebiet())} Modelle – so viele liest Formwerk nicht aus einer Datei.`), { code: "zu_gross" });
   };
 }
-const fbxListe = (wo: string, name: string) => fehler(`„${wo}“ ist beschädigt: Ein Knoten „${name}“ steht, wo der Lader eine Liste führt.`);
+const fbxListe = (wo: string, name: string) => fehler(tr`„${wo}“ ist beschädigt: Ein Knoten „${name}“ steht, wo der Lader eine Liste führt.`);
 export function fbxVorpruefen(d: Uint8Array, wo: string, aendern?: [number, number][]): { felder: number; durch: boolean } {
   let felder = 0;
   const halt = { felder, durch: false };
@@ -496,9 +497,9 @@ export function fbxVorpruefen(d: Uint8Array, wo: string, aendern?: [number, numb
   const grenze = Math.min(FBX_ENTPACKT_MAX, Math.max(ZIP_GESAMT_SOCKEL, ZIP_GESAMT_FAKTOR * ende));
   const grenzeText =
     grenze < FBX_ENTPACKT_MAX
-      ? `ist zu groß: Ihre gepackten Felder ergäben mehr als ${Math.round(grenze / 1024 ** 2).toLocaleString("de-DE")} MB – so viel liest Formwerk aus einer Datei dieser Größe nicht.`
-      : `ist zu groß: Ihre gepackten Felder ergäben mehr als ${FBX_ENTPACKT_MAX / 1024 ** 3} GB – so viel liest Formwerk aus einer Datei nicht.`;
-  const kaputt = (was: string) => fehler(`„${wo}“ ist beschädigt: ${was}.`);
+      ? tr`ist zu groß: Ihre gepackten Felder ergäben mehr als ${Math.round(grenze / 1024 ** 2).toLocaleString(gebiet())} MB – so viel liest Formwerk aus einer Datei dieser Größe nicht.`
+      : tr`ist zu groß: Ihre gepackten Felder ergäben mehr als ${FBX_ENTPACKT_MAX / 1024 ** 3} GB – so viel liest Formwerk aus einer Datei nicht.`;
+  const kaputt = (was: string) => fehler(tr`„${wo}“ ist beschädigt: ${was}.`);
   const vielecke = vieleckZaehler(wo);
   const modell = modellZaehler(wo);
   let o = 27;
@@ -522,7 +523,7 @@ export function fbxVorpruefen(d: Uint8Array, wo: string, aendern?: [number, numb
     }
     if (!offen.length && amEnde(o)) return { felder, durch: true };
     const knotenEnde = zahl(), eigenschaften = zahl();
-    if (knotenEnde === null || eigenschaften === null || zahl() === null || o + 1 > ende) throw kaputt("Sie endet mitten in einem Knoten");
+    if (knotenEnde === null || eigenschaften === null || zahl() === null || o + 1 > ende) throw kaputt(tr("Sie endet mitten in einem Knoten"));
     const name = fbxName(d, o + 1, d[o]);
     if (aendern && FBX_UNGENUTZT.has(name)) aendern.push([o + 1, d[o]]);
     o += 1 + d[o];
@@ -530,18 +531,18 @@ export function fbxVorpruefen(d: Uint8Array, wo: string, aendern?: [number, numb
     if (name === "Model") modell();
     if (name === "connections") throw fbxListe(wo, name);
     for (let i = 0; i < eigenschaften; i++) {
-      if (o + 1 > ende) throw kaputt("Sie endet mitten in einem Knoten");
+      if (o + 1 > ende) throw kaputt(tr("Sie endet mitten in einem Knoten"));
       const typ = String.fromCharCode(d[o++]);
       if (FBX_FEST[typ]) o += FBX_FEST[typ];
       else if (typ === "S" || typ === "R") {
-        if (o + 4 > ende) throw kaputt("Sie endet mitten in einem Knoten");
+        if (o + 4 > ende) throw kaputt(tr("Sie endet mitten in einem Knoten"));
         const n = dv.getUint32(o, true);
         // Die dritte Eigenschaft einer Geometrie ist ihre Art (gelesen bis zum ersten Nullbyte: länger als 16 Byte ohne
         // eines ist sie nie „NurbsCurve“)
         if (aendern && i === 2 && typ === "S" && name === "Geometry" && (n <= 16 || d.subarray(o + 4, o + 20).includes(0)) && fbxName(d, o + 4, Math.min(n, 16)) === FBX_NURBS) aendern.push([o + 4, n]);
         o += 4 + n;
       } else if ("bcdfil".includes(typ)) {
-        if (o + 12 > ende) throw kaputt("Sie endet mitten in einem Knoten");
+        if (o + 12 > ende) throw kaputt(tr("Sie endet mitten in einem Knoten"));
         const laenge = dv.getUint32(o, true), kodierung = dv.getUint32(o + 4, true), gepackt = dv.getUint32(o + 8, true);
         const groesse = typ === "d" || typ === "l" ? 8 : typ === "f" || typ === "i" ? 4 : 1;
         const bytes = laenge * groesse;
@@ -554,7 +555,7 @@ export function fbxVorpruefen(d: Uint8Array, wo: string, aendern?: [number, numb
           o += bytes;
           continue;
         }
-        if (o + gepackt > ende) throw kaputt("Ein gepacktes Feld reicht über das Dateiende hinaus");
+        if (o + gepackt > ende) throw kaputt(tr("Ein gepacktes Feld reicht über das Dateiende hinaus"));
         entpackt += bytes;
         if (entpackt > grenze) throw zuGross(grenzeText);
         // zlib: 2 Byte Kopf (Deflate, ohne Wörterbuch), dahinter der Strom und 4 Byte Prüfsumme – wie fflate unzlibSync.
@@ -575,13 +576,13 @@ export function fbxVorpruefen(d: Uint8Array, wo: string, aendern?: [number, numb
           n = kopfGut ? deflateHoechstens(z.subarray(2, z.length - 4), bytes, istEnde ? stueck : undefined) : 0;
         } catch (f) {
           if ((f as { code?: string }).code === "zu_gross") throw f;
-          throw kaputt("Ein gepacktes Feld lässt sich nicht entpacken");
+          throw kaputt(tr("Ein gepacktes Feld lässt sich nicht entpacken"));
         }
         vielecke.feldEnde();
-        if (n < 0) throw zuGross(`ist beschädigt oder absichtlich so gebaut, dass sie beim Öffnen den Speicher füllt: Ein gepacktes Feld darin ist entpackt größer als angegeben.`);
+        if (n < 0) throw zuGross(tr`ist beschädigt oder absichtlich so gebaut, dass sie beim Öffnen den Speicher füllt: Ein gepacktes Feld darin ist entpackt größer als angegeben.`);
         o += gepackt;
         felder++;
-      } else throw kaputt("Ein Feld darin hat eine unbekannte Art");
+      } else throw kaputt(tr("Ein Feld darin hat eine unbekannte Art"));
     }
     offen.push(knotenEnde);
   }
@@ -605,7 +606,7 @@ const FBX_BEGINN = /(\w+):(.*)\{/y, FBX_WERT = /(\w+):[\s\t\r\n](.*)/y;
 type FbxFeld = { art: "nichts" | "text" | "liste" | "objekt"; stuecke: string[]; liste: string; angehaengt: number };
 type FbxTextKnoten = { name: string; a: FbxFeld };
 function fbxTextPruefen(text: string, wo: string): void {
-  const kaputt = (was: string) => fehler(`„${wo}“ ist beschädigt: ${was}.`);
+  const kaputt = (was: string) => fehler(tr`„${wo}“ ist beschädigt: ${was}.`);
   const vielecke = vieleckZaehler(wo);
   const modell = modellZaehler(wo);
   const stapel: FbxTextKnoten[] = [];
@@ -681,7 +682,7 @@ function fbxTextPruefen(text: string, wo: string): void {
     if (FBX_WEITER.test(zeile)) {
       if (!tiefe) break; // eine Fortsetzung außerhalb jedes Knotens: hier bricht der Lader ab
       const k = stapel[tiefe - 1];
-      if (k.a.art === "liste") throw kaputt("Eine Zeile setzt ein schon abgeschlossenes Zahlenfeld fort");
+      if (k.a.art === "liste") throw kaputt(tr("Eine Zeile setzt ein schon abgeschlossenes Zahlenfeld fort"));
       // An nichts oder ein Objekt hängt der Lader als „undefined…“ bzw. „[object Object]…“ an
       const stuecke = k.a.art === "text" ? k.a.stuecke : [k.a.art === "objekt" ? "[object Object]" : "undefined"];
       stuecke.push(zeile);
@@ -733,10 +734,10 @@ export async function fbxLesen(d: Uint8Array, wo = "FBX"): Promise<{ teile: Netz
   try {
     gruppe = new FBXLoader().parse(ab(sauber), "");
   } catch (e) {
-    throw fehler(`„${wo}“ ließ sich nicht lesen (${e instanceof Error ? e.message : e}) – FBX ab Version 7 (2011) wird unterstützt`);
+    throw fehler(tr`„${wo}“ ließ sich nicht lesen (${e instanceof Error ? e.message : e}) – FBX ab Version 7 (2011) wird unterstützt`);
   }
   const { teile, uebersprungen } = szeneTeile(gruppe, wo);
-  if (!teile.length) throw fehler(`„${wo}“ enthält keine Dreiecksnetze`);
+  if (!teile.length) throw fehler(tr`„${wo}“ enthält keine Dreiecksnetze`);
   const f = Number(gruppe.userData?.unitScaleFactor);
-  return { teile, warnungen: uebersprungen ? [`${uebersprungen} Linien/Punkt-Objekte übersprungen`] : [], mmJeEinheit: Number.isFinite(f) && f > 0 ? 10 * f : 10 };
+  return { teile, warnungen: uebersprungen ? [tr`${uebersprungen} Linien/Punkt-Objekte übersprungen`] : [], mmJeEinheit: Number.isFinite(f) && f > 0 ? 10 * f : 10 };
 }

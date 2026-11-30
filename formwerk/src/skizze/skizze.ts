@@ -14,6 +14,7 @@ import { ohneObjekte as ohneObjekteIntern, type Szene, type SzObjekt } from "../
 import { aufEbene, ausEbene, kreuz } from "../werkzeuge/mathe.ts";
 import * as G from "./geom2d.ts";
 import { type BedingungsArt, leeresModell, type SkElement, type SkizzenModell, type SkPunkt } from "./modell.ts";
+import { tr } from "../sprache/sprache.ts";
 
 export type SkizzenObjekt = Extract<SzObjekt, { art: "skizze" }>;
 export type SkizzenBezug = NonNullable<SkizzenObjekt["bezug"]>;
@@ -31,7 +32,7 @@ export function ebenenMatrix(e: Ebene): Matrix4 {
 // ── Lesen ────────────────────────────────────────────────────────────────────────────────────────────────────────
 export function punktLage(m: SkizzenModell, n: number): UV {
   const p = m.punkte.find((x) => x.n === n);
-  if (!p) throw new Error(`Skizzenpunkt ${n} fehlt`);
+  if (!p) throw new Error(tr`Skizzenpunkt ${n} fehlt`);
   return [p.u, p.v];
 }
 export const elementVon = (m: SkizzenModell, n: number): SkElement | undefined => m.elemente.find((e) => e.n === n);
@@ -403,7 +404,7 @@ export function skizzenName(s: Szene): string {
   const namen = new Set([...s.objekte.values()].map((o) => o.name));
   let n = 1;
   while (namen.has(`Skizze ${n}`)) n++;
-  return `Skizze ${n}`;
+  return tr`Skizze ${n}`;
 }
 
 export function neueSkizze(s: Szene, id: string, e: Ebene, bezug: SkizzenBezug | undefined): SkizzenObjekt {
@@ -428,7 +429,7 @@ export function weltPolylinien(o: Pick<SkizzenObjekt, "ebene" | "modell">, nur?:
 export function kreiseIn(o: SkizzenObjekt, nur?: ReadonlySet<number>): { verweis: string; name: string; mitte: Vec3; r: number }[] {
   return o.modell.elemente
     .filter((e) => e.art === "kreis" && !e.hilfs && (!nur || nur.has(e.n)))
-    .map((e) => ({ verweis: elementVerweis(o.id, e.n), name: `${o.name} · Kreis ${e.n}`, mitte: weltVon(o.ebene, punktLage(o.modell, e.p[0])), r: e.r ?? 0 }));
+    .map((e) => ({ verweis: elementVerweis(o.id, e.n), name: tr`${o.name} · Kreis ${e.n}`, mitte: weltVon(o.ebene, punktLage(o.modell, e.p[0])), r: e.r ?? 0 }));
 }
 export const elementVerweis = (id: string, n: number) => `${id}#${n}`;
 export function verweisAuf(v: string): { id: string; n: number } | null {

@@ -9,6 +9,7 @@
 // Zelle (src/plugins/wirt.ts). Kein Electron-Import: Hauptprozess und Tests rufen dieselben Funktionen
 // (scripts/plugin-regal-test.ts); regalAnmelden bekommt Electron hineingereicht.
 "use strict";
+const { tr } = require("./sprache.cjs");
 
 const fs = require("node:fs/promises");
 const { constants: K } = require("node:fs");
@@ -64,21 +65,21 @@ async function dateiLesen(datei, max, was) {
   try {
     h = await fs.open(datei, LESEN);
   } catch (e) {
-    if (e.code === "ENOENT" || e.code === "ENOTDIR") throw new RegalFehler("nicht_gefunden", `${was} fehlt`);
-    if (e.code === "ELOOP" || e.code === "EMLINK") throw new RegalFehler("params", `${was} ist ein Verweis – nur normale Dateien`);
+    if (e.code === "ENOENT" || e.code === "ENOTDIR") throw new RegalFehler("nicht_gefunden", tr`${was} fehlt`);
+    if (e.code === "ELOOP" || e.code === "EMLINK") throw new RegalFehler("params", tr`${was} ist ein Verweis – nur normale Dateien`);
     throw e;
   }
   try {
     const st = await h.stat();
-    if (!st.isFile()) throw new RegalFehler("params", `${was} ist keine normale Datei`);
-    if (st.size > max) throw new RegalFehler("zu_gross", `${was} ist größer als ${Math.round(max / 1024)} KB`);
+    if (!st.isFile()) throw new RegalFehler("params", tr`${was} ist keine normale Datei`);
+    if (st.size > max) throw new RegalFehler("zu_gross", tr`${was} ist größer als ${Math.round(max / 1024)} KB`);
     const puffer = Buffer.alloc(max + 1);
     let n = 0;
     for (;;) {
       const { bytesRead } = await h.read(puffer, n, puffer.length - n, n);
       if (!bytesRead) break;
       n += bytesRead;
-      if (n > max) throw new RegalFehler("zu_gross", `${was} ist größer als ${Math.round(max / 1024)} KB`);
+      if (n > max) throw new RegalFehler("zu_gross", tr`${was} ist größer als ${Math.round(max / 1024)} KB`);
     }
     return puffer.subarray(0, n);
   } finally {
@@ -88,11 +89,11 @@ async function dateiLesen(datei, max, was) {
 
 const text = (roh, feld, max, pflicht) => {
   if (roh === undefined && !pflicht) return undefined;
-  if (typeof roh !== "string" || !roh.trim()) throw new RegalFehler("params", `plugin.json: „${feld}“ muss ein Text sein`);
+  if (typeof roh !== "string" || !roh.trim()) throw new RegalFehler("params", tr`plugin.json: „${feld}“ muss ein Text sein`);
   const wert = roh.normalize("NFC").trim();
-  if (wert.length > max) throw new RegalFehler("params", `plugin.json: „${feld}“ hat mehr als ${max} Zeichen`);
-  if (STEUERZEICHEN.test(wert)) throw new RegalFehler("params", `plugin.json: „${feld}“ enthält Zeilenumbrüche, Steuer- oder Richtungszeichen`);
-  if (FUELLZEICHEN.test(wert)) throw new RegalFehler("params", `plugin.json: „${feld}“ enthält Leerraum-Läufe, besondere Leerzeichen oder unsichtbare Zeichen`);
+  if (wert.length > max) throw new RegalFehler("params", tr`plugin.json: „${feld}“ hat mehr als ${max} Zeichen`);
+  if (STEUERZEICHEN.test(wert)) throw new RegalFehler("params", tr`plugin.json: „${feld}“ enthält Zeilenumbrüche, Steuer- oder Richtungszeichen`);
+  if (FUELLZEICHEN.test(wert)) throw new RegalFehler("params", tr`plugin.json: „${feld}“ enthält Leerraum-Läufe, besondere Leerzeichen oder unsichtbare Zeichen`);
   return wert;
 };
 
@@ -105,14 +106,14 @@ function manifestPruefen(roh, ordnerId) {
   try {
     m = JSON.parse(Buffer.isBuffer(roh) ? roh.toString("utf8") : String(roh));
   } catch {
-    throw new RegalFehler("params", "plugin.json ist kein gültiges JSON");
+    throw new RegalFehler("params", tr("plugin.json ist kein gültiges JSON"));
   }
-  if (!m || typeof m !== "object" || Array.isArray(m)) throw new RegalFehler("params", "plugin.json ist kein Objekt");
-  if (!idGut(m.id)) throw new RegalFehler("params", `plugin.json: Id „${lesbar(m.id)}“ ist ungültig (a–z, 0–9 und -, beginnt mit einem Buchstaben, höchstens 57 Zeichen, kein - am Ende, kein „--“, keine Ziffer direkt nach -, kein Gerätename wie nul/con)`);
-  if (ordnerId !== undefined && m.id !== ordnerId) throw new RegalFehler("params", `plugin.json nennt die Id „${m.id}“, der Ordner heißt „${lesbar(ordnerId)}“`);
-  if (m.api !== 1) throw new RegalFehler("params", `plugin.json: api ${lesbar(JSON.stringify(m.api) ?? "fehlt", 20)} – diese Formwerk-Version kennt api 1`);
+  if (!m || typeof m !== "object" || Array.isArray(m)) throw new RegalFehler("params", tr("plugin.json ist kein Objekt"));
+  if (!idGut(m.id)) throw new RegalFehler("params", tr`plugin.json: Id „${lesbar(m.id)}“ ist ungültig (a–z, 0–9 und -, beginnt mit einem Buchstaben, höchstens 57 Zeichen, kein - am Ende, kein „--“, keine Ziffer direkt nach -, kein Gerätename wie nul/con)`);
+  if (ordnerId !== undefined && m.id !== ordnerId) throw new RegalFehler("params", tr`plugin.json nennt die Id „${m.id}“, der Ordner heißt „${lesbar(ordnerId)}“`);
+  if (m.api !== 1) throw new RegalFehler("params", tr`plugin.json: api ${lesbar(JSON.stringify(m.api) ?? "fehlt", 20)} – diese Formwerk-Version kennt api 1`);
   const version = text(m.version ?? "0.0.0", "version", 40, true);
-  if (!/^\d+\.\d+\.\d+([-+][0-9A-Za-z.-]+)?$/.test(version)) throw new RegalFehler("params", `plugin.json: Version „${lesbar(version, 40)}“ ist keine Versionsnummer wie 1.2.0`);
+  if (!/^\d+\.\d+\.\d+([-+][0-9A-Za-z.-]+)?$/.test(version)) throw new RegalFehler("params", tr`plugin.json: Version „${lesbar(version, 40)}“ ist keine Versionsnummer wie 1.2.0`);
   const beschreibung = text(m.beschreibung, "beschreibung", 300, false);
   const autor = text(m.autor, "autor", 80, false);
   return { id: m.id, name: text(m.name, "name", 80, true), version, api: 1, ...(beschreibung && { beschreibung }), ...(autor && { autor }) };
@@ -172,8 +173,8 @@ async function liste(quellen, aus = [], o = {}) {
         const { manifest, hash } = await ordnerLesen(path.join(ordner, id), id);
         Object.assign(eintrag, manifest, { hash });
         delete eintrag.api;
-        if (vergeben.has(id)) eintrag.ungueltig = `Id „${id}“ ist schon vergeben (${vergeben.get(id)})`;
-        else if (EINGEBAUT.includes(id)) eintrag.ungueltig = `Id „${id}“ gehört einem eingebauten Plugin`;
+        if (vergeben.has(id)) eintrag.ungueltig = tr`Id „${id}“ ist schon vergeben (${vergeben.get(id)})`;
+        else if (EINGEBAUT.includes(id)) eintrag.ungueltig = tr`Id „${id}“ gehört einem eingebauten Plugin`;
       } catch (e) {
         eintrag.ungueltig = kurz(e?.message ?? e, 200);
       }
@@ -186,7 +187,7 @@ async function liste(quellen, aus = [], o = {}) {
 
 /** Ein Plugin zum Starten: { plugin: { id, name, version, code }, hash, quelle } – aus der ersten Quelle, die es hat. */
 async function lesen(quellen, id) {
-  if (!idGut(id)) throw new RegalFehler("params", `Plugin-Id „${lesbar(id)}“ ist ungültig`);
+  if (!idGut(id)) throw new RegalFehler("params", tr`Plugin-Id „${lesbar(id)}“ ist ungültig`);
   for (const { quelle, ordner } of quellen) {
     let ids;
     try {
@@ -198,14 +199,14 @@ async function lesen(quellen, id) {
     const { manifest, code, hash } = await ordnerLesen(path.join(ordner, id), id);
     return { plugin: { id, name: manifest.name, version: manifest.version, code }, hash, quelle };
   }
-  throw new RegalFehler("nicht_gefunden", `Plugin „${id}“ gibt es nicht`);
+  throw new RegalFehler("nicht_gefunden", tr`Plugin „${id}“ gibt es nicht`);
 }
 
 // ── .fwplugin: ein schlichtes Zip (ohne Zip64, ohne Verschlüsselung), gespeichert oder mit Deflate ──
 
 function zipEintraege(zip) {
   const min = 22;
-  if (zip.length < min) throw new RegalFehler("paket", "Das Paket ist kein Zip");
+  if (zip.length < min) throw new RegalFehler("paket", tr("Das Paket ist kein Zip"));
   // Ende des Inhaltsverzeichnisses: von hinten suchen (Kommentar bis 64 KB)
   let ende = -1;
   for (let i = zip.length - min; i >= Math.max(0, zip.length - min - 0xffff); i--) {
@@ -214,17 +215,17 @@ function zipEintraege(zip) {
       break;
     }
   }
-  if (ende < 0) throw new RegalFehler("paket", "Das Paket ist kein Zip");
+  if (ende < 0) throw new RegalFehler("paket", tr("Das Paket ist kein Zip"));
   const anzahl = zip.readUInt16LE(ende + 10);
   const groesse = zip.readUInt32LE(ende + 12);
   const start = zip.readUInt32LE(ende + 16);
-  if (anzahl === 0xffff || start === 0xffffffff) throw new RegalFehler("paket", "Zip64-Pakete werden nicht gelesen");
-  if (anzahl > MAX_EINTRAEGE) throw new RegalFehler("paket", `Das Paket hat mehr als ${MAX_EINTRAEGE} Einträge`);
-  if (start + groesse > ende) throw new RegalFehler("paket", "Das Inhaltsverzeichnis des Pakets ist kaputt");
+  if (anzahl === 0xffff || start === 0xffffffff) throw new RegalFehler("paket", tr("Zip64-Pakete werden nicht gelesen"));
+  if (anzahl > MAX_EINTRAEGE) throw new RegalFehler("paket", tr`Das Paket hat mehr als ${MAX_EINTRAEGE} Einträge`);
+  if (start + groesse > ende) throw new RegalFehler("paket", tr("Das Inhaltsverzeichnis des Pakets ist kaputt"));
   const eintraege = [];
   let p = start;
   for (let i = 0; i < anzahl; i++) {
-    if (p + 46 > ende || zip.readUInt32LE(p) !== 0x02014b50) throw new RegalFehler("paket", "Das Inhaltsverzeichnis des Pakets ist kaputt");
+    if (p + 46 > ende || zip.readUInt32LE(p) !== 0x02014b50) throw new RegalFehler("paket", tr("Das Inhaltsverzeichnis des Pakets ist kaputt"));
     const flags = zip.readUInt16LE(p + 8);
     const methode = zip.readUInt16LE(p + 10);
     const crc = zip.readUInt32LE(p + 16);
@@ -233,7 +234,7 @@ function zipEintraege(zip) {
     const nameLaenge = zip.readUInt16LE(p + 28);
     const zusatz = zip.readUInt16LE(p + 30) + zip.readUInt16LE(p + 32);
     const lokal = zip.readUInt32LE(p + 42);
-    if (p + 46 + nameLaenge + zusatz > ende) throw new RegalFehler("paket", "Das Inhaltsverzeichnis des Pakets ist kaputt");
+    if (p + 46 + nameLaenge + zusatz > ende) throw new RegalFehler("paket", tr("Das Inhaltsverzeichnis des Pakets ist kaputt"));
     const name = zip.subarray(p + 46, p + 46 + nameLaenge).toString(flags & 0x800 ? "utf8" : "latin1");
     eintraege.push({ name, flags, methode, crc, gepackt, roh, lokal });
     p += 46 + nameLaenge + zusatz;
@@ -243,12 +244,12 @@ function zipEintraege(zip) {
 
 // Größen, Prüfsumme und Packverfahren kommen aus dem Inhaltsverzeichnis – Datendeskriptoren (Bit 3) schaden so nicht
 function eintragLesen(zip, e, max) {
-  if (e.flags & 0x1) throw new RegalFehler("paket", `„${lesbar(e.name)}“ ist verschlüsselt`);
-  if (e.roh > max) throw new RegalFehler("zu_gross", `„${lesbar(e.name)}“ ist größer als ${Math.round(max / 1024)} KB`);
+  if (e.flags & 0x1) throw new RegalFehler("paket", tr`„${lesbar(e.name)}“ ist verschlüsselt`);
+  if (e.roh > max) throw new RegalFehler("zu_gross", tr`„${lesbar(e.name)}“ ist größer als ${Math.round(max / 1024)} KB`);
   const p = e.lokal;
-  if (p + 30 > zip.length || zip.readUInt32LE(p) !== 0x04034b50) throw new RegalFehler("paket", `„${lesbar(e.name)}“: Eintrag kaputt`);
+  if (p + 30 > zip.length || zip.readUInt32LE(p) !== 0x04034b50) throw new RegalFehler("paket", tr`„${lesbar(e.name)}“: Eintrag kaputt`);
   const daten = p + 30 + zip.readUInt16LE(p + 26) + zip.readUInt16LE(p + 28);
-  if (daten + e.gepackt > zip.length) throw new RegalFehler("paket", `„${lesbar(e.name)}“: Eintrag abgeschnitten`);
+  if (daten + e.gepackt > zip.length) throw new RegalFehler("paket", tr`„${lesbar(e.name)}“: Eintrag abgeschnitten`);
   const gepackt = zip.subarray(daten, daten + e.gepackt);
   let bytes;
   if (e.methode === 0) bytes = Buffer.from(gepackt);
@@ -256,10 +257,10 @@ function eintragLesen(zip, e, max) {
     try {
       bytes = zlib.inflateRawSync(gepackt, { maxOutputLength: max + 1 });
     } catch (f) {
-      throw new RegalFehler(f?.code === "ERR_BUFFER_TOO_LARGE" ? "zu_gross" : "paket", `„${lesbar(e.name)}“ lässt sich nicht entpacken`);
+      throw new RegalFehler(f?.code === "ERR_BUFFER_TOO_LARGE" ? "zu_gross" : "paket", tr`„${lesbar(e.name)}“ lässt sich nicht entpacken`);
     }
-  } else throw new RegalFehler("paket", `„${lesbar(e.name)}“: Packverfahren ${e.methode} wird nicht gelesen`);
-  if (bytes.length !== e.roh || zlib.crc32(bytes) !== e.crc) throw new RegalFehler("paket", `„${lesbar(e.name)}“: Prüfsumme stimmt nicht`);
+  } else throw new RegalFehler("paket", tr`„${lesbar(e.name)}“: Packverfahren ${e.methode} wird nicht gelesen`);
+  if (bytes.length !== e.roh || zlib.crc32(bytes) !== e.crc) throw new RegalFehler("paket", tr`„${lesbar(e.name)}“: Prüfsumme stimmt nicht`);
   return bytes;
 }
 
@@ -268,16 +269,16 @@ function eintragLesen(zip, e, max) {
  * Plugin-Ordner). Liefert { manifest, hash, dateien: Map<name, Buffer> } – nur plugin.json, plugin.js und BEILAGEN.
  */
 async function paketLesen(datei) {
-  if (typeof datei !== "string" || path.extname(datei).toLowerCase() !== PAKET_ENDUNG) throw new RegalFehler("params", `Plugin-Pakete enden auf ${PAKET_ENDUNG}`);
+  if (typeof datei !== "string" || path.extname(datei).toLowerCase() !== PAKET_ENDUNG) throw new RegalFehler("params", tr`Plugin-Pakete enden auf ${PAKET_ENDUNG}`);
   return paketAusPuffer(await dateiLesen(datei, MAX_PAKET, path.basename(datei)));
 }
 
 /** Wie paketLesen, aber aus Bytes (Rundlauf beim Teilen: was geschrieben wird, muss sich so wieder lesen lassen). */
 function paketAusPuffer(zip) {
-  if (zip.length > MAX_PAKET) throw new RegalFehler("zu_gross", `Das Paket ist größer als ${MAX_PAKET / 1024 / 1024} MB`);
+  if (zip.length > MAX_PAKET) throw new RegalFehler("zu_gross", tr`Das Paket ist größer als ${MAX_PAKET / 1024 / 1024} MB`);
   const eintraege = zipEintraege(zip).filter((e) => !e.name.endsWith("/"));
   for (const e of eintraege) {
-    if (e.name.includes("\0") || e.name.includes("\\") || e.name.startsWith("/") || e.name.split("/").includes("..")) throw new RegalFehler("paket", `Ungültiger Name im Paket: „${lesbar(e.name)}“`);
+    if (e.name.includes("\0") || e.name.includes("\\") || e.name.startsWith("/") || e.name.split("/").includes("..")) throw new RegalFehler("paket", tr`Ungültiger Name im Paket: „${lesbar(e.name)}“`);
   }
   // Gemeinsamer Ordner: liegt plugin.json nicht in der Wurzel, dann in genau einem Ordner darüber
   const praefix = eintraege.some((e) => e.name === "plugin.json") ? "" : (/^[^/]+\//.exec(eintraege.find((e) => /^[^/]+\/plugin\.json$/.test(e.name))?.name ?? "")?.[0] ?? "");
@@ -286,10 +287,10 @@ function paketAusPuffer(zip) {
     if (!e.name.startsWith(praefix)) continue;
     const name = e.name.slice(praefix.length);
     if (!KERN_DATEIEN.includes(name) && !BEILAGEN.includes(name)) continue; // Rest bleibt im Paket
-    if (dateien.has(name)) throw new RegalFehler("paket", `„${name}“ steht doppelt im Paket`);
+    if (dateien.has(name)) throw new RegalFehler("paket", tr`„${name}“ steht doppelt im Paket`);
     dateien.set(name, eintragLesen(zip, e, name === "plugin.js" ? MAX_CODE : name === "plugin.json" ? MAX_MANIFEST : MAX_BEILAGE));
   }
-  for (const n of KERN_DATEIEN) if (!dateien.has(n)) throw new RegalFehler("paket", `Im Paket fehlt ${n}`);
+  for (const n of KERN_DATEIEN) if (!dateien.has(n)) throw new RegalFehler("paket", tr`Im Paket fehlt ${n}`);
   const manifest = manifestPruefen(dateien.get("plugin.json"));
   return { manifest, hash: pruefsumme(dateien.get("plugin.json"), dateien.get("plugin.js")), dateien };
 }
@@ -377,7 +378,7 @@ function idAusName(name, vergeben) {
     const kandidat = zusatz ? `${id}-${zusatz}` : id;
     if (idGut(kandidat) && !vergeben.has(kandidat)) return kandidat;
   }
-  throw new RegalFehler("datei_existiert", `Für „${lesbar(name)}“ ist keine Id mehr frei`);
+  throw new RegalFehler("datei_existiert", tr`Für „${lesbar(name)}“ ist keine Id mehr frei`);
 }
 
 const zwei = (n) => String(n).padStart(2, "0");
@@ -394,7 +395,7 @@ async function freierName(ordner, name) {
       throw e;
     }
   }
-  throw new RegalFehler("datei_existiert", `Kein freier Name für ${name}`);
+  throw new RegalFehler("datei_existiert", tr`Kein freier Name für ${name}`);
 }
 
 /**
@@ -440,19 +441,19 @@ async function fremdeDateien(nutzerOrdner, id, paket) {
  */
 async function installieren(nutzerOrdner, paket, o = {}) {
   const { id } = paket.manifest;
-  if ((o.reserviert ?? []).includes(id)) throw new RegalFehler("vergeben", `Die Id „${id}“ gehört einem mitgelieferten Plugin – eine Kopie braucht eine eigene Id`);
+  if ((o.reserviert ?? []).includes(id)) throw new RegalFehler("vergeben", tr`Die Id „${id}“ gehört einem mitgelieferten Plugin – eine Kopie braucht eine eigene Id`);
   await fs.mkdir(nutzerOrdner, { recursive: true });
   const ziel = path.join(nutzerOrdner, id);
   let vorhanden = false;
   try {
     const st = await fs.lstat(ziel);
-    if (!st.isDirectory()) throw new RegalFehler("params", `Im Plugin-Ordner liegt unter „${id}“ etwas anderes als ein Ordner`);
+    if (!st.isDirectory()) throw new RegalFehler("params", tr`Im Plugin-Ordner liegt unter „${id}“ etwas anderes als ein Ordner`);
     vorhanden = true;
   } catch (e) {
     if (e.code !== "ENOENT") throw e;
   }
-  if (vorhanden && !o.ueberschreiben) throw new RegalFehler("datei_existiert", `Plugin „${id}“ ist schon installiert – ersetzen nur mit ueberschreiben`);
-  if (!vorhanden && (await unterordner(nutzerOrdner)).length >= MAX_PLUGINS) throw new RegalFehler("zu_gross", `Der Plugin-Ordner fasst höchstens ${MAX_PLUGINS} Plugins`);
+  if (vorhanden && !o.ueberschreiben) throw new RegalFehler("datei_existiert", tr`Plugin „${id}“ ist schon installiert – ersetzen nur mit ueberschreiben`);
+  if (!vorhanden && (await unterordner(nutzerOrdner)).length >= MAX_PLUGINS) throw new RegalFehler("zu_gross", tr`Der Plugin-Ordner fasst höchstens ${MAX_PLUGINS} Plugins`);
   const zufall = crypto.randomBytes(6).toString("hex");
   const neu = path.join(nutzerOrdner, `.${id}.${zufall}.tmp`);
   const alt = path.join(nutzerOrdner, `.${id}.${zufall}.alt`);
@@ -501,13 +502,13 @@ async function aufraeumen(nutzerOrdner, wegraeumen, o = {}) {
       if (!st.isDirectory() || (mindestAlter > 0 && jetzt.getTime() - Math.max(st.mtimeMs, st.ctimeMs) < mindestAlter)) continue;
       if (m[2] === "alt" && idGut(m[1]) && !(await fs.lstat(path.join(nutzerOrdner, m[1])).then(() => true, () => false))) {
         await fs.rename(pfad, path.join(nutzerOrdner, m[1]));
-        aus.push(`${n}: bisheriger Stand zurückgeholt (Installieren war abgebrochen)`);
+        aus.push(tr`${n}: bisheriger Stand zurückgeholt (Installieren war abgebrochen)`);
       } else if (m[2] === "tmp") {
         await fs.rm(pfad, { recursive: true, force: true });
-        aus.push(`${n}: halber neuer Stand entfernt`);
+        aus.push(tr`${n}: halber neuer Stand entfernt`);
       } else {
         const r = await altenStandWegraeumen(nutzerOrdner, m[1], pfad, wegraeumen, jetzt);
-        aus.push(`${n}: bisheriger Stand ${r.papierkorb ? "im Papierkorb" : `liegt in ${r.ort}`}`);
+        aus.push(tr`${n}: bisheriger Stand ${r.papierkorb ? tr("im Papierkorb") : tr`liegt in ${r.ort}`}`);
       }
     } catch (e) {
       aus.push(`${n}: ${kurz(e?.message ?? e, 120)}`);
@@ -553,7 +554,7 @@ async function zustandSchreiben(datei, felder) {
 }
 
 async function schalten(datei, id, an) {
-  if (!idGut(id)) throw new RegalFehler("params", `Plugin-Id „${lesbar(id)}“ ist ungültig`);
+  if (!idGut(id)) throw new RegalFehler("params", tr`Plugin-Id „${lesbar(id)}“ ist ungültig`);
   const { aus } = await zustandLesen(datei);
   const neu = an ? aus.filter((x) => x !== id) : [...new Set([...aus, id])];
   await zustandSchreiben(datei, { aus: neu });
@@ -570,7 +571,7 @@ async function gesehenLesen(datei) {
 // Die Antwort auf die Erstwahl in einem Schreiben: angebotene, nicht gewählte Plugins aus, gewählte an; alle angebotenen gesehen
 async function erstwahlSetzen(datei, angeboten, an) {
   const ids = (x, wozu) => {
-    if (!Array.isArray(x) || x.length > MAX_PLUGINS || !x.every((id) => idGut(id))) throw new RegalFehler("params", `${wozu}: eine Liste gültiger Plugin-Ids erwartet`);
+    if (!Array.isArray(x) || x.length > MAX_PLUGINS || !x.every((id) => idGut(id))) throw new RegalFehler("params", tr`${wozu}: eine Liste gültiger Plugin-Ids erwartet`);
     return [...new Set(x)];
   };
   const a = ids(angeboten, "angeboten");
@@ -717,11 +718,14 @@ function beobachterStarten({ nutzerOrdner, melden, protokoll, entprellenMs = 250
  * Installieren und Schalten laufen nacheinander (nie zwei Rückfragen, nie zwei Schreiber). Im Testmodus (TEST)
  * beantwortet app.formwerkPlugins.bestaetigung die Rückfrage (gefragt wird in .dialoge), und es gibt keinen Papierkorb.
  */
-function regalAnmelden({ ipcMain, dialog, app, shell, fenster, pruefen, dialogErlauben, protokoll, TEST, UNSICHTBAR, nutzerDatei, umgebung, mitgeliefertOrdner, beobachten = !UNSICHTBAR }) {
+// ohneSandbox: Formwerk läuft ohne Chromium-Sandbox (--no-sandbox, AppImage ohne Nutzer-Namensräume). Dann sind auch die
+// Plugin-Zellen nur durch Electron abgeschottet, nicht durch das Betriebssystem: die Rückfrage sagt das ehrlich, und ein
+// selbst geholtes Plugin braucht eine zweite, ausdrückliche Bestätigung. Mitgelieferte Plugins laufen wie bisher.
+function regalAnmelden({ ipcMain, dialog, app, shell, fenster, pruefen, dialogErlauben, protokoll, TEST, UNSICHTBAR, nutzerDatei, umgebung, mitgeliefertOrdner, beobachten = !UNSICHTBAR, ohneSandbox = false }) {
   // FORMWERK_PLUGINS (eigener Ordner) gilt nur für Tests und die unsichtbare Fern-Instanz – E2E starten sie ohne
   // Testmodus und sollen nie die Plugins des Nutzers sehen
   const eigenerOrdner = (TEST || UNSICHTBAR) && umgebung.FORMWERK_PLUGINS ? path.resolve(umgebung.FORMWERK_PLUGINS) : null;
-  const nutzerOrdner = eigenerOrdner ?? (TEST ? nutzerDatei("Plugins") : path.join(app.getPath("home"), "Formwerk", "Plugins"));
+  const nutzerOrdner = eigenerOrdner ?? (TEST ? nutzerDatei(tr("Plugins")) : path.join(app.getPath("home"), "Formwerk", "Plugins"));
   const quellen = () => [{ quelle: "mitgeliefert", ordner: mitgeliefertOrdner }, { quelle: "nutzer", ordner: nutzerOrdner }];
   // Die unsichtbare Fern-Instanz hat einen eigenen Nutzerordner, teilt aber den Plugin-Ordner des Nutzers – dann auch
   // dessen An/Aus (aus dem normalen Nutzerordner, wie ihn das Fenster benutzt)
@@ -729,8 +733,9 @@ function regalAnmelden({ ipcMain, dialog, app, shell, fenster, pruefen, dialogEr
   const ZUSTAND = UNSICHTBAR && !eigenerOrdner && typeof app.getName === "function" ? path.join(app.getPath("appData"), app.getName(), "plugins.json") : nutzerDatei("plugins.json");
   // Nie der Papierkorb des Nutzers aus einem Test heraus – dort bleibt der alte Stand umbenannt im Plugin-Ordner liegen
   const wegraeumen = !TEST && typeof shell?.trashItem === "function" ? (p) => shell.trashItem(p) : null;
-  // Testhaken: Rückfragen (dialoge, bestaetigung), gezeigte Ordner, der Pfad, den „Installieren …“ wählt
-  const haken = { dialoge: [], bestaetigung: true, gezeigt: [], waehlen: null, speichern: null };
+  // Testhaken: Rückfragen (dialoge, bestaetigung), gezeigte Ordner, der Pfad, den „Installieren …“ wählt; ohne Sandbox die
+  // zweite Rückfrage (sandboxDialoge, sandboxBestaetigung)
+  const haken = { dialoge: [], bestaetigung: true, gezeigt: [], waehlen: null, speichern: null, sandboxDialoge: [], sandboxBestaetigung: true };
   if (TEST) app.formwerkPlugins = Object.assign(haken, { ordner: nutzerOrdner });
 
   // Eins nach dem anderen; ein Fehler reißt die Kette nicht ab
@@ -772,38 +777,56 @@ function regalAnmelden({ ipcMain, dialog, app, shell, fenster, pruefen, dialogEr
   const bestaetigen = async (paket, alt, fremd) => {
     const m = paket.manifest;
     const text = {
-      message: alt ? `Plugin „${m.name}“ ${m.version} ersetzen?` : `Plugin „${m.name}“ ${m.version} installieren?`,
+      message: alt ? tr`Plugin „${m.name}“ ${m.version} ersetzen?` : tr`Plugin „${m.name}“ ${m.version} installieren?`,
       detail: [
-        m.autor && `Von ${m.autor}`,
+        m.autor && tr`Von ${m.autor}`,
         m.beschreibung,
-        alt && `Installiert ist ${alt.version || "ein älterer Stand"}.`,
-        alt && (wegraeumen ? "Der bisherige Ordner wandert in den Papierkorb." : "Der bisherige Ordner bleibt umbenannt im Plugin-Ordner liegen."),
-        alt && fremd.length > 0 && `Darin liegen auch eigene Dateien (${fremd.slice(0, 5).map((n) => lesbar(n, 40)).join(", ")}${fremd.length > 5 ? " …" : ""}) – sie wandern mit.`,
-        `Ordner: ${path.join(nutzerOrdner, m.id)}`,
+        alt && tr`Installiert ist ${alt.version || tr("ein älterer Stand")}.`,
+        alt && (wegraeumen ? tr("Der bisherige Ordner wandert in den Papierkorb.") : tr("Der bisherige Ordner bleibt umbenannt im Plugin-Ordner liegen.")),
+        alt && fremd.length > 0 && tr`Darin liegen auch eigene Dateien (${fremd.slice(0, 5).map((n) => lesbar(n, 40)).join(", ")}${fremd.length > 5 ? " …" : ""}) – sie wandern mit.`,
+        tr`Ordner: ${path.join(nutzerOrdner, m.id)}`,
         `SHA-256 ${paket.hash.slice(0, 16)}…`,
         "",
-        "Das Plugin läuft abgeschottet: in Formwerk darf es alles, an deinem PC nichts.",
+        ohneSandbox
+          ? tr("Achtung: Formwerk läuft hier ohne Sandbox des Betriebssystems. Das Plugin ist nur durch Formwerk selbst abgeschottet – installiere nur Plugins aus einer Quelle, der du vertraust.")
+          : tr("Das Plugin läuft abgeschottet: in Formwerk darf es alles, an deinem PC nichts."),
       ].filter((z) => typeof z === "string").join("\n"),
+    };
+    // Ohne Sandbox: zweite Rückfrage, die das Risiko beim Namen nennt (Abbrechen ist vorgewählt)
+    const warnung = {
+      message: tr("Plugin ohne Abschottung durch das Betriebssystem installieren?"),
+      detail: [
+        tr("Formwerk läuft ohne Chromium-Sandbox – so startet das AppImage auf Systemen ohne Nutzer-Namensräume (etwa Ubuntu 24.04). Ein Plugin ist dann nur durch Formwerk selbst abgeschottet; über eine Lücke in Electron könnte es an deine Dateien kommen."),
+        tr("Besser: das Systempaket (pacman) installieren oder Nutzer-Namensräume erlauben (unter Ubuntu ein AppArmor-Profil für Formwerk)."),
+        tr("Die mitgelieferten Plugins kommen von Formwerk selbst und laufen weiter."),
+      ].join("\n\n"),
     };
     if (TEST) {
       haken.dialoge.push(text);
-      return haken.bestaetigung === true;
+      if (haken.bestaetigung !== true) return false;
+      if (!ohneSandbox) return true;
+      haken.sandboxDialoge.push(warnung);
+      return haken.sandboxBestaetigung === true;
     }
     dialogErlauben();
     const f = fenster();
-    const o = { type: "question", buttons: ["Abbrechen", alt ? "Ersetzen" : "Installieren"], defaultId: 0, cancelId: 0, noLink: true, title: "Plugin installieren", ...text };
-    const r = f && !f.isDestroyed() ? await dialog.showMessageBox(f, o) : await dialog.showMessageBox(o);
-    return r.response === 1;
+    const zeigen = (o) => (f && !f.isDestroyed() ? dialog.showMessageBox(f, o) : dialog.showMessageBox(o));
+    const o = { type: "question", buttons: [tr("Abbrechen"), alt ? tr("Ersetzen") : tr("Installieren")], defaultId: 0, cancelId: 0, noLink: true, title: tr("Plugin installieren"), ...text };
+    if ((await zeigen(o)).response !== 1) return false;
+    if (!ohneSandbox) return true;
+    dialogErlauben();
+    const w = { type: "warning", buttons: [tr("Abbrechen"), tr("Trotzdem installieren")], defaultId: 0, cancelId: 0, noLink: true, title: tr("Plugin installieren"), ...warnung };
+    return (await zeigen(w)).response === 1;
   };
 
   // Paket lesen, nachfragen, ablegen → { id, name, version, ersetzt, alterStand? } bzw. { abgebrochen: true }.
   // Nur über nacheinander() rufen: der bisherige Stand wird erst hier (nach allen früheren Installationen) bestimmt.
   const paketInstallieren = async (roh, cwd) => {
-    if (typeof roh !== "string" || !roh) throw new RegalFehler("params", "Kein Paketpfad");
+    if (typeof roh !== "string" || !roh) throw new RegalFehler("params", tr("Kein Paketpfad"));
     const datei = path.resolve(cwd ?? process.cwd(), roh);
     const paket = await paketLesen(datei);
     const reserviert = [...EINGEBAUT, ...(await unterordner(mitgeliefertOrdner).catch(() => []))];
-    if (reserviert.includes(paket.manifest.id)) throw new RegalFehler("vergeben", `Die Id „${paket.manifest.id}“ gehört einem mitgelieferten Plugin – eine Kopie braucht eine eigene Id`);
+    if (reserviert.includes(paket.manifest.id)) throw new RegalFehler("vergeben", tr`Die Id „${paket.manifest.id}“ gehört einem mitgelieferten Plugin – eine Kopie braucht eine eigene Id`);
     const alt = (await liste([{ quelle: "nutzer", ordner: nutzerOrdner }])).find((e) => e.id === paket.manifest.id);
     const fremd = alt ? await fremdeDateien(nutzerOrdner, paket.manifest.id, paket) : [];
     if (!(await bestaetigen(paket, alt, fremd))) return { abgebrochen: true };
@@ -825,17 +848,17 @@ function regalAnmelden({ ipcMain, dialog, app, shell, fenster, pruefen, dialogEr
   // Ein Ordnername im Plugin-Ordner: wie eine Id gebaut (also ein sicherer Pfadteil) – auch einer, der nur an den Regeln
   // für Ids scheitert („kiste--alt“): er steht als „kaputt“ im Regal und soll sich entfernen und zeigen lassen
   const ordnerName = (id) => {
-    if (typeof id !== "string" || !PLUGIN_ID.test(id)) throw new RegalFehler("params", `Plugin-Id „${lesbar(id)}“ ist ungültig`);
+    if (typeof id !== "string" || !PLUGIN_ID.test(id)) throw new RegalFehler("params", tr`Plugin-Id „${lesbar(id)}“ ist ungültig`);
     return id;
   };
   const pluginEntfernen = async (id) => {
     ordnerName(id);
     const ordner = path.join(nutzerOrdner, id);
     const st = await fs.lstat(ordner).catch(() => null);
-    if (!st) throw new RegalFehler("nicht_gefunden", `Im Plugin-Ordner gibt es „${id}“ nicht – mitgelieferte Plugins lassen sich nur ausschalten`);
-    if (!st.isDirectory()) throw new RegalFehler("params", `Im Plugin-Ordner liegt unter „${id}“ etwas anderes als ein Ordner`);
+    if (!st) throw new RegalFehler("nicht_gefunden", tr`Im Plugin-Ordner gibt es „${id}“ nicht – mitgelieferte Plugins lassen sich nur ausschalten`);
+    if (!st.isDirectory()) throw new RegalFehler("params", tr`Im Plugin-Ordner liegt unter „${id}“ etwas anderes als ein Ordner`);
     const alterStand = await altenStandWegraeumen(nutzerOrdner, id, ordner, wegraeumen);
-    if (alterStand.ort === ordner) throw new RegalFehler("intern", `Der Ordner von „${id}“ ließ sich nicht umbenennen`);
+    if (alterStand.ort === ordner) throw new RegalFehler("intern", tr`Der Ordner von „${id}“ ließ sich nicht umbenennen`);
     beobachter?.merken(id, null);
     try {
       if ((await zustandLesen(ZUSTAND)).aus.includes(id)) await schalten(ZUSTAND, id, true);
@@ -852,14 +875,14 @@ function regalAnmelden({ ipcMain, dialog, app, shell, fenster, pruefen, dialogEr
     if (id !== undefined && id !== null) {
       ziel = path.join(nutzerOrdner, ordnerName(id));
       const st = await fs.lstat(ziel).catch(() => null);
-      if (!st?.isDirectory()) throw new RegalFehler("nicht_gefunden", `Im Plugin-Ordner gibt es „${id}“ nicht`);
+      if (!st?.isDirectory()) throw new RegalFehler("nicht_gefunden", tr`Im Plugin-Ordner gibt es „${id}“ nicht`);
     } else if (!TEST) await fs.mkdir(nutzerOrdner, { recursive: true });
     if (TEST) {
       haken.gezeigt.push(ziel);
       return { ordner: ziel };
     }
     const fehler = await shell.openPath(ziel);
-    if (fehler) throw new RegalFehler("intern", `Ordner lässt sich nicht öffnen: ${kurz(fehler, 200)}`);
+    if (fehler) throw new RegalFehler("intern", tr`Ordner lässt sich nicht öffnen: ${kurz(fehler, 200)}`);
     return { ordner: ziel };
   };
 
@@ -870,7 +893,7 @@ function regalAnmelden({ ipcMain, dialog, app, shell, fenster, pruefen, dialogEr
     else {
       dialogErlauben();
       const f = fenster();
-      const o = { title: "Plugin installieren", properties: ["openFile"], filters: [{ name: "Formwerk-Plugin", extensions: [PAKET_ENDUNG.slice(1)] }], defaultPath: app.getPath("downloads") };
+      const o = { title: tr("Plugin installieren"), properties: ["openFile"], filters: [{ name: tr("Formwerk-Plugin"), extensions: [PAKET_ENDUNG.slice(1)] }], defaultPath: app.getPath("downloads") };
       const r = f && !f.isDestroyed() ? await dialog.showOpenDialog(f, o) : await dialog.showOpenDialog(o);
       pfad = r.canceled ? null : (r.filePaths[0] ?? null);
     }
@@ -906,13 +929,13 @@ function regalAnmelden({ ipcMain, dialog, app, shell, fenster, pruefen, dialogEr
   };
   const pluginNeu = async (name) => {
     const n = typeof name === "string" ? name.normalize("NFC").trim() : "";
-    if (!n || n.length > 80 || STEUERZEICHEN.test(n) || FUELLZEICHEN.test(n)) throw new RegalFehler("params", "Der Name: 1 bis 80 Zeichen, ohne Steuerzeichen und doppelte Leerzeichen");
+    if (!n || n.length > 80 || STEUERZEICHEN.test(n) || FUELLZEICHEN.test(n)) throw new RegalFehler("params", tr("Der Name: 1 bis 80 Zeichen, ohne Steuerzeichen und doppelte Leerzeichen"));
     const id = idAusName(n, await vergebeneIds());
     // Ein Durchgang mit Ersatzfunktion: „$&“ im Namen bleibt Text, und ein Name, der selbst „__BESCHREIBUNG__“ enthält,
     // wird nicht ein zweites Mal ersetzt
     const werte = { __NAME__: JSON.stringify(n), __BESCHREIBUNG__: JSON.stringify(`${n} – mein Plugin`) };
     const vorlage = (await fs.readFile(path.join(__dirname, "vorlage", "plugin.js"), "utf8")).replace(/__NAME__|__BESCHREIBUNG__/g, (m) => werte[m]);
-    const manifest = { id, name: n, version: "0.1.0", api: 1, beschreibung: "Mein Plugin" };
+    const manifest = { id, name: n, version: "0.1.0", api: 1, beschreibung: tr("Mein Plugin") };
     return ablegen(id, new Map([["plugin.json", Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`)], ["plugin.js", Buffer.from(vorlage)]]));
   };
   // Kopie zum Ändern: eigene Id und eigener Name, der Code bleibt – die Arten bekommen den Namensraum der neuen Id, die
@@ -923,7 +946,7 @@ function regalAnmelden({ ipcMain, dialog, app, shell, fenster, pruefen, dialogEr
     const dateien = await ordnerDateien(ordner);
     const alt = manifestPruefen(dateien.get("plugin.json"), id);
     const neueId = idAusName(`${id}-kopie`, await vergebeneIds());
-    const name = `${alt.name} (Kopie)`.slice(0, 80);
+    const name = tr`${alt.name} (Kopie)`.slice(0, 80);
     const manifest = { id: neueId, name, version: alt.version, api: 1, ...(alt.beschreibung && { beschreibung: alt.beschreibung }), ...(alt.autor && { autor: alt.autor }) };
     dateien.set("plugin.json", Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`));
     return ablegen(neueId, dateien);
@@ -931,18 +954,18 @@ function regalAnmelden({ ipcMain, dialog, app, shell, fenster, pruefen, dialogEr
   // Teilen …: ein selbst geholtes Plugin als .fwplugin – nur Manifest, Code und Beilagen; vor dem Speichern einmal
   // zurückgelesen. Im Test speichert es nach haken.speichern (ohne Dialog).
   const pluginTeilen = async (id) => {
-    if (!idGut(id)) throw new RegalFehler("params", `Plugin-Id „${lesbar(id)}“ ist ungültig`);
+    if (!idGut(id)) throw new RegalFehler("params", tr`Plugin-Id „${lesbar(id)}“ ist ungültig`);
     const ordner = path.join(nutzerOrdner, id);
-    if (!(await unterordner(nutzerOrdner)).includes(id)) throw new RegalFehler("nicht_gefunden", `Im Plugin-Ordner gibt es „${id}“ nicht`);
+    if (!(await unterordner(nutzerOrdner)).includes(id)) throw new RegalFehler("nicht_gefunden", tr`Im Plugin-Ordner gibt es „${id}“ nicht`);
     const zip = paketSchreiben(id, await ordnerDateien(ordner));
     const p = paketAusPuffer(zip);
-    if (p.manifest.id !== id) throw new RegalFehler("params", `plugin.json nennt die Id „${p.manifest.id}“`);
+    if (p.manifest.id !== id) throw new RegalFehler("params", tr`plugin.json nennt die Id „${p.manifest.id}“`);
     let ziel = null;
     if (TEST) ziel = typeof haken.speichern === "string" ? haken.speichern : null;
     else {
       dialogErlauben();
       const f = fenster();
-      const o = { title: "Plugin teilen", defaultPath: path.join(app.getPath("downloads"), `${id}-${p.manifest.version}${PAKET_ENDUNG}`), filters: [{ name: "Formwerk-Plugin", extensions: [PAKET_ENDUNG.slice(1)] }] };
+      const o = { title: tr("Plugin teilen"), defaultPath: path.join(app.getPath("downloads"), `${id}-${p.manifest.version}${PAKET_ENDUNG}`), filters: [{ name: tr("Formwerk-Plugin"), extensions: [PAKET_ENDUNG.slice(1)] }] };
       const r = f && !f.isDestroyed() ? await dialog.showSaveDialog(f, o) : await dialog.showSaveDialog(o);
       ziel = r.canceled || !r.filePath ? null : r.filePath;
     }
@@ -950,7 +973,7 @@ function regalAnmelden({ ipcMain, dialog, app, shell, fenster, pruefen, dialogEr
     if (path.extname(ziel).toLowerCase() !== PAKET_ENDUNG) {
       ziel += PAKET_ENDUNG;
       // Die Rückfrage des Dialogs galt dem Namen ohne Endung – eine vorhandene Datei mit Endung nie still ersetzen
-      if (await fs.lstat(ziel).catch(() => null)) throw new RegalFehler("datei_existiert", `${path.basename(ziel)} gibt es schon – mit der Endung ${PAKET_ENDUNG} speichern, dann fragt der Dialog vor dem Ersetzen`);
+      if (await fs.lstat(ziel).catch(() => null)) throw new RegalFehler("datei_existiert", tr`${path.basename(ziel)} gibt es schon – mit der Endung ${PAKET_ENDUNG} speichern, dann fragt der Dialog vor dem Ersetzen`);
     }
     const tmp = `${ziel}.${crypto.randomBytes(6).toString("hex")}.tmp`;
     try {
@@ -968,7 +991,7 @@ function regalAnmelden({ ipcMain, dialog, app, shell, fenster, pruefen, dialogEr
   const codeZeigen = async (id) => {
     const datei = path.join(nutzerOrdner, ordnerName(id), "plugin.js");
     const st = await fs.lstat(datei).catch(() => null);
-    if (!st?.isFile()) throw new RegalFehler("nicht_gefunden", `„${id}“ hat kein plugin.js im Plugin-Ordner`);
+    if (!st?.isFile()) throw new RegalFehler("nicht_gefunden", tr`„${id}“ hat kein plugin.js im Plugin-Ordner`);
     if (TEST) haken.gezeigt.push(datei);
     else shell.showItemInFolder(datei);
     return { datei };
@@ -1002,8 +1025,8 @@ function regalAnmelden({ ipcMain, dialog, app, shell, fenster, pruefen, dialogEr
     nacheinander(() =>
       antwort(async () => {
         const mit = new Set(await unterordner(mitgeliefertOrdner));
-        if (!Array.isArray(angeboten) || !angeboten.every((id) => mit.has(id))) throw new RegalFehler("params", "Angeboten werden nur mitgelieferte Plugins");
-        if (!Array.isArray(an) || !an.every((id) => angeboten.includes(id))) throw new RegalFehler("params", "Gewählt werden nur angebotene Plugins");
+        if (!Array.isArray(angeboten) || !angeboten.every((id) => mit.has(id))) throw new RegalFehler("params", tr("Angeboten werden nur mitgelieferte Plugins"));
+        if (!Array.isArray(an) || !an.every((id) => angeboten.includes(id))) throw new RegalFehler("params", tr("Gewählt werden nur angebotene Plugins"));
         return erstwahlSetzen(ZUSTAND, angeboten, an);
       }),
     )));

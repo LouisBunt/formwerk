@@ -1,6 +1,7 @@
 // Kleine Vektor- und Matrix-Helfer für Werkzeuge (spaltenweise 4×4 wie three.js / Protokoll v2).
 
 import type { Ebene, Matrix4, Vec3 } from "../kern2/protokoll.ts";
+import { tr } from "../sprache/sprache.ts";
 
 export const plus = (a: Vec3, b: Vec3): Vec3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 export const minus = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -68,7 +69,7 @@ function sinCos(grad: number): [number, number] {
 
 // Drehung um `achse` (wird normiert) um `grad` (rechte Hand), optional um den Punkt `um` (Rodrigues)
 export function drehung(achse: Vec3, grad: number, um?: Vec3): Matrix4 {
-  if (!(laenge(achse) > 1e-12)) throw new Error("Drehachse hat keine Richtung");
+  if (!(laenge(achse) > 1e-12)) throw new Error(tr("Drehachse hat keine Richtung"));
   const [x, y, z] = einheit(achse);
   const [s, c] = sinCos(grad);
   const t = 1 - c;
@@ -80,7 +81,7 @@ export function drehung(achse: Vec3, grad: number, um?: Vec3): Matrix4 {
 
 // Gleichmäßige Skalierung um den Faktor f, optional um den Punkt `um`
 export function skalierung(f: number, um?: Vec3): Matrix4 {
-  if (!Number.isFinite(f) || !(Math.abs(f) > 1e-12)) throw new Error("Skalierfaktor muss endlich und ≠ 0 sein");
+  if (!Number.isFinite(f) || !(Math.abs(f) > 1e-12)) throw new Error(tr("Skalierfaktor muss endlich und ≠ 0 sein"));
   const m: Matrix4 = [f, 0, 0, 0, 0, f, 0, 0, 0, 0, f, 0, 0, 0, 0, 1];
   if (um) [m[12], m[13], m[14]] = minus(um, mal(um, f));
   return ohneMinusNull(m);
@@ -92,7 +93,7 @@ export function invers(m: Matrix4): Matrix4 {
   const A = e * i - f * h, B = f * g - d * i, C = d * h - e * g; // Kofaktoren der ersten Spalte
   const det = a * A + b * B + c * C;
   const groesse = Math.max(...[a, b, c, d, e, f, g, h, i].map(Math.abs));
-  if (!Number.isFinite(det) || !(Math.abs(det) > 1e-12 * groesse ** 3)) throw new Error("Matrix ist nicht umkehrbar");
+  if (!Number.isFinite(det) || !(Math.abs(det) > 1e-12 * groesse ** 3)) throw new Error(tr("Matrix ist nicht umkehrbar"));
   const q = 1 / det;
   // Inverse der 3×3 (spaltenweise): adj(M)/det
   const r: Matrix4 = [A * q, (c * h - b * i) * q, (b * f - c * e) * q, 0, B * q, (a * i - c * g) * q, (c * d - a * f) * q, 0, C * q, (b * g - a * h) * q, (a * e - b * d) * q, 0, 0, 0, 0, 1];

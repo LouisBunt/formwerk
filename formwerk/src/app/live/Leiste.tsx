@@ -32,8 +32,9 @@ import {
 } from "../../fern/live.ts";
 import { fernBelegt, fernClients } from "../../fern/verteiler.ts";
 import { FERN_SPERRE } from "../ui/Verlauf.tsx";
+import { tr } from "../../sprache/sprache.ts";
 
-const TEMPO_NAME: Record<LiveTempo, string> = { lernen: "Lernen", normal: "Normal", schnell: "Schnell", sofort: "Sofort" };
+const TEMPO_NAME: Record<LiveTempo, string> = { lernen: tr("Lernen"), normal: tr("Normal"), schnell: tr("Schnell"), sofort: tr("Sofort") };
 
 type Rueckfrage = { ziel: LiveSchritt | "alles"; nutzerSchritte: string[] };
 
@@ -54,11 +55,11 @@ function SchrittZeile({ s, gesperrt, zurueck, tief, mehrere }: { s: LiveSchritt;
         {s.notiz && <span class="agent-notiz" data-testid="agent-notiz">{s.notiz}</span>}
         {s.stapel && (s.teile?.length ?? 0) > 0 && (
           <button class="agent-knopf klein" data-testid="agent-teile-schalter" onClick={() => setAuf(!auf)} aria-expanded={auf}>
-            {auf ? "▾" : "▸"} {s.teile!.length} Teilschritte
+            {auf ? "▾" : "▸"} {tr`${s.teile!.length} Teilschritte`}
           </button>
         )}
       </span>
-      <button class="agent-knopf klein" data-testid="agent-zurueck" disabled={!geht} onClick={() => zurueck(s)} title={gesperrt ? FERN_SPERRE : geht ? "Bis hier zurück – legt einen neuen Verlaufsschritt an" : "Nicht mehr im Verlauf"} aria-label={`Bis hier zurück: ${s.name}`}>
+      <button class="agent-knopf klein" data-testid="agent-zurueck" disabled={!geht} onClick={() => zurueck(s)} title={gesperrt ? FERN_SPERRE : geht ? tr("Bis hier zurück – legt einen neuen Verlaufsschritt an") : tr("Nicht mehr im Verlauf")} aria-label={tr`Bis hier zurück: ${s.name}`}>
         ↶
       </button>
       {auf && s.teile && (
@@ -102,23 +103,23 @@ export function AgentLeiste() {
 
   const mehrere = new Set(schritte.map((x) => x.client)).size > 1; // mehrere Agenten: jeder Schritt trägt den Namen seines Clients
   const anzahl = schritte.reduce((n, s) => n + (s.stapel ? (s.teile?.length ?? 0) : 1), 0);
-  const client = laeuft?.client ?? schritte.at(-1)?.client ?? "Claude";
-  const titel = auftrag?.titel ?? laeuft?.text ?? `${anzahl} ${anzahl === 1 ? "Schritt" : "Schritte"}`;
+  const client = laeuft?.client ?? schritte.at(-1)?.client ?? tr("Claude");
+  const titel = auftrag?.titel ?? laeuft?.text ?? `${anzahl} ${anzahl === 1 ? tr("Schritt") : tr("Schritte")}`;
   const fertig = auftrag?.fertig === true && !laeuft;
-  const fortschritt = laeuft ? [laeuft.schritt ? `Schritt ${laeuft.schritt}` : "", laeuft.stapel ? `Stapel ${laeuft.stapel.index}/${laeuft.stapel.von}` : ""].filter(Boolean).join(" · ") : "";
+  const fortschritt = laeuft ? [laeuft.schritt ? tr`Schritt ${laeuft.schritt}` : "", laeuft.stapel ? tr`Stapel ${laeuft.stapel.index}/${laeuft.stapel.von}` : ""].filter(Boolean).join(" · ") : "";
   const zustand = gestoppt ? "gestoppt" : pause ? "pausiert" : laeuft ? "arbeitet" : fertig ? "fertig" : "ruht";
   // Nur noch verbunden (nach der Ruhezeit): klein, damit die Leiste nichts verdeckt (Ansicht-Knöpfe oben rechts) – Pause, Stopp, ×
   const kompakt = !wichtig && !laeuft && !auftrag && !jung && !liste;
 
   const zurueck = (s: LiveSchritt, bestaetigt = false) => {
     const r = liveZurueck(s, { bestaetigt });
-    if (r.ok) return (setFrage(null), setHinweis(`Zurück zu „${s.name}“ – als neuer Schritt im Verlauf`));
+    if (r.ok) return (setFrage(null), setHinweis(tr`Zurück zu „${s.name}“ – als neuer Schritt im Verlauf`));
     if (r.nutzerSchritte) return setFrage({ ziel: s, nutzerSchritte: r.nutzerSchritte });
     setHinweis(r.grund);
   };
   const alles = (bestaetigt = false) => {
     const r = liveAllesZurueck({ bestaetigt });
-    if (r.ok) return (setFrage(null), setHinweis("Alles zurück – als neuer Schritt im Verlauf"));
+    if (r.ok) return (setFrage(null), setHinweis(tr("Alles zurück – als neuer Schritt im Verlauf")));
     if (r.nutzerSchritte) return setFrage({ ziel: "alles", nutzerSchritte: r.nutzerSchritte });
     setHinweis(r.grund);
   };
@@ -132,13 +133,13 @@ export function AgentLeiste() {
 
   return (
     <div class="agent-slot" data-slot="agent">
-      <section class={`agent-leiste ${zustand}${kompakt ? " kompakt" : ""}`} role="region" aria-label="Claude arbeitet" data-testid="agent-leiste" data-zustand={zustand}>
+      <section class={`agent-leiste ${zustand}${kompakt ? " kompakt" : ""}`} role="region" aria-label={tr("Claude arbeitet")} data-testid="agent-leiste" data-zustand={zustand}>
         <div class="agent-zeile">
           <span class="agent-punkt" aria-hidden="true" />
           <span class="agent-kopf" data-testid="agent-kopf">
             {fertig ? (
               <>
-                <b>Fertig:</b> {liveAuftragSchritte()} {liveAuftragSchritte() === 1 ? "Schritt" : "Schritte"}
+                <b>{tr("Fertig:")}</b> {liveAuftragSchritte()} {liveAuftragSchritte() === 1 ? tr("Schritt") : tr("Schritte")}
                 <span class="agent-titel"> · {auftrag!.titel}</span>
               </>
             ) : gestoppt ? (
@@ -146,13 +147,13 @@ export function AgentLeiste() {
             ) : pause ? (
               <>
                 <b>{client} pausiert</b>
-                <span class="agent-titel"> · {pause.grund === "auto" ? "Pausiert – du bist dran" : titel}</span>
+                <span class="agent-titel"> · {pause.grund === "auto" ? tr("Pausiert – du bist dran") : titel}</span>
               </>
             ) : kompakt ? (
               <b>{client} verbunden</b>
             ) : (
               <>
-                <b>{client} {laeuft ? "arbeitet" : "hat gearbeitet"}:</b> <span class="agent-titel">{titel}</span>
+                <b>{client} {laeuft ? "arbeitet" : tr("hat gearbeitet")}:</b> <span class="agent-titel">{titel}</span>
                 {fortschritt && <span class="agent-fortschritt" data-testid="agent-fortschritt"> · {fortschritt}</span>}
               </>
             )}
@@ -161,23 +162,23 @@ export function AgentLeiste() {
             {/* Pause und Stopp auch zwischen zwei Aufrufen: Pause hält den nächsten an */}
             {!gestoppt && (
               <button class="agent-knopf" data-testid="agent-pause" onClick={() => (pause ? liveWeiter() : livePauseSetzen("nutzer"))} aria-pressed={!!pause}>
-                {pause ? "Weiter" : "Pause"}
+                {pause ? tr("Weiter") : tr("Pause")}
               </button>
             )}
             {!gestoppt && (
               <button class="agent-knopf stopp" data-testid="agent-stopp" onClick={liveStopp}>
-                Stopp
+                {tr("Stopp")}
               </button>
             )}
             {gestoppt && (
               <button class="agent-knopf" data-testid="agent-freigeben" onClick={() => liveFreigeben("nutzer")}>
-                Claude darf weiter
+                {tr("Claude darf weiter")}
               </button>
             )}
             {!kompakt && (<>
             <label class="agent-wahl">
-              <span class="agent-wahl-name">Tempo</span>
-              <select data-testid="agent-tempo" value={k.tempo} onChange={(e) => liveKonfigSetzen({ tempo: (e.currentTarget as HTMLSelectElement).value as LiveTempo }, "nutzer")} aria-label="Tempo des Zeigers">
+              <span class="agent-wahl-name">{tr("Tempo")}</span>
+              <select data-testid="agent-tempo" value={k.tempo} onChange={(e) => liveKonfigSetzen({ tempo: (e.currentTarget as HTMLSelectElement).value as LiveTempo }, "nutzer")} aria-label={tr("Tempo des Zeigers")}>
                 {LIVE_TEMPOS.map((t) => (
                   <option key={t} value={t}>
                     {TEMPO_NAME[t]}
@@ -185,15 +186,15 @@ export function AgentLeiste() {
                 ))}
               </select>
             </label>
-            <button class={`agent-knopf${k.zeiger ? " an" : ""}`} data-testid="agent-zeiger-schalter" aria-pressed={k.zeiger} onClick={() => liveKonfigSetzen({ zeiger: !k.zeiger }, "nutzer")} title="Zeiger zeigen oder verbergen">
-              Zeiger
+            <button class={`agent-knopf${k.zeiger ? " an" : ""}`} data-testid="agent-zeiger-schalter" aria-pressed={k.zeiger} onClick={() => liveKonfigSetzen({ zeiger: !k.zeiger }, "nutzer")} title={tr("Zeiger zeigen oder verbergen")}>
+              {tr("Zeiger")}
             </button>
-            <button class="agent-knopf" data-testid="agent-liste-schalter" aria-expanded={liste} onClick={() => setListe(!liste)} title="Schritte zeigen">
+            <button class="agent-knopf" data-testid="agent-liste-schalter" aria-expanded={liste} onClick={() => setListe(!liste)} title={tr("Schritte zeigen")}>
               {liste ? "▾" : "▸"} {anzahl}
             </button>
             </>)}
             {!laeuft && !wichtig && (
-              <button class="agent-knopf klein" data-testid="agent-schliessen" onClick={schliessen} aria-label="Leiste schließen" title="Schließen">
+              <button class="agent-knopf klein" data-testid="agent-schliessen" onClick={schliessen} aria-label={tr("Leiste schließen")} title={tr("Schließen")}>
                 ×
               </button>
             )}
@@ -201,52 +202,52 @@ export function AgentLeiste() {
         </div>
         {pause && (
           <div class="agent-meldung" data-testid="agent-pause-text">
-            {pause.grund === "auto" ? "Pausiert – du bist dran. Claude wartet, bis du „Weiter“ drückst." : "Claude wartet auf „Weiter“."}
+            {pause.grund === "auto" ? tr("Pausiert – du bist dran. Claude wartet, bis du „Weiter“ drückst.") : tr("Claude wartet auf „Weiter“.")}
           </div>
         )}
-        {gestoppt && !freigabe && <div class="agent-meldung" data-testid="agent-stopp-text">Du hast Claude gestoppt – ändernde Aufrufe werden abgelehnt, bis du „Claude darf weiter“ drückst.</div>}
+        {gestoppt && !freigabe && <div class="agent-meldung" data-testid="agent-stopp-text">{tr("Du hast Claude gestoppt – ändernde Aufrufe werden abgelehnt, bis du „Claude darf weiter“ drückst.")}</div>}
         {freigabe && (
-          <div class="agent-meldung frage" role="alertdialog" aria-label="Darf Claude weitermachen?" data-testid="agent-freigabe-frage" onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), liveFreigabeAntwort(false))}>
-            <span>{freigabe.client} möchte nach deinem Stopp weitermachen – erlauben?</span>
+          <div class="agent-meldung frage" role="alertdialog" aria-label={tr("Darf Claude weitermachen?")} data-testid="agent-freigabe-frage" onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), liveFreigabeAntwort(false))}>
+            <span>{tr`${freigabe.client} möchte nach deinem Stopp weitermachen – erlauben?`}</span>
             <button class="agent-knopf" data-testid="agent-freigabe-ja" onClick={() => liveFreigabeAntwort(true)}>
-              Ja, weiter
+              {tr("Ja, weiter")}
             </button>
             <button class="agent-knopf" data-testid="agent-freigabe-nein" onClick={() => liveFreigabeAntwort(false)}>
-              Nein
+              {tr("Nein")}
             </button>
           </div>
         )}
         {fertig && (
           <div class="agent-meldung">
-            <button class="agent-knopf" data-testid="agent-alles-zurueck" disabled={gesperrt} onClick={() => alles()} title={gesperrt ? FERN_SPERRE : "Auf den Stand vor dem Auftrag zurück – als neuer Verlaufsschritt"}>
-              Alles zurück
+            <button class="agent-knopf" data-testid="agent-alles-zurueck" disabled={gesperrt} onClick={() => alles()} title={gesperrt ? FERN_SPERRE : tr("Auf den Stand vor dem Auftrag zurück – als neuer Verlaufsschritt")}>
+              {tr("Alles zurück")}
             </button>
           </div>
         )}
         {uebergabe && (
           <div class="agent-meldung uebergabe" data-testid="agent-uebergabe">
             <span>
-              Von Claude: „{uebergabe.name}“
+              {tr`Von Claude: „${uebergabe.name}“`}
             </span>
             <button class="agent-knopf" data-testid="agent-uebergabe-einfuegen" onClick={() => void liveUebergabeWaehlen("einfuegen").catch((e) => setHinweis(String(e?.message ?? e)))}>
-              In meine Szene einfügen
+              {tr("In meine Szene einfügen")}
             </button>
             <button class="agent-knopf" data-testid="agent-uebergabe-oeffnen" onClick={() => void liveUebergabeWaehlen("oeffnen").catch((e) => setHinweis(String(e?.message ?? e)))}>
-              Als eigenes Projekt öffnen
+              {tr("Als eigenes Projekt öffnen")}
             </button>
             <button class="agent-knopf" data-testid="agent-uebergabe-spaeter" onClick={() => void liveUebergabeWaehlen("spaeter")}>
-              Später
+              {tr("Später")}
             </button>
           </div>
         )}
         {frage && (
           <div class="agent-meldung frage" data-testid="agent-rueckfrage" onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), setFrage(null))}>
-            <span>Danach hast du gearbeitet: {frage.nutzerSchritte.slice(0, 5).join(", ")}. Trotzdem zurück?</span>
+            <span>{tr`Danach hast du gearbeitet: ${frage.nutzerSchritte.slice(0, 5).join(", ")}. Trotzdem zurück?`}</span>
             <button class="agent-knopf" data-testid="agent-rueckfrage-ja" onClick={bestaetigen}>
-              Ja, zurück
+              {tr("Ja, zurück")}
             </button>
             <button class="agent-knopf" onClick={() => setFrage(null)}>
-              Nein
+              {tr("Nein")}
             </button>
           </div>
         )}
@@ -260,7 +261,7 @@ export function AgentLeiste() {
             {[...schritte].reverse().map((s) => (
               <SchrittZeile key={s.id} s={s} gesperrt={gesperrt} zurueck={zurueck} mehrere={mehrere} />
             ))}
-            {schritte.length === 0 && <li class="agent-schritt leer">Noch keine Schritte</li>}
+            {schritte.length === 0 && <li class="agent-schritt leer">{tr("Noch keine Schritte")}</li>}
           </ol>
         )}
       </section>

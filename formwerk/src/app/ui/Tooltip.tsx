@@ -16,6 +16,7 @@ import { tippBefehl } from "../hilfe/zustand.ts";
 import { TIPP_VERZOEGERUNG, type TippInhalt, tippInhalt, tippLage } from "../hilfe/tipp.ts";
 import { tasteAnzeige } from "./ReglerPanel.tsx";
 import { anordnungAktiv } from "./anordnung.ts";
+import { tr } from "../../sprache/sprache.ts";
 
 interface Tipp {
   inhalt: TippInhalt;
@@ -109,7 +110,7 @@ function einrichten(): () => void {
   };
   // Taste: Tooltip weg, aber das Werkzeug bleibt bis nach der Tastatur bekannt – F1 über einem Knopf öffnet dessen Hilfe
   const taste = (e: KeyboardEvent) => {
-    if (["Shift", "Control", "Alt", "Meta", "AltGraph"].includes(e.key)) return; // Zusatztaste allein: Tooltip bleibt
+    if (["Shift", "Control", "Alt", "Meta", "AltGraph"].includes(e.key)) return; // Zusatztaste allein: Tooltip bleibt · sprache: fest
     gesperrt = anker;
     clearTimeout(uhr);
     if (tipp.peek()) tipp.value = null;
@@ -150,7 +151,7 @@ export function TippBlase({ inhalt }: { inhalt: TippInhalt }) {
       )}
       {inhalt.text && <span class="tipp-text">{inhalt.text}</span>}
       {inhalt.extra && <span class="tipp-extra">{inhalt.extra}</span>}
-      {inhalt.bald && <span class="tipp-bald">kommt bald</span>}
+      {inhalt.bald && <span class="tipp-bald">{tr("kommt bald")}</span>}
     </>
   );
 }

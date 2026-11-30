@@ -12,6 +12,7 @@
 // Schnitte ohne Umrisse (reine Bitmap- oder Farbbild-Schriften wie Noto Color Emoji) lassen sich nicht hochziehen:
 // sie stehen nicht in der Liste, sondern gezählt in `ohneUmrisse`. Dateien, die sich nicht lesen lassen, in `fehler`.
 "use strict";
+const { tr } = require("./sprache.cjs");
 
 const fsp = require("node:fs/promises");
 const os = require("node:os");
@@ -70,7 +71,7 @@ const u16 = (b, o) => (b[o] << 8) | b[o + 1];
 const u32 = (b, o) => ((b[o] << 24) >>> 0) + ((b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]);
 const fixed = (b, o) => ((b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]) / 65536;
 const genug = (b, n, was) => {
-  if (!b || b.length < n) throw fehler(`${was}: Datei zu kurz`);
+  if (!b || b.length < n) throw fehler(tr`${was}: Datei zu kurz`);
   return b;
 };
 
@@ -128,8 +129,8 @@ function namenLesen(b) {
 function achsenLesen(b, namen) {
   if (!b || b.length < 16) return [];
   const ofs = u16(b, 4), anzahl = u16(b, 8), groesse = u16(b, 10);
-  if (anzahl > MAX_ACHSEN) throw fehler(`unplausible Achsenzahl (${anzahl} Achsen)`);
-  if (anzahl > 0 && groesse < 20) throw fehler(`unplausible Achsengröße (${groesse} Bytes)`);
+  if (anzahl > MAX_ACHSEN) throw fehler(tr`unplausible Achsenzahl (${anzahl} Achsen)`);
+  if (anzahl > 0 && groesse < 20) throw fehler(tr`unplausible Achsengröße (${groesse} Bytes)`);
   const achsen = [];
   for (let i = 0; i < anzahl; i++) {
     const a = ofs + i * groesse;
@@ -153,10 +154,10 @@ async function schnittAus(tabellen, tabelle, index) {
 
 // sfnt (TTF/OTF bzw. ein Schnitt einer Sammlung) ab Offset `start`
 async function sfntSchnitt(l, start, index) {
-  const kopf = genug(await l.lesen(start, 12), 12, "Tabellenverzeichnis");
+  const kopf = genug(await l.lesen(start, 12), 12, tr("Tabellenverzeichnis"));
   const anzahl = u16(kopf, 4);
-  if (anzahl === 0 || anzahl > MAX_TABELLEN) throw fehler(`unplausibles Tabellenverzeichnis (${anzahl} Tabellen)`);
-  const vz = genug(await l.lesen(start + 12, 16 * anzahl), 16 * anzahl, "Tabellenverzeichnis");
+  if (anzahl === 0 || anzahl > MAX_TABELLEN) throw fehler(tr`unplausibles Tabellenverzeichnis (${anzahl} Tabellen)`);
+  const vz = genug(await l.lesen(start + 12, 16 * anzahl), 16 * anzahl, tr("Tabellenverzeichnis"));
   const tabellen = new Map();
   for (let i = 0; i < anzahl; i++) tabellen.set(tag(vz, 16 * i), { ofs: u32(vz, 16 * i + 8), laenge: u32(vz, 16 * i + 12) });
   const tabelle = async (t) => {
@@ -168,20 +169,20 @@ async function sfntSchnitt(l, start, index) {
 }
 
 async function woffSchnitt(l) {
-  if (l.groesse > MAX_WOFF_DATEI) throw fehler(`WOFF größer als ${MAX_WOFF_DATEI / MB} MB`);
+  if (l.groesse > MAX_WOFF_DATEI) throw fehler(tr`WOFF größer als ${MAX_WOFF_DATEI / MB} MB`);
   const alles = await l.lesen(0, l.groesse);
-  genug(alles, 44, "WOFF-Kopf");
+  genug(alles, 44, tr("WOFF-Kopf"));
   const anzahl = u16(alles, 12);
-  if (anzahl === 0 || anzahl > MAX_TABELLEN) throw fehler(`unplausibles WOFF-Verzeichnis (${anzahl} Tabellen)`);
-  genug(alles, 44 + 20 * anzahl, "WOFF-Verzeichnis");
+  if (anzahl === 0 || anzahl > MAX_TABELLEN) throw fehler(tr`unplausibles WOFF-Verzeichnis (${anzahl} Tabellen)`);
+  genug(alles, 44 + 20 * anzahl, tr("WOFF-Verzeichnis"));
   const tabellen = new Map();
   let summe = 0;
   for (let i = 0; i < anzahl; i++) {
     const e = 44 + 20 * i;
     const eintrag = { ofs: u32(alles, e + 4), komp: u32(alles, e + 8), laenge: u32(alles, e + 12) };
-    if (eintrag.komp > eintrag.laenge) throw fehler(`WOFF: Tabelle ${tag(alles, e)} ist gespeichert größer als angegeben`);
+    if (eintrag.komp > eintrag.laenge) throw fehler(tr`WOFF: Tabelle ${tag(alles, e)} ist gespeichert größer als angegeben`);
     summe += eintrag.laenge;
-    if (summe > MAX_ENTPACKT) throw fehler(`WOFF: Tabellen entpackt über ${MAX_ENTPACKT / MB} MB`);
+    if (summe > MAX_ENTPACKT) throw fehler(tr`WOFF: Tabellen entpackt über ${MAX_ENTPACKT / MB} MB`);
     tabellen.set(tag(alles, e), eintrag);
   }
   const tabelle = async (t) => {
@@ -189,15 +190,15 @@ async function woffSchnitt(l) {
     if (!e || e.ofs + e.komp > alles.length) return null;
     const roh = alles.subarray(e.ofs, e.ofs + e.komp);
     if (e.komp >= e.laenge) return roh;
-    if (e.laenge > MAX_TABELLE_GELESEN) throw fehler(`WOFF: Tabelle ${t} entpackt über ${MAX_TABELLE_GELESEN / MB} MB`);
+    if (e.laenge > MAX_TABELLE_GELESEN) throw fehler(tr`WOFF: Tabelle ${t} entpackt über ${MAX_TABELLE_GELESEN / MB} MB`);
     // Mehr als angegeben ist ein Fehler (maxOutputLength), weniger ebenfalls
     let aus;
     try {
       aus = await inflateAsync(roh, { maxOutputLength: e.laenge });
     } catch (f) {
-      throw fehler(`WOFF: Tabelle ${t} lässt sich nicht innerhalb der angegebenen Länge entpacken (${f?.code ?? f?.message})`);
+      throw fehler(tr`WOFF: Tabelle ${t} lässt sich nicht innerhalb der angegebenen Länge entpacken (${f?.code ?? f?.message})`);
     }
-    if (aus.length !== e.laenge) throw fehler(`WOFF: Tabelle ${t} entpackt ${aus.length} statt ${e.laenge} Bytes`);
+    if (aus.length !== e.laenge) throw fehler(tr`WOFF: Tabelle ${t} entpackt ${aus.length} statt ${e.laenge} Bytes`);
     return aus;
   };
   return [await schnittAus(tabellen, tabelle, 0)];
@@ -205,53 +206,53 @@ async function woffSchnitt(l) {
 
 // WOFF2: Tabellen liegen hintereinander im Brotli-Strom (ohne Füllbytes); glyf/loca/hmtx können umgeformt sein,
 // name und fvar nie. Sammlungen (Flavor ttcf) kennt fontkit nicht – sie gelten als nicht lesbar.
-const WOFF2_TAGS = ["cmap", "head", "hhea", "hmtx", "maxp", "name", "OS/2", "post", "cvt ", "fpgm", "glyf", "loca", "prep", "CFF ", "VORG", "EBDT", "EBLC", "gasp", "hdmx", "kern", "LTSH", "PCLT", "VDMX", "vhea", "vmtx", "BASE", "GDEF", "GPOS", "GSUB", "EBSC", "JSTF", "MATH", "CBDT", "CBLC", "COLR", "CPAL", "SVG ", "sbix", "acnt", "avar", "bdat", "bloc", "bsln", "cvar", "fdsc", "feat", "fmtx", "fvar", "gvar", "hsty", "just", "lcar", "mort", "morx", "opbd", "prop", "trak", "Zapf", "Silf", "Glat", "Gloc", "Feat", "Sill"];
+const WOFF2_TAGS = ["cmap", "head", "hhea", "hmtx", "maxp", "name", "OS/2", "post", "cvt ", "fpgm", "glyf", "loca", "prep", "CFF ", "VORG", "EBDT", "EBLC", "gasp", "hdmx", "kern", "LTSH", "PCLT", "VDMX", "vhea", "vmtx", "BASE", "GDEF", "GPOS", "GSUB", "EBSC", "JSTF", "MATH", "CBDT", "CBLC", "COLR", "CPAL", "SVG ", "sbix", "acnt", "avar", "bdat", "bloc", "bsln", "cvar", "fdsc", "feat", "fmtx", "fvar", "gvar", "hsty", "just", "lcar", "mort", "morx", "opbd", "prop", "trak", "Zapf", "Silf", "Glat", "Gloc", "Feat", "Sill"]; // sprache: fest (Tabellenkennungen)
 function base128(b, p) {
   let wert = 0;
   for (let i = 0; i < 5; i++) {
-    if (p.i >= b.length) throw fehler("WOFF2-Verzeichnis abgeschnitten");
+    if (p.i >= b.length) throw fehler(tr("WOFF2-Verzeichnis abgeschnitten"));
     const x = b[p.i++];
-    if (i === 0 && x === 0x80) throw fehler("WOFF2: führende Null");
+    if (i === 0 && x === 0x80) throw fehler(tr("WOFF2: führende Null"));
     wert = wert * 128 + (x & 0x7f);
     if (!(x & 0x80)) return wert;
   }
-  throw fehler("WOFF2: Zahl zu lang");
+  throw fehler(tr("WOFF2: Zahl zu lang"));
 }
 async function woff2Schnitt(l) {
-  if (l.groesse > MAX_WOFF_DATEI) throw fehler(`WOFF2 größer als ${MAX_WOFF_DATEI / MB} MB`);
+  if (l.groesse > MAX_WOFF_DATEI) throw fehler(tr`WOFF2 größer als ${MAX_WOFF_DATEI / MB} MB`);
   const alles = await l.lesen(0, l.groesse);
-  genug(alles, 48, "WOFF2-Kopf");
-  if (tag(alles, 4) === "ttcf") throw fehler("WOFF2-Sammlung – wird nicht unterstützt");
+  genug(alles, 48, tr("WOFF2-Kopf"));
+  if (tag(alles, 4) === "ttcf") throw fehler(tr("WOFF2-Sammlung – wird nicht unterstützt"));
   const anzahl = u16(alles, 12), komprimiert = u32(alles, 20);
-  if (anzahl === 0 || anzahl > MAX_TABELLEN) throw fehler(`unplausibles WOFF2-Verzeichnis (${anzahl} Tabellen)`);
+  if (anzahl === 0 || anzahl > MAX_TABELLEN) throw fehler(tr`unplausibles WOFF2-Verzeichnis (${anzahl} Tabellen)`);
   const p = { i: 48 };
   const liste = [];
   for (let i = 0; i < anzahl; i++) {
-    if (p.i >= alles.length) throw fehler("WOFF2-Verzeichnis abgeschnitten");
+    if (p.i >= alles.length) throw fehler(tr("WOFF2-Verzeichnis abgeschnitten"));
     const flags = alles[p.i++];
     let t = WOFF2_TAGS[flags & 0x3f];
     if ((flags & 0x3f) === 0x3f) {
-      genug(alles, p.i + 4, "WOFF2-Verzeichnis");
+      genug(alles, p.i + 4, tr("WOFF2-Verzeichnis"));
       t = tag(alles, p.i);
       p.i += 4;
     }
     const laenge = base128(alles, p);
     const version = (flags >> 6) & 3;
     const umgeformt = t === "glyf" || t === "loca" ? version === 0 : version !== 0;
-    if (t === undefined) throw fehler("WOFF2: unbekannte Tabellenkennung");
+    if (t === undefined) throw fehler(tr("WOFF2: unbekannte Tabellenkennung"));
     liste.push({ tag: t, laenge: umgeformt ? base128(alles, p) : laenge });
   }
-  if (p.i + komprimiert > alles.length) throw fehler("WOFF2: Daten abgeschnitten");
+  if (p.i + komprimiert > alles.length) throw fehler(tr("WOFF2: Daten abgeschnitten"));
   // Der Strom ist genau so lang wie die Summe der angegebenen Längen: mehr oder weniger ist ein Fehler.
   const summe = liste.reduce((s, e) => s + e.laenge, 0);
-  if (summe === 0 || summe > MAX_ENTPACKT) throw fehler(`WOFF2: Tabellen entpackt ${summe === 0 ? "leer" : `über ${MAX_ENTPACKT / MB} MB`}`);
+  if (summe === 0 || summe > MAX_ENTPACKT) throw fehler(tr`WOFF2: Tabellen entpackt ${summe === 0 ? "leer" : tr`über ${MAX_ENTPACKT / MB} MB`}`);
   let strom;
   try {
     strom = await brotliAsync(alles.subarray(p.i, p.i + komprimiert), { maxOutputLength: summe });
   } catch (f) {
-    throw fehler(`WOFF2: Daten lassen sich nicht innerhalb der angegebenen Länge entpacken (${f?.code ?? f?.message})`);
+    throw fehler(tr`WOFF2: Daten lassen sich nicht innerhalb der angegebenen Länge entpacken (${f?.code ?? f?.message})`);
   }
-  if (strom.length !== summe) throw fehler(`WOFF2: entpackt ${strom.length} statt ${summe} Bytes`);
+  if (strom.length !== summe) throw fehler(tr`WOFF2: entpackt ${strom.length} statt ${summe} Bytes`);
   const tabellen = new Map();
   let ofs = 0;
   for (const e of liste) {
@@ -268,12 +269,12 @@ async function woff2Schnitt(l) {
 // Alle Schnitte einer Schriftdatei (Puffer oder Leser). format: ttf | otf | ttc | woff | woff2
 async function schnitteLesen(quelle) {
   const l = typeof quelle?.lesen === "function" ? quelle : pufferLeser(quelle);
-  const kopf = genug(await l.lesen(0, 12), 12, "Schriftkopf");
+  const kopf = genug(await l.lesen(0, 12), 12, tr("Schriftkopf"));
   const sig = tag(kopf, 0);
   if (sig === "ttcf") {
     const anzahl = u32(kopf, 8);
-    if (anzahl === 0 || anzahl > MAX_SCHNITTE) throw fehler(`unplausible Sammlung (${anzahl} Schnitte)`);
-    const ofs = genug(await l.lesen(12, 4 * anzahl), 4 * anzahl, "Sammlung");
+    if (anzahl === 0 || anzahl > MAX_SCHNITTE) throw fehler(tr`unplausible Sammlung (${anzahl} Schnitte)`);
+    const ofs = genug(await l.lesen(12, 4 * anzahl), 4 * anzahl, tr("Sammlung"));
     const schnitte = [];
     for (let i = 0; i < anzahl; i++) schnitte.push(await sfntSchnitt(l, u32(ofs, 4 * i), i));
     return { format: "ttc", schnitte };
@@ -282,7 +283,7 @@ async function schnitteLesen(quelle) {
   if (sig === "wOF2") return { format: "woff2", schnitte: await woff2Schnitt(l) };
   if (sig === "OTTO") return { format: "otf", schnitte: [await sfntSchnitt(l, 0, 0)] };
   if (sig === "\u0000\u0001\u0000\u0000" || sig === "true") return { format: "ttf", schnitte: [await sfntSchnitt(l, 0, 0)] };
-  throw fehler("keine OpenType/TrueType-Schrift");
+  throw fehler(tr("keine OpenType/TrueType-Schrift"));
 }
 
 async function dateiSchnitte(pfad, groesse) {
@@ -364,7 +365,7 @@ async function schriftenEinlesen(o = {}) {
       continue;
     }
     if (st.size > MAX_DATEI) {
-      fehlerListe.push({ pfad, grund: `größer als ${MAX_DATEI / 1024 / 1024} MB` });
+      fehlerListe.push({ pfad, grund: tr`größer als ${MAX_DATEI / 1024 / 1024} MB` });
       continue;
     }
     let z = zwischen.get(pfad);
@@ -388,11 +389,11 @@ async function schriftenEinlesen(o = {}) {
     const eigen = pfad.startsWith(heim + path.sep);
     for (const s of z.ergebnis.schnitte) {
       if (!s.umrisse || !s.cmap) {
-        ohne.push({ pfad, index: s.index, name: s.name, grund: !s.umrisse ? "keine Umrisse (Bitmap- oder Farbbild-Schrift)" : "keine Zeichentabelle (cmap)" });
+        ohne.push({ pfad, index: s.index, name: s.name, grund: !s.umrisse ? tr("keine Umrisse (Bitmap- oder Farbbild-Schrift)") : tr("keine Zeichentabelle (cmap)") });
         continue;
       }
       if (!s.name) {
-        fehlerListe.push({ pfad, grund: `Schnitt ${s.index} ohne Namen` });
+        fehlerListe.push({ pfad, grund: tr`Schnitt ${s.index} ohne Namen` });
         continue;
       }
       schriften.push({ ...s, pfad, format: z.ergebnis.format === "ttf" && path.extname(pfad).toLowerCase() === ".otf" ? "otf" : z.ergebnis.format, groesse: st.size, zeit: st.mtimeMs, eigen });
@@ -415,9 +416,9 @@ const istBekannt = (pfad) => bekannt.has(pfad);
 
 // Bytes einer Schrift aus der letzten Liste (Renderer: fontkit)
 async function schriftLesen(pfad) {
-  if (typeof pfad !== "string" || !bekannt.has(pfad)) throw fehler("Diese Schrift steht nicht in der Schriftliste – Liste neu einlesen");
+  if (typeof pfad !== "string" || !bekannt.has(pfad)) throw fehler(tr("Diese Schrift steht nicht in der Schriftliste – Liste neu einlesen"));
   const st = await fsp.stat(pfad);
-  if (st.size > MAX_DATEI) throw fehler(`Schrift größer als ${MAX_DATEI / 1024 / 1024} MB`);
+  if (st.size > MAX_DATEI) throw fehler(tr`Schrift größer als ${MAX_DATEI / 1024 / 1024} MB`);
   return fsp.readFile(pfad);
 }
 
@@ -442,16 +443,16 @@ function schriftenAnmelden({ ipcMain, dialog, app, fenster, pruefen, dialogErlau
     if (TEST) return null; // E2E gibt Schriften als Pfad vor
     dialogErlauben();
     const r = await dialog.showOpenDialog(fenster(), {
-      title: "Schriftdatei laden",
+      title: tr("Schriftdatei laden"),
       properties: ["openFile"],
-      filters: [{ name: "Schriften", extensions: ENDUNGEN.map((x) => x.slice(1)) }],
+      filters: [{ name: tr("Schriften"), extensions: ENDUNGEN.map((x) => x.slice(1)) }],
       defaultPath: app.getPath("downloads"),
     });
     if (r.canceled || !r.filePaths[0]) return null;
     const pfad = r.filePaths[0];
-    if (!ENDUNGEN.includes(path.extname(pfad).toLowerCase())) throw fehler(`${path.basename(pfad)}: erlaubt sind ${ENDUNGEN.join(", ")}`);
+    if (!ENDUNGEN.includes(path.extname(pfad).toLowerCase())) throw fehler(tr`${path.basename(pfad)}: erlaubt sind ${ENDUNGEN.join(", ")}`);
     const st = await fsp.stat(pfad);
-    if (st.size > MAX_DATEI) throw fehler(`${path.basename(pfad)} ist größer als ${MAX_DATEI / 1024 / 1024} MB`);
+    if (st.size > MAX_DATEI) throw fehler(tr`${path.basename(pfad)} ist größer als ${MAX_DATEI / 1024 / 1024} MB`);
     return { name: path.basename(pfad), pfad, daten: new Uint8Array(await fsp.readFile(pfad)) };
   });
 }

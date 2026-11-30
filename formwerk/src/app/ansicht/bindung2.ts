@@ -94,6 +94,7 @@ import { bewegteIds, griffAchse, griffEbene, ZIEHEN_ID, zugEbeneFuer, type ZugPa
 import { DREHEN_ID, type DrehParameter, SKALIEREN_ID, type SkalierParameter } from "../../werkzeuge/transform.ts";
 import { zugRohwert } from "./zugmathe.ts";
 import { schnitt, schnittBereich, schnittEbene, schnittMitBereich } from "./schnitt.ts";
+import { tr } from "../../sprache/sprache.ts";
 
 export { fangErlaubt, fangpunkteSetzen, punktMitFang }; // Bestand (tasten-test.ts, Fang-Filter)
 
@@ -305,7 +306,7 @@ export function ansichtBinden2(a: Ansicht2): () => void {
     try {
       n = await netzAnzeige(o.netz);
     } catch (e) {
-      meldung.value = { text: `Netz „${o.name}“ lässt sich nicht zeichnen: ${e instanceof Error ? e.message : e}`, art: "fehler" };
+      meldung.value = { text: tr`Netz „${o.name}“ lässt sich nicht zeichnen: ${e instanceof Error ? e.message : e}`, art: "fehler" };
       return;
     } finally {
       zeichnet.value--;
@@ -330,7 +331,7 @@ export function ansichtBinden2(a: Ansicht2): () => void {
     try {
       h = await huellNetzVon(o, art);
     } catch (e) {
-      meldung.value = { text: `„${o.name}“ lässt sich nicht als Hüllkörper zeigen: ${e instanceof Error ? e.message : e}`, art: "fehler" };
+      meldung.value = { text: tr`„${o.name}“ lässt sich nicht als Hüllkörper zeigen: ${e instanceof Error ? e.message : e}`, art: "fehler" };
       return;
     } finally {
       zeichnet.value--;
@@ -594,7 +595,7 @@ export function ansichtBinden2(a: Ansicht2): () => void {
         }
         const d = anz.get(o.id);
         da.add(o.id);
-        a.ebeneSetzen(o.id, { name: o.name, ebene: d?.ebene ?? o.ebene, mitte: d?.mitte ?? o.ebene.ursprung, groesse: d?.groesse ?? o.groesse ?? 100, ...((o.verwaist || d?.verwaist) && { verwaist: d?.verwaist ?? "Bezug verloren" }) });
+        a.ebeneSetzen(o.id, { name: o.name, ebene: d?.ebene ?? o.ebene, mitte: d?.mitte ?? o.ebene.ursprung, groesse: d?.groesse ?? o.groesse ?? 100, ...((o.verwaist || d?.verwaist) && { verwaist: d?.verwaist ?? tr("Bezug verloren") }) });
       }
       for (const id of ebenenGezeigt) if (!da.has(id) && !s.objekte.get(id)) a.entfernen(id);
       ebenenGezeigt = da;
@@ -913,14 +914,14 @@ export function ansichtBinden2(a: Ansicht2): () => void {
       const neuS = new Set(neu.map(schl));
       const alt = z.auswahl.teile;
       const teile = mod.strg ? alt.filter((t) => !neuS.has(schl(t))) : mod.umschalt ? [...alt, ...neu.filter((t) => !alt.some((x) => schl(x) === schl(t)))] : neu;
-      uebernehmen("Auswahl", { ...z, auswahl: { objekte: mod.umschalt || mod.strg ? z.auswahl.objekte : [], teile } }, true);
+      uebernehmen(tr("Auswahl"), { ...z, auswahl: { objekte: mod.umschalt || mod.strg ? z.auswahl.objekte : [], teile } }, true);
       return;
     }
     const ids = a.imRechteck(p, q).filter((id) => passtZumModus(id));
     const z = zustand.peek();
     const alt = z.auswahl.objekte;
     const objekte = mod.strg ? alt.filter((x) => !ids.includes(x)) : mod.umschalt ? [...new Set([...alt, ...ids])] : ids;
-    uebernehmen("Auswahl", { ...z, auswahl: { objekte, teile: mod.umschalt || mod.strg ? z.auswahl.teile : [] } }, true);
+    uebernehmen(tr("Auswahl"), { ...z, auswahl: { objekte, teile: mod.umschalt || mod.strg ? z.auswahl.teile : [] } }, true);
   };
 
   return () => {
@@ -998,7 +999,7 @@ function auswahlKlick(t: Treffer, mod: { umschalt: boolean; strg: boolean }) {
     const objekte = mod.strg ? w.objekte.filter((x) => x !== objekt) : mod.umschalt ? (drin ? w.objekte.filter((x) => x !== objekt) : [...w.objekte, objekt!]) : [objekt!];
     neu = { objekte, teile: mod.umschalt || mod.strg ? w.teile : [] };
   }
-  if (neu !== w && JSON.stringify(neu) !== JSON.stringify(w)) uebernehmen("Auswahl", { ...z, auswahl: neu }, true);
+  if (neu !== w && JSON.stringify(neu) !== JSON.stringify(w)) uebernehmen(tr("Auswahl"), { ...z, auswahl: neu }, true);
 }
 
 // Testmodus (FORMWERK_TEST=1, wie window.__fwBefehlAnmelden in ReglerPanel.tsx): e2e/vorschau.spec.ts setzt die
@@ -1007,7 +1008,7 @@ function auswahlKlick(t: Treffer, mod: { umschalt: boolean; strg: boolean }) {
 // solange start.tsx sie noch nicht anmeldet
 const netzTest = {
   anlegen: netzAnlegen, boolean: netzBoolean, reparieren: netzReparieren, schneiden: netzSchneiden, bericht: netzBerichtVon, befehleAnmelden: netzBefehleAnmelden,
-  waehlen: (ids: string[]) => uebernehmen("Auswahl", { ...zustand.peek(), auswahl: { objekte: ids, teile: [] } }, true),
+  waehlen: (ids: string[]) => uebernehmen(tr("Auswahl"), { ...zustand.peek(), auswahl: { objekte: ids, teile: [] } }, true),
   pruefung: (id: string) => {
     const o = zustand.peek().szene.objekte.get(id);
     return o?.art === "netz" ? netzPruefen(o.netz) : null;

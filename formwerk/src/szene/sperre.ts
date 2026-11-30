@@ -11,6 +11,7 @@
 
 import type { Szene, SzObjekt } from "./szene.ts";
 import { mitObjekt } from "./szene.ts";
+import { tr } from "../sprache/sprache.ts";
 
 export class GesperrtFehler extends Error {
   readonly code = "gesperrt"; // Fern: verboten (fern/methoden-befehl.ts)
@@ -27,13 +28,13 @@ export class GesperrtFehler extends Error {
 const liste = (namen: readonly string[]) => (namen.length > 3 ? `${namen.slice(0, 3).map((n) => `„${n}“`).join(", ")} +${namen.length - 3}` : namen.map((n) => `„${n}“`).join(", "));
 // „„Platte“ ist gesperrt – Löschen geht erst nach dem Entsperren (Schloss im Szenenbaum)“
 export function gesperrtText(namen: readonly string[], was: "loeschen" | "bewegen" | "entsperren"): string {
-  const wer = `${liste(namen)} ${namen.length === 1 ? "ist" : "sind"} gesperrt`;
-  if (was === "entsperren") return `${wer} – dieser Verlaufsschritt höbe die Sperre auf; entsperren kann nur der Nutzer (Schloss im Szenenbaum)`;
-  return `${wer} – ${was === "loeschen" ? "Löschen" : "Verschieben, Drehen und Skalieren"} erst nach dem Entsperren (Schloss im Szenenbaum)`;
+  const wer = tr`${liste(namen)} ${namen.length === 1 ? "ist" : "sind"} gesperrt`;
+  if (was === "entsperren") return tr`${wer} – dieser Verlaufsschritt höbe die Sperre auf; entsperren kann nur der Nutzer (Schloss im Szenenbaum)`;
+  return tr`${wer} – ${was === "loeschen" ? tr("Löschen") : tr("Verschieben, Drehen und Skalieren")} erst nach dem Entsperren (Schloss im Szenenbaum)`;
 }
 
 // Für Fern-Fehler: was Claude stattdessen tun soll
-export const SPERRE_STATTDESSEN = "Den Nutzer fragen – entsperren kann nur er (Schloss im Szenenbaum)";
+export const SPERRE_STATTDESSEN = tr("Den Nutzer fragen – entsperren kann nur er (Schloss im Szenenbaum)");
 
 export const istGesperrt = (o: SzObjekt | undefined): boolean => o?.gesperrt === true;
 

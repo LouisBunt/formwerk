@@ -17,13 +17,14 @@ import { netzInLage } from "../werkzeuge/export.ts";
 import { anwenden, aufEbene, einheit, kreuz, laenge, mal, minus, punkt, richtungAnwenden } from "../werkzeuge/mathe.ts";
 import { type Element2D, elementeAus, randSchleifen } from "./skizze.ts";
 import { inGefuehrt } from "../befehle/fassung.ts";
+import { tr } from "../sprache/sprache.ts";
 
 // Werkstatt, Werkbank und Klassisch behalten ihre Wörter (Netz, Skizzenebene), „Geführt“ sagt es in Alltagssprache
 // (befehle/fassung.ts). Die Werkstatt-Texte stehen hier gesammelt – der Wächter für die Alltagssprache liest diese
 // Konstante nicht.
 const WERKSTATT_TEXTE = {
-  offen: (name: string, zuege: string) => `Schnitt durch „${name}“ hat ${zuege} (Netz nicht dicht)`,
-  schief: "Nicht alle Kurven liegen in einer Ebene – senkrecht auf die Skizzenebene projiziert",
+  offen: (name: string, zuege: string) => tr`Schnitt durch „${name}“ hat ${zuege} (Netz nicht dicht)`,
+  schief: tr("Nicht alle Kurven liegen in einer Ebene – senkrecht auf die Skizzenebene projiziert"),
 } as const;
 
 export type ExportUmfang = "auswahl" | "sichtbar" | "alle";
@@ -102,7 +103,7 @@ export async function skizzeErstellen(z: Zustand, o: { umfang?: ExportUmfang; si
         continue;
       }
       // Gekrümmt (Zylindermantel: die Normalen heben sich auf) oder nur fast eben: Summe < Betragssumme
-      const nichtEben = () => fehler(`Die gewählte Fläche von „${t.name}“ ist nicht eben – SVG/DXF braucht eine ebene Fläche (oder eine Ebene für einen Schnitt)`);
+      const nichtEben = () => fehler(tr`Die gewählte Fläche von „${t.name}“ ist nicht eben – SVG/DXF braucht eine ebene Fläche (oder eine Ebene für einen Schnitt)`);
       if (laenge([nx, ny, nz]) < betrag * (1 - 1e-6)) throw nichtEben();
       const normale = einheit([nx, ny, nz]), mitte: Vec3 = [sx / m, sy / m, sz / m];
       for (let i = bereich.start; i < bereich.start + bereich.anzahl; i++) {
@@ -117,8 +118,8 @@ export async function skizzeErstellen(z: Zustand, o: { umfang?: ExportUmfang; si
       for (const s of randSchleifen(P, I, bereich.start, bereich.anzahl)) linien.push([...projiziert(ebene, s as Vec3[]), aufEbene(ebene, s[0] as Vec3)]);
       beteiligt.add(t.id);
     }
-    if (!ebene) throw fehler("Die gewählte Fläche gehört zu keinem Körper – SVG/DXF braucht eine ebene Fläche eines Körpers, Kurven oder eine Ebene");
-    if (uebersprungen) hinweise.push(`${uebersprungen === 1 ? "Eine gewählte Fläche liegt" : `${uebersprungen} gewählte Flächen liegen`} nicht in derselben Ebene – weggelassen`);
+    if (!ebene) throw fehler(tr("Die gewählte Fläche gehört zu keinem Körper – SVG/DXF braucht eine ebene Fläche eines Körpers, Kurven oder eine Ebene"));
+    if (uebersprungen) hinweise.push(tr`${uebersprungen === 1 ? tr("Eine gewählte Fläche liegt") : tr`${uebersprungen} gewählte Flächen liegen`} nicht in derselben Ebene – weggelassen`);
     return { ebene, elemente: elementeAus(linien, { kreise: "netz" }), quelle: "flaeche", objekte: [...beteiligt], hinweise };
   }
 
@@ -129,7 +130,7 @@ export async function skizzeErstellen(z: Zustand, o: { umfang?: ExportUmfang; si
     const roh: Ebene = { ursprung: anwenden(m, ebenenObjekt.ebene.ursprung), normale: einheit(richtungAnwenden(m, ebenenObjekt.ebene.normale)), xRichtung: einheit(richtungAnwenden(m, ebenenObjekt.ebene.xRichtung)) };
     let teile = gewaehlt.filter(istTeil);
     if (!teile.length) teile = [...objekte.values()].filter(istTeil).filter((t) => t.sichtbar);
-    if (!teile.length) throw fehler("Kein Körper zum Schneiden – die Ebene schneidet nur sichtbare oder gewählte Körper");
+    if (!teile.length) throw fehler(tr("Kein Körper zum Schneiden – die Ebene schneidet nur sichtbare oder gewählte Körper"));
     const linien: { punkte: P2[]; geschlossen: boolean }[] = [];
     const beteiligt: string[] = [];
     for (const t of teile) {
@@ -139,10 +140,10 @@ export async function skizzeErstellen(z: Zustand, o: { umfang?: ExportUmfang; si
       beteiligt.push(t.id);
       for (const l of s.schleifen) linien.push({ punkte: l.punkte, geschlossen: true });
       for (const l of s.offen) linien.push({ punkte: l.punkte, geschlossen: false });
-      const zuege = s.offen.length === 1 ? "einen offenen Zug" : `${s.offen.length} offene Züge`;
-      if (s.offen.length) hinweise.push(inGefuehrt() ? `Schnitt durch „${t.name}“ hat ${zuege} (STL-Teil nicht dicht)` : WERKSTATT_TEXTE.offen(t.name, zuege));
+      const zuege = s.offen.length === 1 ? tr("einen offenen Zug") : tr`${s.offen.length} offene Züge`;
+      if (s.offen.length) hinweise.push(inGefuehrt() ? tr`Schnitt durch „${t.name}“ hat ${zuege} (STL-Teil nicht dicht)` : WERKSTATT_TEXTE.offen(t.name, zuege));
     }
-    if (!linien.length) throw fehler(`Die Ebene „${ebenenObjekt.name}“ schneidet keinen der Körper`);
+    if (!linien.length) throw fehler(tr`Die Ebene „${ebenenObjekt.name}“ schneidet keinen der Körper`);
     // netzSchnitt liefert die Schleifen schon geschlossen und im Rahmen der Ebene (rahmenVon: normiert, gleiche Achsen)
     const elemente = elementeAus(linien.map((l) => (l.geschlossen ? [...l.punkte, l.punkte[0]] : l.punkte)), { kreise: "netz" });
     return { ebene: roh, elemente, quelle: "schnitt", objekte: beteiligt, hinweise };
@@ -151,7 +152,7 @@ export async function skizzeErstellen(z: Zustand, o: { umfang?: ExportUmfang; si
   // 3. Kurven
   let kurven = gewaehlt.filter((x): x is Extract<SzObjekt, { art: "kurve" | "flaeche" }> => x.art === "kurve" || x.art === "flaeche");
   if (umfang !== "auswahl") kurven = [...objekte.values()].filter((x): x is Extract<SzObjekt, { art: "kurve" | "flaeche" }> => (x.art === "kurve" || x.art === "flaeche") && (umfang === "alle" || x.sichtbar));
-  if (!kurven.length) throw fehler("Für SVG/DXF Kurven wählen, eine ebene Fläche eines Körpers (Flächenauswahl) oder eine Ebene für einen Schnitt");
+  if (!kurven.length) throw fehler(tr("Für SVG/DXF Kurven wählen, eine ebene Fläche eines Körpers (Flächenauswahl) oder eine Ebene für einen Schnitt"));
   const polylinien: Vec3[][] = [];
   for (const c of kurven) {
     const n = await k().anfrage("tessellieren", { handle: c.handle, qualitaet: "export" }, { signal: o.signal });
@@ -161,11 +162,11 @@ export async function skizzeErstellen(z: Zustand, o: { umfang?: ExportUmfang; si
       if (pts.length >= 2) polylinien.push(pts);
     }
   }
-  if (!polylinien.length) throw fehler("Die gewählten Kurven haben keine Kanten");
+  if (!polylinien.length) throw fehler(tr("Die gewählten Kurven haben keine Kanten"));
   const mitEbene = kurven.find((c) => c.art === "kurve" && c.ebene) as Extract<SzObjekt, { art: "kurve" }> | undefined;
   const ebene: Ebene = mitEbene?.ebene ? { ...mitEbene.ebene } : ebeneAus(polylinien[0][0], [0, 0, 1]);
   let schief = false;
   for (const l of polylinien) for (const p of l) if (Math.abs(punkt(minus(p, ebene.ursprung), ebene.normale)) > PLANAR_TOLERANZ) schief = true;
-  if (schief) hinweise.push(inGefuehrt() ? "Nicht alle Kurven liegen in einer Ebene – senkrecht auf die Ebene der Skizze projiziert" : WERKSTATT_TEXTE.schief);
+  if (schief) hinweise.push(inGefuehrt() ? tr("Nicht alle Kurven liegen in einer Ebene – senkrecht auf die Ebene der Skizze projiziert") : WERKSTATT_TEXTE.schief);
   return { ebene, elemente: elementeAus(polylinien.map((l) => projiziert(ebene, l))), quelle: "kurven", objekte: kurven.map((c) => c.id), hinweise };
 }

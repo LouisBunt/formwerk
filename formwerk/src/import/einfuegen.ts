@@ -23,16 +23,17 @@ import type { Gelesen } from "./lesen.ts";
 import { boxVereinen, dreieckAnzahl, type NetzTeil, teilBox, umrechnen, zusammenfassen } from "./netzteile.ts";
 import { faktor, type ImportOptionen } from "./optionen.ts";
 import { inGefuehrt } from "../befehle/fassung.ts";
+import { gebiet, tr } from "../sprache/sprache.ts";
 
 // Werkstatt, Werkbank und Klassisch behalten ihre Wörter: ein Netz aus STL, OBJ, 3MF, PLY, glTF … ist ein
 // „Netzkörper“, und der Kern rechnet. „Geführt“ sagt „STL-Teil“ und „Formwerk“ (befehle/fassung.ts). Die
 // Werkstatt-Texte stehen hier gesammelt – der Wächter für die Alltagssprache liest diese Konstante nicht.
 const WERKSTATT_TEXTE = {
-  gegensinnig: "innere Doppelflächen (gegensinnige Duplikate) – Netz reparieren entfernt sie",
-  aufbereiten: (name: string, i: number, n: number) => `„${name}“: Netz ${i} von ${n} aufbereiten …`,
-  importiert: (n: number) => (n === 1 ? "1 Netzkörper" : `${n} Netzkörper`),
-  alleAbgelehnt: (name: string, n: number) => `„${name}“: der Kern lehnte alle ${n} Kurven ab`,
-  abgelehnt: (n: number) => `${n} Kurven vom Kern abgelehnt (entartet)`,
+  gegensinnig: tr("innere Doppelflächen (gegensinnige Duplikate) – Netz reparieren entfernt sie"),
+  aufbereiten: (name: string, i: number, n: number) => tr`„${name}“: Netz ${i} von ${n} aufbereiten …`,
+  importiert: (n: number) => (n === 1 ? tr("1 Netzkörper") : tr`${n} Netzkörper`),
+  alleAbgelehnt: (name: string, n: number) => tr`„${name}“: der Kern lehnte alle ${n} Kurven ab`,
+  abgelehnt: (n: number) => tr`${n} Kurven vom Kern abgelehnt (entartet)`,
 } as const;
 
 type Koerper = Extract<SzObjekt, { art: "koerper" }>;
@@ -63,7 +64,7 @@ export interface Eingefuegt {
 const lageHinweis = (n: Vec3 | null | undefined) => {
   if (!n) return undefined;
   const achse = n.map(Math.abs).findIndex((v) => v > 0.999999);
-  return `flachste stabile Lage: ${achse >= 0 ? `achse = ${"xyz"[achse]}` : `normale = [${n.map(r6).join(",")}]`}`;
+  return tr`flachste stabile Lage: ${achse >= 0 ? `achse = ${"xyz"[achse]}` : `normale = [${n.map(r6).join(",")}]`}`;
 };
 
 // Achsenmatrix (spaltenweise): Y oben → Z oben ist (x, y, z) ↦ (x, −z, y); dazu der Faktor
@@ -88,7 +89,7 @@ export function vorschauMasse(g: Gelesen, o: ImportOptionen): { masse: number[];
       const m = bild3(b);
       // Schräg liegende Instanzen einer Baugruppe: ohne Kern nur die Obergrenze (gedrehte Ecken der lokalen Hülle)
       const ungenau = g.teile.some((t) => t.lage && !eckenTreu(t.lage));
-      return { masse: m, text: `${ungenau ? "höchstens " : ""}${mm(m)}` };
+      return { masse: m, text: `${ungenau ? tr("höchstens ") : ""}${mm(m)}` };
     }
     case "netz": {
       const b = boxVereinen(g.teile.map(teilBox));
@@ -163,7 +164,7 @@ async function teilHuellen(u: Umfeld, teile: readonly { handle: Handle; info: In
   let gerechnet = 0;
   const genau = async (i: number) => {
     if (ausGemerkt(i)) return;
-    u.fortschritt(`„${u.name}“: Hüllen gedrehter Teile messen (${++gerechnet}) …`);
+    u.fortschritt(tr`„${u.name}“: Hüllen gedrehter Teile messen (${++gerechnet}) …`);
     const h = (await u.k.kern.anfrage("einbacken", { handle: teile[i].handle, matrix: teile[i].lage! }, { signal: u.k.signal })).handle;
     u.k.belegen(h);
     try {
@@ -198,7 +199,7 @@ export async function koerperEinfuegen(u: Umfeld, g: Extract<Gelesen, { art: "ko
     const neu = new Map<Handle, { handle: Handle; info: Info }>();
     const einzeln = [...new Set(teile.map((t) => t.handle))];
     for (const [i, h0] of einzeln.entries()) {
-      u.fortschritt(`„${u.name}“: Körper ${i + 1} von ${einzeln.length} umrechnen …`);
+      u.fortschritt(tr`„${u.name}“: Körper ${i + 1} von ${einzeln.length} umrechnen …`);
       const h = (await u.k.kern.anfrage("einbacken", { handle: h0, matrix: m }, { signal: u.k.signal })).handle;
       u.k.belegen(h);
       neu.set(h0, { handle: h, info: await u.info(h) });
@@ -209,7 +210,7 @@ export async function koerperEinfuegen(u: Umfeld, g: Extract<Gelesen, { art: "ko
   }
   const warnungen: string[] = [];
   const ungueltig = new Set(teile.filter((t) => !t.info.gueltig).map((t) => t.handle)).size;
-  if (ungueltig) warnungen.push(`${ungueltig} Körper laut Prüfung fehlerhaft – vor dem Export prüfen`);
+  if (ungueltig) warnungen.push(tr`${ungueltig} Körper laut Prüfung fehlerhaft – vor dem Export prüfen`);
   // Der Import ist eine starre Einheit (Baugruppe bleibt, wie sie war)
   const { gruppe, exakt } = await teilHuellen(u, teile);
   const versatz = ablageVersatz(gruppe, u.szene, { ablage: o.ablage, aufsBett: o.aufsBett, abstand: STARTWERTE.ablage.abstand });
@@ -249,14 +250,14 @@ export async function koerperEinfuegen(u: Umfeld, g: Extract<Gelesen, { art: "ko
     const auflageLokal = t.info.flaechen.filter((f) => f.typ === "eben" && f.ebene).sort((a, b) => b.flaeche - a.flaeche)[0]?.ebene?.normale;
     koerper.push({ id: ob.id, name: ob.name, volumen: r6(t.info.volumen), ...(b && { min: b.min, max: b.max }), lageHinweis: lageHinweis(auflageLokal && einheit(richtungAnwenden(platzierung, auflageLokal))) });
   }
-  u.k.uebernehmen(`Import ${u.name}`, { szene, auswahl: { objekte: koerper.map((x) => x.id), teile: [] } });
+  u.k.uebernehmen(tr`Import ${u.name}`, { szene, auswahl: { objekte: koerper.map((x) => x.id), teile: [] } });
   const volumen = koerper.reduce((s, x) => s + x.volumen, 0);
   const geometrien = new Set(teile.map((t) => t.handle)).size;
-  const bau = [g.baugruppe && `${geometrien} verschiedene Teile, ${neueGruppen.length} ${neueGruppen.length === 1 ? "Baugruppe" : "Baugruppen"}`, g.bezug && "Bezug: „Im Export“ aus"].filter(Boolean).join("; ");
+  const bau = [g.baugruppe && tr`${geometrien} verschiedene Teile, ${neueGruppen.length} ${neueGruppen.length === 1 ? tr("Baugruppe") : tr("Baugruppen")}`, g.bezug && tr("Bezug: „Im Export“ aus")].filter(Boolean).join("; ");
   return {
     koerper,
     objekte: koerper.map((x) => ({ ...x, art: "koerper" as const })),
-    text: `„${u.name}“ importiert – ${koerper.length} Körper${bau ? ` (${bau})` : ""}, ${zahl(volumen)} mm³`,
+    text: tr`„${u.name}“ importiert – ${koerper.length} Körper${bau ? ` (${bau})` : ""}, ${zahl(volumen)} mm³`,
     warnungen,
     zeichnen: koerper.map((x, i) => ({ id: x.id, handle: teile[i].handle })),
   };
@@ -269,7 +270,7 @@ function baugruppenNamen(belegt: readonly string[], wunsch: readonly string[]): 
   const vergeben = new Set(belegt);
   const naechste = new Map<string, number>();
   return wunsch.map((w0) => {
-    const w = w0.trim().slice(0, 180) || "Teil";
+    const w = w0.trim().slice(0, 180) || tr("Teil");
     if (anzahl.get(w0) === 1 && !vergeben.has(w)) {
       vergeben.add(w);
       return w;
@@ -286,11 +287,11 @@ function baugruppenNamen(belegt: readonly string[], wunsch: readonly string[]): 
 function berichtText(b: NetzBericht[]): string[] {
   const s = (k: keyof NetzBericht["aufbereitung"]) => b.reduce((x, y) => x + y.aufbereitung[k], 0);
   const aus: string[] = [];
-  const t = (n: number, text: string) => n && aus.push(`${n.toLocaleString("de-DE")} ${text}`);
-  t(s("verschweisst"), "Punkte verschweißt");
-  t(s("degeneriert") + s("doppelt"), "entartete/doppelte Dreiecke entfernt");
-  t(s("nichtEndlich") + s("indexFehler"), "ungültige Dreiecke verworfen");
-  t(s("gegensinnig"), inGefuehrt() ? "innere Doppelflächen (gegensinnige Duplikate) – das Reparieren des STL-Teils entfernt sie" : WERKSTATT_TEXTE.gegensinnig);
+  const t = (n: number, text: string) => n && aus.push(`${n.toLocaleString(gebiet())} ${text}`);
+  t(s("verschweisst"), tr("Punkte verschweißt"));
+  t(s("degeneriert") + s("doppelt"), tr("entartete/doppelte Dreiecke entfernt"));
+  t(s("nichtEndlich") + s("indexFehler"), tr("ungültige Dreiecke verworfen"));
+  t(s("gegensinnig"), inGefuehrt() ? tr("innere Doppelflächen (gegensinnige Duplikate) – das Reparieren des STL-Teils entfernt sie") : WERKSTATT_TEXTE.gegensinnig);
   return aus;
 }
 
@@ -305,7 +306,7 @@ export async function netzEinfuegen(u: Umfeld, g: Extract<Gelesen, { art: "netz"
   const gesamt = teile.reduce((s, t) => s + dreieckAnzahl(t), 0);
   const vorbereitet: { netz: Awaited<ReturnType<typeof netzVorbereiten>>["netz"]; bericht: NetzBericht; name: string }[] = [];
   for (const [i, t] of teile.entries()) {
-    u.fortschritt(teile.length > 1 ? (inGefuehrt() ? `„${u.name}“: STL-Teil ${i + 1} von ${teile.length} aufbereiten …` : WERKSTATT_TEXTE.aufbereiten(u.name, i + 1, teile.length)) : `„${u.name}“: ${gesamt.toLocaleString("de-DE")} Dreiecke aufbereiten …`);
+    u.fortschritt(teile.length > 1 ? (inGefuehrt() ? tr`„${u.name}“: STL-Teil ${i + 1} von ${teile.length} aufbereiten …` : WERKSTATT_TEXTE.aufbereiten(u.name, i + 1, teile.length)) : tr`„${u.name}“: ${gesamt.toLocaleString(gebiet())} Dreiecke aufbereiten …`);
     let r;
     try {
       r = await netzVorbereiten(t.positionen, t.indizes, { signal: u.k.signal });
@@ -314,7 +315,7 @@ export async function netzEinfuegen(u: Umfeld, g: Extract<Gelesen, { art: "netz"
       const code = (e as { code?: unknown } | null)?.code;
       if (code === "abgebrochen") throw e;
       // Netz-Fehler („leer“, „zu-gross“ …) mit dem Dateinamen
-      throw fehler(`„${u.name}“${teile.length > 1 ? `, Teil ${i + 1}` : ""}: ${e instanceof Error ? e.message : String(e)}`, typeof code === "string" ? code : "ungueltige_eingabe");
+      throw fehler(`„${u.name}“${teile.length > 1 ? tr`, Teil ${i + 1}` : ""}: ${e instanceof Error ? e.message : String(e)}`, typeof code === "string" ? code : "ungueltige_eingabe");
     }
     u.weiter();
     vorbereitet.push({ ...r, name: t.name });
@@ -336,7 +337,7 @@ export async function netzEinfuegen(u: Umfeld, g: Extract<Gelesen, { art: "netz"
     szene = mitObjekt(szene, ob);
     koerper.push({ id: ob.id, name: ob.name, volumen: r6(v.bericht.volumen), min:anwenden(platzierung,v.bericht.min), max:anwenden(platzierung,v.bericht.max), lageHinweis:lageHinweis(netzAuflage([{...v.netz,name:ob.name}])) });
   }
-  u.k.uebernehmen(`Import ${u.name}`, { szene, auswahl: { objekte: koerper.map((x) => x.id), teile: [] } });
+  u.k.uebernehmen(tr`Import ${u.name}`, { szene, auswahl: { objekte: koerper.map((x) => x.id), teile: [] } });
   const warnungen = [...berichtText(vorbereitet.map((v) => v.bericht))];
   for (const [i, v] of vorbereitet.entries()) {
     const m = maengelMeldung(namen[i], v.bericht);
@@ -347,7 +348,7 @@ export async function netzEinfuegen(u: Umfeld, g: Extract<Gelesen, { art: "netz"
   return {
     koerper,
     objekte: koerper.map((x) => ({ ...x, art: "netz" as const })),
-    text: `„${u.name}“ importiert – ${inGefuehrt() ? (koerper.length === 1 ? "1 STL-Teil" : `${koerper.length} STL-Teile`) : WERKSTATT_TEXTE.importiert(koerper.length)}, ${dreiecke.toLocaleString("de-DE")} Dreiecke, ${zahl(volumen)} mm³`,
+    text: tr`„${u.name}“ importiert – ${inGefuehrt() ? (koerper.length === 1 ? "1 STL-Teil" : tr`${koerper.length} STL-Teile`) : WERKSTATT_TEXTE.importiert(koerper.length)}, ${dreiecke.toLocaleString(gebiet())} Dreiecke, ${zahl(volumen)} mm³`,
     warnungen,
     zeichnen: [],
   };
@@ -370,7 +371,7 @@ export function kurvenVersatz(b: { min: P2; max: P2 }, szene: Box | null, wahl: 
 }
 
 export async function kurvenEinfuegen(u: Umfeld, g: Extract<Gelesen, { art: "kurven" }>, o: ImportOptionen): Promise<Eingefuegt> {
-  if (g.kurven.length > MAX_KURVEN) throw fehler(`„${u.name}“ hat ${g.kurven.length.toLocaleString("de-DE")} Kurven – höchstens ${MAX_KURVEN.toLocaleString("de-DE")} gehen auf einmal`, "zu_gross");
+  if (g.kurven.length > MAX_KURVEN) throw fehler(tr`„${u.name}“ hat ${g.kurven.length.toLocaleString(gebiet())} Kurven – höchstens ${MAX_KURVEN.toLocaleString(gebiet())} gehen auf einmal`, "zu_gross");
   const f = faktor(o, g.mmJeEinheit);
   const b0 = kurvenBox(g.kurven)!;
   const b: { min: P2; max: P2 } = { min: [b0.min[0] * f, b0.min[1] * f], max: [b0.max[0] * f, b0.max[1] * f] };
@@ -379,7 +380,7 @@ export async function kurvenEinfuegen(u: Umfeld, g: Extract<Gelesen, { art: "kur
   const handles: { h: Handle; k: Kurve2D }[] = [];
   let abgelehnt = 0;
   for (const [i, kv] of g.kurven.entries()) {
-    if (i % 200 === 0) u.fortschritt(`„${u.name}“: Kurve ${i + 1} von ${g.kurven.length} …`);
+    if (i % 200 === 0) u.fortschritt(tr`„${u.name}“: Kurve ${i + 1} von ${g.kurven.length} …`);
     try {
       const h = (await u.k.kern.anfrage("kurve", { def: aufEbene(kv, f, versatz, o.ebene) }, { signal: u.k.signal })).kurve;
       u.k.belegen(h);
@@ -391,7 +392,7 @@ export async function kurvenEinfuegen(u: Umfeld, g: Extract<Gelesen, { art: "kur
     }
   }
   u.weiter();
-  if (!handles.length) throw fehler(inGefuehrt() ? `„${u.name}“: Formwerk lehnte alle ${g.kurven.length} Kurven ab` : WERKSTATT_TEXTE.alleAbgelehnt(u.name, g.kurven.length), "geometrie_fehlgeschlagen");
+  if (!handles.length) throw fehler(inGefuehrt() ? tr`„${u.name}“: Formwerk lehnte alle ${g.kurven.length} Kurven ab` : WERKSTATT_TEXTE.alleAbgelehnt(u.name, g.kurven.length), "geometrie_fehlgeschlagen");
   const z = u.k.zustand();
   const basis = importName(u.name);
   const namen = importNamen(belegteNamen(z), basis, handles.length);
@@ -404,13 +405,13 @@ export async function kurvenEinfuegen(u: Umfeld, g: Extract<Gelesen, { art: "kur
     szene = mitObjekt(szene, ob);
     objekte.push({ id: ob.id, name: ob.name, art: "kurve" });
   }
-  u.k.uebernehmen(`Import ${u.name}`, { szene, auswahl: { objekte: objekte.map((x) => x.id), teile: [] } });
-  const warnungen = abgelehnt ? [inGefuehrt() ? `${abgelehnt} Kurven abgelehnt (entartet)` : WERKSTATT_TEXTE.abgelehnt(abgelehnt)] : [];
+  u.k.uebernehmen(tr`Import ${u.name}`, { szene, auswahl: { objekte: objekte.map((x) => x.id), teile: [] } });
+  const warnungen = abgelehnt ? [inGefuehrt() ? tr`${abgelehnt} Kurven abgelehnt (entartet)` : WERKSTATT_TEXTE.abgelehnt(abgelehnt)] : [];
   const m = [b.max[0] - b.min[0], b.max[1] - b.min[1]];
   return {
     koerper: [],
     objekte,
-    text: `„${u.name}“ importiert – ${objekte.length} Kurven auf ${EBENEN[o.ebene].name}, ${m.map((x) => zahl(x)).join(" × ")} mm`,
+    text: tr`„${u.name}“ importiert – ${objekte.length} Kurven auf ${EBENEN[o.ebene].name}, ${m.map((x) => zahl(x)).join(" × ")} mm`,
     warnungen,
     zeichnen: [],
   };

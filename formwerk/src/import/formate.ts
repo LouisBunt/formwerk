@@ -5,6 +5,8 @@
 // Endung (mit Warnung, z. B. eine STL, die eigentlich OBJ ist). Schwache Merkmale (OBJ-Zeilen, OpenSCAD-Wörter,
 // STL-Größenformel, IGES-Spalten) gelten nur, wenn die Endung nichts sagt. Weder Endung noch Kopf: Fehler.
 
+import { tr } from "../sprache/sprache.ts";
+
 export type FormatId = "step" | "iges" | "brep" | "stl" | "obj" | "3mf" | "ply" | "gltf" | "amf" | "fbx" | "svg" | "dxf" | "bild" | "scad";
 // Was beim Import entsteht: Körper (Kern, B-Rep), Netzkörper, Kurven auf einer Ebene, Referenzbild/Relief, OpenSCAD
 // (wird gerendert und dann als Netz gelesen)
@@ -37,7 +39,7 @@ export const FORMATE: readonly Format[] = [
   F("fbx", "FBX", "netz", [".fbx"], "datei", "y"), // Einheit aus UnitScaleFactor (cm je Einheit), Y oben
   F("svg", "SVG", "kurven", [".svg"], "datei", "z", false), // Maße aus width/height/viewBox (sonst 96 dpi) – nur Maßstab
   F("dxf", "DXF", "kurven", [".dxf"], "datei"),
-  F("bild", "Bild", "bild", [".png", ".jpg", ".jpeg", ".webp"], "mm"),
+  F("bild", tr("Bild"), "bild", [".png", ".jpg", ".jpeg", ".webp"], "mm"),
   F("scad", "OpenSCAD", "scad", [".scad"], "mm"),
 ];
 export const formatVon = (id: FormatId): Format => FORMATE.find((f) => f.id === id)!;
@@ -48,17 +50,17 @@ export const IMPORT_ENDUNGEN: readonly string[] = FORMATE.flatMap((f) => f.endun
 
 // Filtergruppen für den Dateidialog: erst alle, dann nach Art
 export const IMPORT_FILTER: readonly { name: string; endungen: readonly string[] }[] = [
-  { name: "Alle unterstützten", endungen: IMPORT_ENDUNGEN },
-  { name: "CAD-Körper (STEP, IGES, BREP)", endungen: FORMATE.filter((f) => f.art === "koerper").flatMap((f) => f.endungen) },
-  { name: "Netze (STL, OBJ, 3MF, PLY, glTF, AMF, FBX)", endungen: FORMATE.filter((f) => f.art === "netz").flatMap((f) => f.endungen) },
-  { name: "Kurven (SVG, DXF)", endungen: FORMATE.filter((f) => f.art === "kurven").flatMap((f) => f.endungen) },
-  { name: "Bilder (PNG, JPG, WebP)", endungen: formatVon("bild").endungen },
+  { name: tr("Alle unterstützten"), endungen: IMPORT_ENDUNGEN },
+  { name: tr("CAD-Körper (STEP, IGES, BREP)"), endungen: FORMATE.filter((f) => f.art === "koerper").flatMap((f) => f.endungen) },
+  { name: tr("Netze (STL, OBJ, 3MF, PLY, glTF, AMF, FBX)"), endungen: FORMATE.filter((f) => f.art === "netz").flatMap((f) => f.endungen) },
+  { name: tr("Kurven (SVG, DXF)"), endungen: FORMATE.filter((f) => f.art === "kurven").flatMap((f) => f.endungen) },
+  { name: tr("Bilder (PNG, JPG, WebP)"), endungen: formatVon("bild").endungen },
   { name: "OpenSCAD", endungen: formatVon("scad").endungen },
 ];
 
 // mm je Einheit („datei“ heißt: das Format nennt sie selbst – dann gilt der Faktor des Lesers)
 export const EINHEIT_MM: Record<Exclude<Einheit, "datei">, number> = { mm: 1, cm: 10, m: 1000, zoll: 25.4 };
-export const EINHEIT_NAMEN: Record<Einheit, string> = { datei: "aus der Datei", mm: "mm", cm: "cm", m: "m", zoll: "Zoll" };
+export const EINHEIT_NAMEN: Record<Einheit, string> = { datei: tr("aus der Datei"), mm: "mm", cm: "cm", m: "m", zoll: tr("Zoll") };
 
 export function endungVon(name: string): string {
   const basis = name.split(/[\\/]/).pop() ?? "";
@@ -106,7 +108,7 @@ export function kopfErkennen(d: Uint8Array): Kennung | null {
   if (beginnt(d, [0xff, 0xd8, 0xff])) return stark("bild");
   if (beginnt(d, ascii("RIFF")) && beginnt(d, ascii("WEBP"), 8)) return stark("bild");
   if (beginnt(d, ascii("glTF"))) return stark("gltf");
-  if (beginnt(d, ascii("Kaydara FBX Binary"))) return stark("fbx");
+  if (beginnt(d, ascii("Kaydara FBX Binary"))) return stark("fbx"); // sprache: fest
   if (beginnt(d, [0x50, 0x4b, 0x03, 0x04])) {
     if (enthaelt(d, "3dmodel.model") || enthaelt(d, "3D/")) return stark("3mf");
     if (enthaelt(d, ".amf")) return stark("amf");
@@ -146,16 +148,16 @@ export interface Erkannt {
 // Endung UND Kopf: siehe Kopf der Datei
 export function formatErkennen(name: string, d: Uint8Array): Erkannt {
   const datei = name.split(/[\\/]/).pop() || name;
-  if (d.byteLength === 0) throw fehler(`„${datei}“ ist leer`);
+  if (d.byteLength === 0) throw fehler(tr`„${datei}“ ist leer`);
   const ausEndung = formatAusEndung(datei);
   const kopf = kopfErkennen(d);
   if (ausEndung && kopf && kopf.stark && kopf.format !== ausEndung.id) {
     const f = formatVon(kopf.format);
-    return { format: f, warnung: `Endung ${endungVon(datei)} passt nicht zum Inhalt – als ${f.name} gelesen` };
+    return { format: f, warnung: tr`Endung ${endungVon(datei)} passt nicht zum Inhalt – als ${f.name} gelesen` };
   }
   if (ausEndung) return { format: ausEndung };
   if (kopf) return { format: formatVon(kopf.format) };
-  if (beginnt(d, [0x1f, 0x8b])) throw fehler(`„${datei}“ ist gepackt (GZIP) – erst entpacken, dann importieren`);
+  if (beginnt(d, [0x1f, 0x8b])) throw fehler(tr`„${datei}“ ist gepackt (GZIP) – erst entpacken, dann importieren`);
   const e = endungVon(datei);
-  throw fehler(`„${datei}“: Format nicht erkannt${e ? ` (Endung ${e})` : ""} – möglich sind ${FORMATE.map((f) => f.name).join(", ")}`, "nicht_unterstuetzt");
+  throw fehler(tr`„${datei}“: Format nicht erkannt${e ? tr` (Endung ${e})` : ""} – möglich sind ${FORMATE.map((f) => f.name).join(", ")}`, "nicht_unterstuetzt");
 }

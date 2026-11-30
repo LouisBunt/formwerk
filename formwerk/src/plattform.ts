@@ -1,5 +1,7 @@
 // Datei- und Fensterzugriff: über das Electron-Preload, im reinen Browser mit Ersatzlösungen.
 
+import { tr } from "./sprache/sprache.ts";
+
 export type Startprojekt = { ok: true; pfad: string; name: string } | { ok: false; roh: string; text: string };
 export interface DesktopBruecke {
   oeffnen(art: "projekt" | "step"): Promise<{ name: string; pfad: string; daten: Uint8Array } | null>;
@@ -48,6 +50,7 @@ export interface DesktopBruecke {
   ungespeichertMelden?(ja: boolean): void;
   beiSchliessenAnfrage?(f: () => void): void;
   schliessenBestaetigt?(): void;
+  schliessenAbgebrochen?(): void; // 1.3: Nachfrage beim Schließen abgebrochen – ein geplanter Neustart entfällt
   // ── Import aller Formate, optional wie oben ──
   // Dateiwahl mit Filtergruppen, mehrere Dateien; je Datei Daten oder ein Lesefehler (zu groß, kein Zugriff)
   importWaehlen?(filter: { name: string; endungen: readonly string[] }[]): Promise<ImportGewaehlt[] | null>;
@@ -338,7 +341,7 @@ export const plattform: DesktopBruecke & { istDesktop: boolean } & PlattformMitD
   },
   async speichernNeu(pfad, daten) {
     const f = typeof window === "undefined" ? undefined : window.formwerk;
-    if (!f?.speichernNeu) throw new Error("Sicheres Speichern weiterer Dateien benötigt einen Neustart der App");
+    if (!f?.speichernNeu) throw new Error(tr("Sicheres Speichern weiterer Dateien benötigt einen Neustart der App"));
     return f.speichernNeu(pfad, daten);
   },
   async autosaveSchreiben(json) {
@@ -368,21 +371,21 @@ export const plattform: DesktopBruecke & { istDesktop: boolean } & PlattformMitD
   async slicerOeffnen(name, daten, einstellung) {
     if (window.formwerk) return window.formwerk.slicerOeffnen(name, daten, einstellung);
     await this.speichern(name, daten, null);
-    return "Download";
+    return tr("Download");
   },
   fenster(aktion) {
     window.formwerk?.fenster(aktion);
   },
   async dateiMitEndungenWaehlen(endungen, titel) {
     if (window.formwerk) {
-      if (!window.formwerk.dateiWaehlen) throw new Error("Dieses Formwerk-Fenster kann noch keine Bilder wählen – App neu starten");
+      if (!window.formwerk.dateiWaehlen) throw new Error(tr("Dieses Formwerk-Fenster kann noch keine Bilder wählen – App neu starten"));
       return window.formwerk.dateiWaehlen([...endungen], titel);
     }
     const datei = await dateiWaehlenMitAbbruch(endungen.join(","));
     return datei ? { name: datei.name, pfad: "", daten: new Uint8Array(await datei.arrayBuffer()) } : null;
   },
   async dateiLesen(pfad, endungen) {
-    if (!window.formwerk?.dateiLesen) throw new Error("Dateien per Pfad lesen geht nur in der Desktop-App – im Browser über „Bild wählen …“");
+    if (!window.formwerk?.dateiLesen) throw new Error(tr("Dateien per Pfad lesen geht nur in der Desktop-App – im Browser über „Bild wählen …“"));
     return window.formwerk.dateiLesen(pfad, [...endungen]);
   },
 };
@@ -429,7 +432,7 @@ export const rahmenPlattform = {
   },
   async projektLesenPfad(pfad: string): Promise<GewaehlteDatei> {
     const b = bruecke();
-    if (!b?.projektLesenPfad) throw new Error("Projekte per Pfad öffnen geht nur in der Desktop-App");
+    if (!b?.projektLesenPfad) throw new Error(tr("Projekte per Pfad öffnen geht nur in der Desktop-App"));
     return b.projektLesenPfad(pfad);
   },
   get protokollMoeglich() {
@@ -437,7 +440,7 @@ export const rahmenPlattform = {
   },
   async protokollOeffnen(): Promise<string> {
     const b = bruecke();
-    if (!b?.protokollOeffnen) throw new Error("Das Protokoll gibt es nur in der Desktop-App");
+    if (!b?.protokollOeffnen) throw new Error(tr("Das Protokoll gibt es nur in der Desktop-App"));
     return b.protokollOeffnen();
   },
   vollbild() {
@@ -452,6 +455,9 @@ export const rahmenPlattform = {
   },
   beiSchliessenAnfrage(f: () => void) {
     bruecke()?.beiSchliessenAnfrage?.(f);
+  },
+  schliessenAbgebrochen() {
+    bruecke()?.schliessenAbgebrochen?.();
   },
   schliessenBestaetigt() {
     bruecke()?.schliessenBestaetigt?.();
@@ -515,7 +521,7 @@ export const importPlattform = {
   async waehlen(filter: { name: string; endungen: readonly string[] }[]): Promise<ImportGewaehlt[] | null> {
     const b = bruecke();
     if (b) {
-      if (!b.importWaehlen) throw new Error("Dieses Formwerk-Fenster kennt den neuen Import noch nicht – App neu starten");
+      if (!b.importWaehlen) throw new Error(tr("Dieses Formwerk-Fenster kennt den neuen Import noch nicht – App neu starten"));
       return b.importWaehlen(filter.map((f) => ({ name: f.name, endungen: [...f.endungen] })));
     }
     if (typeof document === "undefined") return null;
@@ -541,7 +547,7 @@ export const importPlattform = {
   // Rendert über den Hauptprozess; signal bricht den OpenSCAD-Prozess ab
   async openscadRendern(auftrag: { pfad?: string; text?: string; zeitlimitMs?: number }, o: { signal?: AbortSignal; fortschritt?: (zeile: string) => void } = {}) {
     const b = bruecke();
-    if (!b?.openscadRendern) throw Object.assign(new Error("OpenSCAD-Dateien lassen sich nur in der Desktop-App importieren"), { code: "nicht_unterstuetzt" });
+    if (!b?.openscadRendern) throw Object.assign(new Error(tr("OpenSCAD-Dateien lassen sich nur in der Desktop-App importieren")), { code: "nicht_unterstuetzt" });
     const id = ++scadNummer;
     if (!scadHoerer && b.beiOpenscadFortschritt) {
       scadHoerer = true;
@@ -616,11 +622,11 @@ export const schriftPlattform = {
   async lesen(pfad: string): Promise<Uint8Array> {
     if (pfad.startsWith("lokal:")) {
       const f = lokaleSchriften.get(pfad.slice(6));
-      if (!f) throw new Error("Diese Schrift ist im Browser nicht mehr freigegeben – Liste neu einlesen");
+      if (!f) throw new Error(tr("Diese Schrift ist im Browser nicht mehr freigegeben – Liste neu einlesen"));
       return new Uint8Array(await (await f.blob()).arrayBuffer());
     }
     const b = bruecke();
-    if (!b?.schriftLesen) throw new Error(b ? "Dieses Formwerk-Fenster kennt Schriften noch nicht – App neu starten" : "Schriftdateien per Pfad gehen nur in der Desktop-App");
+    if (!b?.schriftLesen) throw new Error(b ? tr("Dieses Formwerk-Fenster kennt Schriften noch nicht – App neu starten") : tr("Schriftdateien per Pfad gehen nur in der Desktop-App"));
     return b.schriftLesen(pfad).catch((e: unknown) => {
       throw ipcFehler(e);
     });
@@ -628,7 +634,7 @@ export const schriftPlattform = {
   async waehlen(): Promise<GewaehlteDatei | null> {
     const b = bruecke();
     if (b) {
-      if (!b.schriftWaehlen) throw new Error("Dieses Formwerk-Fenster kennt Schriften noch nicht – App neu starten");
+      if (!b.schriftWaehlen) throw new Error(tr("Dieses Formwerk-Fenster kennt Schriften noch nicht – App neu starten"));
       return b.schriftWaehlen();
     }
     if (typeof document === "undefined") return null;
@@ -645,33 +651,33 @@ export const updatePlattform = {
   },
   async stand(): Promise<UpdateAntwort<UpdateOrdnerStand>> {
     const b = bruecke();
-    if (!b?.updateStand) return { ok: false, code: "nicht_da", text: "Updates gibt es nur in der Desktop-App" };
+    if (!b?.updateStand) return { ok: false, code: "nicht_da", text: tr("Updates gibt es nur in der Desktop-App") };
     return b.updateStand();
   },
   async ordnerWaehlen(): Promise<UpdateAntwort<UpdateOrdnerStand & { abgebrochen?: boolean }>> {
     const b = bruecke();
-    if (!b?.updateOrdnerWaehlen) return { ok: false, code: "nicht_da", text: "Updates gibt es nur in der Desktop-App" };
+    if (!b?.updateOrdnerWaehlen) return { ok: false, code: "nicht_da", text: tr("Updates gibt es nur in der Desktop-App") };
     return b.updateOrdnerWaehlen();
   },
   // Zurücksetzen: kein Ordner mehr – danach sucht Formwerk nicht, bis wieder einer gewählt ist
   async ordnerZuruecksetzen(): Promise<UpdateAntwort<UpdateOrdnerStand>> {
     const b = bruecke();
-    if (!b?.updateOrdnerStandard) return { ok: false, code: "nicht_da", text: "Updates gibt es nur in der Desktop-App" };
+    if (!b?.updateOrdnerStandard) return { ok: false, code: "nicht_da", text: tr("Updates gibt es nur in der Desktop-App") };
     return b.updateOrdnerStandard();
   },
   async suchen(): Promise<UpdateAntwort<{ jetzige: string; ordner: string; fund: UpdateFund | null }>> {
     const b = bruecke();
-    if (!b?.updateSuchen) return { ok: false, code: "nicht_da", text: "Updates gibt es nur in der Desktop-App" };
+    if (!b?.updateSuchen) return { ok: false, code: "nicht_da", text: tr("Updates gibt es nur in der Desktop-App") };
     return b.updateSuchen();
   },
   async installieren(f: UpdateFund): Promise<UpdateAntwort<{ version: string }>> {
     const b = bruecke();
-    if (!b?.updateInstallieren) return { ok: false, code: "nicht_da", text: "Updates gibt es nur in der Desktop-App" };
+    if (!b?.updateInstallieren) return { ok: false, code: "nicht_da", text: tr("Updates gibt es nur in der Desktop-App") };
     return b.updateInstallieren(f.version, f.ordnerName);
   },
   async ordnerZeigen(f: UpdateFund): Promise<UpdateAntwort<object>> {
     const b = bruecke();
-    if (!b?.updateOrdnerZeigen) return { ok: false, code: "nicht_da", text: "Nur in der Desktop-App" };
+    if (!b?.updateOrdnerZeigen) return { ok: false, code: "nicht_da", text: tr("Nur in der Desktop-App") };
     return b.updateOrdnerZeigen(f.version, f.ordnerName);
   },
   async neustarten(): Promise<void> {

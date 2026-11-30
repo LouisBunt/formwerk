@@ -3,18 +3,20 @@
 // „befehl“ während eines Befehls (überdeckt „ansicht“). Konflikt = gleiche Taste in derselben Ebene
 // oder in „global“ und einer anderen Ebene.
 
+import { tr } from "../sprache/sprache.ts";
+
 export type Ebene = "global" | "ansicht" | "befehl";
 
 export interface Belegung {
-  taste: string; // normiert, z. B. "Strg+Umschalt+z", "g", "Leertaste", "F3", "Entf"
+  taste: string; // normiert, z. B. "Strg+Umschalt+z", "g", "Leertaste", "F3", "Entf" // sprache: fest
   befehl: string; // Befehls-Id, z. B. "bearbeiten.rueckgaengig"
   ebene: Ebene;
 }
 
-const MOD = ["Strg", "Umschalt", "Alt"] as const;
+const MOD = ["Strg", "Umschalt", "Alt"] as const; // sprache: fest
 const NAMEN: Record<string, string> = {
-  " ": "Leertaste", space: "Leertaste", leertaste: "Leertaste", delete: "Entf", entf: "Entf", home: "Pos1", pos1: "Pos1",
-  escape: "Escape", esc: "Escape", enter: "Enter", return: "Enter", tab: "Tab", backspace: "Rücktaste",
+  " ": "Leertaste", space: "Leertaste", leertaste: "Leertaste", delete: "Entf", entf: "Entf", home: "Pos1", pos1: "Pos1", // sprache: fest
+  escape: "Escape", esc: "Escape", enter: "Enter", return: "Enter", tab: "Tab", backspace: "Rücktaste", // sprache: fest
 };
 
 const b = (taste: string, befehl: string, ebene: Ebene = "ansicht"): Belegung => ({ taste: normieren(taste), befehl, ebene });
@@ -33,10 +35,10 @@ export const STANDARD: readonly Belegung[] = [
   b("Strg+q", "app.beenden", "global"),
   b("F1", "hilfe.zeigen", "global"),
   b("F3", "ansicht.leistungsHud", "global"),
-  b("Strg+,", "app.einstellungen", "global"), // Datei → Einstellungen …
+  b("Strg+,", "app.einstellungen", "global"), // Datei → Einstellungen … · sprache: fest
   b("F11", "ansicht.vollbild", "global"),
   // Ansicht ohne laufenden Befehl
-  b("Leertaste", "befehle.suchen"),
+  b("Leertaste", "befehle.suchen"), // sprache: fest
   b("Strg+k", "befehle.suchen"), // 1.0: wie die Befehlspalette anderer Programme
   b("Umschalt+r", "befehle.letztenWiederholen"),
   b("1", "auswahl.modusKoerper"),
@@ -44,7 +46,7 @@ export const STANDARD: readonly Belegung[] = [
   b("3", "auswahl.modusKante"),
   b("4", "auswahl.modusKurve"),
   b("Strg+a", "auswahl.alles"),
-  b("Escape", "auswahl.aufheben"),
+  b("Escape", "auswahl.aufheben"), // sprache: fest
   b("g", "transform.verschieben"),
   b("r", "transform.drehen"),
   b("s", "transform.skalieren"),
@@ -63,7 +65,7 @@ export const STANDARD: readonly Belegung[] = [
   b("t", "erzeuger.text"), // Text zu Objekt
   b("d", "transform.aufBett"), // D: aufs Bett
   b("u", "koerper.vereinen"), // U wie Union: Vereinen mit einem Klick
-  b("Entf", "bearbeiten.loeschen"),
+  b("Entf", "bearbeiten.loeschen"), // sprache: fest
   b("Umschalt+d", "bearbeiten.duplizieren"),
   b("Strg+c", "bearbeiten.kopieren"),
   b("Strg+v", "bearbeiten.einfuegen"),
@@ -77,9 +79,9 @@ export const STANDARD: readonly Belegung[] = [
   b("Strg+0", "ansicht.iso"),
   b("Strg+5", "ansicht.orthoPerspektive"),
   // während eines Befehls
-  b("Enter", "befehl.bestaetigen", "befehl"),
-  b("Escape", "befehl.abbrechen", "befehl"),
-  b("Tab", "befehl.naechstesFeld", "befehl"),
+  b("Enter", "befehl.bestaetigen", "befehl"), // sprache: fest
+  b("Escape", "befehl.abbrechen", "befehl"), // sprache: fest
+  b("Tab", "befehl.naechstesFeld", "befehl"), // sprache: fest
   b("x", "befehl.achseX", "befehl"),
   b("y", "befehl.achseY", "befehl"),
   b("z", "befehl.achseZ", "befehl"),
@@ -106,11 +108,27 @@ export function beiStandardAenderung(f: () => void): () => void {
 export function tasteAnmelden(taste: string, befehl: string): () => void {
   const neu = b(taste, befehl);
   const belegt = gesamt.find((x) => x.taste === neu.taste && x.ebene !== "befehl");
-  if (belegt && belegt.befehl !== befehl) throw new Error(`Taste ${neu.taste} ist schon belegt: ${belegt.befehl} (verlangt von ${befehl})`);
+  if (belegt && belegt.befehl !== befehl) throw new Error(tr`Taste ${neu.taste} ist schon belegt: ${belegt.befehl} (verlangt von ${befehl})`);
   if (belegt) return () => {};
   zusatzSetzen([...zusatz, neu]);
   return () => zusatzSetzen(zusatz.filter((x) => x !== neu));
 }
+
+// Anzeige benannter Tasten in der Sprache der Oberfläche („Strg“ → „Ctrl“). Die Belegung selbst bleibt deutsch
+// normiert (Einstellungen, Fern, Plugins) – nur was man sieht, wird übersetzt.
+export function tasteName(teil: string): string {
+  switch (teil) {
+    case "Strg": return tr("Strg");
+    case "Umschalt": return tr("Umschalt");
+    case "Leertaste": return tr("Leertaste");
+    case "Entf": return tr("Entf");
+    case "Pos1": return tr("Pos1");
+    case "Rücktaste": return tr("Rücktaste");
+    default: return teil;
+  }
+}
+// „Strg+Umschalt+z“ → „Ctrl+Shift+z“ (auf Deutsch unverändert)
+export const tasteText = (taste: string): string => (taste === "+" ? taste : taste.split("+").map(tasteName).join("+"));
 
 // "umschalt+STRG+Z" → "Strg+Umschalt+z"; Tasten klein, benannte Tasten in fester Schreibweise
 export function normieren(taste: string): string {
@@ -118,11 +136,11 @@ export function normieren(taste: string): string {
   const mods = new Set<string>();
   let haupt = "";
   for (const t of teile) {
-    const m = MOD.find((x) => x.toLowerCase() === t.toLowerCase() || (x === "Strg" && /^(ctrl|control|meta|cmd)$/i.test(t)) || (x === "Umschalt" && /^shift$/i.test(t)));
+    const m = MOD.find((x) => x.toLowerCase() === t.toLowerCase() || (x === "Strg" && /^(ctrl|control|meta|cmd)$/i.test(t)) || (x === "Umschalt" && /^shift$/i.test(t))); // sprache: fest
     if (m) mods.add(m);
     else haupt = t;
   }
-  if (!haupt) throw new Error(`Taste ohne Haupttaste: „${taste}“`);
+  if (!haupt) throw new Error(tr`Taste ohne Haupttaste: „${taste}“`);
   const name = NAMEN[haupt.toLowerCase()] ?? (/^f\d{1,2}$/i.test(haupt) ? haupt.toUpperCase() : haupt.length === 1 ? haupt.toLowerCase() : haupt);
   return [...MOD.filter((m) => mods.has(m)), name].join("+");
 }
@@ -130,12 +148,12 @@ export function normieren(taste: string): string {
 // Aus einem Tastatur-Ereignis. `code` statt `key` für Ziffern/Buchstaben: so ist Umschalt+1 nicht „!“
 // und das deutsche Layout (y/z) wird trotzdem nach Beschriftung behandelt (key, wenn es ein Buchstabe ist).
 export function ausEreignis(e: Pick<KeyboardEvent, "key" | "code" | "ctrlKey" | "metaKey" | "shiftKey" | "altKey">): string | null {
-  if (["Control", "Shift", "Alt", "Meta", "AltGraph"].includes(e.key)) return null;
+  if (["Control", "Shift", "Alt", "Meta", "AltGraph"].includes(e.key)) return null; // sprache: fest
   let haupt = e.key;
   if (/^Digit\d$/.test(e.code)) haupt = e.code.slice(5);
   else if (/^Numpad\d$/.test(e.code)) haupt = e.code.slice(6);
   else if (/^Key[A-Z]$/.test(e.code) && !/^[a-zäöü]$/i.test(e.key)) haupt = e.code.slice(3); // z. B. Alt+Taste liefert Sonderzeichen
-  const mods = [e.ctrlKey || e.metaKey ? "Strg" : "", e.shiftKey ? "Umschalt" : "", e.altKey ? "Alt" : ""].filter(Boolean);
+  const mods = [e.ctrlKey || e.metaKey ? "Strg" : "", e.shiftKey ? "Umschalt" : "", e.altKey ? "Alt" : ""].filter(Boolean); // sprache: fest
   return normieren([...mods, haupt].join("+"));
 }
 
@@ -186,7 +204,7 @@ export function zusammenfuehren(standard: readonly Belegung[], eigene: readonly 
 // gibt es dort die Knöpfe). Im Befehl gehen Ziffern weiter in die Felder. Eine eigene Belegung (Einstellungen →
 // Tastenkürzel) für denselben Befehl und dieselbe Ebene bleibt unberührt.
 export const ANFAENGER_OHNE: readonly Belegung[] = [
-  b("Leertaste", "befehle.suchen"),
+  b("Leertaste", "befehle.suchen"), // sprache: fest
   b("1", "auswahl.modusKoerper"),
   b("2", "auswahl.modusFlaeche"),
   b("3", "auswahl.modusKante"),

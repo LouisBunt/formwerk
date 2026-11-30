@@ -5,6 +5,7 @@
 import { effect, signal } from "@preact/signals";
 import type { AuswahlLage } from "../befehle/kontext.ts";
 import { istInlay, istPlatzhalter, TEIL_ARTEN } from "../daten/exporteinheiten.ts";
+import { tr } from "../sprache/sprache.ts";
 
 export interface Knopf {
   name: string; // Beschriftung, z. B. „Quader“
@@ -124,16 +125,16 @@ export function naechsterVorschlag(l: Lage): Vorschlag | null {
   if (l.teile === 0 && l.zeichnungen > 0 && l.gebaut(HOCHZIEHEN)) {
     if (l.geschlossen === undefined) return null;
     if (l.geschlossen)
-      return { id: "hochziehen", titel: "Zeichnung hochziehen", text: "Zieh die gezeichnete Fläche in die Höhe – so wird aus ihr ein Teil.", knopf: { name: "Fläche hochziehen", befehl: HOCHZIEHEN } };
-    return { id: "offen", titel: "Zeichnung noch offen", text: "Hochziehen lässt sich nur eine geschlossene Form: Verbinde das Ende mit dem Anfang oder zeichne ein Rechteck.", ...(l.gebaut(RECHTECK) && { knopf: { name: "Rechteck zeichnen", befehl: RECHTECK } }) };
+      return { id: "hochziehen", titel: tr("Zeichnung hochziehen"), text: tr("Zieh die gezeichnete Fläche in die Höhe – so wird aus ihr ein Teil."), knopf: { name: tr("Fläche hochziehen"), befehl: HOCHZIEHEN } };
+    return { id: "offen", titel: tr("Zeichnung noch offen"), text: tr("Hochziehen lässt sich nur eine geschlossene Form: Verbinde das Ende mit dem Anfang oder zeichne ein Rechteck."), ...(l.gebaut(RECHTECK) && { knopf: { name: tr("Rechteck zeichnen"), befehl: RECHTECK } }) };
   }
   if (l.teile === 0)
-    return { id: "erstes", titel: "Dein erstes Teil", text: "Fang mit einem Quader an – Maße kannst du gleich tippen.", knopf: { name: "Quader", befehl: "koerper.quader" } };
+    return { id: "erstes", titel: tr("Dein erstes Teil"), text: tr("Fang mit einem Quader an – Maße kannst du gleich tippen."), knopf: { name: tr("Quader"), befehl: "koerper.quader" } };
   if (letzter !== undefined && KOERPER_NEU.includes(letzter) && l.gewaehlt === "koerper" && l.ebeneFlaeche !== false && l.gebaut("koerper.loch"))
-    return { id: "loch", titel: "Ein Loch hinein?", text: "Klick auf „Rundes Loch bohren“ und dann auf die Fläche.", knopf: { name: "Rundes Loch bohren", befehl: "koerper.loch" } };
+    return { id: "loch", titel: tr("Ein Loch hinein?"), text: tr("Klick auf „Rundes Loch bohren“ und dann auf die Fläche."), knopf: { name: tr("Rundes Loch bohren"), befehl: "koerper.loch" } };
   if (letzter !== undefined && LOCH_UND_AENDERUNG.includes(letzter) && l.druckbar > 0 && exportiertBei.value !== l.stand)
-    return { id: "export", titel: "Fertig zum Drucken?", text: "Speichere dein Teil als Datei für den Slicer.", knopf: { name: "Für den Slicer speichern", befehl: EXPORT, parameter: { slicer: true } } };
-  if (l.gewaehlt === "leer") return { id: "teil-anklicken", titel: "Teil anklicken", text: "Klick ein Teil an – dann siehst du, was du damit machen kannst." };
+    return { id: "export", titel: tr("Fertig zum Drucken?"), text: tr("Speichere dein Teil als Datei für den Slicer."), knopf: { name: tr("Für den Slicer speichern"), befehl: EXPORT, parameter: { slicer: true } } };
+  if (l.gewaehlt === "leer") return { id: "teil-anklicken", titel: tr("Teil anklicken"), text: tr("Klick ein Teil an – dann siehst du, was du damit machen kannst.") };
   return null;
 }
 

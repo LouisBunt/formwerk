@@ -16,6 +16,7 @@ import { uebungStarten } from "../hilfe/uebung.ts";
 import { wiederherstellung } from "../projekt.ts";
 import { startfensterOffen } from "../tastatur.ts";
 import { anordnungSetzen } from "./anordnung.ts";
+import { tr } from "../../sprache/sprache.ts";
 import "../../stil/willkommen.css";
 
 /** Die Wahl übernehmen: Willkommensschritt und Einführung aus, bei „neu“ Geführt, Maus „Einfach“ und die Übung, Plugins still an. */
@@ -72,21 +73,21 @@ export function WillkommenFenster(): JSX.Element | null {
   };
   return (
     <div class="rahmen-hinter oben" onMouseDown={daneben}>
-      <div class="rahmen-dialog willkommen" role="dialog" aria-modal="true" aria-label="Willkommen" data-testid="willkommen">
-        <h3>Willkommen bei Formwerk</h3>
-        <p>Hier baust du Teile für deinen 3D-Drucker. Wie möchtest du anfangen?</p>
+      <div class="rahmen-dialog willkommen" role="dialog" aria-modal="true" aria-label={tr("Willkommen")} data-testid="willkommen">
+        <h3>{tr("Willkommen bei Formwerk")}</h3>
+        <p>{tr("Hier baust du Teile für deinen 3D-Drucker. Wie möchtest du anfangen?")}</p>
         <div class="willkommen-knoepfe">
           <button type="button" ref={neu} class="willkommen-wahl primaer" data-testid="willkommen-neu" onClick={() => void willkommenWaehlen("neu")}>
-            <span class="w-titel">Ich bin neu</span>
-            <span class="w-text">Einfache Ansicht mit großen Knöpfen. Eine kurze Übung zeigt dir Schritt für Schritt dein erstes Teil.</span>
+            <span class="w-titel">{tr("Ich bin neu")}</span>
+            <span class="w-text">{tr("Einfache Ansicht mit großen Knöpfen. Eine kurze Übung zeigt dir Schritt für Schritt dein erstes Teil.")}</span>
           </button>
           <button type="button" ref={cad} class="willkommen-wahl" data-testid="willkommen-cad" onClick={() => void willkommenWaehlen("cad")}>
-            <span class="w-titel">Ich kenne CAD</span>
-            <span class="w-text">Alle Werkzeuge und Tastenkürzel auf einen Blick – wie in anderen CAD-Programmen.</span>
+            <span class="w-titel">{tr("Ich kenne CAD")}</span>
+            <span class="w-text">{tr("Alle Werkzeuge und Tastenkürzel auf einen Blick – wie in anderen CAD-Programmen.")}</span>
           </button>
         </div>
         <p class="w-hinweis">
-          Beides kannst du später unter Einstellungen → Aussehen &amp; Bedienung ändern. Die mitgelieferten Plugins sind an – das änderst du unter Einstellungen → Plugins.
+          {tr("Beides kannst du später unter Einstellungen → Aussehen & Bedienung ändern. Die mitgelieferten Plugins sind an – das änderst du unter Einstellungen → Plugins.")}
         </p>
       </div>
     </div>

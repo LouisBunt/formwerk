@@ -3,6 +3,7 @@
 // SVG gerendert (dann Kurven). Rein Node (child_process), damit scripts/import2-test.ts sie ohne Electron prüfen kann.
 // Fehlt OpenSCAD: Fehler mit Code „openscad_fehlt“ und Installationshinweis.
 "use strict";
+const { tr } = require("./sprache.cjs");
 
 const fs = require("node:fs");
 const fsp = require("node:fs/promises");
@@ -17,17 +18,20 @@ const TEXT_MAX = 8 * 1024 * 1024;
 const fehler = (text, code) => Object.assign(new Error(text), { code });
 
 // Ausführbare Datei: FORMWERK_OPENSCAD, dann die üblichen Orte, dann PATH
+// Nur absolute Orte (wie slicer.cjs): ein relativer PATH-Eintrag („.“, „bin“, leer) hinge vom Arbeitsordner ab – dort
+// könnte eine fremde „openscad“ liegen. Gestartet wird immer der aufgelöste absolute Pfad.
 function openscadFinden(umgebung = process.env) {
   const kandidaten = [umgebung.FORMWERK_OPENSCAD, "/usr/bin/openscad", "/usr/local/bin/openscad", "/usr/bin/openscad-nightly"];
-  for (const ordner of (umgebung.PATH ?? "").split(path.delimiter)) if (ordner) kandidaten.push(path.join(ordner, "openscad"), path.join(ordner, "openscad-nightly"));
-  if (process.platform === "win32") kandidaten.push("C:\\Program Files\\OpenSCAD\\openscad.exe", "C:\\Program Files\\OpenSCAD (Nightly)\\openscad.exe");
+  for (const ordner of (umgebung.PATH ?? "").split(path.delimiter)) if (ordner && path.isAbsolute(ordner)) kandidaten.push(path.join(ordner, "openscad"), path.join(ordner, "openscad-nightly"));
+  if (process.platform === "win32") kandidaten.push("C:\\Program Files\\OpenSCAD\\openscad.exe", "C:\\Program Files\\OpenSCAD (Nightly)\\openscad.exe"); // sprache: fest
   for (const k of kandidaten) {
-    if (!k) continue;
+    if (!k || !path.isAbsolute(k)) continue;
     try {
-      const st = fs.statSync(k);
+      const echt = fs.realpathSync(k);
+      const st = fs.statSync(echt);
       if (st.isFile()) {
-        if (process.platform !== "win32") fs.accessSync(k, fs.constants.X_OK);
-        return k;
+        if (process.platform !== "win32") fs.accessSync(echt, fs.constants.X_OK);
+        return echt;
       }
     } catch { /* nächster Kandidat */ }
   }
@@ -35,8 +39,8 @@ function openscadFinden(umgebung = process.env) {
 }
 
 const HINWEIS_FEHLT = process.platform === "win32"
-  ? "OpenSCAD ist nicht installiert – von openscad.org installieren und Formwerk neu starten"
-  : "OpenSCAD ist nicht installiert – z. B. „sudo pacman -S openscad“ (Arch und Ableger) bzw. „sudo apt install openscad“, dann erneut importieren";
+  ? tr("OpenSCAD ist nicht installiert – von openscad.org installieren und Formwerk neu starten")
+  : tr("OpenSCAD ist nicht installiert – z. B. „sudo pacman -S openscad“ (Arch und Ableger) bzw. „sudo apt install openscad“, dann erneut importieren");
 
 /**
  * Rendert eine .scad-Datei. auftrag: { pfad?: absoluter Pfad (dann wirken use/include relativ dazu) | text?: Inhalt,
@@ -50,13 +54,13 @@ async function openscadRendern(auftrag) {
   try {
     let eingabe = auftrag.pfad;
     if (eingabe) {
-      if (!path.isAbsolute(eingabe) || path.extname(eingabe).toLowerCase() !== ".scad") throw fehler("OpenSCAD: Pfad muss absolut sein und auf .scad enden", "ungueltige_eingabe");
+      if (!path.isAbsolute(eingabe) || path.extname(eingabe).toLowerCase() !== ".scad") throw fehler(tr("OpenSCAD: Pfad muss absolut sein und auf .scad enden"), "ungueltige_eingabe");
       const st = await fsp.stat(eingabe).catch(() => null);
-      if (!st?.isFile()) throw fehler(`OpenSCAD: ${eingabe} gibt es nicht`, "nicht_gefunden");
+      if (!st?.isFile()) throw fehler(tr`OpenSCAD: ${eingabe} gibt es nicht`, "nicht_gefunden");
     } else {
       const text = typeof auftrag.text === "string" ? auftrag.text : "";
-      if (!text.trim()) throw fehler("OpenSCAD: leere Datei", "ungueltige_eingabe");
-      if (Buffer.byteLength(text) > TEXT_MAX) throw fehler("OpenSCAD: Datei größer als 8 MB", "ungueltige_eingabe");
+      if (!text.trim()) throw fehler(tr("OpenSCAD: leere Datei"), "ungueltige_eingabe");
+      if (Buffer.byteLength(text) > TEXT_MAX) throw fehler(tr("OpenSCAD: Datei größer als 8 MB"), "ungueltige_eingabe");
       eingabe = path.join(ordner, "eingabe.scad");
       await fsp.writeFile(eingabe, text);
     }
@@ -74,9 +78,9 @@ async function openscadRendern(auftrag) {
         const r2 = await lauf(svg, "svg");
         if (r2.code === 0 && fs.existsSync(svg)) return { daten: await lesen(svg), format: "svg", meldungen };
       }
-      if (/top level object is empty|Current top level object is empty/i.test(text)) throw fehler("OpenSCAD: die Datei erzeugt keine Geometrie", "ungueltige_eingabe");
+      if (/top level object is empty|Current top level object is empty/i.test(text)) throw fehler(tr("OpenSCAD: die Datei erzeugt keine Geometrie"), "ungueltige_eingabe");
       const zeile = text.split("\n").map((z) => z.trim()).filter((z) => /ERROR|error/i.test(z)).slice(0, 3).join(" · ");
-      throw fehler(`OpenSCAD meldet einen Fehler${zeile ? `: ${zeile}` : ` (Exit ${r.code})`}`, "geometrie_fehlgeschlagen");
+      throw fehler(tr`OpenSCAD meldet einen Fehler${zeile ? `: ${zeile}` : tr` (Exit ${r.code})`}`, "geometrie_fehlgeschlagen");
     }
     return { daten: await lesen(stl), format: "stl", meldungen };
   } finally {
@@ -86,14 +90,14 @@ async function openscadRendern(auftrag) {
 
 async function lesen(datei) {
   const st = await fsp.stat(datei);
-  if (st.size > AUSGABE_MAX) throw fehler("OpenSCAD: Ergebnis größer als 1 GB", "zu_gross");
-  if (st.size === 0) throw fehler("OpenSCAD: die Datei erzeugt keine Geometrie", "ungueltige_eingabe");
+  if (st.size > AUSGABE_MAX) throw fehler(tr("OpenSCAD: Ergebnis größer als 1 GB"), "zu_gross");
+  if (st.size === 0) throw fehler(tr("OpenSCAD: die Datei erzeugt keine Geometrie"), "ungueltige_eingabe");
   return fsp.readFile(datei);
 }
 
 function ausfuehren(programm, args, auftrag, meldungen) {
   return new Promise((erfuellen, ablehnen) => {
-    if (auftrag.signal?.aborted) return ablehnen(fehler("OpenSCAD abgebrochen", "abgebrochen"));
+    if (auftrag.signal?.aborted) return ablehnen(fehler(tr("OpenSCAD abgebrochen"), "abgebrochen"));
     const p = spawn(programm, args, { stdio: ["ignore", "pipe", "pipe"], cwd: auftrag.pfad ? path.dirname(auftrag.pfad) : undefined });
     let fehlertext = "";
     let rest = "";
@@ -121,8 +125,8 @@ function ausfuehren(programm, args, auftrag, meldungen) {
       ende = true;
       ablehnen(grund);
     };
-    const uhr = setTimeout(() => beenden(fehler(`OpenSCAD brauchte länger als ${Math.round((auftrag.zeitlimitMs ?? ZEITLIMIT_MS) / 1000)} s – abgebrochen`, "zeitlimit")), auftrag.zeitlimitMs ?? ZEITLIMIT_MS);
-    const ab = () => beenden(fehler("OpenSCAD abgebrochen", "abgebrochen"));
+    const uhr = setTimeout(() => beenden(fehler(tr`OpenSCAD brauchte länger als ${Math.round((auftrag.zeitlimitMs ?? ZEITLIMIT_MS) / 1000)} s – abgebrochen`, "zeitlimit")), auftrag.zeitlimitMs ?? ZEITLIMIT_MS);
+    const ab = () => beenden(fehler(tr("OpenSCAD abgebrochen"), "abgebrochen"));
     auftrag.signal?.addEventListener("abort", ab, { once: true });
     p.once("error", (e) => {
       clearTimeout(uhr);

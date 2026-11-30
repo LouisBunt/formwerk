@@ -15,9 +15,10 @@
 import * as G from "./geom2d.ts";
 import { loesenMitBefund, type SkElement, type SkizzenModell, type SkMass, type VersatzForm, versatzRechnen } from "./modell.ts";
 import { Bau, elementVon, formVon, punktLage, type UV } from "./skizze.ts";
+import { gebiet, tr } from "../sprache/sprache.ts";
 
 const EPS = 1e-9;
-const mm = (v: number) => (Math.floor(v * 1000 + 1e-9) / 1000).toLocaleString("de-DE", { maximumFractionDigits: 3 });
+const mm = (v: number) => (Math.floor(v * 1000 + 1e-9) / 1000).toLocaleString(gebiet(), { maximumFractionDigits: 3 });
 
 export type EckErgebnis = { modell: SkizzenModell; bogen?: number; entfernt: number; hinweis?: string } | { fehler: string };
 
@@ -80,13 +81,13 @@ function rundenAmVersatzZiel(m: SkizzenModell, punkt: number, an: readonly [SkEl
         andererVersatz = true;
         continue;
       }
-      return { ...e, bogen: zb.n, hinweis: `Ecke über die Quelle gerundet: dort R ${mm(rq)}, am Versatz R ${mm(r)} – der Versatz bleibt` };
+      return { ...e, bogen: zb.n, hinweis: tr`Ecke über die Quelle gerundet: dort R ${mm(rq)}, am Versatz R ${mm(r)} – der Versatz bleibt` };
     }
   }
   const e = eckeRunden(versatzLoesen(m, x), punkt, r, erste);
   if ("fehler" in e) return e;
-  const grund = andererVersatz ? "ein weiterer Versatz derselben Quelle könnte dieser Rundung nicht folgen" : "an der Quelle gäbe es diese Rundung nicht";
-  return { ...e, hinweis: `Versatz gelöst (${grund}) – die Ecke gilt nur hier; Strg+Z holt den Versatz zurück` };
+  const grund = andererVersatz ? tr("ein weiterer Versatz derselben Quelle könnte dieser Rundung nicht folgen") : tr("an der Quelle gäbe es diese Rundung nicht");
+  return { ...e, hinweis: tr`Versatz gelöst (${grund}) – die Ecke gilt nur hier; Strg+Z holt den Versatz zurück` };
 }
 
 export function eckElemente(m: SkizzenModell, punkt: number): [SkElement, SkElement] | null {
@@ -273,19 +274,19 @@ function umbauen(m: SkizzenModell, punkt: number, s1: Schenkel, s2: Schenkel, t1
 
 function eckSchenkel(m: SkizzenModell, punkt: number, erstes?: number): { s1: Schenkel; s2: Schenkel } | { fehler: string } {
   const an = eckElemente(m, punkt);
-  if (!an) return { fehler: "keine Ecke" };
+  if (!an) return { fehler: tr("keine Ecke") };
   if (erstes !== undefined && an[1].n === erstes) an.reverse();
   const s1 = schenkel(m, an[0], punkt), s2 = schenkel(m, an[1], punkt);
-  if (!s1 || !s2) return { fehler: "keine Ecke" };
+  if (!s1 || !s2) return { fehler: tr("keine Ecke") };
   const theta = eckWinkel(s1, s2);
-  if (theta <= 1e-6 || Math.PI - theta <= 1e-6) return { fehler: "keine Ecke (die Kurven laufen glatt weiter)" };
+  if (theta <= 1e-6 || Math.PI - theta <= 1e-6) return { fehler: tr("keine Ecke (die Kurven laufen glatt weiter)") };
   return { s1, s2 };
 }
 
 // Rundung mit Radius r am Punkt (Linie × Linie, Linie × Bogen, Bogen × Bogen). erste: Bogen der ersten Rundung dieses
 // Laufs (dann „gleich“ statt Radius-Maß)
 export function eckeRunden(m: SkizzenModell, punkt: number, r: number, erste?: number): EckErgebnis {
-  if (!(r > 0)) return { fehler: "Der Radius muss größer als 0 sein" };
+  if (!(r > 0)) return { fehler: tr("Der Radius muss größer als 0 sein") };
   const an = eckElemente(m, punkt);
   if (an && anVersatzZiel(m, an)) return rundenAmVersatzZiel(m, punkt, an, r, erste);
   const sch = eckSchenkel(m, punkt);
@@ -295,7 +296,7 @@ export function eckeRunden(m: SkizzenModell, punkt: number, r: number, erste?: n
   if (!g) {
     const theta = eckWinkel(s1, s2);
     const max = s1.c === undefined && s2.c === undefined ? Math.min(s1.tmax, s2.tmax) * Math.tan(theta / 2) : groesster((x) => !!rundungGeometrie(s1, s2, x), r);
-    return { fehler: `passt nicht (max ${mm(max)} mm)` };
+    return { fehler: tr`passt nicht (max ${mm(max)} mm)` };
   }
   const { mitte, t1, t2 } = g;
   const { b, p1, p2, entfernt } = umbauen(m, punkt, s1, s2, t1, t2);
@@ -321,12 +322,12 @@ export function eckeRunden(m: SkizzenModell, punkt: number, r: number, erste?: n
 // Fase mit Schenkeln s (am ersten Schenkel) und s2 (am zweiten, Standard s). erstes: Element des ersten Schenkels
 // (angeklickt), sonst das erste der beiden im Modell
 export function eckeFasen(m: SkizzenModell, punkt: number, s: number, s2 = s, erstes?: number): EckErgebnis {
-  if (!(s > 0) || !(s2 > 0)) return { fehler: "Der Schenkel muss größer als 0 sein" };
+  if (!(s > 0) || !(s2 > 0)) return { fehler: tr("Der Schenkel muss größer als 0 sein") };
   const an = eckElemente(m, punkt);
   if (an && anVersatzZiel(m, an)) {
     const x = m.masse.find((y) => y.art === "versatz" && an.some((e) => y.ziele?.includes(e.n)))!;
     const e = eckeFasen(versatzLoesen(m, x), punkt, s, s2, erstes);
-    return "fehler" in e ? e : { ...e, hinweis: "Versatz gelöst (eine Fase ändert beim Versetzen ihre Schenkel) – die Fase gilt nur hier; Strg+Z holt den Versatz zurück" };
+    return "fehler" in e ? e : { ...e, hinweis: tr("Versatz gelöst (eine Fase ändert beim Versetzen ihre Schenkel) – die Fase gilt nur hier; Strg+Z holt den Versatz zurück") };
   }
   const sch = eckSchenkel(m, punkt, erstes);
   if ("fehler" in sch) return sch;
@@ -334,7 +335,7 @@ export function eckeFasen(m: SkizzenModell, punkt: number, s: number, s2 = s, er
   const t1 = fasenPunkt(s1, s), t2 = fasenPunkt(z2, s2);
   if (!t1 || !t2) {
     const max = (x: Schenkel) => (x.c === undefined ? x.tmax : 2 * x.R! * Math.sin(Math.min(x.tmax, Math.PI) / 2));
-    return { fehler: `passt nicht (max ${mm(!t1 ? max(s1) : max(z2))} mm)` };
+    return { fehler: tr`passt nicht (max ${mm(!t1 ? max(s1) : max(z2))} mm)` };
   }
   const { b, p1, p2, entfernt } = umbauen(m, punkt, s1, z2, t1, t2);
   const linie = b.linie(p1, p2);
@@ -430,7 +431,7 @@ function einfuegen(akt: SkizzenModell, x: SkMass, e1: number, e2: number, neu: n
 // Nachlösen (exakt bleibt exakt: der Löser bewegt Erfülltes nicht über 1e-10)
 function fertig(m: SkizzenModell, bogen: number, entfernt: number): EckErgebnis {
   const e = loesenMitBefund(m);
-  if (e && !e.ok) return { fehler: `Ecke widerspricht den Bedingungen (${e.fehler ?? "keine Lösung"})` };
+  if (e && !e.ok) return { fehler: tr`Ecke widerspricht den Bedingungen (${e.fehler ?? tr("keine Lösung")})` };
   return { modell: e?.modell ?? m, bogen, entfernt };
 }
 
@@ -492,9 +493,9 @@ const ausdehnung = (formen: readonly FormP[]) => {
 
 // Versatz anlegen: Abstand d > 0, seite „aussen“/„innen“ (geschlossen) bzw. ±1 (Löser-Vorzeichen). Ein Schritt.
 export function versatzAnlegen(m: SkizzenModell, start: number, d: number, seite: "aussen" | "innen" | 1 | -1): { modell: SkizzenModell; ziele: number[]; n: number } | { fehler: string } {
-  if (!(d > 0)) return { fehler: "Der Abstand muss größer als 0 sein" };
+  if (!(d > 0)) return { fehler: tr("Der Abstand muss größer als 0 sein") };
   const k = ketteAb(m, start);
-  if (!k) return { fehler: "Ein Skizzenelement wählen" };
+  if (!k) return { fehler: tr("Ein Skizzenelement wählen") };
   let vorzeichen: 1 | -1;
   let r: ReturnType<typeof versatzRechnen>;
   if (seite === 1 || seite === -1) {
@@ -503,7 +504,7 @@ export function versatzAnlegen(m: SkizzenModell, start: number, d: number, seite
   } else {
     // außen = die Seite mit der größeren Ausdehnung
     const plus = versatzRechnen(m, k.kette, d), minus = versatzRechnen(m, k.kette, -d);
-    if (!plus || !minus) return { fehler: "Löser fehlt" };
+    if (!plus || !minus) return { fehler: tr("Löser fehlt") };
     const quelle = ausdehnungQuelle(m, k.kette);
     let aussen: 1 | -1;
     if (!("fehler" in plus) && !("fehler" in minus)) aussen = ausdehnung(plus.formen) >= ausdehnung(minus.formen) ? 1 : -1;
@@ -512,9 +513,9 @@ export function versatzAnlegen(m: SkizzenModell, start: number, d: number, seite
     else return { fehler: plus.fehler };
     vorzeichen = seite === "aussen" ? aussen : aussen === 1 ? -1 : 1;
     r = vorzeichen === 1 ? plus : minus;
-    if ("fehler" in r && seite === "innen") return { fehler: `zu groß (max ${mm(maxAbstand(m, k.kette, vorzeichen, d))} mm)` };
+    if ("fehler" in r && seite === "innen") return { fehler: tr`zu groß (max ${mm(maxAbstand(m, k.kette, vorzeichen, d))} mm)` };
   }
-  if (!r) return { fehler: "Löser fehlt" };
+  if (!r) return { fehler: tr("Löser fehlt") };
   if ("fehler" in r) return { fehler: r.fehler };
   const b = new Bau(m);
   const punkte: { n: number; q: readonly [number, number] }[] = [];

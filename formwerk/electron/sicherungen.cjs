@@ -7,6 +7,7 @@
 // einzige Name des alten Inhalts (das Speichern setzt eine neue Datei ein, es schreibt nie in die alte). Wo es keine
 // harten Links gibt (FAT, exFAT, manche Netzlaufwerke) oder das Ziel ein Verweis ist, wird kopiert.
 // Wirft nie: das Speichern hängt nicht an der Sicherungskopie – das Ergebnis sagt, ob sie gelungen ist.
+const { tr } = require("./sprache.cjs");
 const fs = require("node:fs/promises");
 const { constants: K } = require("node:fs");
 const path = require("node:path");
@@ -39,7 +40,7 @@ async function sicherungenAnlegen(ziel, roh, protokoll = () => {}) {
     return { art: "keine" }; // neue Datei: nichts zu sichern
   }
   const endung = path.extname(ziel);
-  const name = (i) => `${ziel.slice(0, ziel.length - endung.length)} (Sicherung ${i})${endung}`;
+  const name = (i) => `${ziel.slice(0, ziel.length - endung.length)} (Sicherung ${i})${endung}`; // sprache: fest – Dateinamen der Sicherungen gleich in jeder Sprache (Weiterrücken)
   const fehler = (text, f) => {
     protokoll("[sicherung]", ziel, String(f?.message ?? f));
     return { art: "fehler", text: `${text}: ${atomar.fehlerGrund(f)}` };
@@ -59,7 +60,7 @@ async function sicherungenAnlegen(ziel, roh, protokoll = () => {}) {
       let art = "link";
       try {
         // nur eine normale Datei: ein harter Link auf einen Verweis sicherte den Verweis, nicht den Inhalt
-        if (!st.isFile()) throw new Error("kein harter Link auf einen Verweis");
+        if (!st.isFile()) throw new Error(tr("kein harter Link auf einen Verweis"));
         await fs.link(ziel, tmp);
       } catch {
         await fs.unlink(tmp).catch(() => {});
@@ -70,9 +71,9 @@ async function sicherungenAnlegen(ziel, roh, protokoll = () => {}) {
       return art;
     });
   } catch (f) {
-    return fehler(`Sicherungskopie „${path.basename(name(1))}“ ließ sich nicht anlegen`, f);
+    return fehler(tr`Sicherungskopie „${path.basename(name(1))}“ ließ sich nicht anlegen`, f);
   }
-  if (ruecken) return fehler(`Ältere Sicherungskopien von „${path.basename(ziel)}“ ließen sich nicht weiterrücken`, ruecken);
+  if (ruecken) return fehler(tr`Ältere Sicherungskopien von „${path.basename(ziel)}“ ließen sich nicht weiterrücken`, ruecken);
   return { art };
 }
 

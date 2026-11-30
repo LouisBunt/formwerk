@@ -5,6 +5,8 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { erstwahl } from "../../plugins/erstwahl-zustand.ts";
 import { erstwahlUebernehmen } from "../../plugins/regal.ts";
+import { tr } from "../../sprache/sprache.ts";
+import { trPlugin } from "../../sprache/plugins.ts";
 
 export function ErstwahlFenster() {
   const e = erstwahl.value;
@@ -35,23 +37,23 @@ export function ErstwahlFenster() {
   };
   return (
     <div class="rahmen-hinter oben">
-      <div class="rahmen-dialog erstwahl" role="dialog" aria-modal="true" aria-label="Mitgelieferte Plugins" data-testid="erstwahl">
-        <h3>Mitgelieferte Plugins</h3>
-        <p>Welche sollen an sein? Was aus ist, fehlt in Suche und Band; Teile, die es schon gebaut hat, bleiben, sind aber nur lesbar. Später änderbar unter Einstellungen → Plugins.</p>
+      <div class="rahmen-dialog erstwahl" role="dialog" aria-modal="true" aria-label={tr("Mitgelieferte Plugins")} data-testid="erstwahl">
+        <h3>{tr("Mitgelieferte Plugins")}</h3>
+        <p>{tr("Welche sollen an sein? Was aus ist, fehlt in Suche und Band; Teile, die es schon gebaut hat, bleiben, sind aber nur lesbar. Später änderbar unter Einstellungen → Plugins.")}</p>
         <ul class="ew-liste">
           {e.liste.map((x) => (
             <li key={x.id}>
               <label>
                 <input type="checkbox" data-testid={`erstwahl-${x.id}`} checked={gewaehlt.has(x.id)} onChange={(k) => umschalten(x.id, (k.currentTarget as HTMLInputElement).checked)} />
-                <span class="ew-name">{x.name}</span>
-                {x.beschreibung && <span class="ew-hilfe">{x.beschreibung}</span>}
+                <span class="ew-name">{trPlugin(x.name)}</span>
+                {x.beschreibung && <span class="ew-hilfe">{trPlugin(x.beschreibung)}</span>}
               </label>
             </li>
           ))}
         </ul>
         <div class="d-knoepfe">
           <button type="button" class="primaer" ref={knopf} data-testid="erstwahl-uebernehmen" onClick={() => void erstwahlUebernehmen(gewaehlt)}>
-            Übernehmen
+            {tr("Übernehmen")}
           </button>
         </div>
       </div>

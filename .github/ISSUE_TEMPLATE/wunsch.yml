@@ -1,28 +1,27 @@
-name: Wunsch / Feature request
-description: Etwas, das Formwerk können sollte
-title: "Wunsch: "
+name: Feature request
+description: Something Formwerk should be able to do
+title: "Feature request: "
 labels: [wunsch]
 body:
   - type: markdown
     attributes:
       value: |
-        Danke für die Idee! Größere Vorhaben besprechen wir am besten erst hier im Issue, bevor Code entsteht.
-        _English is fine._
+        Thanks for the idea! Larger plans are best discussed here in the issue first, before any code is written.
   - type: textarea
     id: ziel
     attributes:
-      label: Was möchtest du tun
-      description: Das Teil oder der Ablauf, den du im Kopf hast, und wo Formwerk dir heute im Weg steht.
+      label: What would you like to do
+      description: The part or workflow you have in mind, and where Formwerk gets in your way today.
     validations:
       required: true
   - type: textarea
     id: idee
     attributes:
-      label: Wie stellst du es dir vor
-      description: Wahlweise. Beschreibe das Verhalten in eigenen Worten; bitte keine Dokumentation anderer Programme hineinkopieren.
+      label: How do you picture it
+      description: Optional. Describe the behavior in your own words; please don't paste in documentation from other programs.
   - type: checkboxes
     id: mitmachen
     attributes:
-      label: Mitmachen
+      label: Contributing
       options:
-        - label: Ich würde das gern selbst (oder mit meinem KI-Agenten) umsetzen.
+        - label: I'd like to implement this myself (or with my AI agent).

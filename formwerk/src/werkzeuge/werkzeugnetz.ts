@@ -7,6 +7,7 @@
 import type { Vec3 } from "../kern2/protokoll.ts";
 import { einheit, kreuz, laenge, mal, minus, plus, punkt } from "./mathe.ts";
 import { achteckPunkte, type Werkzeug } from "./werkzeugbau.ts";
+import { tr } from "../sprache/sprache.ts";
 
 export const SEHNE = 0.01; // mm
 
@@ -121,6 +122,6 @@ export function werkzeugNetz(w: Werkzeug, o: { sehne?: number } = {}): WerkzeugN
       return loft(gegenUhr(p, a), c, a, w.hoehe);
     }
     default:
-      throw new Error(`Werkzeug „${w.art}“ gibt es als Netz nicht`);
+      throw new Error(tr`Werkzeug „${w.art}“ gibt es als Netz nicht`);
   }
 }

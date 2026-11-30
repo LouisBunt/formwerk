@@ -76,6 +76,7 @@ import {
   VORGABEN,
 } from "./protokoll.ts";
 import { formwerkVerbinden, startModusAus, type StartOptionen, type Verbunden } from "./starten.ts";
+import { inAllenSprachen } from "../sprache/sprache.ts";
 
 type Inhalt = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
 type Rueckgabe = { content: Inhalt[]; structuredContent?: Record<string, unknown>; isError?: boolean };
@@ -540,7 +541,7 @@ async function uebergeben(args: Record<string, unknown>, a: Aufruf, startErlaubt
   const v = a.aktuell();
   if (!v || v.modus !== "unsichtbar") throw new FernFehler("verboten", "Nichts zu übergeben – du arbeitest schon im Fenster des Nutzers (formwerk_app {unsichtbar: true} startet eine eigene Instanz)", { stattdessen: "formwerk_app" });
   const st = (await a.rufen("status", {})) as Status;
-  const name = st.projekt?.name && st.projekt.name !== "Neues Projekt" ? st.projekt.name : "Teil von Claude";
+  const name = st.projekt?.name && !inAllenSprachen("Neues Projekt").includes(st.projekt.name) ? st.projekt.name : "Teil von Claude";
   const ordner = path.join(umgebung.XDG_STATE_HOME || path.join(os.homedir(), ".local", "state"), "formwerk", "uebergabe");
   fs.mkdirSync(ordner, { recursive: true });
   const zeit = new Date().toISOString().replace(/[:T]/g, "-").slice(0, 19);

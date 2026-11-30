@@ -9,6 +9,8 @@
 // ("@${-innenbreite/2},0,4") wird er mit Dezimalpunkt eingesetzt. Unbekannter Name, Division durch 0, Syntaxfehler und ein
 // nicht endliches Ergebnis werfen AusdruckFehler – mit dem Parameternamen und einem Vorschlag, wo es einen gibt.
 
+import { tr } from "../sprache/sprache.ts";
+
 export const AUSDRUCK_MAX = 500; // Zeichen je Ausdruck
 const TIEFE_MAX = 40;
 export const WERT_MAX = 1e15; // Betrag je Literal und Ergebnis – zahlText bleibt damit ohne Exponent
@@ -78,17 +80,17 @@ type Knoten =
 const normal = (t: string) => t.replaceAll("−", "-").replaceAll("×", "*").replaceAll("÷", "/");
 
 function lesen(roh: string): Knoten {
-  if (roh.length > AUSDRUCK_MAX) throw new AusdruckFehler("syntax", `Ausdruck über ${AUSDRUCK_MAX} Zeichen`, roh.slice(0, 40));
+  if (roh.length > AUSDRUCK_MAX) throw new AusdruckFehler("syntax", tr`Ausdruck über ${AUSDRUCK_MAX} Zeichen`, roh.slice(0, 40));
   const text = normal(roh);
   let i = 0;
   const fehler = (was: string): never => {
-    throw new AusdruckFehler("syntax", `„${roh}“: ${was} bei Zeichen ${i + 1}`, roh);
+    throw new AusdruckFehler("syntax", tr`„${roh}“: ${was} bei Zeichen ${i + 1}`, roh);
   };
   const leer = () => {
     while (i < text.length && /\s/.test(text[i]!)) i++;
   };
   const atom = (tiefe: number): Knoten => {
-    if (tiefe > TIEFE_MAX) fehler("zu tief verschachtelt");
+    if (tiefe > TIEFE_MAX) fehler(tr("zu tief verschachtelt"));
     leer();
     const c = text[i];
     if (c === "(") {
@@ -102,7 +104,7 @@ function lesen(roh: string): Knoten {
     const zahl = /^(?:\d+\.?\d*|\.\d+)/.exec(text.slice(i));
     if (zahl) {
       const v = Number.parseFloat(zahl[0]);
-      if (!(Math.abs(v) <= WERT_MAX)) throw new AusdruckFehler("zahl", `„${roh}“: Zahl zu groß bei Zeichen ${i + 1} (höchstens ${WERT_MAX})`, roh);
+      if (!(Math.abs(v) <= WERT_MAX)) throw new AusdruckFehler("zahl", tr`„${roh}“: Zahl zu groß bei Zeichen ${i + 1} (höchstens ${WERT_MAX})`, roh);
       i += zahl[0].length;
       return { t: "zahl", v };
     }
@@ -132,7 +134,7 @@ function lesen(roh: string): Knoten {
       }
       return { t: "name", n: name[0], pos };
     }
-    return fehler(c === undefined ? "Ausdruck endet zu früh" : `unerwartet „${c}“`);
+    return fehler(c === undefined ? tr("Ausdruck endet zu früh") : tr`unerwartet „${c}“`);
   };
   const vorzeichen = (tiefe: number): Knoten => {
     leer();
@@ -166,7 +168,7 @@ function lesen(roh: string): Knoten {
   };
   const k = summe(0);
   leer();
-  if (i < text.length) fehler(`unerwartet „${text[i]}“`);
+  if (i < text.length) fehler(tr`unerwartet „${text[i]}“`);
   return k;
 }
 
@@ -193,11 +195,11 @@ export function ausdruckAuswerten(text: string, werte: Readonly<Record<string, n
       case "name": {
         if (Object.hasOwn(KONSTANTEN, k.n)) return KONSTANTEN[k.n]!;
         if (Object.hasOwn(werte, k.n)) return werte[k.n]!;
-        if (Object.hasOwn(FUNKTIONEN, k.n)) throw new AusdruckFehler("name", `„${k.n}“ ist eine Funktion – ${k.n}(…) in „${text}“`, text, { name: k.n });
+        if (Object.hasOwn(FUNKTIONEN, k.n)) throw new AusdruckFehler("name", tr`„${k.n}“ ist eine Funktion – ${k.n}(…) in „${text}“`, text, { name: k.n });
         const namen = Object.keys(werte);
         const v = aehnlichster(k.n, [...namen, ...Object.keys(KONSTANTEN)]);
-        const bekannt = namen.length ? ` – bekannt: ${namen.slice(0, 8).join(", ")}${namen.length > 8 ? ` … (+${namen.length - 8} weitere)` : ""}` : "";
-        throw new AusdruckFehler("name", `Unbekannter Name „${k.n}“ in „${text}“${v ? ` – meintest du „${v}“?` : bekannt}`, text, { name: k.n, ...(v && { vorschlag: v }) });
+        const bekannt = namen.length ? tr` – bekannt: ${namen.slice(0, 8).join(", ")}${namen.length > 8 ? tr` … (+${namen.length - 8} weitere)` : ""}` : "";
+        throw new AusdruckFehler("name", tr`Unbekannter Name „${k.n}“ in „${text}“${v ? tr` – meintest du „${v}“?` : bekannt}`, text, { name: k.n, ...(v && { vorschlag: v }) });
       }
       case "neg":
         return -rechnen(k.a);
@@ -207,28 +209,28 @@ export function ausdruckAuswerten(text: string, werte: Readonly<Record<string, n
         if (k.op === "+") return a + b;
         if (k.op === "-") return a - b;
         if (k.op === "*") return a * b;
-        if (b === 0) throw new AusdruckFehler("null", `Division durch 0 in „${text}“`, text);
+        if (b === 0) throw new AusdruckFehler("null", tr`Division durch 0 in „${text}“`, text);
         return a / b;
       }
       case "fn": {
         const f = Object.hasOwn(FUNKTIONEN, k.n) ? FUNKTIONEN[k.n] : undefined;
         if (!f) {
-          if (Object.hasOwn(werte, k.n)) throw new AusdruckFehler("funktion", `„${k.n}“ ist ein Parameter, keine Funktion – fehlt ein „*“? (in „${text}“)`, text, { name: k.n });
+          if (Object.hasOwn(werte, k.n)) throw new AusdruckFehler("funktion", tr`„${k.n}“ ist ein Parameter, keine Funktion – fehlt ein „*“? (in „${text}“)`, text, { name: k.n });
           const v = aehnlichster(k.n, Object.keys(FUNKTIONEN));
-          throw new AusdruckFehler("funktion", `Unbekannte Funktion „${k.n}“ in „${text}“ – erlaubt: ${Object.keys(FUNKTIONEN).join(", ")}${v ? ` (meintest du „${v}“?)` : ""}`, text, { name: k.n, ...(v && { vorschlag: v }) });
+          throw new AusdruckFehler("funktion", tr`Unbekannte Funktion „${k.n}“ in „${text}“ – erlaubt: ${Object.keys(FUNKTIONEN).join(", ")}${v ? tr` (meintest du „${v}“?)` : ""}`, text, { name: k.n, ...(v && { vorschlag: v }) });
         }
-        if (k.args.length < f.min || k.args.length > f.max) throw new AusdruckFehler("funktion", `„${k.n}“ nimmt ${f.min === f.max ? f.min : `${f.min} bis ${f.max}`} Argument(e), hier ${k.args.length}`, text, { name: k.n });
+        if (k.args.length < f.min || k.args.length > f.max) throw new AusdruckFehler("funktion", tr`„${k.n}“ nimmt ${f.min === f.max ? f.min : tr`${f.min} bis ${f.max}`} Argument(e), hier ${k.args.length}`, text, { name: k.n });
         const a = k.args.map(rechnen);
-        if (k.n === "round" && a.length === 2 && !(Number.isInteger(a[1]) && Math.abs(a[1]!) <= 15)) throw new AusdruckFehler("funktion", `„round“: Stellen ganzzahlig von −15 bis 15, hier ${a[1]} (in „${text}“)`, text, { name: "round" });
+        if (k.n === "round" && a.length === 2 && !(Number.isInteger(a[1]) && Math.abs(a[1]!) <= 15)) throw new AusdruckFehler("funktion", tr`„round“: Stellen ganzzahlig von −15 bis 15, hier ${a[1]} (in „${text}“)`, text, { name: "round" });
         const r = f.f(a);
-        if (k.n === "sqrt" && Number.isNaN(r)) throw new AusdruckFehler("zahl", `Wurzel aus einer negativen Zahl in „${text}“`, text);
+        if (k.n === "sqrt" && Number.isNaN(r)) throw new AusdruckFehler("zahl", tr`Wurzel aus einer negativen Zahl in „${text}“`, text);
         return r;
       }
     }
   };
   const r = rechnen(baum);
-  if (!Number.isFinite(r)) throw new AusdruckFehler("zahl", `„${text}“ ergibt keine endliche Zahl`, text);
-  if (Math.abs(r) > WERT_MAX) throw new AusdruckFehler("zahl", `„${text}“: Wert zu groß (höchstens ${WERT_MAX})`, text);
+  if (!Number.isFinite(r)) throw new AusdruckFehler("zahl", tr`„${text}“ ergibt keine endliche Zahl`, text);
+  if (Math.abs(r) > WERT_MAX) throw new AusdruckFehler("zahl", tr`„${text}“: Wert zu groß (höchstens ${WERT_MAX})`, text);
   return r;
 }
 
@@ -240,9 +242,9 @@ export const hatAusdruck = (x: unknown): x is string => typeof x === "string" &&
 const ausschnitt = (t: string, von: number) => (t.length <= 80 ? t : `${von > 20 ? "…" : ""}${t.slice(Math.max(0, von - 20), von + 60)}…`);
 const klammerFehlt = (t: string, von: number) => {
   const a = ausschnitt(t, von);
-  return new AusdruckFehler("syntax", `„${a}“: „}“ fehlt hinter „\${“`, a);
+  return new AusdruckFehler("syntax", tr`„${a}“: „}“ fehlt hinter „\${“`, a);
 };
-const zuTief = () => new AusdruckFehler("syntax", `Wert zu tief verschachtelt (höchstens ${WERT_TIEFE_MAX} Ebenen)`, "");
+const zuTief = () => new AusdruckFehler("syntax", tr`Wert zu tief verschachtelt (höchstens ${WERT_TIEFE_MAX} Ebenen)`, "");
 
 // Ein Text mit ${…}: ganz ein Ausdruck → Zahl, sonst Text mit eingesetzten Zahlen
 export function textAuswerten(text: string, werte: Readonly<Record<string, number>>): number | string {

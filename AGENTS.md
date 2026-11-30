@@ -1,49 +1,57 @@
-# Formwerk: Anleitung für Agenten
+# Formwerk: Guide for agents
 
-Formwerk ist ein CAD für den 3D-Druck (Electron 44, Preact/Signals, three.js, TypeScript ohne Übersetzen; Rechenkern
-OpenCascade als WASM aus npm, optional nativ als fwkern in `native/`; Fernsteuerung über Unix-Socket und MCP). Diese
-Datei ist ein Wegweiser: erst die harten Regeln, dann die Anleitung je Arbeitsart. Menschen: [CONTRIBUTING.md](CONTRIBUTING.md).
-_English: the rules below are binding; skills are in German, identifiers stay German._
+Formwerk is a CAD app for 3D printing (Electron 44, Preact/Signals, three.js, TypeScript without a compile step; the
+computation kernel is OpenCascade as WASM from npm, optionally native as fwkern in `native/`; remote control via Unix
+socket and MCP). This file is a signpost: first the hard rules, then the guide for each kind of work. Humans:
+[CONTRIBUTING.md](CONTRIBUTING.md).
+_The rules below are binding. The skills are in English; identifiers stay German._
 
-## Einstieg
-App in `formwerk/` (Bedienung `formwerk/LIESMICH.md`), Handbücher in `docs/` (`plugins.md`, `fernsteuerung.md`).
-Pfade ohne `formwerk/` davor (`src/…`, `electron/…`, `e2e/…`, `scripts/…-test.ts`) gelten ab `formwerk/`; unter
-`scripts/` in der Repo-Wurzel liegen die Bots, keine Tests der App. Arbeit: Issues mit `good first issue` oder
-`help wanted`, dazu Fehler (`fehler`) mit Schritten zum Nachstellen. Erst `/claim` oder Entwurfs-PR.
-**Auftrag „Arbeite Issue #N ab“ oder „Rundgang“?** Dann lies nach dieser Datei `skills/formwerk-mitmachen/WORKER.md`
-ganz: der Ablauf Schritt für Schritt mit Befehlen, Stopp-Regeln und Checkliste vor dem PR.
+## Getting started
+The app is in `formwerk/` (user manual `formwerk/MANUAL.md`), the handbooks are in `docs/` (`plugin-guide.md`,
+`remote-control.md`). Paths without a leading `formwerk/` (`src/…`, `electron/…`, `e2e/…`, `scripts/…-test.ts`) are
+relative to `formwerk/`; the bots live under `scripts/` in the repo root, they are not tests of the app. Work: issues
+labeled `good first issue` or `help wanted`, plus bugs (`fehler`) with steps to reproduce. First `/claim` or a draft PR.
+**Task "Work off issue #N" ("Arbeite Issue #N ab") or "patrol round" ("Rundgang")?** Then, after this file, read
+`skills/formwerk-mitmachen/WORKER.md` in full: the procedure step by step with commands, stop rules and the checklist
+before the PR.
 
-## Harte Regeln (und was sie prüft)
-- **Geschützte Bereiche** nur nach Absprache mit einem Maintainer: `formwerk/src/loeser/`, `drittanbieter/skizzenloeser/`,
-  `native/`, `formwerk/src/kern2/protokoll.ts` (Kern-Protokoll v2 ist eingefroren, wächst nur additiv): Bot `geschuetzt`.
-- Beide Kerne rechnen gleich; neue Kern-Operationen brauchen WASM **und** nativ: `vertrag-test` (`--kern=nativ` lokal).
-- **Deutsche Bezeichner, Texte, Kommentare und Commits**; Englisch nur in `suchbegriffe` und in Zitaten.
-- TypeScript ist *strip-only*: Importe mit `.ts`, keine `enum`, keine Parameter-Properties, keine `namespace`: `npm run typecheck`.
-- **Kein Druckername im Produkttext** (Formwerk ist druckerfrei): `npm run test:druckerfrei`, `oberflaeche2-test`.
-- Farben, Abstände, Radien, Schriftgrößen nur über **Stil-Tokens** (`src/stil/tokens.css`, `farbwelten.ts`); Kontrast ≥ 4,5:1:
-  `test:farbwelten`, `test:oberflaeche2`. `node scripts/stil-tokens.ts` ohne `--pruefen` **schreibt** CSS-Dateien um.
-- Jeder Befehl steht im Register, hat Skript-Hilfe mit geprüften Beispielen und ist genau **ein** Rückgängig-Schritt:
+## Hard rules (and what checks them)
+- **Protected areas** only after agreement with a maintainer: `formwerk/src/loeser/`, `drittanbieter/skizzenloeser/`,
+  `native/`, `formwerk/src/kern2/protokoll.ts` (kernel protocol v2 is frozen, grows only additively): bot `geschuetzt`.
+- Both kernels compute the same results; new kernel operations need WASM **and** native: `vertrag-test`
+  (`--kern=nativ` locally).
+- **German identifiers, comments and commits** (the app UI is bilingual, German/English); English only in
+  `suchbegriffe` and in quotations.
+- TypeScript is *strip-only*: imports with `.ts`, no `enum`, no parameter properties, no `namespace`:
+  `npm run typecheck`.
+- **No printer name in product text** (Formwerk is printer-free): `npm run test:druckerfrei`, `oberflaeche2-test`.
+- Colors, spacing, radii, font sizes only via **style tokens** (`src/stil/tokens.css`, `farbwelten.ts`); contrast
+  ≥ 4.5:1: `test:farbwelten`, `test:oberflaeche2`. `node scripts/stil-tokens.ts` without `--pruefen` **rewrites** CSS
+  files.
+- Every command is in the registry, has script help with checked examples and is exactly **one** undo step:
   `test:befehle`, `test:fern-befehle`.
-- Fern-Protokoll (Version 3) nur additiv: nie umbenennen, umnummerieren oder Pflichtfelder dazu; `FAEHIGKEITEN` in
-  `src/fern/protokoll.ts` und `electron/fern/methoden.cjs` gleich: `test:fern-protokoll`, `test:fern-server`.
-- Sollwerte in Tests analytisch, nie aus dem Ergebnis abgeschrieben; Regressionstest in die vorhandene Testdatei des Bereichs.
-- Kein Code aus GPL/LGPL/AGPL-Quellen kopieren; Fremdes nur mit Eintrag in `formwerk/NOTICE`.
-- Ein Thema je PR, Titel und erster Satz verständlich ohne Vorwissen; sichtbare Änderungen mit echtem Screenshot.
-- Vor jedem Commit: `npm run typecheck` und die Tests des Bereichs (ohne nativen Kern mit
-  `npm run test:ci -- --nur=<wort>`, Wort aus dem Dateinamen des Tests); vor dem PR einmal ganz `npm run test:ci`.
-  Grün sein muss alles außer Stufen, die schon ohne die Änderung rot sind – nachgewiesen und im PR getrennt genannt
-  (`WORKER.md`, Schritt 4). Nie committen: Build-Ausgaben (`dist*/`, `release/`, `.ui-test/`, `.e2e-ergebnisse/`),
-  private Dateien, Zugangsdaten.
+- Remote protocol (version 3) only additive: never rename, renumber or add required fields; `FAEHIGKEITEN` in
+  `src/fern/protokoll.ts` and `electron/fern/methoden.cjs` identical: `test:fern-protokoll`, `test:fern-server`.
+- Expected values in tests analytical, never copied from the result; regression test goes into the area's existing
+  test file.
+- Do not copy code from GPL/LGPL/AGPL sources; third-party material only with an entry in `formwerk/NOTICE`.
+- One topic per PR, title and first sentence understandable without prior knowledge; visible changes with a real
+  screenshot.
+- Before every commit: `npm run typecheck` and the tests of the area (without the native kernel with
+  `npm run test:ci -- --nur=<word>`, word taken from the test's file name); before the PR run `npm run test:ci` once in
+  full. Everything must be green except stages that are already red without the change – proven and named separately in
+  the PR (`WORKER.md`, step 4). Never commit: build outputs (`dist*/`, `release/`, `.ui-test/`, `.e2e-ergebnisse/`),
+  private files, credentials.
 
-## Arbeit an X: erst die Anleitung lesen
-| Arbeit an | Lesen |
+## Work on X: read the guide first
+| Work on | Read |
 |---|---|
-| Ein Issue abarbeiten oder Rundgang (Worker): Ablauf, Stopp-Regeln, Checkliste | `skills/formwerk-mitmachen/WORKER.md` |
-| PR, Claim, Review, CI, Labels | `skills/formwerk-mitmachen/SKILL.md` |
-| Neuer Befehl, Taste, Kontextleiste, Skript-Hilfe | `skills/formwerk-befehle/SKILL.md` |
-| Neue Vorlage (Zell-Plugin) oder Änderung an Vase, Gridfinity, Drehknopf, Stapelboxen, Lochwand, Deko (`formwerk/plugins/`) | `skills/formwerk-plugins/SKILL.md` |
-| Eingebauter Erzeuger (Gehäuse, Scharnier, Bajonett, Magnet, Inlay, Text, Stempel, Eurorack) oder Erzeuger-Rahmen | `skills/formwerk-erzeuger/SKILL.md` |
-| Oberfläche, Panels, Farben, Stil-Tokens, Texte | `skills/formwerk-oberflaeche/SKILL.md` |
-| Tests schreiben oder laufen lassen (Unit, SSR-UI, E2E) | `skills/formwerk-tests/SKILL.md` |
-| Fernsteuerung, CLI, MCP-Werkzeuge, Hilfe-Themen | `skills/formwerk-fern/SKILL.md` |
-| Release, Installer, Updater, nativer Kern bauen | `skills/formwerk-release/SKILL.md` |
+| Work off an issue or patrol round (worker): procedure, stop rules, checklist | `skills/formwerk-mitmachen/WORKER.md` |
+| PR, claim, review, CI, labels | `skills/formwerk-mitmachen/SKILL.md` |
+| New command, key, context bar, script help | `skills/formwerk-befehle/SKILL.md` |
+| New template (cell plugin) or change to Vase, Gridfinity, Drehknopf, Stapelboxen, Lochwand, Deko (`formwerk/plugins/`) | `skills/formwerk-plugins/SKILL.md` |
+| Built-in generator (Gehäuse, Scharnier, Bajonett, Magnet, Inlay, Text, Stempel, Eurorack) or the generator framework | `skills/formwerk-erzeuger/SKILL.md` |
+| UI, panels, colors, style tokens, texts | `skills/formwerk-oberflaeche/SKILL.md` |
+| Writing or running tests (unit, SSR UI, E2E) | `skills/formwerk-tests/SKILL.md` |
+| Remote control, CLI, MCP tools, help topics | `skills/formwerk-fern/SKILL.md` |
+| Release, installer, updater, building the native kernel | `skills/formwerk-release/SKILL.md` |

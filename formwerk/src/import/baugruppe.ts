@@ -14,6 +14,7 @@
 
 import type { Handle, Info, Matrix4 } from "../kern2/protokoll.ts";
 import { mal, starrInvers, type StepInstanz, type StepStruktur } from "./step-struktur.ts";
+import { tr } from "../sprache/sprache.ts";
 
 export interface BaugruppenTeil {
   handle: Handle;
@@ -103,7 +104,7 @@ export async function baugruppeZuordnen(
     let ok = true;
     for (const [i, x] of s.instanzen.entries()) {
       if (erste.has(x.definition)) continue;
-      if (erste.size % 25 === 0) fortschritt(`Baugruppe: Teil ${erste.size + 1} prüfen …`);
+      if (erste.size % 25 === 0) fortschritt(tr`Baugruppe: Teil ${erste.size + 1} prüfen …`);
       const inf = await info(handles[i]);
       if (passt(welt(x), new Ecken(inf, mindest)) === false) {
         ok = false;
@@ -125,7 +126,7 @@ export async function baugruppeZuordnen(
   const kern: { handle: Handle; info: Info; ecken: Ecken }[] = [];
   const raster = new Map<string, number[]>(); // Zelle → Indizes in kern
   for (const [j, h] of handles.entries()) {
-    if (j % 100 === 0) fortschritt(`Baugruppe: Körper ${j + 1} von ${handles.length} vermessen …`);
+    if (j % 100 === 0) fortschritt(tr`Baugruppe: Körper ${j + 1} von ${handles.length} vermessen …`);
     const inf = await info(h);
     const e = new Ecken(inf, mindest);
     kern.push({ handle: h, info: inf, ecken: e });

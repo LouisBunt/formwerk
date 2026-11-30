@@ -14,6 +14,7 @@ import { LineSegmentsGeometry } from "three/addons/lines/LineSegmentsGeometry.js
 import type { Matrix4, Netz, Tag, Vec3 } from "../../kern2/protokoll.ts";
 import type { Einpassen, Hervorhebung, KameraStand, Voreinstellung } from "./ansicht2.ts";
 import { cmTextStellen, linealTeilung } from "./lineal.ts";
+import { komma, tr } from "../../sprache/sprache.ts";
 
 export const AGENT_FARBE = 0x8b5cf6; // Claude-Violett (Live-Zeiger; die Schrittleiste nimmt dasselbe als --agent)
 export const SCHNITT_FARBE = 0xe8a33d; // Schnittflächen (gefüllt)
@@ -419,7 +420,7 @@ function linealZeichnen(ctx: Ctx, kw: KameraWahl, t: { x: number; y: number; w: 
   ctx.restore();
 }
 
-const zahl = (v: number) => String(Math.round(v * 100) / 100).replace(".", ",");
+const zahl = (v: number) => komma(String(Math.round(v * 100) / 100));
 
 // Hüllmaße je Objekt: Rahmen um die projizierte Hülle und „B × T × H mm“ darüber; Namen in die Mitte
 // Rahmen je Objekt in Kachel-Pixeln und seine Weltmaße – gemessen in der Lage der Aufnahme (Gelenk gedreht), bevor
@@ -487,7 +488,7 @@ function objekteBeschriften(ctx: Ctx, t: { x: number; y: number; w: number; h: n
 async function pngAus(leinwand: OffscreenCanvas | HTMLCanvasElement): Promise<Uint8Array> {
   const blob =
     leinwand instanceof HTMLCanvasElement
-      ? await new Promise<Blob>((ok, nein) => leinwand.toBlob((x) => (x ? ok(x) : nein(new Error("PNG ließ sich nicht erzeugen"))), "image/png"))
+      ? await new Promise<Blob>((ok, nein) => leinwand.toBlob((x) => (x ? ok(x) : nein(new Error(tr("PNG ließ sich nicht erzeugen")))), "image/png"))
       : await leinwand.convertToBlob({ type: "image/png" });
   return new Uint8Array(await blob.arrayBuffer());
 }
@@ -543,7 +544,7 @@ export async function pruefbildAufnehmen(z: PruefbildZugang, o: PruefbildOptione
     }
     sichtbar = [...z.objekte].filter(([, d]) => d.gruppe.visible && d.art !== "ebene").map(([id]) => id);
     const linienHv = o.hervorheben ? hervorhebungAnbringen(z, o.hervorheben, weg) : [];
-    if ((o.lineal || o.gitter) && o.projektion !== "ortho") warnungen.push("Lineal und Gitter gibt es nur in ortho – weggelassen");
+    if ((o.lineal || o.gitter) && o.projektion !== "ortho") warnungen.push(tr("Lineal und Gitter gibt es nur in ortho – weggelassen"));
     r.setPixelRatio(1);
     z.alleZeigen?.();
     for (let i = 0; i < o.kacheln.length; i++) {
@@ -601,7 +602,7 @@ export async function pruefbildAufnehmen(z: PruefbildZugang, o: PruefbildOptione
   // 2D: Trennlinien und Namen der Kacheln, Gitter, Lineal, Maße, Beschriftung
   const leinwand = typeof OffscreenCanvas !== "undefined" ? new OffscreenCanvas(b, h) : Object.assign(document.createElement("canvas"), { width: b, height: h });
   const ctx = leinwand.getContext("2d") as Ctx | null;
-  if (!ctx) throw new Error("Kein 2D-Kontext für das PNG");
+  if (!ctx) throw new Error(tr("Kein 2D-Kontext für das PNG"));
   ctx.putImageData(new ImageData(rgba, b, h), 0, 0);
   for (let i = 0; i < kacheln.length; i++) {
     const t = lagen[i]!;

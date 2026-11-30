@@ -8,6 +8,7 @@
 // FORMWERK_WILLKOMMEN=1 (nur mit FORMWERK_TEST): Willkommensschritt auch im Testmodus (e2e/willkommen.spec.ts) ·
 // FORMWERK_DIST=<ordner> lädt einen anderen Build (Proben: vite build --outDir …) · FORMWERK_UNSICHTBAR=1 +
 // FORMWERK_NUTZERDATEN + FORMWERK_FERN_SOCKET: eigene Fern-Instanz ohne Fenster (fernsteuerung.cjs).
+const { tr } = require("./sprache.cjs");
 
 const { app, BrowserWindow, dialog, ipcMain, protocol, session, shell } = require("electron");
 const fs = require("node:fs/promises");
@@ -39,6 +40,9 @@ const kernArgument = () => {
   return k ? [`--formwerk-kern=${k.slice(0, 12)}`] : [];
 };
 if ((TEST || UNSICHTBAR) && process.env.FORMWERK_NUTZERDATEN) app.setPath("userData", process.env.FORMWERK_NUTZERDATEN);
+// Sprache der Sitzung (1.3): steht fest, bevor ein Fenster oder Dialog Text braucht (electron/sprache.cjs)
+const sprache = require("./sprache.cjs");
+sprache.spracheBestimmen({ userData: app.getPath("userData"), test: TEST });
 // Die unsichtbare Instanz braucht beides eigen (protokoll.ts, „Instanzen“): ohne eigenen Ordner hinge sie an der
 // Sperre des sichtbaren Fensters (und holte es nach vorn), ohne eigenen Socket bände sie den Standard-Socket – andockende
 // Clients landeten dann bei ihr statt im sichtbaren Fenster, und dessen nächster Start bekäme keine Fernsteuerung.
@@ -66,7 +70,7 @@ const ERSTE_INSTANZ = !OHNE_ORDNER && !OHNE_SOCKET && app.requestSingleInstanceL
 // Kernprozess, Fenster oder Dateien anfasst – whenReady wird unten gar nicht erst angemeldet. Exit 0 heißt
 // „übergeben“; die Zeile auf stderr erklärt das (npm run dev beendet sonst kommentarlos auch Vite).
 if (OHNE_ORDNER || OHNE_SOCKET) {
-  const fehlt = [OHNE_ORDNER && "FORMWERK_NUTZERDATEN (eigener Nutzerordner)", OHNE_SOCKET && "FORMWERK_FERN_SOCKET (eigener Socket, absolut)"].filter(Boolean);
+  const fehlt = [OHNE_ORDNER && tr("FORMWERK_NUTZERDATEN (eigener Nutzerordner)"), OHNE_SOCKET && tr("FORMWERK_FERN_SOCKET (eigener Socket, absolut)")].filter(Boolean);
   console.error(`FORMWERK_UNSICHTBAR=1 braucht ${fehlt.join(" und ")} – Start abgebrochen`);
   app.exit(2);
 } else if (!ERSTE_INSTANZ) {
@@ -114,7 +118,7 @@ function vonUnsererSeite(frame) {
 }
 
 function pruefen(ereignis) {
-  if (!vonUnsererSeite(ereignis.senderFrame)) throw new Error("Anfrage von fremder Seite");
+  if (!vonUnsererSeite(ereignis.senderFrame)) throw new Error(tr("Anfrage von fremder Seite"));
 }
 
 // Dialog-Sperre im Fernbetrieb: Ein modaler Datei-Dialog, den ein Fernaufruf auslöst, hinge unsichtbar ewig bzw.
@@ -125,7 +129,7 @@ function pruefen(ereignis) {
 // die ein Fernbefehl auslöst.
 const dialogGesperrt = () => UNSICHTBAR;
 function dialogErlauben() {
-  if (dialogGesperrt()) throw new Error("Datei-Dialoge sind in der unsichtbaren Fern-Instanz gesperrt");
+  if (dialogGesperrt()) throw new Error(tr("Datei-Dialoge sind in der unsichtbaren Fern-Instanz gesperrt"));
 }
 
 let fenster = null;
@@ -151,20 +155,20 @@ const NEULADEN_FENSTER_MS = 60_000;
 const neuladen = { zeiten: [], lage: "oberflaeche", bericht: null, letzter: null, auftrag: 0 };
 // Gründe von render-process-gone in Worten (Fehlerseite, Meldung nach dem Neuladen)
 const ABSTURZ_GRUND = {
-  crashed: "abgestürzt",
-  "abnormal-exit": "unerwartet beendet",
-  killed: "von außen beendet",
-  oom: "zu wenig Arbeitsspeicher",
-  "launch-failed": "ließ sich nicht starten",
-  "integrity-failure": "Programmdateien beschädigt",
-  "memory-eviction": "vom System aus dem Speicher genommen",
+  crashed: tr("abgestürzt"),
+  "abnormal-exit": tr("unerwartet beendet"),
+  killed: tr("von außen beendet"),
+  oom: tr("zu wenig Arbeitsspeicher"),
+  "launch-failed": tr("ließ sich nicht starten"),
+  "integrity-failure": tr("Programmdateien beschädigt"),
+  "memory-eviction": tr("vom System aus dem Speicher genommen"),
 };
 // Auswege der Fehlerseite: Verweise, die will-navigate abfängt (.invalid gibt es nie im Netz, und zelle.cjs sperrt jede
 // Anfrage dorthin ohnehin)
 const FEHLERSEITE_AKTION = "https://formwerk.invalid/fehlerseite/";
 const html = (t) => String(t).replace(/[&<>"']/g, (z) => `&#${z.charCodeAt(0)};`);
 function fehlerseiteHtml(titel, satz) {
-  return `<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Formwerk</title><style>
+  return `<!doctype html><html lang="${sprache.sprache()}"><head><meta charset="utf-8"><title>Formwerk</title><style>
 :root { color-scheme: dark; }
 body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #0b0d10; color: #e6e7ea; font: 15px/1.55 system-ui, sans-serif; -webkit-app-region: drag; }
 main { max-width: 580px; padding: 32px; }
@@ -178,14 +182,14 @@ a:focus-visible { outline: 2px solid #a78bfa; outline-offset: 2px; }
 </style></head><body><main>
 <h1>${html(titel)}</h1>
 <p>${html(satz)}</p>
-<p>Deine Arbeit bis zur letzten automatischen Sicherung bleibt erhalten: beim nächsten Start bietet Formwerk sie zum Wiederherstellen an.</p>
-<nav><a class="primaer" href="${FEHLERSEITE_AKTION}neu">Noch einmal versuchen</a><a href="${FEHLERSEITE_AKTION}protokoll">Protokoll öffnen</a><a href="${FEHLERSEITE_AKTION}beenden">Beenden</a></nav>
+<p>${html(tr("Deine Arbeit bis zur letzten automatischen Sicherung bleibt erhalten: beim nächsten Start bietet Formwerk sie zum Wiederherstellen an."))}</p>
+<nav><a class="primaer" href="${FEHLERSEITE_AKTION}neu">${html(tr("Noch einmal versuchen"))}</a><a href="${FEHLERSEITE_AKTION}protokoll">${html(tr("Protokoll öffnen"))}</a><a href="${FEHLERSEITE_AKTION}beenden">${html(tr("Beenden"))}</a></nav>
 </main></body></html>`;
 }
-const absturzSeite = (text, mal) => fehlerseiteHtml("Die Oberfläche von Formwerk stürzt immer wieder ab", `Sie ist in kurzer Zeit ${mal}-mal ausgefallen, zuletzt: ${text}. Damit das nicht endlos so weitergeht, lädt Formwerk sie nicht mehr von selbst neu.`);
-const ladeSeite = (code) => fehlerseiteHtml("Die Oberfläche von Formwerk lässt sich nicht laden", `Das Laden ist gescheitert (${code}). Formwerk versucht es nicht von selbst noch einmal.`);
+const absturzSeite = (text, mal) => fehlerseiteHtml(tr("Die Oberfläche von Formwerk stürzt immer wieder ab"), tr`Sie ist in kurzer Zeit ${mal}-mal ausgefallen, zuletzt: ${text}. Damit das nicht endlos so weitergeht, lädt Formwerk sie nicht mehr von selbst neu.`);
+const ladeSeite = (code) => fehlerseiteHtml(tr("Die Oberfläche von Formwerk lässt sich nicht laden"), tr`Das Laden ist gescheitert (${code}). Formwerk versucht es nicht von selbst noch einmal.`);
 // Kurzer Grund eines gescheiterten loadURL (Electron hängt errno und code an den Fehler, z. B. -6 und ERR_FILE_NOT_FOUND)
-const ladeCode = (f) => (typeof f?.code === "string" && /^ERR_[A-Z0-9_]+$/.test(f.code) ? f.code : Number.isInteger(f?.errno) ? `Fehler ${f.errno}` : "Grund unbekannt");
+const ladeCode = (f) => (typeof f?.code === "string" && /^ERR_[A-Z0-9_]+$/.test(f.code) ? f.code : Number.isInteger(f?.errno) ? tr`Fehler ${f.errno}` : tr("Grund unbekannt"));
 const lebt = () => !beendet && !!fenster && !fenster.isDestroyed();
 
 // Lädt url ins Fenster (art: „oberflaeche“ | „fehlerseite“). Jeder Auftrag bekommt eine Nummer; es zählt nur der
@@ -199,7 +203,7 @@ const lebt = () => !beendet && !!fenster && !fenster.isDestroyed();
 // Absturz (er erledigt diesen Auftrag).
 function laden(url, art, { spaeter = false } = {}) {
   const nr = ++neuladen.auftrag;
-  const was = art === "fehlerseite" ? "Fehlerseite" : "Oberfläche";
+  const was = art === "fehlerseite" ? tr("Fehlerseite") : tr("Oberfläche");
   const los = () => {
     if (nr !== neuladen.auftrag || !lebt()) return;
     let versprechen;
@@ -222,9 +226,9 @@ function laden(url, art, { spaeter = false } = {}) {
 // Endgültig nicht geladen: statt der Oberfläche die Fehlerseite (bedienbar), statt der Fehlerseite das Hinweisfenster
 function ladenGescheitert(art, f) {
   const code = ladeCode(f);
-  if (art === "fehlerseite") return void hinweisZeigen(`Laden gescheitert, ${code}`);
+  if (art === "fehlerseite") return void hinweisZeigen(tr`Laden gescheitert, ${code}`);
   protokoll("[fenster]", `Oberfläche lässt sich nicht laden (${code}) – Fehlerseite`);
-  neuladen.letzter = { grund: "laden", text: "ließ sich nicht laden" };
+  neuladen.letzter = { grund: "laden", text: tr("ließ sich nicht laden") };
   fehlerseiteZeigen(ladeSeite(code));
 }
 function fehlerseiteZeigen(seite, { spaeter = false } = {}) {
@@ -277,9 +281,9 @@ async function hinweisZeigen(zuletzt) {
   const optionen = {
     type: "error",
     title: "Formwerk",
-    message: "Formwerk kann seine Oberfläche nicht mehr anzeigen",
-    detail: `Weder die Oberfläche noch die Fehlerseite lassen sich anzeigen (zuletzt: ${zuletzt}). Deine Arbeit bis zur letzten automatischen Sicherung bleibt erhalten: beim nächsten Start bietet Formwerk sie zum Wiederherstellen an.`,
-    buttons: ["Protokoll öffnen", "Beenden"],
+    message: tr("Formwerk kann seine Oberfläche nicht mehr anzeigen"),
+    detail: tr`Weder die Oberfläche noch die Fehlerseite lassen sich anzeigen (zuletzt: ${zuletzt}). Deine Arbeit bis zur letzten automatischen Sicherung bleibt erhalten: beim nächsten Start bietet Formwerk sie zum Wiederherstellen an.`,
+    buttons: [tr("Protokoll öffnen"), tr("Beenden")],
     defaultId: 1,
     cancelId: 1,
     noLink: true,
@@ -328,7 +332,7 @@ function fensterOeffnen() {
       sandbox: true,
       nodeIntegration: false,
       nodeIntegrationInSubFrames: false, // kein Preload in Zellen
-      additionalArguments: [...(TEST ? ["--formwerk-test"] : []), ...(TEST && process.env.FORMWERK_WILLKOMMEN === "1" ? ["--formwerk-willkommen"] : []), ...(UNSICHTBAR ? ["--formwerk-unsichtbar"] : []), ...(ohneNativ() ? ["--formwerk-ohne-nativ"] : kernArgument()), ...(OHNE_SANDBOX ? ["--formwerk-ohne-sandbox"] : [])],
+      additionalArguments: [...(TEST ? ["--formwerk-test"] : []), ...(TEST && process.env.FORMWERK_WILLKOMMEN === "1" ? ["--formwerk-willkommen"] : []), ...(UNSICHTBAR ? ["--formwerk-unsichtbar"] : []), ...(ohneNativ() ? ["--formwerk-ohne-nativ"] : kernArgument()), ...(OHNE_SANDBOX ? ["--formwerk-ohne-sandbox"] : []), `--formwerk-sprache=${sprache.sprache()}`],
       // Test: Software-WebGL ohne sichtbares Fenster muss trotzdem zeichnen. Fern: siehe FERN oben.
       backgroundThrottling: !(TEST || FERN),
     },
@@ -441,7 +445,7 @@ function hochfahren() {
     pruefen(e);
     if (TEST) return null; // E2E öffnet Dateien über die Test-Schnittstelle, nie über einen Dialog
     dialogErlauben();
-    const filter = art === "step" ? [{ name: "STEP", extensions: ["step", "stp"] }] : [{ name: "Formwerk-Projekt (3MF)", extensions: ["3mf"] }];
+    const filter = art === "step" ? [{ name: "STEP", extensions: ["step", "stp"] }] : [{ name: tr("Formwerk-Projekt (3MF)"), extensions: ["3mf"] }];
     const r = await dialog.showOpenDialog(fenster, { properties: ["openFile"], filters: filter, defaultPath: app.getPath("documents") });
     if (r.canceled || !r.filePaths[0]) return null;
     const pfad = r.filePaths[0];
@@ -455,7 +459,7 @@ function hochfahren() {
   const LESE_MAX = 64 * 1024 * 1024;
   const leseEndungen = (roh) => {
     const erlaubt = (Array.isArray(roh) ? roh : []).filter((x) => typeof x === "string").map((x) => x.toLowerCase()).filter((x) => LESE_ENDUNGEN.includes(x));
-    if (!erlaubt.length) throw new Error(`Endungen nicht erlaubt – möglich: ${LESE_ENDUNGEN.join(", ")}`);
+    if (!erlaubt.length) throw new Error(tr`Endungen nicht erlaubt – möglich: ${LESE_ENDUNGEN.join(", ")}`);
     return erlaubt;
   };
   ipcMain.handle("datei-waehlen", async (e, endungen, titel) => {
@@ -466,13 +470,13 @@ function hochfahren() {
     const r = await dialog.showOpenDialog(fenster, {
       title: typeof titel === "string" ? titel.slice(0, 200) : undefined,
       properties: ["openFile"],
-      filters: [{ name: "Bilder", extensions: erlaubt.map((x) => x.slice(1)) }],
+      filters: [{ name: tr("Bilder"), extensions: erlaubt.map((x) => x.slice(1)) }],
       defaultPath: app.getPath("pictures"),
     });
     if (r.canceled || !r.filePaths[0]) return null;
     const pfad = r.filePaths[0];
-    if (!erlaubt.includes(path.extname(pfad).toLowerCase())) throw new Error(`${path.basename(pfad)}: erlaubt sind ${erlaubt.join(", ")}`);
-    if ((await fs.stat(pfad)).size > LESE_MAX) throw new Error(`${path.basename(pfad)} ist größer als ${LESE_MAX / 1024 / 1024} MB`);
+    if (!erlaubt.includes(path.extname(pfad).toLowerCase())) throw new Error(tr`${path.basename(pfad)}: erlaubt sind ${erlaubt.join(", ")}`);
+    if ((await fs.stat(pfad)).size > LESE_MAX) throw new Error(tr`${path.basename(pfad)} ist größer als ${LESE_MAX / 1024 / 1024} MB`);
     return { name: path.basename(pfad), pfad, daten: new Uint8Array(await fs.readFile(pfad)) };
   });
   ipcMain.handle("datei-lesen", async (e, roh, endungen) => {
@@ -484,12 +488,14 @@ function hochfahren() {
     return { name: path.basename(g.pfad), pfad: g.pfad, daten: new Uint8Array(daten) };
   });
 
+  // Weitere Dateien eines Exports: dieselben Prüfungen wie „speichern“ (speicherZiel unten) – absolut, ohne Steuerzeichen,
+  // nur Exportformate (die Seite soll hierüber keine Skripte, Autostart-Einträge … anlegen können), nie in Formwerks
+  // eigene Ordner oder unter /proc, /sys, /dev, und der geprüfte echte Ordner bleibt derselbe bis zum Einsetzen
   ipcMain.handle("speichern-neu", async (e, pfad, daten) => {
     pruefen(e);
-    if (typeof pfad !== "string" || !path.isAbsolute(pfad)) throw new Error("Absoluter Exportpfad erforderlich");
-    // Nur Exportformate – die Seite soll hierüber keine beliebigen Dateien (Skripte, Autostart …) anlegen können
-    if (!EXPORT_ENDUNGEN.has(path.extname(pfad).toLowerCase())) throw new Error(`Keine Exportendung: ${path.extname(pfad) || "(keine)"}`);
-    return require("./export-speichern.cjs").speichernNeu(pfad, Buffer.from(daten));
+    const ziel = speicherZiel(pfad, EXPORT_ENDUNGEN);
+    await ordnerUnveraendert(ziel);
+    return require("./export-speichern.cjs").speichernNeu(ziel, Buffer.from(daten), { vorEinsetzen: () => ordnerUnveraendert(ziel) });
   });
 
   // „speichern“ schreibt Projekte und Exporte, sonst nichts – auch wenn die Oberfläche einmal fallen sollte, legt sie
@@ -516,23 +522,23 @@ function hochfahren() {
   };
   // Abgewiesen wird mit Grund und Eintrag im Protokoll – ein Versuch, so etwas zu schreiben, soll sich nachlesen lassen
   const abgewiesen = (text) => (protokoll("[speichern]", "abgewiesen:", text), new Error(text));
-  const gibtEsSchon = (ziel) => abgewiesen(`„${path.basename(ziel)}“ gibt es schon – im Dialog mit Endung wählen, um sie zu ersetzen. Nichts gespeichert.`);
+  const gibtEsSchon = (ziel) => abgewiesen(tr`„${path.basename(ziel)}“ gibt es schon – im Dialog mit Endung wählen, um sie zu ersetzen. Nichts gespeichert.`);
   // → der echte Zielpfad: der Elternordner ohne Verweise, darin der Name (ein Verweis an dieser Stelle wird ersetzt)
   function speicherZiel(roh, endungen) {
-    if (typeof roh !== "string") throw abgewiesen("Absoluter Speicherpfad erforderlich");
+    if (typeof roh !== "string") throw abgewiesen(tr("Absoluter Speicherpfad erforderlich"));
     // Ein Zeilenumbruch fälschte Protokollzeilen, NUL schneidet in Systemaufrufen ab (wie fern/pfade.cjs) – der Pfad
     // selbst kommt darum nicht in die Meldung
-    if (/[\u0000-\u001f\u007f]/.test(roh)) throw abgewiesen("Pfad enthält Steuerzeichen (etwa einen Zeilenumbruch) – nichts gespeichert");
-    if (!path.isAbsolute(roh)) throw abgewiesen("Absoluter Speicherpfad erforderlich");
+    if (/[\u0000-\u001f\u007f]/.test(roh)) throw abgewiesen(tr("Pfad enthält Steuerzeichen (etwa einen Zeilenumbruch) – nichts gespeichert"));
+    if (!path.isAbsolute(roh)) throw abgewiesen(tr("Absoluter Speicherpfad erforderlich"));
     const ziel = path.resolve(roh);
     const name = path.basename(ziel);
-    const nicht = (grund) => abgewiesen(`„${name}“ wurde nicht gespeichert: ${grund}.`);
+    const nicht = (grund) => abgewiesen(tr`„${name}“ wurde nicht gespeichert: ${grund}.`);
     const endung = path.extname(name).toLowerCase();
-    if (!endungen.has(endung)) throw nicht(`Formwerk speichert hier nur Projekte und Exporte (${[...endungen].join(", ")})${endung ? ` – nicht ${endung}` : " – der Name hat keine Endung"}`);
+    if (!endungen.has(endung)) throw nicht(tr`Formwerk speichert hier nur Projekte und Exporte (${[...endungen].join(", ")})${endung ? tr` – nicht ${endung}` : tr(" – der Name hat keine Endung")}`);
     const wirklich = path.join(echt(path.dirname(ziel)), name);
     const liegtIn = (orte) => orte.some((g) => darin(ziel, path.resolve(g)) || darin(wirklich, echt(g)));
-    if (liegtIn(IMMER_GESPERRT)) throw nicht("unter /proc, /sys und /dev speichert Formwerk nichts");
-    if (liegtIn(gesperrtFuerProjekte())) throw nicht("der Ordner gehört Formwerk selbst (Kern-Sitzung, Absturz-Berichte, Autosave)");
+    if (liegtIn(IMMER_GESPERRT)) throw nicht(tr("unter /proc, /sys und /dev speichert Formwerk nichts"));
+    if (liegtIn(gesperrtFuerProjekte())) throw nicht(tr("der Ordner gehört Formwerk selbst (Kern-Sitzung, Absturz-Berichte, Autosave)"));
     return wirklich;
   }
   // Node kennt kein openat(): der geprüfte Ordner muss vor dem Schreiben und unmittelbar vor dem Einsetzen noch derselbe
@@ -540,7 +546,7 @@ function hochfahren() {
   // es der Fehler selbst („den Ordner gibt es nicht (mehr)“).
   async function ordnerUnveraendert(ziel) {
     const ordner = path.dirname(ziel);
-    if ((await fs.realpath(ordner)) !== ordner) throw new Error(`der Ordner ${ordner} wurde während des Speicherns gegen einen Verweis getauscht`);
+    if ((await fs.realpath(ordner)) !== ordner) throw new Error(tr`der Ordner ${ordner} wurde während des Speicherns gegen einen Verweis getauscht`);
   }
 
   ipcMain.handle("speichern", async (e, vorschlag, daten, pfad, sicherungen) => {
@@ -682,6 +688,36 @@ function hochfahren() {
     return r;
   });
   // Hilfe → Protokoll öffnen
+  // Sprache (Einstellungen → Allgemein): Stand lesen, Wahl speichern (gilt nach dem Neustart), neu starten. Der
+  // Neustart schließt das Fenster auf dem üblichen Weg – mit der Nachfrage bei ungespeicherten Änderungen.
+  ipcMain.handle("sprache-stand", (e) => {
+    pruefen(e);
+    return sprache.stand();
+  });
+  ipcMain.handle("sprache-waehlen", (e, wahl) => {
+    pruefen(e);
+    return sprache.wahlSetzen(String(wahl));
+  });
+  // Neu gestartet wird erst, wenn die App wirklich beendet (will-quit) – bricht der Nutzer die Nachfrage zu
+  // Ungespeichertem ab, meldet die Oberfläche das (schliessen-abgebrochen), und der Neustart entfällt. Mehrfaches
+  // Klicken plant ihn nur einmal.
+  let neustartBeimBeenden = false;
+  app.on("will-quit", () => {
+    if (!neustartBeimBeenden) return;
+    neustartBeimBeenden = false;
+    const args = require("./updater.cjs").neustartArgs(process.argv);
+    app.relaunch({ ...(process.env.APPIMAGE && { execPath: process.env.APPIMAGE }), args });
+  });
+  ipcMain.on("schliessen-abgebrochen", (e) => {
+    if (vonUnsererSeite(e.senderFrame)) neustartBeimBeenden = false;
+  });
+  ipcMain.handle("app-neustart", (e) => {
+    pruefen(e);
+    if (TEST) return { ok: true };
+    neustartBeimBeenden = true;
+    if (fenster && !fenster.isDestroyed()) fenster.close();
+    return { ok: true };
+  });
   ipcMain.handle("protokoll-oeffnen", async (e) => {
     pruefen(e);
     return protokollZeigen();
@@ -757,7 +793,7 @@ function hochfahren() {
     const datei = path.join(ordner, `${roh}.3mf`);
     await atomar.atomarSchreiben(datei, Buffer.from(daten)); // der Slicer sieht nie eine halbe Datei
     const wahl = { wahl: String(einstellung?.wahl ?? ""), pfad: await eigenerSlicer() };
-    if (TEST) return `Testmodus, nicht gestartet: ${datei}`; // E2E: nie einen echten Slicer öffnen
+    if (TEST) return tr`Testmodus, nicht gestartet: ${datei}`; // E2E: nie einen echten Slicer öffnen
     return slicer.slicerStarten(datei, wahl, { protokoll, oeffnen: (d) => shell.openPath(d) });
   });
   // Einstellungen: was „Im Slicer öffnen“ starten würde (Name und Ort) oder null
@@ -767,10 +803,10 @@ function hochfahren() {
   });
   ipcMain.handle("slicer-eigen-waehlen", async (e) => {
     pruefen(e);
-    const r = await dialog.showOpenDialog(fenster, { title: "Slicer-Programm wählen", properties: ["openFile"], defaultPath: app.getPath("home") });
+    const r = await dialog.showOpenDialog(fenster, { title: tr("Slicer-Programm wählen"), properties: ["openFile"], defaultPath: app.getPath("home") });
     const p = r.canceled ? "" : (r.filePaths[0] ?? "");
     if (!p) return null;
-    if (!slicer.pfadGueltig(p)) throw new Error(`${p} ist keine ausführbare Datei`);
+    if (!slicer.pfadGueltig(p)) throw new Error(tr`${p} ist keine ausführbare Datei`);
     await atomar.atomarSchreiben(nutzerDatei("slicer.json"), JSON.stringify({ pfad: p }));
     return slicer.slicerFinden("eigen", p);
   });
@@ -787,15 +823,15 @@ function hochfahren() {
       .filter((f) => f && typeof f.name === "string" && Array.isArray(f.endungen))
       .map((f) => ({ name: f.name.slice(0, 80), extensions: f.endungen.filter((x) => IMPORT_ENDUNGEN.includes(x)).map((x) => x.slice(1)) }))
       .filter((f) => f.extensions.length);
-    filters.push({ name: "Alle Dateien", extensions: ["*"] });
-    const r = await dialog.showOpenDialog(fenster, { title: "Importieren", properties: ["openFile", "multiSelections"], filters, defaultPath: app.getPath("documents") });
+    filters.push({ name: tr("Alle Dateien"), extensions: ["*"] });
+    const r = await dialog.showOpenDialog(fenster, { title: tr("Importieren"), properties: ["openFile", "multiSelections"], filters, defaultPath: app.getPath("documents") });
     if (r.canceled || !r.filePaths.length) return null;
     const aus = [];
     for (const pfad of r.filePaths.slice(0, 100)) {
       try {
         const st = await fs.stat(pfad);
-        if (!st.isFile()) throw new Error("keine normale Datei");
-        if (st.size > IMPORT_MAX) throw new Error(`größer als ${IMPORT_MAX / 1024 / 1024} MB`);
+        if (!st.isFile()) throw new Error(tr("keine normale Datei"));
+        if (st.size > IMPORT_MAX) throw new Error(tr`größer als ${IMPORT_MAX / 1024 / 1024} MB`);
         aus.push({ name: path.basename(pfad), pfad, daten: new Uint8Array(await fs.readFile(pfad)) });
       } catch (x) {
         aus.push({ name: path.basename(pfad), pfad, fehler: x.message });
@@ -844,7 +880,7 @@ function hochfahren() {
 
   // Plugin-Regal (docs/plugins.md#verteilen): mitgelieferte (extraResources) und ~/Formwerk/Plugins, .fwplugin – electron/plugin-regal.cjs
   pluginRegal = require("./plugin-regal.cjs").regalAnmelden({
-    ipcMain, dialog, app, shell, fenster: () => fenster, pruefen, dialogErlauben, protokoll, TEST, UNSICHTBAR, nutzerDatei, umgebung: UMGEBUNG,
+    ipcMain, dialog, app, shell, fenster: () => fenster, pruefen, dialogErlauben, protokoll, TEST, UNSICHTBAR, nutzerDatei, umgebung: UMGEBUNG, ohneSandbox: OHNE_SANDBOX,
     mitgeliefertOrdner: app.isPackaged ? path.join(process.resourcesPath, "plugins") : path.join(__dirname, "..", "plugins"),
   });
 

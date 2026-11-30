@@ -10,6 +10,7 @@
 
 import { z } from "zod";
 import { istListenJson, kanonischesJson, LISTEN_JSON_GRENZE, listenJson } from "../daten/schema.ts";
+import { tr } from "../sprache/sprache.ts";
 
 export { istListenJson, kanonischesJson, LISTEN_JSON_GRENZE };
 
@@ -30,44 +31,44 @@ const istObjekt = (x: unknown): x is Record<string, unknown> => typeof x === "ob
 // erst das Runden auf 6 Nachkommastellen den Inhalt ungültig macht (r = 1e-7 > 0 wird 0): gespeichert wird nur, was
 // sich auch wieder lesen lässt.
 export function listeSchreiben<T extends ListenInhalt>(def: ListenDef<T>, wert: T): string {
-  if (Object.hasOwn(wert, "v")) throw new Error("Liste: der Inhalt darf kein eigenes „v“ haben – die Version setzt listeSchreiben");
+  if (Object.hasOwn(wert, "v")) throw new Error(tr("Liste: der Inhalt darf kein eigenes „v“ haben – die Version setzt listeSchreiben"));
   const r = def.schema.safeParse(wert);
-  if (!r.success) throw new Error(`Liste: ${r.error.issues[0]?.message ?? "ungültig"}`);
+  if (!r.success) throw new Error(tr`Liste: ${r.error.issues[0]?.message ?? tr("ungültig")}`);
   const text = listenJson({ ...(r.data as ListenInhalt), v: def.version });
   const zurueck = listeLesen(def, text);
-  if (!zurueck.ok) throw new Error(`${zurueck.grund} (nach dem Runden auf 6 Nachkommastellen)`);
+  if (!zurueck.ok) throw new Error(tr`${zurueck.grund} (nach dem Runden auf 6 Nachkommastellen)`);
   return text;
 }
 
 // JSON-Text lesen: prüfen, ältere Versionen migrieren. Eine neuere Version ist „nur lesbar“ (nurLesen).
 export function listeLesen<T extends ListenInhalt>(def: ListenDef<T>, text: string): ListenLesen<T> {
-  if (text.length * 3 > LISTEN_JSON_GRENZE && new TextEncoder().encode(text).length > LISTEN_JSON_GRENZE) return { ok: false, grund: `Liste über ${LISTEN_JSON_GRENZE / 1024} KB` };
+  if (text.length * 3 > LISTEN_JSON_GRENZE && new TextEncoder().encode(text).length > LISTEN_JSON_GRENZE) return { ok: false, grund: tr`Liste über ${LISTEN_JSON_GRENZE / 1024} KB` };
   let roh: unknown;
   try {
     roh = JSON.parse(text);
   } catch {
-    return { ok: false, grund: "Liste: kein gültiges JSON" };
+    return { ok: false, grund: tr("Liste: kein gültiges JSON") };
   }
-  if (!istObjekt(roh)) return { ok: false, grund: "Liste: JSON-Objekt {\"v\": …} erwartet" };
+  if (!istObjekt(roh)) return { ok: false, grund: tr("Liste: JSON-Objekt {\"v\": …} erwartet") };
   const v = roh.v;
-  if (!Number.isInteger(v) || (v as number) < 1) return { ok: false, grund: "Liste: Version v (ganze Zahl ≥ 1) fehlt" };
+  if (!Number.isInteger(v) || (v as number) < 1) return { ok: false, grund: tr("Liste: Version v (ganze Zahl ≥ 1) fehlt") };
   const { v: _v, ...inhalt } = roh;
   void _v;
-  if ((v as number) > def.version) return { ok: false, grund: `Liste aus einer neueren Formwerk-Version (v${v}, diese kennt v${def.version}) – nur lesbar`, nurLesen: true };
+  if ((v as number) > def.version) return { ok: false, grund: tr`Liste aus einer neueren Formwerk-Version (v${v}, diese kennt v${def.version}) – nur lesbar`, nurLesen: true };
   let aktuell: ListenInhalt = inhalt;
   const migriert = (v as number) < def.version;
   if (migriert) {
-    if (!def.migrieren) return { ok: false, grund: `Liste v${v} lässt sich nicht nach v${def.version} umrechnen` };
+    if (!def.migrieren) return { ok: false, grund: tr`Liste v${v} lässt sich nicht nach v${def.version} umrechnen` };
     try {
       aktuell = def.migrieren(inhalt, v as number);
     } catch (e) {
-      return { ok: false, grund: `Liste v${v} → v${def.version}: ${e instanceof Error ? e.message : String(e)}` };
+      return { ok: false, grund: tr`Liste v${v} → v${def.version}: ${e instanceof Error ? e.message : String(e)}` };
     }
   }
   const r = def.schema.safeParse(aktuell);
   if (!r.success) {
     const i = r.error.issues[0];
-    return { ok: false, grund: `Liste: ${i?.path.length ? `${i.path.join(".")}: ` : ""}${i?.message ?? "ungültig"}` };
+    return { ok: false, grund: tr`Liste: ${i?.path.length ? `${i.path.join(".")}: ` : ""}${i?.message ?? tr("ungültig")}` };
   }
   return { ok: true, wert: r.data, migriert };
 }

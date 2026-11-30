@@ -61,6 +61,7 @@ import { kollisionAnmelden } from "../werkzeuge/kollision.ts";
 import { updaterAnmelden } from "./update.ts";
 import { hilfeAnmelden } from "./hilfe/zustand.ts";
 import { einstellungenZeigen } from "./tastatur.ts";
+import { tr } from "../sprache/sprache.ts";
 
 katalogAnmelden();
 grundwerkzeugeAnmelden();
@@ -120,7 +121,7 @@ async function kernHolen(): Promise<{ kern: PortKern; art: "nativ" | "wasm" }> {
       const kern = await kernStarten().catch(async (e) => {
         if (!nativErwartet) throw e;
         console.warn(`Die schnelle Berechnung startet nicht, die eingebaute übernimmt: ${e instanceof Error ? e.message : e}`); // ins Protokoll
-        meldung.value = { text: "Die schnelle Berechnung startet nicht – Formwerk rechnet mit der eingebauten weiter, das ist langsamer.", art: "info" };
+        meldung.value = { text: tr("Die schnelle Berechnung startet nicht – Formwerk rechnet mit der eingebauten weiter, das ist langsamer."), art: "info" };
         art = "wasm";
         return wasmKernStarten();
       });
@@ -134,7 +135,7 @@ const { kern, art } = await kernHolen();
 kern.onNeustart = () => {
   // nativ: der Host kam neu – was dabei nicht zurückkam, meldet berechnung.ts gleich danach (und leert die Caches);
   // nach „Neu starten“ von Hand war nichts abgestürzt, dann sagt berechnung.ts „wurde neu gestartet“
-  if (!neustartVonHand()) meldung.value = { text: "Die Berechnung war abgestürzt und ist neu gestartet – deine Teile sind wiederhergestellt.", art: "info" };
+  if (!neustartVonHand()) meldung.value = { text: tr("Die Berechnung war abgestürzt und ist neu gestartet – deine Teile sind wiederhergestellt."), art: "info" };
 };
 kern.onSpeicherKnapp = (text) => {
   meldung.value = { text, art: "fehler" };

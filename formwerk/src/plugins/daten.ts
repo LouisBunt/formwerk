@@ -3,13 +3,15 @@
 // Wer so etwas ungeprüft ausschreibt (JSON.stringify, String() einer Liste oder einer riesigen Ganzzahl), hält den Kern
 // an, und keine Frist greift. Darum hier: Text nur aus einfachen Werten, Größen nur mit begrenzter Arbeit.
 
+import { tr } from "../sprache/sprache.ts";
+
 type Feld = Record<string, unknown>;
 
 // Text aus der Zelle für eine Meldung. Nur Text, Zahl, Wahrheitswert und null/undefined werden zu Text: String() einer
 // Liste schriebe sie ganz aus (auch Array(1e9) oder vierzigmal [x, x] ineinander), String() einer riesigen Ganzzahl
 // (BigInt, über den Port übertragbar) rechnete erst alle Dezimalstellen aus
 export const kurzText = (w: unknown, laenge: number): string =>
-  typeof w === "string" ? w.slice(0, laenge) : typeof w === "number" || typeof w === "boolean" || w === null || w === undefined ? String(w).slice(0, laenge) : "(kein Text)";
+  typeof w === "string" ? w.slice(0, laenge) : typeof w === "number" || typeof w === "boolean" || w === null || w === undefined ? String(w).slice(0, laenge) : tr("(kein Text)");
 
 const DATEN_TIEFE = 32; // wie der Vermittler (GRENZEN.tiefe)
 

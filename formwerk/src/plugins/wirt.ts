@@ -25,6 +25,7 @@ import { konsoleFehler, konsoleSchreiben } from "./konsole.ts";
 import { kurzText } from "./daten.ts";
 import { zellenBefehlFuer, zellenPluginAnmelden } from "./bruecke.ts";
 import { type Beschreibung, Leitung, type LeitungOptionen, MITGELIEFERT_RAHMEN, type PluginBau, PluginFehler, type PluginPlan, type RufOptionen } from "./leitung.ts";
+import { tr } from "../sprache/sprache.ts";
 
 export interface ZellenPlugin {
   /** Kennung des Plugins – wird zum Host der Zelle (app://zelle-<id>), außer bei mitgelieferten (zellenHost). */
@@ -57,7 +58,7 @@ export interface ZellenOptionen {
 }
 
 const ID = /^[a-z0-9](?:[a-z0-9-]{0,55}[a-z0-9])?$/;
-const ID_TEXT = "Die Kennung eines Plugins besteht aus Kleinbuchstaben, Ziffern und Bindestrichen.";
+const ID_TEXT = tr("Die Kennung eines Plugins besteht aus Kleinbuchstaben, Ziffern und Bindestrichen.");
 
 /** Host der gemeinsamen Zelle der mitgelieferten Plugins (wie electron/zelle.cjs; scripts/zelle-gemeinsam-test.ts hält beide gleich). */
 export const GEMEINSAMER_HOST = "zelle--mitgeliefert";
@@ -77,7 +78,7 @@ class Tot extends Error {}
 
 const mitFrist = <T>(p: Promise<T>, ms: number): Promise<T> =>
   new Promise((ja, nein) => {
-    const uhr = setTimeout(() => nein(new Zeit("Zeitüberschreitung")), ms);
+    const uhr = setTimeout(() => nein(new Zeit(tr("Zeitüberschreitung"))), ms);
     p.then(
       (w) => (clearTimeout(uhr), ja(w)),
       (e) => (clearTimeout(uhr), nein(e)),
@@ -187,21 +188,21 @@ export class Zelle {
    * Plugins – bei einem mitgelieferten scheitert der Tausch, ohne dass sich etwas ändert.
    */
   async codeTauschen(code: string): Promise<readonly Beschreibung[]> {
-    if (this.zu) throw new PluginFehler(`„${this.plugin.name}“ wurde beendet.`, { code: "gestoert" });
+    if (this.zu) throw new PluginFehler(tr`„${this.plugin.name}“ wurde beendet.`, { code: "gestoert" });
     // Mitgelieferte laufen im gemeinsamen Host und mit den Rechten des Pakets: fremder Code kommt dort nie hinein. Die
     // Autorenschleife gilt nur für Plugins im Plugin-Ordner – ein gleichnamiges lädt regal.ts als eigenes Plugin neu.
-    if (this.host === GEMEINSAMER_HOST || this.plugin.mitgeliefert === true) throw new PluginFehler(`„${this.plugin.name}“ ist mitgeliefert – sein Code lässt sich nicht austauschen.`);
+    if (this.host === GEMEINSAMER_HOST || this.plugin.mitgeliefert === true) throw new PluginFehler(tr`„${this.plugin.name}“ ist mitgeliefert – sein Code lässt sich nicht austauschen.`);
     // Ein Start mit dem bisherigen Code läuft noch (zweites Speichern kurz hintereinander): erst abwarten – sonst endete
     // sein Worker hier, und der Start, auf den dieser Tausch gleich wartet, käme nie an
     if (this.start) await this.start.catch(() => {});
-    if (this.zu) throw new PluginFehler(`„${this.plugin.name}“ wurde beendet.`, { code: "gestoert" });
+    if (this.zu) throw new PluginFehler(tr`„${this.plugin.name}“ wurde beendet.`, { code: "gestoert" });
     const vorher = { code: this.code, starts: this.starts };
     this.code = code;
     this.stand++;
     this.starts = [];
     const alt = this.leitung;
     this.leitung = null;
-    alt?.schliessen(`„${this.plugin.name}“ wird neu geladen.`, "abgebrochen");
+    alt?.schliessen(tr`„${this.plugin.name}“ wird neu geladen.`, "abgebrochen");
     this.workerEnde();
     try {
       return await this.beschreibungen();
@@ -223,7 +224,7 @@ export class Zelle {
   }
 
   private verbunden(): Promise<Leitung> {
-    if (this.zu) return Promise.reject(new PluginFehler(`„${this.plugin.name}“ wurde beendet.`, { code: "gestoert" }));
+    if (this.zu) return Promise.reject(new PluginFehler(tr`„${this.plugin.name}“ wurde beendet.`, { code: "gestoert" }));
     if (this.leitung && !this.leitung.geschlossen) return Promise.resolve(this.leitung);
     return (this.start ??= this.starten().finally(() => {
       this.start = null;
@@ -231,17 +232,17 @@ export class Zelle {
   }
 
   private async starten(): Promise<Leitung> {
-    if (this.zu) throw new PluginFehler(`„${this.plugin.name}“ wurde beendet.`, { code: "gestoert" });
+    if (this.zu) throw new PluginFehler(tr`„${this.plugin.name}“ wurde beendet.`, { code: "gestoert" });
     const jetzt = Date.now();
     this.starts = this.starts.filter((t) => jetzt - t < 60_000);
-    if (this.starts.length >= this.zeiten.starts) throw new PluginFehler(`„${this.plugin.name}“ ist gestört: das Plugin musste zu oft neu gestartet werden.`, { code: "gestoert" });
+    if (this.starts.length >= this.zeiten.starts) throw new PluginFehler(tr`„${this.plugin.name}“ ist gestört: das Plugin musste zu oft neu gestartet werden.`, { code: "gestoert" });
     this.starts.push(jetzt);
     for (let versuch = 0; ; versuch++) {
       try {
         if (!this.steuer || !(await this.lebt())) await this.rahmenStarten();
         return await this.laden();
       } catch (e) {
-        if (!(e instanceof Tot) || versuch > 0) throw e instanceof Tot ? new PluginFehler(`Die Zelle für „${this.plugin.name}“ startet nicht.`, { code: "gestoert" }) : e;
+        if (!(e instanceof Tot) || versuch > 0) throw e instanceof Tot ? new PluginFehler(tr`Die Zelle für „${this.plugin.name}“ startet nicht.`, { code: "gestoert" }) : e;
         this.rahmenWeg(); // die Seite der Zelle antwortet nicht mehr: ein frischer iframe, ein zweiter Versuch
       }
     }
@@ -250,7 +251,7 @@ export class Zelle {
   private async rahmenStarten(): Promise<void> {
     this.rahmenWeg();
     // Inzwischen beendet (Ausschalten während eines Starts): keinen neuen Rahmen anlegen, der dann verwaist läge
-    if (this.zu) throw new PluginFehler(`„${this.plugin.name}“ wurde beendet.`, { code: "gestoert" });
+    if (this.zu) throw new PluginFehler(tr`„${this.plugin.name}“ wurde beendet.`, { code: "gestoert" });
     const rahmen = document.createElement("iframe");
     rahmen.setAttribute("sandbox", "allow-scripts");
     rahmen.setAttribute("aria-hidden", "true");
@@ -278,7 +279,7 @@ export class Zelle {
       await mitFrist(da, this.zeiten.da);
     } catch {
       if (this.rahmen === rahmen) this.rahmenWeg();
-      throw new PluginFehler(`Die Zelle für „${this.plugin.name}“ startet nicht.`, { code: "gestoert" });
+      throw new PluginFehler(tr`Die Zelle für „${this.plugin.name}“ startet nicht.`, { code: "gestoert" });
     } finally {
       this.da = null;
     }
@@ -295,7 +296,7 @@ export class Zelle {
       // Mitgelieferte: eine Absage des Kerns beim Bau steht wie bei einem eingebauten Befehl da (ohne Stelle)
       kernFehlerOhneOrt: this.plugin.mitgeliefert === true,
     });
-    this.beiWorkerFehler = (text) => leitung.schliessen(`„${this.plugin.name}“ startet nicht: ${text}`);
+    this.beiWorkerFehler = (text) => leitung.schliessen(tr`„${this.plugin.name}“ startet nicht: ${text}`);
     let erzeuger: readonly Beschreibung[];
     try {
       steuer.postMessage({ art: "laden", code: this.code }, [kanal.port2]);
@@ -305,7 +306,7 @@ export class Zelle {
       if (e instanceof Zeit) {
         if (!(await this.lebt())) throw new Tot();
         this.workerEnde();
-        const f = new PluginFehler(`„${this.plugin.name}“ startet nicht: keine Anmeldung nach ${Math.round(this.zeiten.bereit / 1000)} s.`);
+        const f = new PluginFehler(tr`„${this.plugin.name}“ startet nicht: keine Anmeldung nach ${Math.round(this.zeiten.bereit / 1000)} s.`);
         konsoleFehler(this.plugin.id, "start", f);
         throw f;
       }
@@ -320,7 +321,7 @@ export class Zelle {
       leitung.schliessen();
       this.workerEnde();
       // „anders“: der Code meldet andere Erzeuger an (Autorenschleife: neue Parameter) – dann ganz neu laden, kein Fehler
-      throw new PluginFehler(this.zu ? `„${this.plugin.name}“ wurde beendet.` : `„${this.plugin.name}“ meldet nach dem Neustart andere Erzeuger an.`, { code: this.zu ? "gestoert" : "anders" });
+      throw new PluginFehler(this.zu ? tr`„${this.plugin.name}“ wurde beendet.` : tr`„${this.plugin.name}“ meldet nach dem Neustart andere Erzeuger an.`, { code: this.zu ? "gestoert" : "anders" });
     }
     this.erzeuger = erzeuger;
     this.abdruck = abdruck;
@@ -333,7 +334,7 @@ export class Zelle {
     if (this.leitung === leitung) this.leitung = null;
     this.workerEnde();
     console.warn(`Plugin „${this.plugin.name}“ gestört (${art}): ${text}`);
-    konsoleSchreiben(this.plugin.id, { art: "stoerung", text: `Gestört (${art}): ${text}` });
+    konsoleSchreiben(this.plugin.id, { art: "stoerung", text: tr`Gestört (${art}): ${text}` });
   }
 
   private workerEnde(): void {
@@ -426,13 +427,13 @@ export async function pluginLaden(plugin: ZellenPlugin, o: ZellenOptionen = {}):
   pluginEntladen(plugin.id);
   // Was jetzt noch unter dieser Id angemeldet ist, ist ein eingebautes Plugin (src/plugins/mitgeliefert.ts):
   // registriere gäbe sonst still dessen Abmelden zurück, und das nächste Entladen würfe das eingebaute hinaus
-  if (angemeldetePlugins().some((p) => p.id === plugin.id)) throw new PluginFehler(`Die Kennung „${plugin.id}“ gehört einem eingebauten Plugin – ein Zell-Plugin braucht eine eigene.`, { code: "vergeben" });
+  if (angemeldetePlugins().some((p) => p.id === plugin.id)) throw new PluginFehler(tr`Die Kennung „${plugin.id}“ gehört einem eingebauten Plugin – ein Zell-Plugin braucht eine eigene.`, { code: "vergeben" });
   const zelle = await zelleStarten(plugin, plugin.mitgeliefert ? { ...o, grenzen: { ...MITGELIEFERT_RAHMEN.grenzen, ...o.grenzen }, fristen: { ...MITGELIEFERT_RAHMEN.fristen, ...o.fristen } } : o);
   try {
     const abmelden = await zellenPluginAnmelden(zelle);
     if (zellen.get(plugin.id) !== zelle) {
       abmelden(); // inzwischen ersetzt oder beendet
-      throw new PluginFehler(`„${plugin.name}“ wurde beendet.`, { code: "gestoert" });
+      throw new PluginFehler(tr`„${plugin.name}“ wurde beendet.`, { code: "gestoert" });
     }
     geladen.set(plugin.id, abmelden);
   } catch (e) {
@@ -478,7 +479,7 @@ declare global {
 
 const noetig = (id: string): Zelle => {
   const z = zellen.get(id);
-  if (!z) throw new Error(`Zelle „${id}“ läuft nicht`);
+  if (!z) throw new Error(tr`Zelle „${id}“ läuft nicht`);
   return z;
 };
 

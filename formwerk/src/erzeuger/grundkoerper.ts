@@ -11,13 +11,14 @@ import type { Ebene, Handle, KernV2, Matrix4, Primitiv, Vec3 } from "../kern2/pr
 import { einheit, kreuz, laenge, mal, minus, punkt } from "../werkzeuge/mathe.ts";
 import { erzeugerAnmelden, erzeugerDef } from "./registry.ts";
 import type { BauErgebnis, BauOptionen, BeliebigerErzeuger, Bezug, ErzeugerDef, Fragen } from "./typen.ts";
+import { gebiet, tr } from "../sprache/sprache.ts";
 
 const MASS_MAX = 10000; // mm – nur gegen Unsinn
-const mass = (name: string) => z.number({ error: `${name}: Zahl erwartet` }).positive(`${name} muss größer als 0 sein`).max(MASS_MAX, `${name} höchstens ${MASS_MAX} mm`);
+const mass = (name: string) => z.number({ error: tr`${name}: Zahl erwartet` }).positive(tr`${name} muss größer als 0 sein`).max(MASS_MAX, tr`${name} höchstens ${MASS_MAX} mm`);
 
-export const QuaderSchema = z.object({ breite: mass("Breite"), tiefe: mass("Tiefe"), hoehe: mass("Höhe") });
-export const ZylinderSchema = z.object({ radius: mass("Radius"), hoehe: mass("Höhe") });
-export const KugelSchema = z.object({ radius: mass("Radius") });
+export const QuaderSchema = z.object({ breite: mass(tr("Breite")), tiefe: mass(tr("Tiefe")), hoehe: mass(tr("Höhe")) });
+export const ZylinderSchema = z.object({ radius: mass(tr("Radius")), hoehe: mass(tr("Höhe")) });
+export const KugelSchema = z.object({ radius: mass(tr("Radius")) });
 export type QuaderParameter = z.infer<typeof QuaderSchema>;
 export type ZylinderParameter = z.infer<typeof ZylinderSchema>;
 export type KugelParameter = z.infer<typeof KugelSchema>;
@@ -74,7 +75,7 @@ const teil = (name: string, handle: number, bezuege: Bezug[] = []): BauErgebnis 
   info: [],
   hinweise: [],
 });
-const zahl = (v: number) => v.toLocaleString("de-DE", { maximumFractionDigits: 3 });
+const zahl = (v: number) => v.toLocaleString(gebiet(), { maximumFractionDigits: 3 });
 // Ein Grundkörper als Teil im Teil-Cache des Laufs (gleiche Maße: kein Kernaufruf)
 const grundTeil = (kern: KernV2, o: BauOptionen, def: Primitiv) =>
   o.cache.teil(`grundkoerper:${JSON.stringify(def)}`, async (h) => {
@@ -87,18 +88,18 @@ export const QUADER: ErzeugerDef<QuaderParameter, QuaderParameter> = {
   art: "quader",
   version: 1,
   befehl: QUADER_BEFEHL,
-  name: "Quader",
+  name: tr("Quader"),
   schema: QuaderSchema,
   vorgaben: () => ({ breite: 20, tiefe: 20, hoehe: 10 }),
   plan: plan(QuaderSchema),
   bauen: async (kern, p, o) => {
     const h = await grundTeil(kern, o, { art: "quader", ecke: [-p.breite / 2, -p.tiefe / 2, 0], groesse: [p.breite, p.tiefe, p.hoehe] });
-    return teil("Quader", h, await bezuegeFinden(kern, h, quaderRahmen(p), o.signal));
+    return teil(tr("Quader"), h, await bezuegeFinden(kern, h, quaderRahmen(p), o.signal));
   },
   fragen: (p): Fragen => ({
-    hinweis: "Quader – Maße ändern, Enter übernimmt (die Mitte der Grundfläche bleibt)",
-    felder: [feld("breite", "Breite"), feld("tiefe", "Tiefe"), feld("hoehe", "Höhe")],
-    info: [{ name: "Volumen", wert: `${zahl((p.breite * p.tiefe * p.hoehe) / 1000)} cm³` }],
+    hinweis: tr("Quader – Maße ändern, Enter übernimmt (die Mitte der Grundfläche bleibt)"),
+    felder: [feld("breite", tr("Breite")), feld("tiefe", tr("Tiefe")), feld("hoehe", tr("Höhe"))],
+    info: [{ name: tr("Volumen"), wert: `${zahl((p.breite * p.tiefe * p.hoehe) / 1000)} cm³` }],
   }),
   masse: { x: { param: "breite", faktor: 1 }, y: { param: "tiefe", faktor: 1 }, z: { param: "hoehe", faktor: 1 } },
   rollen: ["unten", "oben", "vorne", "hinten", "links", "rechts"],
@@ -108,7 +109,7 @@ export const ZYLINDER: ErzeugerDef<ZylinderParameter, ZylinderParameter> = {
   art: "zylinder",
   version: 2,
   befehl: ZYLINDER_BEFEHL,
-  name: "Zylinder",
+  name: tr("Zylinder"),
   schema: ZylinderSchema,
   vorgaben: () => ({ radius: 5, hoehe: 10 }),
   plan: plan(ZylinderSchema),
@@ -116,11 +117,11 @@ export const ZYLINDER: ErzeugerDef<ZylinderParameter, ZylinderParameter> = {
     const h = await grundTeil(kern, o, { art: "zylinder", basis: [0, 0, 0], achse: [0, 0, 1], radius: p.radius, hoehe: p.hoehe });
     const bezuege = await bezuegeFinden(kern,h,zylinderRahmen(p),o.signal);
     for (const f of (await kern.anfrage("info",{handle:h},{signal:o.signal})).flaechen) if (f.typ === "zylinder") bezuege.push({rolle:"mantel",tag:f.tag,rahmen:{ursprung:f.mitte,u:[1,0,0],v:[0,0,1]}});
-    return teil("Zylinder", h, bezuege);
+    return teil(tr("Zylinder"), h, bezuege);
   },
   fragen: (p): Fragen => ({
-    hinweis: "Zylinder – Maße ändern, Enter übernimmt (die Mitte der Grundfläche bleibt)",
-    felder: [feld("radius", "Radius"), feld("hoehe", "Höhe")],
+    hinweis: tr("Zylinder – Maße ändern, Enter übernimmt (die Mitte der Grundfläche bleibt)"),
+    felder: [feld("radius", tr("Radius")), feld("hoehe", tr("Höhe"))],
     info: [{ name: "Ø", wert: `${zahl(2 * p.radius)} mm` }],
   }),
   // Breite und Tiefe sind der Durchmesser: Radius ändert sich um die Hälfte (x und y gekoppelt)
@@ -132,18 +133,18 @@ export const KUGEL: ErzeugerDef<KugelParameter, KugelParameter> = {
   art: "kugel",
   version: 2,
   befehl: KUGEL_BEFEHL,
-  name: "Kugel",
+  name: tr("Kugel"),
   schema: KugelSchema,
   vorgaben: () => ({ radius: 10 }),
   plan: plan(KugelSchema),
   bauen: async (kern,p,o) => {
     const h = await grundTeil(kern,o,{art:"kugel",mitte:[0,0,0],radius:p.radius});
     const info = await kern.anfrage("info",{handle:h},{signal:o.signal});
-    return teil("Kugel",h,info.flaechen.map((f) => ({rolle:"kugel",tag:f.tag,rahmen:{ursprung:f.mitte,u:[1,0,0],v:[0,1,0]}})));
+    return teil(tr("Kugel"),h,info.flaechen.map((f) => ({rolle:"kugel",tag:f.tag,rahmen:{ursprung:f.mitte,u:[1,0,0],v:[0,1,0]}})));
   },
   fragen: (p): Fragen => ({
-    hinweis: "Kugel – Radius ändern, Enter übernimmt (die Mitte bleibt)",
-    felder: [feld("radius", "Radius")],
+    hinweis: tr("Kugel – Radius ändern, Enter übernimmt (die Mitte bleibt)"),
+    felder: [feld("radius", tr("Radius"))],
     info: [{ name: "Ø", wert: `${zahl(2 * p.radius)} mm` }],
   }),
   masse: { x: { param: "radius", faktor: 0.5 }, y: { param: "radius", faktor: 0.5 }, z: { param: "radius", faktor: 0.5 } },

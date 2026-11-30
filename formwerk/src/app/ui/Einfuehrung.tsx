@@ -13,6 +13,7 @@ import { TOUR, tourLage } from "../hilfe/tour.ts";
 import { tourBeenden, tourSchritt } from "../hilfe/zustand.ts";
 import { HilfeText } from "./Hilfe.tsx";
 import { tasteAnzeige } from "./ReglerPanel.tsx";
+import { tr } from "../../sprache/sprache.ts";
 
 // Erstes sichtbare Element der Ziele: mit Fläche, nicht versteckt, und sein Mittelpunkt liegt im Fenster und gehört dort
 // wirklich zu ihm – nicht zu einer Leiste, die es verdeckt, und nicht zum Rand seiner rollenden Spalte. Tour, Übungskarte
@@ -119,13 +120,13 @@ export function Einfuehrung() {
         class="tour-karte"
         role="dialog"
         aria-modal="true"
-        aria-label={`Einführung, Schritt ${i + 1} von ${TOUR.length}`}
+        aria-label={tr`Einführung, Schritt ${i + 1} von ${TOUR.length}`}
         data-testid="tour-karte"
         style={lage ? { left: `${lage.x}px`, top: `${lage.y}px` } : { visibility: "hidden" }}
       >
         <div class="tour-zaehler">
           <span>
-            Einführung · {i + 1} / {TOUR.length}
+            {tr("Einführung ·")} {i + 1} / {TOUR.length}
           </span>
           <span class="tour-punkte" aria-hidden="true">
             {TOUR.map((t, j) => (
@@ -139,16 +140,16 @@ export function Einfuehrung() {
         </p>
         <div class="tour-knoepfe">
           <button type="button" class="tour-ueberspringen" data-testid="tour-ueberspringen" onClick={tourBeenden}>
-            {letzter ? "Schließen" : "Überspringen"}
+            {letzter ? tr("Schließen") : tr("Überspringen")}
           </button>
           <span class="tour-platz" />
           {i > 0 && (
             <button type="button" data-testid="tour-zurueck" onClick={() => (tourSchritt.value = i - 1)}>
-              Zurück
+              {tr("Zurück")}
             </button>
           )}
           <button type="button" class="primaer tour-weiter" data-testid="tour-weiter" onClick={() => (letzter ? tourBeenden() : (tourSchritt.value = i + 1))}>
-            {letzter ? "Fertig" : "Weiter"}
+            {letzter ? tr("Fertig") : tr("Weiter")}
           </button>
         </div>
       </div>
@@ -163,7 +164,7 @@ export function LeerHinweis() {
   const hilfe = tastenFuer(bel, "hilfe.zeigen").map(tasteAnzeige)[0];
   return (
     <div class="leer-start2" data-testid="leer-hinweis">
-      <div>Leere Szene</div>
+      <div>{tr("Leere Szene")}</div>
       <div class="klein">
         {suchen.length > 0 && (
           <span data-testid="leer-suche">
@@ -173,13 +174,13 @@ export function LeerHinweis() {
                 <kbd>{t}</kbd>
               </span>
             ))}{" "}
-            Befehl suchen …
+            {tr("Befehl suchen …")}
           </span>
         )}
         {hilfe && (
           <span>
             {" "}
-            · <kbd>{hilfe}</kbd> Hilfe
+            · <kbd>{hilfe}</kbd> {tr("Hilfe")}
           </span>
         )}{" "}
         · {PRESET_NAMEN[einstellungen.value.maus].text}

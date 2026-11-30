@@ -8,6 +8,7 @@ import type { z } from "zod";
 import type { Handle, Matrix4, Tag } from "../kern2/protokoll.ts";
 import type { Gruppe, Komponente, NetzRef, Objekt, ShapeRef, Variable } from "../daten/schema.ts";
 import type { Rezept } from "../daten/rezept.ts";
+import { tr } from "../sprache/sprache.ts";
 
 // Netz eines Netzkörpers (Objektart „netz“) im Speicher: Punkte (x, y, z je Punkt, körperlokal) und Dreiecke
 // (3 Indizes je Dreieck). Unveränderlich wie alles in der Szene – neue Daten heißen neues Objekt; die Arrays
@@ -135,7 +136,7 @@ export const verbundKarte = (_s: Szene): Map<string, string[]> => new Map();
 
 export function aendern<T extends SzObjekt>(s: Szene, id: string, f: (o: T) => T): Szene {
   const o = s.objekte.get(id) as T | undefined;
-  if (!o) throw new Error(`Objekt ${id} gibt es nicht`);
+  if (!o) throw new Error(tr`Objekt ${id} gibt es nicht`);
   return mitObjekt(s, f(o));
 }
 

@@ -15,6 +15,7 @@
 import type { Matrix4, Vec3 } from "../kern2/protokoll.ts";
 import { flachMatrix } from "./ablage.ts";
 import type { Einlage } from "./schema.ts";
+import { tr } from "../sprache/sprache.ts";
 
 // Was exportEinheiten von einem Szene-Objekt liest (SzObjekt erfüllt es)
 export interface EinheitObjekt {
@@ -105,7 +106,7 @@ export function exportEinheiten(objekte: ReadonlyMap<string, EinheitObjekt>, o: 
       }
       start.add(x.id);
     }
-    if (inlays.length) hinweise.push(`${inlays.length === 1 ? "1 Inlay" : `${inlays.length} Inlays`} nicht exportiert – sie liegen in ihrer Tasche; zum Exportieren auswählen`);
+    if (inlays.length) hinweise.push(tr`${inlays.length === 1 ? "1 Inlay" : tr`${inlays.length} Inlays`} nicht exportiert – sie liegen in ihrer Tasche; zum Exportieren auswählen`);
   }
 
   // Starre Einheiten zusammenhalten
@@ -123,8 +124,8 @@ export function exportEinheiten(objekte: ReadonlyMap<string, EinheitObjekt>, o: 
     }
     glieder.set(eid, teile);
   }
-  if (platzhalter.size) hinweise.push(`${platzhalter.size} Platzhalter nicht exportiert – Armierungsstäbe sind Halbzeug, kein Druckteil`);
-  if (versteckt.length) hinweise.push(`Ausgeblendet, aber Teil einer starren Einheit und darum mit exportiert: ${versteckt.map((n) => `„${n}“`).join(", ")}`);
+  if (platzhalter.size) hinweise.push(tr`${platzhalter.size} Platzhalter nicht exportiert – Armierungsstäbe sind Halbzeug, kein Druckteil`);
+  if (versteckt.length) hinweise.push(tr`Ausgeblendet, aber Teil einer starren Einheit und darum mit exportiert: ${versteckt.map((n) => `„${n}“`).join(", ")}`);
 
   const einheiten: ExportEinheitPlan[] = [];
   for (const [eid, teile] of glieder) {
@@ -136,7 +137,7 @@ export function exportEinheiten(objekte: ReadonlyMap<string, EinheitObjekt>, o: 
       if (!w) continue;
       if (!oben) (oben = w), (obenVon = t);
       else if (w[0] * oben[0] + w[1] * oben[1] + w[2] * oben[2] < 1 - 1e-6) {
-        hinweise.push(`Einheit „${erstes.name}“: Teile mit verschiedener Richtung „oben“ – es gilt die von „${objekte.get(obenVon!)!.name}“`);
+        hinweise.push(tr`Einheit „${erstes.name}“: Teile mit verschiedener Richtung „oben“ – es gilt die von „${objekte.get(obenVon!)!.name}“`);
         break;
       }
     }

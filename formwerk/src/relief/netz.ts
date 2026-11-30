@@ -12,6 +12,8 @@
 //
 // Dreiecke: 4·(nx+1)·(ny+1) oben + 3 je Randabschnitt (2 Wand, 1 Boden) bei 2·(nx+1) + 2·(ny+1) Abschnitten.
 
+import { tr } from "../sprache/sprache.ts";
+
 export const dreieckeZahl = (nx: number, ny: number): number => 4 * (nx + 1) * (ny + 1) + 6 * (nx + ny + 2);
 
 // Gitterkoordinaten einer Achse: 0, Pixelmitten (k − ½)·p, n·p
@@ -33,8 +35,8 @@ export interface Oberflaeche {
 }
 
 export function oberflaeche(h: ArrayLike<number>, nx: number, ny: number, pX: number, pY = pX): Oberflaeche {
-  if (!(nx >= 1 && ny >= 1) || h.length !== nx * ny) throw new RangeError(`Höhenfeld ${nx} × ${ny} passt nicht zu ${h.length} Werten`);
-  if (!(pX > 0 && pY > 0)) throw new RangeError(`Pixelgröße muss positiv sein (${pX} × ${pY})`);
+  if (!(nx >= 1 && ny >= 1) || h.length !== nx * ny) throw new RangeError(tr`Höhenfeld ${nx} × ${ny} passt nicht zu ${h.length} Werten`);
+  if (!(pX > 0 && pY > 0)) throw new RangeError(tr`Pixelgröße muss positiv sein (${pX} × ${pY})`);
   const bx = nx + 2, by = ny + 2, cx = nx + 1, cy = ny + 1;
   const z = new Float64Array(bx * by);
   for (let l = 0; l < by; l++) {
@@ -115,6 +117,6 @@ export function hoehenfeldNetz(h: ArrayLike<number>, nx: number, ny: number, pX:
     dreieck(au, b, a);
     dreieck(mitte, bu, au); // Boden, Normale −z
   }
-  if (t !== ix.length) throw new Error(`Relief-Netz: ${t / 3} statt ${ix.length / 3} Dreiecke`);
+  if (t !== ix.length) throw new Error(tr`Relief-Netz: ${t / 3} statt ${ix.length / 3} Dreiecke`);
   return { positionen: pos, indizes: ix };
 }

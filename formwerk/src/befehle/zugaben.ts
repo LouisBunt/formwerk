@@ -6,21 +6,22 @@
 import type { Zugabe } from "../daten/normteile.ts";
 import { STARTWERTE } from "../daten/startwerte.ts";
 import type { Feld } from "./rahmen.ts";
+import { komma, tr } from "../sprache/sprache.ts";
 
-export const ABSCHNITT_PASSUNG = "Passung";
-export const ABSCHNITT_ZUGABEN = "Zugaben";
+export const ABSCHNITT_PASSUNG = tr("Passung");
+export const ABSCHNITT_ZUGABEN = tr("Zugaben");
 // eingeklappt, solange der Nutzer sie nicht aufklappt
 export const EINKLAPPBAR: readonly string[] = Object.freeze([ABSCHNITT_PASSUNG, ABSCHNITT_ZUGABEN]);
 
 export const ZUGABE_FELD: Readonly<Record<keyof Zugabe, { id: string; name: string }>> = Object.freeze({
-  loch: { id: "zugabeLoch", name: "Loch" },
-  kopf: { id: "zugabeKopf", name: "Senkung" },
-  kopfTiefe: { id: "zugabeKopfTiefe", name: "Senkungstiefe" },
-  sechskant: { id: "zugabeSechskant", name: "Sechskant" },
-  mutterTiefe: { id: "zugabeMutterTiefe", name: "Muttertiefe" },
-  einschmelz: { id: "zugabeEinschmelz", name: "Einschmelz" },
-  kernloch: { id: "zugabeKernloch", name: "Kernloch" },
-  opferschicht: { id: "zugabeOpferschicht", name: "Opferschicht" },
+  loch: { id: "zugabeLoch", name: tr("Loch") },
+  kopf: { id: "zugabeKopf", name: tr("Senkung") },
+  kopfTiefe: { id: "zugabeKopfTiefe", name: tr("Senkungstiefe") },
+  sechskant: { id: "zugabeSechskant", name: tr("Sechskant") },
+  mutterTiefe: { id: "zugabeMutterTiefe", name: tr("Muttertiefe") },
+  einschmelz: { id: "zugabeEinschmelz", name: tr("Einschmelz") },
+  kernloch: { id: "zugabeKernloch", name: tr("Kernloch") },
+  opferschicht: { id: "zugabeOpferschicht", name: tr("Opferschicht") },
 });
 export const ZUGABE_GRENZEN: readonly [number, number] = [-1, 2];
 
@@ -40,4 +41,4 @@ export function spielFeld(id: string, name: string, startwert: number, min: numb
 }
 
 // Zahl kurz und deutsch („0,25“)
-export const mmText = (x: number): string => String(Math.round(x * 1000) / 1000).replace(".", ",");
+export const mmText = (x: number): string => komma(String(Math.round(x * 1000) / 1000));

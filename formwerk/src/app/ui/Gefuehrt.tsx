@@ -43,8 +43,9 @@ import { hatPanel, ReglerPanel } from "./ReglerPanel.tsx";
 import { ART_NAME, objektWaehlen, panelAnforderung, useAuswahlObjekt, useGesamtGroesse, zahl } from "./Seiten.tsx";
 import { Wortmarke } from "./Wortmarke.tsx";
 import { AlltagZeile } from "./werkzeugzeile.tsx";
+import { tr } from "../../sprache/sprache.ts";
 
-const FERN_SPERRE = "Gesperrt, solange ein Terminal-/MCP-Client einen Befehl bedient – erst Esc";
+const FERN_SPERRE = tr("Gesperrt, solange ein Terminal-/MCP-Client einen Befehl bedient – erst Esc");
 const fern = () => aktiv.value?.quelle === "fern";
 // Beschreibung eines Befehls in Alltagssprache (befehle/alltag.ts), undefined ohne Befehl
 const beschreibungDa = (b: Befehl | undefined) => (b ? beschreibungIn(b, "gefuehrt") : undefined);
@@ -141,7 +142,7 @@ export function KopfGefuehrt() {
         <Wortmarke />
         <span class="gf-projekt" data-testid="projektname">
           {projektName.value}
-          {ungespeichert.value && <span class="ungespeichert" title={`Nicht gespeichert (${kuerzel("datei.speichern") || "Strg+S"})`}> ●</span>}
+          {ungespeichert.value && <span class="ungespeichert" title={tr`Nicht gespeichert (${kuerzel("datei.speichern") || "Strg+S"})`}> ●</span>}
         </span>
       </span>
       <label class="gf-suche">
@@ -149,8 +150,8 @@ export function KopfGefuehrt() {
         <input
           data-testid="gf-suche"
           data-befehl-suche
-          placeholder="Was möchtest du machen? Zum Beispiel „Loch für M3-Schraube“"
-          aria-label="Was möchtest du machen?"
+          placeholder={tr("Was möchtest du machen? Zum Beispiel „Loch für M3-Schraube“")}
+          aria-label={tr("Was möchtest du machen?")}
           autocomplete="off"
           onClick={() => (sucheOffen.value = true)}
           onInput={(e) => {
@@ -165,14 +166,14 @@ export function KopfGefuehrt() {
         <span class="gf-menueleiste">
           <Menueleiste />
         </span>
-        <button class={`gf-knopf${auf ? " an" : ""}`} data-testid="kopf-menue" aria-expanded={auf} title="Menü (Datei, Bearbeiten, Ansicht, Hilfe)" onClick={() => menueUmschalten(auf)}>
-          ☰ Menü
+        <button class={`gf-knopf${auf ? " an" : ""}`} data-testid="kopf-menue" aria-expanded={auf} title={tr("Menü (Datei, Bearbeiten, Ansicht, Hilfe)")} onClick={() => menueUmschalten(auf)}>
+          {tr("☰ Menü")}
         </button>
-        <button class="gf-knopf" data-testid="rueckgaengig" data-befehl="bearbeiten.rueckgaengig" disabled={!kannZurueck.value || f} onClick={rueckgaengig} title={f ? FERN_SPERRE : schrittName.value.zurueck ? `Rückgängig: ${schrittName.value.zurueck}` : "Rückgängig"}>
-          ↶ Rückgängig
+        <button class="gf-knopf" data-testid="rueckgaengig" data-befehl="bearbeiten.rueckgaengig" disabled={!kannZurueck.value || f} onClick={rueckgaengig} title={f ? FERN_SPERRE : schrittName.value.zurueck ? tr`Rückgängig: ${schrittName.value.zurueck}` : tr("Rückgängig")}>
+          {tr("↶ Rückgängig")}
         </button>
         <button class={`gf-knopf${hilfeOffen.value ? " an" : ""}`} data-testid="gf-hilfe" data-befehl="hilfe.zeigen" data-hilfe-knopf aria-expanded={!!hilfeOffen.value} onClick={() => (hilfeOffen.value ? hilfeSchliessen() : hilfeZeigen())}>
-          ? Hilfe
+          {tr("? Hilfe")}
         </button>
         <Fensterknoepfe />
       </span>
@@ -235,7 +236,7 @@ export function NaechsterSchritt() {
   if (h)
     return (
       <div class="gf-schritt" data-testid="naechster-schritt" ref={karte} onClickCapture={nurEinKlick}>
-        <span class="gf-label akzent">NÄCHSTER SCHRITT</span>
+        <span class="gf-label akzent">{tr("NÄCHSTER SCHRITT")}</span>
         <span class="gf-schritt-titel" data-testid="naechster-schritt-titel">{h.titel}</span>
         <span class="gf-schritt-text">{h.text}</span>
         <button class="knopf-primaer gf-schritt-knopf" data-testid="naechster-schritt-knopf" disabled={fern()} title={fern() ? FERN_SPERRE : undefined} onClick={() => hinweisBeheben(h)}>
@@ -247,7 +248,7 @@ export function NaechsterSchritt() {
   const k = v.knopf;
   return (
     <div class="gf-schritt" data-testid="naechster-schritt" ref={karte} onClickCapture={nurEinKlick}>
-      <span class="gf-label akzent">NÄCHSTER SCHRITT</span>
+      <span class="gf-label akzent">{tr("NÄCHSTER SCHRITT")}</span>
       <span class="gf-schritt-titel" data-testid="naechster-schritt-titel">{v.titel}</span>
       <span class="gf-schritt-text">{v.text}</span>
       {k && (
@@ -255,8 +256,8 @@ export function NaechsterSchritt() {
           {k.name}
         </button>
       )}
-      <button class="gf-knopf" data-testid="naechster-schritt-weg" title="Diesen Vorschlag ausblenden, bis sich etwas ändert" onClick={() => (weggeklickt.value = vorschlagSchluessel(v, lage))}>
-        Nicht jetzt
+      <button class="gf-knopf" data-testid="naechster-schritt-weg" title={tr("Diesen Vorschlag ausblenden, bis sich etwas ändert")} onClick={() => (weggeklickt.value = vorschlagSchluessel(v, lage))}>
+        {tr("Nicht jetzt")}
       </button>
     </div>
   );
@@ -269,7 +270,7 @@ export function WasTun() {
   const liste = kontextWerkzeuge(auswahlLage(z, art), alleBefehle(), anordnungAktiv.value).slice(0, TUN_MAX);
   return (
     <div class="gf-block" data-testid="was-tun" onClickCapture={nurEinKlick}>
-      <span class="gf-label">WAS MÖCHTEST DU TUN?</span>
+      <span class="gf-label">{tr("WAS MÖCHTEST DU TUN?")}</span>
       <div class="gf-liste">
         {liste.map((b) => (
           <AlltagZeile key={b.id} b={b} testid={`gf-${b.id}`} />
@@ -293,7 +294,7 @@ export function FertigeTeile() {
   const rest = alle.length - sichtbar.length;
   return (
     <div class="gf-block" data-testid="fertige-teile" onClickCapture={nurEinKlick}>
-      <span class="gf-label">FERTIGE TEILE</span>
+      <span class="gf-label">{tr("FERTIGE TEILE")}</span>
       <div class="gf-chips">
         {sichtbar.map((b) => (
           <button key={b.id} class="gf-chip" data-testid={`fertig-${b.id}`} data-befehl={b.id} title={beschreibungDa(b)} onClick={() => void nutzerStarten(b.id)}>
@@ -306,7 +307,7 @@ export function FertigeTeile() {
             data-testid="fertige-mehr"
             onClick={() => ((sucheNurBausteine.value = true), (sucheOffen.value = true))}
           >
-            + {rest} weitere
+            {tr`+ ${rest} weitere`}
           </button>
         )}
       </div>
@@ -324,22 +325,22 @@ export function DeinTeil() {
   let art = "";
   let masse: Vec3 | null = null;
   if (teile > 0) {
-    name = `${teile} ${z.auswahl.teile[0].art === "kante" ? (teile === 1 ? "Kante" : "Kanten") : teile === 1 ? "Fläche" : "Flächen"}`;
-    art = "gewählt";
+    name = `${teile} ${z.auswahl.teile[0].art === "kante" ? (teile === 1 ? tr("Kante") : tr("Kanten")) : teile === 1 ? tr("Fläche") : tr("Flächen")}`;
+    art = tr("gewählt");
   } else if (id) {
-    name = o?.name ?? "Gezeichnete Fläche"; // eine Region – so heißt sie nur in der Werkstatt (befehle/woerter.ts)
-    art = o ? ART_NAME[o.art] : "Fläche";
+    name = o?.name ?? tr("Gezeichnete Fläche"); // eine Region – so heißt sie nur in der Werkstatt (befehle/woerter.ts)
+    art = o ? ART_NAME[o.art] : tr("Fläche");
     masse = groesse;
   } else if (n > 1) {
-    name = `${n} Teile`;
-    art = "gewählt";
+    name = tr`${n} Teile`;
+    art = tr("gewählt");
     masse = gesamt;
   }
   return (
     <section class="gf-teil" data-testid="dein-teil">
-      <span class="gf-label">DEIN TEIL</span>
+      <span class="gf-label">{tr("DEIN TEIL")}</span>
       {name === "" ? (
-        <span class="gf-leer" data-testid="dein-teil-leer">Noch nichts gewählt – klick ein Teil im Modell an.</span>
+        <span class="gf-leer" data-testid="dein-teil-leer">{tr("Noch nichts gewählt – klick ein Teil im Modell an.")}</span>
       ) : (
         <>
           <div class="gf-teil-kopf">
@@ -348,7 +349,7 @@ export function DeinTeil() {
           </div>
           {masse && (
             <div class="gf-kacheln" data-testid="dein-teil-masse">
-              {(["Breite", "Tiefe", "Höhe"] as const).map((l, i) => (
+              {([tr("Breite"), tr("Tiefe"), tr("Höhe")] as const).map((l, i) => (
                 <span key={l} class="gf-kachel">
                   <span class="gf-kachel-name">{l}</span>
                   <span class="gf-kachel-wert">{zahl(masse![i])} mm</span>
@@ -358,9 +359,9 @@ export function DeinTeil() {
           )}
           {id && info && (info.volumen > 0 || info.flaeche > 0) && (
             <span class="gf-teil-zeile" data-testid="dein-teil-volumen">
-              {info.volumen > 0 && `Volumen ${zahl(info.volumen / 1000, 1)} cm³`}
+              {info.volumen > 0 && tr`Volumen ${zahl(info.volumen / 1000, 1)} cm³`}
               {info.volumen > 0 && info.flaeche > 0 && " · "}
-              {info.flaeche > 0 && `Oberfläche ${zahl(info.flaeche / 100, 0)} cm²`}
+              {info.flaeche > 0 && tr`Oberfläche ${zahl(info.flaeche / 100, 0)} cm²`}
             </span>
           )}
         </>
@@ -373,9 +374,9 @@ export function HinweiseListe() {
   const liste = useHinweise();
   return (
     <section class="gf-hinweise" data-testid="hinweise">
-      <span class="gf-label">HINWEISE</span>
+      <span class="gf-label">{tr("HINWEISE")}</span>
       {liste.length === 0 ? (
-        <span class="gf-keine" data-testid="keine-hinweise"><span class="gf-punkt ok" />Keine Hinweise</span>
+        <span class="gf-keine" data-testid="keine-hinweise"><span class="gf-punkt ok" />{tr("Keine Hinweise")}</span>
       ) : (
         <div class="gf-liste-hinweise">
           {liste.map((h) => (
@@ -384,7 +385,7 @@ export function HinweiseListe() {
               <span class="gf-hinweis-text">{h.text}</span>
               {h.aktion && (
                 <button class="gf-beheben" data-testid={`beheben-${h.id}`} disabled={fern()} title={fern() ? FERN_SPERRE : h.aktion.name} onClick={() => hinweisBeheben(h)}>
-                  Beheben
+                  {tr("Beheben")}
                 </button>
               )}
             </div>
@@ -405,11 +406,11 @@ export function BefehlPanel() {
 export function StatusGefuehrt() {
   return (
     <footer class="status2 gf-status" data-testid="gf-status">
-      <span>Klick: auswählen</span>
+      <span>{tr("Klick: auswählen")}</span>
       <span data-testid="maushilfe">{PRESET_NAMEN[einstellungen.value.maus].text}</span>
       <SkizzenStatus />
       <FernStatus />
-      <span class="rechts">{einstellungen.value.einheit === "zoll" ? "Alles in Zoll" : "Alles in Millimetern"}</span>
+      <span class="rechts">{einstellungen.value.einheit === "zoll" ? tr("Alles in Zoll") : tr("Alles in Millimetern")}</span>
     </footer>
   );
 }
@@ -462,7 +463,7 @@ export function Pins() {
             <span class="pin-text">{h.text}</span>
             {h.aktion && (
               <button class="pin-beheben" data-testid={`pin-beheben-${h.id}`} disabled={fern()} onClick={() => hinweisBeheben(h)}>
-                Beheben ›
+                {tr("Beheben ›")}
               </button>
             )}
           </div>

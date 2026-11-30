@@ -15,6 +15,7 @@
 // (wie fill in SVG). Ergebnis in Normalform (kontur2d.ts ausRingen).
 
 import { ausRingen, type FuellRegel, type Kontur2D, KonturFehler, type P2, SEHNEN_TOLERANZ, sehnenAnzahl } from "./kontur2d.ts";
+import { tr } from "../sprache/sprache.ts";
 
 export const SVG_STELLEN = 4; // Nachkommastellen beim Schreiben (= Raster der Kontur2D)
 const SKALA = 10 ** SVG_STELLEN;
@@ -33,9 +34,9 @@ export interface SvgLeseOptionen {
 // ── Schreiben ───────────────────────────────────────────────────────────────
 /** Zahl mit höchstens 4 Nachkommastellen, ohne überflüssige Nullen und ohne „-0“ (gleiche Zahl ⇒ gleicher Text). */
 export function svgZahl(v: number): string {
-  if (!Number.isFinite(v)) throw new KonturFehler(`Ungültige Koordinate ${v}`);
+  if (!Number.isFinite(v)) throw new KonturFehler(tr`Ungültige Koordinate ${v}`);
   const g = Math.round(v * SKALA);
-  if (!Number.isSafeInteger(g)) throw new KonturFehler(`Koordinate ${v} liegt außerhalb des Rechenbereichs`);
+  if (!Number.isSafeInteger(g)) throw new KonturFehler(tr`Koordinate ${v} liegt außerhalb des Rechenbereichs`);
   if (g === 0) return "0";
   const a = Math.abs(g);
   const ganz = Math.floor(a / SKALA), rest = a % SKALA;
@@ -71,13 +72,13 @@ const istLeer = (c: number) => c === 32 || c === 9 || c === 10 || c === 12 || c 
 
 /** Pfadtext → Teilpfade als Sehnenzüge (für Umrisse oder Striche; svgLesen füllt sie). */
 export function svgZuege(d: string, o: { toleranz?: number } = {}): SvgZug[] {
-  if (typeof d !== "string") throw new KonturFehler("SVG-Pfad muss Text sein");
+  if (typeof d !== "string") throw new KonturFehler(tr("SVG-Pfad muss Text sein"));
   const tol = o.toleranz ?? SEHNEN_TOLERANZ;
-  if (!(tol > 0 && Number.isFinite(tol))) throw new KonturFehler("Die Sehnentoleranz muss eine Zahl größer als 0 sein");
+  if (!(tol > 0 && Number.isFinite(tol))) throw new KonturFehler(tr("Die Sehnentoleranz muss eine Zahl größer als 0 sein"));
   const n = d.length;
   let i = 0;
   const fehler = (was: string): never => {
-    throw new KonturFehler(`SVG-Pfad: ${was} an Stelle ${i + 1}`);
+    throw new KonturFehler(tr`SVG-Pfad: ${was} an Stelle ${i + 1}`);
   };
   const leer = () => {
     while (i < n && istLeer(d.charCodeAt(i))) i++;
@@ -98,17 +99,17 @@ export function svgZuege(d: string, o: { toleranz?: number } = {}): SvgZug[] {
     leer();
     ZAHL.lastIndex = i;
     const m = ZAHL.exec(d);
-    if (!m) fehler(i < n ? `Zahl erwartet statt „${d[i]}“` : "Zahl erwartet, Pfad endet");
+    if (!m) fehler(i < n ? tr`Zahl erwartet statt „${d[i]}“` : tr("Zahl erwartet, Pfad endet"));
     i = ZAHL.lastIndex;
     const v = Number(m![0]);
-    if (!Number.isFinite(v)) fehler(`Zahl „${m![0]}“ ist zu groß`);
+    if (!Number.isFinite(v)) fehler(tr`Zahl „${m![0]}“ ist zu groß`);
     trenner();
     return v;
   };
   const flagge = (): boolean => {
     leer();
     const c = d[i];
-    if (c !== "0" && c !== "1") fehler("Bogen-Flag 0 oder 1 erwartet");
+    if (c !== "0" && c !== "1") fehler(tr("Bogen-Flag 0 oder 1 erwartet"));
     i++;
     trenner();
     return c === "1";
@@ -165,7 +166,7 @@ export function svgZuege(d: string, o: { toleranz?: number } = {}): SvgZug[] {
   };
   const sehnen = (m: number) => {
     const z = Math.max(1, Math.ceil(m - 1e-9));
-    if (!(z <= MAX_SEHNEN)) fehler(`Kurve ist für die Sehnentoleranz ${tol} zu groß`);
+    if (!(z <= MAX_SEHNEN)) fehler(tr`Kurve ist für die Sehnentoleranz ${tol} zu groß`);
     return z;
   };
   const bogen = (rx: number, ry: number, grad: number, gross: boolean, positiv: boolean, p1: P2) => {
@@ -179,13 +180,13 @@ export function svgZuege(d: string, o: { toleranz?: number } = {}): SvgZug[] {
   while (i < n) {
     const c = d[i];
     if (BEFEHLE.includes(c)) {
-      if (befehl === null && c !== "M" && c !== "m") fehler("Ein Pfad muss mit M beginnen");
+      if (befehl === null && c !== "M" && c !== "m") fehler(tr("Ein Pfad muss mit M beginnen"));
       befehl = c;
       i++;
       trenner();
-    } else if (befehl === null) fehler("Ein Pfad muss mit M beginnen");
-    else if (befehl === "Z" || befehl === "z") fehler(`unerwartetes Zeichen „${c}“ nach Z`);
-    else if (!zahlFolgt()) fehler(`unerwartetes Zeichen „${c}“`);
+    } else if (befehl === null) fehler(tr("Ein Pfad muss mit M beginnen"));
+    else if (befehl === "Z" || befehl === "z") fehler(tr`unerwartetes Zeichen „${c}“ nach Z`);
+    else if (!zahlFolgt()) fehler(tr`unerwartetes Zeichen „${c}“`);
     // sonst: implizite Wiederholung des letzten Befehls (nach M/m als L/l, siehe unten)
     const b: string = befehl!;
     const rel = b === b.toLowerCase() && b !== "z";

@@ -32,10 +32,11 @@ import type { Matrix4, Vec3 } from "../kern2/protokoll.ts";
 import { lochSystem, type Segment, UEBERSTAND, werkzeuge as lochWerkzeuge } from "./bohrgeometrie.ts";
 import { verschiebung } from "./mathe.ts";
 import type { Werkzeug } from "./werkzeugbau.ts";
+import { tr } from "../sprache/sprache.ts";
 
 export const EURORACK_ART = "eurorack-panel";
 export const EURORACK_BEFEHL = "druck.eurorack";
-export const EURORACK_NAME = "Eurorack-Panel";
+export const EURORACK_NAME = tr("Eurorack-Panel");
 
 // ── Rack (Quellen: Doepfer A-100, sdiy.info; dazu Erfahrungswerte für gedruckte Panels) ─────────────────────────
 
@@ -51,7 +52,7 @@ export const RUND_UNTER = 15; // unter 15 mm Breite ein rundes Loch, mittig
 export const SCHIENEN_ZONE = 8.0; // lichte Weite 112,5 zwischen den Schienen
 export const PLATINEN_ZONE = 10.25; // sdiy.info: Platine ≤ 108 hoch – nur Warnung
 export const SCHRAUBKOPF_FREI = 7.0; // DIN 7985 M3 dk 5,6 + Spiel (Erfahrungswert, nur Warnung)
-export const SCHRAUBE_TEXT = "M3×8 Linsenkopf + Vierkantmutter DIN 562"; // Mutter 5,5 × 1,8 im Schienenkanal (Lippe 2,0)
+export const SCHRAUBE_TEXT = tr("M3×8 Linsenkopf + Vierkantmutter DIN 562"); // Mutter 5,5 × 1,8 im Schienenkanal (Lippe 2,0)
 export const RIPPE_EINZUG = 1.2; // Rippen seitlich 1,2 eingezogen
 export const RIPPE_Y0 = SCHIENEN_ZONE + 1; // Rippen y ∈ [Zone + 1; H − Zone − 1] = [9,0; 119,5]
 export const RIPPE_BREITE_MIN = 1.6; // Rippen der Blindplatte; sonst minWand (2 Linien)
@@ -78,27 +79,27 @@ export type Drehung = (typeof DREHUNGEN)[number];
 
 // Name, Taste im Befehl und Katalog-Zeile
 export const TYP_INFO: Readonly<Record<BauteilTyp, { name: string; taste: string; katalog: EinbauteilId | null }>> = {
-  klinke: { name: "Klinke", taste: "k", katalog: "klinke" },
-  poti9: { name: "Poti 9 mm", taste: "p", katalog: "poti9" },
-  poti16: { name: "Poti 16 mm", taste: "Umschalt+p", katalog: "poti16" },
-  drehgeber: { name: "Drehgeber", taste: "d", katalog: "drehgeber" },
-  led3: { name: "LED 3 mm", taste: "l", katalog: "led3" },
-  led5: { name: "LED 5 mm", taste: "Umschalt+l", katalog: "led5" },
-  kipp: { name: "Kippschalter", taste: "s", katalog: "kipp" },
-  loch: { name: "Freies Loch", taste: "o", katalog: null },
+  klinke: { name: tr("Klinke"), taste: "k", katalog: "klinke" },
+  poti9: { name: tr("Poti 9 mm"), taste: "p", katalog: "poti9" },
+  poti16: { name: tr("Poti 16 mm"), taste: "Umschalt+p", katalog: "poti16" },
+  drehgeber: { name: tr("Drehgeber"), taste: "d", katalog: "drehgeber" },
+  led3: { name: tr("LED 3 mm"), taste: "l", katalog: "led3" },
+  led5: { name: tr("LED 5 mm"), taste: "Umschalt+l", katalog: "led5" },
+  kipp: { name: tr("Kippschalter"), taste: "s", katalog: "kipp" },
+  loch: { name: tr("Freies Loch"), taste: "o", katalog: null },
 };
 
 // Front-Maße, die der Katalog nicht führt (Erfahrungswerte ≈): Knopf-Ø der üblichen Knöpfe
 // und der empfohlene Mittenabstand (Finger, Stecker). 0 = kein Knopf bzw. keine Empfehlung.
 export const FRONT: Readonly<Record<BauteilTyp, { knopf: number; abstand: number; quelle: string }>> = {
-  klinke: { knopf: 0, abstand: 12, quelle: "Erfahrungswert: Abstand ≥ 12 empfohlen (bequem 15)" },
-  poti9: { knopf: 11, abstand: 14, quelle: "Erfahrungswert: Knopf ≈ 11, Abstand Knopf + 3" },
-  poti16: { knopf: 15, abstand: 20, quelle: "Erfahrungswert: Knopf ≈ 15, Abstand ≥ 20" },
-  drehgeber: { knopf: 12, abstand: 20, quelle: "Erfahrungswert: Knopf ≈ 12, Abstand ≥ 20" },
-  led3: { knopf: 0, abstand: 5, quelle: "Erfahrungswert: Abstand ≥ 5" },
-  led5: { knopf: 0, abstand: 7, quelle: "Erfahrungswert: Abstand ≥ 7" },
-  kipp: { knopf: 0, abstand: 12, quelle: "Erfahrungswert: Abstand 12–15" },
-  loch: { knopf: 0, abstand: 0, quelle: "freies Loch ohne Empfehlung" },
+  klinke: { knopf: 0, abstand: 12, quelle: tr("Erfahrungswert: Abstand ≥ 12 empfohlen (bequem 15)") },
+  poti9: { knopf: 11, abstand: 14, quelle: tr("Erfahrungswert: Knopf ≈ 11, Abstand Knopf + 3") },
+  poti16: { knopf: 15, abstand: 20, quelle: tr("Erfahrungswert: Knopf ≈ 15, Abstand ≥ 20") },
+  drehgeber: { knopf: 12, abstand: 20, quelle: tr("Erfahrungswert: Knopf ≈ 12, Abstand ≥ 20") },
+  led3: { knopf: 0, abstand: 5, quelle: tr("Erfahrungswert: Abstand ≥ 5") },
+  led5: { knopf: 0, abstand: 7, quelle: tr("Erfahrungswert: Abstand ≥ 7") },
+  kipp: { knopf: 0, abstand: 12, quelle: tr("Erfahrungswert: Abstand 12–15") },
+  loch: { knopf: 0, abstand: 0, quelle: tr("freies Loch ohne Empfehlung") },
 };
 
 // ── Parameter (Erzeuger „eurorack-panel“ v1) ────────────────────────────────────────────────────────────────
@@ -113,12 +114,12 @@ export const BauteilSchema = z
     drehung: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]),
     d: z.number().finite().min(1).max(30).optional(), // nur freies Loch: Nenn-Ø ohne Zugabe
   })
-  .refine((b) => (b.typ === "loch") === (b.d !== undefined), { message: "Ø gehört genau zum freien Loch (typ „loch“)" });
+  .refine((b) => (b.typ === "loch") === (b.d !== undefined), { message: tr("Ø gehört genau zum freien Loch (typ „loch“)") });
 export type Bauteil = z.infer<typeof BauteilSchema>;
 
 export const BAUTEIL_LISTE: ListenDef<{ bauteile: Bauteil[] }> = {
   version: 1,
-  schema: z.object({ bauteile: z.array(BauteilSchema).max(BAUTEILE_MAX, `höchstens ${BAUTEILE_MAX} Bauteile`) }),
+  schema: z.object({ bauteile: z.array(BauteilSchema).max(BAUTEILE_MAX, tr`höchstens ${BAUTEILE_MAX} Bauteile`) }),
 };
 export const bauteileLesen = (text: string): Bauteil[] => listeAus(BAUTEIL_LISTE, text).bauteile;
 export const bauteileText = (bauteile: readonly Bauteil[]): string => listeSchreiben(BAUTEIL_LISTE, { bauteile: bauteile.map((b) => ({ ...b })) });
@@ -279,7 +280,7 @@ export function bauteilMasse(b: Bauteil, m: Pick<PanelMasse, "zugabe" | "minWand
     const lochD = r6(d + m.zugabe); // ohne Spiel
     const seite = lochD + 2 * m.minWand; // impliziter Körper: keine Rippen-Splitter
     return {
-      bauteil: b, name: `Loch Ø ${mm(d)}`, lochD, r: lochD / 2, nenn: d,
+      bauteil: b, name: tr`Loch Ø ${mm(d)}`, lochD, r: lochD / 2, nenn: d,
       koerper: gedrehtesRechteck(b.x, b.y, { b: seite, oben: seite / 2, unten: seite / 2 }, b.drehung),
       mutterR: 0, knopfR: 0, abstand: 0, gewinde: null, gewindeSicher: true, scheibe: 0,
     };
@@ -327,30 +328,30 @@ export function hartPruefen(m: PanelMasse, andere: readonly BauteilMasse[], k: B
   const q = m.lochFase;
   // 1. außerhalb: Loch samt Lochfase + Rand ganz im Panel (Rand ≥ minWand, und die Fasen berühren sich nicht)
   const aussen = Math.min(x - k.r - q, m.B - x - k.r - q, y - k.r - q, m.H - y - k.r - q);
-  if (aussen < m.rand - EPS) return { regel: "aussen", grund: `außerhalb – ${k.name} braucht ${mm(m.rand)} mm Rand bis zur Panelkante (hat ${mm(Math.max(0, aussen))})` };
+  if (aussen < m.rand - EPS) return { regel: "aussen", grund: tr`außerhalb – ${k.name} braucht ${mm(m.rand)} mm Rand bis zur Panelkante (hat ${mm(Math.max(0, aussen))})` };
   // 2. Befestigung: Steg zum Befestigungsloch ≥ minWand
   for (const b of befestigungen(m)) {
     const steg = abstandPunktStrecke(x, y, b) - b.r - k.r;
-    if (steg < m.minWand - EPS) return { regel: "befestigung", grund: `Befestigung – ${k.name} zu nah am Befestigungsloch (Steg ${mm(Math.max(0, steg))} < ${mm(m.minWand)} mm)` };
+    if (steg < m.minWand - EPS) return { regel: "befestigung", grund: tr`Befestigung – ${k.name} zu nah am Befestigungsloch (Steg ${mm(Math.max(0, steg))} < ${mm(m.minWand)} mm)` };
   }
   // 3. Schienenzone: Körper-Rechteck und Lochkreis bleiben in [8; H − 8]
   const unten = Math.min(k.koerper.y0, y - k.r), oben = Math.max(k.koerper.y1, y + k.r);
   if (unten < SCHIENEN_ZONE - EPS || oben > m.H - SCHIENEN_ZONE + EPS)
-    return { regel: "schiene", grund: `Schienenzone – ${k.name} reicht ${unten < SCHIENEN_ZONE - EPS ? `bis y = ${mm(unten)}` : `bis y = ${mm(oben)}`} (frei ist ${mm(SCHIENEN_ZONE)} … ${mm(m.H - SCHIENEN_ZONE)})` };
+    return { regel: "schiene", grund: tr`Schienenzone – ${k.name} reicht ${unten < SCHIENEN_ZONE - EPS ? tr`bis y = ${mm(unten)}` : tr`bis y = ${mm(oben)}`} (frei ist ${mm(SCHIENEN_ZONE)} … ${mm(m.H - SCHIENEN_ZONE)})` };
   // 4. Steg zwischen zwei Löchern ≥ minWand
   for (const [i, a] of andere.entries()) {
     const steg = Math.hypot(a.bauteil.x - x, a.bauteil.y - y) - a.r - k.r;
-    if (steg < m.minWand - EPS) return { regel: "steg", grund: `Steg – zwischen ${k.name} und ${nummer(andere, i)} bleiben ${mm(Math.max(0, steg))} < ${mm(m.minWand)} mm` };
+    if (steg < m.minWand - EPS) return { regel: "steg", grund: tr`Steg – zwischen ${k.name} und ${nummer(andere, i)} bleiben ${mm(Math.max(0, steg))} < ${mm(m.minWand)} mm` };
   }
   // 5. Körper hinter der Platte überlappen um mehr als 0,2 in beiden Achsen
   for (const [i, a] of andere.entries()) {
     const [ux, uy] = ueberlappung(a.koerper, k.koerper);
-    if (ux > KOERPER_UEBERLAPP_MAX + EPS && uy > KOERPER_UEBERLAPP_MAX + EPS) return { regel: "koerper", grund: `Körper überlappen – ${k.name} und ${nummer(andere, i)} hinter der Platte (${mm(ux)} × ${mm(uy)} mm)` };
+    if (ux > KOERPER_UEBERLAPP_MAX + EPS && uy > KOERPER_UEBERLAPP_MAX + EPS) return { regel: "koerper", grund: tr`Körper überlappen – ${k.name} und ${nummer(andere, i)} hinter der Platte (${mm(ux)} × ${mm(uy)} mm)` };
   }
   // 6. Mutter-Hüllkreise (Eckmaß/2 bzw. Scheibe + 0,3) überlappen
   if (k.mutterR > 0)
     for (const [i, a] of andere.entries()) {
-      if (a.mutterR > 0 && Math.hypot(a.bauteil.x - x, a.bauteil.y - y) < a.mutterR + k.mutterR - EPS) return { regel: "mutter", grund: `Mutter – die Muttern von ${k.name} und ${nummer(andere, i)} überlappen` };
+      if (a.mutterR > 0 && Math.hypot(a.bauteil.x - x, a.bauteil.y - y) < a.mutterR + k.mutterR - EPS) return { regel: "mutter", grund: tr`Mutter – die Muttern von ${k.name} und ${nummer(andere, i)} überlappen` };
     }
   return null;
 }
@@ -362,20 +363,20 @@ export function weichPruefen(m: PanelMasse, andere: readonly BauteilMasse[], k: 
   for (const [i, a] of andere.entries()) {
     const d = Math.hypot(a.bauteil.x - x, a.bauteil.y - y);
     const empf = Math.max(a.abstand, k.abstand);
-    if (empf > 0 && d < empf - EPS) w.push(`Abstand ${mm(d)} mm zu ${nummer(andere, i)} < ${mm(empf)} empfohlen`);
-    if (a.knopfR > 0 && k.knopfR > 0 && d < a.knopfR + k.knopfR - EPS) w.push(`Knopf – die Knöpfe von ${k.name} und ${nummer(andere, i)} berühren sich`);
+    if (empf > 0 && d < empf - EPS) w.push(tr`Abstand ${mm(d)} mm zu ${nummer(andere, i)} < ${mm(empf)} empfohlen`);
+    if (a.knopfR > 0 && k.knopfR > 0 && d < a.knopfR + k.knopfR - EPS) w.push(tr`Knopf – die Knöpfe von ${k.name} und ${nummer(andere, i)} berühren sich`);
   }
   const vorn = Math.max(k.knopfR, k.mutterR);
-  if (vorn > 0) for (const b of befestigungen(m)) if (Math.hypot(b.x - x, b.y - y) < vorn + SCHRAUBKOPF_FREI / 2 - EPS) w.push(`Schraubkopf – ${k.knopfR > 0 ? "Knopf" : "Mutter"} von ${k.name} ragt in den Freiraum Ø ${mm(SCHRAUBKOPF_FREI)} um die Befestigung`);
-  if (k.koerper.x0 < -EPS || k.koerper.x1 > m.B + EPS) w.push(`Nachbarmodul – der Körper von ${k.name} ragt über die Seitenkante`);
-  if (k.koerper.y0 < PLATINEN_ZONE - EPS || k.koerper.y1 > m.H - PLATINEN_ZONE + EPS) w.push(`Platinenzone – ${k.name} reicht in die Platinenzone (${mm(PLATINEN_ZONE)} vom Rand, Platine ≤ 108)`);
+  if (vorn > 0) for (const b of befestigungen(m)) if (Math.hypot(b.x - x, b.y - y) < vorn + SCHRAUBKOPF_FREI / 2 - EPS) w.push(tr`Schraubkopf – ${k.knopfR > 0 ? tr("Knopf") : tr("Mutter")} von ${k.name} ragt in den Freiraum Ø ${mm(SCHRAUBKOPF_FREI)} um die Befestigung`);
+  if (k.koerper.x0 < -EPS || k.koerper.x1 > m.B + EPS) w.push(tr`Nachbarmodul – der Körper von ${k.name} ragt über die Seitenkante`);
+  if (k.koerper.y0 < PLATINEN_ZONE - EPS || k.koerper.y1 > m.H - PLATINEN_ZONE + EPS) w.push(tr`Platinenzone – ${k.name} reicht in die Platinenzone (${mm(PLATINEN_ZONE)} vom Rand, Platine ≤ 108)`);
   const g = k.gewinde;
   if (g && (m.t > g.tMax + EPS || m.t < g.tMin - EPS)) {
     const ca = g.sicher ? "" : "≈";
     w.push(
       m.t > g.tMax
-        ? `Gewinde-Reserve – Platte ${mm(m.t)} > ${k.name} ${ca}${mm(g.tMax)}: die Mutter fasst evtl. nicht${k.scheibe > 0 ? ` (ohne Scheibe ${ca}${mm(g.tMax + k.scheibe)})` : ""} – Dicke ≤ ${mm(g.tMax)} wählen`
-        : `Gewinde-Reserve – Platte ${mm(m.t)} < ${k.name} ${ca}${mm(g.tMin)}: das Gewinde beginnt erst dahinter`,
+        ? tr`Gewinde-Reserve – Platte ${mm(m.t)} > ${k.name} ${ca}${mm(g.tMax)}: die Mutter fasst evtl. nicht${k.scheibe > 0 ? tr` (ohne Scheibe ${ca}${mm(g.tMax + k.scheibe)})` : ""} – Dicke ≤ ${mm(g.tMax)} wählen`
+        : tr`Gewinde-Reserve – Platte ${mm(m.t)} < ${k.name} ${ca}${mm(g.tMin)}: das Gewinde beginnt erst dahinter`,
     );
   }
   return w;
@@ -594,12 +595,12 @@ export const bauteileKurz = (masse: readonly BauteilMasse[]): string => (masse.l
 
 export function masseInfo(m: PanelMasse): InfoZeile[] {
   const bef = befestigungen(m);
-  const loch = m.befestigungForm === "langloch" ? `Langloch ${mm(m.befestigungD)} × ${mm(m.befestigungD + LANGLOCH)}` : `rund Ø ${mm(m.befestigungD)}`;
+  const loch = m.befestigungForm === "langloch" ? tr`Langloch ${mm(m.befestigungD)} × ${mm(m.befestigungD + LANGLOCH)}` : tr`rund Ø ${mm(m.befestigungD)}`;
   return [
-    { name: "Panel", wert: `${mm(m.B)} × ${mm(m.H)} mm (${m.te} TE)` },
-    { name: "Dicke", wert: `${mm(m.t)} mm · Lochzugabe ${mm(m.zugabe)} (Befestigung Ø ${mm(m.befestigungD)})` },
-    { name: "Befestigung", wert: `${bef.length} × ${loch}` },
-    { name: "Schraube", wert: SCHRAUBE_TEXT },
+    { name: tr("Panel"), wert: tr`${mm(m.B)} × ${mm(m.H)} mm (${m.te} TE)` },
+    { name: tr("Dicke"), wert: tr`${mm(m.t)} mm · Lochzugabe ${mm(m.zugabe)} (Befestigung Ø ${mm(m.befestigungD)})` },
+    { name: tr("Befestigung"), wert: `${bef.length} × ${loch}` },
+    { name: tr("Schraube"), wert: SCHRAUBE_TEXT },
   ];
 }
 
@@ -617,7 +618,7 @@ export function eurorackPlan(p: EurorackParameter): PlanErgebnis<EurorackPlan> {
   const lp = layoutPruefen(m, liste);
   if (!lp.ok) {
     const b = liste[lp.index];
-    return { ok: false, feld: "bauteile", fehler: `Bauteil ${lp.index + 1} (${TYP_INFO[b.typ].name} bei ${mm(b.x)} | ${mm(b.y)}): ${lp.grund}` };
+    return { ok: false, feld: "bauteile", fehler: tr`Bauteil ${lp.index + 1} (${TYP_INFO[b.typ].name} bei ${mm(b.x)} | ${mm(b.y)}): ${lp.grund}` };
   }
   const bef = befestigungen(m);
   const { rechtecke, mittelrippe } = rippenRechtecke(m, lp.masse);
@@ -625,11 +626,11 @@ export function eurorackPlan(p: EurorackParameter): PlanErgebnis<EurorackPlan> {
   const werkzeuge: Werkzeug[] = [...bef.map((b) => befestigungsWerkzeug(m, b)), ...lp.masse.flatMap((b) => lochWerkzeugeFuer(m, b))];
   const info: InfoZeile[] = [
     ...masseInfo(m),
-    { name: "Rippen", wert: m.h > 0 ? `${m.rippen === "rahmen" ? "Rahmen" : "Seiten"} ${mm(m.h)} hoch, ${mm(m.rippenBreite)} breit${mittelrippe ? " (mit Mittelrippe)" : ""}` : "aus" },
-    { name: "Bauteile", wert: bauteileKurz(lp.masse) },
+    { name: tr("Rippen"), wert: m.h > 0 ? tr`${m.rippen === "rahmen" ? tr("Rahmen") : tr("Seiten")} ${mm(m.h)} hoch, ${mm(m.rippenBreite)} breit${mittelrippe ? tr(" (mit Mittelrippe)") : ""}` : "aus" },
+    { name: tr("Bauteile"), wert: bauteileKurz(lp.masse) },
   ];
-  if (lp.masse.length) info.push({ name: "Bauteilmaße", wert: "Datenblatt (≈) – bei Bedarf die Vorlage „Probeleiste“ zum Prüfen drucken" });
-  for (const w of lp.warnungen) info.push({ name: "Warnung", wert: w });
+  if (lp.masse.length) info.push({ name: tr("Bauteilmaße"), wert: tr("Datenblatt (≈) – bei Bedarf die Vorlage „Probeleiste“ zum Prüfen drucken") });
+  for (const w of lp.warnungen) info.push({ name: tr("Warnung"), wert: w });
   return {
     ok: true,
     info,
@@ -658,7 +659,7 @@ export function eurorackKurz(p: EurorackParameter): string {
   } catch {
     n = 0;
   }
-  return `${p.te} TE · ${n === 1 ? "1 Bauteil" : `${n} Bauteile`} · Rippen ${p.rippen === "rahmen" ? "Rahmen" : p.rippen === "seiten" ? "Seiten" : "aus"}`;
+  return tr`${p.te} TE · ${n === 1 ? "1 Bauteil" : tr`${n} Bauteile`} · Rippen ${p.rippen === "rahmen" ? tr("Rahmen") : p.rippen === "seiten" ? tr("Seiten") : "aus"}`;
 }
 
 // ── Skript-Hilfe (Fern; jedes Beispiel ist ein Test in fern-befehl-test und eurorack-test) ──────────
@@ -668,28 +669,28 @@ export function eurorackKurz(p: EurorackParameter): string {
 // 60,66·128,5·2 − (0,16·189,16 − 4·0,4³/3) − 4·(π·1,7² + 2·1,7·2,4)·2 + 701,472·5 = 18928,8861.
 export const EURORACK_SKRIPT: SkriptHilfe = {
   ablauf: [
-    "Panel: TE als Zahl (dahinter Dicke, Rippenhöhe, Abzug) – Enter bzw. „fertig“ geht zu den Bauteilen; vorlage=leer|blindplatte|probeleiste (Blindplatte übernimmt mit Enter sofort), rippen=rahmen|seiten|aus, loecher=langloch|rund, Felder kantenFase=…, lochFase=…, zugabe=… (Lochzugabe auf den Ø, Start 0,2)",
-    "Bauteile (Schleife): bauteil=klinke|poti9|poti16|drehgeber|led3|led5|kipp|loch, drehung=0|90|180|270, dann „X Y“ in mm von links/unten (freies Loch „X Y Ø“) – je Antwort ein Bauteil, harte Kollisionen lehnt der Befehl ab; „zurueck“ nimmt das letzte weg; „fertig“ geht zur Zusammenfassung",
-    "Zusammenfassung: „fertig“ übernimmt (ein Verlaufsschritt), das Panel liegt in Drucklage (Front auf dem Boden)",
+    tr("Panel: TE als Zahl (dahinter Dicke, Rippenhöhe, Abzug) – Enter bzw. „fertig“ geht zu den Bauteilen; vorlage=leer|blindplatte|probeleiste (Blindplatte übernimmt mit Enter sofort), rippen=rahmen|seiten|aus, loecher=langloch|rund, Felder kantenFase=…, lochFase=…, zugabe=… (Lochzugabe auf den Ø, Start 0,2)"),
+    tr("Bauteile (Schleife): bauteil=klinke|poti9|poti16|drehgeber|led3|led5|kipp|loch, drehung=0|90|180|270, dann „X Y“ in mm von links/unten (freies Loch „X Y Ø“) – je Antwort ein Bauteil, harte Kollisionen lehnt der Befehl ab; „zurueck“ nimmt das letzte weg; „fertig“ geht zur Zusammenfassung"),
+    tr("Zusammenfassung: „fertig“ übernimmt (ein Verlaufsschritt), das Panel liegt in Drucklage (Front auf dem Boden)"),
   ],
   hinweise: [
-    "Klicks („@x,y,z“) gelten auf der Front in Arbeitslage – Skripte tippen besser Panel-Koordinaten",
-    "Bearbeiten ohne Dialog: erzeuger.setzen {id, parameter: {te, bauteile, …}} – bauteile als JSON {\"bauteile\":[{\"typ\",\"x\",\"y\",\"drehung\"}],\"v\":1}",
+    tr("Klicks („@x,y,z“) gelten auf der Front in Arbeitslage – Skripte tippen besser Panel-Koordinaten"),
+    tr("Bearbeiten ohne Dialog: erzeuger.setzen {id, parameter: {te, bauteile, …}} – bauteile als JSON {\"bauteile\":[{\"typ\",\"x\",\"y\",\"drehung\"}],\"v\":1}"),
   ],
   beispiele: [
     {
       antworten: ["8", "bauteil=klinke", "10,2 20", "30,2 20", "bauteil=poti9", "20,2 70", "fertig", "fertig"],
-      ergebnis: "Eurorack-Panel 8 TE mit zwei Klinken und einem Poti 9 mm, Rahmen-Rippen, Front auf dem Boden",
+      ergebnis: tr("Eurorack-Panel 8 TE mit zwei Klinken und einem Poti 9 mm, Rahmen-Rippen, Front auf dem Boden"),
       erwartet: { neu: 1, volumen: 12377.6971, min: [-20.17, -64.25, 0], max: [20.17, 64.25, 7] },
     },
     {
       antworten: ["vorlage=blindplatte", "12"],
-      ergebnis: "Blindplatte 12 TE (Rahmen mit Mittelrippe), Enter übernimmt sofort",
+      ergebnis: tr("Blindplatte 12 TE (Rahmen mit Mittelrippe), Enter übernimmt sofort"),
       erwartet: { neu: 1, volumen: 18928.8861, min: [-30.33, -64.25, 0], max: [30.33, 64.25, 7] },
     },
     {
       antworten: ["vorlage=probeleiste", "fertig", "fertig", "fertig"],
-      ergebnis: "Probeleiste 6 TE mit LED 3, LED 5, Klinke, M7 und Kippschalter zum Prüfen der Lochmaße",
+      ergebnis: tr("Probeleiste 6 TE mit LED 3, LED 5, Klinke, M7 und Kippschalter zum Prüfen der Lochmaße"),
       erwartet: { neu: 1, volumen: 9534.1668, min: [-15.09, -64.25, 0], max: [15.09, 64.25, 7] },
     },
   ],

@@ -24,23 +24,24 @@ import { mitObjekt, neueId, type Szene, type SzObjekt } from "../szene/szene.ts"
 import { einstellungen } from "../zustand/einstellungen.ts";
 import { anwenden, einheit, EINS, invers, kreuz, laenge, mal, minus, plus, punkt, richtungAnwenden } from "./mathe.ts";
 import { inGefuehrt } from "../befehle/fassung.ts";
+import { gebiet, tr } from "../sprache/sprache.ts";
 
 type Koerper = Extract<SzObjekt, { art: "koerper" }>;
 const fehler = (text: string) => Object.assign(new Error(text), { code: "ungueltige_eingabe" });
 const MELDUNG = {
-  eben: "Ebene braucht eine ebene Fläche",
-  gerade: "Kante ist nicht gerade",
-  nachbar: "Kante hat keine ebene Nachbarfläche",
-  doppelt: "zweimal dieselbe Fläche",
+  eben: tr("Ebene braucht eine ebene Fläche"),
+  gerade: tr("Kante ist nicht gerade"),
+  nachbar: tr("Kante hat keine ebene Nachbarfläche"),
+  doppelt: tr("zweimal dieselbe Fläche"),
 } as const;
 
 export const EBENEN_BEFEHLE = { versetzt: "ebene.versetzt", mittig: "ebene.mittig", winkel: "ebene.winkel" } as const;
 // Welcher Befehl eine Ebene mit diesem Bezug bearbeitet
 export const befehlFuer = (b: EbenenBezug | undefined): string => (b?.art === "mitte" ? EBENEN_BEFEHLE.mittig : b?.art === "winkel" ? EBENEN_BEFEHLE.winkel : EBENEN_BEFEHLE.versetzt);
 
-const zahl = (v: number) => (Math.round(v * 1000) / 1000).toLocaleString("de-DE", { maximumFractionDigits: 3 });
+const zahl = (v: number) => (Math.round(v * 1000) / 1000).toLocaleString(gebiet(), { maximumFractionDigits: 3 });
 
-function naechsterName(s: Szene, name = "Ebene") {
+function naechsterName(s: Szene, name = tr("Ebene")) {
   const namen = new Set([...s.objekte.values()].map((o) => o.name));
   let n = 1;
   while (namen.has(`${name} ${n}`)) n++;
@@ -52,7 +53,7 @@ function bearbeitet(k: Kontext): { o: EbenenObjekt; neu: boolean } | null {
   const p = k.parameter as { id?: unknown; neu?: unknown } | undefined;
   if (typeof p?.id !== "string") return null;
   const o = k.zustand().szene.objekte.get(p.id);
-  if (o?.art !== "ebene") throw fehler(`Ebene ${p.id} gibt es nicht`);
+  if (o?.art !== "ebene") throw fehler(tr`Ebene ${p.id} gibt es nicht`);
   return { o, neu: p.neu === true || !o.bezug };
 }
 
@@ -102,17 +103,17 @@ async function flaecheVon(k: Kontext, objekt: string | undefined, tag: number | 
 type Bezugsziel = { art: "flaeche"; f: FlaechenWahl } | { art: "bett"; p: Vec3 } | { art: "ebene"; o: EbenenObjekt };
 type BezugOptionen = { bett: boolean; ebene: boolean; ohne?: { objekt: string; tag: Tag }; ausser?: { id: string; folgen: ReadonlySet<string> } };
 const kreisGrund = (s: Szene, ausser: NonNullable<BezugOptionen["ausser"]>, ziel: string): string | null =>
-  ziel === ausser.id ? "Eine Ebene kann nicht sich selbst folgen" : ausser.folgen.has(ziel) ? `‚${s.objekte.get(ziel)?.name ?? ziel}‘ folgt dieser Ebene – sie kann nicht ihr Bezug sein` : null;
+  ziel === ausser.id ? tr("Eine Ebene kann nicht sich selbst folgen") : ausser.folgen.has(ziel) ? tr`‚${s.objekte.get(ziel)?.name ?? ziel}‘ folgt dieser Ebene – sie kann nicht ihr Bezug sein` : null;
 // Werkstatt, Werkbank und Klassisch behalten ihr Fachwort, „Geführt“ sagt „Hilfsebene“. Der Werkstatt-Text steht hier
 // gesammelt – der Wächter für die Alltagssprache liest diese Konstante nicht.
-const WERKSTATT_TEXTE = { versatzFrage: "Fläche, Konstruktionsebene oder Boden anklicken – die Ebene liegt parallel dazu" } as const;
-const versatzFrage = () => (inGefuehrt() ? "Fläche, Hilfsebene oder Boden anklicken – die Ebene liegt parallel dazu" : WERKSTATT_TEXTE.versatzFrage);
+const WERKSTATT_TEXTE = { versatzFrage: tr("Fläche, Konstruktionsebene oder Boden anklicken – die Ebene liegt parallel dazu") } as const;
+const versatzFrage = () => (inGefuehrt() ? tr("Fläche, Hilfsebene oder Boden anklicken – die Ebene liegt parallel dazu") : WERKSTATT_TEXTE.versatzFrage);
 
 async function bezugFragen(k: Kontext, hinweis: string, o: BezugOptionen): Promise<Bezugsziel> {
   for (;;) {
     // Fang nur „Fläche“ (und das Raster auf Boden bzw. Konstruktionsebene): eine gefangene Ecke läge auf mehreren
     // Flächen – neben einer Körperecke auf den Boden geklickt, wäre sonst eine Seitenfläche der Bezug
-    const a = await k.frage({ hinweis, punkt: true, felder: [], fertigErlaubt: false, fang: o.bett || o.ebene ? ["Fläche", "Raster"] : ["Fläche"] });
+    const a = await k.frage({ hinweis, punkt: true, felder: [], fertigErlaubt: false, fang: o.bett || o.ebene ? [tr("Fläche"), tr("Raster")] : [tr("Fläche")] });
     if (a.art !== "punkt") continue;
     const r = await punktAlsBezug(k, a.punkt, o);
     if ("grund" in r) {
@@ -185,7 +186,7 @@ function vorauswahlEbene(k: Kontext): EbenenObjekt | null {
 // Ebene aus einem Bezug (abgeleitet über dieselbe Quelle wie die Anzeige)
 function ableiten(s: Szene, b: EbenenBezug): Ebene {
   const r = ebeneAbleiten(b, quelleFuer(s));
-  if (!r) throw fehler("Die Fläche ist noch nicht vermessen – gleich noch einmal");
+  if (!r) throw fehler(tr("Die Fläche ist noch nicht vermessen – gleich noch einmal"));
   if ("grund" in r) throw fehler(r.grund);
   return r.ebene;
 }
@@ -213,11 +214,11 @@ async function versetzt(k: Kontext) {
     if (b.art === "bett") ziel = { art: "bett", p: [0, 0, 0] };
     else if (b.art === "ebene") {
       const e = s0.objekte.get(b.ziele[0]?.objekt ?? "");
-      if (e?.art !== "ebene") throw fehler("Die Bezugsebene gibt es nicht mehr – neu anhängen");
+      if (e?.art !== "ebene") throw fehler(tr("Die Bezugsebene gibt es nicht mehr – neu anhängen"));
       ziel = { art: "ebene", o: e };
     } else {
       const f = await flaecheVon(k, b.ziele[0]?.objekt, b.ziele[0]?.tag);
-      if (!f || "grund" in f) throw fehler(f && "grund" in f ? f.grund : "Die Bezugsfläche gibt es nicht mehr – neu anhängen");
+      if (!f || "grund" in f) throw fehler(f && "grund" in f ? f.grund : tr("Die Bezugsfläche gibt es nicht mehr – neu anhängen"));
       ziel = { art: "flaeche", f: f.f };
     }
   } else {
@@ -245,9 +246,9 @@ async function versetzt(k: Kontext) {
   };
   vorschau(vorgabe);
   const r = await k.frage({
-    hinweis: "Versatz ziehen, tippen oder einen Punkt anklicken (Versatz bis zu ihm) – Enter übernimmt",
+    hinweis: tr("Versatz ziehen, tippen oder einen Punkt anklicken (Versatz bis zu ihm) – Enter übernimmt"),
     punkt: true,
-    felder: [{ name: "Versatz", einheit: "mm", wert: vorgabe }],
+    felder: [{ id: "Versatz", name: tr("Versatz"), einheit: "mm", wert: vorgabe }],
     fertigErlaubt: true,
     achse: { ursprung: fuss, richtung: e0.normale },
     basis: fuss,
@@ -255,9 +256,9 @@ async function versetzt(k: Kontext) {
     beiEingabe: (w) => w[0] !== null && Number.isFinite(w[0]) && vorschau(w[0]),
   });
   const v = r.art === "werte" ? r.werte[0] : r.art === "punkt" ? punkt(minus(r.punkt.p, fuss), e0.normale) : jetzt;
-  if (!Number.isFinite(v)) throw fehler("Versatz fehlt");
-  const name = ziel.art === "bett" ? "Boden" : ziel.art === "ebene" ? `‚${ziel.o.name}‘` : `‚${ziel.f.objekt.name}‘`;
-  uebernehmenEbene(k, ed?.o ?? null, bezug(Math.round(v * 1e9) / 1e9 + 0), ed ? (ed.neu ? "Ebene neu angehängt" : `Ebene ändern (Versatz ${zahl(v)} mm)`) : `Ebene versetzt ${zahl(v)} mm zu ${name}`);
+  if (!Number.isFinite(v)) throw fehler(tr("Versatz fehlt"));
+  const name = ziel.art === "bett" ? tr("Boden") : ziel.art === "ebene" ? `‚${ziel.o.name}‘` : `‚${ziel.f.objekt.name}‘`;
+  uebernehmenEbene(k, ed?.o ?? null, bezug(Math.round(v * 1e9) / 1e9 + 0), ed ? (ed.neu ? tr("Ebene neu angehängt") : tr`Ebene ändern (Versatz ${zahl(v)} mm)`) : tr`Ebene versetzt ${zahl(v)} mm zu ${name}`);
 }
 
 // ── ebene.mittig ───────────────────────────────────────────────────────────────────────────────────────────────────
@@ -271,15 +272,15 @@ async function mittig(k: Kontext) {
     f1 = (a as { f: FlaechenWahl }).f;
     f2 = (b as { f: FlaechenWahl }).f;
   } else {
-    const a = await bezugFragen(k, "Erste ebene Fläche anklicken", { bett: false, ebene: false });
+    const a = await bezugFragen(k, tr("Erste ebene Fläche anklicken"), { bett: false, ebene: false });
     if (a.art !== "flaeche") throw fehler(MELDUNG.eben);
     f1 = a.f;
-    const b = await bezugFragen(k, "Zweite ebene Fläche anklicken – die Ebene liegt mittig dazwischen", { bett: false, ebene: false, ohne: { objekt: f1.objekt.id, tag: f1.tag } });
+    const b = await bezugFragen(k, tr("Zweite ebene Fläche anklicken – die Ebene liegt mittig dazwischen"), { bett: false, ebene: false, ohne: { objekt: f1.objekt.id, tag: f1.tag } });
     if (b.art !== "flaeche") throw fehler(MELDUNG.eben);
     f2 = b.f;
   }
   if (f1.objekt.id === f2.objekt.id && f1.tag === f2.tag) throw fehler(MELDUNG.doppelt);
-  uebernehmenEbene(k, ed?.o ?? null, { art: "mitte", ziele: [zielVon(f1.objekt, f1.tag), zielVon(f2.objekt, f2.tag)] }, ed ? "Ebene ändern (mittig)" : `Ebene mittig zwischen ‚${f1.objekt.name}‘ und ‚${f2.objekt.name}‘`);
+  uebernehmenEbene(k, ed?.o ?? null, { art: "mitte", ziele: [zielVon(f1.objekt, f1.tag), zielVon(f2.objekt, f2.tag)] }, ed ? tr("Ebene ändern (mittig)") : tr`Ebene mittig zwischen ‚${f1.objekt.name}‘ und ‚${f2.objekt.name}‘`);
 }
 
 // ── ebene.winkel ───────────────────────────────────────────────────────────────────────────────────────────────────
@@ -329,8 +330,8 @@ async function winkel(k: Kontext) {
   if (ed && !ed.neu && ed.o.bezug?.art === "winkel") {
     const b = ed.o.bezug;
     const r = await kanteVon(k, b.ziele[0]?.objekt, b.ziele[0]?.tag, b.ziele[1]?.tag);
-    if (!r || "grund" in r) throw fehler(r && "grund" in r ? r.grund : "Die Kante gibt es nicht mehr – neu anhängen");
-    if (!r.nachbarn.some((f) => f.tag === b.ziele[1]?.tag)) throw fehler("Die Bezugsfläche gibt es nicht mehr – neu anhängen");
+    if (!r || "grund" in r) throw fehler(r && "grund" in r ? r.grund : tr("Die Kante gibt es nicht mehr – neu anhängen"));
+    if (!r.nachbarn.some((f) => f.tag === b.ziele[1]?.tag)) throw fehler(tr("Die Bezugsfläche gibt es nicht mehr – neu anhängen"));
     w = r;
     vorgabe = b.winkel ?? 90;
     flaechenTag = b.ziele[1]?.tag;
@@ -343,7 +344,7 @@ async function winkel(k: Kontext) {
       for (;;) {
         // Fang nur „Kante“ und „Mitte“ (eine Kantenmitte trägt den Tag ihrer Kante) – der Klick mitten auf die Kante trifft
         // sonst ihre Mitte, und die Fläche unter dem Zeiger wäre keine Kante
-        const a = await k.frage({ hinweis: "Gerade Kante anklicken – die Ebene dreht um sie", punkt: true, felder: [], fertigErlaubt: false, fang: ["Kante", "Mitte"] });
+        const a = await k.frage({ hinweis: tr("Gerade Kante anklicken – die Ebene dreht um sie"), punkt: true, felder: [], fertigErlaubt: false, fang: ["Kante", "Mitte"] }); // sprache: fest
         if (a.art !== "punkt") continue;
         // Die Kante aus dem Fang (Quelle) bzw. unter dem Zeiger (Kanten-Modus, Fern „@x,y,z|objekt|tag“); unter dem Zeiger
         // liegt beim Fang die Fläche, die dann als Bezug vorgeht
@@ -351,7 +352,7 @@ async function winkel(k: Kontext) {
         const ausFang = !!q?.objekt && q.tag !== undefined && (q.art === "kante" || (q.art === "punkt" && a.punkt.fang === "Mitte"));
         const r = await kanteVon(k, ausFang ? q!.objekt : a.punkt.objekt, ausFang ? q!.tag : a.punkt.tag, ausFang ? a.punkt.tag : undefined);
         if (!r) {
-          k.ablehnen("Keine Kante getroffen – eine gerade Körperkante anklicken");
+          k.ablehnen(tr("Keine Kante getroffen – eine gerade Körperkante anklicken"));
           continue;
         }
         if ("grund" in r) {
@@ -379,7 +380,7 @@ async function winkel(k: Kontext) {
   const zeigeWinkel = (g: number, zusatz = "") => {
     jetzt = g;
     zeigen(k.zustand().szene, ableiten(k.zustand().szene, bezug(g)), bezug(g));
-    zugAnzeige.value = { text: `Winkel ${zahl(g)}°${zusatz}`, fein: zusatz.includes("fein"), frei: zusatz.includes("frei"), getippt: false };
+    zugAnzeige.value = { text: tr`Winkel ${zahl(g)}°${zusatz}`, fein: zusatz.includes("fein"), frei: zusatz.includes("frei"), getippt: false };
   };
   const flaeche = (): { nf: Vec3; t: Vec3 } => {
     const f = w.nachbarn.find((x) => x.tag === flaechenTag)!;
@@ -396,12 +397,12 @@ async function winkel(k: Kontext) {
   };
   zeigeWinkel(vorgabe);
   for (;;) {
-    const wahl: (WahlOption & { taste: string })[] = w.nachbarn.length > 1 ? [{ wert: "flaeche", name: "Andere Fläche", taste: "f", hinweis: "Die andere ebene Nachbarfläche der Kante ist der Bezug (0°)" }] : [];
+    const wahl: (WahlOption & { taste: string })[] = w.nachbarn.length > 1 ? [{ wert: "flaeche", name: tr("Andere Fläche"), taste: "f", hinweis: tr("Die andere ebene Nachbarfläche der Kante ist der Bezug (0°)") }] : [];
     const { t } = flaeche();
     const frage: Omit<Anforderung, "beantworten"> = {
-      hinweis: "Um die Kante ziehen (Umschalt fein, Strg frei) oder Winkel tippen – Enter übernimmt",
+      hinweis: tr("Um die Kante ziehen (Umschalt fein, Strg frei) oder Winkel tippen – Enter übernimmt"),
       punkt: true,
-      felder: [{ name: "Winkel", einheit: "°", wert: vorgabe }],
+      felder: [{ id: "Winkel", name: tr("Winkel"), einheit: "°", wert: vorgabe }],
       fertigErlaubt: true,
       ...(wahl.length && { wahl }),
       zugEbene: { ursprung: mitteK, normale: kr, xRichtung: t },
@@ -442,8 +443,8 @@ async function winkel(k: Kontext) {
       }
       g = jetzt;
     }
-    if (!Number.isFinite(g)) throw fehler("Winkel fehlt");
-    uebernehmenEbene(k, ed?.o ?? null, bezug(Math.round(g * 1e9) / 1e9 + 0), ed ? (ed.neu ? "Ebene neu angehängt" : `Ebene ändern (Winkel ${zahl(g)}°)`) : `Ebene im Winkel ${zahl(g)}° an ‚${w.objekt.name}‘`);
+    if (!Number.isFinite(g)) throw fehler(tr("Winkel fehlt"));
+    uebernehmenEbene(k, ed?.o ?? null, bezug(Math.round(g * 1e9) / 1e9 + 0), ed ? (ed.neu ? tr("Ebene neu angehängt") : tr`Ebene ändern (Winkel ${zahl(g)}°)`) : tr`Ebene im Winkel ${zahl(g)}° an ‚${w.objekt.name}‘`);
     return;
   }
 }

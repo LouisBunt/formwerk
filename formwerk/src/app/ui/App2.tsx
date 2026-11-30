@@ -67,25 +67,26 @@ import { Einfuehrung, LeerHinweis } from "./Einfuehrung.tsx";
 import { Uebung } from "./Uebung.tsx";
 import { einfuehrungBeimStart, tourSchritt, tourStarten, willkommenBeimStart, willkommenOffen } from "../hilfe/zustand.ts";
 import { tasteFuer } from "./Befehlssuche.tsx";
+import { gebiet, tr } from "../../sprache/sprache.ts";
 
 // Wortlaut der Werkstatt, Werkbank und Klassisch (befehle/fassung.ts) – „Geführt“ sagt es in Alltagssprache
-const WERKSTATT_TEXTE = { start: "Kern startet …" } as const;
+const WERKSTATT_TEXTE = { start: tr("Kern startet …") } as const;
 
 const MODI: [AuswahlModus, string, string][] = [
-  ["koerper", "Körper", "1"],
-  ["flaeche", "Fläche", "2"],
-  ["kante", "Kante", "3"],
-  ["kurve", "Kurve", "4"],
+  ["koerper", tr("Körper"), "1"],
+  ["flaeche", tr("Fläche"), "2"],
+  ["kante", tr("Kante"), "3"],
+  ["kurve", tr("Kurve"), "4"],
 ];
 
 // Auswahl-Modus als Chips. Geführt: „Ganze Teile · Flächen · Kanten“ (Kurve nur über die Taste 4, solange sie nicht gewählt ist)
-const MODI_ALLTAG: Record<AuswahlModus, string> = { koerper: "Ganze Teile", flaeche: "Flächen", kante: "Kanten", kurve: "Kurven" };
+const MODI_ALLTAG: Record<AuswahlModus, string> = { koerper: tr("Ganze Teile"), flaeche: tr("Flächen"), kante: tr("Kanten"), kurve: tr("Kurven") };
 function AuswahlLeiste() {
   const gefuehrt = anordnungAktiv.value === "gefuehrt";
   return (
-    <div class="hud2 modi" role="toolbar" aria-label="Auswahl-Modus">
+    <div class="hud2 modi" role="toolbar" aria-label={tr("Auswahl-Modus")}>
       {MODI.filter(([m]) => !gefuehrt || m !== "kurve" || auswahlModus.value === "kurve").map(([m, name, taste]) => (
-        <button key={m} class={`chip${auswahlModus.value === m ? " an" : ""}`} onClick={() => (auswahlModus.value = m)} title={`${name} wählen (${taste})`}>
+        <button key={m} class={`chip${auswahlModus.value === m ? " an" : ""}`} onClick={() => (auswahlModus.value = m)} title={tr`${name} wählen (${taste})`}>
           {gefuehrt ? (
             MODI_ALLTAG[m]
           ) : (
@@ -102,11 +103,11 @@ function AuswahlLeiste() {
 function Ansichten() {
   const gefuehrt = anordnungAktiv.value === "gefuehrt";
   const liste = gefuehrt
-    ? ([["Schräg", "iso"], ["Vorne", "vorne"], ["Oben", "oben"]] as const)
-    : ([["Iso", "iso"], ["Vorne", "vorne"], ["Oben", "oben"], ["Rechts", "rechts"]] as const);
+    ? ([[tr("Schräg"), "iso"], [tr("Vorne"), "vorne"], [tr("Oben"), "oben"]] as const)
+    : ([[tr("Iso"), "iso"], [tr("Vorne"), "vorne"], [tr("Oben"), "oben"], [tr("Rechts"), "rechts"]] as const);
   const tip = (v: string, l: string) => {
     const t = tasteFuer(`ansicht.${v}`);
-    return `Ansicht ${l}${t ? ` (${t.replace("⇧+", "⇧")})` : ""}`;
+    return tr`Ansicht ${l}${t ? ` (${t.replace("⇧+", "⇧")})` : ""}`;
   };
   return (
     <div class="hud2 ansichten2">
@@ -116,7 +117,7 @@ function Ansichten() {
         </button>
       ))}
       {!gefuehrt && (
-        <button class="chip" data-befehl="ansicht.alles" onClick={() => aktiveAnsicht2()?.alles()} title="Alles zeigen (Pos1)">
+        <button class="chip" data-befehl="ansicht.alles" onClick={() => aktiveAnsicht2()?.alles()} title={tr("Alles zeigen (Pos1)")}>
           ⛶
         </button>
       )}
@@ -135,7 +136,7 @@ function MassHud() {
   // Befehl zeichnet ihn dort hin
   const p = f.zeichenEbene && b ? aufEbeneProjizieren(f.zeichenEbene, z.p) : z.p;
   const d = b ? [p[0] - b[0], p[1] - b[1], p[2] - b[2]] : null;
-  const zahl = (v: number) => v.toLocaleString("de-DE", { maximumFractionDigits: 2, minimumFractionDigits: 1 });
+  const zahl = (v: number) => v.toLocaleString(gebiet(), { maximumFractionDigits: 2, minimumFractionDigits: 1 });
   const zeilen = f.achse
     ? [`${zahl(Math.hypot(...(d ?? [0, 0, 0])) || ((z.p[0] - f.achse.ursprung[0]) * f.achse.richtung[0] + (z.p[1] - f.achse.ursprung[1]) * f.achse.richtung[1] + (z.p[2] - f.achse.ursprung[2]) * f.achse.richtung[2]))} mm`]
     : d
@@ -163,7 +164,7 @@ const SYMBOL: Record<string, string> = {
   Hilfslinie: "M-7 0H-4M-1.5 0H1.5M4 0H7", // ┄
   HilfslinienSchnitt: "M-3 -6V6M3 -6V6M-6 -3H6M-6 3H6", // ⌗
 };
-const symbolFuer = (f: ZeigerFang) => (f.art === "Hilfslinie" && f.text.startsWith("Schnitt") ? "HilfslinienSchnitt" : f.art);
+const symbolFuer = (f: ZeigerFang) => (f.art === "Hilfslinie" && f.text.startsWith(tr("Schnitt")) ? "HilfslinienSchnitt" : f.art); // sprache: fest (Vergleich mit dem übersetzten Text)
 function FangSymbol() {
   const z = zeiger.value;
   const merk = fangHilfe.value.merkpunkte;
@@ -232,10 +233,10 @@ function Exportieren() {
     <div class="export-block">
       <button class="knopf-primaer" data-testid="export-knopf" data-befehl="datei.exportieren"
         onClick={() => void nutzerStarten("datei.exportieren", g ? { slicer: true } : undefined)}
-        title={g ? "Speichert alle sichtbaren Teile als 3MF – die Datei öffnet jeder Slicer" : "Exportieren (STL, 3MF, STEP …)"}>
-        {g ? "Für den Slicer speichern" : "Exportieren"} <span aria-hidden="true">⇪</span>
+        title={g ? tr("Speichert alle sichtbaren Teile als 3MF – die Datei öffnet jeder Slicer") : tr("Exportieren (STL, 3MF, STEP …)")}>
+        {g ? tr("Für den Slicer speichern") : tr("Exportieren")} <span aria-hidden="true">⇪</span>
       </button>
-      <span class="export-unter">STL, 3MF, STEP …</span>
+      <span class="export-unter">{tr("STL, 3MF, STEP …")}</span>
     </div>
   );
 }
@@ -258,7 +259,7 @@ function ElementAnsicht({ el }: { el: Element }) {
     case "band":
       return <Band />;
     case "szene":
-      return <Szenenbaum titel={anordnungAktiv.value === "gefuehrt" ? "DEINE TEILE" : "SZENE"} />;
+      return <Szenenbaum titel={anordnungAktiv.value === "gefuehrt" ? tr("DEINE TEILE") : tr("SZENE")} />;
     case "rechte-spalte":
       return <RechteSpalte form={anordnungAktiv.value === "werkstatt" ? "werkstatt" : "klassisch"} />;
     case "export":
@@ -392,7 +393,7 @@ function Ansichtsbereich2() {
       <ReliefVorschau />
       {leer && !anforderung.value && kernBereit.value && <LeerHinweis />}
       {/* Scheitert schon der Start ganz, sagt das Band es (mit „Neu starten“) – dann nicht mehr „startet …“ */}
-      {!kernBereit.value && berechnung.value.art !== "ausgefallen" && <div class="leer-start2">{inGefuehrt() ? "Formwerk startet …" : WERKSTATT_TEXTE.start}</div>}
+      {!kernBereit.value && berechnung.value.art !== "ausgefallen" && <div class="leer-start2">{inGefuehrt() ? tr("Formwerk startet …") : WERKSTATT_TEXTE.start}</div>}
     </main>
   );
 }
@@ -403,10 +404,10 @@ function Statusleiste({ werkstatt = false }: { werkstatt?: boolean }) {
   const anzahl = w.objekte.length + w.teile.length;
   const eins = w.objekte.length === 1 && w.teile.length === 0 ? z.szene.objekte.get(w.objekte[0])?.name : undefined;
   const modus = MODI.find((m) => m[0] === auswahlModus.value)?.[1];
-  const wahl = eins ?? (anzahl > 0 ? `${anzahl} gewählt` : "Nichts gewählt");
+  const wahl = eins ?? (anzahl > 0 ? tr`${anzahl} gewählt` : tr("Nichts gewählt"));
   // Die Lage der Berechnung auch hier (das Band über der Ansicht hat die Auswege)
   const lage = berechnung.value;
-  const kernText = !kernBereit.value ? (lage.art === "ausgefallen" ? "Kern ausgefallen" : "Kern startet") : lage.art === "startet" ? "Kern startet neu" : lage.art === "ausgefallen" ? "Kern ausgefallen" : lage.art === "rechnet" ? `Kern rechnet seit ${Math.floor(lage.seitMs / 1000)} s` : "Kern bereit";
+  const kernText = !kernBereit.value ? (lage.art === "ausgefallen" ? tr("Kern ausgefallen") : tr("Kern startet")) : lage.art === "startet" ? tr("Kern startet neu") : lage.art === "ausgefallen" ? tr("Kern ausgefallen") : lage.art === "rechnet" ? tr`Kern rechnet seit ${Math.floor(lage.seitMs / 1000)} s` : tr("Kern bereit");
   const ok = kernBereit.value && (lage.art === "bereit" || lage.art === "rechnet");
   return (
     <footer class={`status2${werkstatt ? " status-werkstatt" : ""}`}>
@@ -420,14 +421,14 @@ function Statusleiste({ werkstatt = false }: { werkstatt?: boolean }) {
         <span data-lage={lage.art}>{kernText}{zeichnet.value > 0 ? " · zeichnet …" : ""}</span>
       )}
       <span>
-        {wahl} · Modus {modus}
+        {tr`${wahl} · Modus ${modus}`}
       </span>
       <SkizzenStatus />
       <FernStatus />
-      <span class="rechts" title={`Einheit ${einstellungen.value.einheit === "zoll" ? "Zoll" : "mm"} · Fangschritt ${massText(einstellungen.value.raster)}`}>
-        {werkstatt && <>Einheit {einstellungen.value.einheit === "zoll" ? "Zoll" : "mm"} · </>}
-        <span data-testid="raster-status">Raster {rasterText(rasterSchritt.value)}</span> ·{" "}
-        <span data-testid="fang-status">{einstellungen.value.fangen ? "Fang an · Strg = aus" : "Fang aus"}</span>
+      <span class="rechts" title={tr`Einheit ${einstellungen.value.einheit === "zoll" ? tr("Zoll") : "mm"} · Fangschritt ${massText(einstellungen.value.raster)}`}>
+        {werkstatt && <>{tr("Einheit")} {einstellungen.value.einheit === "zoll" ? tr("Zoll") : "mm"} · </>}
+        <span data-testid="raster-status">{tr("Raster")} {rasterText(rasterSchritt.value)}</span> ·{" "}
+        <span data-testid="fang-status">{einstellungen.value.fangen ? tr("Fang an · Strg = aus") : tr("Fang aus")}</span>
       </span>
     </footer>
   );

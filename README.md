@@ -1,74 +1,82 @@
 # Formwerk
 
-**CAD für den 3D-Druck** – Direktmodellieren mit echten Körpern (B-Rep, OpenCascade), Skizzen mit Bedingungen,
-parametrische Vorlagen wie Gehäuse, Drehknöpfe oder Gridfinity-Behälter, und Export für jeden Slicer.
-Formwerk lässt sich außerdem vom Terminal und von KI-Agenten über MCP fernsteuern.
+> [!IMPORTANT]
+> **Vibe-coded.** Formwerk's code was written by AI agents (Claude Code and Codex). I'm Louis, a musician, not a
+> programmer: I bring the ideas, decide, test and print – I did not write the code and can't review it line by line.
+> Hobby project, no warranty: use at your own risk and double-check important dimensions before printing. Logo and
+> artwork are my own work.
+>
+> **Vibe-coded – mit KI geschrieben.** Den Code von Formwerk haben KI-Agenten geschrieben (Claude Code und Codex).
+> Ich, Louis, bin Musiker, kein Programmierer: Ich bringe die Ideen, entscheide, teste und drucke – den Code habe ich
+> nicht selbst geschrieben und kann ihn nicht Zeile für Zeile prüfen. Formwerk ist ein Hobbyprojekt ohne Gewähr:
+> Nutzung auf eigenes Risiko, wichtige Maße vor dem Druck nachmessen. Logo und Grafiken sind meine eigene Arbeit.
 
-<!-- Bilder: docs/bilder/ wird später gefüllt (Screenshots der Oberfläche). Erst einbinden, wenn die Dateien da sind. -->
+**CAD for 3D printing** – direct modelling on real solids (B-rep, OpenCascade), sketches with constraints, parametric
+templates such as enclosures, knobs or Gridfinity bins, and export for any slicer. Formwerk can also be remote-controlled
+from the terminal and by AI agents over MCP.
 
-> ### In English
-> Formwerk is a free desktop CAD app for 3D printing: direct modelling on real solids (OpenCascade B-rep), sketches
-> with constraints, parametric templates (enclosures, knobs, Gridfinity bins …) and export to any slicer. It is
-> remote-controllable from the terminal and by AI agents over MCP. The project, its UI and its code identifiers are
-> **German**; issues and pull requests in English are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md) (it has an
-> English section on top); the handbooks for remote control and plugins are in [docs/](docs/) (German). If you work
-> with a coding agent, hand it the prompt under
-> [Mit deinem KI-Agenten mitmachen](#mit-deinem-ki-agenten-mitmachen) (English version included); it will read
-> [AGENTS.md](AGENTS.md) and the worker guide on its own. Licence: MIT OR Apache-2.0.
+**Languages:** the app speaks English and German – it follows your system language and can be switched in the settings.
+Code identifiers are German. The handbooks are in English; the German originals are kept next to them
+([Bedienung](formwerk/LIESMICH.md), [Fernsteuerung](docs/fernsteuerung.md), [Plugins](docs/plugins.md)).
 
-## Was Formwerk kann
+<!-- Images: docs/bilder/ will be filled later (screenshots of the UI). Only embed them once the files exist. -->
 
-- **Direktmodellieren**: Quader, Zylinder & Co., Hochziehen, Push/Pull, Rundung, Fase, Schale, Bohrungen mit
-  Normteilen (Schrauben, Muttern, Einschmelzmuttern), Booleans, Anordnen, Spiegeln – jede Änderung ist ein
-  Rückgängig-Schritt, Maße tippt man direkt ein.
-- **Skizzen** mit Bedingungen und Maßen, ein Löser hält sie zusammen; Bögen, Trimmen, Ecken, Kurvenversatz.
-- **Erzeuger** (parametrische Vorlagen): Gehäuse, Eurorack-Platten, Drehknöpfe, Gridfinity, Magnet- und
-  Bajonett-Verbindungen, Scharniere, Vasen, Text, Stempel, Relief – mit Rezepten, die sich per Panel neu abspielen.
-- **Plugins**: Vorlagen wie Stapelboxen, Lochwand oder Deko laufen abgeschottet als Plugins; eigene schreibst du in
-  JavaScript und gibst sie als Datei weiter.
-- **Netz-Werkstatt**: STL prüfen, in Teile zerlegen, Armierungskanäle, STL → echter Körper.
-- **Import/Export**: 3MF (auch als Projektformat), STL, STEP, OBJ, DXF, SVG u. a.
-- **Fernsteuerung**: `formwerk-cli` und ein MCP-Server, damit Claude Code, Codex & Co. sichtbar in Formwerk arbeiten.
+## What Formwerk can do
 
-Formwerk kennt keinen bestimmten Drucker: Maße gelten wie eingegeben, Passungen und Zugaben sind Felder mit Startwerten.
+- **Direct modelling**: boxes, cylinders & co., extrude, push/pull, fillet, chamfer, shell, holes with standard parts
+  (screws, nuts, heat-set inserts), booleans, arrange, mirror – every change is one undo step, and you type dimensions
+  directly.
+- **Sketches** with constraints and dimensions, held together by a solver; arcs, trim, corners, curve offset.
+- **Generators** (parametric templates): enclosures, Eurorack panels, knobs, Gridfinity, magnet and bayonet joints,
+  hinges, vases, text, stamps, relief – with recipes that can be replayed from a panel.
+- **Plugins**: templates such as stacking boxes, pegboard or decorations run sandboxed as plugins; you write your own in
+  JavaScript and share them as a file.
+- **Mesh workshop**: check STL files, split them into parts, reinforcement channels, STL → real solid.
+- **Import/export**: 3MF (also as the project format), STL, STEP, OBJ, DXF, SVG and more.
+- **Remote control**: `formwerk-cli` and an MCP server, so Claude Code, Codex & co. can work visibly in Formwerk.
 
-## Unterlagen
+Formwerk doesn't assume a particular printer: dimensions apply as entered, fits and allowances are fields with starting
+values.
 
-- **[Änderungsverlauf](CHANGELOG.md)** und **[Fahrplan](ROADMAP.md):** was in welcher Version neu ist, was kommt und wo Hilfe gesucht wird.
-- **[Beispiele](beispiele/LIESMICH.md):** fünf fertige Projekte zum Ausprobieren – Box mit Loch, Winkel, Box als Rezept, Gehäuse, Gridfinity-Behälter.
-- **[Bedienung](formwerk/LIESMICH.md):** Werkzeuge, Tasten, Installieren und was jede Version neu bringt.
-- **[Fernsteuerung](docs/fernsteuerung.md):** Formwerk vom Terminal und von KI-Agenten aus bedienen – `formwerk-cli`,
-  MCP-Server und das Protokoll für eigene Programme.
-- **[Plugins](docs/plugins.md):** eigene parametrische Vorlagen schreiben, testen und als `.fwplugin` weitergeben.
-- **[Nativer Kern](native/README.md):** den schnelleren Rechenkern aus dem Quellcode bauen.
+## Documentation
+
+- **[Changelog](CHANGELOG.md)** and **[Roadmap](ROADMAP.md):** what's new in which version, what's coming and where
+  help is wanted.
+- **[Examples](beispiele/README.md):** five finished projects to try – box with hole, bracket, box as a recipe,
+  enclosure, Gridfinity bin.
+- **[User manual](formwerk/MANUAL.md):** tools, keys, installation and what each version brought.
+- **[Remote control](docs/remote-control.md):** drive Formwerk from the terminal and from AI agents – `formwerk-cli`,
+  the MCP server and the protocol for your own programs.
+- **[Plugins](docs/plugin-guide.md):** write your own parametric templates, test them and share them as `.fwplugin`.
+- **[Native kernel](native/README.md):** build the faster computation kernel from source.
 
 ## Installation (Linux)
 
-Fertige Pakete gibt es unter **[Releases](https://github.com/LouisBunt/formwerk/releases/latest)**. Die Dateinamen
-tragen die Versionsnummer, darum gibt es keinen festen „latest“-Link auf eine einzelne Datei – öffne die Release-Seite und
-nimm:
+Ready-made packages are on the **[Releases](https://github.com/LouisBunt/formwerk/releases/latest)** page. The file
+names carry the version number, so there is no fixed "latest" link to a single file – open the release page and take:
 
-- `Formwerk-Setup-<version>.run` – am einfachsten: eine selbstentpackende Datei (mit AppImage und pacman-Paket),
-- `Formwerk-<version>.AppImage` – läuft ohne Installation,
-- `formwerk-<version>-x86_64.pacman` – pacman-Paket für Arch und Ableger.
+- `Formwerk-Setup-<version>.run` – easiest: a self-extracting file (contains the AppImage and the pacman package),
+- `Formwerk-<version>.AppImage` – runs without installation,
+- `formwerk-<version>-x86_64.pacman` – pacman package for Arch and derivatives.
 
 ```bash
-sh Formwerk-Setup-<version>.run          # mit Dialogen (KDE: kdialog, sonst zenity oder Terminal)
-sh Formwerk-Setup-<version>.run --still  # ohne Fragen, nur für dich (--art system: pacman-Paket nach /opt)
-formwerk-deinstallieren                  # wieder entfernen
+sh Formwerk-Setup-<version>.run          # with dialogs (KDE: kdialog, otherwise zenity or the terminal)
+sh Formwerk-Setup-<version>.run --still  # no questions, just for you (--art system: pacman package to /opt)
+formwerk-deinstallieren                  # remove it again
 ```
 
-Einzelheiten: „Installieren“ in [formwerk/LIESMICH.md](formwerk/LIESMICH.md#installieren). Windows ist vorbereitet
-(`npm run paket:win`), aber noch nicht erprobt; macOS gibt es nicht – siehe [ROADMAP.md](ROADMAP.md).
+Every release also lists `SHA256SUMS`; check your download with `sha256sum -c SHA256SUMS --ignore-missing`.
 
-**Neue Versionen nicht verpassen:** Auf GitHub oben rechts **Watch → Custom → Releases** wählen; dann bekommst du eine
-Nachricht zu jedem neuen Release. Was sich ändert, steht im [CHANGELOG](CHANGELOG.md). Ein Update-Hinweis in der App
-selbst ist für 1.3 geplant.
+Details: "Installation" in the [user manual](formwerk/MANUAL.md). Windows is prepared (`npm run paket:win`) but not
+tested yet; there is no macOS version – see [ROADMAP.md](ROADMAP.md).
 
-## Was du brauchst
+**Don't miss new versions:** on GitHub, choose **Watch → Custom → Releases** at the top right; you'll then get a
+notification for every new release. What changes is in the [CHANGELOG](CHANGELOG.md).
 
-Zum Bauen aus dem Quellcode und für die Oberflächen-Tests brauchst du **Node.js ≥ 23.6**, git und – für Electron –
-ein paar Systembibliotheken. Die Pakete aus der CI (Ubuntu 24.04), je als eine Zeile:
+## What you need
+
+To build from source and for the UI tests you need **Node.js ≥ 23.6**, git and – for Electron – a few system
+libraries. The packages from CI (Ubuntu 24.04), one line each:
 
 ```bash
 # Ubuntu / Debian
@@ -79,98 +87,75 @@ sudo dnf install -y git xorg-x11-server-Xvfb nss mesa-libgbm alsa-lib gtk3 dejav
 sudo pacman -S --needed git xorg-server-xvfb nss mesa alsa-lib gtk3 ttf-dejavu
 ```
 
-Node.js ≥ 23.6 holst du dir von [nodejs.org](https://nodejs.org) oder über deinen Versionsverwalter (nvm, fnm …).
-Nur wer den optionalen nativen Kern baut, braucht zusätzlich CMake ≥ 3.20, einen C++17-Compiler und OpenCascade 7.9.3
-([native/README.md](native/README.md)). Die Fedora- und Arch-Namen sind nach dem Muster der Ubuntu-Pakete gewählt;
-Rückmeldung zu Abweichungen gern als Issue.
+Get Node.js ≥ 23.6 from [nodejs.org](https://nodejs.org) or through your version manager (nvm, fnm …). Only if you
+build the optional native kernel do you also need CMake ≥ 3.20, a C++17 compiler and OpenCascade 7.9.3
+([native/README.md](native/README.md)). The Fedora and Arch names follow the pattern of the Ubuntu packages; feedback
+on differences is welcome as an issue.
 
-## Aus dem Quellcode bauen
+## Building from source
 
-Voraussetzungen: **Node.js ≥ 23.6** (empfohlen 26; TypeScript läuft direkt, ohne Übersetzen) und git. Entwickelt und
-geprüft wird unter Linux.
+Requirements: **Node.js ≥ 23.6** (26 recommended; TypeScript runs directly, without compiling) and git. Development
+and testing happen on Linux.
 
 ```bash
 git clone https://github.com/LouisBunt/formwerk.git
 cd formwerk/formwerk
 npm ci
-npm run dev          # Desktop-Fenster mit Hot Reload
-npm run test:ci      # alle Skript-Tests; mit gebautem nativen Kern auch dessen Durchläufe
+npm run dev          # desktop window with hot reload
+npm run test:ci      # all script tests; with a built native kernel also its runs
 ```
 
-Ohne weiteres rechnet Formwerk mit **OpenCascade als WASM** (kommt mit npm). Der schnellere **native Kern** (`native/`,
-C++ gegen OpenCascade 7.9.3 aus dem System, CMake ≥ 3.20) ist optional: `npm run build:kern`, Einzelheiten in
-[native/README.md](native/README.md). Pakete baut `npm run paket` (Linux: AppImage + pacman).
+Out of the box Formwerk computes with **OpenCascade as WASM** (comes with npm). The faster **native kernel** (`native/`,
+C++ against OpenCascade 7.9.3 from the system, CMake ≥ 3.20) is optional: `npm run build:kern`, details in
+[native/README.md](native/README.md). `npm run paket` builds the packages (Linux: AppImage + pacman).
 
-## Mitmachen
+## Contributing
 
-Formwerk soll mit Menschen **und** ihren KI-Agenten wachsen. So geht's:
+Formwerk is meant to grow with people **and** their AI agents. Here's how:
 
-1. Ein Issue suchen (`good first issue`, `help wanted`) oder eines anlegen, dann mit dem Kommentar `/claim` beanspruchen.
-   Größeres besprichst du erst im Issue.
-2. Einen Entwurfs-PR öffnen, der das Issue nennt (`… (#12)` im Titel, `Fixes #12` im Text). Ein Thema je PR.
-3. Vor dem PR `npm run typecheck` und einmal ganz `npm run test:ci`. Was schon ohne deine Änderung rot ist, nennst du
-   im PR getrennt. Die CI prüft dasselbe, dazu Build und E2E.
+1. Find an issue (`good first issue`, `help wanted`) or open one, then claim it with the comment `/claim`. Discuss
+   bigger things in the issue first.
+2. Open a draft PR that names the issue (`… (#12)` in the title, `Fixes #12` in the description). One topic per PR.
+3. Before the PR, run `npm run typecheck` and the full `npm run test:ci` once. Anything that is already red without
+   your change, list separately in the PR. CI checks the same, plus build and E2E.
 
-Alles Weitere – Regeln, Labels, geschützte Bereiche – steht in [CONTRIBUTING.md](CONTRIBUTING.md). Agenten lesen
-zuerst [AGENTS.md](AGENTS.md) und die Anleitungen in [skills/](skills/).
+Everything else – rules, labels, protected areas – is in [CONTRIBUTING.md](CONTRIBUTING.md). Agents read
+[AGENTS.md](AGENTS.md) and the guides in [skills/](skills/) first.
 
-**Fragen** stellst du in den [GitHub Discussions](https://github.com/LouisBunt/formwerk/discussions) (oder im passenden Issue bzw. PR) · Sicherheitslücken bitte privat melden:
-[SECURITY.md](SECURITY.md) · Verhaltensregeln: [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
+**Questions** go to [GitHub Discussions](https://github.com/LouisBunt/formwerk/discussions) (or the matching issue or
+PR) · Please report security vulnerabilities privately: [SECURITY.md](SECURITY.md) · Code of conduct:
+[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
 
-## Mit deinem KI-Agenten mitmachen
+## Contributing with your AI agent
 
-Du programmierst mit einem KI-Agenten (Claude Code, Codex, Cursor …)? Dann musst du Formwerk nicht kennen. Kopiere
-diesen Auftrag, setze die Nummer eines Issues ein und gib ihn deinem Agenten:
-
-```text
-Du bist mein Worker für das Open-Source-Projekt Formwerk: https://github.com/LouisBunt/formwerk
-Fehlt der Klon, hol ihn zuerst (Fork und Klon, zum Beispiel: gh repo fork LouisBunt/formwerk --clone).
-Lies dann AGENTS.md und skills/formwerk-mitmachen/WORKER.md ganz und halte dich genau daran.
-Auftrag (eine Zeile behalten, die andere löschen):
-  A) Arbeite Issue #N ab.
-  B) Rundgang: erst meine offenen PRs pflegen, dann höchstens ein neues, passendes Issue.
-Halte an und frag mich, wo WORKER.md „Stopp“ sagt. PRs öffnest du nur als Entwurf.
-Am Ende ein kurzer Bericht: was du getan hast, was geprüft ist, was ich jetzt tun muss.
-```
-
-Der Agent liest [AGENTS.md](AGENTS.md) und die [Worker-Anweisung](skills/formwerk-mitmachen/WORKER.md), beansprucht das
-Issue, hält den Fehler erst mit einem Test fest, ändert wenig, prüft und öffnet einen Entwurfs-PR. Er braucht Linux
-(auf macOS und Windows sind die Tests nicht erprobt), git, Node ≥ 23.6 und Zugriff auf GitHub mit deinem Konto (zum
-Beispiel die GitHub-CLI `gh`, angemeldet mit `gh auth login`). Für Tests der Oberfläche fehlen auf einem frischen
-Linux oft ein paar Systempakete; die installierst du selbst, wenn dein Agent danach fragt. Gib ihm Zeit: Der ganze
-Testlauf dauert lange. Zeile B ist für den Dauerbetrieb: als wiederkehrende Aufgabe, höchstens stündlich.
-
-**Dein Teil:** Lies den Diff – auf GitHub im PR der Reiter „Files changed“ –, bevor der PR zur Durchsicht geht, und
-schreib im PR, was du selbst geprüft hast. Du bleibst verantwortlich. Bitte keine Massen-PRs: höchstens drei offene PRs
-je Person. Was Fork, Branch, PR, CI und Diff heißen und worauf du beim Lesen achtest, steht in
-[CONTRIBUTING.md](CONTRIBUTING.md#mit-deinem-ki-agenten-beitragen).
-
-_English version of the prompt:_
+Do you code with an AI agent (Claude Code, Codex, Cursor …)? Then you don't need to know Formwerk. Copy this prompt,
+fill in an issue number and give it to your agent:
 
 ```text
 You are my worker for the open-source project Formwerk: https://github.com/LouisBunt/formwerk
 If there is no clone yet, get one first (fork and clone, for example: gh repo fork LouisBunt/formwerk --clone).
-Then read AGENTS.md and skills/formwerk-mitmachen/WORKER.md in full (both are in German) and follow them exactly.
+Then read AGENTS.md and skills/formwerk-mitmachen/WORKER.md in full and follow them exactly.
 Task (keep one line, delete the other):
   A) Work on issue #N.
-  B) Round (“Rundgang”): look after my open pull requests first, then take at most one new, suitable issue.
-Stop and ask me wherever WORKER.md says “Stopp”. Open pull requests as drafts only.
+  B) Round: look after my open pull requests first, then take at most one new, suitable issue.
+Stop and ask me wherever WORKER.md says "Stop". Open pull requests as drafts only.
 Finish with a short report: what you did, what was checked, what I have to do now.
 ```
 
-## Unterstützen / Support
+The agent reads [AGENTS.md](AGENTS.md) and the [worker guide](skills/formwerk-mitmachen/WORKER.md), claims the issue,
+first pins the bug down with a test, changes little, checks and opens a draft PR. It needs Linux (tests are not tried on
+macOS and Windows), git, Node ≥ 23.6 and access to GitHub with your account (for example the GitHub CLI `gh`, signed in
+with `gh auth login`). For UI tests a fresh Linux often lacks a few system packages; install them yourself when your
+agent asks. Give it time: the full test run takes long. Line B is for continuous operation: as a recurring task, at most
+hourly.
 
-Formwerk ist frei und wird in der Freizeit gebaut. Wenn es dir hilft, kannst du das Projekt unterstützen:
-über **[GitHub Sponsors](https://github.com/sponsors/LouisBunt)** (der Knopf „Sponsor“ im Repository). Patreon folgt.
-Mindestens so wertvoll: Fehlerberichte, Ideen in den [Discussions](https://github.com/LouisBunt/formwerk/discussions)
-und Beiträge nach [CONTRIBUTING.md](CONTRIBUTING.md).
+**Your part:** read the diff – on GitHub the "Files changed" tab of the PR – before the PR goes to review, and write in
+the PR what you checked yourself. You stay responsible. Please no mass PRs: at most three open PRs per person. What
+fork, branch, PR, CI and diff mean and what to look for when reading is in [CONTRIBUTING.md](CONTRIBUTING.md).
 
-_English: if Formwerk helps you, you can support it via [GitHub Sponsors](https://github.com/sponsors/LouisBunt);
-Patreon follows. Bug reports, ideas and contributions are just as welcome._
+## License
 
-## Lizenz
-
-Formwerk steht unter **MIT OR Apache-2.0** – du darfst dir eine der beiden aussuchen ([LICENSE-MIT](LICENSE-MIT),
-[LICENSE-APACHE](LICENSE-APACHE)). Beiträge werden, sofern nicht anders gesagt, unter denselben beiden Lizenzen
-angenommen. Mitgelieferte Bibliotheken Dritter behalten ihre eigenen Lizenzen, insbesondere OpenCascade
-(LGPL-2.1 mit Ausnahme); siehe [formwerk/NOTICE](formwerk/NOTICE) und `drittanbieter/`.
+Formwerk is licensed under **MIT OR Apache-2.0** – you may choose either ([LICENSE-MIT](LICENSE-MIT),
+[LICENSE-APACHE](LICENSE-APACHE)). Unless stated otherwise, contributions are accepted under the same two licenses.
+Bundled third-party libraries keep their own licenses, in particular OpenCascade (LGPL-2.1 with exception); see
+[formwerk/NOTICE](formwerk/NOTICE) and `drittanbieter/`.

@@ -23,18 +23,19 @@ import { belegung } from "../../zustand/einstellungen.ts";
 import { kernBereit, zustand } from "../zustand.ts";
 import { kuerzel } from "./Menue.tsx";
 import { Wortmarke } from "./Wortmarke.tsx";
+import { gebiet, tr } from "../../sprache/sprache.ts";
 
 // Zuletzt geöffnetes Projekt öffnen (Startfenster, Datei → Zuletzt geöffnet). Fehlt die Datei, fliegt sie aus der Liste.
 // true: geöffnet; false: der Nutzer hat abgebrochen oder die Datei ließ sich nicht öffnen (die Übergabe bleibt dann stehen)
 export async function zuletztOeffnen(e: ZuletztEintrag): Promise<boolean> {
   startfensterOffen.value = null;
   menueOffen.value = null;
-  if (!(await ungespeichertKlaeren("Öffnen"))) return false;
+  if (!(await ungespeichertKlaeren(tr("Öffnen")))) return false;
   const vorher = zustand.peek(); // ändert der Nutzer während des Lesens etwas, fragt projektOeffnenAus noch einmal
   try {
     const d = await rahmenPlattform.projektLesenPfad(e.pfad);
     // Die Meldung setzt projektOeffnenAus: dahinter stehen Migration und der Hinweis auf eine neuere Formwerk-Version
-    await projektOeffnenAus(d, { vorher, text: (n) => `${d.name} geöffnet – ${n} Objekte` });
+    await projektOeffnenAus(d, { vorher, text: (n) => tr`${d.name} geöffnet – ${n} Objekte` });
     setTimeout(() => aktiveAnsicht2()?.alles(), 300);
     return true;
   } catch (f) {
@@ -42,7 +43,7 @@ export async function zuletztOeffnen(e: ZuletztEintrag): Promise<boolean> {
     const text = f instanceof Error ? f.message.replace(/^Error invoking remote method '[^']+': (\w+: )?/, "") : String(f);
     const fehlt = /existiert nicht|nicht_gefunden|ENOENT/.test(text);
     if (fehlt) zuletztEntfernen(e.pfad);
-    meldung.value = { text: fehlt ? `${e.name ?? e.pfad} gibt es nicht mehr – aus der Liste genommen` : `${e.name ?? e.pfad} lässt sich nicht öffnen: ${text}`, art: "fehler" };
+    meldung.value = { text: fehlt ? tr`${e.name ?? e.pfad} gibt es nicht mehr – aus der Liste genommen` : tr`${e.name ?? e.pfad} lässt sich nicht öffnen: ${text}`, art: "fehler" };
     return false;
   }
 }
@@ -54,10 +55,10 @@ export interface Vorlage {
   symbol: string;
 }
 export const VORLAGEN: readonly Vorlage[] = [
-  { id: "", name: "Leere Szene", text: "Raster, sonst nichts", symbol: "＋" },
-  { id: "erzeuger.gehaeuse", name: "Gehäuse", text: "Box mit Deckel, Wand und Schrauben", symbol: "▣" },
-  { id: "druck.eurorack", name: "Eurorack-Panel", text: "Frontplatte nach HP und Höhe", symbol: "▤" },
-  { id: "relief.bild", name: "Bild-Relief", text: "Bild als Höhenrelief oder Lithophanie", symbol: "◩" },
+  { id: "", name: tr("Leere Szene"), text: tr("Raster, sonst nichts"), symbol: "＋" },
+  { id: "erzeuger.gehaeuse", name: tr("Gehäuse"), text: tr("Box mit Deckel, Wand und Schrauben"), symbol: "▣" },
+  { id: "druck.eurorack", name: tr("Eurorack-Panel"), text: tr("Frontplatte nach HP und Höhe"), symbol: "▤" },
+  { id: "relief.bild", name: tr("Bild-Relief"), text: tr("Bild als Höhenrelief oder Lithophanie"), symbol: "◩" },
 ];
 
 async function vorlageStarten(v: Vorlage) {
@@ -76,7 +77,7 @@ function schliessen() {
 const datum = (iso?: string) => {
   if (!iso) return "";
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" });
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString(gebiet(), { day: "2-digit", month: "2-digit", year: "numeric" });
 };
 const ordner = (pfad: string) => pfad.replace(/[\\/][^\\/]*$/, "").replace(/^\/home\/[^/]+/, "~");
 
@@ -93,7 +94,7 @@ function ZuletztKarte({ e, i }: { e: ZuletztEintrag; i: number }) {
           {e.zeit && ` · ${datum(e.zeit)}`}
         </span>
       </button>
-      <button type="button" class="s-entfernen" onClick={() => zuletztEntfernen(e.pfad)} title="Aus der Liste nehmen (die Datei bleibt)" aria-label={`${name} aus der Liste nehmen`}>
+      <button type="button" class="s-entfernen" onClick={() => zuletztEntfernen(e.pfad)} title={tr("Aus der Liste nehmen (die Datei bleibt)")} aria-label={tr`${name} aus der Liste nehmen`}>
         ✕
       </button>
     </div>
@@ -104,36 +105,36 @@ function Wiederherstellen() {
   const w = wiederherstellung.value;
   if (!w) return null;
   const zeit = new Date(w.info.zeit);
-  const stand = Number.isNaN(zeit.getTime()) ? w.info.zeit : zeit.toLocaleString("de-DE");
+  const stand = Number.isNaN(zeit.getTime()) ? w.info.zeit : zeit.toLocaleString(gebiet());
   return (
     <div class="s-wieder" role="alert" data-testid="start-wiederherstellen">
       <span class="s-wieder-text">
         {/* der eigene Autosave dieser Sitzung, beiseitegelegt beim Wiederherstellen einer anderen Sicherung */}
         {w.beiseite ? (
           <>
-            <b>Beim Wiederherstellen beiseitegelegt:</b> der vorige Stand von „{w.info.name}“ · {w.info.objekte} Objekte{stand && ` · Stand ${stand}`}
+            <b>{tr("Beim Wiederherstellen beiseitegelegt:")}</b> {tr`der vorige Stand von „${w.info.name}“ · ${w.info.objekte} Objekte`}{stand && tr` · Stand ${stand}`}
           </>
         ) : (
           <>
-            <b>Die letzte Sitzung endete nicht sauber.</b> Autosave von „{w.info.name}“ · {w.info.objekte} Objekte{stand && ` · Stand ${stand}`}
+            <b>{tr("Die letzte Sitzung endete nicht sauber.")}</b> {tr`Autosave von „${w.info.name}“ · ${w.info.objekte} Objekte`}{stand && tr` · Stand ${stand}`}
           </>
         )}
         {/* die Projektdatei wurde nach der Sicherung gespeichert: Wiederherstellen bringt einen älteren Stand */}
         {w.dateiNeuer && w.info.pfad && (
           <span data-testid="start-wieder-datei-neuer">
             {" "}
-            · die Datei „{w.info.pfad.split(/[\\/]/).pop()}“ wurde danach noch einmal gespeichert ({new Date(w.dateiNeuer).toLocaleString("de-DE")}) – die Sicherung ist älter
+            {tr`· die Datei „${w.info.pfad.split(/[\\/]/).pop()}“ wurde danach noch einmal gespeichert (${new Date(w.dateiNeuer).toLocaleString(gebiet())}) – die Sicherung ist älter`}
           </span>
         )}
         {/* info.json der Sicherung fehlte oder war unlesbar: sie bleibt und wird mit dem angeboten, was die Datei hergibt */}
-        {w.info.unvollstaendig && <span data-testid="start-wieder-unvollstaendig"> · unvollständig: die Angaben zur Sicherung fehlen, Name und Stand stammen aus der Datei</span>}
-        {!!w.weitere && <span data-testid="start-wieder-weitere"> · danach {w.weitere === 1 ? "wartet 1 weitere Sicherung" : `warten ${w.weitere} weitere Sicherungen`}</span>}
+        {w.info.unvollstaendig && <span data-testid="start-wieder-unvollstaendig"> {tr("· unvollständig: die Angaben zur Sicherung fehlen, Name und Stand stammen aus der Datei")}</span>}
+        {!!w.weitere && <span data-testid="start-wieder-weitere"> · danach {w.weitere === 1 ? tr("wartet 1 weitere Sicherung") : tr`warten ${w.weitere} weitere Sicherungen`}</span>}
       </span>
-      <button type="button" class="primaer" disabled={!kernBereit.value} onClick={() => void wiederherstellen().then((ja) => ja && (startfensterOffen.value = null)).catch((f) => (meldung.value = { text: `Wiederherstellen: ${f instanceof Error ? f.message : String(f)}`, art: "fehler" }))}>
-        Wiederherstellen
+      <button type="button" class="primaer" disabled={!kernBereit.value} onClick={() => void wiederherstellen().then((ja) => ja && (startfensterOffen.value = null)).catch((f) => (meldung.value = { text: tr`Wiederherstellen: ${f instanceof Error ? f.message : String(f)}`, art: "fehler" }))}>
+        {tr("Wiederherstellen")}
       </button>
       <button type="button" onClick={wiederherstellungVerwerfen}>
-        Verwerfen
+        {tr("Verwerfen")}
       </button>
     </div>
   );
@@ -176,18 +177,18 @@ export function Startfenster() {
   const bereit = kernBereit.value;
   return (
     <div class="rahmen-hinter" onMouseDown={(e) => e.target === e.currentTarget && schliessen()} data-testid="start-hinter">
-      <div class="rahmen-dialog startfenster" role="dialog" aria-modal="true" aria-label="Start" data-testid="startfenster">
+      <div class="rahmen-dialog startfenster" role="dialog" aria-modal="true" aria-label={tr("Start")} data-testid="startfenster">
         <header class="s-kopf">
           <span class="s-marke">
             <Wortmarke gross klasse="s-wortmarke" />
           </span>
           <span class="s-version">{VERSION}</span>
-          <span class="s-unter">Direktmodellieren für den 3D-Druck</span>
+          <span class="s-unter">{tr("Direktmodellieren für den 3D-Druck")}</span>
         </header>
         <Wiederherstellen />
         <div class="s-spalten">
           <section class="s-links">
-            <h3>Neu</h3>
+            <h3>{tr("Neu")}</h3>
             {VORLAGEN.map((v, i) => {
               const fehlt = v.id !== "" && !befehl(v.id);
               return (
@@ -198,7 +199,7 @@ export function Startfenster() {
                   class={`s-vorlage${i === 0 ? " erste" : ""}`}
                   data-testid={`start-vorlage-${v.id || "leer"}`}
                   disabled={fehlt || (v.id !== "" && !bereit)}
-                  title={fehlt ? "Diese Vorlage fehlt gerade – kommt sie aus einem Plugin, ist es aus oder nicht installiert (Datei → Plugins …)" : v.text}
+                  title={fehlt ? tr("Diese Vorlage fehlt gerade – kommt sie aus einem Plugin, ist es aus oder nicht installiert (Datei → Plugins …)") : v.text}
                   onClick={() => void vorlageStarten(v)}
                 >
                   <span class="s-symbol">{v.symbol}</span>
@@ -208,7 +209,7 @@ export function Startfenster() {
                 </button>
               );
             })}
-            <h3>Öffnen</h3>
+            <h3>{tr("Öffnen")}</h3>
             <button
               type="button"
               class="s-aktion"
@@ -219,7 +220,7 @@ export function Startfenster() {
                 void projektOeffnenFragen();
               }}
             >
-              Projekt öffnen … <kbd>{kuerzel("datei.oeffnen")}</kbd>
+              {tr("Projekt öffnen …")} <kbd>{kuerzel("datei.oeffnen")}</kbd>
             </button>
             <button
               type="button"
@@ -231,13 +232,13 @@ export function Startfenster() {
                 aktionAusfuehren("datei.importieren");
               }}
             >
-              Importieren … <kbd>{kuerzel("datei.importieren")}</kbd>
+              {tr("Importieren …")} <kbd>{kuerzel("datei.importieren")}</kbd>
             </button>
           </section>
           <section class="s-rechts">
-            <h3>Zuletzt geöffnet</h3>
+            <h3>{tr("Zuletzt geöffnet")}</h3>
             {liste.length === 0 ? (
-              <div class="s-leer">{rahmenPlattform.zuletztMoeglich ? "Noch keine Projekte – gespeicherte und geöffnete erscheinen hier mit Vorschaubild." : "Zuletzt geöffnete Projekte gibt es in der Desktop-App."}</div>
+              <div class="s-leer">{rahmenPlattform.zuletztMoeglich ? tr("Noch keine Projekte – gespeicherte und geöffnete erscheinen hier mit Vorschaubild.") : tr("Zuletzt geöffnete Projekte gibt es in der Desktop-App.")}</div>
             ) : (
               <div class="s-raster">
                 {liste.map((e, i) => (
@@ -248,13 +249,13 @@ export function Startfenster() {
           </section>
         </div>
         <footer class="s-fuss">
-          <span class="s-tipp">⇩ Dateien einfach aufs Fenster ziehen – Projekte öffnen, STEP, STL, 3MF, SVG und Bilder importieren</span>
+          <span class="s-tipp">{tr("⇩ Dateien einfach aufs Fenster ziehen – Projekte öffnen, STEP, STL, 3MF, SVG und Bilder importieren")}</span>
           <label class="s-schalter">
             <input type="checkbox" checked={einstellungen.value.startfenster} onChange={(e) => einstellen("startfenster", (e.currentTarget as HTMLInputElement).checked)} />
-            Beim Start zeigen
+            {tr("Beim Start zeigen")}
           </label>
           <span class="s-esc">
-            <kbd>Esc</kbd> {art === "neu" ? "leere Szene" : "schließen"}
+            <kbd>{tr("Esc")}</kbd> {art === "neu" ? tr("leere Szene") : tr("schließen")}
           </span>
         </footer>
       </div>
@@ -294,18 +295,18 @@ function UeberschreibenFenster() {
   const w = (x: UeberschreibenWahl) => () => f.antworten(x);
   return (
     <div class="rahmen-hinter oben" onMouseDown={(e) => e.target === e.currentTarget && f.antworten("abbrechen")}>
-      <div class="rahmen-dialog nachfrage" role="alertdialog" aria-modal="true" aria-label="Datei überschreiben?" data-testid="ueberschreiben-frage">
-        <h3>„{projektName.value}“ überschreiben?</h3>
+      <div class="rahmen-dialog nachfrage" role="alertdialog" aria-modal="true" aria-label={tr("Datei überschreiben?")} data-testid="ueberschreiben-frage">
+        <h3>{tr`„${projektName.value}“ überschreiben?`}</h3>
         <p>{f.text}</p>
         <div class="d-knoepfe">
           <button type="button" onClick={w("abbrechen")} data-testid="ueberschreiben-abbrechen">
-            Abbrechen <kbd>Esc</kbd>
+            {tr("Abbrechen")} <kbd>{tr("Esc")}</kbd>
           </button>
           <button type="button" class="gefahr" onClick={w("ueberschreiben")} data-testid="ueberschreiben-trotzdem">
-            Trotzdem überschreiben
+            {tr("Trotzdem überschreiben")}
           </button>
           <button type="button" class="primaer" ref={unter} onClick={w("unter")} data-testid="ueberschreiben-unter">
-            Speichern unter …
+            {tr("Speichern unter …")}
           </button>
         </div>
       </div>
@@ -333,18 +334,18 @@ function UngespeichertFenster() {
   const w = (x: NachfrageWahl) => () => n.antworten(x);
   return (
     <div class="rahmen-hinter oben" onMouseDown={(e) => e.target === e.currentTarget && n.antworten("abbrechen")}>
-      <div class="rahmen-dialog nachfrage" role="alertdialog" aria-modal="true" aria-label="Ungespeicherte Änderungen" data-testid="nachfrage">
-        <h3>Änderungen an „{projektName.value}“ speichern?</h3>
-        <p>{n.was === "Beenden" ? "Formwerk wird beendet." : `${n.was}: `}Ungespeicherte Änderungen gehen sonst verloren.</p>
+      <div class="rahmen-dialog nachfrage" role="alertdialog" aria-modal="true" aria-label={tr("Ungespeicherte Änderungen")} data-testid="nachfrage">
+        <h3>{tr`Änderungen an „${projektName.value}“ speichern?`}</h3>
+        <p>{n.was === tr("Beenden") ? tr("Formwerk wird beendet.") : `${n.was}: `}{tr("Ungespeicherte Änderungen gehen sonst verloren.")}</p> // sprache: fest (Vergleich mit dem übersetzten Text)
         <div class="d-knoepfe">
           <button type="button" onClick={w("abbrechen")} data-testid="nachfrage-abbrechen">
-            Abbrechen <kbd>Esc</kbd>
+            {tr("Abbrechen")} <kbd>{tr("Esc")}</kbd>
           </button>
           <button type="button" class="gefahr" onClick={w("verwerfen")} data-testid="nachfrage-verwerfen">
-            Nicht speichern
+            {tr("Nicht speichern")}
           </button>
           <button type="button" class="primaer" ref={speichern} onClick={w("speichern")} data-testid="nachfrage-speichern">
-            Speichern
+            {tr("Speichern")}
           </button>
         </div>
       </div>

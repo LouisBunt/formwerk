@@ -3,6 +3,7 @@
 // mehreren Teilen einen.
 
 import type { Achse } from "./formate.ts";
+import { gebiet, tr } from "../sprache/sprache.ts";
 
 export interface NetzTeil {
   name: string; // aus der Datei (OBJ „o“, 3MF name, glTF-Knoten …), "" = keiner
@@ -110,10 +111,10 @@ export const NETZ_PUNKTE_MAX = 3 * NETZ_DREIECKE_MAX;
 
 export function netzUmfangPruefen(wo: string, teile: number, dreiecke: number, punkte: number): void {
   if (teile <= NETZ_TEILE_MAX && dreiecke <= NETZ_DREIECKE_MAX && punkte <= NETZ_PUNKTE_MAX) return;
-  const z = (n: number) => n.toLocaleString("de-DE", { maximumFractionDigits: 0 });
+  const z = (n: number) => n.toLocaleString(gebiet(), { maximumFractionDigits: 0 });
   throw Object.assign(
     new Error(
-      `„${wo}“ ist zu groß: Die Teile darin ergäben zusammen ${z(teile)} Einzelteile mit ${z(dreiecke)} Dreiecken und ${z(punkte)} Punkten (ein Teil, das mehrfach eingesetzt ist, zählt jedes Mal). Formwerk liest höchstens ${z(NETZ_TEILE_MAX)} Einzelteile, ${z(NETZ_DREIECKE_MAX)} Dreiecke und ${z(NETZ_PUNKTE_MAX)} Punkte aus einer Datei.`,
+      tr`„${wo}“ ist zu groß: Die Teile darin ergäben zusammen ${z(teile)} Einzelteile mit ${z(dreiecke)} Dreiecken und ${z(punkte)} Punkten (ein Teil, das mehrfach eingesetzt ist, zählt jedes Mal). Formwerk liest höchstens ${z(NETZ_TEILE_MAX)} Einzelteile, ${z(NETZ_DREIECKE_MAX)} Dreiecke und ${z(NETZ_PUNKTE_MAX)} Punkte aus einer Datei.`,
     ),
     { code: "zu_gross" },
   );

@@ -29,6 +29,7 @@ import { DURCHFUEHRUNG_IDS, durchfuehrung, istDurchfuehrungId, ringwulst } from 
 import { altRaster, altSchichtMax, altWert, altZRaster, altZugabe, einbauteil, EINBAUTEIL_IDS, type Groesse, groesseText, istEinbauteilId, kanonischesJson, listenJson, type LochMasse, lochMasse, type MigrationsKontext, NORMTEILE, randFrei, STARTWERTE, startZugabe, uebernommenJson, uebernommenListe, zahl as mm, type Zugabe } from "../../api/daten.ts";
 import { EIGEN_DICKE, EIGEN_RAND, type Platine, PLATINEN } from "../../daten/platinen.ts";
 import { listeLesen, type ListenDef, listenParam, type Parameter } from "../../api/erzeuger.ts";
+import { tr, trMuster } from "../../api/sprache.ts";
 
 // ── Wahlwerte ─────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -57,8 +58,8 @@ export const TEILE = [...DURCHFUEHRUNG_IDS, ...EINBAUTEIL_IDS] as const; // Vers
 export type Teil = (typeof TEILE)[number];
 export const OEFFNUNG_AKTIONEN = ["", "neu", "weg"] as const;
 export const OEFFNUNGEN_MAX = 24;
-export const TYP_NAMEN: Readonly<Record<OeffnungsTyp, string>> = { rund: "Rund", verschraubung: "Kabelverschraubung", einbauteil: "Einbauteil", kerbe: "Kerbe", rechteck: "Rechteck" };
-export const SEITEN_NAMEN: Readonly<Record<Seite, string>> = { vorne: "vorne", hinten: "hinten", links: "links", rechts: "rechts", deckel: "Deckel" };
+export const TYP_NAMEN: Readonly<Record<OeffnungsTyp, string>> = { rund: tr("Rund"), verschraubung: tr("Kabelverschraubung"), einbauteil: tr("Einbauteil"), kerbe: tr("Kerbe"), rechteck: tr("Rechteck") };
+export const SEITEN_NAMEN: Readonly<Record<Seite, string>> = { vorne: "vorne", hinten: "hinten", links: "links", rechts: "rechts", deckel: tr("Deckel") };
 
 // ── Öffnungsliste ────────────────────────────────────────────────────────────────────────────────────
 
@@ -92,20 +93,20 @@ export const FELDER_JE_TYP: Readonly<Record<OeffnungsTyp, readonly ("v" | "d" | 
 const ANGABEN = ["v", "d", "b", "h", "teil"] as const;
 
 const Liste = z
-  .object({ liste: z.array(Eintrag).max(OEFFNUNGEN_MAX, `höchstens ${OEFFNUNGEN_MAX} Öffnungen`) })
+  .object({ liste: z.array(Eintrag).max(OEFFNUNGEN_MAX, tr`höchstens ${OEFFNUNGEN_MAX} Öffnungen`) })
   .strict()
   .superRefine((l, ctx) => {
     l.liste.forEach((e, i) => {
-      const was = `Öffnung ${i + 1} (${TYP_NAMEN[e.typ]})`;
+      const was = tr`Öffnung ${i + 1} (${TYP_NAMEN[e.typ]})`;
       const fehler = (message: string) => ctx.addIssue({ code: "custom", message: `${was}: ${message}`, path: ["liste", i] });
       for (const k of ANGABEN) {
         const soll = FELDER_JE_TYP[e.typ].includes(k);
-        if (soll && e[k] === undefined) fehler(`„${k}“ fehlt`);
-        if (!soll && e[k] !== undefined) fehler(`„${k}“ gehört nicht dazu`);
+        if (soll && e[k] === undefined) fehler(tr`„${k}“ fehlt`);
+        if (!soll && e[k] !== undefined) fehler(tr`„${k}“ gehört nicht dazu`);
       }
-      if ((e.typ === "kerbe" || e.typ === "verschraubung") && e.seite === "deckel") fehler("nur in einer Seitenwand");
-      if (e.typ === "verschraubung" && e.teil !== undefined && !istDurchfuehrungId(e.teil)) fehler(`Verschraubung ${DURCHFUEHRUNG_IDS.join(", ")}`);
-      if (e.typ === "einbauteil" && e.teil !== undefined && !istEinbauteilId(e.teil)) fehler(`Einbauteil ${EINBAUTEIL_IDS.join(", ")}`);
+      if ((e.typ === "kerbe" || e.typ === "verschraubung") && e.seite === "deckel") fehler(tr("nur in einer Seitenwand"));
+      if (e.typ === "verschraubung" && e.teil !== undefined && !istDurchfuehrungId(e.teil)) fehler(tr`Verschraubung ${DURCHFUEHRUNG_IDS.join(", ")}`);
+      if (e.typ === "einbauteil" && e.teil !== undefined && !istEinbauteilId(e.teil)) fehler(tr`Einbauteil ${EINBAUTEIL_IDS.join(", ")}`);
     });
   });
 export const OEFFNUNGS_LISTE: ListenDef<{ liste: OeffnungEintrag[] }> = { version: 1, schema: Liste as unknown as z.ZodType<{ liste: OeffnungEintrag[] }> };
@@ -523,7 +524,7 @@ export function masseAbleiten(p: GehaeuseParameter): MasseErgebnis {
 
   // Wand
   const w = p.wand > 0 ? p.wand : WAND_VORGABE;
-  if (w < minWand - 1e-9) return fehler(`Wand mindestens ${mm(minWand)} mm`, "wand");
+  if (w < minWand - 1e-9) return fehler(tr`Wand mindestens ${mm(minWand)} mm`, "wand");
 
   // Boden und Deckel wie eingegeben
   const b = p.boden;
@@ -541,9 +542,9 @@ export function masseAbleiten(p: GehaeuseParameter): MasseErgebnis {
   let deckelHerkunft = "auto";
   if (p.deckel > 0) {
     d = p.deckel;
-    deckelHerkunft = "von Hand";
+    deckelHerkunft = tr("von Hand");
     if (d < dMin - 1e-9) {
-      hinweise.push(`Deckel auf ${mm(dMin)} mm angehoben (Mindestdicke${p.kopf === "senk" ? ` für die Senkung ${mm(senkTiefe)} + Restboden ${mm(rest)}` : ""})`);
+      hinweise.push(tr`Deckel auf ${mm(dMin)} mm angehoben (Mindestdicke${p.kopf === "senk" ? tr` für die Senkung ${mm(senkTiefe)} + Restboden ${mm(rest)}` : ""})`);
       d = dMin;
       deckelHerkunft = "angehoben";
     }
@@ -559,7 +560,7 @@ export function masseAbleiten(p: GehaeuseParameter): MasseErgebnis {
     [bi, ti, hi] = [p.breite, p.tiefe, p.hoehe];
   }
   const ba = r6(bi + 2 * w), ta = r6(ti + 2 * w), hb = r6(b + hi);
-  if (!(hi > 0)) return fehler(`Höhe reicht nicht für Boden ${mm(b)} und Deckel ${mm(d)}`, "hoehe");
+  if (!(hi > 0)) return fehler(tr`Höhe reicht nicht für Boden ${mm(b)} und Deckel ${mm(d)}`, "hoehe");
 
   // Dom
   let domMasse: LochMasse;
@@ -574,28 +575,28 @@ export function masseAbleiten(p: GehaeuseParameter): MasseErgebnis {
   const lochD = p.befestigung === "einschmelz" ? domMasse.einsatz!.d : domMasse.schaft.d;
   const domWand = (domD - lochD) / 2; // Wand um das Loch (die 0,3-Einführfase oben ausgenommen)
   const domWandMin = p.befestigung === "einschmelz" ? Math.max(domMasse.einsatz!.wandMin, mw) : mw;
-  if (domWand < domWandMin - 1e-9) return fehler(`Dom-Wand ${mm(domWand)} mm < ${mm(domWandMin)} mm`, "schraube");
+  if (domWand < domWandMin - 1e-9) return fehler(tr`Dom-Wand ${mm(domWand)} mm < ${mm(domWandMin)} mm`, "schraube");
   const domMin = r6(2 * domD + DOM_ABSTAND);
-  if (bi < domMin - 1e-9) return fehler(`Breite innen mindestens ${mm(domMin)} mm (2 × Dom-Ø ${mm(domD)} + ${DOM_ABSTAND})`, "breite");
-  if (ti < domMin - 1e-9) return fehler(`Tiefe innen mindestens ${mm(domMin)} mm (2 × Dom-Ø ${mm(domD)} + ${DOM_ABSTAND})`, "tiefe");
+  if (bi < domMin - 1e-9) return fehler(tr`Breite innen mindestens ${mm(domMin)} mm (2 × Dom-Ø ${mm(domD)} + ${DOM_ABSTAND})`, "breite");
+  if (ti < domMin - 1e-9) return fehler(tr`Tiefe innen mindestens ${mm(domMin)} mm (2 × Dom-Ø ${mm(domD)} + ${DOM_ABSTAND})`, "tiefe");
 
   // Eckradius: Bodenfase braucht ra = 0 oder ra ≥ fb + 0,1; die Dome begrenzen ihn nach oben
   const ra = p.eckradius;
   const fb = p.bodenfase;
-  if (fb > 0 && ra > 0 && ra < fb + KANTE_SICHER - 1e-9) return fehler(`Eckradius 0 oder mindestens ${mm(fb + KANTE_SICHER)} mm (Bodenfase ${mm(fb)})`, "eckradius");
-  if (fb > 0 && fb > w - KANTE_SICHER + 1e-9) return fehler(`Bodenfase höchstens ${mm(w - KANTE_SICHER)} mm (Wand ${mm(w)})`, "bodenfase");
+  if (fb > 0 && ra > 0 && ra < fb + KANTE_SICHER - 1e-9) return fehler(tr`Eckradius 0 oder mindestens ${mm(fb + KANTE_SICHER)} mm (Bodenfase ${mm(fb)})`, "eckradius");
+  if (fb > 0 && fb > w - KANTE_SICHER + 1e-9) return fehler(tr`Bodenfase höchstens ${mm(w - KANTE_SICHER)} mm (Wand ${mm(w)})`, "bodenfase");
   const raMax = eckradiusMax(w, domR);
-  if (ra > raMax + 1e-9) return fehler(`Eckradius höchstens ${mm(Math.floor(raMax * 100) / 100)} mm – sonst sitzen die Dome (Ø ${mm(domD)}) nicht sauber in den Ecken`, "eckradius");
+  if (ra > raMax + 1e-9) return fehler(tr`Eckradius höchstens ${mm(Math.floor(raMax * 100) / 100)} mm – sonst sitzen die Dome (Ø ${mm(domD)}) nicht sauber in den Ecken`, "eckradius");
   const riRoh = r6(ra - w);
   const ri = riRoh > 0.01 ? riRoh : 0; // Innenrundung nur, falls ri > 0,01
 
   // Spiel, Zentrierrand
   const s = p.spiel;
-  if (!(s >= SPIEL_MIN - 1e-9 && s <= 1 + 1e-9)) return fehler(`Spiel ${mm(SPIEL_MIN)} … 1 mm je Seite`, "spiel");
-  const spielHerkunft = Math.abs(s - SPIEL_VORGABE) < 1e-9 ? "Startwert" : "von Hand";
+  if (!(s >= SPIEL_MIN - 1e-9 && s <= 1 + 1e-9)) return fehler(tr`Spiel ${mm(SPIEL_MIN)} … 1 mm je Seite`, "spiel");
+  const spielHerkunft = Math.abs(s - SPIEL_VORGABE) < 1e-9 ? tr("Startwert") : tr("von Hand");
   const f = p.randhoehe;
   const tl = r6(Math.max(RAND_DICKE_MIN, mw));
-  if (f > hi - 1 + 1e-9) return fehler(`Randhöhe höchstens ${mm(hi - 1)} mm (Innenhöhe ${mm(hi)} − 1)`, "randhoehe");
+  if (f > hi - 1 + 1e-9) return fehler(tr`Randhöhe höchstens ${mm(hi - 1)} mm (Innenhöhe ${mm(hi)} − 1)`, "randhoehe");
 
   // Schraube: kleinste Normlänge mit e ≥ eSoll; Restboden unter dem Domloch ≥ rest, sonst kürzer
   const zeile = NORMTEILE[g];
@@ -609,10 +610,10 @@ export function masseAbleiten(p: GehaeuseParameter): MasseErgebnis {
     const kuerzer = [...SCHRAUBEN_LAENGEN].reverse().find((L) => (langGenug === undefined || L < langGenug) && passt(L));
     if (kuerzer === undefined) {
       const tMin = lochTiefe(Math.max(eSoll, 0));
-      return fehler(`Gehäuse zu niedrig für die Dome: Innenhöhe mindestens ${mm(Math.ceil((tMin + restMin - b) * 100) / 100)} mm (Loch ${mm(tMin)} + Restboden ${mm(restMin)})`, "hoehe");
+      return fehler(tr`Gehäuse zu niedrig für die Dome: Innenhöhe mindestens ${mm(Math.ceil((tMin + restMin - b) * 100) / 100)} mm (Loch ${mm(tMin)} + Restboden ${mm(restMin)})`, "hoehe");
     }
     laenge = kuerzer;
-    hinweise.push(`Schraube ${groesseText(g)} × ${laenge}: Einschraubtiefe nur ${mm(laenge - d)} mm (Soll ${mm(eSoll)}) – Gehäuse flach`);
+    hinweise.push(tr`Schraube ${groesseText(g)} × ${laenge}: Einschraubtiefe nur ${mm(laenge - d)} mm (Soll ${mm(eSoll)}) – Gehäuse flach`);
   }
   const e = r6(laenge - d);
   const domTiefe = lochTiefe(e);
@@ -632,20 +633,20 @@ export function masseAbleiten(p: GehaeuseParameter): MasseErgebnis {
     const deckel = p.lueftung === "deckel" || p.lueftung === "beide";
     const breite = r6(p.schlitzBreite + zugabe.loch);
     const steg = p.schlitzSteg > 0 ? p.schlitzSteg : WAND_VORGABE;
-    if (steg < mw - 1e-9) return fehler(`Steg zwischen den Schlitzen mindestens ${mm(mw)} mm (2 Linien)`, "schlitzSteg");
+    if (steg < mw - 1e-9) return fehler(tr`Steg zwischen den Schlitzen mindestens ${mm(mw)} mm (2 Linien)`, "schlitzSteg");
     const z0 = r6(b + SCHLITZ_AB_BODEN);
     const laengeMax = r6(randzone - z0 - breite / 2); // Dach-Spitze unter der Randzone
     let laenge = 0;
     if (seiten) {
       laenge = p.schlitzLaenge > 0 ? p.schlitzLaenge : r6(Math.min(SCHLITZ_LAENGE_MAX, 0.5 * hi, laengeMax));
-      if (p.schlitzLaenge > 0 && laenge > laengeMax + 1e-9) return fehler(`Schlitzlänge höchstens ${mm(Math.floor(laengeMax * 100) / 100)} mm – sonst reichen die Schlitze in die Randzone (oberste ${mm(f + RANDZONE_ZUSCHLAG)} mm)`, "schlitzLaenge");
-      if (laenge < SCHLITZ_LAENGE_MIN - 1e-9) return fehler(`Gehäuse zu niedrig für Lüftungsschlitze (Schlitz ${mm(laenge)} < ${SCHLITZ_LAENGE_MIN} mm)`, p.schlitzLaenge > 0 ? "schlitzLaenge" : "lueftung");
+      if (p.schlitzLaenge > 0 && laenge > laengeMax + 1e-9) return fehler(tr`Schlitzlänge höchstens ${mm(Math.floor(laengeMax * 100) / 100)} mm – sonst reichen die Schlitze in die Randzone (oberste ${mm(f + RANDZONE_ZUSCHLAG)} mm)`, "schlitzLaenge");
+      if (laenge < SCHLITZ_LAENGE_MIN - 1e-9) return fehler(tr`Gehäuse zu niedrig für Lüftungsschlitze (Schlitz ${mm(laenge)} < ${SCHLITZ_LAENGE_MIN} mm)`, p.schlitzLaenge > 0 ? "schlitzLaenge" : "lueftung");
     }
     let deckelLaenge = 0;
     if (deckel) {
       const randY = Math.max(tl + s + DECKEL_SCHLITZ_ABSTAND, domC + domR + s + mw);
       deckelLaenge = r6(Math.min(p.schlitzLaenge > 0 ? p.schlitzLaenge : SCHLITZ_LAENGE_MAX, ti - 2 * randY));
-      if (deckelLaenge < SCHLITZ_LAENGE_MIN - 1e-9) return fehler(`Deckel zu schmal für Lüftungsschlitze (Schlitz ${mm(deckelLaenge)} < ${SCHLITZ_LAENGE_MIN} mm)`, "lueftung");
+      if (deckelLaenge < SCHLITZ_LAENGE_MIN - 1e-9) return fehler(tr`Deckel zu schmal für Lüftungsschlitze (Schlitz ${mm(deckelLaenge)} < ${SCHLITZ_LAENGE_MIN} mm)`, "lueftung");
     }
     lueftung = { seiten, deckel, breite, steg, laenge, deckelLaenge, z0 };
   }
@@ -668,20 +669,20 @@ export function masseAbleiten(p: GehaeuseParameter): MasseErgebnis {
     lueftung,
     platine,
     zugabe,
-    herkunft: { spiel: spielHerkunft, wand: p.wand > 0 ? "von Hand" : "auto", deckel: deckelHerkunft, restboden: p.restboden > 0 ? "von Hand" : "auto" },
+    herkunft: { spiel: spielHerkunft, wand: p.wand > 0 ? tr("von Hand") : "auto", deckel: deckelHerkunft, restboden: p.restboden > 0 ? tr("von Hand") : "auto" },
   };
   // Norm-Hinweise der Löcher; die ruthex-Wand erfüllt der Dom schon (oben geprüft)
-  for (const h of [...domMasse.hinweise, ...deckelLochMasse.hinweise]) if (!/^Einsatz .*Wand ringsum/.test(h) && !hinweise.includes(h)) hinweise.push(h);
+  for (const h of [...domMasse.hinweise, ...deckelLochMasse.hinweise]) if (!trMuster("Einsatz {0}: Wand ringsum mindestens {1} mm (ruthex)").test(h) && !hinweise.includes(h)) hinweise.push(h);
   return { ok: true, masse, info: masseInfo(masse, p), hinweise };
 }
 
 // „Loch Ø3,6 (3,4 + 0,2) · Senkung Ø7,19 (6,94 + 0,25)“ – wirksame Lochmaße mit Norm und Zugabe
 function zugabenText(m: GehaeuseMasse): string {
   const plus = (x: number) => (x < 0 ? ` − ${mm(-x)}` : ` + ${mm(x)}`);
-  const dl = m.deckelLoch.masse, teile = [`Loch Ø${mm(dl.schaft.d)} (${mm(dl.schaft.norm)}${plus(m.zugabe.loch)})`];
-  if (dl.kopf) teile.push(`Senkung Ø${mm(dl.kopf.d)} (${mm(dl.kopf.norm)}${plus(m.zugabe.kopf)})`);
+  const dl = m.deckelLoch.masse, teile = [tr`Loch Ø${mm(dl.schaft.d)} (${mm(dl.schaft.norm)}${plus(m.zugabe.loch)})`];
+  if (dl.kopf) teile.push(tr`Senkung Ø${mm(dl.kopf.d)} (${mm(dl.kopf.norm)}${plus(m.zugabe.kopf)})`);
   const e = m.domLoch.masse.einsatz;
-  teile.push(e ? `Einsatz Ø${mm(e.d)} (${mm(e.norm)}${plus(m.zugabe.einschmelz)})` : `Kernloch Ø${mm(m.domLoch.masse.schaft.d)} (${mm(m.domLoch.masse.schaft.norm)}${plus(m.zugabe.kernloch)})`);
+  teile.push(e ? tr`Einsatz Ø${mm(e.d)} (${mm(e.norm)}${plus(m.zugabe.einschmelz)})` : tr`Kernloch Ø${mm(m.domLoch.masse.schaft.d)} (${mm(m.domLoch.masse.schaft.norm)}${plus(m.zugabe.kernloch)})`);
   return teile.join(" · ");
 }
 
@@ -695,7 +696,7 @@ function platineAbleiten(
   const hinweise: string[] = [];
   const daten = p.lochbild === "pi" ? PLATINEN.pi45 : null;
   const g: Groesse = daten ? daten.gewinde : p.gewinde;
-  if (daten && p.gewinde !== daten.gewinde) return { ok: false, fehler: `${daten.name}: Löcher Ø ${mm(daten.lochD)} – nur ${groesseText(daten.gewinde)}`, feld: "gewinde" };
+  if (daten && p.gewinde !== daten.gewinde) return { ok: false, fehler: tr`${daten.name}: Löcher Ø ${mm(daten.lochD)} – nur ${groesseText(daten.gewinde)}`, feld: "gewinde" };
   let kern: LochMasse;
   try {
     kern = lochMasse(g, "gewinde", { gewindeArt: "eindrehen" }, zugabe);
@@ -717,7 +718,7 @@ function platineAbleiten(
     befestigung === "eindrehen"
       ? r6(Math.max(SAEULE_D_MIN, kern.schaft.d + zuschlag))
       : r6(loch.einsatz!.d + 2 * Math.max(loch.einsatz!.wandMin, k.minWand));
-  if (saeuleD > SAEULE_D_MAX + 1e-9) return { ok: false, fehler: `Säulen-Ø ${mm(saeuleD)} > ${SAEULE_D_MAX} mm`, feld: "gewinde" };
+  if (saeuleD > SAEULE_D_MAX + 1e-9) return { ok: false, fehler: tr`Säulen-Ø ${mm(saeuleD)} > ${SAEULE_D_MAX} mm`, feld: "gewinde" };
   const auflage = daten ? daten.auflage : null;
   const bund = auflage !== null && saeuleD > auflage + 1e-9 ? PLATINE_BUND : 0;
   // Lochtiefe ab Säulenoberkante bis Restboden über der Bodenunterseite – nie durch
@@ -727,7 +728,7 @@ function platineAbleiten(
   let saeuleH = p.saeule;
   if (saeuleH < hMin - 1e-9) {
     saeuleH = Math.ceil(hMin * 100) / 100;
-    hinweise.push(`Säule auf ${mm(saeuleH)} mm angehoben (${befestigung === "eindrehen" ? `Einschraubtiefe ${mm(tiefeMin)}` : `Einschmelzmutter ${mm(loch.einsatz!.laenge)}${bund ? " + Bund" : ""}`} + Restboden ${mm(rest)})`);
+    hinweise.push(tr`Säule auf ${mm(saeuleH)} mm angehoben (${befestigung === "eindrehen" ? tr`Einschraubtiefe ${mm(tiefeMin)}` : tr`Einschmelzmutter ${mm(loch.einsatz!.laenge)}${bund ? tr(" + Bund") : ""}`} + Restboden ${mm(rest)})`);
   }
   const lochTiefe = r6(k.b + saeuleH - rest);
   const [lx, ly] = daten ? daten.lochbild : [p.lochB, p.lochT];
@@ -736,8 +737,8 @@ function platineAbleiten(
   const bauteilhoehe = daten ? daten.bauteilhoehe : 0;
   // Höhe: Säule + Platine + Bauteile ≤ Hi − f
   const oben = r6(saeuleH + dicke + bauteilhoehe);
-  if (oben > k.hi - k.f + 1e-9) return { ok: false, fehler: `Platine zu hoch: Säule ${mm(saeuleH)} + Platine ${mm(dicke)} + Bauteile ${mm(bauteilhoehe)} = ${mm(oben)} > ${mm(k.hi - k.f)} mm (Innenhöhe − Randhöhe)`, feld: "saeule" };
-  if (bund) hinweise.push(`Säulen-Ø ${mm(saeuleD)} > Auflage Ø ${mm(auflage!)}: Bund Ø ${mm(auflage!)} × ${mm(bund)}, Einsatz durch den Bund einschmelzen`);
+  if (oben > k.hi - k.f + 1e-9) return { ok: false, fehler: tr`Platine zu hoch: Säule ${mm(saeuleH)} + Platine ${mm(dicke)} + Bauteile ${mm(bauteilhoehe)} = ${mm(oben)} > ${mm(k.hi - k.f)} mm (Innenhöhe − Randhöhe)`, feld: "saeule" };
+  if (bund) hinweise.push(tr`Säulen-Ø ${mm(saeuleD)} > Auflage Ø ${mm(auflage!)}: Bund Ø ${mm(auflage!)} × ${mm(bund)}, Einsatz durch den Bund einschmelzen`);
   return {
     ok: true,
     hinweise,
@@ -767,32 +768,32 @@ function platineAbleiten(
 function masseInfo(m: GehaeuseMasse, p: GehaeuseParameter): InfoZeile[] {
   const g = groesseText(m.schraube.groesse);
   const einsatz = m.domLoch.masse.einsatz;
-  const spiel = `${mm(m.s)} mm je Seite (${m.herkunft.spiel})`;
+  const spiel = tr`${mm(m.s)} mm je Seite (${m.herkunft.spiel})`;
   const zeilen: InfoZeile[] = [
-    { name: "Außen", wert: `${mm(m.ba)} × ${mm(m.ta)} × ${mm(m.hb + m.d)} mm (Boden ${mm(m.hb)} + Deckel ${mm(m.d)})` },
-    { name: "Innen", wert: `${mm(m.bi)} × ${mm(m.ti)} × ${mm(m.hi)} mm` },
-    { name: "Wand · Boden · Deckel", wert: `${mm(m.w)} (${m.herkunft.wand}) · ${mm(m.b)} · ${mm(m.d)} (${m.herkunft.deckel}) · Restboden ${mm(m.restboden)}` },
-    { name: "Schraube", wert: `4 × ${g} × ${m.schraube.laenge} ${m.schraube.norm} (${p.kopf === "senk" ? "Senkkopf" : "Zylinderkopf aufliegend"}) · Einschraubtiefe ${mm(m.schraube.e)}` },
+    { name: tr("Außen"), wert: tr`${mm(m.ba)} × ${mm(m.ta)} × ${mm(m.hb + m.d)} mm (Boden ${mm(m.hb)} + Deckel ${mm(m.d)})` },
+    { name: tr("Innen"), wert: `${mm(m.bi)} × ${mm(m.ti)} × ${mm(m.hi)} mm` },
+    { name: tr("Wand · Boden · Deckel"), wert: tr`${mm(m.w)} (${m.herkunft.wand}) · ${mm(m.b)} · ${mm(m.d)} (${m.herkunft.deckel}) · Restboden ${mm(m.restboden)}` },
+    { name: tr("Schraube"), wert: tr`4 × ${g} × ${m.schraube.laenge} ${m.schraube.norm} (${p.kopf === "senk" ? tr("Senkkopf") : tr("Zylinderkopf aufliegend")}) · Einschraubtiefe ${mm(m.schraube.e)}` },
     p.befestigung === "einschmelz"
-      ? { name: "Einsatz", wert: `${einsatz!.quelle} · Loch Ø${mm(einsatz!.d)} × ${mm(m.domLoch.tiefe)} · Dom Ø${mm(m.dom.d)}` }
-      : { name: "Eindrehen", wert: `Kernloch Ø${mm(m.domLoch.masse.schaft.d)} × ${mm(m.domLoch.tiefe)} · Dom Ø${mm(m.dom.d)}` },
-    { name: "Spiel", wert: spiel },
-    { name: "Zentrierrand", wert: `${mm(m.f)} hoch · ${mm(m.tl)} dick · Bodenfase ${m.fb > 0 ? mm(m.fb) : "aus"}` },
-    { name: "Zugaben", wert: zugabenText(m) },
+      ? { name: tr("Einsatz"), wert: tr`${einsatz!.quelle} · Loch Ø${mm(einsatz!.d)} × ${mm(m.domLoch.tiefe)} · Dom Ø${mm(m.dom.d)}` }
+      : { name: tr("Eindrehen"), wert: tr`Kernloch Ø${mm(m.domLoch.masse.schaft.d)} × ${mm(m.domLoch.tiefe)} · Dom Ø${mm(m.dom.d)}` },
+    { name: tr("Spiel"), wert: spiel },
+    { name: tr("Zentrierrand"), wert: tr`${mm(m.f)} hoch · ${mm(m.tl)} dick · Bodenfase ${m.fb > 0 ? mm(m.fb) : "aus"}` },
+    { name: tr("Zugaben"), wert: zugabenText(m) },
   ];
   const alt = uebernommenText(p);
-  if (alt) zeilen.push({ name: "aus 0.8 übernommen", wert: alt });
+  if (alt) zeilen.push({ name: tr("aus 0.8 übernommen"), wert: alt });
   const pl = m.platine;
   if (pl) {
-    const was = pl.daten ? `${pl.daten.name} (nur Lochbild)` : `Lochbild ${mm(pl.lochbild[0])} × ${mm(pl.lochbild[1])}`;
-    const bef = pl.befestigung === "eindrehen" ? `eingedreht (Kernloch Ø${mm(pl.loch.schaft.d)})` : `${pl.loch.einsatz!.quelle}${pl.bund ? ` · Bund Ø${mm(pl.auflage!)}` : ""}`;
-    zeilen.push({ name: "Platine", wert: `${was} · 4 Säulen ${groesseText(pl.gewinde)} Ø${mm(pl.saeuleD)} × ${mm(pl.saeuleH)} ${bef} · Höhe ${mm(pl.saeuleH + pl.dicke + pl.bauteilhoehe)} ≤ ${mm(m.hi - m.f)}` });
+    const was = pl.daten ? tr`${pl.daten.name} (nur Lochbild)` : tr`Lochbild ${mm(pl.lochbild[0])} × ${mm(pl.lochbild[1])}`;
+    const bef = pl.befestigung === "eindrehen" ? tr`eingedreht (Kernloch Ø${mm(pl.loch.schaft.d)})` : `${pl.loch.einsatz!.quelle}${pl.bund ? tr` · Bund Ø${mm(pl.auflage!)}` : ""}`;
+    zeilen.push({ name: tr("Platine"), wert: tr`${was} · 4 Säulen ${groesseText(pl.gewinde)} Ø${mm(pl.saeuleD)} × ${mm(pl.saeuleH)} ${bef} · Höhe ${mm(pl.saeuleH + pl.dicke + pl.bauteilhoehe)} ≤ ${mm(m.hi - m.f)}` });
   }
   return zeilen;
 }
 
 // „Deckel 2,45 · Restboden 0,7“ – eingefrorene Werte aus 0.8, solange sie unverändert sind
-const UEBERNOMMEN_NAMEN: Readonly<Record<string, string>> = { deckel: "Deckel", restboden: "Restboden", wand: "Wand", schlitzSteg: "Schlitz-Steg", minWand: "Mindestwand" };
+const UEBERNOMMEN_NAMEN: Readonly<Record<string, string>> = { deckel: tr("Deckel"), restboden: tr("Restboden"), wand: tr("Wand"), schlitzSteg: tr("Schlitz-Steg"), minWand: tr("Mindestwand") };
 export const uebernommenText = (p: GehaeuseParameter): string =>
   uebernommenListe(p.uebernommen, p).map(([k, v]) => `${UEBERNOMMEN_NAMEN[k] ?? k} ${mm(v)}`).join(" · ");
 
@@ -827,7 +828,7 @@ export function gehaeuseMigrieren(alt: Parameter, _von: number, k?: MigrationsKo
           const m = masseAbleiten(GehaeuseSchema.parse({ ...neu, minWand }));
           return JSON.stringify(m.ok ? { ...m.masse, minWand: 0, herkunft: null } : { fehler: m.fehler });
         } catch (e) {
-          return `ungültig: ${e instanceof Error ? e.message : e}`;
+          return tr`ungültig: ${e instanceof Error ? e.message : e}`;
         }
       };
       if (kern(mwAlt) !== kern(0)) neu.minWand = frei.minWand = mwAlt;

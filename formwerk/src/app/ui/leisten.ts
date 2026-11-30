@@ -14,6 +14,7 @@
 
 import type { Einstellungen, JsonWert } from "../../daten/schema.ts";
 import { type Befehl, inAnordnung, type Kategorie, KATEGORIEN } from "../../befehle/register.ts";
+import { tr } from "../../sprache/sprache.ts";
 
 export const LAYOUT_VERSION = 3;
 export type Anordnung = "werkstatt" | "werkbank" | "gefuehrt" | "klassisch";
@@ -81,7 +82,7 @@ export interface AnordnungDef {
   orte: Readonly<Partial<Record<Ort, readonly Element[]>>>;
 }
 
-const KLASSISCH_RASTER: Raster = { spalten: "232px minmax(0, 1fr) 288px", zeilen: "36px minmax(42px, auto) minmax(0, 1fr) 24px", flaechen: ["kopf kopf kopf", "band band band", "links ansicht rechts", "status status status"] };
+const KLASSISCH_RASTER: Raster = { spalten: "232px minmax(0, 1fr) 288px", zeilen: "36px minmax(42px, auto) minmax(0, 1fr) 24px", flaechen: ["kopf kopf kopf", "band band band", "links ansicht rechts", "status status status"] }; // sprache: fest
 const KLASSISCH_ORTE: AnordnungDef["orte"] = {
   kopf: ["titel"],
   band: ["befehlsleiste"],
@@ -95,12 +96,12 @@ const KLASSISCH_ORTE: AnordnungDef["orte"] = {
 export const ANORDNUNGEN: Readonly<Record<Anordnung, AnordnungDef>> = Object.freeze({
   werkstatt: {
     id: "werkstatt",
-    name: "Werkstatt",
-    text: "Menüband mit beschrifteten Werkzeugen, Szenenbaum links, Eigenschaften rechts, Verlauf unten",
+    name: tr("Werkstatt"),
+    text: tr("Menüband mit beschrifteten Werkzeugen, Szenenbaum links, Eigenschaften rechts, Verlauf unten"),
     raster: {
       spalten: "260px minmax(0, 1fr) 300px",
       zeilen: "36px 34px 84px minmax(0, 1fr) 62px 26px",
-      flaechen: ["kopf kopf kopf", "reiter reiter reiter", "band band band", "links ansicht rechts", "verlauf verlauf verlauf", "status status status"],
+      flaechen: ["kopf kopf kopf", "reiter reiter reiter", "band band band", "links ansicht rechts", "verlauf verlauf verlauf", "status status status"], // sprache: fest
       schmal: { spalten: "220px minmax(0, 1fr) 260px" },
     },
     orte: {
@@ -119,8 +120,8 @@ export const ANORDNUNGEN: Readonly<Record<Anordnung, AnordnungDef>> = Object.fre
   },
   werkbank: {
     id: "werkbank",
-    name: "Werkbank",
-    text: "Modell randlos, alle Bedienelemente schweben als Inseln darüber",
+    name: tr("Werkbank"),
+    text: tr("Modell randlos, alle Bedienelemente schweben als Inseln darüber"),
     raster: null,
     orte: {
       ol: ["kopf-insel"],
@@ -135,12 +136,12 @@ export const ANORDNUNGEN: Readonly<Record<Anordnung, AnordnungDef>> = Object.fre
   },
   gefuehrt: {
     id: "gefuehrt",
-    name: "Geführt",
-    text: "Werkzeuge in Alltagssprache, große Suche, Hinweise am Modell",
+    name: tr("Geführt"),
+    text: tr("Werkzeuge in Alltagssprache, große Suche, Hinweise am Modell"),
     raster: {
       spalten: "320px minmax(0, 1fr) 340px",
       zeilen: "56px minmax(0, 1fr) 30px",
-      flaechen: ["kopf kopf kopf", "links ansicht rechts", "status status status"],
+      flaechen: ["kopf kopf kopf", "links ansicht rechts", "status status status"], // sprache: fest
       schmal: { spalten: "260px minmax(0, 1fr) 300px" },
     },
     orte: {
@@ -156,8 +157,8 @@ export const ANORDNUNGEN: Readonly<Record<Anordnung, AnordnungDef>> = Object.fre
   },
   klassisch: {
     id: "klassisch",
-    name: "Klassisch",
-    text: "Links alle Werkzeuge nach Kategorien (wie 0.8), oben die Werkzeuge zur Auswahl",
+    name: tr("Klassisch"),
+    text: tr("Links alle Werkzeuge nach Kategorien (wie 0.8), oben die Werkzeuge zur Auswahl"),
     raster: KLASSISCH_RASTER,
     orte: KLASSISCH_ORTE,
   },
@@ -184,37 +185,37 @@ export interface Reiter {
 }
 export const REITER: readonly Reiter[] = [
   {
-    id: "modellieren", name: "Modellieren", symbol: "◧",
+    id: "modellieren", name: tr("Modellieren"), symbol: "◧",
     abschnitte: [
-      { name: "Grundkörper", kategorien: ["grundkoerper"] },
-      { name: "Zeichnen", kategorien: ["zeichnen"] },
-      { name: "Formen", kategorien: ["formen"], ohne: ["bearbeiten.versatz"] },
-      { name: "Konstruktion", kategorien: ["konstruktion"] },
+      { name: tr("Grundkörper"), kategorien: ["grundkoerper"] },
+      { name: tr("Zeichnen"), kategorien: ["zeichnen"] },
+      { name: tr("Formen"), kategorien: ["formen"], ohne: ["bearbeiten.versatz"] },
+      { name: tr("Konstruktion"), kategorien: ["konstruktion"] },
     ],
   },
   {
-    id: "bearbeiten", name: "Bearbeiten", symbol: "◜",
+    id: "bearbeiten", name: tr("Bearbeiten"), symbol: "◜",
     abschnitte: [
-      { name: "Kanten & Flächen", kategorien: ["kanten"], ids: ["bearbeiten.versatz"] },
-      { name: "Körper", ids: ["bearbeiten.duplizieren", "bearbeiten.loeschen"] },
-      { name: "Netz", kategorien: ["netz"] },
-      { name: "Auswahl", auswahl: true },
+      { name: tr("Kanten & Flächen"), kategorien: ["kanten"], ids: ["bearbeiten.versatz"] },
+      { name: tr("Körper"), ids: ["bearbeiten.duplizieren", "bearbeiten.loeschen"] },
+      { name: tr("Netz"), kategorien: ["netz"] },
+      { name: tr("Auswahl"), auswahl: true },
     ],
   },
   {
-    id: "anordnen", name: "Anordnen", symbol: "✥",
+    id: "anordnen", name: tr("Anordnen"), symbol: "✥",
     abschnitte: [
-      { name: "Bewegen", ids: ["transform.verschieben", "transform.drehen", "transform.skalieren", "transform.aufBett"] },
-      { name: "Vervielfältigen", ids: ["transform.spiegeln", "transform.muster"] },
-      { name: "Kombinieren", kategorien: ["kombinieren"] },
+      { name: tr("Bewegen"), ids: ["transform.verschieben", "transform.drehen", "transform.skalieren", "transform.aufBett"] },
+      { name: tr("Vervielfältigen"), ids: ["transform.spiegeln", "transform.muster"] },
+      { name: tr("Kombinieren"), kategorien: ["kombinieren"] },
     ],
   },
-  { id: "messen", name: "Messen", symbol: "↔", abschnitte: [{ name: "Messen", kategorien: ["messen"] }] },
+  { id: "messen", name: tr("Messen"), symbol: "↔", abschnitte: [{ name: tr("Messen"), kategorien: ["messen"] }] },
   {
-    id: "erzeuger", name: "Erzeuger", symbol: "◈",
+    id: "erzeuger", name: tr("Erzeuger"), symbol: "◈",
     abschnitte: [
-      { name: "Vorlagen", kategorien: ["vorlagen"] },
-      { name: "Verbinden", kategorien: ["verbinden"] },
+      { name: tr("Vorlagen"), kategorien: ["vorlagen"] },
+      { name: tr("Verbinden"), kategorien: ["verbinden"] },
     ],
   },
 ];

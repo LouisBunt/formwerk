@@ -42,6 +42,7 @@ import type {
   Vec3,
 } from "../protokoll.ts";
 import { DREHEN_ACHSE, DREHEN_MIN_WINKEL, DREHEN_TOLERANZ, KEGEL_MIN_STEIGUNG, KEGEL_NULL, KernFehler, PROTOKOLL_VERSION, VERSATZ_SENKRECHT } from "../protokoll.ts";
+import { gebiet, tr } from "../../sprache/sprache.ts";
 
 // biome-ignore lint: OpenCascade-Objekte sind untypisiert genug, dass `any` hier ehrlicher ist
 type OC = any;
@@ -259,7 +260,7 @@ export function ausnahmeText(oc: OC, e: unknown): string {
     } catch {
       // keine Auskunft – fester Satz unten
     }
-    return "interner Fehler in OpenCascade ohne nähere Angabe";
+    return tr("interner Fehler in OpenCascade ohne nähere Angabe");
   }
   return String(e);
 }
@@ -352,16 +353,16 @@ function streckenUeberschneiden(st: Strecke[]): boolean {
 function kegelPruefen(def: Extract<Primitiv, { art: "kegel" }>): { r1: number; r2: number; h: number; a: Vec3 } {
   const { radius1, radius2, hoehe } = def;
   if (![radius1, radius2, hoehe].every(Number.isFinite) || !istVec3(def.basis) || !istVec3(def.achse))
-    throw fehler("ungueltige_eingabe", "Kegel: Basis, Achse, Radien und Höhe müssen endliche Zahlen sein");
-  if (radius1 < 0 || radius2 < 0) throw fehler("ungueltige_eingabe", "Kegel: Radien dürfen nicht negativ sein");
+    throw fehler("ungueltige_eingabe", tr("Kegel: Basis, Achse, Radien und Höhe müssen endliche Zahlen sein"));
+  if (radius1 < 0 || radius2 < 0) throw fehler("ungueltige_eingabe", tr("Kegel: Radien dürfen nicht negativ sein"));
   const r1 = radius1 < KEGEL_NULL ? 0 : radius1, r2 = radius2 < KEGEL_NULL ? 0 : radius2;
-  if (r1 === 0 && r2 === 0) throw fehler("ungueltige_eingabe", "Kegel: Mindestens ein Radius muss größer als 0 sein");
+  if (r1 === 0 && r2 === 0) throw fehler("ungueltige_eingabe", tr("Kegel: Mindestens ein Radius muss größer als 0 sein"));
   if (!(hoehe > 0) || hoehe < KEGEL_MIN_STEIGUNG * Math.max(Math.abs(r1 - r2), 1))
-    throw fehler("ungueltige_eingabe", "Kegel: Die Höhe muss größer als 0 sein und mindestens 0,1 % des Radiusunterschieds betragen");
-  if (Math.hypot(...def.achse) < 1e-10) throw fehler("ungueltige_eingabe", "Die Achse darf nicht 0 sein"); // wie fwkern
+    throw fehler("ungueltige_eingabe", tr("Kegel: Die Höhe muss größer als 0 sein und mindestens 0,1 % des Radiusunterschieds betragen"));
+  if (Math.hypot(...def.achse) < 1e-10) throw fehler("ungueltige_eingabe", tr("Die Achse darf nicht 0 sein")); // wie fwkern
   const a = norm(def.achse);
   if (Math.abs(r1 - r2) < KEGEL_MIN_STEIGUNG * Math.max(hoehe, 1))
-    throw fehler("ungueltige_eingabe", "Kegel: Die Radien sind (fast) gleich – dafür gibt es den Zylinder");
+    throw fehler("ungueltige_eingabe", tr("Kegel: Die Radien sind (fast) gleich – dafür gibt es den Zylinder"));
   return { r1, r2, h: hoehe, a };
 }
 
@@ -602,7 +603,7 @@ export class FlachKopie {
     }
     try {
       if (!k && this.teilen) return s; // unverändert übernommen
-      if (!k) throw fehler("geometrie_fehlgeschlagen", "Interner Fehler: Teilform fehlt in der Kopie");
+      if (!k) throw fehler("geometrie_fehlgeschlagen", tr("Interner Fehler: Teilform fehlt in der Kopie"));
       if (!ort && !gerichtet) return k;
       const b = ort ? k.Located(ort, false) : k.Oriented(s.Orientation());
       if (ort && gerichtet) b.Orientation(s.Orientation());
@@ -1201,7 +1202,7 @@ interface Historie {
 // Tag nach dem höchsten muss unter 2^32 − 1 bleiben. Der Zähler steht also höchstens auf TAG_GRENZE, der höchste Tag ist
 // 2^32 − 3 – so öffnet auch die Desktop-App jedes Projekt dieses Kerns.
 const TAG_GRENZE = 0xfffffffe;
-const TAGS_AUFGEBRAUCHT = "Die Nummern für Flächen und Kanten sind aufgebraucht – dieses Teil lässt sich nicht weiter bearbeiten.";
+const TAGS_AUFGEBRAUCHT = tr("Die Nummern für Flächen und Kanten sind aufgebraucht – dieses Teil lässt sich nicht weiter bearbeiten.");
 
 export class WasmKern implements KernV2 {
   private naechsterHandle = 1;
@@ -1213,12 +1214,12 @@ export class WasmKern implements KernV2 {
   }
 
   async anfrage<A extends Art>(art: A, daten: Anfragen[A], optionen?: AnfrageOptionen): Promise<Ergebnisse[A]> {
-    const abgebrochen = () => fehler("abgebrochen", "Die Anfrage wurde abgebrochen");
+    const abgebrochen = () => fehler("abgebrochen", tr("Die Anfrage wurde abgebrochen"));
     if (optionen?.signal?.aborted) throw abgebrochen();
     const ersterNeuer = this.naechsterHandle;
     try {
       const f = (this as unknown as Record<string, (d: unknown) => unknown>)[`op_${art}`];
-      if (!f) throw fehler("nicht_unterstuetzt", `Unbekannte Anfrage „${art}“`);
+      if (!f) throw fehler("nicht_unterstuetzt", tr`Unbekannte Anfrage „${art}“`);
       const r = (await f.call(this, daten)) as Ergebnisse[A];
       // Im selben Thread lässt sich OpenCascade nicht unterbrechen: das Ergebnis wird verworfen
       if (optionen?.signal?.aborted) {
@@ -1230,8 +1231,8 @@ export class WasmKern implements KernV2 {
     } catch (e) {
       if (e instanceof KernFehler) throw e;
       const text = ausnahmeText(this.oc, e);
-      if (istAbsturz(e)) throw fehler("kern_abgestuerzt", `Der Rechenkern ist abgestürzt (${text}) – sein Zustand ist nicht mehr verlässlich.`, { beschaedigt: true });
-      throw fehler("geometrie_fehlgeschlagen", `OpenCascade konnte das nicht berechnen (${text})`);
+      if (istAbsturz(e)) throw fehler("kern_abgestuerzt", tr`Der Rechenkern ist abgestürzt (${text}) – sein Zustand ist nicht mehr verlässlich.`, { beschaedigt: true });
+      throw fehler("geometrie_fehlgeschlagen", tr`OpenCascade konnte das nicht berechnen (${text})`);
     }
   }
 
@@ -1256,7 +1257,7 @@ export class WasmKern implements KernV2 {
   // Unbekannte Handles sind kein Fehler (idempotent): Verdrängen und Esc dürfen sich überholen.
   op_freigeben({ handles }: Anfragen["freigeben"]): Ergebnisse["freigeben"] {
     if (!Array.isArray(handles) || !handles.every((h) => Number.isInteger(h) && h >= 1 && h <= 0xffffffff))
-      throw fehler("ungueltige_eingabe", "freigeben erwartet eine Liste von Handles (positive ganze Zahlen).");
+      throw fehler("ungueltige_eingabe", tr("freigeben erwartet eine Liste von Handles (positive ganze Zahlen)."));
     let freigegeben = 0;
     for (const h of new Set(handles)) if (this.freigeben(h)) freigegeben++;
     return { freigegeben, verbleibend: this.eintraege.size };
@@ -1265,7 +1266,7 @@ export class WasmKern implements KernV2 {
   // ── Handle- und Tag-Verwaltung ───────────────────────────────────────────
   private eintrag(h: Handle): Eintrag {
     const e = this.eintraege.get(h);
-    if (!e) throw fehler("nicht_gefunden", `Handle ${h} ist unbekannt oder freigegeben`, { handle: h });
+    if (!e) throw fehler("nicht_gefunden", tr`Handle ${h} ist unbekannt oder freigegeben`, { handle: h });
     return e;
   }
 
@@ -1445,7 +1446,7 @@ export class WasmKern implements KernV2 {
       const i = e[art].tags.indexOf(tag);
       if (i >= 0) return { art, s: e[art].unter[i] };
     }
-    throw fehler("nicht_gefunden", `Tag ${tag} gibt es an diesem Shape nicht`, { tag });
+    throw fehler("nicht_gefunden", tr`Tag ${tag} gibt es an diesem Shape nicht`, { tag });
   }
 
   // ── Anfragen ───────────────────────────────────────────────────────────
@@ -1460,7 +1461,7 @@ export class WasmKern implements KernV2 {
   op_zaehler({ handle, tag }: Anfragen["zaehler"]): Ergebnisse["zaehler"] {
     const gueltig = (x: unknown) => x === undefined || (Number.isInteger(x) && (x as number) >= 1 && (x as number) <= 0xffffffff);
     if (!gueltig(handle) || !gueltig(tag))
-      throw fehler("ungueltige_eingabe", "zaehler: handle und tag müssen positive ganze Zahlen sein", { handle, tag });
+      throw fehler("ungueltige_eingabe", tr("zaehler: handle und tag müssen positive ganze Zahlen sein"), { handle, tag });
     if (handle !== undefined) this.naechsterHandle = Math.max(this.naechsterHandle, handle);
     if (tag !== undefined) this.naechsterTag = Math.max(this.naechsterTag, tag);
     return { handle: this.naechsterHandle, tag: this.naechsterTag };
@@ -1472,16 +1473,16 @@ export class WasmKern implements KernV2 {
     try {
       let form: AnyShape;
       if (def.art === "quader") {
-        if (def.groesse.some((g) => !(g > 0))) throw fehler("ungueltige_eingabe", "Alle Kantenlängen müssen größer als 0 sein");
+        if (def.groesse.some((g) => !(g > 0))) throw fehler("ungueltige_eingabe", tr("Alle Kantenlängen müssen größer als 0 sein"));
         const [x, y, z] = def.ecke, [a, b, c] = def.groesse;
         form = alsForm(r(new oc.BRepPrimAPI_MakeBox(r(new oc.gp_Pnt(x, y, z)), r(new oc.gp_Pnt(x + a, y + b, z + c)))).Solid());
       } else if (def.art === "zylinder") {
-        if (!(def.radius > 0 && def.hoehe > 0)) throw fehler("ungueltige_eingabe", "Radius und Höhe müssen größer als 0 sein");
-        if (norm(def.achse)[0] === 0 && norm(def.achse)[1] === 0 && norm(def.achse)[2] === 0) throw fehler("ungueltige_eingabe", "Die Achse darf nicht 0 sein");
+        if (!(def.radius > 0 && def.hoehe > 0)) throw fehler("ungueltige_eingabe", tr("Radius und Höhe müssen größer als 0 sein"));
+        if (norm(def.achse)[0] === 0 && norm(def.achse)[1] === 0 && norm(def.achse)[2] === 0) throw fehler("ungueltige_eingabe", tr("Die Achse darf nicht 0 sein"));
         const ax = r(new oc.gp_Ax2(r(new oc.gp_Pnt(...def.basis)), r(new oc.gp_Dir(...norm(def.achse)))));
         form = alsForm(r(new oc.BRepPrimAPI_MakeCylinder(ax, def.radius, def.hoehe)).Solid());
       } else if (def.art === "kugel") {
-        if (!(def.radius > 0)) throw fehler("ungueltige_eingabe", "Der Radius muss größer als 0 sein");
+        if (!(def.radius > 0)) throw fehler("ungueltige_eingabe", tr("Der Radius muss größer als 0 sein"));
         form = alsForm(r(new oc.BRepPrimAPI_MakeSphere(r(new oc.gp_Pnt(...def.mitte)), def.radius)).Solid());
       } else if (def.art === "kegel") {
         // BRepPrimAPI_MakeCone ist im WASM-Build nicht gebunden (wie gp_Cone): Profil in der Achsebene um die
@@ -1498,7 +1499,7 @@ export class WasmKern implements KernV2 {
         const draht = r(new oc.BRepBuilderAPI_MakeWire());
         ecken.forEach((e, i) => draht.Add(r(r(new oc.BRepBuilderAPI_MakeEdge(e, ecken[(i + 1) % ecken.length])).Edge())));
         const profil = r(new oc.BRepBuilderAPI_MakeFace(r(draht.Wire()), true));
-        if (!profil.IsDone()) throw fehler("geometrie_fehlgeschlagen", "Das Kegelprofil ließ sich nicht bauen");
+        if (!profil.IsDone()) throw fehler("geometrie_fehlgeschlagen", tr("Das Kegelprofil ließ sich nicht bauen"));
         // Speicher: ein Kegel lässt im WASM-Heap ~10 KB zurück, ein Zylinder ~5 KB (Allokator-genau gemessen,
         // vertrag-test „Speicher je Kegel“). Die Differenz bleibt in OCCT (Profil-Builder + MakeRevol), mit und
         // ohne delete() gleich – hier ist nichts freizugeben. Darum Kegel-Werkzeuge nicht je Vorschaubild neu
@@ -1506,9 +1507,9 @@ export class WasmKern implements KernV2 {
         // REVOLUTION_SURFACE, der Flächentyp „kegel“ ginge verloren.
         const achse = r(new oc.gp_Ax1(r(new oc.gp_Pnt(...b)), r(new oc.gp_Dir(...a))));
         const dreh = r(new oc.BRepPrimAPI_MakeRevol(r(profil.Face()), achse, 2 * Math.PI, false));
-        if (!dreh.IsDone()) throw fehler("geometrie_fehlgeschlagen", "Der Kegel ließ sich nicht drehen");
+        if (!dreh.IsDone()) throw fehler("geometrie_fehlgeschlagen", tr("Der Kegel ließ sich nicht drehen"));
         form = cast(r(dreh.Shape())); // cast legt eine eigene Hülle an – das Original gehört in den GC
-      } else throw fehler("ungueltige_eingabe", `Unbekannter Grundkörper „${(def as { art: string }).art}“`);
+      } else throw fehler("ungueltige_eingabe", tr`Unbekannter Grundkörper „${(def as { art: string }).art}“`);
       return { koerper: this.neu(form) };
     } finally {
       gc();
@@ -1523,21 +1524,21 @@ export class WasmKern implements KernV2 {
         break;
       case "polylinie": {
         const p = def.geschlossen ? [...def.punkte, def.punkte[0]] : def.punkte;
-        if (p.length < 2) throw fehler("ungueltige_eingabe", "Eine Polylinie braucht mindestens zwei Punkte");
+        if (p.length < 2) throw fehler("ungueltige_eingabe", tr("Eine Polylinie braucht mindestens zwei Punkte"));
         const kanten: Edge[] = [];
         for (let i = 0; i + 1 < p.length; i++) kanten.push(makeLine(p[i], p[i + 1]));
         form = assembleWire(kanten);
         break;
       }
       case "kreis":
-        if (!(def.radius > 0)) throw fehler("ungueltige_eingabe", "Der Radius muss größer als 0 sein");
+        if (!(def.radius > 0)) throw fehler("ungueltige_eingabe", tr("Der Radius muss größer als 0 sein"));
         form = makeCircle(def.radius, def.mitte, norm(def.normale));
         break;
       case "bogen3":
         form = makeThreePointArc(def.a, def.m, def.b);
         break;
       case "spline":
-        if (def.punkte.length < 2) throw fehler("ungueltige_eingabe", "Ein Spline braucht mindestens zwei Punkte");
+        if (def.punkte.length < 2) throw fehler("ungueltige_eingabe", tr("Ein Spline braucht mindestens zwei Punkte"));
         form = makeBSplineApproximation(def.punkte, { tolerance: 1e-4, smoothing: null, degMax: 5, degMin: 3 } as never);
         break;
     }
@@ -1582,7 +1583,7 @@ export class WasmKern implements KernV2 {
     teiler.SetNonDestructive(true);
     teiler.SetFuzzyValue(1e-6);
     teiler.Build(r(new oc.Message_ProgressRange()));
-    if (teiler.HasErrors()) throw fehler("geometrie_fehlgeschlagen", "Die Kurven ließen sich nicht in Bereiche zerlegen");
+    if (teiler.HasErrors()) throw fehler("geometrie_fehlgeschlagen", tr("Die Kurven ließen sich nicht in Bereiche zerlegen"));
     // Ergebnis, Flächen und Kanten sind eigene Hüllen (r): sonst hielte das Ergebnis alle Regionen auch nach ihrem
     // Freigeben fest
     const ergebnis = r(alsForm(teiler.Shape()));
@@ -1644,7 +1645,7 @@ export class WasmKern implements KernV2 {
       op.SetNonDestructive(true);
       op.SetFuzzyValue(1e-5);
       op.Build(r(new oc.Message_ProgressRange()));
-      if (op.HasErrors()) throw fehler("geometrie_fehlgeschlagen", "Die Boolesche Operation ist fehlgeschlagen");
+      if (op.HasErrors()) throw fehler("geometrie_fehlgeschlagen", tr("Die Boolesche Operation ist fehlgeschlagen"));
       if (kopie) op.SimplifyResult(true, true, 1e-3); // koplanare Flächen vereinen, Historie bleibt gültig
       form = alsForm(op.Shape());
       let arten: FlaechenArt[] | undefined;
@@ -2313,15 +2314,15 @@ export class WasmKern implements KernV2 {
       };
       const n = alle.length - 1;
       const meldung = (x: number, teil: Teil | undefined, wie: string) => {
-        const welcher = teil && teil.von > 1 ? ` (Teil ${teil.k + 1} von ${teil.von})` : "";
-        const wer = x === 0 ? `Der Körper${welcher}` : `Werkzeug ${x} von ${n}${welcher}`;
-        return fehler("geometrie_fehlgeschlagen", `${wer} ${wie} – Formwerk hat die Schnittkante nicht (ganz) gefunden, meist an einer Fläche, die um einen winzigen Winkel schräg steht. Das Werkzeug ein wenig verschieben oder drehen.`, { operand: x === 0 ? "ziel" : "werkzeug", ...(x > 0 && { werkzeug: x, werkzeuge: n }), ...(teil && teil.von > 1 && { teil: teil.k + 1, teile: teil.von }) });
+        const welcher = teil && teil.von > 1 ? tr` (Teil ${teil.k + 1} von ${teil.von})` : "";
+        const wer = x === 0 ? tr`Der Körper${welcher}` : tr`Werkzeug ${x} von ${n}${welcher}`;
+        return fehler("geometrie_fehlgeschlagen", tr`${wer} ${wie} – Formwerk hat die Schnittkante nicht (ganz) gefunden, meist an einer Fläche, die um einen winzigen Winkel schräg steht. Das Werkzeug ein wenig verschieben oder drehen.`, { operand: x === 0 ? "ziel" : "werkzeug", ...(x > 0 && { werkzeug: x, werkzeuge: n }), ...(teil && teil.von > 1 && { teil: teil.k + 1, teile: teil.von }) });
       };
       const fehlt =
-        art === "abziehen" ? (x: number) => (x === 0 ? "ist beim Abziehen verloren gegangen" : "hat nichts abgezogen, obwohl es den Körper schneidet")
-        : art === "vereinen" ? (x: number) => (x === 0 ? "ist beim Vereinen verloren gegangen" : "fehlt im vereinigten Körper")
-        : () => "fehlt im Schnitt, obwohl sich beide überlappen";
-      const falsch = art === "abziehen" ? "ist nicht richtig abgezogen" : art === "vereinen" ? "ist nicht richtig vereinigt" : "ist nicht richtig geschnitten";
+        art === "abziehen" ? (x: number) => (x === 0 ? tr("ist beim Abziehen verloren gegangen") : tr("hat nichts abgezogen, obwohl es den Körper schneidet"))
+        : art === "vereinen" ? (x: number) => (x === 0 ? tr("ist beim Vereinen verloren gegangen") : tr("fehlt im vereinigten Körper"))
+        : () => tr("fehlt im Schnitt, obwohl sich beide überlappen");
+      const falsch = art === "abziehen" ? tr("ist nicht richtig abgezogen") : art === "vereinen" ? tr("ist nicht richtig vereinigt") : tr("ist nicht richtig geschnitten");
       // Getrennte Ränder: ein Punkt je Randhülle (Shell) eines Körpers – Anfang ihrer ersten Kante (ohne Kante: Schwerpunkt
       // ihrer ersten Fläche, die ihn trägt); jede Hülle liegt dann ganz innen oder außen, Hüllen eines Körpers verschieden
       const huellenPunkte = (koerper: TopoShape): Vec3[] =>
@@ -2410,7 +2411,7 @@ export class WasmKern implements KernV2 {
       }
       return null;
     } catch (e) {
-      if (e instanceof NichtMessbar) return fehler("geometrie_fehlgeschlagen", "Das Ergebnis ließ sich nicht prüfen – eine Messung daran schlug fehl, darum liefert Formwerk es nicht. Das Werkzeug ein wenig verschieben oder drehen.", { pruefung: "nicht_messbar" });
+      if (e instanceof NichtMessbar) return fehler("geometrie_fehlgeschlagen", tr("Das Ergebnis ließ sich nicht prüfen – eine Messung daran schlug fehl, darum liefert Formwerk es nicht. Das Werkzeug ein wenig verschieben oder drehen."), { pruefung: "nicht_messbar" });
       throw e;
     } finally {
       this.abstandLoesen();
@@ -2672,12 +2673,12 @@ export class WasmKern implements KernV2 {
   private pruefen(h: Handle) {
     if (!this.gueltig(this.eintrag(h))) {
       this.freigeben(h);
-      throw fehler("geometrie_fehlgeschlagen", "Das Ergebnis ist kein gültiger Körper");
+      throw fehler("geometrie_fehlgeschlagen", tr("Das Ergebnis ist kein gültiger Körper"));
     }
   }
 
   op_boolean({ art, ziel, werkzeuge }: Anfragen["boolean"]): Ergebnisse["boolean"] {
-    if (werkzeuge.length === 0) throw fehler("ungueltige_eingabe", "Es fehlt mindestens ein Werkzeug-Körper");
+    if (werkzeuge.length === 0) throw fehler("ungueltige_eingabe", tr("Es fehlt mindestens ein Werkzeug-Körper"));
     const r = this.boolesch(art, this.eintrag(ziel), werkzeuge.map((w) => this.eintrag(w)));
     return { koerper: r.handle, historie: r.historie };
   }
@@ -2706,12 +2707,12 @@ export class WasmKern implements KernV2 {
 
   op_hochziehen({ profil, hoehe, richtung, boolean }: Anfragen["hochziehen"]): Ergebnisse["hochziehen"] {
     const oc = this.oc;
-    if (!Number.isFinite(hoehe) || Math.abs(hoehe) < 1e-6) throw fehler("ungueltige_eingabe", "Die Höhe darf nicht 0 sein");
+    if (!Number.isFinite(hoehe) || Math.abs(hoehe) < 1e-6) throw fehler("ungueltige_eingabe", tr("Die Höhe darf nicht 0 sein"));
     const e = this.eintrag(profil);
     if (boolean) this.eintrag(boolean.ziel); // unbekanntes Ziel früh melden, bevor etwas entsteht
     const T = oc.TopAbs_ShapeEnum;
     const typ = e.form.wrapped.ShapeType();
-    if (typ !== T.TopAbs_WIRE && typ !== T.TopAbs_FACE) throw fehler("ungueltige_eingabe", "Hochziehen braucht eine Fläche, Region oder geschlossene Kurve");
+    if (typ !== T.TopAbs_WIRE && typ !== T.TopAbs_FACE) throw fehler("ungueltige_eingabe", tr("Hochziehen braucht eine Fläche, Region oder geschlossene Kurve"));
     const [r, gc] = lokalGC();
     const zwischen: Handle[] = [];
     let gezogen: AnyShape | undefined;
@@ -2740,9 +2741,9 @@ export class WasmKern implements KernV2 {
       }
       const f = (gezogen ?? e.form) as Face;
       const n = richtung ? norm(richtung) : norm(this.normale(f.wrapped));
-      if (n.every((v) => v === 0)) throw fehler("ungueltige_eingabe", "Die Richtung darf nicht 0 sein");
+      if (n.every((v) => v === 0)) throw fehler("ungueltige_eingabe", tr("Die Richtung darf nicht 0 sein"));
       const prisma = r(new oc.BRepPrimAPI_MakePrism(f.wrapped, r(new oc.gp_Vec(n[0] * hoehe, n[1] * hoehe, n[2] * hoehe)), false, true));
-      if (!prisma.IsDone()) throw fehler("geometrie_fehlgeschlagen", "Hochziehen ist fehlgeschlagen");
+      if (!prisma.IsDone()) throw fehler("geometrie_fehlgeschlagen", tr("Hochziehen ist fehlgeschlagen"));
       // Die Historie läuft über den Schatten des Profils: der Boden behält den Tag der Profilfläche, die Bodenkanten die
       // der Profilkanten, und die Mantelflächen stammen aus den Kanten des Profils.
       const koerper = this.mitHistorie(alsForm(prisma.Shape()), prisma, [kopie ? schattenVon(e, kopie) : e]);
@@ -2765,10 +2766,10 @@ export class WasmKern implements KernV2 {
   op_drehen({ profil, achse, winkel = 360, start = 0 }: Anfragen["drehen"]): Ergebnisse["drehen"] {
     const oc = this.oc;
     if (!Number.isFinite(winkel) || !Number.isFinite(start) || winkel < DREHEN_MIN_WINKEL || winkel > 360 + 1e-9)
-      throw fehler("ungueltige_eingabe", "Der Drehwinkel muss zwischen 0,001° und 360° liegen.");
+      throw fehler("ungueltige_eingabe", tr("Der Drehwinkel muss zwischen 0,001° und 360° liegen."));
     const voll = Math.abs(winkel - 360) <= 1e-9;
-    if (!achse || !istVec3(achse.punkt) || !istVec3(achse.richtung)) throw fehler("ungueltige_eingabe", "Die Drehachse braucht Punkt und Richtung aus je drei endlichen Zahlen.");
-    if (Math.hypot(...achse.richtung) < 1e-10) throw fehler("ungueltige_eingabe", "Die Richtung darf kein Nullvektor sein.");
+    if (!achse || !istVec3(achse.punkt) || !istVec3(achse.richtung)) throw fehler("ungueltige_eingabe", tr("Die Drehachse braucht Punkt und Richtung aus je drei endlichen Zahlen."));
+    if (Math.hypot(...achse.richtung) < 1e-10) throw fehler("ungueltige_eingabe", tr("Die Richtung darf kein Nullvektor sein."));
     const a = achse.punkt, d = norm(achse.richtung);
     const e = this.eintrag(profil);
     const T = oc.TopAbs_ShapeEnum;
@@ -2783,24 +2784,24 @@ export class WasmKern implements KernV2 {
       else if ((typ === T.TopAbs_WIRE || typ === T.TopAbs_EDGE) && oc.BRep_Tool.IsClosed(e.form.wrapped)) {
         const draht = typ === T.TopAbs_WIRE ? r(oc.TopoDS.Wire(e.form.wrapped)) : r(r(new oc.BRepBuilderAPI_MakeWire(r(oc.TopoDS.Edge(e.form.wrapped)))).Wire());
         const bau = r(new oc.BRepBuilderAPI_MakeFace(draht, true));
-        if (!bau.IsDone()) throw fehler("ungueltige_eingabe", "Die Kurve liegt nicht in einer Ebene.");
+        if (!bau.IsDone()) throw fehler("ungueltige_eingabe", tr("Die Kurve liegt nicht in einer Ebene."));
         flaeche = r(bau.Face());
-      } else throw fehler("ungueltige_eingabe", "Drehen braucht eine Fläche, Region oder geschlossene ebene Kurve.");
+      } else throw fehler("ungueltige_eingabe", tr("Drehen braucht eine Fläche, Region oder geschlossene ebene Kurve."));
 
       const ad = r(new oc.BRepAdaptor_Surface(flaeche, true));
-      if (ad.GetType() !== oc.GeomAbs_SurfaceType.GeomAbs_Plane) throw fehler("ungueltige_eingabe", "Das Profil muss eben sein.");
+      if (ad.GetType() !== oc.GeomAbs_SurfaceType.GeomAbs_Plane) throw fehler("ungueltige_eingabe", tr("Das Profil muss eben sein."));
       const ebene = r(ad.Plane());
       const n = pnt(r(r(ebene.Axis()).Direction())), o = pnt(r(ebene.Location()));
       if (Math.abs(skalar(n, d)) > 1e-7 || Math.abs(skalar(n, [a[0] - o[0], a[1] - o[1], a[2] - o[2]])) > DREHEN_TOLERANZ)
-        throw fehler("ungueltige_eingabe", "Die Drehachse muss in der Ebene des Profils liegen.");
+        throw fehler("ungueltige_eingabe", tr("Die Drehachse muss in der Ebene des Profils liegen."));
       // s = Abstand von der Achse innerhalb der Ebene (mit Vorzeichen). Bis DREHEN_ACHSE gilt ein Punkt als auf der
       // Achse – ab da baut MakeRevol einen echten Abstand (Haarbohrung) bzw. einen sich selbst schneidenden Körper.
       const u = norm(kreuz(d, n));
       const bereiche = e.kante.unter.map((k) => this.achsAbstand(k, a, u, d));
       const smin = bereiche.reduce((m, b) => Math.min(m, b.min), Infinity), smax = bereiche.reduce((m, b) => Math.max(m, b.max), -Infinity);
-      const achsSchnitt = () => fehler("ungueltige_eingabe", "Das Profil schneidet die Drehachse.", { min: smin, max: smax });
+      const achsSchnitt = () => fehler("ungueltige_eingabe", tr("Das Profil schneidet die Drehachse."), { min: smin, max: smax });
       if (smin < -DREHEN_ACHSE && smax > DREHEN_ACHSE) throw achsSchnitt();
-      if (!this.profilGueltig(e, flaeche, bereiche)) throw fehler("ungueltige_eingabe", "Das Profil überschneidet sich selbst oder ist keine gültige Fläche.");
+      if (!this.profilGueltig(e, flaeche, bereiche)) throw fehler("ungueltige_eingabe", tr("Das Profil überschneidet sich selbst oder ist keine gültige Fläche."));
       const unsicher = bereiche.some((b) => b.unsicher);
 
       // Gedreht wird eine Kopie des Profils, schon in Startlage. MakeRevol hängt sonst an jede gemeinsame Profilkante
@@ -2817,7 +2818,7 @@ export class WasmKern implements KernV2 {
       let dreh: TopoShape, roh: TopoShape;
       try {
         dreh = r(new oc.BRepPrimAPI_MakeRevol(r(kopie.Shape()), ax, voll ? 2 * Math.PI : (winkel * Math.PI) / 180, false));
-        if (!dreh.IsDone()) throw unsicher ? achsSchnitt() : fehler("geometrie_fehlgeschlagen", "Das Drehen ist fehlgeschlagen.");
+        if (!dreh.IsDone()) throw unsicher ? achsSchnitt() : fehler("geometrie_fehlgeschlagen", tr("Das Drehen ist fehlgeschlagen."));
         roh = r(dreh.Shape());
         if (unsicher) {
           const pruef = r(new oc.BRepCheck_Analyzer(roh, true)), ok = pruef.IsValid() as boolean;
@@ -3075,8 +3076,8 @@ export class WasmKern implements KernV2 {
 
   private kantenOperation(art: "rundung" | "fase", koerper: Handle, kanten: Tag[], mass: number) {
     const oc = this.oc;
-    if (!(mass > 0)) throw fehler("ungueltige_eingabe", art === "rundung" ? "Der Radius muss größer als 0 sein" : "Die Breite muss größer als 0 sein");
-    if (kanten.length === 0) throw fehler("ungueltige_eingabe", "Es ist keine Kante gewählt");
+    if (!(mass > 0)) throw fehler("ungueltige_eingabe", art === "rundung" ? tr("Der Radius muss größer als 0 sein") : tr("Die Breite muss größer als 0 sein"));
+    if (kanten.length === 0) throw fehler("ungueltige_eingabe", tr("Es ist keine Kante gewählt"));
     const e = this.eintrag(koerper);
     const [r, gc] = lokalGC();
     const rest: unknown[] = [];
@@ -3091,11 +3092,11 @@ export class WasmKern implements KernV2 {
       rest.push(op);
       for (const t of kanten) {
         const { art: a, s } = this.teilform(e, t);
-        if (a !== "kante") throw fehler("ungueltige_eingabe", `Tag ${t} ist keine Kante`, { tag: t });
+        if (a !== "kante") throw fehler("ungueltige_eingabe", tr`Tag ${t} ist keine Kante`, { tag: t });
         op.Add(mass, r(oc.TopoDS.Edge(r(kopie.ModifiedShape(s)))));
       }
       op.Build(r(new oc.Message_ProgressRange()));
-      if (!op.IsDone()) throw fehler("geometrie_fehlgeschlagen", art === "rundung" ? "Die Rundung passt nicht – Radius kleiner wählen" : "Die Fase passt nicht – Breite kleiner wählen", { mass });
+      if (!op.IsDone()) throw fehler("geometrie_fehlgeschlagen", art === "rundung" ? tr("Die Rundung passt nicht – Radius kleiner wählen") : tr("Die Fase passt nicht – Breite kleiner wählen"), { mass });
       // Die Historie führt jede Teilform der Eingabe über ihr Bild in der Kopie zum Ergebnis. Ohne Änderung gilt „geändert
       // in ihr Bild“: steht das Bild im Ergebnis, behält es den Tag, sonst ist die Teilform gelöscht (IsDeleted fragt
       // mitHistorie bewusst nicht – der WASM-Bau meldet auch Unberührtes als gelöscht)
@@ -3122,9 +3123,9 @@ export class WasmKern implements KernV2 {
   // Deckfläche des Prismas trägt den Tag der Fläche, ihre Kanten die Tags der Flächenkanten – so behalten Fläche und
   // Kanten ihre Tags; die übrigen Prisma-Tags sind Zwischenstand und fallen aus der Historie.
   op_flaechenVersetzen({ koerper, flaechen, abstand }: Anfragen["flaechenVersetzen"]): Ergebnisse["flaechenVersetzen"] {
-    if (typeof abstand !== "number" || !Number.isFinite(abstand)) throw fehler("ungueltige_eingabe", "Der Abstand muss eine endliche Zahl sein");
-    if (Math.abs(abstand) < 1e-9) throw fehler("ungueltige_eingabe", "Der Abstand darf nicht 0 sein");
-    if (!Array.isArray(flaechen) || flaechen.length === 0) throw fehler("ungueltige_eingabe", "Es ist keine Fläche gewählt");
+    if (typeof abstand !== "number" || !Number.isFinite(abstand)) throw fehler("ungueltige_eingabe", tr("Der Abstand muss eine endliche Zahl sein"));
+    if (Math.abs(abstand) < 1e-9) throw fehler("ungueltige_eingabe", tr("Der Abstand darf nicht 0 sein"));
+    if (!Array.isArray(flaechen) || flaechen.length === 0) throw fehler("ungueltige_eingabe", tr("Es ist keine Fläche gewählt"));
     let aktuell = koerper;
     let historie: TagHistorie | null = null;
     const zwischen: Handle[] = [];
@@ -3148,14 +3149,14 @@ export class WasmKern implements KernV2 {
     const oc = this.oc;
     const T = oc.TopAbs_ShapeEnum;
     const { art, s } = this.teilform(e, tag);
-    if (art !== "flaeche") throw fehler("ungueltige_eingabe", `Tag ${tag} ist keine Fläche`, { tag });
+    if (art !== "flaeche") throw fehler("ungueltige_eingabe", tr`Tag ${tag} ist keine Fläche`, { tag });
     // eigene Hüllen (alsForm) hier und unten gleich bzw. am Ende wieder lösen (siehe infoRechnen)
     const f = alsForm(oc.TopoDS.Face(s)) as Face;
     let n: Vec3, o: Vec3;
     try {
       const typ = f.geomType;
       if (typ === "CYLINDRE") return this.zylinderVersetzen(e, s, f, tag, abstand);
-      if (typ !== "PLANE") throw fehler("nicht_unterstuetzt", "Kegel, Kugel und Freiformflächen versetzen geht nur im Desktop-Kern", { tag });
+      if (typ !== "PLANE") throw fehler("nicht_unterstuetzt", tr("Kegel, Kugel und Freiformflächen versetzen geht nur im Desktop-Kern"), { tag });
       n = norm(this.normale(s));
       o = tupel(f.center);
     } finally {
@@ -3187,7 +3188,7 @@ export class WasmKern implements KernV2 {
           const achse = pnt(r(r(r(a.Cylinder()).Axis()).Direction()));
           senkrecht = Math.hypot(...kreuz(norm(achse), n)) <= VERSATZ_SENKRECHT;
         }
-        if (!senkrecht) throw fehler("nicht_unterstuetzt", "Schräge oder runde Nachbarflächen gehen nur im Desktop-Kern", { tag });
+        if (!senkrecht) throw fehler("nicht_unterstuetzt", tr("Schräge oder runde Nachbarflächen gehen nur im Desktop-Kern"), { tag });
         let lo = Infinity, hi = -Infinity;
         const vx = r(new oc.TopExp_Explorer(g, T.TopAbs_VERTEX, T.TopAbs_SHAPE));
         for (; vx.More(); vx.Next()) {
@@ -3207,7 +3208,7 @@ export class WasmKern implements KernV2 {
       verschiebung.SetTranslation(r(new oc.gp_Vec(n[0] * abstand, n[1] * abstand, n[2] * abstand)));
       const deckflaeche = r(new oc.BRepBuilderAPI_Transform(s, verschiebung, true, false)).Shape();
       const prisma = r(new oc.BRepPrimAPI_MakePrism(deckflaeche, r(new oc.gp_Vec(-n[0] * abstand, -n[1] * abstand, -n[2] * abstand)), false, true));
-      if (!prisma.IsDone()) throw fehler("geometrie_fehlgeschlagen", "Das Versatz-Prisma ist fehlgeschlagen", { tag });
+      if (!prisma.IsDone()) throw fehler("geometrie_fehlgeschlagen", tr("Das Versatz-Prisma ist fehlgeschlagen"), { tag });
       const werkzeug = this.neu(alsForm(prisma.Shape()));
       zwischen.push(werkzeug);
       const w = this.eintrag(werkzeug);
@@ -3216,7 +3217,7 @@ export class WasmKern implements KernV2 {
         const xf = r(alsForm(oc.TopoDS.Face(x))) as Face;
         return xf.geomType === "PLANE" && Math.abs(Math.abs(skalar(norm(this.normale(x)), n)) - 1) <= 1e-9 && Math.abs(skalar(tupel(xf.center), n) - skalar(o, n) - abstand) <= 1e-6;
       });
-      if (deck < 0) throw fehler("geometrie_fehlgeschlagen", "Das Versatz-Prisma hat keine Deckfläche", { tag });
+      if (deck < 0) throw fehler("geometrie_fehlgeschlagen", tr("Das Versatz-Prisma hat keine Deckfläche"), { tag });
       w.flaeche.tags[deck] = tag;
       // Kanten der Deckfläche ↔ Kanten der Fläche über die Mitte (um n·abstand verschoben)
       const kantenMitte = (k: TopoShape): Vec3 => tupel(r(alsForm(oc.TopoDS.Edge(k)) as Edge).pointAt(0.5));
@@ -3260,7 +3261,7 @@ export class WasmKern implements KernV2 {
       const c0 = pnt(r(ax.Location()));
       const R = zyl.Radius();
       const { uMin, uMax } = f.UVBounds;
-      if (uMax - uMin < 2 * Math.PI - 1e-9) throw fehler("nicht_unterstuetzt", "Teilzylinder versetzen geht nur im Desktop-Kern", { tag });
+      if (uMax - uMin < 2 * Math.PI - 1e-9) throw fehler("nicht_unterstuetzt", tr("Teilzylinder versetzen geht nur im Desktop-Kern"), { tag });
       const lageT = (p: Vec3) => skalar([p[0] - c0[0], p[1] - c0[1], p[2] - c0[2]], a);
       const bohrung = this.zylinderBohrung(s, c0, a);
       const rNeu = bohrung ? R - abstand : R + abstand;
@@ -3285,7 +3286,7 @@ export class WasmKern implements KernV2 {
         const gf = r(alsForm(oc.TopoDS.Face(g))) as Face;
         const t = gf.geomType === "PLANE" ? lageT(tupel(gf.center)) : NaN;
         const ok = gf.geomType === "PLANE" && Math.hypot(...kreuz(norm(this.normale(g)), a)) <= VERSATZ_SENKRECHT && (Math.abs(t - tMin) <= VERSATZ_LAGE || Math.abs(t - tMax) <= VERSATZ_LAGE);
-        if (!ok) throw fehler("nicht_unterstuetzt", "Schräge oder runde Nachbarflächen gehen nur im Desktop-Kern", { tag });
+        if (!ok) throw fehler("nicht_unterstuetzt", tr("Schräge oder runde Nachbarflächen gehen nur im Desktop-Kern"), { tag });
       }
       if (!(rNeu > VERSATZ_LAGE)) throw versatzGrenze(abstand, R, tag);
       // Rohr zwischen den Radien
@@ -3305,7 +3306,7 @@ export class WasmKern implements KernV2 {
         const xa = r(new oc.BRepAdaptor_Surface(r(oc.TopoDS.Face(x)), true));
         return Math.abs(r(xa.Cylinder()).Radius() - rNeu) <= 1e-7;
       });
-      if (wand < 0) throw fehler("geometrie_fehlgeschlagen", "Das Versatz-Rohr hat keine Wand", { tag });
+      if (wand < 0) throw fehler("geometrie_fehlgeschlagen", tr("Das Versatz-Rohr hat keine Wand"), { tag });
       w.flaeche.tags[wand] = tag;
       zwischenTags.delete(tag);
       // Kanten der neuen Wand ↔ Kanten der alten: je Ende (t_min, t_max, sonst Naht) eins zu eins, sonst über die
@@ -3349,9 +3350,9 @@ export class WasmKern implements KernV2 {
   // ── Schale ───────────────────────────────────────────────────────────────────────────────────────────
   op_schale({ koerper, offen, dicke, richtung }: Anfragen["schale"]): Ergebnisse["schale"] {
     const oc = this.oc;
-    if (typeof dicke !== "number" || !Number.isFinite(dicke) || !(dicke > 0)) throw fehler("ungueltige_eingabe", "Die Wandstärke muss größer als 0 sein");
-    if (richtung !== "innen" && richtung !== "aussen") throw fehler("ungueltige_eingabe", "Richtung „innen“ oder „aussen“");
-    if (!Array.isArray(offen) || offen.length === 0) throw fehler("ungueltige_eingabe", "Für eine Schale mindestens eine Fläche öffnen");
+    if (typeof dicke !== "number" || !Number.isFinite(dicke) || !(dicke > 0)) throw fehler("ungueltige_eingabe", tr("Die Wandstärke muss größer als 0 sein"));
+    if (richtung !== "innen" && richtung !== "aussen") throw fehler("ungueltige_eingabe", tr("Richtung „innen“ oder „aussen“"));
+    if (!Array.isArray(offen) || offen.length === 0) throw fehler("ungueltige_eingabe", tr("Für eine Schale mindestens eine Fläche öffnen"));
     const e = this.eintrag(koerper);
     if (richtung === "innen") {
       const box = e.form.boundingBox;
@@ -3369,7 +3370,7 @@ export class WasmKern implements KernV2 {
       const weg: TopoShape[] = [];
       for (const t of offen) {
         const { art, s } = this.teilform(e, t);
-        if (art !== "flaeche") throw fehler("ungueltige_eingabe", `Tag ${t} ist keine Fläche`, { tag: t });
+        if (art !== "flaeche") throw fehler("ungueltige_eingabe", tr`Tag ${t} ist keine Fläche`, { tag: t });
         weg.push(kopie.teil(s));
       }
       op.MakeThickSolidByJoin(
@@ -3383,12 +3384,12 @@ export class WasmKern implements KernV2 {
         oc.GeomAbs_JoinType.GeomAbs_Intersection,
         false,
       );
-      if (!op.IsDone()) throw fehler("geometrie_fehlgeschlagen", "Die Schale ist fehlgeschlagen – Wand dünner wählen oder Rundungen größer als die Wand", { dicke });
+      if (!op.IsDone()) throw fehler("geometrie_fehlgeschlagen", tr("Die Schale ist fehlgeschlagen – Wand dünner wählen oder Rundungen größer als die Wand"), { dicke });
       const erg = this.mitHistorie(alsForm(op.Shape()), op, [schattenVon(e, kopie)]);
       const v = measureVolume(this.eintrag(erg.handle).form as never);
       if (!this.gueltig(this.eintrag(erg.handle)) || !(v > 1e-9)) {
         this.freigeben(erg.handle);
-        throw fehler("ungueltige_eingabe", "Wand zu dick – das Ergebnis ist kein gültiger Körper", { dicke });
+        throw fehler("ungueltige_eingabe", tr("Wand zu dick – das Ergebnis ist kein gültiger Körper"), { dicke });
       }
       return { koerper: erg.handle, historie: erg.historie };
     } finally {
@@ -3997,7 +3998,7 @@ export class WasmKern implements KernV2 {
     try {
       const fa = this.messZiel(a, r), fb = this.messZiel(b, r);
       const d = this.messRechner(0, fa, fb);
-      if (!d.IsDone() || d.NbSolution() < 1) throw fehler("geometrie_fehlgeschlagen", "Abstand ließ sich nicht bestimmen");
+      if (!d.IsDone() || d.NbSolution() < 1) throw fehler("geometrie_fehlgeschlagen", tr("Abstand ließ sich nicht bestimmen"));
       const pa = pnt(r(d.PointOnShape1(1))), pb = pnt(r(d.PointOnShape2(1)));
       if (d.InnerSolution()) return { abstand: 0, pa, pb, innen: true };
       // Wie fwkern (inspect.cpp): OCCT prüft „liegt ein Teil im anderen“ nur bei SOLID als oberster Form – Ergebnisse
@@ -4050,7 +4051,7 @@ export class WasmKern implements KernV2 {
   }
 
   op_schreiben({ handle, format }: Anfragen["schreiben"]): Ergebnisse["schreiben"] {
-    if (format && format !== "brep-text" && format !== "brep-bin") throw fehler("nicht_unterstuetzt", `Der WASM-Kern schreibt brep-text und brep-bin, nicht ${format}`);
+    if (format && format !== "brep-text" && format !== "brep-bin") throw fehler("nicht_unterstuetzt", tr`Der WASM-Kern schreibt brep-text und brep-bin, nicht ${format}`);
     const e = this.eintrag(handle);
     const tags = { flaechenTags: [...e.flaeche.tags], kantenTags: [...e.kante.tags] };
     if (format !== "brep-bin") return { daten: new TextEncoder().encode(e.form.serialize()), format: "brep-text", ...tags };
@@ -4070,11 +4071,11 @@ export class WasmKern implements KernV2 {
   // dieselbe Reihenfolge der Flächen und Kanten für die Tags), geschrieben über eine Datei im Speicher-FS.
   private brepBinSchreiben(form: AnyShape): Uint8Array {
     const oc = this.oc;
-    const pfad = `/fw-brep-${Date.now()}-${Math.random().toString(36).slice(2)}.bbrep`;
+    const pfad = `/fw-brep-${Date.now()}-${Math.random().toString(36).slice(2)}.bbrep`; // sprache: fest
     const [r, gc] = lokalGC();
     try {
       const kopie = r(new oc.BRepBuilderAPI_Transform(form.wrapped, r(new oc.gp_Trsf()), true, false));
-      if (!oc.BinTools.Write(r(kopie.Shape()), pfad, r(new oc.Message_ProgressRange()))) throw fehler("geometrie_fehlgeschlagen", "Das Shape ließ sich nicht als brep-bin schreiben.");
+      if (!oc.BinTools.Write(r(kopie.Shape()), pfad, r(new oc.Message_ProgressRange()))) throw fehler("geometrie_fehlgeschlagen", tr("Das Shape ließ sich nicht als brep-bin schreiben."));
       return oc.FS.readFile(pfad) as Uint8Array;
     } finally {
       gc();
@@ -4083,12 +4084,12 @@ export class WasmKern implements KernV2 {
   }
 
   op_lesen({ daten, format, flaechenTags, kantenTags, handle }: Anfragen["lesen"]): Ergebnisse["lesen"] {
-    if (format !== "brep-text" && format !== "brep-bin") throw fehler("nicht_unterstuetzt", `Der WASM-Kern liest brep-text und brep-bin, nicht ${format}`);
+    if (format !== "brep-text" && format !== "brep-bin") throw fehler("nicht_unterstuetzt", tr`Der WASM-Kern liest brep-text und brep-bin, nicht ${format}`);
     if (handle !== undefined) {
       if (!Number.isInteger(handle) || handle < 1 || handle > 0xffffffff)
-        throw fehler("ungueltige_eingabe", "lesen: handle muss eine positive ganze Zahl sein", { handle });
+        throw fehler("ungueltige_eingabe", tr("lesen: handle muss eine positive ganze Zahl sein"), { handle });
       if (handle < this.naechsterHandle)
-        throw fehler("ungueltige_eingabe", `lesen: Handle ${handle} war in dieser Sitzung schon vergeben (frei ab ${this.naechsterHandle}) – Handle-Nummern kommen nie zweimal vor`, { handle });
+        throw fehler("ungueltige_eingabe", tr`lesen: Handle ${handle} war in dieser Sitzung schon vergeben (frei ab ${this.naechsterHandle}) – Handle-Nummern kommen nie zweimal vor`, { handle });
     }
     const zaehler = this.naechsterHandle;
     // brep-bin: so speichert der native Kern (Projekte und Autosaves der Desktop-App). Gelesen mit BinTools wie beim
@@ -4101,13 +4102,13 @@ export class WasmKern implements KernV2 {
     const alle = [...(flaechenTags ?? []), ...(kantenTags ?? [])];
     // Gescheitert: nichts bleibt, auch der Zähler nicht (sonst sperrte ein abgelehntes lesen {handle} die Nummer)
     const falsch = (text: string) => (this.freigeben(h), (this.naechsterHandle = zaehler), fehler("ungueltige_eingabe", text));
-    if (alle.some((t) => !Number.isInteger(t) || t <= 0)) throw falsch("Tags müssen positive ganze Zahlen sein");
+    if (alle.some((t) => !Number.isInteger(t) || t <= 0)) throw falsch(tr("Tags müssen positive ganze Zahlen sein"));
     // Ab 2^32 − 1 vergibt kein Kern einen Tag: eine kaputte Datei, kein ausgeschöpfter Bereich – Meldung wie fwkern
-    if (alle.some((t) => t >= 0xffffffff)) throw falsch("Tag außerhalb des unterstützten Zahlenbereichs.");
-    if (new Set(alle).size !== alle.length) throw falsch("Ein Tag kommt mehrfach vor – die Projektdatei ist beschädigt");
+    if (alle.some((t) => t >= 0xffffffff)) throw falsch(tr("Tag außerhalb des unterstützten Zahlenbereichs."));
+    if (new Set(alle).size !== alle.length) throw falsch(tr("Ein Tag kommt mehrfach vor – die Projektdatei ist beschädigt"));
     for (const [art, tags] of [["flaeche", flaechenTags], ["kante", kantenTags]] as const) {
       if (!tags) continue;
-      if (tags.length !== e[art].tags.length) throw falsch(`${tags.length} ${art === "flaeche" ? "Flächen" : "Kanten"}-Tags passen nicht zu ${e[art].tags.length} Teilformen`);
+      if (tags.length !== e[art].tags.length) throw falsch(tr`${tags.length} ${art === "flaeche" ? tr("Flächen") : tr("Kanten")}-Tags passen nicht zu ${e[art].tags.length} Teilformen`);
     }
     // Erst prüfen, dann den Zähler setzen (wie fwkern, bei dem der Zählerstand bis zum Erfolg lokal bleibt): hinter die gelesenen
     // Tags, damit frische Tags fehlender Arten nicht mit ihnen kollidieren – aber weder er noch ein frischer Tag hinter das Ende
@@ -4128,13 +4129,13 @@ export class WasmKern implements KernV2 {
   }
 
   async op_importieren({ format, daten }: Anfragen["importieren"]): Promise<Ergebnisse["importieren"]> {
-    if (format === "iges") throw fehler("nicht_unterstuetzt", "IGES geht nur mit dem nativen Kern (Desktop-App) – diesem WASM-Build fehlt der IGES-Übersetzer");
-    if (format !== "step" && format !== "brep") throw fehler("nicht_unterstuetzt", `Import von ${format} geht nicht`);
+    if (format === "iges") throw fehler("nicht_unterstuetzt", tr("IGES geht nur mit dem nativen Kern (Desktop-App) – diesem WASM-Build fehlt der IGES-Übersetzer"));
+    if (format !== "step" && format !== "brep") throw fehler("nicht_unterstuetzt", tr`Import von ${format} geht nicht`);
     const oc = this.oc;
     let form: AnyShape;
     if (format === "step") form = (await importSTEP(new Blob([daten as BlobPart]))) as AnyShape;
     else {
-      if (daten.byteLength === 0) throw fehler("ungueltige_eingabe", "Die BREP-Daten sind leer.");
+      if (daten.byteLength === 0) throw fehler("ungueltige_eingabe", tr("Die BREP-Daten sind leer."));
       form = this.brepLesen(daten);
     }
     const teile: AnyShape[] = [];
@@ -4158,7 +4159,7 @@ export class WasmKern implements KernV2 {
         const ok = a.IsValid() as boolean;
         analyseLeeren(oc, a);
         loesen(a);
-        if (!ok) throw fehler("geometrie_fehlgeschlagen", "Die BREP-Datei enthält ungültige Geometrie.");
+        if (!ok) throw fehler("geometrie_fehlgeschlagen", tr("Die BREP-Datei enthält ungültige Geometrie."));
       }
       const koerper = this.neuAlle(teile);
       for (const h of koerper) this.eintrag(h).gueltig = true;
@@ -4170,14 +4171,14 @@ export class WasmKern implements KernV2 {
   // BREP-Datei: Kennung im Kopf wie fwkern – „Open CASCADE Topology“ = binär (BinTools), „CASCADE Topology“ = Text
   private brepLesen(daten: Uint8Array): AnyShape {
     const oc = this.oc;
-    const kaputt = () => fehler("ungueltige_eingabe", "Die Datei ist kein lesbares BREP oder beschädigt.");
+    const kaputt = () => fehler("ungueltige_eingabe", tr("Die Datei ist kein lesbares BREP oder beschädigt."));
     const kopf = new TextDecoder("latin1").decode(daten.subarray(0, 4096));
     const bei = kopf.indexOf("CASCADE Topology");
     if (bei < 0) throw kaputt();
     let roh: TopoShape;
     try {
       if (bei >= 5 && kopf.slice(bei - 5, bei) === "Open ") {
-        const pfad = `/fw-brep-${Date.now()}-${Math.random().toString(36).slice(2)}.bbrep`;
+        const pfad = `/fw-brep-${Date.now()}-${Math.random().toString(36).slice(2)}.bbrep`; // sprache: fest
         oc.FS.writeFile(pfad, daten);
         try {
           roh = new oc.TopoDS_Shape();
@@ -4190,7 +4191,7 @@ export class WasmKern implements KernV2 {
         }
       } else {
         const text = new TextDecoder().decode(daten);
-        if (!textBrepVollstaendig(text)) throw fehler("ungueltige_eingabe", "Die Datei ist kein lesbares BREP oder beschädigt (unvollständig).");
+        if (!textBrepVollstaendig(text)) throw fehler("ungueltige_eingabe", tr("Die Datei ist kein lesbares BREP oder beschädigt (unvollständig)."));
         roh = oc.BRepToolsWrapper.Read(text);
       }
     } catch (e) {
@@ -4203,10 +4204,10 @@ export class WasmKern implements KernV2 {
 
   async op_exportieren({ format, handles, matrizen }: Anfragen["exportieren"]): Promise<Ergebnisse["exportieren"]> {
     const oc = this.oc;
-    if (format === "iges") throw fehler("nicht_unterstuetzt", "IGES geht nur mit dem nativen Kern (Desktop-App) – diesem WASM-Build fehlt der IGES-Übersetzer");
-    if (format !== "step" && format !== "stl" && format !== "brep") throw fehler("nicht_unterstuetzt", `Export nach ${format} geht nicht`);
-    if (handles.length === 0) throw fehler("ungueltige_eingabe", "Nichts zum Exportieren gewählt");
-    if (matrizen && matrizen.length !== handles.length) throw fehler("ungueltige_eingabe", "Die Anzahl der Matrizen muss der Anzahl der Handles entsprechen.");
+    if (format === "iges") throw fehler("nicht_unterstuetzt", tr("IGES geht nur mit dem nativen Kern (Desktop-App) – diesem WASM-Build fehlt der IGES-Übersetzer"));
+    if (format !== "step" && format !== "stl" && format !== "brep") throw fehler("nicht_unterstuetzt", tr`Export nach ${format} geht nicht`);
+    if (handles.length === 0) throw fehler("ungueltige_eingabe", tr("Nichts zum Exportieren gewählt"));
+    if (matrizen && matrizen.length !== handles.length) throw fehler("ungueltige_eingabe", tr("Die Anzahl der Matrizen muss der Anzahl der Handles entsprechen."));
     // Was hier nur für den Export entsteht (bewegte Kopien, der Verbund), geht am Ende zurück – die Formen der Handles nie
     const eigene: AnyShape[] = [];
     const eigen = (f: AnyShape) => (eigene.push(f), f);
@@ -4227,7 +4228,7 @@ export class WasmKern implements KernV2 {
         return m ? eigen(alsForm(new oc.BRepBuilderAPI_Transform(e.form.wrapped, this.trsf(m), true, false).Shape()) as AnyShape) : e.form;
       });
       if (format === "step") {
-        const blob = exportSTEP(formen.map((shape, i) => ({ shape, name: `Teil ${i + 1}` })) as never);
+        const blob = exportSTEP(formen.map((shape, i) => ({ shape, name: tr`Teil ${i + 1}` })) as never);
         return { daten: new Uint8Array(await blob.arrayBuffer()) };
       }
       if (format === "brep") {
@@ -4254,10 +4255,10 @@ export class WasmKern implements KernV2 {
 // Zwei Schritte hintereinander (z. B. Prisma, dann Boolean) zu einer Historie über beide verketten
 // flaechenVersetzen, wie fwkern: Ecken bis zu diesem Abstand (mm) liegen „in der Ebene“ der Fläche
 const VERSATZ_LAGE = 1e-6;
-const mmText = (v: number) => (Math.round(v * 1000) / 1000).toLocaleString("de-DE", { maximumFractionDigits: 3 });
+const mmText = (v: number) => (Math.round(v * 1000) / 1000).toLocaleString(gebiet(), { maximumFractionDigits: 3 });
 // „Die Fläche verschwindet – höchstens −4 mm“ (grenze unbekannt → ohne Zahl)
 function versatzGrenze(abstand: number, grenze: number, tag: Tag): KernFehler {
-  const text = Number.isFinite(grenze) ? `Die Fläche verschwindet – höchstens ${abstand < 0 ? "−" : "+"}${mmText(grenze)} mm` : "Die Fläche verschwindet – kleineren Abstand wählen";
+  const text = Number.isFinite(grenze) ? tr`Die Fläche verschwindet – höchstens ${abstand < 0 ? "−" : "+"}${mmText(grenze)} mm` : tr("Die Fläche verschwindet – kleineren Abstand wählen");
   return fehler("ungueltige_eingabe", text, { tag, ...(Number.isFinite(grenze) && { grenze: Math.sign(abstand) * grenze }) });
 }
 // Historie ohne die Tags eines Zwischenstands (Prisma): weder als Quelle der Abbildung noch als Herkunft
@@ -4269,17 +4270,17 @@ export function ohneZwischenTags(h: TagHistorie, zwischen: ReadonlySet<Tag>): Ta
 }
 // Nur starr, gespiegelt oder gleichmäßig skaliert (Vertrag, Matrix4) – gp_Trsf würde anderes still verfälschen
 function matrixPruefen(m: Matrix4): void {
-  if (!Array.isArray(m) || m.length !== 16 || m.some((v) => !Number.isFinite(v))) throw fehler("ungueltige_eingabe", "Die Matrix braucht 16 endliche Zahlen");
-  if (Math.abs(m[3]) > 1e-12 || Math.abs(m[7]) > 1e-12 || Math.abs(m[11]) > 1e-12 || Math.abs(m[15] - 1) > 1e-12) throw fehler("ungueltige_eingabe", "Die Matrix muss affin sein (letzte Zeile 0 0 0 1)");
+  if (!Array.isArray(m) || m.length !== 16 || m.some((v) => !Number.isFinite(v))) throw fehler("ungueltige_eingabe", tr("Die Matrix braucht 16 endliche Zahlen"));
+  if (Math.abs(m[3]) > 1e-12 || Math.abs(m[7]) > 1e-12 || Math.abs(m[11]) > 1e-12 || Math.abs(m[15] - 1) > 1e-12) throw fehler("ungueltige_eingabe", tr("Die Matrix muss affin sein (letzte Zeile 0 0 0 1)"));
   const a: Vec3 = [m[0], m[1], m[2]], b: Vec3 = [m[4], m[5], m[6]], c: Vec3 = [m[8], m[9], m[10]];
   const q = skalar(a, a), eps = 1e-9 * Math.max(1, q);
   if (q < 1e-24 || Math.abs(skalar(b, b) - q) > eps || Math.abs(skalar(c, c) - q) > eps || Math.abs(skalar(a, b)) > eps || Math.abs(skalar(a, c)) > eps || Math.abs(skalar(b, c)) > eps)
-    throw fehler("ungueltige_eingabe", "Die Matrix muss starr oder gleichmäßig skaliert sein");
+    throw fehler("ungueltige_eingabe", tr("Die Matrix muss starr oder gleichmäßig skaliert sein"));
 }
 // Schale innen: die Wand muss kleiner als die halbe kleinste Hüllmaß-Dicke sein (wie fwkern)
 function schaleGrenze(min: Vec3, max: Vec3, dicke: number): void {
   const duenn = Math.min(max[0] - min[0], max[1] - min[1], max[2] - min[2]);
-  if (dicke >= duenn / 2 - 1e-9) throw fehler("ungueltige_eingabe", `Wand zu dick – höchstens ${mmText(duenn / 2)} mm (halbe kleinste Dicke)`, { grenze: duenn / 2 });
+  if (dicke >= duenn / 2 - 1e-9) throw fehler("ungueltige_eingabe", tr`Wand zu dick – höchstens ${mmText(duenn / 2)} mm (halbe kleinste Dicke)`, { grenze: duenn / 2 });
 }
 
 export function verketten(h1: TagHistorie, h2: TagHistorie): TagHistorie {
@@ -4337,7 +4338,7 @@ function diagonaleVon(form: AnyShape): number {
 function toleranzAus(d: number, q: Qualitaet) {
   const massstab = 2 ** Math.floor(Math.log2(Math.max(d, 1e-6)));
   const rel = q === "vorschau" ? 0.002 : q === "anzeige" ? 0.0005 : 0.0002;
-  if (!["vorschau", "anzeige", "export", "fein", "sehrFein"].includes(q)) throw fehler("ungueltige_eingabe", "Unbekannte Netzqualität.");
+  if (!["vorschau", "anzeige", "export", "fein", "sehrFein"].includes(q)) throw fehler("ungueltige_eingabe", tr("Unbekannte Netzqualität."));
   const t = Math.min(100, Math.max(1e-5, rel * massstab));
   // Export-Feinheit: fein höchstens 0,01 mm und 5°, sehr fein höchstens 0,002 mm und 3°
   const tolerance = q === "fein" ? Math.min(t, 0.01) : q === "sehrFein" ? Math.min(t, 0.002) : t;

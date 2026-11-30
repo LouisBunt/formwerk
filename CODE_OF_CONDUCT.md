@@ -1,11 +1,11 @@
-# Verhaltenskodex / Code of Conduct
+# Code of Conduct
 
-Formwerk übernimmt den **Contributor Covenant, Version 2.1** im englischen Originalwortlaut (unten). Eine deutsche
-Übersetzung steht unter <https://www.contributor-covenant.org/de/version/2/1/code_of_conduct/>; verbindlich ist der
-englische Text. Kurz gesagt: Sei freundlich und respektvoll, greif Ideen an und nicht Menschen, und hilf mit, dass
-sich alle willkommen fühlen – im Repo, in Issues und in PRs.
+Formwerk adopts the **Contributor Covenant, version 2.1**, in its original English wording (below). A German
+translation is available at <https://www.contributor-covenant.org/de/version/2/1/code_of_conduct/>; the English text
+is binding. In short: be friendly and respectful, challenge ideas and not people, and help make everyone feel
+welcome – in the repo, in issues and in PRs.
 
-Meldungen an: **formwerk@louisbuntprojektsite.com** (wird nur vom Projektleiter gelesen)
+Reports go to: **formwerk@louisbuntprojektsite.com** (read only by the project lead)
 
 ---
 

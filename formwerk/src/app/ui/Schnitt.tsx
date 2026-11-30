@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { einstellungen } from "../../zustand/einstellungen.ts";
 import { reglerEnde, reglerLage, reglerSchritt, reglerStand, schnitt, type SchnittStand, schnittBereich, schnittEingabe, schnittKlemmen, schnittMitBereich, schnittText, schnittWert } from "../ansicht/schnitt.ts";
+import { komma, tr } from "../../sprache/sprache.ts";
 
 export function SchnittEtikett() {
   const s = schnitt.value;
@@ -29,7 +30,7 @@ export function SchnittEtikett() {
         ref={feld}
         class="schnitt-feld"
         data-testid="schnitt-feld"
-        defaultValue={String(s.z).replace(".", ",")}
+        defaultValue={komma(String(s.z))}
         onKeyDown={(e) => {
           e.stopPropagation();
           if (e.key === "Enter") uebernehmen(e.currentTarget.value);
@@ -40,7 +41,7 @@ export function SchnittEtikett() {
       mm
     </div>
   ) : (
-    <button class="schnitt-etikett" data-testid="schnitt-etikett" title="Klicken, um die Höhe zu tippen" onClick={() => setTippt(true)}>
+    <button class="schnitt-etikett" data-testid="schnitt-etikett" title={tr("Klicken, um die Höhe zu tippen")} onClick={() => setTippt(true)}>
       <span class="schnitt-quadrat" />
       {schnittText(s.z)}
     </button>
@@ -64,7 +65,7 @@ export function Schnittregler() {
     if (neu.an !== schnitt.peek().an || neu.z !== schnitt.peek().z) schnitt.value = neu;
   };
   return (
-    <div class="schnittregler" data-testid="schnittregler" title={b ? "Schnitt: ganz oben aus, darunter wird das Modell bei dieser Höhe aufgeschnitten (⇧ = 0,1 mm)" : "Nichts zu schneiden"}>
+    <div class="schnittregler" data-testid="schnittregler" title={b ? tr("Schnitt: ganz oben aus, darunter wird das Modell bei dieser Höhe aufgeschnitten (⇧ = 0,1 mm)") : tr("Nichts zu schneiden")}>
       <span class="sr-ende" data-testid="schnitt-max">{b ? reglerEnde(b.zMax) : "–"}</span>
       <input
         class="sr-regler"
@@ -75,7 +76,7 @@ export function Schnittregler() {
         step={1}
         value={wert}
         disabled={!b}
-        aria-label="Schnitthöhe Z"
+        aria-label={tr("Schnitthöhe Z")}
         aria-valuetext={s.an ? schnittWert(s.z) : "aus"}
         onInput={(e) => wirken(Number(e.currentTarget.value) / STUFEN)}
         onPointerDown={(e) => (fein.current = e.shiftKey)}

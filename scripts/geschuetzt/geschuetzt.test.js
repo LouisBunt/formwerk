@@ -78,12 +78,13 @@ test('ein fremder PR im geschützten Bereich bekommt Label und einen Hinweis', a
   const body = find(calls, 'comment')[1].body;
   assert.match(body, /`native\/src\/a\.cpp`/);
   assert.doesNotMatch(body, /formwerk\/src\/app/);
-  assert.match(body, /Geschützte Bereiche/);
+  assert.match(body, /^Thanks for the PR! It changes a \*\*protected area\*\*:/m);
+  assert.match(body, /section "Protected areas"/);
 });
 
 test('lange Dateilisten werden gekürzt', () => {
   const viele = Array.from({ length: 13 }, (_, i) => `native/src/d${i}.cpp`);
-  assert.match(g.hinweis(viele), /… und 3 weitere/);
+  assert.match(g.hinweis(viele), /… and 3 more/);
 });
 
 test('ohne geschützte Dateien, von Maintainern, von Bots und schon markiert: nichts', async () => {

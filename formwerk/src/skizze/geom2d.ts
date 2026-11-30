@@ -1,6 +1,8 @@
 // Reines, analytisches 2D-Geometriemodul für Skizzen (Ebenenkoordinaten u, v in mm).
 // Kennt keine Formwerk-Typen. Fehler werden als { fehler } zurückgegeben, nie geworfen.
 
+import { komma, tr } from "../sprache/sprache.ts";
+
 export type P2 = readonly [number, number];
 /** Ein Bogen läuft immer gegen den Uhrzeigersinn (mathematisch positiv) von a nach b um m. */
 export type Form2 =
@@ -171,8 +173,8 @@ export const schnitte = (f1: Form2, f2: Form2): Treffer[] => {
 };
 
 // ---------- 4. Bögen konstruieren ----------
-const GLEICH = "Start und Ende sind gleich";
-const KOLLINEAR = "Punkte liegen auf einer Linie";
+const GLEICH = tr("Start und Ende sind gleich");
+const KOLLINEAR = tr("Punkte liegen auf einer Linie");
 
 export const umkreis = (a: P2, b: P2, c: P2): Oder<{ m: P2; r: number }> => {
   const bu = b[0] - a[0], bv = b[1] - a[1], cu = c[0] - a[0], cv = c[1] - a[1];
@@ -199,12 +201,12 @@ export const bogenDreiPunkte = (start: P2, ende: P2, p: P2): Oder<BogenU> => {
 };
 
 /** Zahl auf 3 Nachkommastellen aufgerundet (der angezeigte Mindestradius wird akzeptiert), deutsches Komma, ohne überflüssige Nullen. */
-const zahlDe = (x: number): string => (Math.ceil(x * 1000 - 1e-7) / 1000).toFixed(3).replace(/\.?0+$/, "").replace(".", ",");
+const zahlDe = (x: number): string => komma((Math.ceil(x * 1000 - 1e-7) / 1000).toFixed(3).replace(/\.?0+$/, ""));
 
 export const bogenRadius = (start: P2, ende: P2, r: number, seite: P2, gross: boolean): Oder<BogenU> => {
   const c = abstand(start, ende);
   if (c <= EPS) return { fehler: GLEICH };
-  if (r < c / 2 - EPS) return { fehler: `Radius zu klein (min ${zahlDe(c / 2)} mm)` };
+  if (r < c / 2 - EPS) return { fehler: tr`Radius zu klein (min ${zahlDe(c / 2)} mm)` };
   const h = Math.sqrt(Math.max(0, r * r - (c / 2) * (c / 2)));
   const du = ende[0] - start[0], dv = ende[1] - start[1];
   const nu = -dv / c, nv = du / c; // linke Normale der Sehne
@@ -219,9 +221,9 @@ export const bogenRadius = (start: P2, ende: P2, r: number, seite: P2, gross: bo
 
 export const bogenMittelpunkt = (m: P2, start: P2, winkelGrad: number): Oder<BogenU> => {
   const r = abstand(m, start);
-  if (r <= EPS) return { fehler: "Start liegt auf der Mitte" };
+  if (r <= EPS) return { fehler: tr("Start liegt auf der Mitte") };
   if (!(Math.abs(winkelGrad) > 0 && Math.abs(winkelGrad) < 360))
-    return { fehler: "Winkel muss zwischen 0 und 360° liegen" };
+    return { fehler: tr("Winkel muss zwischen 0 und 360° liegen") };
   const w = (winkelGrad * Math.PI) / 180, co = Math.cos(w), si = Math.sin(w);
   const du = start[0] - m[0], dv = start[1] - m[1];
   const ende = gp(m[0] + du * co - dv * si, m[1] + du * si + dv * co);

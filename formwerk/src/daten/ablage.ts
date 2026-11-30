@@ -9,6 +9,7 @@
 import type { Matrix4, Vec3 } from "../kern2/protokoll.ts";
 import { EINS, matMal, verschiebung } from "../werkzeuge/mathe.ts";
 import { NormFehler } from "./normteile.ts";
+import { tr } from "../sprache/sprache.ts";
 
 export interface Box {
   min: Vec3;
@@ -34,7 +35,7 @@ const RZ90: Matrix4 = [0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 
 export const groesse = (b: Box): Vec3 => [b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]];
 export function huelle(boxen: readonly Box[]): Box {
-  if (boxen.length === 0) throw new NormFehler("Hülle ohne Box");
+  if (boxen.length === 0) throw new NormFehler(tr("Hülle ohne Box"));
   const min: Vec3 = [Infinity, Infinity, Infinity], max: Vec3 = [-Infinity, -Infinity, -Infinity];
   for (const b of boxen) for (let a = 0; a < 3; a++) (min[a] = Math.min(min[a], b.min[a])), (max[a] = Math.max(max[a], b.max[a]));
   return { min, max };
@@ -71,7 +72,7 @@ export const REIHE_BREITE = 300; // mm
 
 export function anordnen(einheiten: readonly Einheit[], o: AnordnenOptionen): Anordnung {
   const breite = o.breite ?? REIHE_BREITE;
-  if (!(o.abstand >= 0) || !(breite > 0)) throw new NormFehler("Abstand ≥ 0 und Reihenbreite > 0");
+  if (!(o.abstand >= 0) || !(breite > 0)) throw new NormFehler(tr("Abstand ≥ 0 und Reihenbreite > 0"));
   const plaetze: Platz[] = [];
   let x = 0, y = 0, tiefe = 0, reihe = 0, inReihe = 0;
   for (const e of einheiten) {
@@ -107,7 +108,7 @@ export function anordnen(einheiten: readonly Einheit[], o: AnordnenOptionen): An
 // Ohne Verschiebung – danach z-min auf 0 (anordnen).
 export function flachMatrix(n: Vec3, ziel: 1 | -1 = 1): Matrix4 {
   const l = Math.hypot(n[0], n[1], n[2]);
-  if (!(l > 1e-12)) throw new NormFehler("Richtung „oben“ ohne Länge");
+  if (!(l > 1e-12)) throw new NormFehler(tr("Richtung „oben“ ohne Länge"));
   const a: Vec3 = [n[0] / l, n[1] / l, n[2] / l];
   const c = a[2] * ziel; // cos = a · (0, 0, ziel)
   // k = a × (0, 0, ziel) / |…|, s = |a × Ziel| = sin. Sonderfall nur bei EXAKT paralleler Richtung (s = 0) – eine

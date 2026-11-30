@@ -3,6 +3,7 @@
 // auf eine Ebene der Welt um (XY oben, XZ vorne, YZ rechts); Kurven einer Ebene bilden dort zusammen die Regionen.
 
 import type { Ebene, KurvenDef, Vec3 } from "../kern2/protokoll.ts";
+import { tr } from "../sprache/sprache.ts";
 
 export type P2 = [number, number];
 export type Kurve2D =
@@ -14,9 +15,9 @@ export type Kurve2D =
 
 export type EbenenWahl = "xy" | "xz" | "yz";
 export const EBENEN: Record<EbenenWahl, { name: string; ebene: Ebene }> = {
-  xy: { name: "XY (oben)", ebene: { ursprung: [0, 0, 0], normale: [0, 0, 1], xRichtung: [1, 0, 0] } },
-  xz: { name: "XZ (vorne)", ebene: { ursprung: [0, 0, 0], normale: [0, -1, 0], xRichtung: [1, 0, 0] } },
-  yz: { name: "YZ (rechts)", ebene: { ursprung: [0, 0, 0], normale: [1, 0, 0], xRichtung: [0, 1, 0] } },
+  xy: { name: tr("XY (oben)"), ebene: { ursprung: [0, 0, 0], normale: [0, 0, 1], xRichtung: [1, 0, 0] } },
+  xz: { name: tr("XZ (vorne)"), ebene: { ursprung: [0, 0, 0], normale: [0, -1, 0], xRichtung: [1, 0, 0] } },
+  yz: { name: tr("YZ (rechts)"), ebene: { ursprung: [0, 0, 0], normale: [1, 0, 0], xRichtung: [0, 1, 0] } },
 };
 
 // Bogen aus DXF-Bulge (wie Blender): halbe Sehne a, Sehnenhöhe s = a·|bulge|, Radius (s² + a²)/(2s).

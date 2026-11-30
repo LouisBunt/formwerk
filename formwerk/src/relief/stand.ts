@@ -21,6 +21,7 @@
 
 import { signal } from "@preact/signals";
 import type { Befehl } from "../befehle/register.ts";
+import { tr } from "../sprache/sprache.ts";
 
 export const RELIEF_ID = "relief.bild";
 
@@ -125,13 +126,13 @@ export const VORSCHAU_BUDGET = 160_000;
 // Katalog-Eintrag (Befehls-Register): frisches Objekt je Aufruf – das Register hängt die Ausführung daran
 export const reliefEintrag = (): Befehl => ({
   id: RELIEF_ID,
-  name: "Bild-Relief",
+  name: tr("Bild-Relief"),
   gruppe: "erzeuger",
   typ: "baustein",
   kategorie: "vorlagen",
   symbol: "◩",
   suchbegriffe: ["hueforge", "relief", "bild", "foto", "lithophan", "lithophane", "schwarz weiß", "schwarz weiss", "graustufen", "heightmap", "photo", "image"],
-  beschreibung: "Bild als Höhenrelief: Schwarz-Weiß mit einem Farbwechsel (HueForge-artig) oder Lithophan – 3MF und STL, Wechselhöhe als Hinweis",
+  beschreibung: tr("Bild als Höhenrelief: Schwarz-Weiß mit einem Farbwechsel (HueForge-artig) oder Lithophan – 3MF und STL, Wechselhöhe als Hinweis"),
 });
 
 // ── Vorschau ───────────────────────────────────────────────────────────────────────────────────────────────

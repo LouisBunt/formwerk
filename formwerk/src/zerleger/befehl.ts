@@ -29,6 +29,7 @@ import { vorgabenLesen, vorgabenMerken } from "../zustand/einstellungen.ts";
 import { schalenHinweis, teileAblegen } from "./ausfuehren.ts";
 import { type MittelebeneWahl, type Schnittart, type Schnitte, type Sperrzone, stifteText, ZERLEGER_START, type ZerlegerEinstellungen, type ZerlegerPlan, zerlegerPlanen, type ZerlegerVorbereitung, zerlegerVorbereiten } from "./plan.ts";
 import { STAB_IDS, stabOrt } from "./stab.ts";
+import { tr } from "../sprache/sprache.ts";
 
 export const ZERLEGER_BEFEHL = "druck.zerleger";
 export const ARMIERUNGSSTAB = "armierungsstab"; // Erzeuger-Art des Platzhalter-Stabs der Armierung
@@ -163,11 +164,11 @@ async function zerleger(k: Kontext) {
       case "punkt": {
         const o = a.punkt.objekt ? k.zustand().szene.objekte.get(a.punkt.objekt) : undefined;
         if (!istTeil(o) || istStab(o)) {
-          k.ablehnen("Daneben – einen Netzkörper oder Körper anklicken");
+          k.ablehnen(tr("Daneben – einen Netzkörper oder Körper anklicken"));
           continue;
         }
         if (o.gesperrt) {
-          k.ablehnen(`„${o.name}“ ist gesperrt`);
+          k.ablehnen(tr`„${o.name}“ ist gesperrt`);
           continue;
         }
         if (o.id !== id) werte = { ...werte, schnitte: [[], [], []], ...(werte.schnittart === "hand" && { schnittart: "auto" as const }) };
@@ -175,14 +176,14 @@ async function zerleger(k: Kontext) {
         continue;
       }
       case "wahl":
-        if (!wahlAnwenden(a.gruppe ?? "", a.wert)) k.ablehnen(`„${a.gruppe ?? ""}=${a.wert}“ gibt es hier nicht`);
+        if (!wahlAnwenden(a.gruppe ?? "", a.wert)) k.ablehnen(tr`„${a.gruppe ?? ""}=${a.wert}“ gibt es hier nicht`);
         continue;
       case "werte": {
         const neu = [...werte.bett] as Vec3;
         let grund: string | null = null;
         a.werte.slice(0, 3).forEach((x, i) => {
           if (x === undefined || Number.isNaN(x)) return;
-          if (!(Number.isFinite(x) && x >= BETT_MIN && x <= BETT_MAX)) grund ??= `Bett ${"XYZ"[i]} ${zahl(x)} mm geht nicht (${BETT_MIN} … ${BETT_MAX})`;
+          if (!(Number.isFinite(x) && x >= BETT_MIN && x <= BETT_MAX)) grund ??= tr`Bett ${"XYZ"[i]} ${zahl(x)} mm geht nicht (${BETT_MIN} … ${BETT_MAX})`;
           else neu[i] = x;
         });
         if (grund) k.ablehnen(grund);
@@ -198,7 +199,7 @@ async function zerleger(k: Kontext) {
         if (await fertig()) return;
         continue;
       default:
-        k.ablehnen("Diese Eingabe passt hier nicht");
+        k.ablehnen(tr("Diese Eingabe passt hier nicht"));
     }
   }
 
@@ -261,54 +262,54 @@ async function zerleger(k: Kontext) {
     const p = plan;
     const h = istHalbzeugId(werte.halbzeug) ? HALBZEUGE[werte.halbzeug] : null;
     const felder: Feld[] = [
-      ...(["X", "Y", "Z"] as const).map((n, a): Feld => ({ id: `bett${n}`, name: `Bett ${n}`, einheit: "mm", wert: werte.bett[a], min: BETT_MIN, max: BETT_MAX, schritt: 1, startwert: ZERLEGER_START.bett[a] })),
-      { id: "rand", name: "Rand", einheit: "mm", wert: werte.rand, min: 0, max: 50, schritt: 0.5, startwert: ZERLEGER_START.rand, ort: "seite", abschnitt: "Bett" },
+      ...(["X", "Y", "Z"] as const).map((n, a): Feld => ({ id: `bett${n}`, name: tr`Bett ${n}`, einheit: "mm", wert: werte.bett[a], min: BETT_MIN, max: BETT_MAX, schritt: 1, startwert: ZERLEGER_START.bett[a] })),
+      { id: "rand", name: tr("Rand"), einheit: "mm", wert: werte.rand, min: 0, max: 50, schritt: 0.5, startwert: ZERLEGER_START.rand, ort: "seite", abschnitt: tr("Bett") },
     ];
     if (werte.schnittart === "hand")
-      (["X", "Y", "Z"] as const).forEach((n, a) => felder.push({ id: `schnitte${n}`, name: `Schnitte quer zu ${n}`, art: "text", text: lagenText(werte.schnitte[a]), platzhalter: "keine – z. B. 150; 300", ort: "seite", abschnitt: "Schnitte" }));
+      (["X", "Y", "Z"] as const).forEach((n, a) => felder.push({ id: `schnitte${n}`, name: tr`Schnitte quer zu ${n}`, art: "text", text: lagenText(werte.schnitte[a]), platzhalter: tr("keine – z. B. 150; 300"), ort: "seite", abschnitt: tr("Schnitte") }));
     if (werte.kanaele === "duebel")
       felder.push(
-        { id: "d", name: "Dübel-Ø (gemessen)", einheit: "mm", wert: werte.d, min: 2, max: 30, schritt: 0.05, startwert: h?.d ?? 8, ort: "seite", abschnitt: "Dübel" },
-        { id: "anzahl", name: "Dübel je Fläche", wert: werte.anzahl, min: 1, max: 4, schritt: 1, startwert: ZERLEGER_START.anzahl, ort: "seite", abschnitt: "Dübel" },
-        { id: "tiefe", name: "Lochtiefe je Seite", einheit: "mm", wert: werte.tiefe, min: 0, max: 200, schritt: 0.5, startwert: 0, platzhalter: "auto", ort: "seite", abschnitt: "Dübel" },
+        { id: "d", name: tr("Dübel-Ø (gemessen)"), einheit: "mm", wert: werte.d, min: 2, max: 30, schritt: 0.05, startwert: h?.d ?? 8, ort: "seite", abschnitt: tr("Dübel") },
+        { id: "anzahl", name: tr("Dübel je Fläche"), wert: werte.anzahl, min: 1, max: 4, schritt: 1, startwert: ZERLEGER_START.anzahl, ort: "seite", abschnitt: tr("Dübel") },
+        { id: "tiefe", name: tr("Lochtiefe je Seite"), einheit: "mm", wert: werte.tiefe, min: 0, max: 200, schritt: 0.5, startwert: 0, platzhalter: "auto", ort: "seite", abschnitt: tr("Dübel") },
       );
     const achsName = (a: number) => "XYZ"[a];
     const opt = (wert: string, name: string, an: boolean, hinweis?: string, gesperrt?: string) => ({ wert, name, ...(an && { an: true }), ...(gesperrt ? { gesperrt: true, hinweis: gesperrt } : hinweis && { hinweis }) });
     // Gruppen, die gerade nicht wirken, bleiben sichtbar und wählbar (gesperrt: grau, der Wert gilt, sobald sie wirken) –
     // so nehmen Skripte die Optionen in beliebiger Reihenfolge (Prüffund: „fugen=…“ vor „mittelebene=…“ passte nicht)
-    const ohneDuebel = werte.kanaele !== "duebel" ? "nur mit Kanälen „Dübel“ (k)" : undefined;
-    const ohneMitte = werte.mittelebene === "aus" ? "nur mit Mittelebene (m)" : undefined;
+    const ohneDuebel = werte.kanaele !== "duebel" ? tr("nur mit Kanälen „Dübel“ (k)") : undefined;
+    const ohneMitte = werte.mittelebene === "aus" ? tr("nur mit Mittelebene (m)") : undefined;
     const gruppen: WahlGruppe[] = [
-      { id: "schnitt", name: "Schnitte", taste: "s", optionen: [opt("auto", "Auto-Raster", werte.schnittart === "auto", "Wenigste Teile, gleich groß"), opt("hand", "von Hand", werte.schnittart === "hand", "Lagen je Achse rechts eintragen")] },
-      { id: "kanaele", name: "Kanäle", taste: "k", optionen: [opt("duebel", "Dübel", werte.kanaele === "duebel", "Dübellöcher an jeder Schnittfläche"), opt("keine", "keine", werte.kanaele === "keine", "Nur schneiden")] },
-      { id: "duebel", name: "Dübel", taste: "d", kompakt: true, optionen: DUEBEL_IDS.map((x) => opt(x, HALBZEUGE[x].name, werte.halbzeug === x, HALBZEUGE[x].hinweis, ohneDuebel)) },
-      { id: "ablage", name: "Ablage", taste: "l", optionen: [opt("drucklage", "Drucklage", werte.ablage === "drucklage", "Gedreht, flach nebeneinander"), opt("zusammen", "zusammen", werte.ablage === "zusammen", "Wie geschnitten")] },
+      { id: "schnitt", name: tr("Schnitte"), taste: "s", optionen: [opt("auto", tr("Auto-Raster"), werte.schnittart === "auto", tr("Wenigste Teile, gleich groß")), opt("hand", tr("von Hand"), werte.schnittart === "hand", tr("Lagen je Achse rechts eintragen"))] },
+      { id: "kanaele", name: tr("Kanäle"), taste: "k", optionen: [opt("duebel", tr("Dübel"), werte.kanaele === "duebel", tr("Dübellöcher an jeder Schnittfläche")), opt("keine", "keine", werte.kanaele === "keine", tr("Nur schneiden"))] },
+      { id: "duebel", name: tr("Dübel"), taste: "d", kompakt: true, optionen: DUEBEL_IDS.map((x) => opt(x, HALBZEUGE[x].name, werte.halbzeug === x, HALBZEUGE[x].hinweis, ohneDuebel)) },
+      { id: "ablage", name: tr("Ablage"), taste: "l", optionen: [opt("drucklage", tr("Drucklage"), werte.ablage === "drucklage", tr("Gedreht, flach nebeneinander")), opt("zusammen", "zusammen", werte.ablage === "zusammen", tr("Wie geschnitten"))] },
       {
-        id: "mittelebene", name: "Mittelebene", taste: "m", kompakt: true,
+        id: "mittelebene", name: tr("Mittelebene"), taste: "m", kompakt: true,
         optionen: [
-          opt("aus", "aus", werte.mittelebene === "aus", "Nur das Raster"),
-          opt("auto", "auto", werte.mittelebene === "auto", p?.mittelebene?.auto ? `Quer zu ${achsName(p.mittelebene.achse)} – dünnste Ausdehnung, beide Hälften liegen flach` : "Quer zur dünnsten Ausdehnung – beide Hälften liegen flach"),
-          ...(["x", "y", "z"] as const).map((a, i) => opt(a, `quer zu ${"XYZ"[i]}`, werte.mittelebene === a, `Mittelebene quer zu ${"XYZ"[i]}`)),
+          opt("aus", "aus", werte.mittelebene === "aus", tr("Nur das Raster")),
+          opt("auto", "auto", werte.mittelebene === "auto", p?.mittelebene?.auto ? tr`Quer zu ${achsName(p.mittelebene.achse)} – dünnste Ausdehnung, beide Hälften liegen flach` : tr("Quer zur dünnsten Ausdehnung – beide Hälften liegen flach")),
+          ...(["x", "y", "z"] as const).map((a, i) => opt(a, tr`quer zu ${"XYZ"[i]}`, werte.mittelebene === a, tr`Mittelebene quer zu ${"XYZ"[i]}`)),
         ],
       },
-      { id: "fugen", name: "Fugen", taste: "v", optionen: [opt("versetzt", "versetzt", werte.versetzt, "Wie Mauerwerk: keine Fuge geht durch beide Hälften", ohneMitte), opt("durchgehend", "durchgehend", !werte.versetzt, "Beide Hälften an denselben Stellen geschnitten", ohneMitte)] },
+      { id: "fugen", name: tr("Fugen"), taste: "v", optionen: [opt("versetzt", "versetzt", werte.versetzt, tr("Wie Mauerwerk: keine Fuge geht durch beide Hälften"), ohneMitte), opt("durchgehend", "durchgehend", !werte.versetzt, tr("Beide Hälften an denselben Stellen geschnitten"), ohneMitte)] },
       {
-        id: "stab", name: "Stab", taste: "a", kompakt: true,
-        optionen: [opt("aus", "kein Stab", werte.stab === "aus", "Ohne Armierung"), opt("auto", "auto", werte.stab === "auto", "Größter CFK-Stab, der längs durch die Fugen passt"), ...STAB_IDS.map((x) => opt(x, HALBZEUGE[x].name, werte.stab === x, HALBZEUGE[x].hinweis))],
+        id: "stab", name: tr("Stab"), taste: "a", kompakt: true,
+        optionen: [opt("aus", tr("kein Stab"), werte.stab === "aus", tr("Ohne Armierung")), opt("auto", "auto", werte.stab === "auto", tr("Größter CFK-Stab, der längs durch die Fugen passt")), ...STAB_IDS.map((x) => opt(x, HALBZEUGE[x].name, werte.stab === x, HALBZEUGE[x].hinweis))],
       },
-      { id: "stufen", name: "Ø-Stufen", ort: "seite" as const, abschnitt: "Dübel", optionen: [opt("auto", "auto", werte.stufen, "Schmale Flächen bekommen einen kleineren Ø aus dem Katalog", ohneDuebel), opt("fest", "fest", !werte.stufen, "Nur der gewählte Dübel – sonst ohne", ohneDuebel)] },
+      { id: "stufen", name: "Ø-Stufen", ort: "seite" as const, abschnitt: tr("Dübel"), optionen: [opt("auto", "auto", werte.stufen, tr("Schmale Flächen bekommen einen kleineren Ø aus dem Katalog"), ohneDuebel), opt("fest", "fest", !werte.stufen, tr("Nur der gewählte Dübel – sonst ohne"), ohneDuebel)] },
     ];
     const ziel = id ? k.zustand().szene.objekte.get(id) : undefined;
     const gesperrt = !!ziel?.gesperrt;
     let hinweis: string;
-    if (gesperrt) hinweis = `„${ziel!.name}“ ist gesperrt – entsperren oder ein anderes Netz anklicken`;
-    else if (!id) hinweis = "Netzkörper anklicken (oder vorher wählen) – Enter zerlegt";
+    if (gesperrt) hinweis = tr`„${ziel!.name}“ ist gesperrt – entsperren oder ein anderes Netz anklicken`;
+    else if (!id) hinweis = tr("Netzkörper anklicken (oder vorher wählen) – Enter zerlegt");
     else if (p) {
       const [nx, ny, nz] = p.raster;
-      const versetzt = p.versetzt ? ` versetzt (${p.zellen.length} Zellen)` : "";
-      const stab = p.stab ? ` · Stab ${p.stab.halbzeug.name}` : "";
-      hinweis = `Raster ${nx} × ${ny} × ${nz}${versetzt} · ${p.duebel.length} Dübel${stab}${p.ok ? " – Enter zerlegt" : " – Fehler, siehe Info"}`;
-    } else hinweis = planFehler ? `Zerlegen geht so nicht: ${planFehler}` : "Netzkörper anklicken";
+      const versetzt = p.versetzt ? tr` versetzt (${p.zellen.length} Zellen)` : "";
+      const stab = p.stab ? tr` · Stab ${p.stab.halbzeug.name}` : "";
+      hinweis = tr`Raster ${nx} × ${ny} × ${nz}${versetzt} · ${p.duebel.length} Dübel${stab}${p.ok ? tr(" – Enter zerlegt") : tr(" – Fehler, siehe Info")}`;
+    } else hinweis = planFehler ? tr`Zerlegen geht so nicht: ${planFehler}` : tr("Netzkörper anklicken");
     return { hinweis, punkt: true, felder, fertigErlaubt: !!p && !gesperrt, gruppen, info: infoZeilen() };
   }
 
@@ -316,25 +317,25 @@ async function zerleger(k: Kontext) {
     const p = plan;
     const z: InfoZeile[] = [];
     if (!p) {
-      if (planFehler) z.push({ name: "Fehler", wert: planFehler });
-      z.push({ name: "Bett", wert: `${werte.bett.map((x) => zahl(x, 0)).join(" × ")} mm (Startwert ${STARTWERTE.zerleger.bettX} × ${STARTWERTE.zerleger.bettY} × ${STARTWERTE.zerleger.bettZ})` });
+      if (planFehler) z.push({ name: tr("Fehler"), wert: planFehler });
+      z.push({ name: tr("Bett"), wert: tr`${werte.bett.map((x) => zahl(x, 0)).join(" × ")} mm (Startwert ${STARTWERTE.zerleger.bettX} × ${STARTWERTE.zerleger.bettY} × ${STARTWERTE.zerleger.bettZ})` });
       return z;
     }
     const o = id ? k.zustand().szene.objekte.get(id) : undefined;
-    if (o?.gesperrt) z.push({ name: "Gesperrt", wert: `„${o.name}“ ist gesperrt – Zerlegen erst nach dem Entsperren` });
-    for (const f of p.fehler) z.push({ name: "Fehler", wert: f });
+    if (o?.gesperrt) z.push({ name: tr("Gesperrt"), wert: tr`„${o.name}“ ist gesperrt – Zerlegen erst nach dem Entsperren` });
+    for (const f of p.fehler) z.push({ name: tr("Fehler"), wert: f });
     const g = p.max.map((x, a) => x - p.min[a]);
-    z.push({ name: "Netz", wert: `${g.map((x) => zahl(x, 0)).join(" × ")} mm · ${zahl(p.volumen / 1000, 1)} cm³` });
-    z.push({ name: "Bett nutzbar", wert: `${p.nutz.map((x) => zahl(x, 0)).join(" × ")} mm (Rand ${zahl(p.rand)} je Seite)` });
+    z.push({ name: tr("Netz"), wert: tr`${g.map((x) => zahl(x, 0)).join(" × ")} mm · ${zahl(p.volumen / 1000, 1)} cm³` });
+    z.push({ name: tr("Bett nutzbar"), wert: tr`${p.nutz.map((x) => zahl(x, 0)).join(" × ")} mm (Rand ${zahl(p.rand)} je Seite)` });
     const sch = p.schnitte.map((c, a) => (c.length ? `${"XYZ"[a]} ${c.map((x) => zahl(x, 1)).join("; ")}` : "")).filter(Boolean);
-    z.push({ name: "Schnitte", wert: sch.length ? sch.join(" · ") : "keine – passt schon" });
-    if (p.mittelebene) z.push({ name: "Mittelebene", wert: `quer zu ${"XYZ"[p.mittelebene.achse]} bei ${zahl(p.mittelebene.lage, 1)}${p.mittelebene.auto ? ` (dünnste Ausdehnung ${zahl(p.mittelebene.dicke, 1)} mm)` : ""} – Hälften in Drucklage auf der Schnittfläche (ist eine ebene Außenseite größer, auf ihr)` });
-    if (p.versetzt) z.push({ name: "Versetzt", wert: p.versetzt.map((c, a) => (c.length ? `${"XYZ"[a]} ${c.map((x) => zahl(x, 1)).join("; ")}` : "")).filter(Boolean).join(" · ") + " (Schicht über der Mittelebene)" });
-    if (p.stab) z.push({ name: "Stab", wert: `${p.stab.halbzeug.name} × ${zahl(p.stab.laenge, 0)} mm (${p.stab.zuschnitt}) – Kanal Ø ${zahl(p.stab.mass.D, 2)} achteckig${p.stab.laengsfase ? ` mit Längsfase ${zahl(p.stab.laengsfase, 2)}` : ""}, Wand ≥ ${zahl(p.stab.wand, 1)} mm – ${stabOrt(p.stab)}` });
+    z.push({ name: tr("Schnitte"), wert: sch.length ? sch.join(" · ") : tr("keine – passt schon") });
+    if (p.mittelebene) z.push({ name: tr("Mittelebene"), wert: tr`quer zu ${"XYZ"[p.mittelebene.achse]} bei ${zahl(p.mittelebene.lage, 1)}${p.mittelebene.auto ? tr` (dünnste Ausdehnung ${zahl(p.mittelebene.dicke, 1)} mm)` : ""} – Hälften in Drucklage auf der Schnittfläche (ist eine ebene Außenseite größer, auf ihr)` });
+    if (p.versetzt) z.push({ name: tr("Versetzt"), wert: p.versetzt.map((c, a) => (c.length ? `${"XYZ"[a]} ${c.map((x) => zahl(x, 1)).join("; ")}` : "")).filter(Boolean).join(" · ") + tr(" (Schicht über der Mittelebene)") });
+    if (p.stab) z.push({ name: tr("Stab"), wert: tr`${p.stab.halbzeug.name} × ${zahl(p.stab.laenge, 0)} mm (${p.stab.zuschnitt}) – Kanal Ø ${zahl(p.stab.mass.D, 2)} achteckig${p.stab.laengsfase ? tr` mit Längsfase ${zahl(p.stab.laengsfase, 2)}` : ""}, Wand ≥ ${zahl(p.stab.wand, 1)} mm – ${stabOrt(p.stab)}` });
     if (p.kanaele === "duebel") {
       const m = p.mass;
-      z.push({ name: "Loch-Ø", wert: `${zahl(m.stehend.D, 2)} stehend (rund) / ${zahl(m.liegend.D, 2)} liegend (Tropfen) · Startwerte, nicht eingemessen` });
-      z.push({ name: "Dübel", wert: p.duebel.length ? stifteText(p) : "keiner" });
+      z.push({ name: "Loch-Ø", wert: tr`${zahl(m.stehend.D, 2)} stehend (rund) / ${zahl(m.liegend.D, 2)} liegend (Tropfen) · Startwerte, nicht eingemessen` });
+      z.push({ name: tr("Dübel"), wert: p.duebel.length ? stifteText(p) : "keiner" });
       if (p.stufen.length > 1 && p.flaechen.length) {
         // Ø je Fläche: wie viele Inseln welchen Ø bekamen (und wie viele ohne)
         const zaehler = new Map<string, number>();
@@ -343,14 +344,14 @@ async function zerleger(k: Kontext) {
             const n = st === null ? "ohne" : `Ø${zahl(p.stufen[st].d)}`;
             zaehler.set(n, (zaehler.get(n) ?? 0) + 1);
           }
-        if (zaehler.size) z.push({ name: "Ø je Fläche", wert: [...zaehler].map(([n, c]) => `${c} × ${n}`).join(" · ") });
+        if (zaehler.size) z.push({ name: tr("Ø je Fläche"), wert: [...zaehler].map(([n, c]) => `${c} × ${n}`).join(" · ") });
       }
     }
     const sz = sperrzonenAusSzene(k.zustand().szene).length;
-    if (sz) z.push({ name: "Sperrzonen", wert: `${sz} Stabkanal${sz === 1 ? "" : "äle"} der Armierung` });
-    for (const w of p.warnungen) z.push({ name: "Warnung", wert: w });
-    for (const h of p.hinweise) z.push({ name: "Hinweis", wert: h });
-    if (vorb?.doppelt) z.push({ name: "Hinweis", wert: schalenHinweis(p.name, vorb.doppelt) });
+    if (sz) z.push({ name: tr("Sperrzonen"), wert: tr`${sz} Stabkanal${sz === 1 ? "" : tr("äle")} der Armierung` });
+    for (const w of p.warnungen) z.push({ name: tr("Warnung"), wert: w });
+    for (const h of p.hinweise) z.push({ name: tr("Hinweis"), wert: h });
+    if (vorb?.doppelt) z.push({ name: tr("Hinweis"), wert: schalenHinweis(p.name, vorb.doppelt) });
     return z;
   }
 
@@ -398,7 +399,7 @@ async function zerleger(k: Kontext) {
   function feldAnwenden(feld: string, wert: unknown): string | null {
     const bett = ["bettX", "bettY", "bettZ"].indexOf(feld);
     if (bett >= 0 && typeof wert === "number") {
-      if (!(wert >= BETT_MIN && wert <= BETT_MAX)) return `Bett ${"XYZ"[bett]} ${zahl(wert)} mm geht nicht (${BETT_MIN} … ${BETT_MAX})`;
+      if (!(wert >= BETT_MIN && wert <= BETT_MAX)) return tr`Bett ${"XYZ"[bett]} ${zahl(wert)} mm geht nicht (${BETT_MIN} … ${BETT_MAX})`;
       const b = [...werte.bett] as Vec3;
       b[bett] = wert;
       werte = { ...werte, bett: b };
@@ -407,51 +408,51 @@ async function zerleger(k: Kontext) {
     const schnitt = ["schnitteX", "schnitteY", "schnitteZ"].indexOf(feld);
     if (schnitt >= 0 && typeof wert === "string") {
       const l = lagenLesen(wert);
-      if (!l) return `„${wert}“: Lagen in mm, getrennt durch Leerzeichen oder Semikolon`;
+      if (!l) return tr`„${wert}“: Lagen in mm, getrennt durch Leerzeichen oder Semikolon`;
       const s = werte.schnitte.map((c) => [...c]) as Schnitte;
       s[schnitt] = l;
       werte = { ...werte, schnittart: "hand", schnitte: s };
       return null;
     }
-    const grenzen: Record<string, [number, number, string]> = { rand: [0, 50, "Rand"], d: [2, 30, "Dübel-Ø"], anzahl: [1, 4, "Dübel je Fläche"], tiefe: [0, 200, "Lochtiefe"] };
+    const grenzen: Record<string, [number, number, string]> = { rand: [0, 50, tr("Rand")], d: [2, 30, tr("Dübel-Ø")], anzahl: [1, 4, tr("Dübel je Fläche")], tiefe: [0, 200, tr("Lochtiefe")] };
     const gz = grenzen[feld];
     if (gz && typeof wert === "number") {
-      if (!(wert >= gz[0] && wert <= gz[1])) return `${gz[2]} ${zahl(wert)} geht nicht (${zahl(gz[0])} … ${zahl(gz[1])})`;
+      if (!(wert >= gz[0] && wert <= gz[1])) return tr`${gz[2]} ${zahl(wert)} geht nicht (${zahl(gz[0])} … ${zahl(gz[1])})`;
       werte = { ...werte, [feld]: feld === "anzahl" ? Math.round(wert) : wert };
       return null;
     }
-    return `Feld „${feld}“ passt hier nicht`;
+    return tr`Feld „${feld}“ passt hier nicht`;
   }
 
   // ── Übernehmen (ein Schritt) ──
   async function fertig(): Promise<boolean> {
     const p = plan, v = vorb;
-    if (!p || !v) return (k.ablehnen(planFehler ?? "Erst einen Netzkörper wählen"), false);
+    if (!p || !v) return (k.ablehnen(planFehler ?? tr("Erst einen Netzkörper wählen")), false);
     if (!p.ok) return (k.ablehnen(p.fehler[0]), false);
     const z = k.zustand();
     const o = id ? z.szene.objekte.get(id) : undefined;
-    if (!istTeil(o)) return (k.ablehnen("Das Netz ist nicht mehr da"), false);
-    if (o.gesperrt) return (k.ablehnen(`„${o.name}“ ist gesperrt – erst entsperren`), false);
-    meldung.value = { text: `Zerlegen: „${o.name}“ in ${p.zellen.length} Zellen (Raster ${p.raster.join(" × ")}${p.versetzt ? " versetzt" : ""}) …`, art: "info" };
+    if (!istTeil(o)) return (k.ablehnen(tr("Das Netz ist nicht mehr da")), false);
+    if (o.gesperrt) return (k.ablehnen(tr`„${o.name}“ ist gesperrt – erst entsperren`), false);
+    meldung.value = { text: tr`Zerlegen: „${o.name}“ in ${p.zellen.length} Zellen (Raster ${p.raster.join(" × ")}${p.versetzt ? " versetzt" : ""}) …`, art: "info" };
     let erg;
     try {
       erg = await netzDienst().anfrage("zerlegen", { netz: v.v.netz, plan: p, koerper: v.koerper }, { signal: k.signal });
     } catch (e) {
       if (k.signal.aborted) throw e;
       const text = e instanceof Error ? e.message : String(e);
-      meldung.value = { text: `Zerlegen: ${text} – nichts geändert`, art: "fehler" };
+      meldung.value = { text: tr`Zerlegen: ${text} – nichts geändert`, art: "fehler" };
       k.ablehnen(text);
       return false;
     }
     if (erg.fehler.length) {
-      meldung.value = { text: `Zerlegen: ${erg.fehler.join(" · ")} – nichts geändert`, art: "fehler" };
+      meldung.value = { text: tr`Zerlegen: ${erg.fehler.join(" · ")} – nichts geändert`, art: "fehler" };
       k.ablehnen(erg.fehler[0]);
       return false;
     }
-    if (!erg.teile.length) return (k.ablehnen("Kein Teil übrig"), false);
+    if (!erg.teile.length) return (k.ablehnen(tr("Kein Teil übrig")), false);
     const mitte: Vec3 = [(p.min[0] + p.max[0]) / 2, (p.min[1] + p.max[1]) / 2, 0];
     const lagen = teileAblegen(erg.teile, werte.ablage, mitte);
-    const gruppe = { id: neueId("g"), name: `${o.name} zerlegt`, offen: false, ...(o.gruppe !== undefined && { eltern: o.gruppe }) };
+    const gruppe = { id: neueId("g"), name: tr`${o.name} zerlegt`, offen: false, ...(o.gruppe !== undefined && { eltern: o.gruppe }) };
     let szene: Szene = { ...z.szene, gruppen: [...z.szene.gruppen, gruppe] };
     const neu: NetzObjekt[] = erg.teile.map((t, i) => ({
       ...netzObjekt(`${o.name} ${t.nr}`, t.netz, { platzierung: lagen[i], gruppe: gruppe.id }),
@@ -460,17 +461,17 @@ async function zerleger(k: Kontext) {
     }));
     for (const x of neu) szene = mitObjekt(szene, x);
     szene = ohneObjekte(szene, [o.id]);
-    k.uebernehmen(`${o.name} zerlegen (${neu.length} Teile)`, { szene, auswahl: { objekte: neu.map((x) => x.id), teile: [] } });
+    k.uebernehmen(tr`${o.name} zerlegen (${neu.length} Teile)`, { szene, auswahl: { objekte: neu.map((x) => x.id), teile: [] } });
     if (k.quelle === "nutzer")
       vorgabenMerken(ZERLEGER_BEFEHL, {
         bettX: werte.bett[0], bettY: werte.bett[1], bettZ: werte.bett[2], rand: werte.rand, kanaele: werte.kanaele, halbzeug: werte.halbzeug, d: werte.d, anzahl: werte.anzahl, tiefe: werte.tiefe, ablage: werte.ablage,
         mittelebene: werte.mittelebene, versetzt: werte.versetzt, stab: werte.stab, stufen: werte.stufen,
       });
     const warn = [...p.warnungen, ...erg.warnungen];
-    const teileText = `„${o.name}“ in ${neu.length} Teile zerlegt (${werte.ablage === "drucklage" ? "in Drucklage" : "wie geschnitten"})`;
+    const teileText = tr`„${o.name}“ in ${neu.length} Teile zerlegt (${werte.ablage === "drucklage" ? tr("in Drucklage") : tr("wie geschnitten")})`;
     const duebel = p.kanaele === "duebel" && p.duebel.length ? stifteText(p) : "";
-    const stab = p.stab ? `Stab ${p.stab.halbzeug.name} × ${zahl(p.stab.laenge, 0)} mm (${p.stab.zuschnitt})` : "";
-    meldung.value = { text: [teileText, duebel, stab, v.doppelt ? schalenHinweis(p.name, v.doppelt) : "", ...warn.map((w) => `Warnung: ${w}`)].filter(Boolean).join(" · "), art: warn.length ? "warnung" : "info" };
+    const stab = p.stab ? tr`Stab ${p.stab.halbzeug.name} × ${zahl(p.stab.laenge, 0)} mm (${p.stab.zuschnitt})` : "";
+    meldung.value = { text: [teileText, duebel, stab, v.doppelt ? schalenHinweis(p.name, v.doppelt) : "", ...warn.map((w) => tr`Warnung: ${w}`)].filter(Boolean).join(" · "), art: warn.length ? "warnung" : "info" };
     return true;
   }
 }

@@ -1,17 +1,18 @@
 // Claim-Bot: `/claim` und `/unclaim` an Issues, ein PR mit Issue-Bezug beansprucht das Issue (auch ein Bezug, der erst
 // nachträglich in Titel oder Text kommt), und die tägliche Runde gibt verwaiste Ansprüche frei (CONTRIBUTING.md,
-// „Claim“). Läuft über .github/workflows/claim.yml mit actions/github-script; alles nimmt den `github`-Client und
+// „Claims“). Läuft über .github/workflows/claim.yml mit actions/github-script; alles nimmt den `github`-Client und
 // `context` entgegen, damit die Tests Attrappen reichen.
 // Eine Sperre je Issue: `targets` nennt die Issues, die ein Ereignis betrifft, und claim.yml lässt danach je Issue
 // einen Lauf in der Gruppe claim-<Nummer> laufen – für /claim, /unclaim, den beanspruchenden PR und die Runde
 // dieselbe. Darum lädt jeder Schritt das Issue frisch, statt dem Stand im Ereignis zu trauen.
 // Portiert von SolidCraft scripts/claim/claim.js (https://github.com/tangency-labs/solidcraft, MIT OR Apache-2.0),
-// angepasst an Formwerk (deutsche Antworten, Label „in Arbeit“). Siehe formwerk/NOTICE.
+// angepasst an Formwerk (Label „in Arbeit“; Antworten englisch, frühere deutsche Antworten werden weiter erkannt).
+// Siehe formwerk/NOTICE.
 'use strict';
 
 const LABEL = 'in Arbeit';
 const LABEL_COLOR = 'fbca04';
-const LABEL_DESCRIPTION = 'Jemand arbeitet daran (/claim)';
+const LABEL_DESCRIPTION = 'Someone is working on this (/claim)';
 const CLAIM_HOURS = 72;
 const PR_IDLE_DAYS = 14;
 const HOUR = 3600 * 1000;
@@ -20,7 +21,9 @@ const BOT = 'github-actions[bot]';
 // nächsten Tag.
 const MAX_SWEEP = 100;
 // Anfang der Bot-Antwort, die einen Anspruch festhält – recordedClaimant liest ihn wieder.
-const CLAIMED = 'Beansprucht von @';
+const CLAIMED = 'Claimed by @';
+// Dieselbe Antwort von heute und von früher (deutsch): Ansprüche aus der Zeit vor der Umstellung gelten weiter.
+const CLAIMED_RE = /^(?:Claimed by|Beansprucht von) @([A-Za-z0-9-]+)/;
 
 function parseCommand(body) {
   const text = String(body || '').trimStart();
@@ -108,14 +111,15 @@ function linkedPulls(timeline, context, number) {
   return [...seen.values()].sort((a, b) => a.number - b.number);
 }
 
-// Wen die letzte „Beansprucht von @…“-Antwort des Bots nennt, sofern das Label danach nicht entfernt wurde.
+// Wen die letzte „Claimed by @…“-Antwort des Bots nennt (früher „Beansprucht von @…“), sofern das Label danach nicht
+// entfernt wurde.
 // GitHub weist Nicht-Mitwirkende nicht zu; für sie ist diese Antwort der einzige Nachweis.
 function recordedClaimant(timeline) {
   let who = null;
   for (const ev of timeline) {
     if (ev.event === 'unlabeled' && ev.label && ev.label.name === LABEL) who = null;
     const mine = ev.event === 'commented' && ev.user && ev.user.login === BOT;
-    const m = mine && /^Beansprucht von @([A-Za-z0-9-]+)/.exec(ev.body || '');
+    const m = mine && CLAIMED_RE.exec(ev.body || '');
     if (m) who = m[1];
   }
   return who;
@@ -237,18 +241,18 @@ async function claim(github, context, now) {
     if (held) {
       await react(github, context, 'eyes');
       const holder = assignees.length ? assignees.map((a) => '@' + a).join(', ') : recorded && '@' + recorded;
-      const who = holder ? holder + ' hat' : 'Jemand hat';
-      const when = maintained || !status ? '' : ` Der Anspruch verfällt am ${fmt(status.expires)}, wenn sich nichts tut.`;
-      await reply(github, context, `${who} das schon beansprucht (already claimed).${when}`);
+      const who = holder || 'Someone';
+      const when = maintained || !status ? '' : ` The claim expires on ${fmt(status.expires)} if nothing happens.`;
+      await reply(github, context, `${who} already claimed this.${when}`);
       return;
     }
   } else {
-    // Nicht beansprucht, aber ein Entwurfs-PR kann schon der Anspruch sein (CONTRIBUTING.md, „Claim“).
+    // Nicht beansprucht, aber ein Entwurfs-PR kann schon der Anspruch sein (CONTRIBUTING.md, „Claims“).
     const timeline = await getTimeline(github, context, n);
     const other = linkedPulls(timeline, context, n).find((p) => p.user && p.user.login !== user);
     if (other) {
       await react(github, context, 'eyes');
-      await reply(github, context, `#${other.number} kümmert sich schon darum (already covered).`);
+      await reply(github, context, `#${other.number} is already taking care of this.`);
       return;
     }
   }
@@ -272,8 +276,8 @@ async function claim(github, context, now) {
   await reply(
     github,
     context,
-    `${CLAIMED}${user}. Bitte innerhalb von ${CLAIM_HOURS} h einen Entwurfs-PR mit Bezug auf #${n} öffnen, sonst verfällt der Anspruch. \`/unclaim\` gibt ihn frei.\n` +
-      `(Claimed by @${user}. Please open a draft PR referencing #${n} within ${CLAIM_HOURS} h.)`,
+    `${CLAIMED}${user}. Please open a draft PR referencing #${n} within ${CLAIM_HOURS} h, otherwise the claim expires. ` +
+      '`/unclaim` releases it.',
   );
 }
 
@@ -295,12 +299,12 @@ async function unclaim(github, context) {
   }
   if (!allowed) {
     await react(github, context, 'eyes');
-    await reply(github, context, `Nur wer das beansprucht hat oder ein Maintainer kann es freigeben, @${user}.`);
+    await reply(github, context, `Only the person who claimed this or a maintainer can release it, @${user}.`);
     return;
   }
   await release(github, context, issue, assignees);
   await react(github, context, '+1');
-  await reply(github, context, 'Freigegeben. Jeder kann es jetzt mit `/claim` übernehmen. (Released.)');
+  await reply(github, context, 'Released. Anyone can now take it over with `/claim`.');
 }
 
 // Kommentar-Ereignis.
@@ -381,12 +385,12 @@ async function handlePull({ github, context, only = null }) {
       if (!assignees.length) {
         const recorded = recordedClaimant(await getTimeline(github, context, n));
         if (recorded === author) continue;
-        holder = recorded ? '@' + recorded : 'jemand anderes';
+        holder = recorded ? '@' + recorded : 'someone else';
       }
       await github.rest.issues.createComment({
         ...repoArgs(context),
         issue_number: pull.number,
-        body: `#${n} hat schon ${holder} beansprucht. Falls dieser PR dieselbe Arbeit macht, bitte schließen oder dort Hilfe anbieten. (#${n} is already claimed.)`,
+        body: `#${n} is already claimed by ${holder}. If this PR does the same work, please close it or offer help there.`,
       });
       continue;
     }
@@ -397,7 +401,7 @@ async function handlePull({ github, context, only = null }) {
       await github.rest.issues.createComment({
         ...repoArgs(context),
         issue_number: pull.number,
-        body: `#${older.number} hat #${n} zuerst beansprucht (der offene PR mit der niedrigsten Nummer gewinnt). Bitte diesen schließen oder dort helfen. (#${older.number} claimed #${n} first.)`,
+        body: `#${older.number} claimed #${n} first (the open PR with the lowest number wins). Please close this one or help there.`,
       });
       continue;
     }
@@ -411,7 +415,7 @@ async function handlePull({ github, context, only = null }) {
     await github.rest.issues.createComment({
       ...repoArgs(context),
       issue_number: n,
-      body: `${CLAIMED}${author} über #${pull.number}. Der Anspruch verfällt nach ${PR_IDLE_DAYS} Tagen ohne Push. (Claimed by @${author} through #${pull.number}.)`,
+      body: `${CLAIMED}${author} through #${pull.number}. The claim expires after ${PR_IDLE_DAYS} days without a push.`,
     });
     claimed.push(n);
   }
@@ -452,8 +456,8 @@ async function sweepIssue({ github, context, number, now = Date.now(), cache = n
     issue_number: issue.number,
     body:
       status.reason === 'no PR'
-        ? `Innerhalb von ${CLAIM_HOURS} h kam kein Entwurfs-PR, deshalb ist das wieder frei. Jeder kann es mit \`/claim\` übernehmen. (Free again.)`
-        : `Seit ${PR_IDLE_DAYS} Tagen wurde nichts gepusht, deshalb ist das wieder frei. Jeder kann es mit \`/claim\` übernehmen. (Free again.)`,
+        ? `No draft PR arrived within ${CLAIM_HOURS} h, so this is free again. Anyone can take it over with \`/claim\`.`
+        : `Nothing has been pushed for ${PR_IDLE_DAYS} days, so this is free again. Anyone can take it over with \`/claim\`.`,
   });
   return true;
 }

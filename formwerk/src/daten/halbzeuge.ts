@@ -12,6 +12,8 @@
 // - Handelslängen: CFK, Alu, GFK, Gewindestange 1000/2000, Buche 1000 (übliche Lieferlängen, DIN 976 1 m).
 // - 1.1: CFK Ø3/Ø4 und Buche Ø6 – die kleinen Stufen, auf die der STL-Zerleger bei schmalen Flächen ausweicht.
 
+import { komma, tr } from "../sprache/sprache.ts";
+
 export type HalbzeugArt = "stab" | "rohr" | "gewinde";
 export type Werkstoff = "cfk" | "alu" | "gfk" | "buche" | "stahl";
 
@@ -33,11 +35,11 @@ export interface Halbzeug {
 }
 
 export const WERKSTOFFE: Readonly<Record<Werkstoff, { name: string; E: number; rho: number; quelle: string }>> = Object.freeze({
-  cfk: Object.freeze({ name: "CFK", E: 140, rho: 1.55, quelle: "CFK pultrudiert E ≈ 140 GPa, ρ 1,55" }),
-  alu: Object.freeze({ name: "Alu", E: 70, rho: 2.7, quelle: "EN AW-6060 E 70 GPa, ρ 2,7" }),
-  gfk: Object.freeze({ name: "GFK", E: 40, rho: 2.0, quelle: "GFK E ≈ 40 GPa; ρ 2,0 Annahme" }),
-  buche: Object.freeze({ name: "Buche", E: 14, rho: 0.72, quelle: "Buche E ≈ 14 GPa; ρ 0,72 Annahme" }),
-  stahl: Object.freeze({ name: "Stahl", E: 210, rho: 7.85, quelle: "Stahl E 210 GPa, ρ 7,85 (DIN 976)" }),
+  cfk: Object.freeze({ name: "CFK", E: 140, rho: 1.55, quelle: tr("CFK pultrudiert E ≈ 140 GPa, ρ 1,55") }),
+  alu: Object.freeze({ name: tr("Alu"), E: 70, rho: 2.7, quelle: tr("EN AW-6060 E 70 GPa, ρ 2,7") }),
+  gfk: Object.freeze({ name: "GFK", E: 40, rho: 2.0, quelle: tr("GFK E ≈ 40 GPa; ρ 2,0 Annahme") }),
+  buche: Object.freeze({ name: tr("Buche"), E: 14, rho: 0.72, quelle: tr("Buche E ≈ 14 GPa; ρ 0,72 Annahme") }),
+  stahl: Object.freeze({ name: tr("Stahl"), E: 210, rho: 7.85, quelle: tr("Stahl E 210 GPa, ρ 7,85 (DIN 976)") }),
 });
 
 const KLEBESPALT = 0.2; // radial, mm
@@ -55,9 +57,9 @@ function zeile(id: string, name: string, art: HalbzeugArt, werkstoff: Werkstoff,
   return Object.freeze(h);
 }
 
-const Q_STAB = "Nennmaß, übliche Lieferlängen 1 m / 2 m";
-const H_STREUT = "Nennmaß – Ø mit dem Messschieber nachmessen (streut ±0,1–0,3)";
-const H_PASSSTIFT = "Klein – als Passstift für dünne Teile (STL-Zerleger: Mittelebene, schmale Schnittflächen)";
+const Q_STAB = tr("Nennmaß, übliche Lieferlängen 1 m / 2 m");
+const H_STREUT = tr("Nennmaß – Ø mit dem Messschieber nachmessen (streut ±0,1–0,3)");
+const H_PASSSTIFT = tr("Klein – als Passstift für dünne Teile (STL-Zerleger: Mittelebene, schmale Schnittflächen)");
 export const HALBZEUGE: Readonly<Record<string, Halbzeug>> = Object.freeze(Object.fromEntries([
   zeile("cfk-3", "CFK-Stab Ø3", "stab", "cfk", 3, 0, [1000, 2000], Q_STAB, H_PASSSTIFT),
   zeile("cfk-4", "CFK-Stab Ø4", "stab", "cfk", 4, 0, [1000, 2000], Q_STAB, H_PASSSTIFT),
@@ -71,13 +73,13 @@ export const HALBZEUGE: Readonly<Record<string, Halbzeug>> = Object.freeze(Objec
   zeile("alu-rohr-10x1", "Alu-Rohr 10×1", "rohr", "alu", 10, 8, [1000, 2000], Q_STAB),
   zeile("alu-rohr-12x1", "Alu-Rohr 12×1", "rohr", "alu", 12, 10, [1000, 2000], Q_STAB),
   zeile("gfk-8", "GFK-Stab Ø8", "stab", "gfk", 8, 0, [1000, 2000], Q_STAB, H_STREUT),
-  zeile("buche-6", "Buche Ø6", "stab", "buche", 6, 0, [1000], "Rundstab 1 m", "Holzstäbe sind oft krumm und haben Untermaß – nachmessen"),
-  zeile("buche-8", "Buche Ø8", "stab", "buche", 8, 0, [1000], "Rundstab 1 m", "Holzstäbe sind oft krumm und haben Untermaß – nachmessen"),
-  zeile("buche-10", "Buche Ø10", "stab", "buche", 10, 0, [1000], "Rundstab 1 m", "Holzstäbe sind oft krumm und haben Untermaß – nachmessen"),
-  zeile("buche-12", "Buche Ø12", "stab", "buche", 12, 0, [1000], "Rundstab 1 m", "Holzstäbe sind oft krumm und haben Untermaß – nachmessen"),
-  zeile("m6", "Gewindestange M6", "gewinde", "stahl", 6, 0, [1000, 2000], "DIN 976, Spannungsquerschnitt 20,1 mm²"),
-  zeile("m8", "Gewindestange M8", "gewinde", "stahl", 8, 0, [1000, 2000], "DIN 976, Spannungsquerschnitt 36,6 mm²"),
-  zeile("m10", "Gewindestange M10", "gewinde", "stahl", 10, 0, [1000, 2000], "DIN 976, Spannungsquerschnitt 58,0 mm²"),
+  zeile("buche-6", "Buche Ø6", "stab", "buche", 6, 0, [1000], tr("Rundstab 1 m"), tr("Holzstäbe sind oft krumm und haben Untermaß – nachmessen")),
+  zeile("buche-8", "Buche Ø8", "stab", "buche", 8, 0, [1000], tr("Rundstab 1 m"), tr("Holzstäbe sind oft krumm und haben Untermaß – nachmessen")),
+  zeile("buche-10", "Buche Ø10", "stab", "buche", 10, 0, [1000], tr("Rundstab 1 m"), tr("Holzstäbe sind oft krumm und haben Untermaß – nachmessen")),
+  zeile("buche-12", "Buche Ø12", "stab", "buche", 12, 0, [1000], tr("Rundstab 1 m"), tr("Holzstäbe sind oft krumm und haben Untermaß – nachmessen")),
+  zeile("m6", tr("Gewindestange M6"), "gewinde", "stahl", 6, 0, [1000, 2000], tr("DIN 976, Spannungsquerschnitt 20,1 mm²")),
+  zeile("m8", tr("Gewindestange M8"), "gewinde", "stahl", 8, 0, [1000, 2000], tr("DIN 976, Spannungsquerschnitt 36,6 mm²")),
+  zeile("m10", tr("Gewindestange M10"), "gewinde", "stahl", 10, 0, [1000, 2000], tr("DIN 976, Spannungsquerschnitt 58,0 mm²")),
 ].map((h) => [h.id, h])));
 export const HALBZEUG_IDS: readonly string[] = Object.freeze(Object.keys(HALBZEUGE));
 export const HALBZEUG_VORGABE = "cfk-8";
@@ -86,11 +88,11 @@ export const istHalbzeugId = (id: string): boolean => Object.hasOwn(HALBZEUGE, i
 
 /** Eigener Stab (Wahl „Eigener“): Ø 3–20 mm, Werkstoff wählbar (Vorgabe CFK). */
 export function eigenesHalbzeug(d: number, werkstoff: Werkstoff = "cfk"): Halbzeug {
-  if (!(Number.isFinite(d) && d >= 3 && d <= 20)) throw new Error("Eigener Stab: Ø 3 … 20 mm");
+  if (!(Number.isFinite(d) && d >= 3 && d <= 20)) throw new Error(tr("Eigener Stab: Ø 3 … 20 mm"));
   const w = WERKSTOFFE[werkstoff];
   return Object.freeze({
-    id: "eigen", name: `Eigener Stab Ø${String(d).replace(".", ",")}`, art: "stab", werkstoff, d, di: 0, E: w.E, rho: w.rho,
-    handelslaengen: Object.freeze([1000, 2000]), klebespalt: KLEBESPALT, quelle: `Nutzereingabe; ${w.quelle}`, hinweis: "Maße und Werkstoff vor Verwendung prüfen", eingemessen: false,
+    id: "eigen", name: tr`Eigener Stab Ø${komma(String(d))}`, art: "stab", werkstoff, d, di: 0, E: w.E, rho: w.rho,
+    handelslaengen: Object.freeze([1000, 2000]), klebespalt: KLEBESPALT, quelle: `Nutzereingabe; ${w.quelle}`, hinweis: tr("Maße und Werkstoff vor Verwendung prüfen"), eingemessen: false,
   } satisfies Halbzeug);
 }
 

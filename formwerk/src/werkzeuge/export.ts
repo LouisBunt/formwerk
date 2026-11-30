@@ -26,16 +26,17 @@ import type { Handle, Matrix4, Qualitaet, Vec3 } from "../kern2/protokoll.ts";
 import type { Szene, SzObjekt } from "../szene/szene.ts";
 import { EINS, matMal } from "./mathe.ts";
 import { inGefuehrt } from "../befehle/fassung.ts";
+import { gebiet, tr, trMuster } from "../sprache/sprache.ts";
 
 // Werkstatt, Werkbank und Klassisch behalten ihre Wörter (Netzkörper, B-Rep, Kern, Vernetzung), „Geführt“ sagt es in
 // Alltagssprache (befehle/fassung.ts). Die Werkstatt-Texte stehen hier gesammelt – der Wächter für die Alltagssprache
 // liest diese Konstante nicht.
 const WERKSTATT_TEXTE = {
-  netzkoerper: (name: string, format: string) => `„${name}“ ist ein Netzkörper – im ${format} nicht möglich (3MF, STL, OBJ, PLY, AMF oder glTF nehmen)`,
-  keinKoerper: (format: string) => `Kein Körper zum Exportieren (${format} kann nur B-Rep-Körper)`,
-  feinheit: (feinheit: string) => `Dieser Kern kennt die Feinheit „${feinheit}“ noch nicht (älterer Build) – mit „normal“ vernetzt`,
-  netzOffen: (name: string, kanten: string) => `„${name}“: ${kanten} – Netz reparieren`,
-  vernetzungOffen: (name: string) => `„${name}“: Vernetzung offen – Feinheit ändern`,
+  netzkoerper: (name: string, format: string) => tr`„${name}“ ist ein Netzkörper – im ${format} nicht möglich (3MF, STL, OBJ, PLY, AMF oder glTF nehmen)`,
+  keinKoerper: (format: string) => tr`Kein Körper zum Exportieren (${format} kann nur B-Rep-Körper)`,
+  feinheit: (feinheit: string) => tr`Dieser Kern kennt die Feinheit „${feinheit}“ noch nicht (älterer Build) – mit „normal“ vernetzt`,
+  netzOffen: (name: string, kanten: string) => tr`„${name}“: ${kanten} – Netz reparieren`,
+  vernetzungOffen: (name: string) => tr`„${name}“: Vernetzung offen – Feinheit ändern`,
 } as const;
 
 export type { ExportFormat, Feinheit } from "../export/formate.ts";
@@ -147,20 +148,20 @@ const objekteVon = (szene: Szene, teile: readonly SzObjekt[] | null): ReadonlyMa
   return m;
 };
 
-const zahl = (v: number, s = 2) => v.toLocaleString("de-DE", { maximumFractionDigits: s });
+const zahl = (v: number, s = 2) => v.toLocaleString(gebiet(), { maximumFractionDigits: s });
 
 // Hat ein Teil Passungen oder Einlagen, die eine Skalierung ungültig macht?
 export const hatPassungen = (o: SzObjekt): boolean => ("erzeuger" in o && !!o.erzeuger) || ("merkmale" in o && !!o.merkmale?.length) || ("einlagen" in o && !!o.einlagen?.length);
 
-export const NICHTS_ZU_EXPORTIEREN = "Nichts zu exportieren";
+export const NICHTS_ZU_EXPORTIEREN = tr("Nichts zu exportieren");
 const fehlerEingabe = (text: string) => Object.assign(new Error(text), { code: "ungueltige_eingabe" });
 // Name der gemeinsamen Datei: ein Teil → sein Name, sonst „Formwerk-Teile“
 const eindeutig = (d: ExportDatei[]) => eindeutigeNamen(d.map((x) => x.name)).forEach((n, i) => (d[i].name = n));
-const gemeinsamerName = (namen: readonly string[], f: ExportFormat) => dateiName(namen.length === 1 ? namen[0] : "Formwerk-Teile", f);
+const gemeinsamerName = (namen: readonly string[], f: ExportFormat) => dateiName(namen.length === 1 ? namen[0] : tr("Formwerk-Teile"), f);
 
 export async function exportErstellen(format: ExportFormat, teileVorgabe: readonly SzObjekt[] | null = null, o: ExportOptionen = {}): Promise<ExportErgebnis> {
   const info = formatInfo(format);
-  if (!info) throw fehlerEingabe(`Unbekanntes Exportformat „${String(format)}“`);
+  if (!info) throw fehlerEingabe(tr`Unbekanntes Exportformat „${String(format)}“`);
   const z = zustand.peek();
   const szene = o.szene ?? z.szene;
   const einheit: ExportEinheit = format === "glb" || format === "gltf" ? "m" : info.einheit ? (o.einheit ?? "mm") : "mm";
@@ -174,7 +175,7 @@ export async function exportErstellen(format: ExportFormat, teileVorgabe: readon
     const namen = sk.objekte.map((id) => szene.objekte.get(id)?.name ?? id);
     const daten = (format === "svg" ? svgText : dxfText)(sk.elemente, { faktor, einheit, titel: namen.join(", ") });
     const kreise = sk.elemente.filter((e) => e.art === "kreis").length;
-    const hinweise = [`${sk.elemente.length} ${sk.elemente.length === 1 ? "Kontur" : "Konturen"}${kreise ? `, davon ${kreise} ${kreise === 1 ? "Kreis" : "Kreise"}` : ""} · Einheit ${EINHEIT_NAMEN[einheit]}`, ...sk.hinweise];
+    const hinweise = [tr`${sk.elemente.length} ${sk.elemente.length === 1 ? tr("Kontur") : tr("Konturen")}${kreise ? tr`, davon ${kreise} ${kreise === 1 ? tr("Kreis") : tr("Kreise")}` : ""} · Einheit ${EINHEIT_NAMEN[einheit]}`, ...sk.hinweise];
     return { daten, dateien: [{ name: gemeinsamerName(namen, format), daten }], einheit, format, koerper: sk.objekte, einheiten: [], flach: false, feinheit: null, hinweise, warnungen: [...sk.hinweise] };
   }
 
@@ -186,7 +187,7 @@ export async function exportErstellen(format: ExportFormat, teileVorgabe: readon
     else if (umfang !== "sichtbar" && (!o.szene || umfang === "auswahl")) {
       const gewaehlt = (o.szene && o.szene !== z.szene ? [] : z.auswahl.objekte).filter((id) => istTeilArt(objekte.get(id)));
       if (gewaehlt.length) ids = gewaehlt;
-      else if (umfang === "auswahl") throw fehlerEingabe("Kein Körper ausgewählt – „alles Sichtbare“ oder „alles“ nehmen");
+      else if (umfang === "auswahl") throw fehlerEingabe(tr("Kein Körper ausgewählt – „alles Sichtbare“ oder „alles“ nehmen"));
     }
   }
   const plan = exportEinheiten(objekte as ReadonlyMap<string, EinheitObjekt>, { ids });
@@ -198,9 +199,9 @@ export async function exportErstellen(format: ExportFormat, teileVorgabe: readon
   const teil = (id: string) => objekte.get(id) as Teil;
 
   const flach = info.flach && o.flach === true;
-  if (!info.flach && o.flach === true) hinweise.push(`${info.name} bleibt in Szenenlage (Flach legen nur für 3MF, STL, OBJ, PLY und AMF)`);
-  if (info.einheit && einheit !== "mm") hinweise.push(`Einheit ${EINHEIT_NAMEN[einheit]}: Zahlen in der Datei umgerechnet (1 mm = ${faktor === 1 / 25.4 ? "1/25,4" : zahl(faktor, 4)} ${EINHEIT_NAMEN[einheit]})`);
-  if (o.einheit && o.einheit !== einheit) hinweise.push(`${info.name} schreibt immer in ${einheit === "m" ? "Metern (glTF-Norm, Y oben)" : "Millimetern"} – Einheit ${EINHEIT_NAMEN[o.einheit]} gilt hier nicht`);
+  if (!info.flach && o.flach === true) hinweise.push(tr`${info.name} bleibt in Szenenlage (Flach legen nur für 3MF, STL, OBJ, PLY und AMF)`);
+  if (info.einheit && einheit !== "mm") hinweise.push(tr`Einheit ${EINHEIT_NAMEN[einheit]}: Zahlen in der Datei umgerechnet (1 mm = ${faktor === 1 / 25.4 ? "1/25,4" : zahl(faktor, 4)} ${EINHEIT_NAMEN[einheit]})`);
+  if (o.einheit && o.einheit !== einheit) hinweise.push(tr`${info.name} schreibt immer in ${einheit === "m" ? tr("Metern (glTF-Norm, Y oben)") : tr("Millimetern")} – Einheit ${EINHEIT_NAMEN[o.einheit]} gilt hier nicht`);
 
   // STEP/IGES/BREP: exakte Geometrie über den Kern (Netzkörper nicht möglich), Szenenlage
   if (info.art === "koerper") {
@@ -209,7 +210,7 @@ export async function exportErstellen(format: ExportFormat, teileVorgabe: readon
       for (const id of e.teile) {
         const t = teil(id);
         if (t.art !== "koerper") {
-          warnen(inGefuehrt() ? `„${t.name}“ ist ein STL-Teil – im ${info.name} nicht möglich (3MF, STL, OBJ, PLY, AMF oder glTF nehmen)` : WERKSTATT_TEXTE.netzkoerper(t.name, info.name));
+          warnen(inGefuehrt() ? tr`„${t.name}“ ist ein STL-Teil – im ${info.name} nicht möglich (3MF, STL, OBJ, PLY, AMF oder glTF nehmen)` : WERKSTATT_TEXTE.netzkoerper(t.name, info.name));
           continue;
         }
         handles.push(t.handle);
@@ -217,7 +218,7 @@ export async function exportErstellen(format: ExportFormat, teileVorgabe: readon
         koerper.push(id);
       }
     }
-    if (!handles.length) throw fehlerEingabe(inGefuehrt() ? `Kein Körper zum Exportieren (${info.name} kann nur exakte Körper, keine STL-Teile)` : WERKSTATT_TEXTE.keinKoerper(info.name));
+    if (!handles.length) throw fehlerEingabe(inGefuehrt() ? tr`Kein Körper zum Exportieren (${info.name} kann nur exakte Körper, keine STL-Teile)` : WERKSTATT_TEXTE.keinKoerper(info.name));
     const kernFormat = format as "step" | "iges" | "brep";
     const dateien: ExportDatei[] = [];
     if (o.jeObjekt && handles.length > 1)
@@ -238,9 +239,9 @@ export async function exportErstellen(format: ExportFormat, teileVorgabe: readon
     try {
       return await anfrage(FEINHEIT_QUALITAET[feinheit]);
     } catch (f) {
-      if ((f as { code?: string }).code !== "ungueltige_eingabe" || !/Netzqualität/.test((f as Error).message)) throw f;
+      if ((f as { code?: string }).code !== "ungueltige_eingabe" || !(trMuster("Unbekannte Netzqualität.").test((f as Error).message) || /Netzqualität/.test((f as Error).message))) throw f;
       ohneFeinheit = true;
-      warnen(inGefuehrt() ? `Diese Formwerk-Version kennt die Feinheit „${FEINHEIT_NAMEN[feinheit]}“ noch nicht – „normal“ genommen` : WERKSTATT_TEXTE.feinheit(FEINHEIT_NAMEN[feinheit]));
+      warnen(inGefuehrt() ? tr`Diese Formwerk-Version kennt die Feinheit „${FEINHEIT_NAMEN[feinheit]}“ noch nicht – „normal“ genommen` : WERKSTATT_TEXTE.feinheit(FEINHEIT_NAMEN[feinheit]));
       return anfrage("export");
     }
   };
@@ -252,11 +253,11 @@ export async function exportErstellen(format: ExportFormat, teileVorgabe: readon
       const lokal = t.art === "netz" ? t.netz : await vernetzen(t.handle);
       const n = netzInLage(lokal.positionen, lokal.indizes, t.platzierung);
       const offen = geschlossenheit(n.positionen, n.indizes).offeneKanten;
-      const kanten = `${offen} offene ${offen === 1 ? "Kante" : "Kanten"}`;
+      const kanten = offen === 1 ? tr`${offen} offene Kante` : tr`${offen} offene Kanten`;
       if (offen > 0)
         warnen(
           inGefuehrt()
-            ? t.art === "netz" ? `„${t.name}“: ${kanten} – „STL-Teil reparieren“ schließt sie` : `„${t.name}“: beim Zerlegen in Dreiecke blieben Lücken – Feinheit ändern`
+            ? t.art === "netz" ? tr`„${t.name}“: ${kanten} – „STL-Teil reparieren“ schließt sie` : tr`„${t.name}“: beim Zerlegen in Dreiecke blieben Lücken – Feinheit ändern`
             : t.art === "netz" ? WERKSTATT_TEXTE.netzOffen(t.name, kanten) : WERKSTATT_TEXTE.vernetzungOffen(t.name),
         );
       stuecke.push(n);
@@ -277,7 +278,7 @@ export async function exportErstellen(format: ExportFormat, teileVorgabe: readon
     const platz = new Map(anordnen(boxen, { abstand: EXPORT_ABSTAND }).plaetze.map((p) => [p.id, p.matrix]));
     plan.einheiten.forEach((e, i) => (lagen[i] = matMal(platz.get(e.id)!, lagen[i])));
     const gedreht = plan.einheiten.filter((e) => stellungsMatrix(e)).map((e) => `„${e.name}“`);
-    hinweise.push(`Flach gelegt${gedreht.length ? ` – gedreht: ${gedreht.join(", ")}` : ""}`);
+    hinweise.push(tr`Flach gelegt${gedreht.length ? tr` – gedreht: ${gedreht.join(", ")}` : ""}`);
   }
 
   // Ausgabe-Netze und Hinweise aus den Einlagen (Höhe ab der Unterkante der Einheit in Exportlage)
@@ -292,7 +293,7 @@ export async function exportErstellen(format: ExportFormat, teileVorgabe: readon
       const t = teil(id);
       if (t.einlagen?.length) hinweise.push(...einlagenHinweise(t.name, t.einlagen, matMal(lagen[i], t.platzierung), b.min[2]));
     }
-    if (!flach && stellungsMatrix(e) && e.teile.some((id) => teil(id).einlagen?.length)) hinweise.push(`„${e.name}“: Höhen gelten für die Lage in der Szene – „Flach legen“ dreht das Teil`);
+    if (!flach && stellungsMatrix(e) && e.teile.some((id) => teil(id).einlagen?.length)) hinweise.push(tr`„${e.name}“: Höhen gelten für die Lage in der Szene – „Flach legen“ dreht das Teil`);
   });
   warnen(...skalierHinweise(plan.einheiten, objekte));
 
@@ -315,7 +316,7 @@ function skalierHinweise(einheiten: readonly ExportEinheitPlan[], objekte: Reado
   for (const e of einheiten)
     for (const id of e.teile) {
       const t = objekte.get(id)!;
-      if ("platzierung" in t && istSkaliert(t.platzierung) && hatPassungen(t)) aus.push(`„${t.name}“ ist skaliert – Passmaße ungültig (Skalierung zurücksetzen)`);
+      if ("platzierung" in t && istSkaliert(t.platzierung) && hatPassungen(t)) aus.push(tr`„${t.name}“ ist skaliert – Passmaße ungültig (Skalierung zurücksetzen)`);
     }
   return aus;
 }

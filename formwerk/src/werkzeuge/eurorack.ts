@@ -77,6 +77,7 @@ import { anwenden, einheit, matMal, richtungAnwenden, verschiebung } from "./mat
 import { merkmaleUebernehmen } from "./merkmale.ts";
 import { kantenInEbene } from "./rundrechteck.ts";
 import { type BauHilfe, type Sitzung, type TeilCache, type Werkzeugbau, werkzeugbauFuer } from "./werkzeugbau.ts";
+import { tr } from "../sprache/sprache.ts";
 
 const DRUCK_OBEN: Vec3 = [0, 0, 1]; // lokal = Drucklage (der Export legt ein von Hand gedrehtes Panel wieder so)
 const VOR_FRONT = 0.05; // Hilfslinien 0,05 vor der Front
@@ -107,7 +108,7 @@ export async function eurorackTeileBauen(kern: KernV2, pl: EurorackPlan, o: { ca
     m.kantenFase > 0
       ? await cache.teil(schluessel("platte", [pl.platte, m.kantenFase]), async (h) => {
           const kanten = kantenInEbene(await kern.anfrage("info", { handle: roh }, opt(h)), { ursprung: [0, 0, 0], normale: [0, 0, 1] });
-          if (kanten.length !== 4) throw kernFehler(`Kantenfase: ${kanten.length} Frontkanten statt 4`);
+          if (kanten.length !== 4) throw kernFehler(tr`Kantenfase: ${kanten.length} Frontkanten statt 4`);
           const r = await kern.anfrage("fase", { koerper: roh, kanten, breite: m.kantenFase }, opt(h));
           h.belegen?.(r.koerper);
           return r.koerper;
@@ -126,7 +127,7 @@ export async function eurorackTeileBauen(kern: KernV2, pl: EurorackPlan, o: { ca
     const r = await kern.anfrage("boolean", { art: "abziehen", ziel: basis, werkzeuge }, opt(h));
     h.belegen?.(r.koerper);
     const i = await kern.anfrage("info", { handle: r.koerper }, opt(h));
-    if (!i.gueltig || i.koerper !== 1 || !(i.volumen > 0)) throw kernFehler(`Eurorack-Panel: ${!i.gueltig ? "ungültiger Körper" : `${i.koerper} Körper statt einem`}`);
+    if (!i.gueltig || i.koerper !== 1 || !(i.volumen > 0)) throw kernFehler(tr`Eurorack-Panel: ${!i.gueltig ? tr("ungültiger Körper") : tr`${i.koerper} Körper statt einem`}`);
     return r.koerper;
   });
   return { platte, basis, panel };
@@ -140,7 +141,7 @@ export async function eurorackBauen(kern: KernV2, pl: EurorackPlan, o: BauOption
   const h = await eurorackTeileBauen(kern, pl, { cache: o.cache, signal: o.signal });
   return {
     teile: [{ rolle: "panel", name: AUTO_NAME(pl.masse.te), handle: h.panel, anordnung: pl.anordnung, druckOben: [...DRUCK_OBEN], druckbar: true }],
-    info: [{ name: "Volumen", wert: volumenText(pl) }],
+    info: [{ name: tr("Volumen"), wert: volumenText(pl) }],
     hinweise: [],
   };
 }
@@ -148,13 +149,13 @@ export async function eurorackBauen(kern: KernV2, pl: EurorackPlan, o: BauOption
 // ── Fragen für den gemeinsamen Ablauf (Umschalt+E, „Parameter ändern“ ohne den Haken): nur die Panel-Maße ──────
 
 const RIPPEN_OPTIONEN = [
-  { wert: "rahmen", name: "Rahmen", hinweis: "Längs- und Querrippen wie eine Blindplatte, ohne Bauteile mit Mittelrippe" },
-  { wert: "seiten", name: "Seiten", hinweis: "nur die beiden Längsrippen" },
-  { wert: "aus", name: "aus", hinweis: "glatte Platte" },
+  { wert: "rahmen", name: tr("Rahmen"), hinweis: tr("Längs- und Querrippen wie eine Blindplatte, ohne Bauteile mit Mittelrippe") },
+  { wert: "seiten", name: tr("Seiten"), hinweis: tr("nur die beiden Längsrippen") },
+  { wert: "aus", name: tr("aus"), hinweis: tr("glatte Platte") },
 ];
 const LOCH_OPTIONEN = [
-  { wert: "langloch", name: "Langloch", hinweis: "2,4 waagrecht – gleicht die Teilung aus" },
-  { wert: "rund", name: "rund", hinweis: "rundes Loch Ø 3,2 + Zugabe" },
+  { wert: "langloch", name: tr("Langloch"), hinweis: tr("2,4 waagrecht – gleicht die Teilung aus") },
+  { wert: "rund", name: tr("rund"), hinweis: tr("rundes Loch Ø 3,2 + Zugabe") },
 ];
 
 // TE höchstens: ein ganzes 104-TE-Rack (Schema)
@@ -164,33 +165,33 @@ function panelFelder(p: EurorackParameter, leer: boolean): Feld[] {
   const seite = (abschnitt: string, f: Feld): Feld => ({ ort: "seite", abschnitt, ...f });
   return [
     zl({ id: "te", name: "TE", min: 2, max: TE_MAX }),
-    zl({ id: "dicke", name: "Dicke", einheit: "mm", min: 1.6, max: 4 }),
-    zl({ id: "rippenHoehe", name: "Rippe", einheit: "mm", min: 0, max: 8 }),
-    zl({ id: "abzug", name: "Abzug", einheit: "mm", min: 0, max: 1 }),
+    zl({ id: "dicke", name: tr("Dicke"), einheit: "mm", min: 1.6, max: 4 }),
+    zl({ id: "rippenHoehe", name: tr("Rippe"), einheit: "mm", min: 0, max: 8 }),
+    zl({ id: "abzug", name: tr("Abzug"), einheit: "mm", min: 0, max: 1 }),
     { ...zugabeFeld("loch", leer ? p.zugabe : undefined), id: "zugabe", name: "Loch (Ø)" },
-    seite("Fasen", { id: "kantenFase", name: "Kantenfase", einheit: "mm", min: 0, max: 1, schritt: 0.1, ...(leer && { wert: p.kantenFase }) }),
-    seite("Fasen", { id: "lochFase", name: "Lochfase", einheit: "mm", min: 0, max: 0.6, schritt: 0.1, ...(leer && { wert: p.lochFase }) }),
+    seite(tr("Fasen"), { id: "kantenFase", name: tr("Kantenfase"), einheit: "mm", min: 0, max: 1, schritt: 0.1, ...(leer && { wert: p.kantenFase }) }),
+    seite(tr("Fasen"), { id: "lochFase", name: tr("Lochfase"), einheit: "mm", min: 0, max: 0.6, schritt: 0.1, ...(leer && { wert: p.lochFase }) }),
   ];
 }
 function panelGruppen(p: EurorackParameter, vorlage: Vorlage | null, mitVorlage: boolean): WahlGruppe[] {
   const g: WahlGruppe[] = [
-    { id: "rippen", name: "Rippen", ort: "seite", abschnitt: "Platte", optionen: RIPPEN_OPTIONEN.map((o) => ({ ...o, an: p.rippen === o.wert })) },
-    { id: "loecher", name: "Löcher", ort: "seite", abschnitt: "Platte", optionen: LOCH_OPTIONEN.map((o) => ({ ...o, an: p.loecher === o.wert })) },
+    { id: "rippen", name: tr("Rippen"), ort: "seite", abschnitt: tr("Platte"), optionen: RIPPEN_OPTIONEN.map((o) => ({ ...o, an: p.rippen === o.wert })) },
+    { id: "loecher", name: tr("Löcher"), ort: "seite", abschnitt: tr("Platte"), optionen: LOCH_OPTIONEN.map((o) => ({ ...o, an: p.loecher === o.wert })) },
   ];
   if (!mitVorlage) return g;
   const namen: Record<Vorlage, [string, string]> = {
-    leer: ["leer", "ohne Bauteile, dann setzen"],
-    blindplatte: ["Blindplatte", "Rahmen mit Mittelrippe – Enter übernimmt sofort"],
-    probeleiste: ["Probeleiste", "6 TE mit LED 3, LED 5, Klinke, M7 und Kippschalter – Lochmaße prüfen"],
+    leer: ["leer", tr("ohne Bauteile, dann setzen")],
+    blindplatte: [tr("Blindplatte"), tr("Rahmen mit Mittelrippe – Enter übernimmt sofort")],
+    probeleiste: [tr("Probeleiste"), tr("6 TE mit LED 3, LED 5, Klinke, M7 und Kippschalter – Lochmaße prüfen")],
   };
-  return [{ id: "vorlage", name: "Vorlage", ort: "seite", abschnitt: "Panel", optionen: VORLAGEN.map((v) => ({ wert: v, name: namen[v][0], hinweis: namen[v][1], an: vorlage === v })) }, ...g];
+  return [{ id: "vorlage", name: tr("Vorlage"), ort: "seite", abschnitt: tr("Panel"), optionen: VORLAGEN.map((v) => ({ wert: v, name: namen[v][0], hinweis: namen[v][1], an: vorlage === v })) }, ...g];
 }
 
 export function eurorackFragen(p: EurorackParameter): Fragen {
   return {
     felder: panelFelder(p, false), // der Rahmen setzt wert/an aus den Parametern (fragenMitWerten)
     gruppen: panelGruppen(p, null, false),
-    info: [{ name: "Bauteile", wert: "setzen und verschieben: Panel wählen, dann „Eurorack-Panel“ (Leertaste „euro“)" }],
+    info: [{ name: tr("Bauteile"), wert: tr("setzen und verschieben: Panel wählen, dann „Eurorack-Panel“ (Leertaste „euro“)") }],
   };
 }
 
@@ -460,7 +461,7 @@ export async function eurorackLauf(k: Kontext, o: { bearbeite?: string } = {}): 
     const r = EurorackSchema.safeParse(q);
     if (!r.success) {
       const i = r.error.issues[0];
-      return `${i?.path.length ? `${String(i.path[0])}: ` : ""}${i?.message ?? "ungültig"}`;
+      return `${i?.path.length ? `${String(i.path[0])}: ` : ""}${i?.message ?? tr("ungültig")}`;
     }
     const pl = planen(r.data);
     if (!pl.ok) return pl.feld ? `${pl.feld}: ${pl.fehler}` : pl.fehler;
@@ -485,15 +486,15 @@ export async function eurorackLauf(k: Kontext, o: { bearbeite?: string } = {}): 
   let letzte: string[] = []; // Warnungen des zuletzt gesetzten Bauteils
   const liste = (): Bauteil[] => (st ? st.plan.bauteile.map((b) => b.bauteil) : bauteileLesen(p.bauteile));
 
-  const typText = () => (typ === "loch" ? `Freies Loch Ø ${mm(lochD)}` : TYP_INFO[typ].name);
-  const infoBasis = (): InfoZeile[] => [...(st?.info ?? []), ...(ziel?.hinweise ?? []).map((wert) => ({ wert })), ...(bauFehler ? [{ name: "Vorschau", wert: bauFehler }] : [])];
+  const typText = () => (typ === "loch" ? tr`Freies Loch Ø ${mm(lochD)}` : TYP_INFO[typ].name);
+  const infoBasis = (): InfoZeile[] => [...(st?.info ?? []), ...(ziel?.hinweise ?? []).map((wert) => ({ wert })), ...(bauFehler ? [{ name: tr("Vorschau"), wert: bauFehler }] : [])];
 
   // Bauteil an (x, y) setzen (geprüft); das aufgenommene kommt an seinen alten Platz in der Liste
   const bauteilSetzen = (x: number, y: number): string | null => {
-    if (!st) return "Erst gültige Panel-Maße";
+    if (!st) return tr("Erst gültige Panel-Maße");
     const kandidat: Bauteil = typ === "loch" ? { typ, x, y, drehung, d: lochD } : { typ, x, y, drehung };
     const l = liste();
-    if (!aufgenommen && l.length >= BAUTEILE_MAX) return `Höchstens ${BAUTEILE_MAX} Bauteile`;
+    if (!aufgenommen && l.length >= BAUTEILE_MAX) return tr`Höchstens ${BAUTEILE_MAX} Bauteile`;
     const pr = pruefen(st.plan.masse, st.plan.bauteile, kandidat);
     if (!pr.ok) return pr.grund;
     const neu = [...l];
@@ -508,7 +509,7 @@ export async function eurorackLauf(k: Kontext, o: { bearbeite?: string } = {}): 
   const abschluss = async (): Promise<boolean> => {
     if (wieVorher(p)) return true; // bearbeitet ohne Änderung – kein Schritt
     if (!st) {
-      k.ablehnen(grund ?? "Mit diesen Werten geht es nicht – erst ein Feld ändern");
+      k.ablehnen(grund ?? tr("Mit diesen Werten geht es nicht – erst ein Feld ändern"));
       return false;
     }
     const s = st;
@@ -519,7 +520,7 @@ export async function eurorackLauf(k: Kontext, o: { bearbeite?: string } = {}): 
       bau = v.passtZu(s) ? v.uebernehmen()! : await bauen(k, wb, s.plan);
     } catch (e) {
       if (istAbbruch(e, k)) throw e;
-      k.ablehnen(`${EURORACK_NAME} ging nicht: ${fehlerText(e)}`);
+      k.ablehnen(tr`${EURORACK_NAME} ging nicht: ${fehlerText(e)}`);
       return false;
     }
     const P = platz(s.plan.masse);
@@ -578,7 +579,7 @@ export async function eurorackLauf(k: Kontext, o: { bearbeite?: string } = {}): 
       const blind = vorlage === "blindplatte";
       const felder = panelFelder(p, true);
       const a = await k.frage({
-        hinweis: `${EURORACK_NAME}${ziel ? " bearbeiten" : ""} – TE ⇥ Dicke ⇥ Rippe ⇥ Abzug · Enter: ${blind ? "Blindplatte übernehmen" : "Bauteile setzen"}`,
+        hinweis: tr`${EURORACK_NAME}${ziel ? " bearbeiten" : ""} – TE ⇥ Dicke ⇥ Rippe ⇥ Abzug · Enter: ${blind ? tr("Blindplatte übernehmen") : tr("Bauteile setzen")}`,
         punkt: false,
         felder,
         gruppen: panelGruppen(p, vorlage, true),
@@ -620,7 +621,7 @@ export async function eurorackLauf(k: Kontext, o: { bearbeite?: string } = {}): 
           }
         }
         if (!st) {
-          k.ablehnen("Mit diesen Werten geht es nicht – erst ein Feld ändern");
+          k.ablehnen(tr("Mit diesen Werten geht es nicht – erst ein Feld ändern"));
           continue;
         }
         if (vorlage === "blindplatte") {
@@ -647,7 +648,7 @@ export async function eurorackLauf(k: Kontext, o: { bearbeite?: string } = {}): 
         if (g) k.ablehnen(g);
         continue;
       }
-      k.ablehnen(a.art === "punkt" ? "Erst die Panel-Maße – Enter geht zu den Bauteilen" : `Option „${"wert" in a ? a.wert : a.art}“ gibt es hier nicht`);
+      k.ablehnen(a.art === "punkt" ? tr("Erst die Panel-Maße – Enter geht zu den Bauteilen") : tr`Option „${"wert" in a ? a.wert : a.art}“ gibt es hier nicht`);
       continue;
     }
 
@@ -660,17 +661,17 @@ export async function eurorackLauf(k: Kontext, o: { bearbeite?: string } = {}): 
       const kannZurueck = anzahl > 0 || aufgenommen !== null;
       const felder: Feld[] = [{ name: "X", einheit: "mm" }, { name: "Y", einheit: "mm" }, ...(typ === "loch" ? [{ id: "d", name: "Ø", einheit: "mm" as const, wert: lochD, leer: lochD, min: 1, max: 30 }] : [])];
       const gruppen: WahlGruppe[] = [
-        { id: "bauteil", name: "Bauteil", optionen: EURORACK_TYPEN.map((t) => ({ wert: t, name: TYP_INFO[t].name, taste: TYP_INFO[t].taste, an: t === typ })) },
-        { id: "drehung", name: "Drehung", taste: "r", optionen: DREHUNGEN.map((d) => ({ wert: String(d), name: `${d}°`, an: d === drehung })) },
-        { id: "raster", name: "Raster", taste: "n", optionen: RASTER_WAHL.map((r) => ({ wert: r, name: r === "aus" ? "aus" : `${mm(Number(r))} mm`, an: r === raster, hinweis: "nur Klicks rasten ein, Ursprung Panelmitte" })) },
+        { id: "bauteil", name: tr("Bauteil"), optionen: EURORACK_TYPEN.map((t) => ({ wert: t, name: TYP_INFO[t].name, taste: TYP_INFO[t].taste, an: t === typ })) },
+        { id: "drehung", name: tr("Drehung"), taste: "r", optionen: DREHUNGEN.map((d) => ({ wert: String(d), name: `${d}°`, an: d === drehung })) },
+        { id: "raster", name: tr("Raster"), taste: "n", optionen: RASTER_WAHL.map((r) => ({ wert: r, name: r === "aus" ? "aus" : `${mm(Number(r))} mm`, an: r === raster, hinweis: tr("nur Klicks rasten ein, Ursprung Panelmitte") })) },
       ];
       const hinweis = aufgenommen
-        ? `${typText()} aufgenommen – Klick oder X ⇥ Y setzt es · Rücktaste verwirft · Enter legt es zurück`
-        : `${typText()} setzen – Klick oder X ⇥ Y (mm von links/unten) · Klick auf Bauteil: aufnehmen · Rücktaste: letztes weg · Enter: fertig`;
+        ? tr`${typText()} aufgenommen – Klick oder X ⇥ Y setzt es · Rücktaste verwirft · Enter legt es zurück`
+        : tr`${typText()} setzen – Klick oder X ⇥ Y (mm von links/unten) · Klick auf Bauteil: aufnehmen · Rücktaste: letztes weg · Enter: fertig`;
       const info: InfoZeile[] = [
-        { name: "Bauteile", wert: s.plan.bauteile.length ? `${anzahl}${aufgenommen ? " (eins aufgenommen)" : ""}` : "noch keine" },
-        ...letzte.map((wert) => ({ name: "Warnung", wert })),
-        { name: "Ansicht", wert: "Draufsicht: Strg+7" },
+        { name: tr("Bauteile"), wert: s.plan.bauteile.length ? `${anzahl}${aufgenommen ? tr(" (eins aufgenommen)") : ""}` : tr("noch keine") },
+        ...letzte.map((wert) => ({ name: tr("Warnung"), wert })),
+        { name: tr("Ansicht"), wert: tr("Draufsicht: Strg+7") },
         ...infoBasis(),
       ];
       const frage: Omit<Anforderung, "beantworten"> = {
@@ -679,7 +680,7 @@ export async function eurorackLauf(k: Kontext, o: { bearbeite?: string } = {}): 
         felder,
         fertigErlaubt: true,
         gruppen,
-        ...(kannZurueck && { wahl: [{ wert: "zurueck", name: aufgenommen ? "Aufgenommenes verwerfen" : "Letztes weg", taste: "Rücktaste" }], rueckgaengig: "zurueck" }),
+        ...(kannZurueck && { wahl: [{ wert: "zurueck", name: aufgenommen ? tr("Aufgenommenes verwerfen") : tr("Letztes weg"), taste: "Rücktaste" }], rueckgaengig: "zurueck" }),
         info,
         fang: [], // Ansichtsfang und globales Raster aus – der Befehl rastet selbst im Panel-System
         ...(grund && { abgelehnt: { grund } }),
@@ -696,14 +697,14 @@ export async function eurorackLauf(k: Kontext, o: { bearbeite?: string } = {}): 
       if (a.art === "punkt") {
         const pp = panelPunkt(m, platz(m), a.punkt.p);
         if (!pp) {
-          k.ablehnen("neben dem Panel – auf die Front klicken");
+          k.ablehnen(tr("neben dem Panel – auf die Front klicken"));
           continue;
         }
         if (!aufgenommen) {
           const i = s.plan.bauteile.findIndex((b) => Math.hypot(b.bauteil.x - pp[0], b.bauteil.y - pp[1]) < b.r);
           if (i >= 0) {
             if (k.quelle === "fern") {
-              k.ablehnen(`Dort sitzt schon Bauteil ${i + 1} (${s.plan.bauteile[i].name}) – „zurueck“ nimmt das letzte weg`);
+              k.ablehnen(tr`Dort sitzt schon Bauteil ${i + 1} (${s.plan.bauteile[i].name}) – „zurueck“ nimmt das letzte weg`);
               continue;
             }
             const b = s.plan.bauteile[i].bauteil;
@@ -728,13 +729,13 @@ export async function eurorackLauf(k: Kontext, o: { bearbeite?: string } = {}): 
       }
       if (a.art === "werte") {
         if (a.werte.length < 2) {
-          k.ablehnen("X und Y tippen (mm von links bzw. unten)");
+          k.ablehnen(tr("X und Y tippen (mm von links bzw. unten)"));
           continue;
         }
         if (typ === "loch" && a.werte.length > 2) {
           const d = a.werte[2];
           if (!(d >= 1 && d <= 30)) {
-            k.ablehnen("Ø zwischen 1 und 30 mm");
+            k.ablehnen(tr("Ø zwischen 1 und 30 mm"));
             continue;
           }
           lochD = d;
@@ -752,9 +753,9 @@ export async function eurorackLauf(k: Kontext, o: { bearbeite?: string } = {}): 
           else if (anzahl > 0) {
             const g = setzen({ ...p, bauteile: bauteileText(liste().slice(0, -1)) });
             if (g) k.ablehnen(g);
-          } else k.ablehnen("Noch kein Bauteil gesetzt");
+          } else k.ablehnen(tr("Noch kein Bauteil gesetzt"));
           letzte = [];
-        } else k.ablehnen(`Option „${a.wert}“ gibt es hier nicht`);
+        } else k.ablehnen(tr`Option „${a.wert}“ gibt es hier nicht`);
         continue;
       }
       if (a.art === "fertig") {
@@ -771,7 +772,7 @@ export async function eurorackLauf(k: Kontext, o: { bearbeite?: string } = {}): 
         schritt = 3;
         continue;
       }
-      k.ablehnen("Klick auf die Front, X ⇥ Y tippen oder Enter");
+      k.ablehnen(tr("Klick auf die Front, X ⇥ Y tippen oder Enter"));
       continue;
     }
 
@@ -779,17 +780,17 @@ export async function eurorackLauf(k: Kontext, o: { bearbeite?: string } = {}): 
     const s = st;
     const info: InfoZeile[] = s
       ? [
-          { name: "Gedruckt", wert: `${mm(s.plan.masse.B)} × ${mm(s.plan.masse.H)} × ${mm(s.plan.masse.t + s.plan.masse.h)} mm – Front auf den Boden, ohne Stützen` },
-          { name: "Volumen", wert: volumenText(s.plan) },
+          { name: tr("Gedruckt"), wert: tr`${mm(s.plan.masse.B)} × ${mm(s.plan.masse.H)} × ${mm(s.plan.masse.t + s.plan.masse.h)} mm – Front auf den Boden, ohne Stützen` },
+          { name: tr("Volumen"), wert: volumenText(s.plan) },
           ...infoBasis(),
         ]
       : infoBasis();
     const a = await k.frage({
-      hinweis: `${EURORACK_NAME} ${p.te} TE – Enter übernimmt (Drucklage: Front auf den Boden) · Rücktaste: zurück zu den Bauteilen`,
+      hinweis: tr`${EURORACK_NAME} ${p.te} TE – Enter übernimmt (Drucklage: Front auf den Boden) · Rücktaste: zurück zu den Bauteilen`,
       punkt: false,
       felder: [],
       fertigErlaubt: true,
-      wahl: [{ wert: "zurueck", name: "Zurück zu den Bauteilen", taste: "Rücktaste" }],
+      wahl: [{ wert: "zurueck", name: tr("Zurück zu den Bauteilen"), taste: "Rücktaste" }],
       rueckgaengig: "zurueck",
       info,
       ...(grund && { abgelehnt: { grund } }),
@@ -803,7 +804,7 @@ export async function eurorackLauf(k: Kontext, o: { bearbeite?: string } = {}): 
       schritt = 2;
       continue;
     }
-    k.ablehnen("Enter übernimmt, Rücktaste geht zurück");
+    k.ablehnen(tr("Enter übernimmt, Rücktaste geht zurück"));
   }
 }
 
@@ -833,7 +834,7 @@ export const EURORACK_KATALOG: Befehl = {
   suchbegriffe: ["eurorack", "euro", "frontplatte", "panel", "faceplate", "modular", "modul", "synth", "blindplatte", "blank panel", "te", "hp", "klinke", "poti", "jack"],
   gruppe: "erzeuger",
   symbol: "⫼",
-  beschreibung: "3U-Frontplatte fürs Eurorack-Gehäuse: Breite in TE, Klinken, Potis, LEDs und Schalter per Klick, Rippen, gleich in Drucklage",
+  beschreibung: tr("3U-Frontplatte fürs Eurorack-Gehäuse: Breite in TE, Klinken, Potis, LEDs und Schalter per Klick, Rippen, gleich in Drucklage"),
 };
 
 let angemeldet = false;
@@ -841,7 +842,7 @@ let angemeldet = false;
 // Ausführung und Skript-Hilfe an den Befehl
 export function eurorackAnmelden(): void {
   if (angemeldet) return;
-  if (!befehl(EURORACK_BEFEHL)) throw new Error(`Befehl ${EURORACK_BEFEHL} fehlt im Katalog (befehle/katalog.ts)`);
+  if (!befehl(EURORACK_BEFEHL)) throw new Error(tr`Befehl ${EURORACK_BEFEHL} fehlt im Katalog (befehle/katalog.ts)`);
   angemeldet = true;
   if (!erzeugerDef(EURORACK_ART)) erzeugerAnmelden(EURORACK);
   ausfuehrungSetzen(EURORACK_BEFEHL, eurorackAusfuehrung);

@@ -11,6 +11,7 @@
 
 import { DREHEN_ACHSE, type Ebene, type Handle, KernFehler, type KernV2, type KurvenDef, type TagHistorie, type Vec3 } from "../kern2/protokoll.ts";
 import { einheit, kreuz, laenge, mal, minus, plus, punkt } from "./mathe.ts";
+import { tr } from "../sprache/sprache.ts";
 
 export type P2 = [number, number]; // (r, z)
 export type DrehSegment = { art: "linie"; nach: P2 } | { art: "bogen"; ueber: P2; nach: P2 }; // Bogen durch drei Punkte
@@ -73,23 +74,23 @@ export function geschlossen(p: DrehProfil): DrehSegment[] {
 // Strecke der Länge 0, Bögen nicht entartet und mindestens drei Kanten.
 export function drehprofilPruefen(p: DrehProfil): string | null {
   const segs = geschlossen(p);
-  if (segs.length < 2 || (segs.length < 3 && segs.every((s) => s.art === "linie"))) return "Drehprofil: mindestens drei Kanten (oder ein Bogen und eine Strecke)";
+  if (segs.length < 2 || (segs.length < 3 && segs.every((s) => s.art === "linie"))) return tr("Drehprofil: mindestens drei Kanten (oder ein Bogen und eine Strecke)");
   let a = p.start;
   const pruefen = (q: P2, was: string): string | null => {
-    if (!q.every(Number.isFinite)) return `Drehprofil: ${was} ist keine endliche Zahl`;
-    if (q[0] < -DREHEN_ACHSE) return `Drehprofil: ${was} liegt mit r = ${q[0]} jenseits der Achse (r ≥ 0)`;
+    if (!q.every(Number.isFinite)) return tr`Drehprofil: ${was} ist keine endliche Zahl`;
+    if (q[0] < -DREHEN_ACHSE) return tr`Drehprofil: ${was} liegt mit r = ${q[0]} jenseits der Achse (r ≥ 0)`;
     return null;
   };
-  const s0 = pruefen(a, "Start");
+  const s0 = pruefen(a, tr("Start"));
   if (s0) return s0;
   for (const [i, s] of segs.entries()) {
-    const f = pruefen(s.nach, `Punkt ${i + 1}`) ?? (s.art === "bogen" ? pruefen(s.ueber, `Bogenpunkt ${i + 1}`) : null);
+    const f = pruefen(s.nach, tr`Punkt ${i + 1}`) ?? (s.art === "bogen" ? pruefen(s.ueber, tr`Bogenpunkt ${i + 1}`) : null);
     if (f) return f;
-    if (Math.hypot(s.nach[0] - a[0], s.nach[1] - a[1]) <= PUNKT_GLEICH) return `Drehprofil: Segment ${i + 1} hat die Länge 0`;
+    if (Math.hypot(s.nach[0] - a[0], s.nach[1] - a[1]) <= PUNKT_GLEICH) return tr`Drehprofil: Segment ${i + 1} hat die Länge 0`;
     if (s.art === "bogen") {
       const g = bogenDurch(a, s.ueber, s.nach);
-      if (!g) return `Drehprofil: Bogen ${i + 1} ist entartet (drei Punkte auf einer Geraden)`;
-      if (bogenMinR(g) < -DREHEN_ACHSE) return `Drehprofil: Bogen ${i + 1} reicht über die Achse (r < 0)`;
+      if (!g) return tr`Drehprofil: Bogen ${i + 1} ist entartet (drei Punkte auf einer Geraden)`;
+      if (bogenMinR(g) < -DREHEN_ACHSE) return tr`Drehprofil: Bogen ${i + 1} reicht über die Achse (r < 0)`;
     }
     a = s.nach;
   }
@@ -114,7 +115,7 @@ export function ringIntegral(p: DrehProfil): number {
       summe += ((z1 - z0) * (r0 * r0 + r0 * r1 + r1 * r1)) / 3;
     } else {
       const g = bogenDurch(a, s.ueber, s.nach);
-      if (!g) throw fehler("Drehprofil: entarteter Bogen");
+      if (!g) throw fehler(tr("Drehprofil: entarteter Bogen"));
       const [cr] = g.mitte, R = g.radius;
       // Stammfunktion von (cr + R cos t)² · R cos t
       const F = (t: number) => {
@@ -139,7 +140,7 @@ export function eckeRunden(vor: P2, ecke: P2, nach: P2, r: number): { von: P2; u
   const d1 = einheit2([vor[0] - ecke[0], vor[1] - ecke[1]]), d2 = einheit2([nach[0] - ecke[0], nach[1] - ecke[1]]);
   const cosW = Math.max(-1, Math.min(1, d1[0] * d2[0] + d1[1] * d2[1]));
   const halb = Math.acos(cosW) / 2;
-  if (!(r > 0) || !(halb > 1e-9) || !(halb < Math.PI / 2 - 1e-9)) throw fehler("Ecke lässt sich nicht runden (gestreckt, gefaltet oder Radius ≤ 0)");
+  if (!(r > 0) || !(halb > 1e-9) || !(halb < Math.PI / 2 - 1e-9)) throw fehler(tr("Ecke lässt sich nicht runden (gestreckt, gefaltet oder Radius ≤ 0)"));
   const t = r / Math.tan(halb);
   const winkelhalbierende = einheit2([d1[0] + d2[0], d1[1] + d2[1]]);
   const mitte: P2 = [ecke[0] + (winkelhalbierende[0] * r) / Math.sin(halb), ecke[1] + (winkelhalbierende[1] * r) / Math.sin(halb)];
@@ -148,14 +149,14 @@ export function eckeRunden(vor: P2, ecke: P2, nach: P2, r: number): { von: P2; u
 }
 function einheit2(v: P2): P2 {
   const l = Math.hypot(v[0], v[1]);
-  if (!(l > 0)) throw fehler("Richtung der Länge 0");
+  if (!(l > 0)) throw fehler(tr("Richtung der Länge 0"));
   return [v[0] / l, v[1] / l];
 }
 
 // Vieleck aus Ecken (r, z) mit optionalen Eckradien (0 = spitz) – geschlossen, Radien an Start/Ende erlaubt
 export function drehprofilAusEcken(ecken: readonly (P2 | [number, number, number])[]): DrehProfil {
   const n = ecken.length;
-  if (n < 3) throw fehler("Drehprofil: mindestens drei Ecken");
+  if (n < 3) throw fehler(tr("Drehprofil: mindestens drei Ecken"));
   const p = (i: number): P2 => [ecken[(i + n) % n][0], ecken[(i + n) % n][1]];
   // Je Ecke: Ankunft (Tangentenpunkt der eingehenden Kante) und – gerundet – Bogen bis zum Abgang
   const ecke = (i: number): { von: P2; bis: P2; bogen?: { ueber: P2; nach: P2 } } => {
@@ -184,7 +185,7 @@ const imSystem = (s: DrehSystem, q: P2): Vec3 => plus(s.ursprung, plus(mal(s.x, 
 function systemPruefen(s: DrehSystem): DrehSystem {
   const achse = einheit(s.achse);
   const x = einheit(minus(s.x, mal(achse, punkt(s.x, achse))));
-  if (!(laenge(s.achse) > 0.5) || !(laenge(x) > 0.5) || !s.ursprung.every(Number.isFinite)) throw fehler("Drehprofil: Achse und r-Richtung müssen verschieden und endlich sein");
+  if (!(laenge(s.achse) > 0.5) || !(laenge(x) > 0.5) || !s.ursprung.every(Number.isFinite)) throw fehler(tr("Drehprofil: Achse und r-Richtung müssen verschieden und endlich sein"));
   return { ursprung: s.ursprung, achse, x };
 }
 
@@ -230,7 +231,7 @@ export async function drehprofilBauen(kern: KernV2, p: DrehProfil, o: DrehBau = 
   const kurven: Handle[] = [];
   for (const def of drehprofilKurven(p, s)) kurven.push(neu((await kern.anfrage("kurve", { def }, opt)).kurve));
   const regionen = (await kern.anfrage("regionen", { ebene: drehprofilEbene(s), kurven }, opt)).regionen.map(neu);
-  if (regionen.length !== 1) throw new KernFehler({ code: "geometrie_fehlgeschlagen", text: `Drehprofil ergab ${regionen.length} Bereiche statt einem (überschneidet es sich?)` });
+  if (regionen.length !== 1) throw new KernFehler({ code: "geometrie_fehlgeschlagen", text: tr`Drehprofil ergab ${regionen.length} Bereiche statt einem (überschneidet es sich?)` });
   const r = await kern.anfrage("drehen", { profil: regionen[0], achse: { punkt: s.ursprung, richtung: s.achse }, ...(o.winkel !== undefined && { winkel: o.winkel }), ...(o.start !== undefined && { start: o.start }) }, opt);
   o.belegen?.(r.koerper);
   return { handle: r.koerper, historie: r.historie, zwischen };

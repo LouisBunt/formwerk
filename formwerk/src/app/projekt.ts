@@ -36,14 +36,15 @@ import { fernBelegt } from "../fern/verteiler.ts";
 import { projektDaten, rahmenPlattform, type SitzungDatei, type SitzungStand, speicherOptionen } from "../plattform.ts";
 import { einstellen, einstellungen } from "../zustand/einstellungen.ts";
 import { kernBereit, laden, stand, verlaufEintraege } from "./zustand.ts";
+import { gebiet, tr } from "../sprache/sprache.ts";
 
-export const projektName = signal("Neues Projekt");
+export const projektName = signal(tr("Neues Projekt"));
 export const projektPfad = signal<string | null>(null);
 export const gespeicherterZustand = signal<Zustand | null>(null); // für „ungespeichert“-Anzeige
 
 const APP = `Formwerk ${VERSION}`;
-const SHAPES = "Formwerk/shapes/";
-const NETZE = "Formwerk/netze/"; // Netzkörper (Schema 2.1), inhaltsadressiert wie die Shapes
+const SHAPES = "Formwerk/shapes/"; // sprache: fest
+const NETZE = "Formwerk/netze/"; // Netzkörper (Schema 2.1), inhaltsadressiert wie die Shapes · sprache: fest
 
 async function sha256(d: Uint8Array): Promise<string> {
   const h = await crypto.subtle.digest("SHA-256", d as BufferSource);
@@ -59,16 +60,16 @@ const LITTLE_ENDIAN = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
 
 function netzPruefen(positionen: ArrayLike<number>, indizes: ArrayLike<number>): string | null {
   const punkte = positionen.length / 3;
-  if (!Number.isInteger(punkte) || punkte < 1) return "Punktzahl";
-  if (indizes.length % 3 !== 0 || indizes.length < 3) return "Dreieckszahl";
-  for (let i = 0; i < positionen.length; i++) if (!Number.isFinite(positionen[i])) return "Punkt ist keine endliche Zahl";
-  for (let i = 0; i < indizes.length; i++) if (!(indizes[i] < punkte)) return "Index außerhalb";
+  if (!Number.isInteger(punkte) || punkte < 1) return tr("Punktzahl");
+  if (indizes.length % 3 !== 0 || indizes.length < 3) return tr("Dreieckszahl");
+  for (let i = 0; i < positionen.length; i++) if (!Number.isFinite(positionen[i])) return tr("Punkt ist keine endliche Zahl");
+  for (let i = 0; i < indizes.length; i++) if (!(indizes[i] < punkte)) return tr("Index außerhalb");
   return null;
 }
 
 export function netzKodieren(n: NetzDaten): Uint8Array {
   const fehler = netzPruefen(n.positionen, n.indizes);
-  if (fehler) throw new Error(`Netz ungültig: ${fehler}`);
+  if (fehler) throw new Error(tr`Netz ungültig: ${fehler}`);
   const aus = new Uint8Array(KOPF + n.positionen.byteLength + n.indizes.byteLength);
   const dv = new DataView(aus.buffer);
   dv.setUint32(0, NETZ_KENNUNG, true);
@@ -86,13 +87,13 @@ export function netzKodieren(n: NetzDaten): Uint8Array {
 }
 
 export function netzDekodieren(d: Uint8Array): NetzDaten {
-  const kaputt = (was: string) => new Error(`Netz ist beschädigt (${was})`);
-  if (d.byteLength < KOPF) throw kaputt("zu kurz");
+  const kaputt = (was: string) => new Error(tr`Netz ist beschädigt (${was})`);
+  if (d.byteLength < KOPF) throw kaputt(tr("zu kurz"));
   const dv = new DataView(d.buffer, d.byteOffset, d.byteLength);
-  if (dv.getUint32(0, true) !== NETZ_KENNUNG) throw kaputt("Kennung");
+  if (dv.getUint32(0, true) !== NETZ_KENNUNG) throw kaputt(tr("Kennung"));
   const punkte = dv.getUint32(4, true);
   const dreiecke = dv.getUint32(8, true);
-  if (d.byteLength !== KOPF + 12 * punkte + 12 * dreiecke) throw kaputt("Länge");
+  if (d.byteLength !== KOPF + 12 * punkte + 12 * dreiecke) throw kaputt(tr("Länge"));
   const positionen = new Float32Array(3 * punkte);
   const indizes = new Uint32Array(3 * dreiecke);
   if (LITTLE_ENDIAN) {
@@ -117,7 +118,7 @@ export function ohneBezugText(daten: Uint8Array): string | null {
   const kurz = (t: string) => (t.length > 40 ? `${t.slice(0, 39)}…` : t);
   const namen = liste.slice(0, 3).map((m) => `„${kurz(m.name.trim() || m.id)}“`).join(", ");
   const rest = liste.length - 3;
-  return `${liste.length === 1 ? "1 Maß ohne Bezug wurde" : `${liste.length} Maße ohne Bezug wurden`} nicht gespeichert: ${namen}${rest > 0 ? ` und ${rest} ${rest === 1 ? "weiteres" : "weitere"}` : ""}`;
+  return tr`${liste.length === 1 ? tr("1 Maß ohne Bezug wurde") : tr`${liste.length} Maße ohne Bezug wurden`} nicht gespeichert: ${namen}${rest > 0 ? tr` und ${rest} ${rest === 1 ? "weiteres" : "weitere"}` : ""}`;
 }
 
 // Speichern von Hand (werkzeuge/datei.ts) hinterlegt hier, was es als Warnung gemeldet hat – Maße ohne Bezug stehen
@@ -282,7 +283,7 @@ function verlaufVerluste(roh: Uint8Array | undefined, grenze = VERWORFEN_GRENZE)
       const r = aus.length < grenze ? Objekt.safeParse(o) : null;
       if (!r?.success) return; // unlesbar: der Schritt fällt beim Öffnen weg, das meldet der Verlauf selbst
       const ohne = (ohneAltlasten({ objekte: [o] }) as { objekte: unknown[] }).objekte[0];
-      for (const f of verworfeneFelder(ohne, r.data, grenze - aus.length)) aus.push(`verlauf.schritte[${i}].objekte[${j}].${f}`);
+      for (const f of verworfeneFelder(ohne, r.data, grenze - aus.length)) aus.push(tr`verlauf.schritte[${i}].objekte[${j}].${f}`);
     }),
   );
   return aus;
@@ -322,14 +323,14 @@ export async function projektLesen(daten: Uint8Array, o: { verlauf?: boolean } =
   // etwas entpackt wird (Zip-Bomben enden mit einer Meldung, statt die Oberfläche einzufrieren).
   let zip: ZipArchiv;
   try {
-    zip = zipOeffnen(daten, "Die Datei");
+    zip = zipOeffnen(daten, tr("Die Datei"));
   } catch (f) {
     if (f instanceof ZipFehler && f.art === "grenze") throw f;
-    throw new Error("Die Datei ist kein 3MF/Zip-Archiv");
+    throw new Error(tr("Die Datei ist kein 3MF/Zip-Archiv"));
   }
   const teil = (name: string) => zip.lesen(name);
   const json = teil("Metadata/formwerk.json");
-  if (!json) throw new Error("Diese 3MF-Datei enthält kein Formwerk-Projekt (nur ein Netz) – Datei → Importieren liest sie als Netz.");
+  if (!json) throw new Error(tr("Diese 3MF-Datei enthält kein Formwerk-Projekt (nur ein Netz) – Datei → Importieren liest sie als Netz."));
   const m = projektMigrieren(JSON.parse(strFromU8(json)), erzeugerDef, merkmalArt);
   const p = projektPruefen(m.roh);
   // Vorschaubild fürs Startfenster (Zuletzt geöffnet): erst, wenn feststeht, dass es ein Projekt ist, und vor dem Kern
@@ -345,12 +346,12 @@ export async function projektLesen(daten: Uint8Array, o: { verlauf?: boolean } =
     let n = netze.get(o.netz.hash);
     if (!n) {
       const d = teil(`${NETZE}${o.netz.hash}.bin`);
-      if (!d) throw new Error(`Netz ${o.netz.hash.slice(0, 8)} fehlt im Projekt`);
-      if ((await sha256(d)) !== o.netz.hash) throw new Error(`Netz ${o.netz.hash.slice(0, 8)} ist beschädigt (Prüfsumme)`);
+      if (!d) throw new Error(tr`Netz ${o.netz.hash.slice(0, 8)} fehlt im Projekt`);
+      if ((await sha256(d)) !== o.netz.hash) throw new Error(tr`Netz ${o.netz.hash.slice(0, 8)} ist beschädigt (Prüfsumme)`);
       n = netzDekodieren(d);
       netze.set(o.netz.hash, n);
     }
-    if (n.positionen.length !== 3 * o.netz.punkte || n.indizes.length !== 3 * o.netz.dreiecke) throw new Error(`Netz ${o.netz.hash.slice(0, 8)} passt nicht zu ${o.id} (Punkt- oder Dreieckszahl)`);
+    if (n.positionen.length !== 3 * o.netz.punkte || n.indizes.length !== 3 * o.netz.dreiecke) throw new Error(tr`Netz ${o.netz.hash.slice(0, 8)} passt nicht zu ${o.id} (Punkt- oder Dreieckszahl)`);
   }
   // Erst jedes Shape prüfen, dann alle auf einmal an den Kern: zwischen zwei „lesen“ darf keine Lücke ohne offene
   // Anfrage entstehen (früher: sha256 dazwischen) – sonst gibt das Kern-Aufräumen (zustand.ts, aufraeumenPlanen)
@@ -362,9 +363,9 @@ export async function projektLesen(daten: Uint8Array, o: { verlauf?: boolean } =
     const schluessel = shapeSchluessel(r);
     if (shapes.has(schluessel)) return;
     const d = teil(`${SHAPES}${r.hash}.brep`);
-    if (!d) throw new Error(`Shape ${r.hash.slice(0, 8)} fehlt im Projekt`);
+    if (!d) throw new Error(tr`Shape ${r.hash.slice(0, 8)} fehlt im Projekt`);
     if (!gepruefte.has(r.hash)) {
-      if ((await sha256(d)) !== r.hash) throw new Error(`Shape ${r.hash.slice(0, 8)} ist beschädigt (Prüfsumme)`);
+      if ((await sha256(d)) !== r.hash) throw new Error(tr`Shape ${r.hash.slice(0, 8)} ist beschädigt (Prüfsumme)`);
       gepruefte.add(r.hash);
     }
     shapes.set(schluessel, { ...r, daten: d });
@@ -412,7 +413,7 @@ export async function projektLesen(daten: Uint8Array, o: { verlauf?: boolean } =
     const anderes = gelesen.find((r) => r.status === "rejected" && !anDaten(r.reason)) as PromiseRejectedResult | undefined;
     if (anderes) throw anderes.reason;
     const grund = (gelesen[kaputt] as PromiseRejectedResult).reason;
-    throw new Error(`Shape ${[...shapes.values()][kaputt].hash.slice(0, 8)} lässt sich nicht lesen (beschädigt)`, { cause: grund });
+    throw new Error(tr`Shape ${[...shapes.values()][kaputt].hash.slice(0, 8)} lässt sich nicht lesen (beschädigt)`, { cause: grund });
   }
   const handles = new Map<string, Handle>(gelesen.map((r) => (r as PromiseFulfilledResult<readonly [string, Handle]>).value)); // shapeSchluessel → Handle
   const handle = (r: ShapeRef) => handles.get(shapeSchluessel(r))!;
@@ -582,7 +583,7 @@ export async function projektOeffnenAus(d: { name: string; pfad: string; daten: 
   // verworfenen Lesens räumt das nächste Aufräumen weg.
   for (let stand = o.vorher; stand && zustand.peek() !== stand; ) {
     const gefragt = ungespeichert.peek();
-    if (!(await ungespeichertKlaeren("Öffnen"))) throw new OeffnenAbgebrochen("Öffnen abgebrochen");
+    if (!(await ungespeichertKlaeren(tr("Öffnen")))) throw new OeffnenAbgebrochen(tr("Öffnen abgebrochen"));
     if (!gefragt) break; // nichts zu verlieren: keine Nachfrage, kein Warten
     stand = zustand.peek();
     szene = await projektLesen(d.daten);
@@ -614,7 +615,7 @@ export async function ungespeichertKlaeren(was: string): Promise<boolean> {
   });
   if (w === "abbrechen") {
     // Eine neue Nachfrage löst die offene ab (oben): das ist kein Abbruch des Nutzers, die neue steht ja noch da
-    if (!nachfrage.peek()) meldung.value = { text: "Abgebrochen – dein Teil ist noch da.", art: "info" };
+    if (!nachfrage.peek()) meldung.value = { text: tr("Abgebrochen – dein Teil ist noch da."), art: "info" };
     return false;
   }
   if (w === "verwerfen") return true;
@@ -626,7 +627,7 @@ export async function ungespeichertKlaeren(was: string): Promise<boolean> {
   // lesen ist – die Maße gingen still verloren. Der Stand gilt als gespeichert; dasselbe noch einmal macht ohne
   // Nachfrage weiter.
   const ohne = vonHandOhneBezug;
-  if (ohne) meldung.value = { text: `${ohne} – „${was}“ angehalten, noch einmal wählen macht weiter`, art: "warnung" };
+  if (ohne) meldung.value = { text: tr`${ohne} – „${was}“ angehalten, noch einmal wählen macht weiter`, art: "warnung" };
   return !ohne;
 }
 
@@ -669,13 +670,13 @@ export function sitzungInfoLesen(json: string): SitzungInfo | null {
 export function sitzungInfoAusDatei(d: { daten: Uint8Array; datei?: string; zeit?: string }): SitzungInfo {
   let objekte = 0;
   try {
-    const json = zipOeffnen(d.daten, "Die Sicherung").lesen("Metadata/formwerk.json");
+    const json = zipOeffnen(d.daten, tr("Die Sicherung")).lesen("Metadata/formwerk.json");
     const liste: unknown = json && (JSON.parse(strFromU8(json)) as { objekte?: unknown }).objekte;
     if (Array.isArray(liste)) objekte = liste.length;
   } catch {
     /* kein lesbares Projekt: das zeigt sich beim Wiederherstellen */
   }
-  return { name: (d.datei ?? "Sicherung").replace(/\.3mf$/i, "") || "Sicherung", pfad: null, zeit: d.zeit ?? "", objekte, unvollstaendig: true };
+  return { name: (d.datei ?? tr("Sicherung")).replace(/\.3mf$/i, "") || tr("Sicherung"), pfad: null, zeit: d.zeit ?? "", objekte, unvollstaendig: true };
 }
 // beiseite und dateiZeit liefert die Sitzungsablage (electron/sitzung.cjs) zusätzlich zum Angebot
 function angebotAus(s: SitzungDatei & { beiseite?: unknown; dateiZeit?: unknown }): Wiederherstellung {
@@ -696,7 +697,7 @@ function angebotAus(s: SitzungDatei & { beiseite?: unknown; dateiZeit?: unknown 
 export function dateiNeuerText(w: Wiederherstellung): string | null {
   if (!w.dateiNeuer || !w.info.pfad) return null;
   const name = w.info.pfad.split(/[\\/]/).pop();
-  return `Die Datei „${name}“ wurde nach dieser Sicherung noch einmal gespeichert (${new Date(w.dateiNeuer).toLocaleString("de-DE")}). Speichern über die Datei ersetzt diesen neueren Stand. „Speichern unter …“ lässt sie unverändert.`;
+  return tr`Die Datei „${name}“ wurde nach dieser Sicherung noch einmal gespeichert (${new Date(w.dateiNeuer).toLocaleString(gebiet())}). Speichern über die Datei ersetzt diesen neueren Stand. „Speichern unter …“ lässt sie unverändert.`;
 }
 function wiederherstellenHinweis(w: Wiederherstellung): string | undefined {
   const datei = dateiNeuerText(w);
@@ -744,7 +745,7 @@ export function sitzungPruefen(): Promise<void> {
       console.warn(`Sitzung nicht gelesen – keine automatische Sicherung: ${grund}`);
       if (!sitzungAusGemeldet) {
         sitzungAusGemeldet = true;
-        meldung.value = { text: "Die automatische Sicherung ist aus: die letzte Sitzung ließ sich nicht prüfen – bitte von Hand speichern.", art: "warnung" };
+        meldung.value = { text: tr("Die automatische Sicherung ist aus: die letzte Sitzung ließ sich nicht prüfen – bitte von Hand speichern."), art: "warnung" };
       }
       return false;
     },
@@ -800,7 +801,7 @@ function mitFrist<T>(p: Promise<T>, spaet?: (wert: T) => void): Promise<T> {
   const ablauf = new Promise<never>((_, nein) => {
     uhr = setTimeout(() => {
       abgelaufen = true;
-      nein(new KeineAntwort(`keine Antwort binnen ${ms >= 1000 ? `${Math.round(ms / 1000)} s` : `${ms} ms`}`));
+      nein(new KeineAntwort(tr`keine Antwort binnen ${ms >= 1000 ? `${Math.round(ms / 1000)} s` : `${ms} ms`}`));
     }, ms);
   });
   if (spaet) void p.then((w) => void (abgelaufen && spaet(w)), () => {});
@@ -815,8 +816,8 @@ function spaetBeantwortet(w: Wiederherstellung, wahl: "wiederherstellen" | "verw
   markeMerken(s);
   const text =
     wahl === "verwerfen"
-      ? `Die Sicherung „${w.info.name}“ wurde doch noch verworfen – die Antwort kam erst nach der Frist`
-      : `Die Sicherung „${w.info.name}“ wurde doch noch übernommen – die Antwort kam erst nach der Frist; sie ist jetzt die automatische Sicherung dieser Sitzung${s.warnung ? `. ${s.warnung}` : ""}`;
+      ? tr`Die Sicherung „${w.info.name}“ wurde doch noch verworfen – die Antwort kam erst nach der Frist`
+      : tr`Die Sicherung „${w.info.name}“ wurde doch noch übernommen – die Antwort kam erst nach der Frist; sie ist jetzt die automatische Sicherung dieser Sitzung${s.warnung ? `. ${s.warnung}` : ""}`;
   meldung.value = { text, art: s.warnung ? "warnung" : "info" };
   if (sitzungMarke !== vorher && ungespeichert.peek()) void autosaveAnstossen();
 }
@@ -835,7 +836,7 @@ export function nachEntscheidungen<T>(f: () => Promise<T> | T): Promise<T> {
 }
 // Über diese Sicherung ist schon entschieden (hier oder – sagt der Hauptprozess – anderswo)
 class SicherungWeg extends Error {}
-const wegText = (w: Wiederherstellung) => `Die Sicherung „${w.info.name}“ ist nicht mehr vorhanden – über sie ist inzwischen entschieden`;
+const wegText = (w: Wiederherstellung) => tr`Die Sicherung „${w.info.name}“ ist nicht mehr vorhanden – über sie ist inzwischen entschieden`;
 function angebotGilt(w: Wiederherstellung): void {
   if (wiederherstellung.peek() !== w) throw new SicherungWeg(wegText(w));
 }
@@ -865,11 +866,11 @@ export async function wiederherstellungErledigen(w: Wiederherstellung, wahl: "wi
     const grund = f instanceof Error ? f.message : String(f);
     if (/nicht mehr vorhanden/.test(grund)) {
       if (wiederherstellung.peek() === w) wiederherstellung.value = null;
-      const text = `${wegText(w)}${wahl === "wiederherstellen" ? " – der Stand ist geladen und wird neu gesichert" : ""}`;
+      const text = `${wegText(w)}${wahl === "wiederherstellen" ? tr(" – der Stand ist geladen und wird neu gesichert") : ""}`;
       meldung.value = { text, art: "fehler" };
       throw new SicherungWeg(text);
     }
-    const text = `Die Sicherung „${w.info.name}“ ließ sich nicht ${wahl === "verwerfen" ? "verwerfen" : "übernehmen"}: ${grund} – sie bleibt und wird weiter angeboten`;
+    const text = tr`Die Sicherung „${w.info.name}“ ließ sich nicht ${wahl === "verwerfen" ? tr("verwerfen") : tr("übernehmen")}: ${grund} – sie bleibt und wird weiter angeboten`;
     meldung.value = { text, art: "fehler" };
     throw f instanceof KeineAntwort ? new KeineAntwort(text) : new Error(text);
   }
@@ -918,18 +919,18 @@ export async function wiederhergestelltSichern(w: Wiederherstellung): Promise<vo
 export async function wiederherstellen(): Promise<boolean> {
   const w = wiederherstellung.peek();
   if (!w) return false;
-  if (!(await ungespeichertKlaeren("Wiederherstellen"))) return false;
+  if (!(await ungespeichertKlaeren(tr("Wiederherstellen")))) return false;
   // der Stand, für den gefragt wurde: ändert der Nutzer danach etwas (auch während die Kette wartet), fragt
   // projektOeffnenAus noch einmal
   const vorher = zustand.peek();
   return nachEntscheidungen(async () => {
     angebotGilt(w);
-    const stand = Number.isNaN(new Date(w.info.zeit).getTime()) ? "" : ` (Stand ${new Date(w.info.zeit).toLocaleString("de-DE")})`;
+    const stand = Number.isNaN(new Date(w.info.zeit).getTime()) ? "" : tr` (Stand ${new Date(w.info.zeit).toLocaleString(gebiet())})`;
     const hinweis = wiederherstellenHinweis(w);
     try {
       await projektOeffnenAus(
         { name: w.info.name, pfad: w.info.pfad ?? "", daten: w.daten },
-        { gespeichert: false, vorher, text: (n) => `Wiederhergestellt: ${w.info.name} – ${n} Objekte${stand}. Noch nicht gespeichert.`, ...(hinweis && { neuer: hinweis }) },
+        { gespeichert: false, vorher, text: (n) => tr`Wiederhergestellt: ${w.info.name} – ${n} Objekte${stand}. Noch nicht gespeichert.`, ...(hinweis && { neuer: hinweis }) },
       );
     } catch (f) {
       if (f instanceof OeffnenAbgebrochen) return false;
@@ -1180,7 +1181,7 @@ async function autosaveSchreiben(notfall: boolean): Promise<boolean> {
     const ohne = ohneBezugText(daten);
     if (ohne && autosaveOhneBezug !== z.szene) {
       autosaveOhneBezug = z.szene;
-      meldung.value = { text: `Automatische Sicherung: ${ohne}`, art: "warnung" };
+      meldung.value = { text: tr`Automatische Sicherung: ${ohne}`, art: "warnung" };
     }
     // Inzwischen gespeichert oder ein anderes Projekt sauber geöffnet: dieser Autosave ist überholt
     if (!ungespeichert.peek() && autosaveDarfWeg()) await autosaveWegraeumen();
@@ -1197,7 +1198,7 @@ async function autosaveSchreiben(notfall: boolean): Promise<boolean> {
     // Sichtbar melden, je Stand einmal: sonst gäbe es ab hier still keine Sicherung mehr (Abbruch ist kein Fehlschlag)
     if (autosaveFehler !== z.szene && !(f instanceof Error && f.name === "AbortError")) {
       autosaveFehler = z.szene;
-      meldung.value = { text: `Automatische Sicherung fehlgeschlagen – dieser Stand ist nicht gesichert: ${text.split("\n").slice(0, 2).join(" ")}`, art: "warnung" };
+      meldung.value = { text: tr`Automatische Sicherung fehlgeschlagen – dieser Stand ist nicht gesichert: ${text.split("\n").slice(0, 2).join(" ")}`, art: "warnung" };
     }
     return false;
   } finally {
@@ -1217,13 +1218,13 @@ async function autosaveSchreiben(notfall: boolean): Promise<boolean> {
 export async function autosaveOeffnen(): Promise<boolean> {
   const a = autosaveStand.peek();
   if (!a || a.generation !== generation) return false;
-  if (!(await ungespeichertKlaeren("Öffnen"))) return false;
+  if (!(await ungespeichertKlaeren(tr("Öffnen")))) return false;
   const vorher = zustand.peek();
-  const stand = Number.isNaN(new Date(a.info.zeit).getTime()) ? "" : ` (Stand ${new Date(a.info.zeit).toLocaleString("de-DE")})`;
+  const stand = Number.isNaN(new Date(a.info.zeit).getTime()) ? "" : tr` (Stand ${new Date(a.info.zeit).toLocaleString(gebiet())})`;
   try {
     await projektOeffnenAus(
       { name: a.info.name, pfad: a.info.pfad ?? "", daten: a.daten },
-      { gespeichert: false, vorher, text: (n) => `Automatisch gesicherter Stand geöffnet: ${a.info.name} – ${n} Objekte${stand}. Noch nicht gespeichert.`, ...(a.info.neuer && { neuer: a.info.neuer }) },
+      { gespeichert: false, vorher, text: (n) => tr`Automatisch gesicherter Stand geöffnet: ${a.info.name} – ${n} Objekte${stand}. Noch nicht gespeichert.`, ...(a.info.neuer && { neuer: a.info.neuer }) },
     );
   } catch (f) {
     if (f instanceof OeffnenAbgebrochen) return false;
@@ -1300,8 +1301,8 @@ function rahmenEinrichten(): () => void {
   rahmenPlattform.beiSchliessenAnfrage(() => {
     // die Szene, über die gefragt wird (eine andere Auswahl zählt nicht)
     const szene = zustand.peek().szene;
-    void ungespeichertKlaeren("Beenden").then(async (weiter) => {
-      if (!weiter) return;
+    void ungespeichertKlaeren(tr("Beenden")).then(async (weiter) => {
+      if (!weiter) return rahmenPlattform.schliessenAbgebrochen();
       // Bewusst beendet: der Autosave dieser Sitzung weg – eine wartende Wiederherstellung bleibt fürs nächste Mal.
       // Erst nach einer laufenden Entscheidung (höchstens fristen.schliessenWarten): ein Wiederherstellen gibt eine
       // neue Marke, und mit der alten würde das Löschen abgewiesen – dann erschiene der Stand beim nächsten Start wieder.
@@ -1318,7 +1319,8 @@ function rahmenEinrichten(): () => void {
       clearTimeout(uhr);
       if (geaendert()) {
         abgebrochen = true; // das Aufräumen, falls es noch aussteht, lässt den Autosave stehen
-        meldung.value = { text: "Nicht beendet: inzwischen hat sich etwas geändert – bitte noch einmal beenden", art: "warnung" };
+        meldung.value = { text: tr("Nicht beendet: inzwischen hat sich etwas geändert – bitte noch einmal beenden"), art: "warnung" };
+        rahmenPlattform.schliessenAbgebrochen();
         return;
       }
       rahmenPlattform.schliessenBestaetigt();

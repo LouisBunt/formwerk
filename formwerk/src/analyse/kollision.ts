@@ -29,6 +29,7 @@
 import { DoubleSide, Line3, Matrix4 as ThreeMatrix, Ray, type Triangle, Vector3 } from "three";
 import type { Matrix4, Vec3 } from "../kern2/protokoll.ts";
 import { netzBvh, type NetzBvh, type NetzQuelle } from "./bvh.ts";
+import { tr } from "../sprache/sprache.ts";
 
 // ── Eingabe ─────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -741,14 +742,14 @@ export function schmalphase(koerper: readonly KollisionsKoerper[], paare: readon
   let dreiecke = 0, n = 0;
   for (const k of koerper) {
     if (!brauchen.has(k.id) || vorbereitet.has(k.id)) continue;
-    melden((0.2 * n++) / Math.max(1, brauchen.size), `Netze ${n}/${brauchen.size}`);
+    melden((0.2 * n++) / Math.max(1, brauchen.size), tr`Netze ${n}/${brauchen.size}`);
     const v = vorbereiten(k);
     dreiecke += v.nb.dreiecke;
     vorbereitet.set(k.id, v);
   }
   const roh: RohBefund[] = [];
   paare.forEach(([a, b], i) => {
-    melden(0.2 + (0.8 * i) / Math.max(1, paare.length), `Paare ${i}/${paare.length}`);
+    melden(0.2 + (0.8 * i) / Math.max(1, paare.length), tr`Paare ${i}/${paare.length}`);
     const A = vorbereitet.get(a), B = vorbereitet.get(b);
     if (!A || !B) return;
     const f = paarPruefen(A, B, schwelleVon(o, A.nb.toleranz + B.nb.toleranz), o.raster ?? RASTER);

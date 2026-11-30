@@ -15,6 +15,7 @@ import { testmodus } from "../diagnose/testschnittstelle.ts";
 import { type UpdateAntwort, type UpdateFund, type UpdateOrdnerStand, updatePlattform } from "../plattform.ts";
 import { einstellen, einstellungen } from "../zustand/einstellungen.ts";
 import { ungespeichertKlaeren } from "./projekt.ts";
+import { tr } from "../sprache/sprache.ts";
 
 export type { UpdateFund };
 export const UPDATE_BEFEHL = "hilfe.updates";
@@ -36,7 +37,7 @@ export async function updateOrdnerLaden(): Promise<UpdateOrdnerStand | null> {
   return updateOrdner.peek();
 }
 function ordnerUebernehmen(r: UpdateAntwort<UpdateOrdnerStand>) {
-  if (!r.ok) meldung.value = { text: `Update-Ordner: ${r.text}`, art: "fehler" };
+  if (!r.ok) meldung.value = { text: tr`Update-Ordner: ${r.text}`, art: "fehler" };
   else updateOrdner.value = { ordner: r.ordner };
 }
 // Ordner wählen (nativer Ordner-Dialog im Hauptprozess) bzw. zurücksetzen: kein Ordner, dann wird nicht gesucht
@@ -50,7 +51,7 @@ export async function updateOrdnerZuruecksetzen() {
 // Sucht im eingestellten Ordner. manuell: auch „aktuell“ und Fehler melden, übersprungene Versionen trotzdem zeigen.
 export async function updateSuchen(o: { manuell: boolean }): Promise<UpdateFund | null> {
   if (!updatePlattform.moeglich) {
-    if (o.manuell) meldung.value = { text: "Nach Updates suchen geht nur in der Desktop-App", art: "info" };
+    if (o.manuell) meldung.value = { text: tr("Nach Updates suchen geht nur in der Desktop-App"), art: "info" };
     return null;
   }
   if (updateSucht.peek()) return null;
@@ -59,13 +60,13 @@ export async function updateSuchen(o: { manuell: boolean }): Promise<UpdateFund 
     const e = einstellungen.peek().update;
     const r = await updatePlattform.suchen();
     if (!r.ok) {
-      if (o.manuell) meldung.value = { text: `Nach Updates suchen: ${r.text}`, art: "fehler" };
+      if (o.manuell) meldung.value = { text: tr`Nach Updates suchen: ${r.text}`, art: "fehler" };
       else console.warn(`[update] Suche beim Start: ${r.text}`);
       return null;
     }
     const f = r.fund;
     if (!f) {
-      if (o.manuell) meldung.value = { text: `Formwerk ${r.jetzige} ist aktuell – keine neuere Version in ${r.ordner}`, art: "info" };
+      if (o.manuell) meldung.value = { text: tr`Formwerk ${r.jetzige} ist aktuell – keine neuere Version in ${r.ordner}`, art: "info" };
       return null;
     }
     if (!o.manuell && f.version === e.uebersprungen) return null;
@@ -78,9 +79,9 @@ export async function updateSuchen(o: { manuell: boolean }): Promise<UpdateFund 
 
 // Text des Hinweises: „Formwerk 0.96 verfügbar – Neu: …“ (gekürzt; der Dialog zeigt alles)
 export function hinweisText(f: UpdateFund, max = 140): string {
-  if (!f.neu) return `Formwerk ${f.version} verfügbar`;
+  if (!f.neu) return tr`Formwerk ${f.version} verfügbar`;
   const neu = f.neu.length > max ? `${f.neu.slice(0, max - 1).replace(/\s+\S*$/, "")}…` : f.neu;
-  return `Formwerk ${f.version} verfügbar – Neu: ${neu}`;
+  return tr`Formwerk ${f.version} verfügbar – Neu: ${neu}`;
 }
 
 export function updateDialogOeffnen(f: UpdateFund) {
@@ -96,7 +97,7 @@ export function updateUeberspringen(f: UpdateFund) {
 }
 export async function updateOrdnerZeigen(f: UpdateFund) {
   const r = await updatePlattform.ordnerZeigen(f);
-  if (!r.ok) meldung.value = { text: `Ordner zeigen: ${r.text}`, art: "fehler" };
+  if (!r.ok) meldung.value = { text: tr`Ordner zeigen: ${r.text}`, art: "fehler" };
 }
 
 // Installieren: erst Ungespeichertes klären (Speichern / Nicht speichern / Abbrechen), dann prüft und installiert der
@@ -104,7 +105,7 @@ export async function updateOrdnerZeigen(f: UpdateFund) {
 export async function updateInstallieren(): Promise<void> {
   const d = updateDialog.peek();
   if (!d || d.phase !== "frage" || !d.fund.installierbar) return;
-  if (!(await ungespeichertKlaeren("Update installieren"))) return;
+  if (!(await ungespeichertKlaeren(tr("Update installieren")))) return;
   if (updateDialog.peek() !== d) return; // inzwischen geschlossen
   updateDialog.value = { ...d, phase: "laeuft" };
   const r = await updatePlattform.installieren(d.fund);

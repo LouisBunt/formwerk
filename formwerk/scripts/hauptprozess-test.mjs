@@ -101,6 +101,7 @@ function attrappe({ nutzer, sperreFrei = true, lastMs = 0, gepackt = false, scha
     restore() { this.minimiert = false; this.log.push("restore"); }
     show() { this.log.push("show"); }
     focus() { this.log.push("focus"); }
+    close() { this.log.push("close"); }
     static getAllWindows() { return fenster.filter((f) => !f.zerstoert); }
   }
   const pfade = { userData: nutzer };
@@ -111,6 +112,7 @@ function attrappe({ nutzer, sperreFrei = true, lastMs = 0, gepackt = false, scha
     getPath(name) { return pfade[name] ?? nutzer; },
     requestSingleInstanceLock() { aufrufe.push("lock"); return sperreFrei; },
     quit() { aufrufe.push("quit"); beendet(); },
+    relaunch(o) { aufrufe.push(`relaunch:${JSON.stringify(o?.args ?? [])}`); },
     whenReady() { aufrufe.push("whenReady"); return new Promise((ok) => (bereit = ok)); },
     on(name, f) { ereignisse.on(name, f); return app; },
     emit: (name, ...a) => ereignisse.emit(name, ...a),
@@ -142,6 +144,8 @@ function attrappe({ nutzer, sperreFrei = true, lastMs = 0, gepackt = false, scha
 
 // main.cjs liest die Umgebung beim Laden – je Fall frisch laden
 // optionen.argv: process.argv beim Laden (Projekt bzw. Plugin-Paket aus der Befehlszeile)
+// Fenster-Argumente ohne die Sprache (1.3: immer dabei, eigener Test unten)
+const fensterArgs = (a) => a.fenster[0].optionen.webPreferences.additionalArguments.filter((x) => !x.startsWith("--formwerk-sprache="));
 async function mainStarten(env, { argv, ...optionen } = {}) {
   const alt = { ...process.env };
   const altArgv = process.argv;
@@ -182,7 +186,8 @@ await test("Testmodus: setPath vor der Einzelinstanz-Sperre, dann erst whenReady
   assert.equal(a.fenster.length, 1);
   assert.equal(a.fenster[0].url, "app://bundle/formwerk2.html");
   assert.equal(a.fenster[0].optionen.webPreferences.backgroundThrottling, false);
-  assert.deepEqual(a.fenster[0].optionen.webPreferences.additionalArguments, ["--formwerk-test"]);
+  assert.deepEqual(fensterArgs(a), ["--formwerk-test"]);
+  assert.ok(a.fenster[0].optionen.webPreferences.additionalArguments.includes("--formwerk-sprache=de"), "Testmodus: das Fenster bekommt Deutsch mit");
   await beenden(a);
 });
 
@@ -191,15 +196,15 @@ await test("Kern-Kennung: das Fenster bekommt die ersten 12 Zeichen der Bau-Kenn
   try {
     kennungInhalt = JSON.stringify({ kennung });
     const a = await mainStarten({});
-    assert.deepEqual(a.fenster[0].optionen.webPreferences.additionalArguments, ["--formwerk-kern=0123456789ab"]);
+    assert.deepEqual(fensterArgs(a), ["--formwerk-kern=0123456789ab"]);
     await beenden(a);
     const ohne = await mainStarten({ FORMWERK_OHNE_NATIV: "1" });
-    assert.deepEqual(ohne.fenster[0].optionen.webPreferences.additionalArguments, ["--formwerk-ohne-nativ"], "WASM-Kern: keine Kennung");
+    assert.deepEqual(fensterArgs(ohne), ["--formwerk-ohne-nativ"], "WASM-Kern: keine Kennung");
     await beenden(ohne);
     for (const murks of ["{", JSON.stringify({ kennung: "kurz" }), JSON.stringify({ kennung: 5 }), JSON.stringify({ kennung: `${kennung}"; x` })]) {
       kennungInhalt = murks;
       const m = await mainStarten({});
-      assert.deepEqual(m.fenster[0].optionen.webPreferences.additionalArguments, [], `unlesbare Begleitdatei: ${murks.slice(0, 20)}`);
+      assert.deepEqual(fensterArgs(m), [], `unlesbare Begleitdatei: ${murks.slice(0, 20)}`);
       await beenden(m);
     }
   } finally {
@@ -209,11 +214,11 @@ await test("Kern-Kennung: das Fenster bekommt die ersten 12 Zeichen der Bau-Kenn
 
 await test("Ohne Chromium-Sandbox gestartet (--no-sandbox wie vom AppImage ohne Nutzer-Namensräume, oder ELECTRON_DISABLE_SANDBOX): ein Eintrag im Protokoll und das Fenster-Argument für Hilfe → Über – mit Sandbox nichts davon", async () => {
   const mit = await mainStarten({});
-  assert.deepEqual(mit.fenster[0].optionen.webPreferences.additionalArguments, [], "mit Sandbox");
+  assert.deepEqual(fensterArgs(mit), [], "mit Sandbox");
   await beenden(mit);
   for (const [env, schalter] of [[{}, ["no-sandbox"]], [{ ELECTRON_DISABLE_SANDBOX: "1" }, []]]) {
     const a = await mainStarten(env, { schalter });
-    assert.deepEqual(a.fenster[0].optionen.webPreferences.additionalArguments, ["--formwerk-ohne-sandbox"], JSON.stringify(env));
+    assert.deepEqual(fensterArgs(a), ["--formwerk-ohne-sandbox"], JSON.stringify(env));
     const log = join(a.app.getPath("userData"), "formwerk.log");
     await warten(() => existsSync(log) && readFileSync(log, "utf8").includes("[sandbox]"), "Eintrag im Protokoll");
     assert.match(readFileSync(log, "utf8"), /\[sandbox\] Formwerk läuft ohne Chromium-Sandbox/);
@@ -226,7 +231,7 @@ await test("Normalbetrieb: Startseite 2.0, Fernsteuerung an → keine Hintergrun
   assert.deepEqual(a.aufrufe, ["lock", "whenReady"]);
   assert.equal(a.fenster[0].url, "app://bundle/formwerk2.html");
   assert.equal(a.fenster[0].optionen.webPreferences.backgroundThrottling, false);
-  assert.deepEqual(a.fenster[0].optionen.webPreferences.additionalArguments, []);
+  assert.deepEqual(fensterArgs(a), []);
   await beenden(a);
 });
 
@@ -1245,6 +1250,48 @@ await test("Speichern nur als Projekt oder Export: ein fester Pfad braucht eine 
   } finally {
     rmSync(geteilt, { force: true });
   }
+  await beenden(a);
+});
+
+await test("Neustart für die Sprache: erst beim echten Beenden (will-quit), nur einmal, und nicht, wenn der Nutzer die Nachfrage zum Ungespeicherten abbricht", async () => {
+  const a = await mainStarten({});
+  const neustarts = () => a.aufrufe.filter((x) => x.startsWith("relaunch")).length;
+  assert.deepEqual(await ipc(a, "app-neustart"), { ok: true });
+  await ipc(a, "app-neustart"); // doppelt geklickt
+  assert.equal(neustarts(), 0, "noch nicht beendet – kein Neustart geplant");
+  a.app.emit("will-quit", { preventDefault() {} });
+  assert.equal(neustarts(), 1, "beim Beenden genau einmal");
+  // Abgebrochen: die Oberfläche meldet es, beim nächsten Beenden startet nichts neu
+  await ipc(a, "app-neustart");
+  a.angemeldet.ipcOn["schliessen-abgebrochen"](EIGEN);
+  a.app.emit("will-quit", { preventDefault() {} });
+  assert.equal(neustarts(), 1, "nach abgebrochener Nachfrage kein Neustart");
+  // Fremde Seiten dürfen den Neustart weder planen noch abbrechen
+  await assert.rejects(async () => a.angemeldet.ipc["app-neustart"]({ senderFrame: { url: "https://fremd.example/", parent: null } }), /fremder Seite/);
+  await beenden(a);
+});
+
+await test("Weitere Exportdateien (speichern-neu) prüfen wie „speichern“: nur Exportendungen, absolut, ohne Steuerzeichen, nie in Formwerks eigenen Ordnern oder unter /proc, /sys, /dev – vorhandene Namen bekommen eine Nummer", async () => {
+  const a = await mainStarten({});
+  const nutzer = a.app.getPath("userData");
+  const o = neuerOrdner("formwerk-speichern-neu-");
+  const grund = (pfad) => ipc(a, "speichern-neu", pfad, bytes("fremd")).then(() => null, (e) => String(e?.message ?? e));
+  for (const name of ["lauf.sh", "x.desktop", ".bashrc", "teil.stl.sh", "notiz.txt", "ohne"])
+    assert.match(await grund(join(o, name)) ?? "angenommen", /wurde nicht gespeichert: Formwerk speichert hier nur/, name);
+  assert.match(await grund("teil.stl") ?? "angenommen", /Absoluter Speicherpfad erforderlich/);
+  assert.match(await grund(42) ?? "angenommen", /Absoluter Speicherpfad erforderlich/);
+  for (const p of [join(o, "a\nb.stl"), join(o, "x.stl\u0000.sh")]) assert.match(await grund(p) ?? "angenommen", /^Pfad enthält Steuerzeichen/, JSON.stringify(p));
+  for (const unter of ["autosave", "sitzung-2"]) mkdirSync(join(nutzer, unter), { recursive: true });
+  symlinkSync(join(nutzer, "autosave"), join(o, "verweis"));
+  for (const p of [join(nutzer, "autosave", "teil.stl"), join(nutzer, "sitzung-2", "teil.stl"), join(o, "verweis", "teil.stl")])
+    assert.match(await grund(p) ?? "angenommen", /der Ordner gehört Formwerk selbst/, p);
+  for (const p of ["/proc/self/x.stl", "/sys/x.stl"]) assert.match(await grund(p) ?? "angenommen", /unter \/proc, \/sys und \/dev speichert Formwerk nichts/, p);
+  assert.deepEqual(readdirSync(o), ["verweis"], "nichts angelegt");
+  assert.deepEqual(readdirSync(join(nutzer, "autosave")), [], "nichts in Formwerks Ordner");
+  // Erlaubt: neue Datei, ein vorhandener Name bekommt eine Nummer (nie überschrieben)
+  assert.equal(await ipc(a, "speichern-neu", join(o, "teil.stl"), bytes("eins")), join(o, "teil.stl"));
+  assert.equal(await ipc(a, "speichern-neu", join(o, "teil.stl"), bytes("zwei")), join(o, "teil (2).stl"));
+  assert.equal(text(join(o, "teil.stl")), "eins");
   await beenden(a);
 });
 

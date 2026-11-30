@@ -12,10 +12,11 @@ import { schalenVereinen, type ZerlegerErgebnis, zerlegenRechnen } from "../zerl
 import type { ZerlegerPlan } from "../zerleger/plan.ts";
 import type { UmwandelnOptionen } from "../umwandeln/analyse.ts";
 import { type UmwandelnErgebnis, umwandelnRechnen } from "../umwandeln/rechnen.ts";
+import { tr } from "../sprache/sprache.ts";
 
 // Die Werkstatt behält ihr Wort, „Geführt“ sagt es in Alltagssprache (befehle/fassung.ts) – der Wächter für die
 // Alltagssprache liest diese Konstante nicht
-const WERKSTATT_TEXTE = { unbekannt: (art: string) => `Unbekannte Netz-Anfrage: ${art}` } as const;
+const WERKSTATT_TEXTE = { unbekannt: (art: string) => tr`Unbekannte Netz-Anfrage: ${art}` } as const;
 
 export interface NetzAnfragen {
   // Dreiecke übernehmen: exakt verschweißen, aufräumen, prüfen. Ohne indizes: Dreieckssuppe.
@@ -116,5 +117,5 @@ export async function ausfuehren<A extends NetzArt>(
       return fertig<"umwandeln">(umwandelnRechnen(a.netz, { ...a.optionen, fortschritt }));
     }
   }
-  throw new Error(inGefuehrt() ? `Unbekannte Anfrage an die Rechnung mit STL-Teilen: ${String(art)}` : WERKSTATT_TEXTE.unbekannt(String(art)));
+  throw new Error(inGefuehrt() ? tr`Unbekannte Anfrage an die Rechnung mit STL-Teilen: ${String(art)}` : WERKSTATT_TEXTE.unbekannt(String(art)));
 }

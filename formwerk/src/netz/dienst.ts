@@ -12,6 +12,7 @@
 import type { NetzAnfragen, NetzArt, NetzErgebnisse } from "./logik.ts";
 import { inGefuehrt } from "../befehle/fassung.ts";
 import { fehlerAusDaten, NetzFehler, type NetzFehlerDaten } from "./typen.ts";
+import { tr, workerName } from "../sprache/sprache.ts";
 
 export type NetzFortschritt = (anteil: number, text: string) => void;
 export interface NetzAnfrageOptionen {
@@ -30,8 +31,8 @@ export const netzZaehler = { anfragen: 0, offen: 0, neustarts: 0 }; // für Test
 // Werkstatt, Werkbank und Klassisch behalten ihre Wörter, „Geführt“ sagt es in Alltagssprache (befehle/fassung.ts). Die
 // Werkstatt-Texte stehen hier gesammelt – der Wächter für die Alltagssprache liest diese Konstante nicht.
 const WERKSTATT_TEXTE = {
-  absturz: (grund: string) => `Netz-Kern abgestürzt: ${grund || "Worker-Fehler"}`,
-  unlesbar: "Netz-Kern: Nachricht nicht lesbar",
+  absturz: (grund: string) => tr`Netz-Kern abgestürzt: ${grund || tr("Worker-Fehler")}`,
+  unlesbar: tr("Netz-Kern: Nachricht nicht lesbar"),
 } as const;
 
 class WorkerDienst implements NetzDienst {
@@ -41,7 +42,7 @@ class WorkerDienst implements NetzDienst {
 
   private holen(): Worker {
     if (this.worker) return this.worker;
-    const w = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
+    const w = new Worker(new URL("./worker.ts", import.meta.url), { type: "module", name: workerName("netz") });
     w.onmessage = (ev: MessageEvent<Antwort>) => {
       if ("fortschritt" in ev.data) {
         const { fortschritt, text } = ev.data;
@@ -63,8 +64,8 @@ class WorkerDienst implements NetzDienst {
         x.ablehnen(f);
       }
     };
-    w.onerror = (ev) => this.neustart(new NetzFehler("unbekannt", inGefuehrt() ? `Die Rechnung mit STL-Teilen ist abgestürzt: ${ev.message || "Fehler im Hintergrundprozess"}` : WERKSTATT_TEXTE.absturz(ev.message), { reparierbar: false }));
-    w.onmessageerror = () => this.neustart(new NetzFehler("unbekannt", inGefuehrt() ? "Die Rechnung mit STL-Teilen hat eine unlesbare Antwort geliefert" : WERKSTATT_TEXTE.unlesbar, { reparierbar: false }));
+    w.onerror = (ev) => this.neustart(new NetzFehler("unbekannt", inGefuehrt() ? tr`Die Rechnung mit STL-Teilen ist abgestürzt: ${ev.message || tr("Fehler im Hintergrundprozess")}` : WERKSTATT_TEXTE.absturz(ev.message), { reparierbar: false }));
+    w.onmessageerror = () => this.neustart(new NetzFehler("unbekannt", inGefuehrt() ? tr("Die Rechnung mit STL-Teilen hat eine unlesbare Antwort geliefert") : WERKSTATT_TEXTE.unlesbar, { reparierbar: false }));
     this.worker = w;
     return w;
   }
@@ -88,7 +89,7 @@ class WorkerDienst implements NetzDienst {
     this.worker?.terminate();
     this.worker = null;
     netzZaehler.neustarts++;
-    x.ablehnen(new NetzFehler("abgebrochen", "Abgebrochen", { reparierbar: false }));
+    x.ablehnen(new NetzFehler("abgebrochen", tr("Abgebrochen"), { reparierbar: false }));
     netzZaehler.offen = this.wartend.size;
     if (this.wartend.size) {
       const w = this.holen();
@@ -97,7 +98,7 @@ class WorkerDienst implements NetzDienst {
   }
 
   anfrage<A extends NetzArt>(art: A, daten: NetzAnfragen[A], o: NetzAnfrageOptionen = {}): Promise<NetzErgebnisse[A]> {
-    if (o.signal?.aborted) return Promise.reject(new NetzFehler("abgebrochen", "Abgebrochen", { reparierbar: false }));
+    if (o.signal?.aborted) return Promise.reject(new NetzFehler("abgebrochen", tr("Abgebrochen"), { reparierbar: false }));
     const id = this.naechste++;
     netzZaehler.anfragen++;
     return new Promise<NetzErgebnisse[A]>((erfuellen, ablehnen) => {
@@ -117,11 +118,11 @@ class WorkerDienst implements NetzDienst {
 function direktDienst(): NetzDienst {
   return {
     async anfrage(art, daten, o = {}) {
-      if (o.signal?.aborted) throw new NetzFehler("abgebrochen", "Abgebrochen", { reparierbar: false });
+      if (o.signal?.aborted) throw new NetzFehler("abgebrochen", tr("Abgebrochen"), { reparierbar: false });
       netzZaehler.anfragen++;
       const [{ ausfuehren }, { manifoldLaden }] = await Promise.all([import("./logik.ts"), import("./manifold.ts")]);
       const fortschritt = (anteil: number, text: string) => {
-        if (o.signal?.aborted) throw new NetzFehler("abgebrochen", "Abgebrochen", { reparierbar: false });
+        if (o.signal?.aborted) throw new NetzFehler("abgebrochen", tr("Abgebrochen"), { reparierbar: false });
         try {
           o.fortschritt?.(anteil, text);
         } catch {

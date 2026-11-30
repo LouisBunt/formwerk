@@ -3,8 +3,9 @@
 import { useEffect, useState } from "preact/hooks";
 import { leistung, type Leistungsdaten } from "../../diagnose/leistung.ts";
 import { einstellungen } from "../../zustand/einstellungen.ts";
+import { gebiet, tr } from "../../sprache/sprache.ts";
 
-const z = (v: number, s = 1) => v.toLocaleString("de-DE", { minimumFractionDigits: s, maximumFractionDigits: s });
+const z = (v: number, s = 1) => v.toLocaleString(gebiet(), { minimumFractionDigits: s, maximumFractionDigits: s });
 
 export function LeistungsHud() {
   const an = einstellungen.value.leistungsHud;
@@ -20,15 +21,15 @@ export function LeistungsHud() {
   return (
     <div class="hud leistungs-hud" data-testid="leistungs-hud">
       <div class={knapp ? "warn" : ""}>
-        <b>{z(d.fps, 0)}</b> fps · Bild {z(d.bildMs.median)} / p95 {z(d.bildMs.p95)} ms
+        <b>{z(d.fps, 0)}</b> {tr("fps · Bild")} {z(d.bildMs.median)} / p95 {z(d.bildMs.p95)} ms
       </div>
       <div>
-        {d.zeichenaufrufe} Aufrufe · {d.dreiecke.toLocaleString("de-DE")} Dreiecke
+        {d.zeichenaufrufe} {tr("Aufrufe ·")} {d.dreiecke.toLocaleString(gebiet())} {tr("Dreiecke")}
       </div>
       <div>
-        Kern {d.kern.letzte ? `${d.kern.letzte.art} ${z(d.kern.letzte.ms, 0)} ms` : "–"} · p95 {z(d.kern.p95, 0)} ms
+        {tr("Kern")} {d.kern.letzte ? `${d.kern.letzte.art} ${z(d.kern.letzte.ms, 0)} ms` : "–"} · p95 {z(d.kern.p95, 0)} ms
       </div>
-      {d.speicherMb !== null && <div>JS-Speicher {z(d.speicherMb, 0)} MB</div>}
+      {d.speicherMb !== null && <div>{tr("JS-Speicher")} {z(d.speicherMb, 0)} MB</div>}
     </div>
   );
 }

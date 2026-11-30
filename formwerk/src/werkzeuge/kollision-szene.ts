@@ -18,6 +18,7 @@ import type { Handle, KernV2, Matrix4, Vec3 } from "../kern2/protokoll.ts";
 import type { Szene, SzObjekt } from "../szene/szene.ts";
 import { anwenden, istEins } from "./mathe.ts";
 import { sicherFreigeben } from "./werkzeugbau.ts";
+import { gebiet, tr } from "../sprache/sprache.ts";
 
 type Teil = Extract<SzObjekt, { art: "koerper" | "netz" }>;
 export const istPruefbar = (o: SzObjekt | undefined): o is Teil => o?.art === "koerper" || o?.art === "netz";
@@ -182,7 +183,7 @@ export async function kollisionenSzene(s: Szene, a: KollisionsAuftrag, r: Kollis
   // Hüllen nur für Teile im Umfang („Auswahl untereinander“ in einer großen Szene fragt nicht jedes Teil ab)
   const imUmfang = umfang.art === "alle" ? null : new Set(umfang.art === "liste" ? umfang.ids : [...umfang.a, ...umfang.b]);
   const teile = imUmfang ? alleTeile.filter((o) => imUmfang.has(o.id)) : alleTeile;
-  r.fortschritt?.(0, `Hüllen von ${teile.length} Teilen`);
+  r.fortschritt?.(0, tr`Hüllen von ${teile.length} Teilen`);
   const boxen: HuellEintrag[] = [];
   for (const o of teile) {
     weiter();
@@ -197,7 +198,7 @@ export async function kollisionenSzene(s: Szene, a: KollisionsAuftrag, r: Kollis
   const koerper: KollisionsKoerper[] = [];
   for (const [nr, id] of brauchen.entries()) {
     weiter();
-    if (nr % 8 === 0) r.fortschritt?.((0.25 * nr) / Math.max(1, brauchen.length), `Netze ${nr}/${brauchen.length}`);
+    if (nr % 8 === 0) r.fortschritt?.((0.25 * nr) / Math.max(1, brauchen.length), tr`Netze ${nr}/${brauchen.length}`);
     const o = s.objekte.get(id) as Teil;
     const netz = o.art === "netz" ? { positionen: o.netz.positionen, indizes: o.netz.indizes, toleranz: 0 } : await feinesNetzVon(kern, o.handle);
     koerper.push({ id, netz, ...(!istEins(o.platzierung as Matrix4) && { matrix: o.platzierung as Matrix4 }), ...(o.gruppe !== undefined && { gruppe: o.gruppe }), ...(o.gesperrt && { gesperrt: true }) });
@@ -242,7 +243,7 @@ export async function kollisionenSzene(s: Szene, a: KollisionsAuftrag, r: Kollis
       for (const [nr, f] of liste.entries()) {
         weiter();
         if (nr >= EXAKT_MAX) break;
-        if (nr % 4 === 0) r.fortschritt?.(0.8 + (0.2 * nr) / Math.max(1, Math.min(EXAKT_MAX, liste.length)), `Kern bestätigt ${nr}/${Math.min(EXAKT_MAX, liste.length)}`);
+        if (nr % 4 === 0) r.fortschritt?.(0.8 + (0.2 * nr) / Math.max(1, Math.min(EXAKT_MAX, liste.length)), tr`Kern bestätigt ${nr}/${Math.min(EXAKT_MAX, liste.length)}`);
         // Scheitert der Kern an einem Paar (kaputte Form, Boolean geht nicht), bleibt es beim Netz – ein Abbruch nicht
         try {
           const ha = await welt(s.objekte.get(f.a) as Extract<SzObjekt, { art: "koerper" }>);
@@ -283,27 +284,27 @@ export async function kollisionenSzene(s: Szene, a: KollisionsAuftrag, r: Kollis
 
 // ── Text (Export, Meldung) ───────────────────────────────────────────────────────────────────────────────
 
-const teileText = (n: number) => `${n} ${n === 1 ? "Teil" : "Teile"}`;
-const paareText = (n: number) => `${n} ${n === 1 ? "nahes Paar" : "nahe Paare"}`;
+const teileText = (n: number) => `${n} ${n === 1 ? tr("Teil") : tr("Teile")}`;
+const paareText = (n: number) => `${n} ${n === 1 ? tr("nahes Paar") : tr("nahe Paare")}`;
 // gerundet ohne „-0“ (Kern-Hüllen liegen oft um 1e-15 neben der Null)
-const zahl = (v: number, stellen = 3) => (Math.round(v * 10 ** stellen) / 10 ** stellen || 0).toLocaleString("de-DE", { maximumFractionDigits: stellen });
+const zahl = (v: number, stellen = 3) => (Math.round(v * 10 ** stellen) / 10 ** stellen || 0).toLocaleString(gebiet(), { maximumFractionDigits: stellen });
 const punktText = (p: Vec3) => `(${p.map((x) => zahl(x)).join("; ")})`;
 
 /** Eine Zeile je Befund, ohne Kopf: „Kollision „A“ – „B“: Volumen 12,5 mm³ · Tiefe 0,5 mm“. */
 export function befundZeile(b: KollisionsBefund): string {
   const paar = `„${b.aName}“ – „${b.bName}“`;
-  if (b.art === "kollision") return `Kollision ${paar}: ${b.volumen !== undefined ? `Volumen ${zahl(b.volumen, 2)} mm³ · ` : ""}Tiefe ${zahl(b.tiefe ?? 0)} mm${b.exakt ? "" : " (Netz)"}`;
-  return `Zu nah ${paar}: Abstand ${zahl(b.abstand)} mm${b.exakt ? "" : " (Netz)"}`;
+  if (b.art === "kollision") return tr`Kollision ${paar}: ${b.volumen !== undefined ? tr`Volumen ${zahl(b.volumen, 2)} mm³ · ` : ""}Tiefe ${zahl(b.tiefe ?? 0)} mm${b.exakt ? "" : tr(" (Netz)")}`;
+  return tr`Zu nah ${paar}: Abstand ${zahl(b.abstand)} mm${b.exakt ? "" : tr(" (Netz)")}`;
 }
 
 export function zusammenfassung(r: KollisionsBericht): string {
   const k0 = r.befunde.filter((b) => b.art === "kollision").length, n0 = r.befunde.length - k0;
-  const teile = [k0 === 0 && n0 === 0 ? "Keine Kollision" : [k0 && `${k0} ${k0 === 1 ? "Kollision" : "Kollisionen"}`, n0 && `${n0} zu nah`].filter(Boolean).join(", ")];
+  const teile = [k0 === 0 && n0 === 0 ? tr("Keine Kollision") : [k0 && `${k0} ${k0 === 1 ? tr("Kollision") : tr("Kollisionen")}`, n0 && tr`${n0} zu nah`].filter(Boolean).join(", ")];
   teile.push(`${teileText(r.koerper)}, ${paareText(r.paare)}`);
-  if (r.beruehrungen) teile.push(`${r.beruehrungen} ${r.beruehrungen === 1 ? "Berührung" : "Berührungen"} ausgenommen`);
+  if (r.beruehrungen) teile.push(tr`${r.beruehrungen} ${r.beruehrungen === 1 ? tr("Berührung") : tr("Berührungen")} ausgenommen`);
   const aus = r.ausgelassen.gruppe + r.ausgelassen.gesperrt;
-  if (aus) teile.push(`${aus} Paare ausgelassen (Gruppe/gesperrt)`);
-  if (r.unsicher) teile.push(`${r.unsicher} ${r.unsicher === 1 ? "knappes Paar" : "knappe Paare"} ohne Kern-Bestätigung`);
+  if (aus) teile.push(tr`${aus} Paare ausgelassen (Gruppe/gesperrt)`);
+  if (r.unsicher) teile.push(tr`${r.unsicher} ${r.unsicher === 1 ? tr("knappes Paar") : tr("knappe Paare")} ohne Kern-Bestätigung`);
   return teile.join(" · ");
 }
 
@@ -311,18 +312,18 @@ export function zusammenfassung(r: KollisionsBericht): string {
  *  Punktpaar – höchstens `max` Befunde (Fern: wie die strukturierte Liste), der Rest als „… n weitere“. */
 export function berichtText(r: KollisionsBericht, o: { titel?: string; ab?: number; max?: number } = {}): string {
   const a = r.auftrag, u = r.umfang;
-  const umfang = u.art === "alle" ? "alles gegen alles" : u.art === "liste" ? `${teileText(u.ids.length)} untereinander` : `${u.a.length} gegen ${teileText(u.b.length)}`;
+  const umfang = u.art === "alle" ? tr("alles gegen alles") : u.art === "liste" ? tr`${teileText(u.ids.length)} untereinander` : tr`${u.a.length} gegen ${teileText(u.b.length)}`;
   const z = [
-    o.titel ?? "Formwerk – Kollisionen",
-    `Umfang: ${umfang} · Mindestabstand ${zahl(a.mindestabstand)} mm · Berührtoleranz ${zahl(a.toleranz)} mm · ${a.exakt ? "exakt mit dem Kern bestätigt" : "nur Netz"}`,
+    o.titel ?? tr("Formwerk – Kollisionen"),
+    tr`Umfang: ${umfang} · Mindestabstand ${zahl(a.mindestabstand)} mm · Berührtoleranz ${zahl(a.toleranz)} mm · ${a.exakt ? tr("exakt mit dem Kern bestätigt") : tr("nur Netz")}`,
     zusammenfassung(r),
     "",
   ];
   const ab = o.ab ?? 0, max = o.max ?? r.befunde.length;
   r.befunde.slice(ab, ab + max).forEach((b, i) => {
     z.push(`${ab + i + 1}. ${befundZeile(b)}`);
-    z.push(b.art === "kollision" ? `   Bereich ${b.min ? `${punktText(b.min)} … ${punktText(b.max!)}` : "–"} · tiefste Stelle ${punktText(b.von)} → ${punktText(b.nach)}` : `   Punktpaar ${punktText(b.von)} → ${punktText(b.nach)}`);
+    z.push(b.art === "kollision" ? tr`   Bereich ${b.min ? `${punktText(b.min)} … ${punktText(b.max!)}` : "–"} · tiefste Stelle ${punktText(b.von)} → ${punktText(b.nach)}` : tr`   Punktpaar ${punktText(b.von)} → ${punktText(b.nach)}`);
   });
-  if (r.befunde.length > ab + max) z.push(`… ${r.befunde.length - ab - max} weitere`);
+  if (r.befunde.length > ab + max) z.push(tr`… ${r.befunde.length - ab - max} weitere`);
   return z.join("\n") + "\n";
 }

@@ -19,6 +19,7 @@ import { zellenBefehl } from "./bruecke.ts";
 import { type Erstwahl, erstwahl } from "./erstwahl-zustand.ts";
 import { konsoleSchreiben } from "./konsole.ts";
 import { pluginEntladen, pluginLaden, zelleVon, type ZellenPlugin } from "./wirt.ts";
+import { tr } from "../sprache/sprache.ts";
 
 interface Manifest {
   id: string;
@@ -149,7 +150,7 @@ async function startenAusRegal(regal: NonNullable<typeof pluginPlattform.regal>)
       fehlerSetzen(e.id, r.text);
       continue;
     }
-    await startenOderWarnen({ ...r.wert.plugin, mitgeliefert: r.wert.quelle === "mitgeliefert" }, "Plugin", ueberholt);
+    await startenOderWarnen({ ...r.wert.plugin, mitgeliefert: r.wert.quelle === "mitgeliefert" }, tr("Plugin"), ueberholt);
   }
   // Ohne brauchbare mitgelieferte im Regal: die aus dem Bündel – nur Ids, die das Regal nicht schon gültig kennt und
   // die nicht abgeschaltet sind
@@ -157,7 +158,7 @@ async function startenAusRegal(regal: NonNullable<typeof pluginPlattform.regal>)
     console.warn("Das Plugin-Regal liefert keine mitgelieferten Plugins – die aus dem Bündel laufen stattdessen.");
     const aus = await regal.pluginsAus();
     const bekannt = new Set([...eintraege.filter((e) => !e.ungueltig).map((e) => e.id), ...(aus.ok ? aus.wert : [])]);
-    for (const plugin of await gebuendelteZellen()) if (!bekannt.has(plugin.id)) await startenOderWarnen(plugin, "Mitgeliefertes Plugin");
+    for (const plugin of await gebuendelteZellen()) if (!bekannt.has(plugin.id)) await startenOderWarnen(plugin, tr("Mitgeliefertes Plugin"));
   }
 }
 
@@ -178,10 +179,10 @@ export function zellenPluginsStarten(): Promise<void> {
       // Reiner Browser (npm run web): ohne die app://zelle-…-Hosts startet keine Zelle – gleich sagen statt bis zur Frist
       // warten
       if (zellen.length) console.warn(`Zell-Plugins brauchen die Desktop-App – im Browser fehlen ${zellen.map((p) => `„${p.name}“`).join(", ")}.`);
-      for (const plugin of zellen) fehlerSetzen(plugin.id, "Zell-Plugins brauchen die Desktop-App");
+      for (const plugin of zellen) fehlerSetzen(plugin.id, tr("Zell-Plugins brauchen die Desktop-App"));
       return;
     }
-    for (const plugin of zellen) await startenOderWarnen(plugin, "Mitgeliefertes Plugin");
+    for (const plugin of zellen) await startenOderWarnen(plugin, tr("Mitgeliefertes Plugin"));
   })());
 }
 
@@ -204,32 +205,32 @@ function wennKeinBefehl(): Promise<void> {
   });
 }
 
-const alterStandText = (a: PluginInstalliert["alterStand"]) => (!a ? "" : a.papierkorb ? " – der bisherige Stand liegt im Papierkorb" : ` – der bisherige Stand liegt in ${a.ort}`);
+const alterStandText = (a: PluginInstalliert["alterStand"]) => (!a ? "" : a.papierkorb ? tr(" – der bisherige Stand liegt im Papierkorb") : tr` – der bisherige Stand liegt in ${a.ort}`);
 
 // Nach der Installation: laden (ersetzt eine laufende Fassung derselben Id) und melden
 async function paketErgebnis(r: RegalAntwort<PluginInstalliert | { abgebrochen: true }>): Promise<PluginInstalliert | null> {
   if (!r.ok) {
-    meldung.value = { text: `Plugin nicht installiert: ${r.text}`, art: "fehler" };
+    meldung.value = { text: tr`Plugin nicht installiert: ${r.text}`, art: "fehler" };
     return null;
   }
   if ("abgebrochen" in r.wert) return null;
   const neu = r.wert;
   const laeuft = aktiv.peek();
   // Das Warten selbst steckt in laden() (nur beim Ersetzen nötig – ein neues Plugin stört keinen Befehl)
-  if (laeuft && zelleVon(neu.id)) meldung.value = { text: `Plugin „${neu.name}“ ${neu.version} ist installiert – es startet, sobald „${laeuft.name}“ beendet ist`, art: "info" };
+  if (laeuft && zelleVon(neu.id)) meldung.value = { text: tr`Plugin „${neu.name}“ ${neu.version} ist installiert – es startet, sobald „${laeuft.name}“ beendet ist`, art: "info" };
   const regal = pluginPlattform.regal;
   const gelesen = regal ? await regal.pluginLesen(neu.id) : null;
   try {
-    if (!gelesen?.ok) throw new Error(gelesen ? gelesen.text : "kein Plugin-Regal");
+    if (!gelesen?.ok) throw new Error(gelesen ? gelesen.text : tr("kein Plugin-Regal"));
     await laden({ ...gelesen.wert.plugin, mitgeliefert: gelesen.wert.quelle === "mitgeliefert" });
     fehlerSetzen(neu.id, null);
   } catch (e) {
     fehlerSetzen(neu.id, text(e));
-    meldung.value = { text: `Plugin „${neu.name}“ ist installiert, startet aber nicht: ${text(e)}`, art: "fehler" };
+    meldung.value = { text: tr`Plugin „${neu.name}“ ist installiert, startet aber nicht: ${text(e)}`, art: "fehler" };
     void regalNeuLaden();
     return null;
   }
-  meldung.value = { text: `Plugin „${neu.name}“ ${neu.version} ${neu.ersetzt ? "ersetzt" : "installiert"} – steht im Katalog${alterStandText(neu.alterStand)}`, art: "info" };
+  meldung.value = { text: tr`Plugin „${neu.name}“ ${neu.version} ${neu.ersetzt ? "ersetzt" : "installiert"} – steht im Katalog${alterStandText(neu.alterStand)}`, art: "info" };
   void regalNeuLaden();
   return neu;
 }
@@ -238,11 +239,11 @@ async function paketErgebnis(r: RegalAntwort<PluginInstalliert | { abgebrochen: 
 export async function paketInstallieren(pfad: string): Promise<PluginInstalliert | null> {
   const regal = pluginPlattform.regal;
   if (!regal) {
-    meldung.value = { text: "Plugins lassen sich nur in der Desktop-App installieren", art: "fehler" };
+    meldung.value = { text: tr("Plugins lassen sich nur in der Desktop-App installieren"), art: "fehler" };
     return null;
   }
   if (!pfad) {
-    meldung.value = { text: "Das Plugin-Paket hat keinen Pfad – aus dem Dateimanager ziehen oder in ~/Formwerk/Plugins legen", art: "fehler" };
+    meldung.value = { text: tr("Das Plugin-Paket hat keinen Pfad – aus dem Dateimanager ziehen oder in ~/Formwerk/Plugins legen"), art: "fehler" };
     return null;
   }
   return paketErgebnis(await regal.pluginInstallieren(pfad));
@@ -268,23 +269,23 @@ export async function pluginUmschalten(e: PluginEintrag, an: boolean): Promise<b
   if (!regal) return false;
   const r = await regal.pluginSchalten(e.id, an);
   if (!r.ok) {
-    meldung.value = { text: `„${e.name}“ lässt sich nicht ${an ? "einschalten" : "ausschalten"}: ${r.text}`, art: "fehler" };
+    meldung.value = { text: tr`„${e.name}“ lässt sich nicht ${an ? "einschalten" : "ausschalten"}: ${r.text}`, art: "fehler" };
     return false;
   }
   let ok = true;
   const ueberholt = auftrag(e.id);
   if (an) {
     const g = await regal.pluginLesen(e.id);
-    if (g.ok) ok = (await startenOderWarnen({ ...g.wert.plugin, mitgeliefert: g.wert.quelle === "mitgeliefert" }, "Plugin", ueberholt)) !== false;
+    if (g.ok) ok = (await startenOderWarnen({ ...g.wert.plugin, mitgeliefert: g.wert.quelle === "mitgeliefert" }, tr("Plugin"), ueberholt)) !== false;
     else {
       ok = false;
       fehlerSetzen(e.id, g.text);
     }
-    meldung.value = ok ? { text: `„${e.name}“ ist an – steht im Katalog`, art: "info" } : { text: `„${e.name}“ ist an, startet aber nicht: ${fehlerVon(e.id)}`, art: "fehler" };
+    meldung.value = ok ? { text: tr`„${e.name}“ ist an – steht im Katalog`, art: "info" } : { text: tr`„${e.name}“ ist an, startet aber nicht: ${fehlerVon(e.id)}`, art: "fehler" };
   } else {
     await entladen(e.id);
     fehlerSetzen(e.id, null);
-    meldung.value = { text: `„${e.name}“ ist aus – seine Objekte bleiben, sind aber nur lesbar, bis es wieder an ist`, art: "info" };
+    meldung.value = { text: tr`„${e.name}“ ist aus – seine Objekte bleiben, sind aber nur lesbar, bis es wieder an ist`, art: "info" };
   }
   await regalNeuLaden();
   return ok;
@@ -298,7 +299,7 @@ export async function pluginEntfernen(e: PluginEintrag): Promise<boolean> {
   auftrag(e.id); // wartendes Neuladen verfällt
   const r = await regal.pluginEntfernen(e.id);
   if (!r.ok) {
-    meldung.value = { text: `„${e.name}“ lässt sich nicht entfernen: ${r.text}`, art: "fehler" };
+    meldung.value = { text: tr`„${e.name}“ lässt sich nicht entfernen: ${r.text}`, art: "fehler" };
     return false;
   }
   await entladen(e.id);
@@ -310,7 +311,7 @@ export async function pluginEntfernen(e: PluginEintrag): Promise<boolean> {
   const rest = tasten.filter((t) => !befehle.includes(t.befehl) && !t.befehl.startsWith(praefix));
   if (rest.length !== tasten.length) tastenSetzen(rest);
   const a = r.wert.alterStand;
-  meldung.value = { text: `Plugin „${e.name}“ entfernt – der Ordner liegt ${a.papierkorb ? "im Papierkorb" : `in ${a.ort}`}`, art: "info" };
+  meldung.value = { text: tr`Plugin „${e.name}“ entfernt – der Ordner liegt ${a.papierkorb ? tr("im Papierkorb") : `in ${a.ort}`}`, art: "info" };
   await regalNeuLaden();
   return true;
 }
@@ -319,7 +320,7 @@ export async function pluginEntfernen(e: PluginEintrag): Promise<boolean> {
 export async function paketWaehlen(): Promise<PluginInstalliert | null> {
   const regal = pluginPlattform.regal;
   if (!regal) {
-    meldung.value = { text: "Plugins lassen sich nur in der Desktop-App installieren", art: "fehler" };
+    meldung.value = { text: tr("Plugins lassen sich nur in der Desktop-App installieren"), art: "fehler" };
     return null;
   }
   return paketErgebnis(await regal.pluginPaketWaehlen());
@@ -330,7 +331,7 @@ export async function ordnerZeigen(id?: string): Promise<void> {
   const regal = pluginPlattform.regal;
   if (!regal) return;
   const r = await regal.pluginOrdnerZeigen(id);
-  if (!r.ok) meldung.value = { text: `Ordner lässt sich nicht zeigen: ${r.text}`, art: "fehler" };
+  if (!r.ok) meldung.value = { text: tr`Ordner lässt sich nicht zeigen: ${r.text}`, art: "fehler" };
 }
 
 // ── Autorenschleife: gespeichert im eigenen Editor → neu laden ──
@@ -346,7 +347,7 @@ async function geaendert(r: PluginGeaendert): Promise<void> {
   if (!regal) return;
   const ueberholt = auftrag(r.id); // vor dem ersten await: die Reihenfolge der Ereignisse zählt
   if (r.fehler) {
-    konsoleSchreiben(r.id, { art: "start", text: `Nicht lesbar: ${r.fehler}` });
+    konsoleSchreiben(r.id, { art: "start", text: tr`Nicht lesbar: ${r.fehler}` });
     fehlerSetzen(r.id, r.fehler);
     return void regalNeuLaden();
   }
@@ -368,7 +369,7 @@ async function geaendert(r: PluginGeaendert): Promise<void> {
       await zelle.codeTauschen(plugin.code);
       fehlerSetzen(r.id, null);
       pluginNeuGeladen(r.id);
-      meldung.value = { text: `„${plugin.name}“ neu geladen`, art: "info" };
+      meldung.value = { text: tr`„${plugin.name}“ neu geladen`, art: "info" };
       return;
     } catch (e) {
       // andere Erzeuger angemeldet (neue Parameter: kein Fehler) oder der neue Code startet nicht (der Grund steht
@@ -379,11 +380,11 @@ async function geaendert(r: PluginGeaendert): Promise<void> {
   }
   const warDa = angemeldetePlugins().some((p) => p.id === r.id);
   // Läuft ein Befehl, wartet das Neuladen auf sein Ende – sagen, dass es kommt
-  if (warDa && zelleVon(r.id) && aktiv.peek()) meldung.value = { text: `„${plugin.name}“ lädt neu, sobald der Befehl fertig ist`, art: "info" };
-  const ok = await startenOderWarnen(plugin, "Plugin", ueberholt);
+  if (warDa && zelleVon(r.id) && aktiv.peek()) meldung.value = { text: tr`„${plugin.name}“ lädt neu, sobald der Befehl fertig ist`, art: "info" };
+  const ok = await startenOderWarnen(plugin, tr("Plugin"), ueberholt);
   if (ok === null) return;
-  if (ok) meldung.value = { text: !warDa ? `„${plugin.name}“ geladen – steht im Katalog` : anders ? `„${plugin.name}“ neu geladen – neue Parameter oder Erzeuger` : `„${plugin.name}“ neu geladen`, art: "info" };
-  else meldung.value = { text: `„${plugin.name}“ startet nicht: ${fehlerVon(r.id)} – siehe Einstellungen → Plugins`, art: "fehler" };
+  if (ok) meldung.value = { text: !warDa ? tr`„${plugin.name}“ geladen – steht im Katalog` : anders ? tr`„${plugin.name}“ neu geladen – neue Parameter oder Erzeuger` : tr`„${plugin.name}“ neu geladen`, art: "info" };
+  else meldung.value = { text: tr`„${plugin.name}“ startet nicht: ${fehlerVon(r.id)} – siehe Einstellungen → Plugins`, art: "fehler" };
 }
 
 // ── Autorenschleife: Neues Plugin, Kopie zum Ändern, Teilen …, Code zeigen ──
@@ -393,13 +394,13 @@ async function angelegtLaden(r: RegalAntwort<{ id: string; name: string }>, was:
   const regal = pluginPlattform.regal;
   if (!regal) return false;
   if (!r.ok) {
-    meldung.value = { text: `${was} ging nicht: ${r.text}`, art: "fehler" };
+    meldung.value = { text: tr`${was} ging nicht: ${r.text}`, art: "fehler" };
     return false;
   }
   await regalNeuLaden();
   const g = await regal.pluginLesen(r.wert.id);
-  const ok = g.ok && (await startenOderWarnen({ ...g.wert.plugin, mitgeliefert: false }, "Plugin")) === true;
-  meldung.value = ok ? { text: `„${r.wert.name}“ liegt im Plugin-Ordner und steht im Katalog – plugin.js bearbeiten, Speichern lädt neu`, art: "info" } : { text: `„${r.wert.name}“ angelegt, startet aber nicht – siehe Konsole`, art: "fehler" };
+  const ok = g.ok && (await startenOderWarnen({ ...g.wert.plugin, mitgeliefert: false }, tr("Plugin"))) === true;
+  meldung.value = ok ? { text: tr`„${r.wert.name}“ liegt im Plugin-Ordner und steht im Katalog – plugin.js bearbeiten, Speichern lädt neu`, art: "info" } : { text: tr`„${r.wert.name}“ angelegt, startet aber nicht – siehe Konsole`, art: "fehler" };
   await regalNeuLaden();
   return ok;
 }
@@ -409,7 +410,7 @@ export async function pluginNeu(name: string): Promise<boolean> {
   const regal = pluginPlattform.regal;
   if (!regal) return false;
   const r = await regal.pluginNeu(name);
-  const ok = await angelegtLaden(r, "Neues Plugin");
+  const ok = await angelegtLaden(r, tr("Neues Plugin"));
   if (r.ok) void regal.pluginCodeZeigen(r.wert.id);
   return ok;
 }
@@ -419,7 +420,7 @@ export async function pluginKopieren(e: PluginEintrag): Promise<boolean> {
   const regal = pluginPlattform.regal;
   if (!regal) return false;
   const r = await regal.pluginKopieren(e.id);
-  const ok = await angelegtLaden(r, `Kopie von „${e.name}“`);
+  const ok = await angelegtLaden(r, tr`Kopie von „${e.name}“`);
   if (r.ok) void regal.pluginCodeZeigen(r.wert.id);
   return ok;
 }
@@ -429,14 +430,14 @@ export async function pluginTeilen(e: PluginEintrag): Promise<void> {
   const regal = pluginPlattform.regal;
   if (!regal) return;
   const r = await regal.pluginTeilen(e.id);
-  if (!r.ok) meldung.value = { text: `„${e.name}“ lässt sich nicht teilen: ${r.text}`, art: "fehler" };
-  else if (!("abgebrochen" in r.wert)) meldung.value = { text: `„${e.name}“ gespeichert: ${r.wert.datei} – ein Doppelklick darauf installiert es`, art: "info" };
+  if (!r.ok) meldung.value = { text: tr`„${e.name}“ lässt sich nicht teilen: ${r.text}`, art: "fehler" };
+  else if (!("abgebrochen" in r.wert)) meldung.value = { text: tr`„${e.name}“ gespeichert: ${r.wert.datei} – ein Doppelklick darauf installiert es`, art: "info" };
 }
 
 /** plugin.js eines selbst geholten Plugins im Dateimanager zeigen. */
 export async function codeZeigen(e: PluginEintrag): Promise<void> {
   const r = await pluginPlattform.regal?.pluginCodeZeigen(e.id);
-  if (r && !r.ok) meldung.value = { text: `Code lässt sich nicht zeigen: ${r.text}`, art: "fehler" };
+  if (r && !r.ok) meldung.value = { text: tr`Code lässt sich nicht zeigen: ${r.text}`, art: "fehler" };
 }
 
 // ── Erstwahl: beim ersten Start die Häkchenliste der mitgelieferten Plugins ──
@@ -485,7 +486,7 @@ async function wahlUebernehmen(e: Erstwahl, an: ReadonlySet<string>, mitMeldung:
     const angeboten = e.liste.map((x) => x.id);
     const r = await regal.pluginErstwahlSetzen(angeboten, angeboten.filter((id) => an.has(id)));
     if (!r.ok) {
-      meldung.value = { text: `Die Auswahl der Plugins ließ sich nicht merken: ${r.text}`, art: "fehler" };
+      meldung.value = { text: tr`Die Auswahl der Plugins ließ sich nicht merken: ${r.text}`, art: "fehler" };
       return;
     }
     const startetNicht: string[] = [];
@@ -500,15 +501,15 @@ async function wahlUebernehmen(e: Erstwahl, an: ReadonlySet<string>, mitMeldung:
         // Angeboten wird nur Mitgeliefertes – gelesen wird aber aus der ersten Quelle, die die Id hat: ist der Paketordner
         // inzwischen nicht lesbar, kommt ein gleichnamiges eigenes Plugin. Das darf nicht in den gemeinsamen Prozess.
         const plugin = g.ok ? { ...g.wert.plugin, mitgeliefert: g.wert.quelle === "mitgeliefert" } : null;
-        if (!plugin || (await startenOderWarnen(plugin, "Plugin", ueberholt)) === false) startetNicht.push(x.name);
+        if (!plugin || (await startenOderWarnen(plugin, tr("Plugin"), ueberholt)) === false) startetNicht.push(x.name);
       } else if (soll && Object.hasOwn(startFehler.peek(), x.id)) startetNicht.push(x.name); // an, aber der Start scheiterte
     }
     await regalNeuLaden();
     // Nur, was angeboten wurde – nach einem Update oft ein einziges neues Plugin
     const namen = (soll: boolean) => e.liste.filter((x) => an.has(x.id) === soll && !startetNicht.includes(x.name)).map((x) => x.name);
     const ja = namen(true), nein = namen(false);
-    const teile = [ja.length && `${ja.join(", ")} an`, nein.length && `${nein.join(", ")} aus`, startetNicht.length && `${startetNicht.join(", ")} startet nicht`].filter(Boolean);
-    if (mitMeldung || startetNicht.length) meldung.value = { text: `${teile.join(" · ")} – änderbar unter Einstellungen → Plugins`, art: startetNicht.length ? "fehler" : "info" };
+    const teile = [ja.length && `${ja.join(", ")} an`, nein.length && tr`${nein.join(", ")} aus`, startetNicht.length && tr`${startetNicht.join(", ")} startet nicht`].filter(Boolean);
+    if (mitMeldung || startetNicht.length) meldung.value = { text: tr`${teile.join(" · ")} – änderbar unter Einstellungen → Plugins`, art: startetNicht.length ? "fehler" : "info" };
   } finally {
     e.fertig();
   }

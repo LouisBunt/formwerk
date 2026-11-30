@@ -1,23 +1,23 @@
-# fwkern – nativer Formwerk-Kern
+# fwkern – native Formwerk kernel
 
-C++17 / OpenCascade **7.9.3**, N-API 8 mit `node-addon-api` und `cmake-js`.
-Implementiert [Kern-Protokoll v2](../formwerk/src/kern2/protokoll.ts) einschließlich Regionen, Modellierung, Tags,
-Netzen und Dateiaustausch. `sichern` beantwortet der Kern-Host der App
-([kernhost.mjs](../formwerk/electron/kernhost.mjs), mit Journal), `zaehler` gibt es nur im WASM-Kern.
+C++17 / OpenCascade **7.9.3**, N-API 8 with `node-addon-api` and `cmake-js`.
+Implements [kernel protocol v2](../formwerk/src/kern2/protokoll.ts), including regions, modeling, tags,
+meshing, and file exchange. `sichern` (save) is answered by the app's kernel host
+([kernhost.mjs](../formwerk/electron/kernhost.mjs), with journal); `zaehler` (counter) exists only in the WASM kernel.
 
 ```sh
 npm ci
 npm run build
 npm test
 npm run test:asan
-# Vertragstest gegen die App daneben (../formwerk, dort npm ci):
+# Contract test against the app next to it (../formwerk, run npm ci there):
 npm run test:vertrag
 ```
 
-Voraussetzungen: Node mit N-API 8 und Worker-Threads, CMake ≥3.20, C++17-Compiler,
-System-OCCT 7.9.3 (einschließlich STEP/STL, Header unter `/usr/include/opencascade`)
-und `nlohmann_json` ≥3.2. Die Distributionskonfiguration von OCCT lädt zusätzlich
-CMake-Ziele für Visualization und ApplicationFramework; fwkern verwendet keine GUI.
+Requirements: Node with N-API 8 and worker threads, CMake ≥3.20, a C++17 compiler,
+system OCCT 7.9.3 (including STEP/STL, headers under `/usr/include/opencascade`),
+and `nlohmann_json` ≥3.2. The distribution configuration of OCCT also loads
+CMake targets for Visualization and ApplicationFramework; fwkern uses no GUI.
 
 ```js
 import { erzeugeNativKern } from './kern2/index.mjs';
@@ -29,126 +29,126 @@ console.log((await kern.anfrage('info', { handle: koerper })).volumen); // 6000
 await kern.anfrage('aufraeumen', { lebend: [] });
 ```
 
-`anfrage(art, daten, { signal?, onFortschritt? }?)` liefert ein Promise. Jede Kerninstanz besitzt eine eigene
-Handle-Tabelle auf einem dedizierten Node-Worker; Anfragen werden dort in
-Eingangsreihenfolge verarbeitet. Fehler lehnen mit deutschem `message`/`text`
-und dem vertraglichen `code` ab. TypedArrays werden entsprechend dem Vertrag
-übertragen; Eingabepuffer bleiben nutzbar. Ein unbeschäftigter Worker hält den
-Node-Prozess nicht offen. Handles und Tags werden innerhalb einer Sitzung nie
-neu vergeben; abgeleitete Shapes übernehmen die Identität ihrer Unterelemente.
-`einbacken` beginnt neue Abstammungslinien für alle Flächen und Kanten und meldet
-die Abbildung alter auf frische Tags in der Historie.
+`anfrage(art, daten, { signal?, onFortschritt? }?)` returns a promise. Each kernel instance owns its own
+handle table on a dedicated Node worker; requests are processed there in
+order of arrival. Errors reject with a German `message`/`text`
+and the contractual `code`. TypedArrays are transferred
+as specified in the contract; input buffers remain usable. An idle worker does not keep the
+Node process open. Handles and tags are never reassigned within a session;
+derived shapes inherit the identity of their sub-elements.
+`einbacken` (bake) starts new lineages for all faces and edges and reports
+the mapping of old to fresh tags in the history.
 
-**Mehrere Kerne in einem Prozess nicht gleichzeitig rechnen lassen.** Die Instanzen teilen sich OpenCascade. Rechnen
-zwei zur selben Zeit, lieferte dieselbe Rundung auf demselben Körper mal ein Ergebnis, mal `geometrie_fehlgeschlagen`
-(gemessen mit `formwerk/scripts/dauerlauf.ts`, das die nativen Kerne darum nacheinander rechnen lässt). Nacheinander
-rechnen mehrere Instanzen verlässlich. Die App ist nicht betroffen: Sie startet für den Kern einen eigenen Prozess.
+**Do not let several kernels compute at the same time in one process.** The instances share OpenCascade. When
+two compute at the same time, the same fillet on the same body returned a result one time and
+`geometrie_fehlgeschlagen` another time (measured with `formwerk/scripts/dauerlauf.ts`, which therefore has the native kernels compute
+one after another). Computed one after another, several instances work reliably. The app is not affected: it starts a separate process for the kernel.
 
-OCCT rechnet über N-API AsyncWorker außerhalb des Worker-Nachrichtenthreads.
-`{id, abbrechen: true}` erreicht damit laufende Operationen. Ein
-`Message_ProgressIndicator` liest das atomare Abbruchflag in `UserBreak()`;
-Build/Perform, Vernetzung und unterstützte I/O-Aufrufe erhalten ProgressRanges.
-Fortschritt wird aus dem Indicator übertragen. Bei Abbruch werden sämtliche
-neuen Handles der Anfrage verworfen, auch Zwischenhandles und bereits berechnete
-Ergebnisse. Andere wartende Anfragen behalten ihre Handles.
+OCCT computes via N-API AsyncWorker outside the worker message thread.
+`{id, abbrechen: true}` (cancel) therefore reaches running operations. A
+`Message_ProgressIndicator` reads the atomic cancel flag in `UserBreak()`;
+Build/Perform, meshing, and supported I/O calls receive ProgressRanges.
+Progress is forwarded from the indicator. On cancellation, all
+new handles of the request are discarded, including intermediate handles and already computed
+results. Other pending requests keep their handles.
 
-Aufbau:
+Layout:
 
-- `src/fwkern/kernel.*`: C++-Bibliothek, Handles, Tags und Historien.
-- `src/fwkern/geometry.cpp`: Primitive, Kurven, Splitter-Regionen, Modellierung.
-- `src/fwkern/inspect.cpp`: Metadaten, Messungen, Vernetzung und Fangpunkte.
-- `src/fwkern/io.cpp`: BinBRep/TextBRep, STEP und binäres STL; STEP-Zugriffe sind gesperrt.
-- `src/binding.cpp`, `kern2/`: N-API und asynchroner Worker-Adapter.
-- `tests/kernel.cpp`, `kern2/test.mjs`: CTest und Node-Vertragstests.
+- `src/fwkern/kernel.*`: C++ library, handles, tags, and histories.
+- `src/fwkern/geometry.cpp`: primitives, curves, splitter regions, modeling.
+- `src/fwkern/inspect.cpp`: metadata, measurements, meshing, and snap points.
+- `src/fwkern/io.cpp`: BinBRep/TextBRep, STEP, and binary STL; STEP accesses are locked.
+- `src/binding.cpp`, `kern2/`: N-API and asynchronous worker adapter.
+- `tests/kernel.cpp`, `kern2/test.mjs`: CTest and Node contract tests.
 
-Shapes werden beim Eintragen auf gültige OCCT-Topologie geprüft. Booleans verwenden
-`SetNonDestructive`, Historien und `SimplifyResult`. Vernetzung arbeitet auf
-Geometriekopien ohne bestehende Triangulation; gespeicherte Shapes bleiben
-unverändert. Netzqualität verwendet `2^floor(log2(Diagonale))` als Maßstab,
-Faktoren 0,002 / 0,0005 / 0,0002, begrenzt auf 1e-5…100 mm; Winkel 12° / 12° / 8°.
-`einbacken` und Exportmatrizen unterstützen starre Transformationen, Spiegelung
-und gleichmäßige Skalierung; Scherung und ungleichmäßige Skalierung werden
-mit `ungueltige_eingabe` abgewiesen (Grenze von `gp_Trsf`).
+Shapes are checked for valid OCCT topology when they are registered. Booleans use
+`SetNonDestructive`, histories, and `SimplifyResult`. Meshing works on
+geometry copies without existing triangulation; stored shapes remain
+unchanged. Mesh quality uses `2^floor(log2(diagonal))` as the scale,
+factors 0.002 / 0.0005 / 0.0002, limited to 1e-5…100 mm; angles 12° / 12° / 8°.
+`einbacken` and export matrices support rigid transformations, mirroring,
+and uniform scaling; shear and non-uniform scaling are rejected
+with `ungueltige_eingabe` (a limit of `gp_Trsf`).
 
-`freigeben {handles}` löscht sofort und idempotent. `drehen` dreht eine
-Kopie des Profils in Startlage – `MakeRevol` hängt sonst an jede gemeinsame
-Profilkante neue PCurves, das Profil wüchse mit jedem Aufruf. Vorher prüft es wie
-der WASM-Adapter: Achsschnitt über den Achsabstand jeder Kante (Strecken, Kreise,
-Ellipsen exakt; B-Splines/Bézier über ihre Pole und nachgeschärfte Stützstellen;
-bis 1e-7 = auf der Achse) und Selbstüberschneidung des Profils (Streckenzüge direkt,
-sonst `BRepCheck` der Profilfläche). Die ebenen Ringe eines vollen Umlaufs, für die
-OCCT keine Herkunft meldet, ordnet es geometrisch zu (Ebene + radialer Bereich).
-Booleans rechnen mit
-`SetFuzzyValue(1e-5)`, der Regionen-Splitter mit 1e-6, wie der WASM-Adapter.
-Handles und Tags aus Anfragen müssen ganze Zahlen sein; 1,5 oder 2³² + h sind
-`nicht_gefunden` statt auf h abgeschnitten.
+`freigeben {handles}` (release) deletes immediately and idempotently. `drehen` (revolve) revolves a
+copy of the profile in its start position – otherwise `MakeRevol` attaches new PCurves to every shared
+profile edge, and the profile would grow with each call. Beforehand it checks, like
+the WASM adapter: axis intersection via the axis distance of each edge (line segments, circles,
+and ellipses exactly; B-splines/Béziers via their poles and refined
+sample points; up to 1e-7 = on the axis) and self-intersection of the profile (polylines directly,
+otherwise `BRepCheck` of the profile face). The planar rings of a full revolution, for which
+OCCT reports no origin, are assigned geometrically (plane + radial range).
+Booleans compute with
+`SetFuzzyValue(1e-5)`, the region splitter with 1e-6, like the WASM adapter.
+Handles and tags from requests must be integers; 1.5 or 2³² + h are
+`nicht_gefunden` (not found) instead of being truncated to h.
 
-`npm run test:asan` baut die C++-Suite separat mit `-DFW_ASAN=ON` nach
-`build-asan/` und prüft einschließlich LeakSanitizer. System-OCCT ist dabei
-nicht selbst instrumentiert. Die Option gilt auch beim normalen CMake-Build.
-Für einen instrumentierten Node-Addon-Lauf muss `libasan` vor Node geladen
-werden; `FW_ADDON_PATH` kann auf ein separat gebautes Addon zeigen:
+`npm run test:asan` builds the C++ suite separately with `-DFW_ASAN=ON` into
+`build-asan/` and checks it, including LeakSanitizer. System OCCT is not
+itself instrumented. The option also applies to the normal CMake build.
+For an instrumented Node addon run, `libasan` must be preloaded before Node;
+`FW_ADDON_PATH` can point to a separately built addon:
 
 ```sh
 cmake --build build-asan --target formwerk_native -j2
-node kern2/kennung.mjs --schreiben build-asan/Release/formwerk_native.node   # von Hand gebaut: Kennung dazulegen
+node kern2/kennung.mjs --schreiben build-asan/Release/formwerk_native.node   # built by hand: add the fingerprint
 ASAN_OPTIONS=detect_leaks=0 LD_PRELOAD="$(c++ -print-file-name=libasan.so)" \
   FW_ADDON_PATH="$PWD/build-asan/Release/formwerk_native.node" node kern2/test.mjs
 ```
 
-Die Node-Suite besteht auch unter ASan. LeakSanitizer bleibt dort ausgeschaltet:
-Schon ein leerer Node-Prozess meldet 24 Byte aus
-`CRYPTO_malloc`. Die eigenständige C++-Suite läuft mit LeakSanitizer ohne Befund.
+The Node suite also passes under ASan. LeakSanitizer stays off there:
+even an empty Node process reports 24 bytes from
+`CRYPTO_malloc`. The standalone C++ suite runs with LeakSanitizer without findings.
 
-`schreiben({handle, format?})` unterstützt `brep-bin` (bisheriger Standard) und
-`brep-text`, jeweils ohne Triangulation. Das Ergebnis enthält `flaechenTags` und
-`kantenTags` in der Reihenfolge von `TopExp::MapShapes`. `lesen` übernimmt diese
-Arrays optional und setzt den Tag-Zähler über das gelesene Maximum. Fehlende
-Arrays erhalten frische Tags; falsche Anzahlen oder ungültige Tags werden vor
-der Handle-Vergabe abgewiesen. Tags sind derzeit positive 32-Bit-Werte
-(der Maximalwert ist als Zählergrenze reserviert). Beim Laden des Addons werden
-die Printer des OCCT-DefaultMessengers einmal entfernt, auch für STEP-Statistiken.
+`schreiben({handle, format?})` (write) supports `brep-bin` (previous default) and
+`brep-text`, each without triangulation. The result contains `flaechenTags` and
+`kantenTags` in the order of `TopExp::MapShapes`. `lesen` (read) optionally accepts these
+arrays and sets the tag counter above the maximum read. Missing
+arrays receive fresh tags; wrong counts or invalid tags are rejected before
+handles are assigned. Tags are currently positive 32-bit values
+(the maximum value is reserved as the counter limit). When the addon loads,
+the printers of the OCCT DefaultMessenger are removed once, also for STEP statistics.
 
-`npm run bench:vertrag` vergleicht beide KernV2-Implementierungen mit je drei
-Aufwärmläufen und 20 Messungen: Quader mit Rundung, 20 sequenzielle Zylinderabzüge,
-Tessellierung eines gerundeten Körpers (`anzeige`) und dessen STEP-Export.
-Geometrieaufbau vor Tessellierung/Export, Prüfung und Aufräumen sind ungemessen;
-jeder Lauf verwendet frische Körper. Der native Pfad umfasst den Worker-Transport,
-WASM läuft wie im Vertragstest im Hauptthread. Node 26 und das benachbarte
-`../formwerk` werden benötigt. Ausgabe: Mediane als Tabelle und Rohmessungen mit
-Systemdaten in [bench-vertrag.json](bench-vertrag.json).
+`npm run bench:vertrag` compares both KernV2 implementations with three
+warm-up runs and 20 measurements each: a box with a fillet, 20 sequential cylinder subtractions,
+tessellation of a filleted body (`anzeige`), and its STEP export.
+Geometry construction before tessellation/export, validation, and cleanup are not measured;
+each run uses fresh bodies. The native path includes the worker transport,
+WASM runs on the main thread, as in the contract test. Node 26 and the neighboring
+`../formwerk` are required. Output: medians as a table and raw measurements with
+system data in [bench-vertrag.json](bench-vertrag.json).
 
-Die Boolean-Kette prüfte jedes Ergebnis dreimal mit `BRepCheck_Analyzer`
-(nach Build, nach SimplifyResult, beim Eintragen). Nur die abschließende Prüfung
-bleibt nötig. Der isolierte Vergleich reduzierte die Kette von 183,1 auf
-116,6 ms. Mit dem vollständigen Abbruch-/Fortschrittsadapter misst der finale
-Benchmark 119,6 ms nativ gegenüber 126,7 ms WASM; alle vier Szenarien sind nativ
-schneller. Historien und abschließende Gültigkeitsprüfung bleiben aktiv.
+The Boolean chain used to check each result three times with `BRepCheck_Analyzer`
+(after Build, after SimplifyResult, on registration). Only the final check
+remains necessary. The isolated comparison reduced the chain from 183.1 to
+116.6 ms. With the complete cancel/progress adapter, the final
+benchmark measures 119.6 ms native versus 126.7 ms WASM; all four scenarios are faster
+natively. Histories and the final validity check remain active.
 
-Der ursprüngliche PoC bleibt über `index.cjs` (`boxFillet`, `tessellate`,
-`tessellateAsync`, `version`) und `npm run bench` verfügbar. Vorhandene
-Benchmarkwerte: [bench-results.json](bench-results.json).
+The original PoC remains available via `index.cjs` (`boxFillet`, `tessellate`,
+`tessellateAsync`, `version`) and `npm run bench`. Existing
+benchmark values: [bench-results.json](bench-results.json).
 
-## Kern-Kennung: nur ein Addon, das zu den Quellen passt
+## Kernel fingerprint: only an addon that matches the sources
 
-`npm run build` legt neben das Addon die Datei `formwerk_native.node.kennung.json`: die Kennung der Quellen
-(SHA-256 über `src/**`, `tests/**` und `CMakeLists.txt`), die Prüfsumme des Addons und die gebündelten
-OpenCascade-Bibliotheken (`Release/occt`, Namen und Größen). Wer das Addon lädt oder paketiert, vergleicht alles mit
-dem Baum: `erzeugeNativKern()` (alle Skript-Tests mit `--kern=nativ`), `npm test` (vor CTest), `npm run bench`,
-`npm run test:ci`, `npm run e2e`, jedes Linux-Paket (electron-builder-Haken) und `npm run release` brechen mit einer
-klaren Meldung ab, wenn das Addon fehlt, keine Kennung trägt, seitdem neu gebaut wurde, andere Bibliotheken neben sich
-hat oder aus anderen Quellen stammt. Anlass: Zeigt `build` auf den Bau eines anderen Standes (etwa über einen
-Symlink), liefen Tests sonst unbemerkt gegen einen alten Kern.
+`npm run build` places the file `formwerk_native.node.kennung.json` next to the addon: the fingerprint of the sources
+(SHA-256 over `src/**`, `tests/**`, and `CMakeLists.txt`), the checksum of the addon, and the bundled
+OpenCascade libraries (`Release/occt`, names and sizes). Anything that loads or packages the addon compares everything with
+the tree: `erzeugeNativKern()` (all script tests with `--kern=nativ`), `npm test` (before CTest), `npm run bench`,
+`npm run test:ci`, `npm run e2e`, every Linux package (electron-builder hook), and `npm run release` abort with a
+clear message if the addon is missing, carries no fingerprint, has been rebuilt since,
+has other libraries next to it, or comes from other sources. Reason: if `build` points to the build of a different revision (for example via a
+symlink), tests would otherwise run unnoticed against an old kernel.
 
 ```sh
-node kern2/kennung.mjs                         # Kennung der Quellen und des Standard-Addons
-node kern2/kennung.mjs --pruefen [<addon>]     # passt es? (Exit 1 mit Grund)
-node kern2/kennung.mjs --schreiben <addon>     # nach einem Bau von Hand (cmake --build …) aus diesen Quellen
+node kern2/kennung.mjs                         # fingerprint of the sources and of the default addon
+node kern2/kennung.mjs --pruefen [<addon>]     # does it match? (exit 1 with the reason)
+node kern2/kennung.mjs --schreiben <addon>     # after a manual build (cmake --build …) from these sources
 ```
 
-`--schreiben` verlangt zwei Belege und schreibt sonst nichts: Der Bau-Ordner des Addons wurde aus genau diesem
-Quellordner eingerichtet (`CMakeCache.txt` – kein fremder Bau, kein hineinkopiertes Addon), und keine Quelle ist jünger
-als das Addon. Ein Bau in einem anderen Ordner: `FW_ADDON_PATH=/pfad/formwerk_native.node` – Skript-Tests, `test:ci`,
-E2E und die ungepackte App nehmen ihn. `FW_KERN_UNGEPRUEFT=1` schaltet die Prüfung ab (bewusst mit einem alten Bau
-arbeiten, etwa beim Eingrenzen eines Fehlers); Paketieren und Release lassen das nicht zu. Die App zeigt die ersten
-12 Zeichen der Kennung unter Hilfe → Über Formwerk („Bau …“).
+`--schreiben` requires two proofs and otherwise writes nothing: the addon's build folder was set up from exactly this
+source folder (`CMakeCache.txt` – no foreign build, no addon copied in), and no source is newer
+than the addon. For a build in a different folder: `FW_ADDON_PATH=/path/formwerk_native.node` – script tests, `test:ci`,
+E2E, and the unpackaged app accept it. `FW_KERN_UNGEPRUEFT=1` (unchecked) turns the check off (deliberately
+working with an old build, for example when narrowing down a bug); packaging and release do not allow this. The app shows the first
+12 characters of the fingerprint under Help → About Formwerk ("Build …").

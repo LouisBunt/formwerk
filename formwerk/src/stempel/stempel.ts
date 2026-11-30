@@ -39,6 +39,7 @@ import { glaetten, umrechnen } from "../relief/bild.ts";
 import type { Graubild } from "../relief/stand.ts";
 import { rundquaderBauen, rundrechteckFlaeche, rundrechteckPunkte } from "../werkzeuge/rundrechteck.ts";
 import type { BauHilfe, Gebaut } from "../werkzeuge/werkzeugbau.ts";
+import { gebiet, tr } from "../sprache/sprache.ts";
 
 // ── Grenzen und Startwerte ─────────────────────────────────────────────────────────────────────────────────
 
@@ -148,8 +149,8 @@ export interface BildUmriss {
  *  zwischen den Pixelmitten auf Höhe `schwelle`; außerhalb des Bildes liegt Hintergrund (weiß bzw. schwarz), damit
  *  ein Umriss am Bildrand genau auf der Bildkante schließt. */
 export function bildUmriss(bild: Pick<Graubild, "breite" | "hoehe" | "grau">, o: BildOptionen): BildUmriss {
-  if (!(bild.breite > 0 && bild.hoehe > 0)) throw new StempelFehler("Das Bild ist leer", "bild");
-  if (!(o.breite > 0)) throw new StempelFehler("Die Breite muss größer als 0 sein", "breite");
+  if (!(bild.breite > 0 && bild.hoehe > 0)) throw new StempelFehler(tr("Das Bild ist leer"), "bild");
+  if (!(o.breite > 0)) throw new StempelFehler(tr("Die Breite muss größer als 0 sein"), "breite");
   // Raster: höchstens `aufloesung` Pixel je mm (Flächenmittel), kleiner wird nichts vergrößert
   const ppm = bild.breite / o.breite;
   const max = o.aufloesung ?? Infinity;
@@ -254,7 +255,7 @@ export function svgUmriss(text: string, wo = "SVG"): { kontur: Kontur2D; offen: 
     (jeElement.get(nr) ?? jeElement.set(nr, []).get(nr)!).push(ring);
   });
   const kontur = jeElement.size ? vereinigen(...[...jeElement.values()].map((ringe) => ausRingen(ringe, "evenodd"))) : [];
-  if (!kontur.length) throw new StempelFehler(`„${wo}“ enthält keine geschlossene Form – Linien allein ergeben kein Relief`, "kontur");
+  if (!kontur.length) throw new StempelFehler(tr`„${wo}“ enthält keine geschlossene Form – Linien allein ergeben kein Relief`, "kontur");
   return { kontur, offen, warnungen: r.warnungen };
 }
 
@@ -263,7 +264,7 @@ export function aufBreite(k: Kontur2D, breite: number): Kontur2D {
   const g = grenzen(k);
   if (!g) return k;
   const f = breite / (g.max[0] - g.min[0]);
-  if (!Number.isFinite(f) || !(f > 0)) throw new StempelFehler("Die Kontur hat keine Breite", "kontur");
+  if (!Number.isFinite(f) || !(f > 0)) throw new StempelFehler(tr("Die Kontur hat keine Breite"), "kontur");
   const v = (r: Ring): Ring => r.map(([x, y]): P2 => [x * f, y * f]);
   return mittig(normalisieren(k.map((t) => ({ aussen: v(t.aussen), loecher: t.loecher.map(v) }))));
 }
@@ -286,42 +287,42 @@ export interface StempelPruefung {
   uebersprungen?: boolean;
 }
 
-const mm = (v: number) => Number(v.toFixed(2)).toLocaleString("de-DE");
+const mm = (v: number) => Number(v.toFixed(2)).toLocaleString(gebiet());
 const punkteZahl = (k: Kontur2D) => k.reduce((s, t) => s + t.aussen.length + t.loecher.reduce((l, r) => l + r.length, 0), 0);
 
 /** Steg (Motiv) und Spalt (Platte ohne Motiv) prüfen. `plattenKontur` = Umriss der Platte (lesbar wie das Motiv). */
 export function stempelPruefen(motiv: Kontur2D, plattenKontur: Kontur2D | null, g: { minSteg: number; minSpalt: number }): StempelPruefung {
   if (punkteZahl(motiv) > MACHBARKEIT_PUNKTE)
-    return { stufe: "warnung", befunde: [], info: [{ name: "Prüfung", wert: "übersprungen (sehr viele Umrisspunkte)" }], hinweise: ["Stempel: Steg-/Spaltprüfung übersprungen (sehr viele Umrisspunkte) – feine Stellen selbst prüfen"], uebersprungen: true };
+    return { stufe: "warnung", befunde: [], info: [{ name: tr("Prüfung"), wert: tr("übersprungen (sehr viele Umrisspunkte)") }], hinweise: [tr("Stempel: Steg-/Spaltprüfung übersprungen (sehr viele Umrisspunkte) – feine Stellen selbst prüfen")], uebersprungen: true };
   const befunde: StempelBefund[] = [];
   const opt = { bahnen: false as const, kleinteil: false as const, ecken: false };
   if (g.minSteg > 0) {
     const r = machbarkeit({ steg: motiv }, undefined, { ...opt, stegMin: g.minSteg });
     for (const b of r.befunde)
-      if (b.stufe === "hart") befunde.push({ art: "steg", hart: true, breite: b.breite, grenze: g.minSteg, ort: b.ort, text: `Strich zu fein: ${mm(b.breite)} mm < ${mm(g.minSteg)} mm (2 Linien) – fällt im Druck weg` });
+      if (b.stufe === "hart") befunde.push({ art: "steg", hart: true, breite: b.breite, grenze: g.minSteg, ort: b.ort, text: tr`Strich zu fein: ${mm(b.breite)} mm < ${mm(g.minSteg)} mm (2 Linien) – fällt im Druck weg` });
     // Warnband bis 1,2 mm: Stellen, die das Steg-Maß halten (breiter als minSteg), aber dünner als 1,2 sind
     if (STEG_WARNUNG > g.minSteg)
       for (const f of breitePruefen(motiv, STEG_WARNUNG)) {
         if (!f.hart || f.breite < g.minSteg) continue;
-        befunde.push({ art: "zart", hart: false, breite: f.breite, grenze: STEG_WARNUNG, ort: f.ort, text: `Strich ${mm(f.breite)} mm unter ${mm(STEG_WARNUNG)} mm – druckbar, im Abdruck aber zart` });
+        befunde.push({ art: "zart", hart: false, breite: f.breite, grenze: STEG_WARNUNG, ort: f.ort, text: tr`Strich ${mm(f.breite)} mm unter ${mm(STEG_WARNUNG)} mm – druckbar, im Abdruck aber zart` });
       }
   }
   if (g.minSpalt > 0 && plattenKontur) {
     const luft = abziehen(plattenKontur, motiv);
     const r = machbarkeit({ spalt: luft }, undefined, { ...opt, spaltMin: g.minSpalt });
-    for (const b of r.befunde) befunde.push({ art: "spalt", hart: false, breite: b.breite, grenze: g.minSpalt, ort: b.ort, text: `Spalt zu eng: ${mm(b.breite)} mm < ${mm(g.minSpalt)} mm – läuft beim Drucken oder Stempeln zu` });
+    for (const b of r.befunde) befunde.push({ art: "spalt", hart: false, breite: b.breite, grenze: g.minSpalt, ort: b.ort, text: tr`Spalt zu eng: ${mm(b.breite)} mm < ${mm(g.minSpalt)} mm – läuft beim Drucken oder Stempeln zu` });
   }
   const hart = befunde.filter((b) => b.hart), weich = befunde.filter((b) => !b.hart);
   const info: InfoZeile[] = [];
   const hinweise: string[] = [];
   const zaehlen = (bs: StempelBefund[], art: StempelBefund["art"]) => bs.filter((b) => b.art === art).length;
-  if (!befunde.length) info.push({ name: "Prüfung", wert: `Striche ≥ ${mm(Math.max(g.minSteg, STEG_WARNUNG))} mm, Spalte ≥ ${mm(g.minSpalt)} mm – druckbar` });
-  for (const b of [...hart, ...weich].slice(0, 3)) info.push({ name: b.hart ? "Zu fein" : "Warnung", wert: b.text });
-  if (befunde.length > 3) info.push({ name: "Prüfung", wert: `… ${befunde.length - 3} weitere Stellen` });
-  if (hart.length) hinweise.push(`Stempel: ${hart.length} Strich${hart.length === 1 ? "" : "e"} unter ${mm(g.minSteg)} mm fallen im Druck weg – größer, fetter oder Schwelle ändern`);
+  if (!befunde.length) info.push({ name: tr("Prüfung"), wert: tr`Striche ≥ ${mm(Math.max(g.minSteg, STEG_WARNUNG))} mm, Spalte ≥ ${mm(g.minSpalt)} mm – druckbar` });
+  for (const b of [...hart, ...weich].slice(0, 3)) info.push({ name: b.hart ? tr("Zu fein") : tr("Warnung"), wert: b.text });
+  if (befunde.length > 3) info.push({ name: tr("Prüfung"), wert: tr`… ${befunde.length - 3} weitere Stellen` });
+  if (hart.length) hinweise.push(tr`Stempel: ${hart.length} Strich${hart.length === 1 ? "" : "e"} unter ${mm(g.minSteg)} mm fallen im Druck weg – größer, fetter oder Schwelle ändern`);
   const sp = zaehlen(weich, "spalt"), za = zaehlen(weich, "zart");
-  if (sp) hinweise.push(`Stempel: ${sp} Spalt${sp === 1 ? "" : "e"} enger als ${mm(g.minSpalt)} mm – laufen vermutlich zu`);
-  if (za) hinweise.push(`Stempel: ${za} Strich${za === 1 ? "" : "e"} unter ${mm(STEG_WARNUNG)} mm – im Abdruck zart`);
+  if (sp) hinweise.push(tr`Stempel: ${sp} Spalt${sp === 1 ? "" : "e"} enger als ${mm(g.minSpalt)} mm – laufen vermutlich zu`);
+  if (za) hinweise.push(tr`Stempel: ${za} Strich${za === 1 ? "" : "e"} unter ${mm(STEG_WARNUNG)} mm – im Abdruck zart`);
   return { stufe: hart.length ? "zu_fein" : weich.length ? "warnung" : "ok", befunde, info, hinweise };
 }
 
@@ -361,7 +362,7 @@ export interface StempelGeometrie {
 export function stempelGeometrie(motivRoh: Kontur2D, p: StempelMasse, feld = "quelle"): StempelGeometrie {
   const motiv = mittig(normalisieren(motivRoh));
   const g = grenzen(motiv);
-  if (!g || !motiv.length) throw new StempelFehler("Das Motiv ist leer – nichts, was als Relief stehen könnte", feld);
+  if (!g || !motiv.length) throw new StempelFehler(tr("Das Motiv ist leer – nichts, was als Relief stehen könnte"), feld);
   const mb = g.max[0] - g.min[0], mt = g.max[1] - g.min[1];
   const info: InfoZeile[] = [];
   const hinweise: string[] = [];
@@ -376,33 +377,33 @@ export function stempelGeometrie(motivRoh: Kontur2D, p: StempelMasse, feld = "qu
     // Die Motiv-Hülle muss ganz auf der Platte liegen: Ecke (rand, rand) innerhalb des Eckbogens ⇔ rand ≥ e·(1 − 1/√2)
     const eckMax = Math.min(Math.min(breite, tiefe) / 2, p.rand / (1 - Math.SQRT1_2));
     const ecke = Math.min(p.ecke, eckMax);
-    if (ecke < p.ecke) hinweise.push(`Eckradius auf ${mm(ecke)} mm begrenzt (${ecke === p.rand / (1 - Math.SQRT1_2) ? "sonst ragt das Motiv über die Plattenecke" : "halbe Plattenseite"})`);
+    if (ecke < p.ecke) hinweise.push(tr`Eckradius auf ${mm(ecke)} mm begrenzt (${ecke === p.rand / (1 - Math.SQRT1_2) ? tr("sonst ragt das Motiv über die Plattenecke") : tr("halbe Plattenseite")})`);
     // Prüf-Umriss: das echte Rundrechteck – auch die Luft zwischen Motivecke und Eckbogen zählt als Spalt
     const umriss = { mitte: [0, 0] as P2, breite, tiefe, radius: ecke };
     platte = { form: "rechteck", breite, tiefe, ecke, dicke: p.platte, flaeche: rundrechteckFlaeche(umriss), kontur: normalisieren([{ aussen: rundrechteckPunkte(umriss, 16), loecher: [] }]) };
   }
   let griff: GriffGeometrie | null = null;
   const halb = (p.form === "rund" ? platte.breite / 2 : Math.min(platte.breite, platte.tiefe) / 2) - KRAGEN_ABSTAND;
-  if (p.griff === "knauf" && halb < GRIFF_MIN / 2) hinweise.push(`Platte zu klein für einen Griff (unter Ø ${mm(GRIFF_MIN + 2 * KRAGEN_ABSTAND)} mm) – ohne Griff gebaut`);
+  if (p.griff === "knauf" && halb < GRIFF_MIN / 2) hinweise.push(tr`Platte zu klein für einen Griff (unter Ø ${mm(GRIFF_MIN + 2 * KRAGEN_ABSTAND)} mm) – ohne Griff gebaut`);
   else if (p.griff === "knauf") {
     // Breiter als die Platte geht nicht: begrenzen statt ablehnen (sonst sperrte ein kleines Motiv jede Antwort)
     const r = Math.min(p.griffDurchmesser / 2, halb);
-    if (r < p.griffDurchmesser / 2) hinweise.push(`Griff auf Ø ${mm(2 * r)} mm begrenzt (Platte ${mm(Math.min(platte.breite, platte.tiefe))} mm)`);
+    if (r < p.griffDurchmesser / 2) hinweise.push(tr`Griff auf Ø ${mm(2 * r)} mm begrenzt (Platte ${mm(Math.min(platte.breite, platte.tiefe))} mm)`);
     const kragen = Math.min(halb - r, p.griffHoehe / 2);
     const R = r + kragen, stiel = p.griffHoehe - kragen;
     const volumen = Math.PI * r * r * stiel + (Math.PI * kragen * (r * r + r * R + R * R)) / 3;
     griff = { radius: r, stiel, kragen, kragenRadius: R, volumen };
-    hinweise.push("Druck: Griff unten auf dem Bett, Stempelfläche oben – unter den Plattenrand gehören Stützen (oder Griff „ohne“ und die Platte auf einen Klotz kleben)");
+    hinweise.push(tr("Druck: Griff unten auf dem Bett, Stempelfläche oben – unter den Plattenrand gehören Stützen (oder Griff „ohne“ und die Platte auf einen Klotz kleben)"));
   }
   const z0 = griff ? p.griffHoehe : 0;
   const flaecheMotiv = flaeche(motiv);
   const volumen = platte.flaeche * p.platte + flaecheMotiv * p.relief + (griff?.volumen ?? 0);
-  if (p.relief < RELIEF_BEREICH[0] || p.relief > RELIEF_BEREICH[1]) hinweise.push(`Relief ${mm(p.relief)} mm liegt außerhalb ${mm(RELIEF_BEREICH[0])}–${mm(RELIEF_BEREICH[1])} mm (Tinte 1,5–2, Wachs/Seife 2–3)`);
-  if (p.rand < RAND_MIN) hinweise.push(`Rand ${mm(p.rand)} mm – unter ${mm(RAND_MIN)} mm stempelt die Plattenkante mit`);
+  if (p.relief < RELIEF_BEREICH[0] || p.relief > RELIEF_BEREICH[1]) hinweise.push(tr`Relief ${mm(p.relief)} mm liegt außerhalb ${mm(RELIEF_BEREICH[0])}–${mm(RELIEF_BEREICH[1])} mm (Tinte 1,5–2, Wachs/Seife 2–3)`);
+  if (p.rand < RAND_MIN) hinweise.push(tr`Rand ${mm(p.rand)} mm – unter ${mm(RAND_MIN)} mm stempelt die Plattenkante mit`);
   info.push(
-    { name: "Motiv", wert: `${mm(mb)} × ${mm(mt)} mm · ${mm(flaecheMotiv)} mm² · gespiegelt (Abdruck liest sich richtig)` },
-    { name: "Platte", wert: p.form === "rund" ? `rund Ø ${mm(platte.breite)} × ${mm(p.platte)} mm` : `${mm(platte.breite)} × ${mm(platte.tiefe)} × ${mm(p.platte)} mm` },
-    { name: "Höhe", wert: `${mm(z0 + p.platte + p.relief)} mm gesamt (Relief ${mm(p.relief)} mm)${griff ? ` · Knauf Ø ${mm(p.griffDurchmesser)} × ${mm(p.griffHoehe)} mm` : ""}` },
+    { name: tr("Motiv"), wert: tr`${mm(mb)} × ${mm(mt)} mm · ${mm(flaecheMotiv)} mm² · gespiegelt (Abdruck liest sich richtig)` },
+    { name: tr("Platte"), wert: p.form === "rund" ? tr`rund Ø ${mm(platte.breite)} × ${mm(p.platte)} mm` : `${mm(platte.breite)} × ${mm(platte.tiefe)} × ${mm(p.platte)} mm` },
+    { name: tr("Höhe"), wert: tr`${mm(z0 + p.platte + p.relief)} mm gesamt (Relief ${mm(p.relief)} mm)${griff ? tr` · Knauf Ø ${mm(p.griffDurchmesser)} × ${mm(p.griffHoehe)} mm` : ""}` },
   );
   return { motiv, gespiegelt: spiegeln(motiv), platte, griff, z: { platte: z0, relief: z0 + p.platte, oben: z0 + p.platte + p.relief }, flaecheMotiv, volumen, info, hinweise };
 }
@@ -440,7 +441,7 @@ export async function stempelBauen(kern: KernV2, geo: StempelGeometrie, h: BauHi
     const regionen = (await kern.anfrage("regionen", { ebene: { ursprung: [0, 0, 0], normale: [0, -1, 0], xRichtung: [1, 0, 0] }, kurven: [kurve] }, { signal })).regionen;
     for (const r of regionen) neu(r);
     zwischen.push(kurve, ...regionen);
-    if (regionen.length !== 1) throw new StempelFehler(`Griffprofil ergab ${regionen.length} Bereiche statt einem`);
+    if (regionen.length !== 1) throw new StempelFehler(tr`Griffprofil ergab ${regionen.length} Bereiche statt einem`);
     const dreh = neu((await kern.anfrage("drehen", { profil: regionen[0], achse: { punkt: [0, 0, 0], richtung: [0, 0, 1] } }, { signal })).koerper);
     const b = await kern.anfrage("boolean", { art: "vereinen", ziel: platte, werkzeuge: [dreh] }, { signal });
     zwischen.push(platte, dreh);

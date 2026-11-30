@@ -11,6 +11,7 @@ import { rahmenPlattform, type Startprojekt } from "../plattform.ts";
 import { neuesProjekt } from "./tastatur.ts";
 import { zuletztOeffnen } from "./ui/Startfenster.tsx";
 import { kernBereit } from "./zustand.ts";
+import { tr } from "../sprache/sprache.ts";
 
 const PROJEKT_EINTRAG = "Metadata/formwerk.json";
 
@@ -19,7 +20,7 @@ const PROJEKT_EINTRAG = "Metadata/formwerk.json";
 // der Import, was mit der Datei nicht stimmt.
 export function istFormwerkProjekt(daten: Uint8Array): boolean {
   try {
-    return zipOeffnen(daten, "Die Datei").hat(PROJEKT_EINTRAG);
+    return zipOeffnen(daten, tr("Die Datei")).hat(PROJEKT_EINTRAG);
   } catch {
     return false;
   }
@@ -41,11 +42,11 @@ async function fremdeImportieren(d: { name: string; pfad: string; daten: Uint8Ar
   if (!(await neuesProjekt())) return false;
   try {
     const e = await dateiImportieren({ name: d.name, pfad: d.pfad, daten: d.daten }, { quelle: "nutzer" });
-    meldung.value = { text: `${d.name} importiert (kein Formwerk-Projekt) – ${e.koerper.length || e.objekte?.length || 0} Teil(e)${e.warnungen.length ? ` · ${e.warnungen.join(" · ")}` : ""}`, art: "info" };
+    meldung.value = { text: tr`${d.name} importiert (kein Formwerk-Projekt) – ${e.koerper.length || e.objekte?.length || 0} Teil(e)${e.warnungen.length ? ` · ${e.warnungen.join(" · ")}` : ""}`, art: "info" };
     return true;
   } catch (f) {
     if (f instanceof Abbruch) return false;
-    meldung.value = { text: `${d.name} lässt sich nicht importieren: ${fehlerText(f)}`, art: "fehler" };
+    meldung.value = { text: tr`${d.name} lässt sich nicht importieren: ${fehlerText(f)}`, art: "fehler" };
     return false;
   }
 }
@@ -56,7 +57,7 @@ export function startprojektOeffnen(r: Startprojekt | null | undefined): Promise
   if (!r) return kette;
   kette = kette.then(async () => {
     if (!r.ok) {
-      meldung.value = { text: `${r.roh} lässt sich nicht öffnen: ${r.text}`, art: "fehler" };
+      meldung.value = { text: tr`${r.roh} lässt sich nicht öffnen: ${r.text}`, art: "fehler" };
       return;
     }
     await kernAbwarten();
@@ -64,7 +65,7 @@ export function startprojektOeffnen(r: Startprojekt | null | undefined): Promise
     try {
       d = await rahmenPlattform.projektLesenPfad(r.pfad);
     } catch (f) {
-      meldung.value = { text: `${r.name} lässt sich nicht öffnen: ${fehlerText(f)}`, art: "fehler" };
+      meldung.value = { text: tr`${r.name} lässt sich nicht öffnen: ${fehlerText(f)}`, art: "fehler" };
       return;
     }
     if (istFormwerkProjekt(d.daten)) await zuletztOeffnen({ pfad: r.pfad, name: r.name } as never);

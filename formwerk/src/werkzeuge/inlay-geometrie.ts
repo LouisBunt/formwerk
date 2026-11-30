@@ -3,6 +3,7 @@
 import type { Ebene, Handle, KernV2, TagHistorie, TeilCache } from "../api/kern.ts";
 import { flaeche, grenzen, konturHochziehen } from "../api/geometrie.ts";
 import { type InlayPlan, RESTBODEN_MIN } from "./inlay-plan.ts";
+import { tr } from "../api/sprache.ts";
 
 export interface InlayBauParameter {
   basis: Handle;
@@ -74,7 +75,7 @@ export async function inlayBauen(kern: KernV2, e: InlayBauParameter): Promise<In
       neu(schnitt.koerper);
       volumen += (await kern.anfrage("info", { handle: schnitt.koerper }, optionen)).volumen;
     }
-    if (volumen < flaeche(plan.tasche) * rest * (1 - 1e-4)) throw new Error("Restboden zu dünn oder Hohlraum unter der Tasche");
+    if (volumen < flaeche(plan.tasche) * rest * (1 - 1e-4)) throw new Error(tr("Restboden zu dünn oder Hohlraum unter der Tasche"));
   }
 
   const einleger = await ziehen(plan.inlay, -plan.tiefeModell, plan.hoehe);
@@ -93,10 +94,10 @@ export async function inlayBauen(kern: KernV2, e: InlayBauParameter): Promise<In
   }
   if (e.pruefen !== false) {
     const grundInfo = await kern.anfrage("info", { handle: grund.koerper }, optionen);
-    if (!grundInfo.gueltig || grundInfo.koerper !== basisInfo.koerper) throw new Error("Schnitt unvollständig: Grundkörper ungültig oder zerteilt");
+    if (!grundInfo.gueltig || grundInfo.koerper !== basisInfo.koerper) throw new Error(tr("Schnitt unvollständig: Grundkörper ungültig oder zerteilt"));
     const soll = flaeche(plan.tasche) * plan.tiefeModell;
     if (!(e.weitereWerkzeuge?.length)) {
-      if (!nahe(basisInfo.volumen - grundInfo.volumen, soll)) throw new Error("Schnitt unvollständig: Volumenbilanz der Tasche stimmt nicht");
+      if (!nahe(basisInfo.volumen - grundInfo.volumen, soll)) throw new Error(tr("Schnitt unvollständig: Volumenbilanz der Tasche stimmt nicht"));
     } else {
       // Tasche einzeln auf Vollständigkeit prüfen, unabhängig von vorhandenen Bohrungen.
       let schnittVolumen = 0;
@@ -105,7 +106,7 @@ export async function inlayBauen(kern: KernV2, e: InlayBauParameter): Promise<In
         neu(schnitt.koerper);
         schnittVolumen += (await kern.anfrage("info", { handle: schnitt.koerper }, optionen)).volumen;
       }
-      if (!nahe(schnittVolumen, soll)) throw new Error("Schnitt unvollständig: Volumenbilanz der Tasche stimmt nicht");
+      if (!nahe(schnittVolumen, soll)) throw new Error(tr("Schnitt unvollständig: Volumenbilanz der Tasche stimmt nicht"));
       // Vollständigkeit ALLER Werkzeuge am tatsächlichen Ergebnis: Vereinigung + Schnitt,
       // kein zweiter Abzug vom Ziel. Überlappende Merkmale zählen damit nur einmal.
       const union = await kern.anfrage("boolean", { art: "vereinen", ziel: alleWerkzeuge[0], werkzeuge: alleWerkzeuge.slice(1) }, optionen);
@@ -113,15 +114,15 @@ export async function inlayBauen(kern: KernV2, e: InlayBauParameter): Promise<In
       const schnitt = await kern.anfrage("boolean", { art: "schneiden", ziel: e.basis, werkzeuge: [union.koerper] }, optionen);
       neu(schnitt.koerper);
       const erwartet = (await kern.anfrage("info", { handle: schnitt.koerper }, optionen)).volumen;
-      if (!nahe(basisInfo.volumen - grundInfo.volumen, erwartet)) throw new Error("Schnitt unvollständig: Merkmal-Werkzeug fehlt im Grundkörper");
+      if (!nahe(basisInfo.volumen - grundInfo.volumen, erwartet)) throw new Error(tr("Schnitt unvollständig: Merkmal-Werkzeug fehlt im Grundkörper"));
     }
     let v = 0;
     for (const h of inlays) {
       const info = await kern.anfrage("info", { handle: h }, optionen);
-      if (!info.gueltig) throw new Error("Schnitt unvollständig: Inlay ist ungültig");
+      if (!info.gueltig) throw new Error(tr("Schnitt unvollständig: Inlay ist ungültig"));
       v += info.volumen;
     }
-    if (!nahe(v, flaeche(plan.inlay) * plan.hoehe)) throw new Error("Schnitt unvollständig: Volumenbilanz des Inlays stimmt nicht");
+    if (!nahe(v, flaeche(plan.inlay) * plan.hoehe)) throw new Error(tr("Schnitt unvollständig: Volumenbilanz des Inlays stimmt nicht"));
   }
   const ergebnisse = new Set([grund.koerper, ...inlays, ...werkzeuge]);
   return { grund: grund.koerper, inlays, werkzeuge, historie: grund.historie, zwischen: [...erzeugt].filter((h) => !ergebnisse.has(h)) };

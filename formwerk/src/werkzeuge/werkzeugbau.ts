@@ -34,6 +34,7 @@ import type { Werkzeug as LochWerkzeug } from "./bohrgeometrie.ts";
 import { bogenDurch, type DrehProfil, drehprofilBauen, type DrehSystem, pappusVolumen } from "./drehprofil.ts";
 import { einheit, kreuz, laenge, mal, minus, plus, punkt } from "./mathe.ts";
 import { rundquaderBauen, rundrechteckFlaeche } from "./rundrechteck.ts";
+import { tr } from "../sprache/sprache.ts";
 
 // ── Werkzeuge ──────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -62,7 +63,7 @@ const fehler = (text: string, code: KernFehler["code"] = "ungueltige_eingabe") =
 export function achteckPunkte(w: Extract<Werkzeug, { art: "achteck" }>): Vec3[] {
   const a = einheit(w.achse);
   const u = einheit(minus(w.u, mal(a, punkt(w.u, a))));
-  if (!(laenge(w.achse) > 0) || !(laenge(u) > 0.5)) throw fehler("Achteck: Achse und u müssen verschieden sein");
+  if (!(laenge(w.achse) > 0) || !(laenge(u) > 0.5)) throw fehler(tr("Achteck: Achse und u müssen verschieden sein"));
   const v = kreuz(a, u);
   const R = w.r / Math.cos(Math.PI / 8);
   return Array.from({ length: 8 }, (_, k) => {
@@ -365,7 +366,7 @@ export async function werkzeugBauen(kern: KernV2, eingabe: Werkzeug, o: BauHilfe
     case "prisma":
       return { handle: await ziehen(await kurve({ art: "polylinie", punkte: w.punkte, geschlossen: true }), w.hoehe, w.richtung), zwischen };
     case "achteck":
-      if (!(w.r > 0) || !(w.hoehe > 0)) throw fehler("Achteck: Inkreis und Höhe müssen größer als 0 sein");
+      if (!(w.r > 0) || !(w.hoehe > 0)) throw fehler(tr("Achteck: Inkreis und Höhe müssen größer als 0 sein"));
       return { handle: await ziehen(await kurve({ art: "polylinie", punkte: achteckPunkte(w), geschlossen: true }), w.hoehe, einheit(w.achse)), zwischen };
     case "tropfen": {
       // Exakt: Bogen unten herum + zwei Geraden zur Spitze → Region → hochziehen (Sonde)
@@ -376,14 +377,14 @@ export async function werkzeugBauen(kern: KernV2, eingabe: Werkzeug, o: BauHilfe
       ];
       const r = (await kern.anfrage("regionen", { ebene: w.ebene, kurven }, opt)).regionen;
       for (const h of r) zwischen.push(neu(h));
-      if (r.length !== 1) throw fehler(`Tropfenform ergab ${r.length} Bereiche statt einem`);
+      if (r.length !== 1) throw fehler(tr`Tropfenform ergab ${r.length} Bereiche statt einem`);
       return { handle: await ziehen(r[0], w.hoehe, w.richtung), zwischen };
     }
     case "rundquader":
       return rundquaderBauen(kern, w, o);
     case "umriss": {
       const r = await konturHochziehen(kern, w.kontur, { ebene: w.ebene, hoehe: w.hoehe, signal: o.signal, belegen: o.belegen });
-      if (r.koerper.length !== 1) throw fehler(`Umriss ergab ${r.koerper.length} Körper statt einem`, "geometrie_fehlgeschlagen");
+      if (r.koerper.length !== 1) throw fehler(tr`Umriss ergab ${r.koerper.length} Körper statt einem`, "geometrie_fehlgeschlagen");
       return { handle: r.koerper[0], zwischen: r.zwischen };
     }
     case "drehprofil": {
@@ -546,7 +547,7 @@ export class Werkzeugbau implements TeilCache {
     const genommen = new Set<Eintrag>();
     let offen = true;
     const nehmen = (schluessel: string, bauen: (h: BauHilfe) => Promise<Handle | Gebaut>) => {
-      if (!offen) return Promise.reject(new Error("Sitzung schon abgegeben"));
+      if (!offen) return Promise.reject(new Error(tr("Sitzung schon abgegeben")));
       const e = this.eintrag(schluessel, bauen);
       if (!genommen.has(e)) {
         genommen.add(e);
@@ -787,24 +788,24 @@ export function ueberstandPruefen(w: Werkzeug, ebenen: readonly KoerperEbene[], 
     const c = punkt(n, f.achse);
     if (Math.abs(Math.abs(c) - 1) <= 1e-9) {
       const s0 = punkt(minus(f.basis, e.punkt), n), s1 = punkt(minus(ende, e.punkt), n);
-      if (Math.abs(s0) <= tol || Math.abs(s1) <= tol) aus.push({ art: "deckungsgleich", text: `Endfläche des Werkzeugs liegt in Körperfläche ${i}`, ebene: i });
+      if (Math.abs(s0) <= tol || Math.abs(s1) <= tol) aus.push({ art: "deckungsgleich", text: tr`Endfläche des Werkzeugs liegt in Körperfläche ${i}`, ebene: i });
       else if (s0 * s1 < 0) {
         if (art === "abziehen") {
           const ueber = Math.max(s0, s1);
           const soll = o.austritt ?? 0.5;
-          if (ueber < soll - tol) aus.push({ art: "ueberstand", text: `Austritt durch Fläche ${i} nur ${ueber} mm (soll ${soll})`, ebene: i, ist: ueber, soll });
+          if (ueber < soll - tol) aus.push({ art: "ueberstand", text: tr`Austritt durch Fläche ${i} nur ${ueber} mm (soll ${soll})`, ebene: i, ist: ueber, soll });
         } else {
           const tief = -Math.min(s0, s1);
           const soll = o.versenkt ?? 0.01;
-          if (tief < soll - tol) aus.push({ art: "ueberstand", text: `Anbau an Fläche ${i} nur ${tief} mm versenkt (soll ${soll})`, ebene: i, ist: tief, soll });
+          if (tief < soll - tol) aus.push({ art: "ueberstand", text: tr`Anbau an Fläche ${i} nur ${tief} mm versenkt (soll ${soll})`, ebene: i, ist: tief, soll });
         }
       }
     } else if (Math.abs(c) <= 1e-9) {
       const q = f.quer(n);
       const mitte = punkt(minus(f.basis, e.punkt), n);
       if (q.ecken === null) {
-        if (Math.abs(mitte + q.max) <= tol || Math.abs(mitte + q.min) <= tol) aus.push({ art: "tangential", text: `Mantel berührt Körperfläche ${i}`, ebene: i });
-      } else if (q.ecken.some((d) => Math.abs(mitte + d) <= tol)) aus.push({ art: "deckungsgleich", text: `Werkzeugkante liegt in Körperfläche ${i}`, ebene: i });
+        if (Math.abs(mitte + q.max) <= tol || Math.abs(mitte + q.min) <= tol) aus.push({ art: "tangential", text: tr`Mantel berührt Körperfläche ${i}`, ebene: i });
+      } else if (q.ecken.some((d) => Math.abs(mitte + d) <= tol)) aus.push({ art: "deckungsgleich", text: tr`Werkzeugkante liegt in Körperfläche ${i}`, ebene: i });
     }
   });
   return aus;

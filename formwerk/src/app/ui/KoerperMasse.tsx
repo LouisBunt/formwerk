@@ -17,6 +17,7 @@ import { aktiveAnsicht2 } from "../ansicht/bindung2.ts";
 import { kameraTakt } from "../hilfen.ts";
 import { infoLeser, infosHalten } from "../infos.ts";
 import { zustand } from "../zustand.ts";
+import { tr } from "../../sprache/sprache.ts";
 
 const PFEIL = 6; // px
 
@@ -102,7 +103,7 @@ export function KoerperMasse({ ansicht }: { ansicht: RefObject<HTMLElement | nul
               }}
               onBlur={() => setOffen(null)}
             />
-            <span class="mass-was">{massName(e.mass.massArt)}: Körper folgt (wie „Wand ziehen“, macht flach)</span>
+            <span class="mass-was">{tr`${massName(e.mass.massArt)}: Körper folgt (wie „Wand ziehen“, macht flach)`}</span>
           </div>
         ) : (
           <button
@@ -113,7 +114,7 @@ export function KoerperMasse({ ansicht }: { ansicht: RefObject<HTMLElement | nul
             data-art={e.mass.massArt}
             {...(e.mass.verloren && { "data-verloren": "" })}
             style={{ left: `${e.mitte.x}px`, top: `${e.mitte.y}px` }}
-            title={e.mass.aenderbar ? `${massName(e.mass.massArt)} ändern` : e.mass.grund}
+            title={e.mass.aenderbar ? tr`${massName(e.mass.massArt)} ändern` : e.mass.grund}
             disabled={!e.mass.aenderbar}
             onClick={() => {
               setText(mm(e.mass.wert));

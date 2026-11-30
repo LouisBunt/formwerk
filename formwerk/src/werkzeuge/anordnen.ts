@@ -32,6 +32,7 @@ import { weltMitHistorie } from "./verbinden.ts";
 import { AUF_FLAECHE } from "./bohrung-ort.ts";
 import { starrInvers } from "./bohrgeometrie.ts";
 import { inGefuehrt } from "../befehle/fassung.ts";
+import { gebiet, tr } from "../sprache/sprache.ts";
 
 export const SPIEGELN_ID = "transform.spiegeln";
 export const MUSTER_ID = "transform.muster";
@@ -40,22 +41,22 @@ export const MUSTER_MAX = 200;
 // Werkstatt, Werkbank und Klassisch behalten ihre Fachwörter, „Geführt“ sagt es in Alltagssprache. Die Werkstatt-Texte
 // stehen hier gesammelt – der Wächter für die Alltagssprache liest diese Konstante nicht.
 const WERKSTATT_TEXTE = {
-  ebene: "Eine ebene Fläche oder Konstruktionsebene anklicken – oder X/Y/Z",
-  kopien: "n − 1 Kopien in einer Gruppe (Erzeuger bleiben parametrisch)",
-  netzVereinen: "Netzkörper vereinen: über Netz-Boolean (erst Kopien, dann Netz → Boolean)",
-  nichtsGewaehlt: "Erst Objekte auswählen (Körper, Netzkörper, Kurven)",
-  schaleNetz: "Netzkörper: Schale geht nur mit Körpern",
+  ebene: tr("Eine ebene Fläche oder Konstruktionsebene anklicken – oder X/Y/Z"),
+  kopien: tr("n − 1 Kopien in einer Gruppe (Erzeuger bleiben parametrisch)"),
+  netzVereinen: tr("Netzkörper vereinen: über Netz-Boolean (erst Kopien, dann Netz → Boolean)"),
+  nichtsGewaehlt: tr("Erst Objekte auswählen (Körper, Netzkörper, Kurven)"),
+  schaleNetz: tr("Netzkörper: Schale geht nur mit Körpern"),
 } as const;
 // Hinweis beim Spiegeln, wenn der Klick keine ebene Fläche traf
-export const spiegelEbeneHinweis = () => (inGefuehrt() ? "Eine ebene Fläche oder Hilfsebene anklicken – oder X/Y/Z" : WERKSTATT_TEXTE.ebene);
+export const spiegelEbeneHinweis = () => (inGefuehrt() ? tr("Eine ebene Fläche oder Hilfsebene anklicken – oder X/Y/Z") : WERKSTATT_TEXTE.ebene);
 // Hinweis an der Wahl „Kopien“ im Muster
-export const musterKopienHinweis = () => (inGefuehrt() ? "n − 1 Kopien in einer Gruppe (die Maße der Kopien bleiben änderbar)" : WERKSTATT_TEXTE.kopien);
+export const musterKopienHinweis = () => (inGefuehrt() ? tr("n − 1 Kopien in einer Gruppe (die Maße der Kopien bleiben änderbar)") : WERKSTATT_TEXTE.kopien);
 // Ablehnung beim Vereinen eines Musters aus Netzkörpern („Geführt“: STL-Teilen)
-export const musterNetzHinweis = () => (inGefuehrt() ? "STL-Teile vereinen: erst die Kopien anlegen, dann die STL-Teile verbinden (Befehl „STL-Teile verbinden oder abziehen“)" : WERKSTATT_TEXTE.netzVereinen);
+export const musterNetzHinweis = () => (inGefuehrt() ? tr("STL-Teile vereinen: erst die Kopien anlegen, dann die STL-Teile verbinden (Befehl „STL-Teile verbinden oder abziehen“)") : WERKSTATT_TEXTE.netzVereinen);
 type Achse = "x" | "y" | "z";
 const ACHSE: Readonly<Record<Achse, Vec3>> = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] };
 const fehler = (text: string) => Object.assign(new Error(text), { code: "ungueltige_eingabe" });
-const zahl = (v: number) => (Math.round(v * 1000) / 1000).toLocaleString("de-DE", { maximumFractionDigits: 3 });
+const zahl = (v: number) => (Math.round(v * 1000) / 1000).toLocaleString(gebiet(), { maximumFractionDigits: 3 });
 const mitteVon = (h: { min: Vec3; max: Vec3 }): Vec3 => [(h.min[0] + h.max[0]) / 2, (h.min[1] + h.max[1]) / 2, (h.min[2] + h.max[2]) / 2];
 
 // ── Reine Helfer (anordnen-test.ts) ──────────────────────────────────────────────────────────────────────────
@@ -88,12 +89,12 @@ export const musterSchritt = (winkel: number, anzahl: number) => (Math.abs(Math.
 // Kopien wie Duplizieren (Namen, Satz-Ids, Einheiten; Erzeuger bleiben parametrisch) – auf einem Zustand, ohne Schritt
 async function kopieren(k: Kontext, z: Zustand, ids: readonly string[]): Promise<{ z: Zustand; kopien: string[] }> {
   const dup = befehl("bearbeiten.duplizieren")?.ausfuehren;
-  if (!dup) throw fehler("Kopieren geht nicht: Duplizieren ist nicht angemeldet");
+  if (!dup) throw fehler(tr("Kopieren geht nicht: Duplizieren ist nicht angemeldet"));
   let aus: Zustand | null = null;
   const unter: Kontext = { ...k, quelle: "fern", parameter: undefined, zustand: () => ({ ...z, auswahl: { objekte: [...ids], teile: [] } }), uebernehmen: (_n, neu) => void (aus = neu) };
   await dup(unter);
   const fertig = aus as Zustand | null;
-  if (!fertig) throw fehler("Kopieren ging nicht");
+  if (!fertig) throw fehler(tr("Kopieren ging nicht"));
   return { z: fertig, kopien: [...fertig.auswahl.objekte] };
 }
 
@@ -145,9 +146,9 @@ async function geklickteEbene(k: Kontext, objekt: string | undefined, tag: numbe
 async function spiegeln(k: Kontext) {
   const z0 = k.zustand();
   const gewaehlt = z0.auswahl.objekte.filter((id) => z0.szene.objekte.has(id));
-  if (!gewaehlt.length) throw fehler(inGefuehrt() ? "Erst Objekte auswählen (Körper, STL-Teile, Kurven)" : WERKSTATT_TEXTE.nichtsGewaehlt);
+  if (!gewaehlt.length) throw fehler(inGefuehrt() ? tr("Erst Objekte auswählen (Körper, STL-Teile, Kurven)") : WERKSTATT_TEXTE.nichtsGewaehlt);
   const ids = transformIds(z0.szene, gewaehlt).filter((id) => z0.szene.objekte.get(id)?.art !== "ebene");
-  if (!ids.length) throw fehler("Gesperrt – nichts zu spiegeln");
+  if (!ids.length) throw fehler(tr("Gesperrt – nichts zu spiegeln"));
   const nutzer = k.quelle === "nutzer";
   let kopie = !nutzer || vorgabenLesen(SPIEGELN_ID).kopie !== "aus";
   let achse: Achse = "x";
@@ -156,7 +157,7 @@ async function spiegeln(k: Kontext) {
   let eigene: Ebene | null = par?.ebene ? { ...par.ebene, xRichtung: [1, 0, 0] } : null; // angeklickte Fläche/Ebene
   const mitte = mitteVon(await weltHuelle(k, ids));
   const matrix = () => (eigene ? spiegelMatrix(eigene.normale, eigene.ursprung) : spiegelMatrix(ACHSE[achse], mitte));
-  const ebeneText = () => (eigene ? "der gewählten Ebene" : achse.toUpperCase());
+  const ebeneText = () => (eigene ? tr("der gewählten Ebene") : achse.toUpperCase());
   const zeigen = () =>
     batch(() => {
       if (kopie) {
@@ -173,28 +174,28 @@ async function spiegeln(k: Kontext) {
     const gruppen: WahlGruppe[] = [
       {
         id: "ebene",
-        name: "Ebene",
+        name: tr("Ebene"),
         // Tasten x/y/z sind im Befehl reserviert (Achsen) – sie kommen als Achs-Antwort (achsen: true)
-        optionen: (["x", "y", "z"] as const).map((a) => ({ wert: a, name: a.toUpperCase(), an: !eigene && achse === a, hinweis: `Ebene senkrecht zu ${a.toUpperCase()} durch die Mitte der Auswahl (Taste ${a})` })),
+        optionen: (["x", "y", "z"] as const).map((a) => ({ wert: a, name: a.toUpperCase(), an: !eigene && achse === a, hinweis: tr`Ebene senkrecht zu ${a.toUpperCase()} durch die Mitte der Auswahl (Taste ${a})` })),
       },
       {
         id: "kopie",
-        name: "Kopie",
+        name: tr("Kopie"),
         taste: "k",
         optionen: [
-          { wert: "an", name: "Kopie", an: kopie, hinweis: "Das Original bleibt, die gespiegelte Kopie kommt dazu" },
-          { wert: "aus", name: "An Ort und Stelle", an: !kopie, hinweis: "Das Objekt selbst wird gespiegelt" },
+          { wert: "an", name: tr("Kopie"), an: kopie, hinweis: tr("Das Original bleibt, die gespiegelte Kopie kommt dazu") },
+          { wert: "aus", name: tr("An Ort und Stelle"), an: !kopie, hinweis: tr("Das Objekt selbst wird gespiegelt") },
         ],
       },
     ];
     const r = await k.frage({
-      hinweis: `Spiegeln an ${ebeneText()}${kopie ? " (Kopie)" : ""} – X/Y/Z oder Fläche/Ebene anklicken, K: Kopie, Enter übernimmt`,
+      hinweis: tr`Spiegeln an ${ebeneText()}${kopie ? tr(" (Kopie)") : ""} – X/Y/Z oder Fläche/Ebene anklicken, K: Kopie, Enter übernimmt`,
       punkt: true,
       felder: [],
       fertigErlaubt: true,
       achsen: true,
       gruppen,
-      info: [{ name: "Objekte", wert: String(ids.length) }],
+      info: [{ name: tr("Objekte"), wert: String(ids.length) }],
     });
     if (r.art === "achse" || (r.art === "wahl" && r.gruppe === "ebene")) {
       achse = (r.art === "achse" ? r.achse : r.wert) as Achse;
@@ -218,10 +219,10 @@ async function spiegeln(k: Kontext) {
   if (kopie) {
     const { z: mitKopien, kopien } = await kopieren(k, z, ids);
     const s = await matrixAnwenden(k, mitKopien.szene, kopien, m);
-    uebernehmenMitHinweisen(k, `Spiegeln an ${ebeneText()} (Kopie)`, { szene: s, auswahl: { objekte: kopien, teile: [] } }, []);
+    uebernehmenMitHinweisen(k, tr`Spiegeln an ${ebeneText()} (Kopie)`, { szene: s, auswahl: { objekte: kopien, teile: [] } }, []);
   } else {
     const s = await matrixAnwenden(k, z.szene, ids, m);
-    uebernehmenMitHinweisen(k, `Spiegeln an ${ebeneText()}`, { szene: s, auswahl: z.auswahl }, []);
+    uebernehmenMitHinweisen(k, tr`Spiegeln an ${ebeneText()}`, { szene: s, auswahl: z.auswahl }, []);
   }
 }
 
@@ -230,9 +231,9 @@ async function spiegeln(k: Kontext) {
 async function muster(k: Kontext) {
   const z0 = k.zustand();
   const gewaehlt = z0.auswahl.objekte.filter((id) => z0.szene.objekte.has(id));
-  if (!gewaehlt.length) throw fehler(inGefuehrt() ? "Erst Objekte auswählen (Körper, STL-Teile, Kurven)" : WERKSTATT_TEXTE.nichtsGewaehlt);
+  if (!gewaehlt.length) throw fehler(inGefuehrt() ? tr("Erst Objekte auswählen (Körper, STL-Teile, Kurven)") : WERKSTATT_TEXTE.nichtsGewaehlt);
   const ids = transformIds(z0.szene, gewaehlt).filter((id) => z0.szene.objekte.get(id)?.art !== "ebene");
-  if (!ids.length) throw fehler("Gesperrt – nichts zu vervielfältigen");
+  if (!ids.length) throw fehler(tr("Gesperrt – nichts zu vervielfältigen"));
   const fern = k.quelle !== "nutzer";
   const h = await weltHuelle(k, ids);
   let art: "linear" | "kreis" = "linear";
@@ -254,19 +255,19 @@ async function muster(k: Kontext) {
   const beschreibung = () => (art === "linear" ? `${anzahl} × ${zahl(abstand)} mm` : `${anzahl} × ${zahl(musterSchritt(winkel, anzahl))}°`);
   for (;;) {
     const felder = [
-      { id: "anzahl", name: "Anzahl", wert: anzahl },
-      art === "linear" ? { id: "abstand", name: "Abstand", einheit: "mm" as const, wert: abstand } : { id: "winkel", name: "Winkel", einheit: "°" as const, wert: winkel },
+      { id: "anzahl", name: tr("Anzahl"), wert: anzahl },
+      art === "linear" ? { id: "abstand", name: tr("Abstand"), einheit: "mm" as const, wert: abstand } : { id: "winkel", name: tr("Winkel"), einheit: "°" as const, wert: winkel },
     ];
     const gruppen: WahlGruppe[] = [
-      { id: "art", name: "Art", optionen: [{ wert: "linear", name: "Linear", an: art === "linear" }, { wert: "kreis", name: "Kreis", an: art === "kreis" }] },
+      { id: "art", name: tr("Art"), optionen: [{ wert: "linear", name: tr("Linear"), an: art === "linear" }, { wert: "kreis", name: tr("Kreis"), an: art === "kreis" }] },
       art === "linear"
-        ? { id: "richtung", name: "Richtung", optionen: (["x", "y", "z"] as const).map((a) => ({ wert: a, name: a.toUpperCase(), an: richtung === a })) }
-        : { id: "achse", name: "Achse", optionen: (["z", "x", "y"] as const).map((a) => ({ wert: a, name: a.toUpperCase(), an: achse === a })) },
-      { id: "vereinen", name: "Vereinen", optionen: [{ wert: "aus", name: "Kopien", an: !vereinen, hinweis: musterKopienHinweis() }, { wert: "an", name: "Vereinen", an: vereinen, hinweis: "Alles zu einem flachen Körper vereinen" }] },
+        ? { id: "richtung", name: tr("Richtung"), optionen: (["x", "y", "z"] as const).map((a) => ({ wert: a, name: a.toUpperCase(), an: richtung === a })) }
+        : { id: "achse", name: tr("Achse"), optionen: (["z", "x", "y"] as const).map((a) => ({ wert: a, name: a.toUpperCase(), an: achse === a })) },
+      { id: "vereinen", name: tr("Vereinen"), optionen: [{ wert: "aus", name: tr("Kopien"), an: !vereinen, hinweis: musterKopienHinweis() }, { wert: "an", name: tr("Vereinen"), an: vereinen, hinweis: tr("Alles zu einem flachen Körper vereinen") }] },
     ];
-    const info: InfoZeile[] = [{ name: "Muster", wert: beschreibung() }, ...(anzahl > MUSTER_MAX ? [{ name: "Geht nicht", wert: `höchstens ${MUSTER_MAX}` }] : [])];
+    const info: InfoZeile[] = [{ name: tr("Muster"), wert: beschreibung() }, ...(anzahl > MUSTER_MAX ? [{ name: tr("Geht nicht"), wert: tr`höchstens ${MUSTER_MAX}` }] : [])];
     const r = await k.frage({
-      hinweis: art === "linear" ? "Muster linear – Anzahl ⇥ Abstand, Richtung X/Y/Z oder gerade Kante anklicken, Enter übernimmt" : "Muster im Kreis – Anzahl ⇥ Winkel, Achse Z/X/Y durch die Mitte oder einen angeklickten Punkt, Enter übernimmt",
+      hinweis: art === "linear" ? tr("Muster linear – Anzahl ⇥ Abstand, Richtung X/Y/Z oder gerade Kante anklicken, Enter übernimmt") : tr("Muster im Kreis – Anzahl ⇥ Winkel, Achse Z/X/Y durch die Mitte oder einen angeklickten Punkt, Enter übernimmt"),
       punkt: true,
       felder,
       fertigErlaubt: true,
@@ -288,12 +289,12 @@ async function muster(k: Kontext) {
       if (art === "linear") {
         // gerade Kante: ihre Richtung (Welt)
         if (o?.art !== "koerper" || r.punkt.tag === undefined) {
-          k.ablehnen("Eine gerade Kante anklicken – oder X/Y/Z");
+          k.ablehnen(tr("Eine gerade Kante anklicken – oder X/Y/Z"));
           continue;
         }
         const kante = (await k.kern.anfrage("info", { handle: o.handle }, { signal: k.signal })).kanten.find((x) => x.tag === r.punkt.tag);
         if (kante?.typ !== "linie") {
-          k.ablehnen("Eine gerade Kante anklicken – oder X/Y/Z");
+          k.ablehnen(tr("Eine gerade Kante anklicken – oder X/Y/Z"));
           continue;
         }
         richtung = einheit(minus(anwenden(o.platzierung, kante.b), anwenden(o.platzierung, kante.a)));
@@ -310,7 +311,7 @@ async function muster(k: Kontext) {
       else r.werte.forEach((v, i) => setzen(felder[i]?.id ?? "", v));
       if (anzahl < 2) {
         anzahl = 2;
-        k.ablehnen("Mindestens 2 (mit dem Original)");
+        k.ablehnen(tr("Mindestens 2 (mit dem Original)"));
         continue;
       }
       // Oberfläche: Enter ohne Änderung übernimmt
@@ -318,7 +319,7 @@ async function muster(k: Kontext) {
     } else if (r.art === "fertig") break;
     zeigen();
   }
-  if (anzahl > MUSTER_MAX) throw fehler(`Höchstens ${MUSTER_MAX} – Anzahl kleiner wählen`);
+  if (anzahl > MUSTER_MAX) throw fehler(tr`Höchstens ${MUSTER_MAX} – Anzahl kleiner wählen`);
   const ms = matrizen();
   vorschauWeg();
   const z = k.zustand();
@@ -335,13 +336,13 @@ async function muster(k: Kontext) {
   const namen = new Set(cur.szene.gruppen.map((g) => g.name));
   let nr = 1;
   while (namen.has(`Muster ${nr}`)) nr++;
-  const gruppe = { id: neueId("g"), name: `Muster ${nr}`, offen: true };
+  const gruppe = { id: neueId("g"), name: tr`Muster ${nr}`, offen: true };
   let s: Szene = { ...cur.szene, gruppen: [...cur.szene.gruppen, gruppe] };
   for (const id of alle) {
     const o = s.objekte.get(id);
     if (o) s = mitObjekt(s, { ...o, gruppe: gruppe.id } as SzObjekt);
   }
-  uebernehmenMitHinweisen(k, `Muster ${beschreibung()}`, { szene: s, auswahl: { objekte: [...ids, ...alle], teile: [] } }, []);
+  uebernehmenMitHinweisen(k, tr`Muster ${beschreibung()}`, { szene: s, auswahl: { objekte: [...ids, ...alle], teile: [] } }, []);
 }
 
 // Vereinen: je Körper das Original mit seinen Kopien (in Weltlage) zu einem flachen Körper
@@ -362,12 +363,12 @@ async function musterVereinen(k: Kontext, z: Zustand, ids: readonly string[], ms
     const r = await k.kern.anfrage("boolean", { art: "vereinen", ziel: welt.handle, werkzeuge }, { signal: k.signal });
     k.belegen(r.koerper);
     const info = await k.kern.anfrage("info", { handle: r.koerper }, { signal: k.signal });
-    if (info.koerper > 1) hinweise.push(`‚${o.name}‘: die Kopien berühren sich nicht – ein Körper aus ${info.koerper} Teilen`);
+    if (info.koerper > 1) hinweise.push(tr`‚${o.name}‘: die Kopien berühren sich nicht – ein Körper aus ${info.koerper} Teilen`);
     const neu = geometrieErsetzen(s, id, { handle: r.koerper, historien: [...(welt.historie ? [welt.historie] : []), r.historie], platzierung: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] });
     s = neu.szene;
     hinweise.push(...neu.hinweise);
   }
-  uebernehmenMitHinweisen(k, `Muster ${name} (vereint)`, { szene: s, auswahl: { objekte: [...ids], teile: [] } }, hinweise);
+  uebernehmenMitHinweisen(k, tr`Muster ${name} (vereint)`, { szene: s, auswahl: { objekte: [...ids], teile: [] } }, hinweise);
 }
 
 // ── Schale ───────────────────────────────────────────────────────────────────────────────────────────────────
@@ -393,9 +394,9 @@ async function schale(k: Kontext) {
   const flaechen = z0.auswahl.teile.filter((t) => t.art === "flaeche");
   const id = flaechen[0]?.objekt ?? (z0.auswahl.objekte.length === 1 ? z0.auswahl.objekte[0] : undefined);
   const o = id ? z0.szene.objekte.get(id) : undefined;
-  if (o?.art === "netz") throw fehler(inGefuehrt() ? "STL-Teil: Schale geht nur mit Körpern" : WERKSTATT_TEXTE.schaleNetz);
-  if (o?.art !== "koerper") throw fehler("Einen Körper wählen (oder Flächen eines Körpers, die offen bleiben)");
-  if (o.gesperrt) throw fehler(`‚${o.name}‘ ist gesperrt`);
+  if (o?.art === "netz") throw fehler(inGefuehrt() ? tr("STL-Teil: Schale geht nur mit Körpern") : WERKSTATT_TEXTE.schaleNetz);
+  if (o?.art !== "koerper") throw fehler(tr("Einen Körper wählen (oder Flächen eines Körpers, die offen bleiben)"));
+  if (o.gesperrt) throw fehler(tr`‚${o.name}‘ ist gesperrt`);
   const fern = k.quelle !== "nutzer";
   const offen = new Set<Tag>(flaechen.filter((t) => t.objekt === o.id).map((t) => t.tag));
   let dicke = 2; // Startwert
@@ -434,12 +435,12 @@ async function schale(k: Kontext) {
   setzen();
   for (;;) {
     const r = await k.frage({
-      hinweis: `Schale ${zahl(dicke)} mm ${richtung === "innen" ? "innen" : "außen"} – Flächen anklicken, die offen bleiben, Enter übernimmt`,
+      hinweis: tr`Schale ${zahl(dicke)} mm ${richtung === "innen" ? "innen" : tr("außen")} – Flächen anklicken, die offen bleiben, Enter übernimmt`,
       punkt: true,
-      felder: [{ id: "dicke", name: "Wandstärke", einheit: "mm", wert: dicke }],
+      felder: [{ id: "dicke", name: tr("Wandstärke"), einheit: "mm", wert: dicke }],
       fertigErlaubt: true,
-      gruppen: [{ id: "richtung", name: "Richtung", optionen: [{ wert: "innen", name: "Innen", an: richtung === "innen" }, { wert: "aussen", name: "Außen", an: richtung === "aussen" }] }],
-      info: [{ name: "Offen", wert: String(offen.size) }, ...(o.erzeuger ? [{ name: "Hinweis", wert: `macht ‚${o.name}‘ flach` }] : []), ...(vorschauFehler ? [{ name: "Geht nicht", wert: vorschauFehler }] : [])],
+      gruppen: [{ id: "richtung", name: tr("Richtung"), optionen: [{ wert: "innen", name: tr("Innen"), an: richtung === "innen" }, { wert: "aussen", name: tr("Außen"), an: richtung === "aussen" }] }],
+      info: [{ name: tr("Offen"), wert: String(offen.size) }, ...(o.erzeuger ? [{ name: tr("Hinweis"), wert: tr`macht ‚${o.name}‘ flach` }] : []), ...(vorschauFehler ? [{ name: tr("Geht nicht"), wert: vorschauFehler }] : [])],
       beiEingabe: (w) => {
         if (w[0] && w[0] > 0) {
           dicke = w[0];
@@ -451,7 +452,7 @@ async function schale(k: Kontext) {
     else if (r.art === "punkt") {
       const tag = await flaecheAmPunkt(k, o, r.punkt.p, r.punkt.objekt === o.id ? r.punkt.tag : undefined);
       if (tag === null) {
-        k.ablehnen(`Eine Fläche von ‚${o.name}‘ anklicken`);
+        k.ablehnen(tr`Eine Fläche von ‚${o.name}‘ anklicken`);
         continue;
       }
       if (offen.has(tag)) offen.delete(tag);
@@ -459,7 +460,7 @@ async function schale(k: Kontext) {
     } else if (r.art === "werte" || r.art === "feld") {
       const w = r.art === "werte" ? r.werte[0] : r.wert;
       if (typeof w !== "number" || !(w > 0)) {
-        k.ablehnen("Die Wandstärke muss größer als 0 sein");
+        k.ablehnen(tr("Die Wandstärke muss größer als 0 sein"));
         continue;
       }
       const gleich = Math.abs(w - dicke) < 1e-12;
@@ -468,11 +469,11 @@ async function schale(k: Kontext) {
     } else if (r.art === "fertig") break;
     setzen();
   }
-  if (!offen.size) throw fehler("Für eine Schale mindestens eine Fläche öffnen (anklicken)");
+  if (!offen.size) throw fehler(tr("Für eine Schale mindestens eine Fläche öffnen (anklicken)"));
   await v.untaetig();
   const fertig = v.passtZu(schluessel()) ? v.uebernehmen()! : await rechnen(schluessel());
   const neu = geometrieErsetzen(k.zustand().szene, o.id, { handle: fertig.koerper, historien: [fertig.historie] });
-  uebernehmenMitHinweisen(k, `Schale ${zahl(dicke)} mm${richtung === "aussen" ? " außen" : ""}`, { szene: neu.szene, auswahl: { objekte: [o.id], teile: [] } }, neu.hinweise);
+  uebernehmenMitHinweisen(k, tr`Schale ${zahl(dicke)} mm${richtung === "aussen" ? tr(" außen") : ""}`, { szene: neu.szene, auswahl: { objekte: [o.id], teile: [] } }, neu.hinweise);
 }
 
 let angemeldet = false;

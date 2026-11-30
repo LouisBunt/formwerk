@@ -14,6 +14,7 @@ import { lochSystem, starrInvers, systemAbbilden, werkzeuge } from "./bohrgeomet
 import type { BohrOrt, KoerperDaten } from "./bohrung-ort.ts";
 import { anwenden, einheit, kreuz, laenge, mal, minus, plus, punkt, richtungAnwenden } from "./mathe.ts";
 import type { Werkzeugbau } from "./werkzeugbau.ts";
+import { tr } from "../sprache/sprache.ts";
 
 const AUF_NETZ = 1e-3; // mm: der Punkt liegt auf einem Dreieck
 const EBEN_GRAD = 1; // höchste Abweichung der Nachbardreiecke
@@ -61,14 +62,14 @@ export function netzNormale(n: Pick<NetzDaten, "positionen" | "indizes">, p: Vec
 
 // Bohr-Ort auf einem Netzkörper (Welt-Punkt) – oder der Grund, warum nicht
 export function netzOrt(o: NetzObjekt, pWelt: Vec3, radius: number): Omit<BohrOrt, "kreise"> | { grund: string } {
-  if (o.gesperrt) return { grund: `„${o.name}“ ist gesperrt – erst entsperren, dann bohren` };
+  if (o.gesperrt) return { grund: tr`„${o.name}“ ist gesperrt – erst entsperren, dann bohren` };
   const inv = starrInvers(o.platzierung);
-  if (!inv) return { grund: `„${o.name}“ ist ungleichmäßig skaliert – dort kann nicht gebohrt werden` };
+  if (!inv) return { grund: tr`„${o.name}“ ist ungleichmäßig skaliert – dort kann nicht gebohrt werden` };
   const pL = anwenden(inv, pWelt);
   const s = Math.hypot(inv[0], inv[1], inv[2]) || 1; // lokale Einheiten je mm
   const r = netzNormale(o.netz, pL, radius * s);
-  if (!r) return { grund: `Daneben – der Punkt liegt nicht auf „${o.name}“` };
-  if (!r.eben) return { grund: `Fläche am Punkt nicht eben – „${o.name}“ dort gekrümmt oder kantig` };
+  if (!r) return { grund: tr`Daneben – der Punkt liegt nicht auf „${o.name}“` };
+  if (!r.eben) return { grund: tr`Fläche am Punkt nicht eben – „${o.name}“ dort gekrümmt oder kantig` };
   const nW = einheit(richtungAnwenden(o.platzierung, r.normale));
   const welt = lochSystem(pWelt, nW);
   return { welt, sys: systemAbbilden(welt, inv), flaeche: 0 };

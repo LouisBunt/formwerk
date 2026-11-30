@@ -12,6 +12,7 @@ import { aktiv, type Antwort, meldung, type Punkt, uebernahmeHakenSetzen, type U
 import { alsFernFehler, nutzerKontext, rezeptGeflacht, schrittAnhaengen, schrittVorbereiten, type SchrittAnhaengen } from "../fern/methoden-rezept.ts";
 import type { SkriptAntwort } from "../fern/protokoll.ts";
 import { fehlerBild } from "../fern/verteiler.ts";
+import { tr } from "../sprache/sprache.ts";
 
 // Die Antworten, die der Nutzer dem Befehl gab, in der Form der Fernsteuerung (SkriptAntwort) – gleiche Wirkung beim Abspielen
 const punktAlsSkript = (p: Punkt): SkriptAntwort => ({ punkt: p.p, ...(p.objekt !== undefined && { objekt: p.objekt }), ...(p.tag !== undefined && { tag: p.tag }), ...(p.normale !== undefined && { normale: p.normale }), ...(p.fang !== undefined && { fang: p.fang }) });
@@ -56,10 +57,10 @@ async function anhaengen(i: UebernahmeInfo, teile: SchrittAnhaengen["teile"]): P
   try {
     const r = await schrittAnhaengen(schrittAus(i, teile), nutzerKontext(), { vomNutzer: true, herkunft: { quelle: "nutzer" } });
     const w = r.ergebnis.warnungen ?? [];
-    meldung.value = { text: `Rezept ‚${r.rezept.name}‘: + ${i.befehl.name}${w.length ? ` · ${w[0]}` : ""}`, art: "info" };
+    meldung.value = { text: tr`Rezept ‚${r.rezept.name}‘: + ${i.befehl.name}${w.length ? ` · ${w[0]}` : ""}`, art: "info" };
   } catch (e) {
     const f = fehlerBild(alsFernFehler(e));
-    meldung.value = { text: `Nicht ins Rezept übernommen – das Teil bleibt, wie es war: ${f.text}`, art: "fehler" };
+    meldung.value = { text: tr`Nicht ins Rezept übernommen – das Teil bleibt, wie es war: ${f.text}`, art: "fehler" };
   }
 }
 
@@ -74,15 +75,15 @@ async function entscheiden(i: UebernahmeInfo, flach: SchrittAnhaengen["teile"]):
   let abgelehnt: string | undefined;
   for (;;) {
     const a = await i.frage({
-      hinweis: `${namen} ist ein Rezept-Teil – als Schritt ins Rezept übernehmen?`,
+      hinweis: tr`${namen} ist ein Rezept-Teil – als Schritt ins Rezept übernehmen?`,
       punkt: false,
       felder: [],
       fertigErlaubt: false,
       wahl: [
-        { wert: "ja", name: "Ja – ins Rezept", taste: "j", hinweis: grund ?? "Der Schritt kommt ans Rezept, alle Teile spielen neu ab", ...(grund !== null && { gesperrt: true }) },
-        { wert: "nein", name: "Nein – Rezept lösen", taste: "n", hinweis: "Das Teil wird flach; das Rezept bleibt im Projekt" },
+        { wert: "ja", name: tr("Ja – ins Rezept"), taste: "j", hinweis: grund ?? tr("Der Schritt kommt ans Rezept, alle Teile spielen neu ab"), ...(grund !== null && { gesperrt: true }) },
+        { wert: "nein", name: tr("Nein – Rezept lösen"), taste: "n", hinweis: tr("Das Teil wird flach; das Rezept bleibt im Projekt") },
       ],
-      info: grund ? [{ name: "Ins Rezept geht nicht", wert: grund }] : [{ wert: "Ja: dein Schritt wird Teil des Rezepts. Nein: nur dieses Teil wird flach." }],
+      info: grund ? [{ name: tr("Ins Rezept geht nicht"), wert: grund }] : [{ wert: tr("Ja: dein Schritt wird Teil des Rezepts. Nein: nur dieses Teil wird flach.") }],
       ...(abgelehnt && { abgelehnt: { grund: abgelehnt } }),
     });
     if (a.art !== "wahl") continue;
@@ -96,7 +97,7 @@ async function entscheiden(i: UebernahmeInfo, flach: SchrittAnhaengen["teile"]):
     }
     if (a.wert === "nein") {
       i.nachBefehl(() => {
-        meldung.value = { text: `Rezept gelöst – die Änderung ist nicht im Rezept (${namen} ist jetzt flach)`, art: "info" };
+        meldung.value = { text: tr`Rezept gelöst – die Änderung ist nicht im Rezept (${namen} ist jetzt flach)`, art: "info" };
       });
       return "uebernehmen";
     }

@@ -16,11 +16,12 @@ import type { BooleanArt, Handle, KoerperErgebnis, TagHistorie } from "../kern2/
 import { ohneObjekte, type Szene, type SzObjekt } from "../szene/szene.ts";
 import { EINS, istEins } from "./mathe.ts";
 import { geometrieErsetzen, uebernehmenMitHinweisen } from "./merkmale.ts";
+import { tr } from "../sprache/sprache.ts";
 
 type Koerper = Extract<SzObjekt, { art: "koerper" }>;
 const fehler = (text: string) => Object.assign(new Error(text), { code: "ungueltige_eingabe" });
 
-export const BOOLEAN_NAMEN: Record<BooleanArt, string> = { vereinen: "Vereinen", abziehen: "Abziehen", schneiden: "Schneiden" };
+export const BOOLEAN_NAMEN: Record<BooleanArt, string> = { vereinen: tr("Vereinen"), abziehen: tr("Abziehen"), schneiden: tr("Schneiden") };
 
 // Platzierten Körper für einen Boolean in Weltkoordinaten bringen (einbacken; das Ergebnis gehört dem Befehl). Die
 // Historie bildet seine Tags auf die eingebackenen ab (frische Tags) – nötig, damit Flächenfarben folgen. Ohne
@@ -44,12 +45,12 @@ export function booleanWahl(s: Szene, ids: readonly string[], art?: BooleanArt):
   if (koerper.length < 2)
     throw fehler(
       art === "vereinen"
-        ? "Zum Vereinen mindestens zwei Körper wählen (⇧-Klick)"
+        ? tr("Zum Vereinen mindestens zwei Körper wählen (⇧-Klick)")
         : art === "abziehen"
-          ? "Erst den Körper wählen, von dem abgezogen wird, dann mit ⇧ die abzuziehenden"
+          ? tr("Erst den Körper wählen, von dem abgezogen wird, dann mit ⇧ die abzuziehenden")
           : art === "schneiden"
-            ? "Zum Schneiden mindestens zwei Körper wählen (⇧-Klick)"
-            : "Mindestens zwei Körper auswählen (der erste ist das Ziel)",
+            ? tr("Zum Schneiden mindestens zwei Körper wählen (⇧-Klick)")
+            : tr("Mindestens zwei Körper auswählen (der erste ist das Ziel)"),
     );
   const [ziel, ...werkzeuge] = koerper;
   return { ziel, werkzeuge };
@@ -68,8 +69,8 @@ export async function booleanWelt(k: Kontext, w: BooleanWahl): Promise<{ ziel: {
 // getrennter Körper ergibt einen Hinweis
 export async function ergebnisPruefen(k: Kontext, art: BooleanArt, h: Handle): Promise<string[]> {
   const i = await k.kern.anfrage("info", { handle: h }, { signal: k.signal });
-  if (!(i.volumen > 1e-9)) throw fehler(art === "schneiden" ? "Die Körper überlappen nicht – Schneiden ergäbe nichts" : art === "abziehen" ? "Abziehen ließe vom Ziel nichts übrig" : "Vereinen ergab keinen Körper");
-  if (art === "vereinen" && i.koerper > 1) return [`Die Körper berühren sich nicht – ein Objekt aus ${i.koerper} Teilen`];
+  if (!(i.volumen > 1e-9)) throw fehler(art === "schneiden" ? tr("Die Körper überlappen nicht – Schneiden ergäbe nichts") : art === "abziehen" ? tr("Abziehen ließe vom Ziel nichts übrig") : tr("Vereinen ergab keinen Körper"));
+  if (art === "vereinen" && i.koerper > 1) return [tr`Die Körper berühren sich nicht – ein Objekt aus ${i.koerper} Teilen`];
   return [];
 }
 
@@ -83,7 +84,7 @@ export function booleanSzene(s: Szene, w: BooleanWahl, r: KoerperErgebnis, zielH
 
 function schrittName(art: BooleanArt, w: BooleanWahl): string {
   const n = w.werkzeuge.length;
-  return art === "abziehen" ? `${n} Körper abziehen` : `${n + 1} Körper ${art === "vereinen" ? "vereinen" : "schneiden"}`;
+  return art === "abziehen" ? tr`${n} Körper abziehen` : tr`${n + 1} Körper ${art === "vereinen" ? "vereinen" : "schneiden"}`;
 }
 
 // Ein Klick: sofort rechnen und übernehmen
@@ -115,17 +116,17 @@ async function abziehen(k: Kontext): Promise<void> {
   if (gewaehlt.length < 2) {
     let ziel = sichtbarerKoerper(k.zustand().szene, gewaehlt[0]);
     while (!ziel) {
-      const a = await k.frage({ punkt: true, felder: [], fertigErlaubt: false, hinweis: "Klick auf das Teil, von dem etwas abgezogen wird" });
+      const a = await k.frage({ punkt: true, felder: [], fertigErlaubt: false, hinweis: tr("Klick auf das Teil, von dem etwas abgezogen wird") });
       if (a.art !== "punkt") continue;
       ziel = sichtbarerKoerper(k.zustand().szene, a.punkt.objekt);
-      if (!ziel) k.ablehnen("Dort ist kein Teil – klick das Teil an, von dem etwas abgezogen wird");
+      if (!ziel) k.ablehnen(tr("Dort ist kein Teil – klick das Teil an, von dem etwas abgezogen wird"));
     }
     let weg: Koerper | undefined;
     while (!weg) {
-      const a = await k.frage({ punkt: true, felder: [], fertigErlaubt: false, hinweis: `Klick auf das Teil, das von „${ziel.name}“ abgezogen wird` });
+      const a = await k.frage({ punkt: true, felder: [], fertigErlaubt: false, hinweis: tr`Klick auf das Teil, das von „${ziel.name}“ abgezogen wird` });
       if (a.art !== "punkt") continue;
-      if (a.punkt.objekt === ziel.id) k.ablehnen("Das ist das Teil, von dem abgezogen wird – klick ein anderes an");
-      else if (!(weg = sichtbarerKoerper(k.zustand().szene, a.punkt.objekt))) k.ablehnen("Dort ist kein Teil – klick das Teil an, das weg soll");
+      if (a.punkt.objekt === ziel.id) k.ablehnen(tr("Das ist das Teil, von dem abgezogen wird – klick ein anderes an"));
+      else if (!(weg = sichtbarerKoerper(k.zustand().szene, a.punkt.objekt))) k.ablehnen(tr("Dort ist kein Teil – klick das Teil an, das weg soll"));
     }
     ids = [ziel.id, weg.id];
   }
@@ -143,13 +144,13 @@ async function abziehen(k: Kontext): Promise<void> {
     }
     // Es bliebe nichts übrig: das leere Ergebnis wird nicht gebraucht; fragen, ob andersherum gemeint war
     k.freigeben(r.koerper);
-    if (getauscht) k.ablehnen("Auch andersherum bleibt nichts übrig – Esc bricht ab");
+    if (getauscht) k.ablehnen(tr("Auch andersherum bleibt nichts übrig – Esc bricht ab"));
     const a = await k.frage({
       punkt: false,
       felder: [],
       fertigErlaubt: false,
-      hinweis: `Abziehen ließe von „${w.ziel.name}“ nichts übrig – andersherum?`,
-      wahl: [{ wert: "tauschen", name: "Tauschen", taste: "t" }],
+      hinweis: tr`Abziehen ließe von „${w.ziel.name}“ nichts übrig – andersherum?`,
+      wahl: [{ wert: "tauschen", name: tr("Tauschen"), taste: "t" }],
     });
     if (a.art === "wahl" && a.wert === "tauschen") {
       w = { ziel: w.werkzeuge[0]!, werkzeuge: [w.ziel, ...w.werkzeuge.slice(1)] };

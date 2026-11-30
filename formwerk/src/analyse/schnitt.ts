@@ -30,6 +30,7 @@ import { INTERSECTED, NOT_INTERSECTED } from "three-mesh-bvh";
 import { ausRingen, type Kontur2D, type P2, type Ring } from "../geometrie/kontur2d.ts";
 import type { Ebene } from "../kern2/protokoll.ts";
 import { type NetzBvh, NetzFehler, type NetzQuelle } from "./bvh.ts";
+import { komma, tr as trs } from "../sprache/sprache.ts";
 
 export const SCHWEISS_RASTER = 1e-5; // mm, wie analyse/netz.ts verschweissen
 // „In der Ebene“: |d| ≤ max(abs, rel · Σ|n_k·p_k|) je Eckpunkt – die Rundung der Float32-Lage (halbe Stufe ≈ 6e-8 ·
@@ -51,7 +52,7 @@ export interface Verschweissung {
 /** Eckpunkte mit gleicher Rasterzelle (Rundung auf `raster`) zusammenlegen. Liegen zwei fast gleiche Punkte
  *  beiderseits einer Zellgrenze, bleiben sie getrennt – der Schnitt schließt die Lücke dann über `luecke`. */
 export function schweissen(positionen: ArrayLike<number>, raster = SCHWEISS_RASTER): Verschweissung {
-  if (!(raster > 0 && Number.isFinite(raster))) throw new NetzFehler("Das Schweißraster muss größer als 0 sein");
+  if (!(raster > 0 && Number.isFinite(raster))) throw new NetzFehler(trs("Das Schweißraster muss größer als 0 sein"));
   const n = Math.floor(positionen.length / 3);
   const vertreter = new Uint32Array(n);
   let groesse = 16;
@@ -126,17 +127,17 @@ const istBvh = (n: NetzQuelle | NetzBvh): n is NetzBvh => (n as NetzBvh).bvh !==
  *  Ebene ohne Normale; ein leerer Schnitt ist kein Fehler (meldungen). */
 export function netzSchnitt(netz: NetzQuelle | NetzBvh, ebene: Ebene, o: SchnittOptionen = {}): SchnittErgebnis {
   const P = netz.positionen, I = netz.indizes;
-  if (P.length % 3 !== 0 || I.length % 3 !== 0) throw new NetzFehler("Netz: Positionen bzw. Indizes sind kein Vielfaches von 3");
+  if (P.length % 3 !== 0 || I.length % 3 !== 0) throw new NetzFehler(trs("Netz: Positionen bzw. Indizes sind kein Vielfaches von 3"));
   const nV = P.length / 3, nT = I.length / 3;
   const nb = istBvh(netz) ? netz : null;
   const rahmen = rahmenVon(ebene);
   const [nx, ny, nz] = rahmen.normale, [xx, xy, xz] = rahmen.xRichtung;
   const yx = ny * xz - nz * xy, yy = nz * xx - nx * xz, yz = nx * xy - ny * xx;
   const [ox, oy, oz] = rahmen.ursprung;
-  if (!nb) for (let i = 0; i < P.length; i++) if (!Number.isFinite(P[i])) throw new NetzFehler(`Netz: Koordinate ${P[i]} ist keine Zahl`);
-  for (let i = 0; i < I.length; i++) if (!(I[i] >= 0 && I[i] < nV && Number.isInteger(I[i]))) throw new NetzFehler(`Netz: Index ${I[i]} verweist auf keinen Eckpunkt`);
+  if (!nb) for (let i = 0; i < P.length; i++) if (!Number.isFinite(P[i])) throw new NetzFehler(trs`Netz: Koordinate ${P[i]} ist keine Zahl`);
+  for (let i = 0; i < I.length; i++) if (!(I[i] >= 0 && I[i] < nV && Number.isInteger(I[i]))) throw new NetzFehler(trs`Netz: Index ${I[i]} verweist auf keinen Eckpunkt`);
   const epsFest = o.ebenenToleranz;
-  if (epsFest !== undefined && !(epsFest >= 0)) throw new NetzFehler("Die Ebenentoleranz darf nicht negativ sein");
+  if (epsFest !== undefined && !(epsFest >= 0)) throw new NetzFehler(trs("Die Ebenentoleranz darf nicht negativ sein"));
   const nxB = Math.abs(nx), nyB = Math.abs(ny), nzB = Math.abs(nz);
   const epsBei = (lage: number) => epsFest ?? Math.max(EBENEN_TOLERANZ.abs, EBENEN_TOLERANZ.rel * lage); // lage = Σ|n_k·p_k|
   const obenRegel = (o.aufEbene ?? "oben") === "oben";
@@ -390,25 +391,25 @@ export function netzSchnitt(netz: NetzQuelle | NetzBvh, ebene: Ebene, o: Schnitt
   const huelle = aussen.length > 0 ? ausRingen(aussen, "nonzero") : [];
 
   const meldungen: string[] = [];
-  const seite = obenRegel ? "darunter" : "darüber";
+  const seite = obenRegel ? "darunter" : trs("darüber");
   if (nS === 0)
-    meldungen.push(koplanar > 0 ? `Die Ebene berührt das Netz nur: ${koplanar} Dreiecke liegen in ihr, knapp ${seite} ist kein Material` : "Die Ebene schneidet das Netz nicht");
-  else if (koplanar > 0) meldungen.push(`${koplanar} Dreiecke liegen in der Schnittebene – geschnitten wird knapp ${seite} (Eckpunkte in der Ebene zählen nach ${obenRegel ? "oben" : "unten"})`);
-  if (verzweigt > 0) meldungen.push(`Netz nicht mannigfaltig: an ${verzweigt} Kanten treffen sich mehr als zwei Dreiecke – Schleifen dort nach der stärksten Linkswendung getrennt`);
-  if (ueberbrueckt > 0) meldungen.push(`${ueberbrueckt} Lücke(n) im Netz überbrückt (bis ${mm(groessteBruecke)} mm)`);
+    meldungen.push(koplanar > 0 ? trs`Die Ebene berührt das Netz nur: ${koplanar} Dreiecke liegen in ihr, knapp ${seite} ist kein Material` : trs("Die Ebene schneidet das Netz nicht"));
+  else if (koplanar > 0) meldungen.push(trs`${koplanar} Dreiecke liegen in der Schnittebene – geschnitten wird knapp ${seite} (Eckpunkte in der Ebene zählen nach ${obenRegel ? "oben" : "unten"})`);
+  if (verzweigt > 0) meldungen.push(trs`Netz nicht mannigfaltig: an ${verzweigt} Kanten treffen sich mehr als zwei Dreiecke – Schleifen dort nach der stärksten Linkswendung getrennt`);
+  if (ueberbrueckt > 0) meldungen.push(trs`${ueberbrueckt} Lücke(n) im Netz überbrückt (bis ${mm(groessteBruecke)} mm)`);
   if (offen.length > 0)
-    meldungen.push(`Netz nicht geschlossen: ${offen.length} offene Schnittkette(n), größte Lücke ${mm(Math.max(...offen.map((k) => k.luecke)))} mm – daraus entsteht keine Fläche`);
+    meldungen.push(trs`Netz nicht geschlossen: ${offen.length} offene Schnittkette(n), größte Lücke ${mm(Math.max(...offen.map((k) => k.luecke)))} mm – daraus entsteht keine Fläche`);
   if (falsch > 0)
-    meldungen.push(falsch === schleifen.length ? "Netz innen nach außen (Dreiecke verkehrt herum) – Schleifen nach der Verschachtelung gerichtet" : `${falsch} Schleife(n) gegen die Verschachtelung gewunden (Netz teils verdreht) – nach der Verschachtelung gerichtet`);
-  if (verworfen > 0) meldungen.push(`${verworfen} Schleife(n) ohne Fläche verworfen (Ebene streift eine Kante)`);
+    meldungen.push(falsch === schleifen.length ? trs("Netz innen nach außen (Dreiecke verkehrt herum) – Schleifen nach der Verschachtelung gerichtet") : trs`${falsch} Schleife(n) gegen die Verschachtelung gewunden (Netz teils verdreht) – nach der Verschachtelung gerichtet`);
+  if (verworfen > 0) meldungen.push(trs`${verworfen} Schleife(n) ohne Fläche verworfen (Ebene streift eine Kante)`);
   return { rahmen, schleifen, offen, kontur, huelle, aufEbene, koplanar, meldungen };
 }
 
 function rahmenVon(e: Ebene): Ebene {
   const [a, b, c] = e.normale;
   const l = Math.hypot(a, b, c);
-  if (!(l > 1e-12 && Number.isFinite(l))) throw new NetzFehler("Die Schnittebene braucht eine Normale");
-  if (!e.ursprung.every(Number.isFinite)) throw new NetzFehler("Der Ursprung der Schnittebene ist keine Zahl");
+  if (!(l > 1e-12 && Number.isFinite(l))) throw new NetzFehler(trs("Die Schnittebene braucht eine Normale"));
+  if (!e.ursprung.every(Number.isFinite)) throw new NetzFehler(trs("Der Ursprung der Schnittebene ist keine Zahl"));
   const n: [number, number, number] = [a / l, b / l, c / l];
   let x = (e.xRichtung ?? [1, 0, 0]).slice() as [number, number, number];
   const xn = x[0] * n[0] + x[1] * n[1] + x[2] * n[2];
@@ -426,7 +427,7 @@ function rahmenVon(e: Ebene): Ebene {
   return { ursprung: [e.ursprung[0], e.ursprung[1], e.ursprung[2]], normale: n, xRichtung: [x[0] / lx, x[1] / lx, x[2] / lx] };
 }
 
-const mm = (v: number) => (v < 0.01 ? v.toExponential(1) : v.toFixed(2)).replace(".", ",");
+const mm = (v: number) => komma(v < 0.01 ? v.toExponential(1) : v.toFixed(2));
 
 function flaecheVon(r: P2[]): number {
   let s = 0;
@@ -462,7 +463,7 @@ export function glaetten(ring: Ring, o: { winkel?: number; laenge?: number } = {
 }
 
 function glaettenMit(pu: P2[], tr: number[] | null, o: { winkel: number; laenge: number }): { punkte: P2[]; dreiecke: number[] } {
-  if (!(o.winkel >= 0 && o.laenge >= 0)) throw new NetzFehler("Glätten: Winkel und Länge dürfen nicht negativ sein");
+  if (!(o.winkel >= 0 && o.laenge >= 0)) throw new NetzFehler(trs("Glätten: Winkel und Länge dürfen nicht negativ sein"));
   // 1. kurze Stücke
   const p: P2[] = [], t: number[] = [];
   for (let i = 0; i < pu.length; i++) {
@@ -498,7 +499,7 @@ function glaettenMit(pu: P2[], tr: number[] | null, o: { winkel: number; laenge:
 
 /** Geschlossenen Ring in gleichen Abständen (≈ schritt, genau Umfang/n) neu abtasten, ab ring[0] (0,25 mm). */
 export function nachabtasten(ring: Ring, schritt: number): P2[] {
-  if (!(schritt > 0 && Number.isFinite(schritt))) throw new NetzFehler("Der Abtastschritt muss größer als 0 sein");
+  if (!(schritt > 0 && Number.isFinite(schritt))) throw new NetzFehler(trs("Der Abtastschritt muss größer als 0 sein"));
   const m = ring.length;
   if (m === 0) return [];
   const laengen: number[] = [];
@@ -510,7 +511,7 @@ export function nachabtasten(ring: Ring, schritt: number): P2[] {
   }
   if (!(umfang > 0)) return [[ring[0][0], ring[0][1]]];
   const n = Math.max(3, Math.round(umfang / schritt));
-  if (!(n <= 10_000_000)) throw new NetzFehler("Abtastschritt zu fein für diesen Umfang");
+  if (!(n <= 10_000_000)) throw new NetzFehler(trs("Abtastschritt zu fein für diesen Umfang"));
   const h = umfang / n;
   const aus: P2[] = [];
   let seg = 0, s0 = 0;

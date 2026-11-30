@@ -23,7 +23,7 @@ import { mitObjekt, type Szene, type SzObjekt, type Zustand } from "../szene/sze
 import { inGefuehrt } from "../befehle/fassung.ts";
 
 // Die Werkstatt behält ihr Wort („parametrisch“), „Geführt“ sagt es in Alltagssprache (befehle/fassung.ts)
-const WERKSTATT_TEXTE = { nichtParametrisch: (name: string) => `„${name}“ ist nicht parametrisch – nur direkt bearbeitbar` } as const;
+const WERKSTATT_TEXTE = { nichtParametrisch: (name: string) => tr`„${name}“ ist nicht parametrisch – nur direkt bearbeitbar` } as const;
 import { drehung, EINS, matMal, skalierung, verschiebung } from "../werkzeuge/mathe.ts";
 import { type MerkmalArt, merkmalArtAnmelden, merkmaleNachrechnen, merkmalEntfernen } from "../werkzeuge/merkmale.ts";
 import { booleanWahl } from "../werkzeuge/verbinden.ts";
@@ -31,6 +31,7 @@ import { erzeugerAusfuehrung, erzeugerBearbeitenAnmelden, erzeugerBearbeitenAusf
 import { bearbeitbar, erzeugerAnmelden, erzeugerDef, erzeugerPlugin, erzeugerTitel } from "./registry.ts";
 import { satzAufloesen } from "./satz.ts";
 import type { BeliebigerErzeuger, Parameter } from "./typen.ts";
+import { gebiet, tr } from "../sprache/sprache.ts";
 
 type Koerper = Extract<SzObjekt, { art: "koerper" }>;
 
@@ -39,7 +40,7 @@ export const MERKMAL_ENTFERNEN = "merkmal.entfernen";
 
 // Ferngesteuert ändern Klicks nichts (wie Outliner und Ansicht): der Fern-Befehl liest Auswahl und Szene
 const fernAktiv = () => aktiv.peek()?.quelle === "fern";
-const zahl = (v: number) => v.toLocaleString("de-DE", { maximumFractionDigits: 3 });
+const zahl = (v: number) => v.toLocaleString(gebiet(), { maximumFractionDigits: 3 });
 
 // Starten aus der Oberfläche wie nutzerStarten (tastatur.ts): eine Ablehnung ohne Folgefrage wird zur Meldung
 function oberflaecheStarten(id: string, parameter?: unknown): Promise<LaufErgebnis> {
@@ -148,12 +149,12 @@ export interface MerkmalBedienung {
 }
 const merkmalBedienungen = new Map<string, MerkmalBedienung>();
 export function merkmalBedienungAnmelden(b: MerkmalBedienung): void {
-  if (merkmalBedienungen.has(b.art)) throw new Error(`Merkmal-Bedienung doppelt angemeldet: ${b.art}`);
+  if (merkmalBedienungen.has(b.art)) throw new Error(tr`Merkmal-Bedienung doppelt angemeldet: ${b.art}`);
   merkmalBedienungen.set(b.art, b);
 }
 export const merkmalBedienungAbmelden = (art: string): void => void merkmalBedienungen.delete(art); // Plugins beim Abmelden, Tests
 
-export const VERWAIST = "verwaist – neu platzieren oder löschen";
+export const VERWAIST = tr("verwaist – neu platzieren oder löschen");
 
 export interface MerkmalZeile {
   id: string;
@@ -179,8 +180,8 @@ export function merkmalZeilen(o: SzObjekt | undefined): MerkmalZeile[] {
       orte: m.orte.length,
       verwaist,
       text: verwaist ? VERWAIST : "aktiv",
-      neuPlatzieren: !verwaist ? "nicht verwaist" : b?.neuPlatzieren ? null : `Neu platzieren kommt mit der Funktion für „${name}“ – bis dahin löschen und neu anlegen`,
-      loeschen: verwaist ? null : "Hier lassen sich nur verwaiste Merkmale löschen",
+      neuPlatzieren: !verwaist ? tr("nicht verwaist") : b?.neuPlatzieren ? null : tr`Neu platzieren kommt mit der Funktion für „${name}“ – bis dahin löschen und neu anlegen`,
+      loeschen: verwaist ? null : tr("Hier lassen sich nur verwaiste Merkmale löschen"),
     };
   });
 }
@@ -199,7 +200,7 @@ export function merkmalNeuPlatzieren(objekt: string, merkmal: string): void {
   if (!m) return;
   const b = merkmalBedienungen.get(m.art);
   if (m.neuPlatzieren || !b?.neuPlatzieren) {
-    meldung.value = { text: m.neuPlatzieren ?? `„${m.name}“ lässt sich nicht neu platzieren`, art: "info" };
+    meldung.value = { text: m.neuPlatzieren ?? tr`„${m.name}“ lässt sich nicht neu platzieren`, art: "info" };
     return;
   }
   b.neuPlatzieren(objekt, merkmal);
@@ -212,17 +213,17 @@ const fehler = (text: string) => Object.assign(new Error(text), { code: "unguelt
 // das letzte, fällt basis weg). Aktive Merkmale löscht hier niemand – das änderte Geometrie und Tags (Maße, Inlays).
 export async function merkmalEntfernenAusfuehrung(k: Kontext): Promise<void> {
   const p = k.parameter as { objekt?: unknown; merkmal?: unknown } | undefined;
-  if (typeof p?.objekt !== "string" || typeof p.merkmal !== "string") throw fehler("Merkmal löschen: Objekt und Merkmal fehlen");
+  if (typeof p?.objekt !== "string" || typeof p.merkmal !== "string") throw fehler(tr("Merkmal löschen: Objekt und Merkmal fehlen"));
   const vorher = k.zustand();
   const o = vorher.szene.objekte.get(p.objekt);
-  if (o?.art !== "koerper") throw fehler(`Objekt „${p.objekt}“ gibt es nicht (mehr)`);
+  if (o?.art !== "koerper") throw fehler(tr`Objekt „${p.objekt}“ gibt es nicht (mehr)`);
   const m = o.merkmale?.find((x) => x.id === p.merkmal);
-  if (!m) throw fehler(`„${o.name}“ hat dieses Merkmal nicht (mehr)`);
-  if (!m.verwaist) throw fehler(`„${o.name}“: Merkmal „${merkmalBedienungen.get(m.art)?.name ?? m.art}“ ist nicht verwaist – hier lassen sich nur verwaiste löschen`);
+  if (!m) throw fehler(tr`„${o.name}“ hat dieses Merkmal nicht (mehr)`);
+  if (!m.verwaist) throw fehler(tr`„${o.name}“: Merkmal „${merkmalBedienungen.get(m.art)?.name ?? m.art}“ ist nicht verwaist – hier lassen sich nur verwaiste löschen`);
   const neu = await merkmalEntfernen(k.kern, o, m.id, { signal: k.signal, belegen: (h) => k.belegen(h) });
   const jetzt = k.zustand();
-  if (jetzt.szene.objekte.get(o.id) !== o) throw fehler(`„${o.name}“ hat sich inzwischen geändert – erneut versuchen`);
-  k.uebernehmen(`Merkmal „${merkmalBedienungen.get(m.art)?.name ?? m.art}“ gelöscht`, { szene: mitObjekt(jetzt.szene, neu), auswahl: jetzt.auswahl });
+  if (jetzt.szene.objekte.get(o.id) !== o) throw fehler(tr`„${o.name}“ hat sich inzwischen geändert – erneut versuchen`);
+  k.uebernehmen(tr`Merkmal „${merkmalBedienungen.get(m.art)?.name ?? m.art}“ gelöscht`, { szene: mitObjekt(jetzt.szene, neu), auswahl: jetzt.auswahl });
 }
 
 // ── Einstieg: was „bearbeiten“ für ein Objekt heißt ──────────────────────────────────────────────────────────
@@ -234,10 +235,10 @@ export type Einstieg =
 
 export function einstieg(s: Szene, id: string): Einstieg {
   const o = s.objekte.get(id);
-  if (!o) return { art: "nichts", id, grund: "Objekt nicht gefunden" };
+  if (!o) return { art: "nichts", id, grund: tr("Objekt nicht gefunden") };
   const ez = erzeugerZeile(s, o);
-  if (!ez) return { art: "nichts", id, grund: inGefuehrt() ? `„${o.name}“ hat keine Maße zum Ändern – nur direkt bearbeitbar` : WERKSTATT_TEXTE.nichtParametrisch(o.name) };
-  return ez.bearbeitbar ? { art: "erzeuger", id } : { art: "gesperrt", id, grund: ez.grund ?? `„${o.name}“ lässt sich nicht bearbeiten` };
+  if (!ez) return { art: "nichts", id, grund: inGefuehrt() ? tr`„${o.name}“ hat keine Maße zum Ändern – nur direkt bearbeitbar` : WERKSTATT_TEXTE.nichtParametrisch(o.name) };
+  return ez.bearbeitbar ? { art: "erzeuger", id } : { art: "gesperrt", id, grund: ez.grund ?? tr`„${o.name}“ lässt sich nicht bearbeiten` };
 }
 
 // Marke hinter dem Namen im Outliner: parametrisch (✎, gesperrt blass), verwaiste Merkmale (!).
@@ -247,13 +248,13 @@ export function einstieg(s: Szene, id: string): Einstieg {
 const markeJe = new WeakMap<SzObjekt, { zeichen: string; titel: string; warn: boolean; gesperrt: boolean } | null>();
 export function outlinerMarke(_s: Szene, o: SzObjekt): { zeichen: string; titel: string; warn: boolean; gesperrt: boolean } | null {
   const v = verwaisteMerkmale(o);
-  if (v) return { zeichen: "!", titel: `${v === 1 ? "Ein Merkmal ist" : `${v} Merkmale sind`} verwaist – neu platzieren oder löschen (Eigenschaften)`, warn: true, gesperrt: false };
+  if (v) return { zeichen: "!", titel: tr`${v === 1 ? tr("Ein Merkmal ist") : tr`${v} Merkmale sind`} verwaist – neu platzieren oder löschen (Eigenschaften)`, warn: true, gesperrt: false };
   const e = "erzeuger" in o ? o.erzeuger : undefined;
   if (!e) return null;
   const gemerkt = markeJe.get(o);
   if (gemerkt !== undefined) return gemerkt;
   const b = bearbeitbar(o);
-  const m = b.ok ? { zeichen: "✎", titel: `${b.def.name} – Doppelklick: Parameter ändern`, warn: false, gesperrt: false } : { zeichen: "✎", titel: b.grund, warn: false, gesperrt: true };
+  const m = b.ok ? { zeichen: "✎", titel: tr`${b.def.name} – Doppelklick: Parameter ändern`, warn: false, gesperrt: false } : { zeichen: "✎", titel: b.grund, warn: false, gesperrt: true };
   if (Object.isFrozen(o)) markeJe.set(o, m);
   return m;
 }
@@ -307,10 +308,10 @@ export function auswahlKnoepfe(z: Zustand, flaechenArt?: FlaechenArt, befehle: r
     if (KOMBINIEREN.has(b.id)) {
       if (!wahl) continue;
       const abziehen = b.id === "koerper.abziehen";
-      aus.push({ id: b.id, name: abziehen ? `Abziehen von ‚${wahl.ziel.name}‘` : b.name, symbol: b.symbol, beschreibung: abziehen ? `Die übrigen gewählten Körper von „${wahl.ziel.name}“ abziehen` : b.beschreibung });
+      aus.push({ id: b.id, name: abziehen ? tr`Abziehen von ‚${wahl.ziel.name}‘` : b.name, symbol: b.symbol, beschreibung: abziehen ? tr`Die übrigen gewählten Körper von „${wahl.ziel.name}“ abziehen` : b.beschreibung });
     } else if (b.id === PARAMETER_AENDERN) {
       const g = bearbeitbar(s.objekte.get(l.koerper[0]));
-      aus.push({ id: b.id, name: "Parameter ändern", symbol: b.symbol, beschreibung: b.beschreibung, ...(!g.ok && { gesperrt: g.grund }) });
+      aus.push({ id: b.id, name: tr("Parameter ändern"), symbol: b.symbol, beschreibung: b.beschreibung, ...(!g.ok && { gesperrt: g.grund }) });
     } else aus.push({ id: b.id, name: b.leistenName?.replace("\u00ad", "") ?? b.name, symbol: b.symbol, beschreibung: b.beschreibung });
   }
   return aus;
@@ -327,7 +328,7 @@ export function bearbeitenAnmelden(): void {
   erzeugerBearbeitenAnmelden(); // Skript-Hilfe (fern: false → erzeuger.setzen) und die Ausführung aus dem Erzeuger-Rahmen
   ausfuehrungSetzen(BEARBEITEN, erzeugerBearbeitenAusfuehrung);
   if (!befehl(MERKMAL_ENTFERNEN))
-    befehlAnmelden({ id: MERKMAL_ENTFERNEN, name: "Merkmal löschen", suchbegriffe: ["merkmal löschen", "verwaist"], gruppe: "bearbeiten", typ: "werkzeug", kategorie: "bearbeiten", symbol: "✕", beschreibung: "Ein verwaistes Merkmal löschen (Eigenschaften)", intern: true, nichtInLeiste: true });
+    befehlAnmelden({ id: MERKMAL_ENTFERNEN, name: tr("Merkmal löschen"), suchbegriffe: ["merkmal löschen", "verwaist"], gruppe: "bearbeiten", typ: "werkzeug", kategorie: "bearbeiten", symbol: "✕", beschreibung: tr("Ein verwaistes Merkmal löschen (Eigenschaften)"), intern: true, nichtInLeiste: true });
   ausfuehrungSetzen(MERKMAL_ENTFERNEN, merkmalEntfernenAusfuehrung);
   if (testmodus()) e2eHilfenEinrichten();
 }
@@ -354,12 +355,12 @@ function e2eHilfenEinrichten(): void {
     erzeuger(fabrik) {
       const def = fabrik(z);
       erzeugerAnmelden(def);
-      if (!befehl(def.befehl)) befehlAnmelden({ id: def.befehl, name: def.name, suchbegriffe: [def.art], gruppe: "erzeuger", typ: "baustein", kategorie: "vorlagen", symbol: "□", beschreibung: `${def.name} (Test)`, nichtInLeiste: true });
+      if (!befehl(def.befehl)) befehlAnmelden({ id: def.befehl, name: def.name, suchbegriffe: [def.art], gruppe: "erzeuger", typ: "baustein", kategorie: "vorlagen", symbol: "□", beschreibung: tr`${def.name} (Test)`, nichtInLeiste: true });
       ausfuehrungSetzen(def.befehl, erzeugerAusfuehrung(def));
     },
     merkmalArt: (a) => merkmalArtAnmelden(a),
     aufbau(f) {
-      if (!befehl("test.e2eAufbau")) befehlAnmelden({ id: "test.e2eAufbau", name: "Aufbau", suchbegriffe: [], gruppe: "bearbeiten", typ: "werkzeug", kategorie: "bearbeiten", symbol: "·", beschreibung: "Test", intern: true, nichtInLeiste: true });
+      if (!befehl("test.e2eAufbau")) befehlAnmelden({ id: "test.e2eAufbau", name: tr("Aufbau"), suchbegriffe: [], gruppe: "bearbeiten", typ: "werkzeug", kategorie: "bearbeiten", symbol: "·", beschreibung: tr("Test"), intern: true, nichtInLeiste: true });
       ausfuehrungSetzen("test.e2eAufbau", (k) => (k.parameter as (k: Kontext) => Promise<void>)(k));
       return starten("test.e2eAufbau", { parameter: (k: Kontext) => f(k, AUFBAU_HILFEN) });
     },

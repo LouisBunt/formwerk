@@ -18,6 +18,7 @@
 
 import type { SkizzenModell } from "../daten/schema.ts";
 import type * as L from "../loeser/typen.ts";
+import { gebiet, tr } from "../sprache/sprache.ts";
 
 export type { SkizzenModell };
 export type SkPunkt = SkizzenModell["punkte"][number];
@@ -233,13 +234,13 @@ export function loeserGrenzenSetzen(g?: Partial<typeof LOESER_GRENZEN>) {
   langsam = null;
 }
 const groesseVon = (l: L.Modell) => l.elemente.length + l.bedingungen.length;
-const tausend = (n: number) => n.toLocaleString("de-DE");
+const tausend = (n: number) => n.toLocaleString(gebiet());
 // Meldung, wenn der Löser dieses Modell nicht rechnen soll; sonst null
 export function sperre(l: L.Modell): string | null {
   const g = groesseVon(l);
-  if (g > LOESER_GRENZEN.groesse) return `Skizze zu groß für den Löser (${tausend(g)} Elemente und Bedingungen, höchstens ${tausend(LOESER_GRENZEN.groesse)})`;
+  if (g > LOESER_GRENZEN.groesse) return tr`Skizze zu groß für den Löser (${tausend(g)} Elemente und Bedingungen, höchstens ${tausend(LOESER_GRENZEN.groesse)})`;
   if (langsam && performance.now() > langsam.bis) langsam = null;
-  if (langsam && g >= langsam.ab) return `Skizze zu groß für den Löser (${tausend(g)} Elemente und Bedingungen brauchten ${tausend(Math.round(langsam.ms))} ms)`;
+  if (langsam && g >= langsam.ab) return tr`Skizze zu groß für den Löser (${tausend(g)} Elemente und Bedingungen brauchten ${tausend(Math.round(langsam.ms))} ms)`;
   return null;
 }
 // dasselbe für ein Formwerk-Modell (Befehle melden es vor dem Ziehen)
@@ -303,24 +304,24 @@ export function skizzenStatus(m: SkizzenModell): SkizzenStatus {
 
 // Statuszeile: „3 Freiheitsgrade“, „voll bestimmt“, „überbestimmt“ bzw. „Löser fehlt“
 export function statusText(s: SkizzenStatus): string {
-  if (!s.geladen) return "Löser fehlt";
+  if (!s.geladen) return tr("Löser fehlt");
   if (s.status === "leer") return "leer";
   if (s.grenze) return s.grenze;
-  if (s.status === "ueberbestimmt" || s.widerspruechlich.length) return "überbestimmt";
-  if (s.status === "fehler") return s.fehler ? `Fehler: ${s.fehler}` : "Fehler";
-  if (s.freiheitsgrade === 0) return "voll bestimmt · 0 Freiheitsgrade";
-  return `${s.freiheitsgrade} Freiheitsgrad${s.freiheitsgrade === 1 ? "" : "e"}`;
+  if (s.status === "ueberbestimmt" || s.widerspruechlich.length) return tr("überbestimmt");
+  if (s.status === "fehler") return s.fehler ? tr`Fehler: ${s.fehler}` : tr("Fehler");
+  if (s.freiheitsgrade === 0) return tr("voll bestimmt · 0 Freiheitsgrade");
+  return tr`${s.freiheitsgrade} Freiheitsgrad${s.freiheitsgrade === 1 ? "" : "e"}`;
 }
 
 // Dieselbe Zeile in Alltagssprache („Geführt“): Fehlerfälle als Satz, sonst „noch beweglich“ oder „alles festgelegt“.
 // `statusText` bleibt für Werkstatt, Fern-Protokoll und Tests.
 export function statusTextAlltag(s: SkizzenStatus): string {
-  if (!s.geladen) return "Die Skizze lässt sich gerade nicht berechnen";
+  if (!s.geladen) return tr("Die Skizze lässt sich gerade nicht berechnen");
   if (s.status === "leer") return "leer";
-  if (s.grenze) return "Die Skizze ist zu groß zum Berechnen";
-  if (s.status === "ueberbestimmt" || s.widerspruechlich.length) return "Maße widersprechen sich";
-  if (s.status === "fehler") return s.fehler ? `Fehler: ${s.fehler}` : "Fehler";
-  return s.freiheitsgrade === 0 ? "alles festgelegt" : "noch beweglich";
+  if (s.grenze) return tr("Die Skizze ist zu groß zum Berechnen");
+  if (s.status === "ueberbestimmt" || s.widerspruechlich.length) return tr("Maße widersprechen sich");
+  if (s.status === "fehler") return s.fehler ? tr`Fehler: ${s.fehler}` : tr("Fehler");
+  return s.freiheitsgrade === 0 ? tr("alles festgelegt") : tr("noch beweglich");
 }
 
 // Ziehen: Punkt `n` (oder Element) zum Ziel (u, v) mit geringster Bewegung, alle Bedingungen wirken; Versätze
@@ -354,7 +355,7 @@ export function loesenMitBefund(m: SkizzenModell): Loesung | null {
   const lm = loeser;
   const e = gemessen(l, () => lm.loesen(l));
   const basis = { freiheitsgrade: e.freiheitsgrade, widerspruechlich: nummernVon(e.widerspruechlich), ueberzaehlig: nummernVon(e.ueberzaehlig) };
-  if (!e.ok) return { ok: false, modell: m, ...basis, fehler: e.fehler?.meldung ?? "keine Lösung" };
+  if (!e.ok) return { ok: false, modell: m, ...basis, fehler: e.fehler?.meldung ?? tr("keine Lösung") };
   const v = versatzNachfuehren(ausLoeser(m, e.modell));
   if (v.fehler) return { ok: false, modell: m, ...basis, fehler: v.fehler };
   return { ok: true, modell: v.modell, ...basis };
@@ -402,7 +403,7 @@ export function versatzRechnen(m: SkizzenModell, kette: readonly number[], absta
   if (halt) return { fehler: halt };
   const lm = loeser;
   const e = gemessen(l, () => lm.versatz(l, kette.map(elementId), abstand));
-  if (!e.ok) return { fehler: e.fehler?.meldung ?? "Versatz geht nicht" };
+  if (!e.ok) return { fehler: e.fehler?.meldung ?? tr("Versatz geht nicht") };
   const alt = new Set(nur.elemente.map((x) => elementId(x.n)));
   const lage = new Map(e.modell.punkte.map((p) => [p.id, [p.x, p.y] as const]));
   const pt = (id: string): readonly [number, number] => lage.get(id) ?? [NaN, NaN];
@@ -412,9 +413,9 @@ export function versatzRechnen(m: SkizzenModell, kette: readonly number[], absta
     if (x.typ === "linie") formen.push({ art: "linie", p: [pt(x.a), pt(x.b)] });
     else if (x.typ === "bogen") formen.push({ art: "bogen", p: [pt(x.mittelpunkt), pt(x.a), pt(x.b)] });
     else if (x.typ === "kreis") formen.push({ art: "kreis", p: [pt(x.mittelpunkt)], r: x.radius });
-    else return { fehler: `Versatz ergibt ${x.typ} – nicht unterstützt` };
+    else return { fehler: tr`Versatz ergibt ${x.typ} – nicht unterstützt` };
   }
-  if (!formen.length || formen.some((f) => f.p.some((q) => !Number.isFinite(q[0]) || !Number.isFinite(q[1])))) return { fehler: "Versatz ergibt nichts" };
+  if (!formen.length || formen.some((f) => f.p.some((q) => !Number.isFinite(q[0]) || !Number.isFinite(q[1])))) return { fehler: tr("Versatz ergibt nichts") };
   return { formen };
 }
 export type VersatzForm = { art: "linie" | "bogen" | "kreis"; p: (readonly [number, number])[]; r?: number };
@@ -453,9 +454,9 @@ export function versatzNachfuehren(m: SkizzenModell): { modell: SkizzenModell; f
     for (const x of vs) {
       const r = versatzRechnen(akt, x.quellen!, (x.seite ?? 1) * x.wert);
       if (!r) return { modell: m };
-      if ("fehler" in r) return { modell: m, fehler: `Versatz ${x.n}: ${r.fehler}` };
+      if ("fehler" in r) return { modell: m, fehler: tr`Versatz ${x.n}: ${r.fehler}` };
       const ziele = x.ziele!.map((n) => akt.elemente.find((e) => e.n === n));
-      if (ziele.length !== r.formen.length || ziele.some((e, i) => !e || e.art !== r.formen[i].art)) return { modell: m, fehler: `Versatz ${x.n}: die Kette hat sich verändert` };
+      if (ziele.length !== r.formen.length || ziele.some((e, i) => !e || e.art !== r.formen[i].art)) return { modell: m, fehler: tr`Versatz ${x.n}: die Kette hat sich verändert` };
       let punkte: SkPunkt[] | null = null;
       let elemente: SkElement[] | null = null;
       ziele.forEach((e, i) => {
@@ -495,7 +496,7 @@ export function eckeLoeser(m: SkizzenModell, punkt: number, o: { radius: number 
   if (halt) return { fehler: halt };
   const lm = loeser;
   const e = gemessen(l, () => lm.ecke(l, punktId(punkt), o));
-  if (!e.ok) return /nicht unterstützt/.test(e.fehler?.meldung ?? "") ? null : { fehler: e.fehler?.meldung ?? "Ecke geht nicht" };
+  if (!e.ok) return /nicht unterstützt/.test(e.fehler?.meldung ?? "") ? null : { fehler: e.fehler?.meldung ?? tr("Ecke geht nicht") };
   // Die Hülle liefert neue Elemente mit eigenen Ids; übernommen wird das erst, wenn sie es kann
   return null;
 }

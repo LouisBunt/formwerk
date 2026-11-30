@@ -9,17 +9,18 @@
 
 import { inGefuehrt } from "../befehle/fassung.ts";
 import { type Aufbereitung, GRENZE_DREIECKE, GRENZE_PUNKTE, NetzFehler, type NetzDaten, type NetzPruefung } from "./typen.ts";
+import { gebiet, tr } from "../sprache/sprache.ts";
 
 // Werkstatt, Werkbank und Klassisch behalten ihre Wörter, „Geführt“ sagt „STL-Teil“ (befehle/fassung.ts). Die
 // Werkstatt-Texte stehen hier gesammelt – der Wächter für die Alltagssprache liest diese Konstante nicht.
 const WERKSTATT_TEXTE = {
-  koordinaten: (n: number) => `Netz ungültig: ${n} Koordinaten sind keine ganze Zahl Punkte`,
-  indizes: (n: number) => `Netz ungültig: ${n} Indizes sind keine ganze Zahl Dreiecke`,
-  suppe: "Netz ungültig: Dreieckssuppe braucht drei Punkte je Dreieck",
-  zuGross: (dreiecke: string, grenze: string) => `Netz zu groß: ${dreiecke} Dreiecke (höchstens ${grenze}) – vorher im Slicer oder in Blender ausdünnen`,
-  keineDreiecke: "Das Netz enthält keine Dreiecke",
-  nachInnen: "Windung nach innen (negatives Volumen)",
-  verdreht: ["Kante mit verdrehter Windung", "Kanten mit verdrehter Windung"],
+  koordinaten: (n: number) => tr`Netz ungültig: ${n} Koordinaten sind keine ganze Zahl Punkte`,
+  indizes: (n: number) => tr`Netz ungültig: ${n} Indizes sind keine ganze Zahl Dreiecke`,
+  suppe: tr("Netz ungültig: Dreieckssuppe braucht drei Punkte je Dreieck"),
+  zuGross: (dreiecke: string, grenze: string) => tr`Netz zu groß: ${dreiecke} Dreiecke (höchstens ${grenze}) – vorher im Slicer oder in Blender ausdünnen`,
+  keineDreiecke: tr("Das Netz enthält keine Dreiecke"),
+  nachInnen: tr("Windung nach innen (negatives Volumen)"),
+  verdreht: [tr("Kante mit verdrehter Windung"), tr("Kanten mit verdrehter Windung")],
 } as const;
 
 const zweierPotenz = (n: number) => 2 ** Math.ceil(Math.log2(Math.max(16, n)));
@@ -35,15 +36,15 @@ function bits(x: number): number {
 const mischen = (a: number, b: number, c: number) => (Math.imul(a, 0x9e3779b1) ^ Math.imul(b, 0x85ebca77) ^ Math.imul(c, 0xc2b2ae3d)) >>> 0;
 
 export function laengenPruefen(positionen: ArrayLike<number>, indizes?: ArrayLike<number>) {
-  if (positionen.length % 3 !== 0) throw new NetzFehler("ungueltig", inGefuehrt() ? `Das STL-Teil ist ungültig: ${positionen.length} Koordinaten gehen nicht in ganze Punkte auf` : WERKSTATT_TEXTE.koordinaten(positionen.length));
+  if (positionen.length % 3 !== 0) throw new NetzFehler("ungueltig", inGefuehrt() ? tr`Das STL-Teil ist ungültig: ${positionen.length} Koordinaten gehen nicht in ganze Punkte auf` : WERKSTATT_TEXTE.koordinaten(positionen.length));
   const punkte = positionen.length / 3;
-  if (indizes && indizes.length % 3 !== 0) throw new NetzFehler("ungueltig", inGefuehrt() ? `Das STL-Teil ist ungültig: ${indizes.length} Indizes gehen nicht in ganze Dreiecke auf` : WERKSTATT_TEXTE.indizes(indizes.length));
+  if (indizes && indizes.length % 3 !== 0) throw new NetzFehler("ungueltig", inGefuehrt() ? tr`Das STL-Teil ist ungültig: ${indizes.length} Indizes gehen nicht in ganze Dreiecke auf` : WERKSTATT_TEXTE.indizes(indizes.length));
   const dreiecke = indizes ? indizes.length / 3 : punkte / 3;
-  if (!indizes && punkte % 3 !== 0) throw new NetzFehler("ungueltig", inGefuehrt() ? "Das STL-Teil ist ungültig: Jedes Dreieck braucht drei Punkte" : WERKSTATT_TEXTE.suppe);
+  if (!indizes && punkte % 3 !== 0) throw new NetzFehler("ungueltig", inGefuehrt() ? tr("Das STL-Teil ist ungültig: Jedes Dreieck braucht drei Punkte") : WERKSTATT_TEXTE.suppe);
   if (dreiecke > GRENZE_DREIECKE || punkte > GRENZE_PUNKTE)
     throw new NetzFehler(
       "zu-gross",
-      inGefuehrt() ? `STL-Teil zu groß: ${dreiecke.toLocaleString("de-DE")} Dreiecke (höchstens ${GRENZE_DREIECKE.toLocaleString("de-DE")}) – vorher im Slicer oder in Blender ausdünnen` : WERKSTATT_TEXTE.zuGross(dreiecke.toLocaleString("de-DE"), GRENZE_DREIECKE.toLocaleString("de-DE")),
+      inGefuehrt() ? tr`STL-Teil zu groß: ${dreiecke.toLocaleString(gebiet())} Dreiecke (höchstens ${GRENZE_DREIECKE.toLocaleString(gebiet())}) – vorher im Slicer oder in Blender ausdünnen` : WERKSTATT_TEXTE.zuGross(dreiecke.toLocaleString(gebiet()), GRENZE_DREIECKE.toLocaleString(gebiet())),
       { reparierbar: false },
     );
 }
@@ -148,7 +149,7 @@ export function aufbereiten(positionen: ArrayLike<number>, indizes?: ArrayLike<n
     ix[3 * behalten + 2] = c;
     behalten++;
   }
-  if (behalten === 0) throw new NetzFehler("leer", t === 0 ? (inGefuehrt() ? "Das STL-Teil enthält keine Dreiecke" : WERKSTATT_TEXTE.keineDreiecke) : `Kein gültiges Dreieck übrig (${t} gelesen: ${degeneriert} entartet, ${nichtEndlich} mit ungültigen Zahlen, ${indexFehler} mit falschem Index)`, { reparierbar: false });
+  if (behalten === 0) throw new NetzFehler("leer", t === 0 ? (inGefuehrt() ? tr("Das STL-Teil enthält keine Dreiecke") : WERKSTATT_TEXTE.keineDreiecke) : tr`Kein gültiges Dreieck übrig (${t} gelesen: ${degeneriert} entartet, ${nichtEndlich} mit ungültigen Zahlen, ${indexFehler} mit falschem Index)`, { reparierbar: false });
   // 3. Lose Punkte entfernen (Reihenfolge des ersten Auftretens in den Dreiecken)
   const neuNr = new Int32Array(neu).fill(-1);
   let m = 0;
@@ -325,9 +326,9 @@ export function pruefen(n: NetzDaten, kt: KantenTabelle = kantenTabelle(n.indize
 
 // Kurztext für Meldungen: was an einem Netz nicht stimmt (leer, wenn geschlossen)
 export function maengelText(p: Pick<NetzPruefung, "offeneKanten" | "mehrfachKanten" | "falscheKanten" | "geschlossen" | "volumen">): string {
-  if (p.geschlossen) return p.volumen < 0 ? (inGefuehrt() ? "Flächen zeigen nach innen" : WERKSTATT_TEXTE.nachInnen) : "";
-  const z = (n: number, eins: string, viele: string) => (n ? `${n.toLocaleString("de-DE")} ${n === 1 ? eins : viele}` : null);
-  return [z(p.offeneKanten, "offene Kante", "offene Kanten"), z(p.mehrfachKanten, "Kante mit mehr als zwei Flächen", "Kanten mit mehr als zwei Flächen"), inGefuehrt() ? z(p.falscheKanten, "Kante mit gegeneinander zeigenden Flächen", "Kanten mit gegeneinander zeigenden Flächen") : z(p.falscheKanten, ...WERKSTATT_TEXTE.verdreht)]
+  if (p.geschlossen) return p.volumen < 0 ? (inGefuehrt() ? tr("Flächen zeigen nach innen") : WERKSTATT_TEXTE.nachInnen) : "";
+  const z = (n: number, eins: string, viele: string) => (n ? `${n.toLocaleString(gebiet())} ${n === 1 ? eins : viele}` : null);
+  return [z(p.offeneKanten, tr("offene Kante"), tr("offene Kanten")), z(p.mehrfachKanten, tr("Kante mit mehr als zwei Flächen"), tr("Kanten mit mehr als zwei Flächen")), inGefuehrt() ? z(p.falscheKanten, tr("Kante mit gegeneinander zeigenden Flächen"), tr("Kanten mit gegeneinander zeigenden Flächen")) : z(p.falscheKanten, ...WERKSTATT_TEXTE.verdreht)]
     .filter(Boolean)
     .join(", ");
 }

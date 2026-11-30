@@ -7,6 +7,7 @@
 // Tags werden nie übersetzt: sie überleben schreiben/lesen unverändert.
 
 import { type Anfragen, type Art, type Ergebnisse, type Fehler, type Handle, KernFehler } from "./protokoll.ts";
+import { tr } from "../sprache/sprache.ts";
 
 // Pfade in den Daten: "a.b" = Feld b in Feld a, "x[]" = jedes Element des Felds x. Fehlt ein Feld (optional), zählt
 // es nicht. Der Typ verlangt einen Eintrag je Art – eine neue Anfrage lässt sich ohne diese Angabe nicht übersetzen.
@@ -104,7 +105,7 @@ export class Umschreibung {
       const i = this.intern.get(h);
       if (i !== undefined) return (zuExtern.set(i, h), i);
       if (NACHSICHTIG[art]) return null;
-      throw new KernFehler({ code: "nicht_gefunden", text: `Handle ${h} ist unbekannt oder freigegeben`, details: { handle: h } });
+      throw new KernFehler({ code: "nicht_gefunden", text: tr`Handle ${h} ist unbekannt oder freigegeben`, details: { handle: h } });
     });
     let gewuenscht: Handle | undefined;
     if (art === "lesen") {
@@ -112,7 +113,7 @@ export class Umschreibung {
       if (handle !== undefined) {
         // dieselbe Regel wie im Kern: nur ab dem Zähler, jede Nummer nur einmal
         if (!istHandle(handle) || handle < this.naechstesExtern)
-          throw new KernFehler({ code: "ungueltige_eingabe", text: `lesen: Handle ${handle} war in dieser Sitzung schon vergeben (frei ab ${this.naechstesExtern}) – Handle-Nummern kommen nie zweimal vor`, details: { handle } });
+          throw new KernFehler({ code: "ungueltige_eingabe", text: tr`lesen: Handle ${handle} war in dieser Sitzung schon vergeben (frei ab ${this.naechstesExtern}) – Handle-Nummern kommen nie zweimal vor`, details: { handle } });
         gewuenscht = handle;
         this.naechstesExtern = handle + 1; // schon jetzt reservieren: ein zweites lesen mit derselben Nummer scheitert
         uebersetzt = rest as Anfragen[A];

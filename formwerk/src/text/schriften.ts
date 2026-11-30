@@ -7,6 +7,7 @@
 
 import type { Font, FontCollection } from "fontkit";
 import { type SchriftAchse, type SchriftListe, schriftPlattform, type SchriftSchnitt } from "../plattform.ts";
+import { tr } from "../sprache/sprache.ts";
 
 export type { SchriftAchse, SchriftSchnitt };
 export interface SchriftEintrag extends SchriftSchnitt {
@@ -66,7 +67,7 @@ export function schriftenEinlesen(): Promise<SchriftBericht> {
       const l = await quelle.liste();
       if (!l) {
         system = [];
-        return (bericht = { anzahl: 0, ordner: [], ohneUmrisse: 0, fehler: 0, dauerMs: 0, meldung: "Systemschriften sind hier nicht erreichbar – eigene Schriftdatei angeben" });
+        return (bericht = { anzahl: 0, ordner: [], ohneUmrisse: 0, fehler: 0, dauerMs: 0, meldung: tr("Systemschriften sind hier nicht erreichbar – eigene Schriftdatei angeben") });
       }
       const alt = new Map(system.map((e) => [`${e.pfad}#${e.index}`, `${e.groesse}|${e.zeit}`]));
       system = l.schriften.map((s) => ({ ...s, achsen: s.achsen ?? [], quelle: "system" as const }));
@@ -82,7 +83,7 @@ export function schriftenEinlesen(): Promise<SchriftBericht> {
       for (const k of [...sofort.keys()]) if (!jetzt.has(k.slice(0, k.indexOf("|"))) && !dateien.has(k.slice(0, k.lastIndexOf("#", k.indexOf("|"))))) sofort.delete(k);
       return (bericht = { anzahl: system.length, ordner: l.ordner, ohneUmrisse: l.ohneUmrisse.length, fehler: l.fehler.length, dauerMs: l.dauerMs });
     } catch (e) {
-      return (bericht = { anzahl: system.length, ordner: [], ohneUmrisse: 0, fehler: 0, dauerMs: 0, meldung: `Schriften ließen sich nicht einlesen: ${e instanceof Error ? e.message : String(e)}` });
+      return (bericht = { anzahl: system.length, ordner: [], ohneUmrisse: 0, fehler: 0, dauerMs: 0, meldung: tr`Schriften ließen sich nicht einlesen: ${e instanceof Error ? e.message : String(e)}` });
     }
   })();
   laufend = lauf;
@@ -209,7 +210,7 @@ async function oeffnen(pfad: string, daten?: Uint8Array): Promise<Font | FontCol
       try {
         return await erzeugen(bytes);
       } catch (e) {
-        throw new SchriftFehler(`${dateiname(pfad)} ist keine lesbare Schrift (${e instanceof Error ? e.message : String(e)})`);
+        throw new SchriftFehler(tr`${dateiname(pfad)} ist keine lesbare Schrift (${e instanceof Error ? e.message : String(e)})`);
       }
     })();
     offen.set(pfad, p);
@@ -224,16 +225,16 @@ async function oeffnen(pfad: string, daten?: Uint8Array): Promise<Font | FontCol
 
 /** Schnitt `index` aus Bytes (Tests, eigene Dateien im Browser). */
 export async function schriftAusDaten(daten: Uint8Array, index = 0): Promise<Font> {
-  return schnittVon(await erzeugen(daten), index, "Datei");
+  return schnittVon(await erzeugen(daten), index, tr("Datei"));
 }
 
 function schnittVon(f: Font | FontCollection, index: number, name: string): Font {
   if (!istSammlung(f)) {
-    if (index !== 0) throw new SchriftFehler(`${name} enthält nur einen Schnitt (Index ${index} gibt es nicht)`);
+    if (index !== 0) throw new SchriftFehler(tr`${name} enthält nur einen Schnitt (Index ${index} gibt es nicht)`);
     return f;
   }
   const s = f.fonts[index];
-  if (!s) throw new SchriftFehler(`${name} enthält ${f.fonts.length} Schnitte – Index ${index} gibt es nicht`);
+  if (!s) throw new SchriftFehler(tr`${name} enthält ${f.fonts.length} Schnitte – Index ${index} gibt es nicht`);
   return s;
 }
 
@@ -246,7 +247,7 @@ export async function schriftDatei(pfad: string, daten?: Uint8Array): Promise<Sc
   try {
     f = await oeffnen(pfad, daten);
   } catch (e) {
-    throw e instanceof SchriftFehler ? e : new SchriftFehler(`Schriftdatei ${pfad}: ${e instanceof Error ? e.message : String(e)}`);
+    throw e instanceof SchriftFehler ? e : new SchriftFehler(tr`Schriftdatei ${pfad}: ${e instanceof Error ? e.message : String(e)}`);
   }
   const schnitte = istSammlung(f) ? f.fonts : [f];
   const format = istSammlung(f) ? "ttc" : (f.type || "").toLowerCase();

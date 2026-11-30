@@ -13,21 +13,22 @@ import { skizzenRefsFehler } from "../daten/schema.ts";
 import * as G from "./geom2d.ts";
 import { type BedingungsArt, entartet, loesenMitBefund, loeserBereit, type MassArt, type SkBedingung, type SkElement, type SkizzenModell, type SkMass, skizzenStatus } from "./modell.ts";
 import { Bau, elementVon, formVon, punktLage, type UV } from "./skizze.ts";
+import { gebiet, tr } from "../sprache/sprache.ts";
 
 export const BEDINGUNG_NAMEN: Readonly<Record<BedingungsArt, string>> = {
   deckungsgleich: "deckungsgleich",
-  punktAufKurve: "Punkt auf Kurve",
+  punktAufKurve: tr("Punkt auf Kurve"),
   waagrecht: "waagrecht",
   senkrecht: "senkrecht",
-  waagrechtPunkte: "waagrecht (Punkte)",
-  senkrechtPunkte: "senkrecht (Punkte)",
+  waagrechtPunkte: tr("waagrecht (Punkte)"),
+  senkrechtPunkte: tr("senkrecht (Punkte)"),
   parallel: "parallel",
   rechtwinklig: "rechtwinklig",
   kollinear: "kollinear",
   tangential: "tangential",
   gleich: "gleich",
   konzentrisch: "konzentrisch",
-  mittelpunkt: "Mittelpunkt",
+  mittelpunkt: tr("Mittelpunkt"),
   symmetrisch: "symmetrisch",
   fest: "fest",
 };
@@ -49,7 +50,7 @@ export const BEDINGUNG_SYMBOLE: Readonly<Record<BedingungsArt, string>> = {
   waagrechtPunkte: "⋯",
   senkrechtPunkte: "⋮",
 };
-export const MASS_NAMEN: Readonly<Record<MassArt, string>> = { abstand: "Abstand", abstandX: "Abstand waagrecht", abstandY: "Abstand senkrecht", laenge: "Länge", radius: "Radius", durchmesser: "Durchmesser", winkel: "Winkel", versatz: "Versatz" };
+export const MASS_NAMEN: Readonly<Record<MassArt, string>> = { abstand: tr("Abstand"), abstandX: tr("Abstand waagrecht"), abstandY: tr("Abstand senkrecht"), laenge: tr("Länge"), radius: tr("Radius"), durchmesser: tr("Durchmesser"), winkel: tr("Winkel"), versatz: tr("Versatz") };
 
 // Was angeklickt werden muss (manuelle Bedingung): p = Punkt, l = Linie, r = Kreis/Bogen, k = Kurve (Linie oder rund)
 export type Slot = "p" | "l" | "r" | "k";
@@ -86,8 +87,8 @@ export const BEDINGUNG_TASTEN: readonly [BedingungsArt, string][] = [
 // „Linie 3“, „Kreis 5“, „Bogen 7“, „Punkt 2“
 export function teilName(m: SkizzenModell, n: number): string {
   const e = elementVon(m, n);
-  if (e) return `${e.art === "linie" ? "Linie" : e.art === "kreis" ? "Kreis" : "Bogen"} ${n}`;
-  return `Punkt ${n}`;
+  if (e) return `${e.art === "linie" ? tr("Linie") : e.art === "kreis" ? tr("Kreis") : tr("Bogen")} ${n}`;
+  return tr`Punkt ${n}`;
 }
 export function bedingungText(m: SkizzenModell, b: Pick<SkBedingung, "art" | "refs">): string {
   return `‚${BEDINGUNG_NAMEN[b.art]}‘ an ${b.refs.map((r) => teilName(m, r)).join(" / ")}`;
@@ -96,9 +97,9 @@ function regelText(m: SkizzenModell, n: number): string {
   const b = m.bedingungen.find((x) => x.n === n);
   if (b) return bedingungText(m, b);
   const x = m.masse.find((y) => y.n === n);
-  return x ? `Maß ${zahlText(x.wert)}${x.art === "winkel" ? "°" : " mm"} an ${x.refs.map((r) => teilName(m, r)).join(" / ")}` : `Bedingung ${n}`;
+  return x ? tr`Maß ${zahlText(x.wert)}${x.art === "winkel" ? "°" : " mm"} an ${x.refs.map((r) => teilName(m, r)).join(" / ")}` : tr`Bedingung ${n}`;
 }
-export const zahlText = (v: number) => (Math.round(v * 1000) / 1000).toLocaleString("de-DE", { maximumFractionDigits: 3 });
+export const zahlText = (v: number) => (Math.round(v * 1000) / 1000).toLocaleString(gebiet(), { maximumFractionDigits: 3 });
 
 export type Anlegen = { ok: true; modell: SkizzenModell; n: number; getrieben?: boolean } | { ok: false; fehler: string; beteiligte: number[]; regeln?: number[] };
 
@@ -149,7 +150,7 @@ function abgelehnt(alt: SkizzenModell, neu: SkizzenModell, n: number, genannt: r
   const w = widersacher(alt, neu, n, genannt);
   const refs = [...neu.bedingungen, ...neu.masse].find((x) => x.n === n)!.refs;
   const beteiligte = beteiligteElemente(neu, [...refs, ...w.flatMap((x) => [...neu.bedingungen, ...neu.masse].find((y) => y.n === x)?.refs ?? [])]);
-  return { ok: false, fehler: w.length ? `widerspricht ${w.map((x) => regelText(alt, x)).join(", ")}` : "widerspricht den bestehenden Bedingungen", beteiligte, regeln: w };
+  return { ok: false, fehler: w.length ? tr`widerspricht ${w.map((x) => regelText(alt, x)).join(", ")}` : tr("widerspricht den bestehenden Bedingungen"), beteiligte, regeln: w };
 }
 
 // Eine Bedingung anlegen (ein Schritt). Ohne Löser wird sie nur gespeichert (unwirksam, Statusleiste „Löser fehlt“).
@@ -165,7 +166,7 @@ export function bedingungAnlegen(m: SkizzenModell, art: BedingungsArt, refs: num
   if (!e.ok || e.widerspruechlich.includes(n)) return abgelehnt(m, b.modell, n, e.widerspruechlich);
   if (entartet(m, e.modell).length) return abgelehnt(m, b.modell, n, []);
   const vorOk = vor.geladen && vor.status !== "fehler" && !vor.widerspruechlich.length;
-  if (e.ueberzaehlig.includes(n) || (vorOk && e.freiheitsgrade >= vor.freiheitsgrade)) return { ok: false, fehler: "schon bestimmt", beteiligte: beteiligteElemente(m, refs) };
+  if (e.ueberzaehlig.includes(n) || (vorOk && e.freiheitsgrade >= vor.freiheitsgrade)) return { ok: false, fehler: tr("schon bestimmt"), beteiligte: beteiligteElemente(m, refs) };
   return { ok: true, modell: e.modell, n };
 }
 
@@ -183,8 +184,8 @@ export function regelnLoeschen(m: SkizzenModell, ns: readonly number[]): Skizzen
 // ── Maße ─────────────────────────────────────────────────────────────────────────────────────────────────
 // Wertebereich: > 0, Winkel 0 < w < 180
 export function massWertFehler(art: MassArt, wert: number): string | null {
-  if (!Number.isFinite(wert) || !(wert > 0)) return "Der Wert muss größer als 0 sein";
-  if (art === "winkel" && !(wert < 180)) return "Der Winkel muss zwischen 0° und 180° liegen";
+  if (!Number.isFinite(wert) || !(wert > 0)) return tr("Der Wert muss größer als 0 sein");
+  if (art === "winkel" && !(wert < 180)) return tr("Der Winkel muss zwischen 0° und 180° liegen");
   return null;
 }
 
@@ -218,7 +219,7 @@ export function massAnlegen(m: SkizzenModell, art: MassArt, refs: number[], wert
   const falsch = skizzenRefsFehler(m, art, refs);
   if (falsch) return { ok: false, fehler: `${MASS_NAMEN[art]}: ${falsch}`, beteiligte: beteiligteElemente(m, refs) };
   let ist = wert ?? istwert(m, art, refs, extra);
-  if (ist === null) return { ok: false, fehler: "Das lässt sich nicht bemaßen", beteiligte: beteiligteElemente(m, refs) };
+  if (ist === null) return { ok: false, fehler: tr("Das lässt sich nicht bemaßen"), beteiligte: beteiligteElemente(m, refs) };
   if (art === "winkel" && wert === undefined && ist >= 180) {
     // gemessen gegen den Uhrzeigersinn über 180°: dieselbe Lage als Gegenrichtung (0 < w < 180)
     ist -= 180;
@@ -253,7 +254,7 @@ export function massAnlegen(m: SkizzenModell, art: MassArt, refs: number[], wert
     g.nummer();
     g.modell.masse.push({ ...neu, getrieben: true });
     const eg = loesenMitBefund(g.modell);
-    if (!eg?.ok) return { ok: false, fehler: eg?.fehler ?? "keine Lösung", beteiligte: [] };
+    if (!eg?.ok) return { ok: false, fehler: eg?.fehler ?? tr("keine Lösung"), beteiligte: [] };
     return { ok: true, modell: eg.modell, n, getrieben: true };
   }
   if (!e.ok || e.widerspruechlich.length) return unloesbar(m, b.modell, n, e.widerspruechlich);
@@ -263,23 +264,23 @@ export function massAnlegen(m: SkizzenModell, art: MassArt, refs: number[], wert
 
 function unloesbar(alt: SkizzenModell, neu: SkizzenModell, n: number, genannt: readonly number[]): Anlegen {
   const w = widersacher(alt, neu, n, genannt);
-  return { ok: false, fehler: w.length ? `unlösbar – es hindern ${w.map((x) => regelText(alt, x)).join(", ")}` : "unlösbar", beteiligte: beteiligteElemente(neu, [...w.flatMap((x) => [...neu.bedingungen, ...neu.masse].find((y) => y.n === x)?.refs ?? [])]), regeln: w };
+  return { ok: false, fehler: w.length ? tr`unlösbar – es hindern ${w.map((x) => regelText(alt, x)).join(", ")}` : tr("unlösbar"), beteiligte: beteiligteElemente(neu, [...w.flatMap((x) => [...neu.bedingungen, ...neu.masse].find((y) => y.n === x)?.refs ?? [])]), regeln: w };
 }
 
 // Wert eines treibenden Maßes ändern („Maß 40 → 50 mm“). Getriebene Maße ändern sich nicht (nur Anzeige).
 export function massAendern(m: SkizzenModell, n: number, wert: number): Anlegen {
   const x = m.masse.find((y) => y.n === n);
-  if (!x) return { ok: false, fehler: "Maß fehlt", beteiligte: [] };
-  if (x.getrieben) return { ok: false, fehler: "Getriebenes Maß – erst in den Eigenschaften auf treibend umschalten", beteiligte: [] };
+  if (!x) return { ok: false, fehler: tr("Maß fehlt"), beteiligte: [] };
+  if (x.getrieben) return { ok: false, fehler: tr("Getriebenes Maß – erst in den Eigenschaften auf treibend umschalten"), beteiligte: [] };
   const f = massWertFehler(x.art, wert);
   if (f) return { ok: false, fehler: f, beteiligte: [] };
   const neu: SkizzenModell = { ...m, masse: m.masse.map((y) => (y.n === n ? { ...y, wert } : y)) };
   if (!loeserBereit()) return { ok: true, modell: neu, n };
   const e = loesenMitBefund(neu)!;
   if (!e.ok || e.widerspruechlich.length) {
-    if (x.art === "versatz") return { ok: false, fehler: e.fehler ?? "Versatz geht nicht", beteiligte: x.ziele ?? [] };
+    if (x.art === "versatz") return { ok: false, fehler: e.fehler ?? tr("Versatz geht nicht"), beteiligte: x.ziele ?? [] };
     const w = widersacher(m, neu, n, e.widerspruechlich);
-    return { ok: false, fehler: w.length ? `unlösbar – es hindern ${w.map((y) => regelText(m, y)).join(", ")}` : `unlösbar${e.fehler ? ` (${e.fehler})` : ""}`, beteiligte: beteiligteElemente(m, [...x.refs, ...w.flatMap((y) => [...m.bedingungen, ...m.masse].find((z) => z.n === y)?.refs ?? [])]), regeln: w };
+    return { ok: false, fehler: w.length ? tr`unlösbar – es hindern ${w.map((y) => regelText(m, y)).join(", ")}` : tr`unlösbar${e.fehler ? ` (${e.fehler})` : ""}`, beteiligte: beteiligteElemente(m, [...x.refs, ...w.flatMap((y) => [...m.bedingungen, ...m.masse].find((z) => z.n === y)?.refs ?? [])]), regeln: w };
   }
   if (entartet(m, e.modell).length) return unloesbar(m, neu, n, []);
   return { ok: true, modell: e.modell, n };
@@ -288,8 +289,8 @@ export function massAendern(m: SkizzenModell, n: number, wert: number): Anlegen 
 // Getrieben ↔ treibend (Eigenschaften): treibend nur, wenn widerspruchsfrei
 export function getriebenUmschalten(m: SkizzenModell, n: number): Anlegen {
   const x = m.masse.find((y) => y.n === n);
-  if (!x) return { ok: false, fehler: "Maß fehlt", beteiligte: [] };
-  if (x.art === "versatz") return { ok: false, fehler: "Ein Versatz treibt immer", beteiligte: [] };
+  if (!x) return { ok: false, fehler: tr("Maß fehlt"), beteiligte: [] };
+  if (x.art === "versatz") return { ok: false, fehler: tr("Ein Versatz treibt immer"), beteiligte: [] };
   if (!x.getrieben) {
     const neu: SkizzenModell = { ...m, masse: m.masse.map((y) => (y.n === n ? { ...y, getrieben: true as const } : y)) };
     const e = loesenMitBefund(neu);
@@ -308,7 +309,7 @@ export function getriebenUmschalten(m: SkizzenModell, n: number): Anlegen {
   if (!loeserBereit()) return { ok: true, modell: neu, n };
   const vor = skizzenStatus(m);
   const e = loesenMitBefund(neu)!;
-  if (!e.ok || e.ueberzaehlig.includes(n) || e.freiheitsgrade >= vor.freiheitsgrade) return { ok: false, fehler: "würde überbestimmen – bleibt getrieben", beteiligte: beteiligteElemente(m, x.refs) };
+  if (!e.ok || e.ueberzaehlig.includes(n) || e.freiheitsgrade >= vor.freiheitsgrade) return { ok: false, fehler: tr("würde überbestimmen – bleibt getrieben"), beteiligte: beteiligteElemente(m, x.refs) };
   return { ok: true, modell: e.modell, n };
 }
 

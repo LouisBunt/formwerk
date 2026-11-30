@@ -32,6 +32,7 @@ import type { Ebene, Matrix4, Vec3 } from "../kern2/protokoll.ts";
 import { type LochSystem, lochEbene, lochPunkt, lochSystem, NEIGUNG_TROPFEN, tropfenPunkte, tropfenUmriss, UEBERSTAND } from "./bohrgeometrie.ts";
 import { einheit, kreuz, laenge, mal, minus, plus, punkt } from "./mathe.ts";
 import type { Werkzeug } from "./werkzeugbau.ts";
+import { komma, tr as trs } from "../sprache/sprache.ts";
 
 type P2 = [number, number];
 
@@ -65,8 +66,8 @@ const VERSATZ_STRAHL = 0.05; // mm: Strahlen neben der Achse (liegt die Achse in
 export type Lage = "offen" | "liegend" | "stehend" | "szene";
 export type ProfilArt = "rund" | "tropfen" | "achteck";
 export const LAGEN: readonly Lage[] = Object.freeze(["offen", "liegend", "stehend", "szene"]);
-export const LAGE_NAMEN: Readonly<Record<Lage, string>> = Object.freeze({ offen: "offen", liegend: "liegend", stehend: "stehend", szene: "wie Szene" });
-const PROFIL_NAMEN: Readonly<Record<ProfilArt, string>> = Object.freeze({ rund: "rund", tropfen: "Tropfen", achteck: "Achteck" });
+export const LAGE_NAMEN: Readonly<Record<Lage, string>> = Object.freeze({ offen: "offen", liegend: "liegend", stehend: "stehend", szene: trs("wie Szene") });
+const PROFIL_NAMEN: Readonly<Record<ProfilArt, string>> = Object.freeze({ rund: "rund", tropfen: trs("Tropfen"), achteck: trs("Achteck") });
 
 export class ArmierungFehler extends Error {
   code = "ungueltige_eingabe" as const;
@@ -98,8 +99,8 @@ export function profilVonLage(lage: Lage, achse?: Vec3): { profil: ProfilArt; zu
 
 /** D = d + z_Lage + 2s. `zugaben` überschreibt die Startwerte (Felder). */
 export function kanalMass(d: number, s: number, lage: Lage, o: { achse?: Vec3; zugabeStehend?: number; zugabeLiegend?: number } = {}): KanalMass {
-  if (!(Number.isFinite(d) && d > 0)) throw new ArmierungFehler("Der Stab-Ø muss größer als 0 sein");
-  if (!(Number.isFinite(s) && s >= 0)) throw new ArmierungFehler("Der Klebespalt darf nicht negativ sein");
+  if (!(Number.isFinite(d) && d > 0)) throw new ArmierungFehler(trs("Der Stab-Ø muss größer als 0 sein"));
+  if (!(Number.isFinite(s) && s >= 0)) throw new ArmierungFehler(trs("Der Klebespalt darf nicht negativ sein"));
   const { profil, zugabeArt } = profilVonLage(lage, o.achse);
   const z = zugabeArt === "liegend" ? (o.zugabeLiegend ?? ARMIERUNG_START.zugabeLiegend) : (o.zugabeStehend ?? ARMIERUNG_START.zugabeStehend);
   const D = d + z + 2 * s;
@@ -192,7 +193,7 @@ export function offeneKanten(nb: NetzBvh): number {
 
 /** Weltnetze, BVHs und Fugen der Teile – einmal je Auswahl (die Vorschau plant danach mit wechselnden Werten). */
 export function armierungVorbereiten(teile: readonly ArmTeil[], o: { gMax?: number; signal?: AbortSignal } = {}): Vorbereitung {
-  if (!teile.length) throw new ArmierungFehler("Keine Teile gewählt");
+  if (!teile.length) throw new ArmierungFehler(trs("Keine Teile gewählt"));
   const gMax = o.gMax ?? ARMIERUNG_START.gMax;
   const bvhs = teile.map((t) => netzBvh(t.netz, t.matrix));
   o.signal?.throwIfAborted();
@@ -201,7 +202,7 @@ export function armierungVorbereiten(teile: readonly ArmTeil[], o: { gMax?: numb
   // der Netz-Kern lehnt beim Abziehen ohnehin ab
   const warnungen = bvhs.flatMap((nb, i) => {
     const o = offeneKanten(nb);
-    return o ? [`Netz von „${teile[i].name}“ ist nicht geschlossen (${o} offene Kanten) – erst reparieren, Querschnitte und Wand sind sonst unsicher`] : [];
+    return o ? [trs`Netz von „${teile[i].name}“ ist nicht geschlossen (${o} offene Kanten) – erst reparieren, Querschnitte und Wand sind sonst unsicher`] : [];
   });
   return { teile: teile.map((t) => ({ id: t.id, name: t.name })), bvhs, fugen, gMax, warnungen };
 }
@@ -410,7 +411,7 @@ export function hauptachse(bvhs: readonly NetzBvh[]): { mitte: Vec3; richtung: V
       }
     }
   }
-  if (!(A > 0)) throw new ArmierungFehler("Die Teile haben keine Fläche");
+  if (!(A > 0)) throw new ArmierungFehler(trs("Die Teile haben keine Fläche"));
   const c: Vec3 = [S[0] / A, S[1] / A, S[2] / A];
   const C = M.map((z, i) => z.map((x, j) => x / A - c[i] * c[j]));
   const e = eigen(C);
@@ -469,7 +470,7 @@ export function achseVorschlagen(v: Vorbereitung, o: { r?: number; w?: number; s
       if (!(pol.radius > 0)) continue;
       pole.push({ punkt: welt(R, t, pol.punkt[0], pol.punkt[1]), rho: pol.radius });
     }
-    if (pole.length < 2) throw new ArmierungFehler("Keine Achse gefunden – die Teile sind zu dünn oder zu klein");
+    if (pole.length < 2) throw new ArmierungFehler(trs("Keine Achse gefunden – die Teile sind zu dünn oder zu klein"));
     let lauf = pole.filter((p) => p.rho >= r + w);
     if (lauf.length < 2) lauf = pole;
     // Längsfuge: liegen ≥ 50 % der Pole (bis 1 mm) in einer Fugenebene, kommt die Gerade dorthin
@@ -592,7 +593,7 @@ export interface ArmPlan {
 export function halbzeugVon(e: Pick<ArmEinstellungen, "halbzeug" | "d">): Halbzeug {
   const id = e.halbzeug ?? HALBZEUG_VORGABE;
   if (id === "eigen") return eigenesHalbzeug(e.d ?? 8);
-  if (!istHalbzeugId(id)) throw new ArmierungFehler(`Halbzeug „${id}“ gibt es nicht (${HALBZEUG_IDS.join(", ")}, eigen)`);
+  if (!istHalbzeugId(id)) throw new ArmierungFehler(trs`Halbzeug „${id}“ gibt es nicht (${HALBZEUG_IDS.join(", ")}, eigen)`);
   return HALBZEUGE[id];
 }
 
@@ -601,7 +602,7 @@ export function stabZuschnitt(L: number, h: Halbzeug, k: number): { laenge: numb
   const laenge = L - 2 * k;
   const hl = handelslaenge(h, laenge);
   const groesste = h.handelslaengen[h.handelslaengen.length - 1];
-  const hinweis = hl !== null ? `${zahl(laenge, 0)} mm → ${hl >= 1000 && hl % 1000 === 0 ? `${hl / 1000}-m-Stange` : `${hl}-mm-Stange`}` : `länger als ${groesste} mm – Muffe später`;
+  const hinweis = hl !== null ? `${zahl(laenge, 0)} mm → ${hl >= 1000 && hl % 1000 === 0 ? `${hl / 1000}-m-Stange` : `${hl}-mm-Stange`}` : trs`länger als ${groesste} mm – Muffe später`;
   return { laenge, handelslaenge: hl, hinweis };
 }
 
@@ -679,9 +680,9 @@ export function armierungPlanen(v: Vorbereitung, e: ArmEinstellungen = {}): ArmP
   const eMin = e.eMin ?? ARMIERUNG_START.eMinFaktor * d;
   const faseAn = e.fase ?? true, rinneAn = e.rinne ?? true, kegelAn = e.kegelende ?? true;
   const fase = ARMIERUNG_START.fase;
-  for (const [n, x, lo, hi] of [["Mindestwand", w, ARMIERUNG_START.wandMin, 15], ["Endwand", endwand, 0, 50], ["Klebekammer", k, 0, 10], ["Klebespalt", s, 0.05, 0.6], ["Stab-Ø", d, 3, 20]] as const)
-    if (!(Number.isFinite(x) && x >= lo - 1e-12 && x <= hi + 1e-12)) throw new ArmierungFehler(`${n} ${zahl(x)} mm liegt außerhalb ${zahl(lo)} … ${zahl(hi)}`);
-  if (!LAGEN.includes(lage)) throw new ArmierungFehler(`Drucklage „${lage}“ gibt es nicht`);
+  for (const [n, x, lo, hi] of [[trs("Mindestwand"), w, ARMIERUNG_START.wandMin, 15], [trs("Endwand"), endwand, 0, 50], [trs("Klebekammer"), k, 0, 10], [trs("Klebespalt"), s, 0.05, 0.6], ["Stab-Ø", d, 3, 20]] as const)
+    if (!(Number.isFinite(x) && x >= lo - 1e-12 && x <= hi + 1e-12)) throw new ArmierungFehler(trs`${n} ${zahl(x)} mm liegt außerhalb ${zahl(lo)} … ${zahl(hi)}`);
+  if (!LAGEN.includes(lage)) throw new ArmierungFehler(trs`Drucklage „${lage}“ gibt es nicht`);
 
   const fehler: Befund[] = [], warnungen: Befund[] = v.warnungen.map((text) => ({ text })), hinweise: string[] = [];
 
@@ -689,7 +690,7 @@ export function armierungPlanen(v: Vorbereitung, e: ArmEinstellungen = {}): ArmP
   let O: Vec3, a: Vec3, auto = true;
   if (e.achse) {
     const l = minus(e.achse.bis, e.achse.von);
-    if (!(laenge(l) > 1)) throw new ArmierungFehler("Die zwei Achspunkte liegen zu nah beieinander");
+    if (!(laenge(l) > 1)) throw new ArmierungFehler(trs("Die zwei Achspunkte liegen zu nah beieinander"));
     (O = [...e.achse.von] as Vec3), (a = einheit(l)), (auto = false);
   } else {
     const vorab = kanalMass(d, s, lage, { zugabeStehend: e.zugabeStehend, zugabeLiegend: e.zugabeLiegend });
@@ -705,7 +706,7 @@ export function armierungPlanen(v: Vorbereitung, e: ArmEinstellungen = {}): ArmP
   const lo0 = Math.min(...proj0.map((p) => p[0])), hi0 = Math.max(...proj0.map((p) => p[1]));
   let iv = teilIntervalle(v, R, lo0, hi0);
   if (!iv.vereinigt.length) {
-    fehler.push({ text: "Die Achse trifft keines der Teile" });
+    fehler.push({ text: trs("Die Achse trifft keines der Teile") });
     return leererPlan();
   }
   if (auto) {
@@ -721,21 +722,21 @@ export function armierungPlanen(v: Vorbereitung, e: ArmEinstellungen = {}): ArmP
   const spalte: [number, number][] = [];
   for (let j = 1; j < iv.vereinigt.length; j++) {
     const [g0, g1] = [iv.vereinigt[j - 1][1], iv.vereinigt[j][0]];
-    if (g1 - g0 > v.gMax + 1e-6) fehler.push({ text: `Achse verlässt das Material bei t = ${zahl(g0)}–${zahl(g1)} mm`, ort: welt(R, (g0 + g1) / 2), t: g0 });
+    if (g1 - g0 > v.gMax + 1e-6) fehler.push({ text: trs`Achse verlässt das Material bei t = ${zahl(g0)}–${zahl(g1)} mm`, ort: welt(R, (g0 + g1) / 2), t: g0 });
     else spalte.push([g0, g1]);
   }
   if (!auto) {
     const L = laenge(minus(e.achse!.bis, e.achse!.von));
     if (m0 > 1e-6 || m1 < L - 1e-6) {
       // P1 oder P2 liegt außerhalb: der Kanal läuft trotzdem genau P1 → P2, ragt dort aber heraus
-      if (m0 > 1e-6) hinweise.push(`P1 liegt ${zahl(m0)} mm vor dem Material`);
-      if (m1 < L - 1e-6) hinweise.push(`P2 liegt ${zahl(L - m1)} mm hinter dem Material`);
+      if (m0 > 1e-6) hinweise.push(trs`P1 liegt ${zahl(m0)} mm vor dem Material`);
+      if (m1 < L - 1e-6) hinweise.push(trs`P2 liegt ${zahl(L - m1)} mm hinter dem Material`);
     }
   }
   const tIn = iv.teil.map((x) => (x.length ? x[0][0] : NaN));
   const tOut = iv.teil.map((x) => (x.length ? x[x.length - 1][1] : NaN));
   const aufAchse = v.teile.map((_, i) => Number.isFinite(tIn[i]));
-  for (let i = 0; i < v.teile.length; i++) if (!aufAchse[i]) hinweise.push(`„${v.teile[i].name}“ liegt nicht auf der Achse`);
+  for (let i = 0; i < v.teile.length; i++) if (!aufAchse[i]) hinweise.push(trs`„${v.teile[i].name}“ liegt nicht auf der Achse`);
 
   // Fugen entlang der Achse
   const querfugen: Querfuge[] = [];
@@ -902,7 +903,7 @@ export function armierungPlanen(v: Vorbereitung, e: ArmEinstellungen = {}): ArmP
   const tVon = (j: number) => (j === 0 ? m0 : stationen[j].t - schritt / 2);
   const tBis = (j: number) => (j === nSt - 1 ? m1 : stationen[j].t + schritt / 2);
   const durchbruchText = () =>
-    wandSpitze ? `Durchbruch an der Tropfenspitze in „${v.teile[wandTeil].name}“ (Wand ${zahl(wandMin)} mm)` : `Durchbruch in „${v.teile[wandTeil]?.name ?? "?"}“ (Wand ${zahl(wandMin)} mm)`;
+    wandSpitze ? trs`Durchbruch an der Tropfenspitze in „${v.teile[wandTeil].name}“ (Wand ${zahl(wandMin)} mm)` : trs`Durchbruch in „${v.teile[wandTeil]?.name ?? "?"}“ (Wand ${zahl(wandMin)} mm)`;
   // Absatz hinter dem Lauf (dieselbe Regel wie zerleger/stab.ts): Der Lauf reicht eine halbe Station
   // über seine letzte gute Station hinaus, die Kegelspitze noch weiter – richtig, wo sich der Querschnitt allmählich
   // verjüngt. Springt er aber (Block mit dünner Klinge dahinter), bräche das Kanalende still durch die Haut. Bleibt an
@@ -928,14 +929,14 @@ export function armierungPlanen(v: Vorbereitung, e: ArmEinstellungen = {}): ArmP
       g1 = absatz(b[1], 1, halb) ?? m1;
     }
     if (!b) {
-      fehler.push(wandMin < 0 ? { text: durchbruchText(), ort: wandOrt ?? undefined, t: wandT ?? undefined } : { text: `Wand ${zahl(wandMin)} mm unter der Grenze ${zahl(ARMIERUNG_START.wandMin)} mm in „${v.teile[wandTeil].name}“`, ort: wandOrt ?? undefined, t: wandT ?? undefined });
+      fehler.push(wandMin < 0 ? { text: durchbruchText(), ort: wandOrt ?? undefined, t: wandT ?? undefined } : { text: trs`Wand ${zahl(wandMin)} mm unter der Grenze ${zahl(ARMIERUNG_START.wandMin)} mm in „${v.teile[wandTeil].name}“`, ort: wandOrt ?? undefined, t: wandT ?? undefined });
       lauf = [m0, m1];
     } else lauf = [tVon(b[0]), tBis(b[1])];
   } else {
     lauf = [0, laenge(minus(e.achse!.bis, e.achse!.von))];
     ({ min: wandMin, ort: wandOrt, t: wandT, teil: wandTeil, spitze: wandSpitze } = duennste(lauf[0], lauf[1]));
     if (wandMin < 0) fehler.push({ text: durchbruchText(), ort: wandOrt ?? undefined, t: wandT ?? undefined });
-    else if (wandMin < ARMIERUNG_START.wandMin) fehler.push({ text: `Wand ${zahl(wandMin)} mm unter der Grenze ${zahl(ARMIERUNG_START.wandMin)} mm in „${v.teile[wandTeil].name}“`, ort: wandOrt ?? undefined, t: wandT ?? undefined });
+    else if (wandMin < ARMIERUNG_START.wandMin) fehler.push({ text: trs`Wand ${zahl(wandMin)} mm unter der Grenze ${zahl(ARMIERUNG_START.wandMin)} mm in „${v.teile[wandTeil].name}“`, ort: wandOrt ?? undefined, t: wandT ?? undefined });
   }
 
   // Enden: Endwand (ab Kegelspitze), Austritt bei Endwand 0
@@ -967,10 +968,10 @@ export function armierungPlanen(v: Vorbereitung, e: ArmEinstellungen = {}): ArmP
     kegelAnfang = !austrittAnfang && kegelAm(0, cs);
     kegelEnde = !austrittEnde && kegelAm(1, ce);
     // Der Kegel darf nicht durch die Stirnfläche stoßen: sonst ohne Kegel, mit Hinweis
-    if (kegelAnfang && cs - kegelH < m0 + ARMIERUNG_START.wandMin) (kegelAnfang = false), hinweise.push(`Kein Kegelende an P1 – zu nah am Rand (${zahl(cs - m0)} mm)`);
-    if (kegelEnde && ce + kegelH > m1 - ARMIERUNG_START.wandMin) (kegelEnde = false), hinweise.push(`Kein Kegelende an P2 – zu nah am Rand (${zahl(m1 - ce)} mm)`);
+    if (kegelAnfang && cs - kegelH < m0 + ARMIERUNG_START.wandMin) (kegelAnfang = false), hinweise.push(trs`Kein Kegelende an P1 – zu nah am Rand (${zahl(cs - m0)} mm)`);
+    if (kegelEnde && ce + kegelH > m1 - ARMIERUNG_START.wandMin) (kegelEnde = false), hinweise.push(trs`Kein Kegelende an P2 – zu nah am Rand (${zahl(m1 - ce)} mm)`);
   }
-  if (!(ce - cs > 2 * k + 1)) fehler.push({ text: `Kanal zu kurz (${zahl(Math.max(0, ce - cs))} mm)` });
+  if (!(ce - cs > 2 * k + 1)) fehler.push({ text: trs`Kanal zu kurz (${zahl(Math.max(0, ce - cs))} mm)` });
   const kanalIn = (i: number) => aufAchse[i] && tOut[i] > cs + 1e-6 && tIn[i] < ce - 1e-6;
 
   // Rote Ringe (Wand < w) im Kanal
@@ -980,7 +981,7 @@ export function armierungPlanen(v: Vorbereitung, e: ArmEinstellungen = {}): ArmP
   const wandKanal = imKanal.reduce((m, x) => Math.min(m, x.wand), Infinity);
   if (fehler.length === 0 && wandKanal < w) {
     const x = imKanal.find((y) => y.wand === wandKanal)!;
-    warnungen.push({ text: `Wand ${zahl(wandKanal)} mm unter ${zahl(w)} mm bei t = ${zahl(x.t)}`, ort: welt(R, x.t), t: x.t });
+    warnungen.push({ text: trs`Wand ${zahl(wandKanal)} mm unter ${zahl(w)} mm bei t = ${zahl(x.t)}`, ort: welt(R, x.t), t: x.t });
   }
 
   // Geschlossen? Jedes Teil im Kanal braucht eine Öffnung: eigene Querfuge im Kanal, Längsfuge oder Austritt
@@ -989,19 +990,19 @@ export function armierungPlanen(v: Vorbereitung, e: ArmEinstellungen = {}): ArmP
     const offenQ = querfugen.some((q) => q.teile.includes(i) && q.t > cs && q.t < ce);
     const offenL = laengsfugen.some((f) => f.teile.includes(i) && f.t1 > cs && f.t0 < ce);
     const offenA = (austrittAnfang && tIn[i] <= m0 + 1e-6) || (austrittEnde && tOut[i] >= m1 - 1e-6);
-    if (!offenQ && !offenL && !offenA) fehler.push({ text: `Kanal in Teil „${v.teile[i].name}“ geschlossen`, ort: welt(R, (Math.max(cs, tIn[i]) + Math.min(ce, tOut[i])) / 2) });
+    if (!offenQ && !offenL && !offenA) fehler.push({ text: trs`Kanal in Teil „${v.teile[i].name}“ geschlossen`, ort: welt(R, (Math.max(cs, tIn[i]) + Math.min(ce, tOut[i])) / 2) });
   }
 
   // Stab
   const lKanal = Math.min(ce, m1) - Math.max(cs, m0);
   const zu = stabZuschnitt(lKanal, halbzeug, k);
   const stabStart = Math.max(cs, m0) + k, stabEnde = stabStart + zu.laenge;
-  if (zu.handelslaenge === null) warnungen.push({ text: `Stab ${zahl(zu.laenge, 0)} mm ist ${zu.hinweis}` });
+  if (zu.handelslaenge === null) warnungen.push({ text: trs`Stab ${zahl(zu.laenge, 0)} mm ist ${zu.hinweis}` });
   // Endteile: Stab im Endteil kürzer als e_min (nur quer geteilt)
   if (querfugen.length) {
     const erste = querfugen.find((q) => q.t > stabStart), letzte = [...querfugen].reverse().find((q) => q.t < stabEnde);
-    if (erste && erste.t - stabStart < eMin) warnungen.push({ text: `Stab im Endteil „${v.teile[erste.teile[0]].name}“ nur ${zahl(erste.t - stabStart)} mm (e_min ${zahl(eMin)} mm)` });
-    if (letzte && stabEnde - letzte.t < eMin) warnungen.push({ text: `Stab im Endteil „${v.teile[letzte.teile[1]].name}“ nur ${zahl(stabEnde - letzte.t)} mm (e_min ${zahl(eMin)} mm)` });
+    if (erste && erste.t - stabStart < eMin) warnungen.push({ text: trs`Stab im Endteil „${v.teile[erste.teile[0]].name}“ nur ${zahl(erste.t - stabStart)} mm (e_min ${zahl(eMin)} mm)` });
+    if (letzte && stabEnde - letzte.t < eMin) warnungen.push({ text: trs`Stab im Endteil „${v.teile[letzte.teile[1]].name}“ nur ${zahl(stabEnde - letzte.t)} mm (e_min ${zahl(eMin)} mm)` });
   }
   const kw = stabKennwerte(halbzeug, Math.max(0, zu.laenge));
   const aProfil = profilFlaeche(mass.profil, r, rinnen.find((x) => x) ?? null);
@@ -1044,7 +1045,7 @@ export function armierungPlanen(v: Vorbereitung, e: ArmEinstellungen = {}): ArmP
       for (const q of querfugen) {
         if (!q.teile.includes(i) || q.t <= cs || q.t >= ce) continue;
         if (q.schraeg) {
-          th.push(`keine Fase an der schrägen Fuge bei t = ${zahl(q.t)} (|n·a| < ${FASE_GRENZE})`);
+          th.push(trs`keine Fase an der schrägen Fuge bei t = ${zahl(q.t)} (|n·a| < ${FASE_GRENZE})`);
           continue;
         }
         if (q.teile[0] === i) st.push({ form: "kegel", r1: r, r2: r + fase + UEBERSTAND, von: q.t - fase, bis: q.t + UEBERSTAND, rolle: "fase" });
@@ -1057,7 +1058,7 @@ export function armierungPlanen(v: Vorbereitung, e: ArmEinstellungen = {}): ArmP
         const f0 = Math.max(cs, f.t0, von), f1 = Math.min(ce, f.t1, bis);
         // Die 45°-Linie muss den Kreis schneiden: f ≤ (√2 − 1)·r
         const fl = laengsfaseBreite(r, fase);
-        if (fl < fase) th.push(`Längsfase auf ${zahl(fl)} mm begrenzt (Stab klein)`);
+        if (fl < fase) th.push(trs`Längsfase auf ${zahl(fl)} mm begrenzt (Stab klein)`);
         if (f1 > f0 && fl > 0) st.push({ form: "laengsfase", r, f: fl, von: f0, bis: f1 });
       }
     const sys = lochSystem(O, mal(a, -1), { oben: pr.u });
@@ -1185,22 +1186,22 @@ export function sperrzone(plan: ArmPlan): { von: Vec3; bis: Vec3; radius: number
 
 // ── Montagetext ────────────────────────────────────────────────────────────────────────────────────
 export function montageText(plan: Pick<ArmPlan, "stab" | "epoxidMl" | "halbzeug" | "mass" | "teile">, o: { quer: boolean; laengs: boolean }): string[] {
-  const z: string[] = [`Zuschnitt: ${plan.halbzeug.name} × ${zahl(plan.stab.laenge, 0)} mm (${plan.stab.hinweis}) · Epoxid ≈ ${zahl(plan.epoxidMl, 1)} ml`];
+  const z: string[] = [trs`Zuschnitt: ${plan.halbzeug.name} × ${zahl(plan.stab.laenge, 0)} mm (${plan.stab.hinweis}) · Epoxid ≈ ${zahl(plan.epoxidMl, 1)} ml`];
   if (o.laengs) {
-    z.push("1. Hälften A an einer Latte ausrichten");
-    z.push("2. Rinne mit Epoxid füllen, Stab einlegen");
-    z.push("3. Hälften B aufsetzen und zwingen");
+    z.push(trs("1. Hälften A an einer Latte ausrichten"));
+    z.push(trs("2. Rinne mit Epoxid füllen, Stab einlegen"));
+    z.push(trs("3. Hälften B aufsetzen und zwingen"));
   } else if (o.quer) {
-    z.push("1. Trockenprobe: alle Teile ohne Kleber auf den Stab fädeln");
-    z.push("2. Endteil mit der Öffnung nach oben einspannen");
-    z.push("3. Epoxid mit der Spritze bis zum Grund geben");
-    z.push("4. Stab drehend einschieben – die Luft entweicht über Rinne oder Spitze");
-    z.push("5. Nächstes Teil mit Fugen- und Kanalkleber über den Stab schieben, Teil für Teil");
-  } else z.push("1. Epoxid in den Kanal geben, Stab drehend einschieben");
-  z.push("Langsam härtendes Epoxid (Topfzeit ≥ 30 min), abschnittsweise kleben; CFK-Schnittkanten mit Maske schleifen und einkapseln");
-  z.push(`Passung vorher prüfen: Kanal Ø ${zahl(plan.mass.D, 2)} (Startwert) – bei Zweifel ein kurzes Stück drucken`);
+    z.push(trs("1. Trockenprobe: alle Teile ohne Kleber auf den Stab fädeln"));
+    z.push(trs("2. Endteil mit der Öffnung nach oben einspannen"));
+    z.push(trs("3. Epoxid mit der Spritze bis zum Grund geben"));
+    z.push(trs("4. Stab drehend einschieben – die Luft entweicht über Rinne oder Spitze"));
+    z.push(trs("5. Nächstes Teil mit Fugen- und Kanalkleber über den Stab schieben, Teil für Teil"));
+  } else z.push(trs("1. Epoxid in den Kanal geben, Stab drehend einschieben"));
+  z.push(trs("Langsam härtendes Epoxid (Topfzeit ≥ 30 min), abschnittsweise kleben; CFK-Schnittkanten mit Maske schleifen und einkapseln"));
+  z.push(trs`Passung vorher prüfen: Kanal Ø ${zahl(plan.mass.D, 2)} (Startwert) – bei Zweifel ein kurzes Stück drucken`);
   return z;
 }
 
-export const zahl = (x: number, stellen = 2) => (Number.isFinite(x) ? String(Math.round(x * 10 ** stellen) / 10 ** stellen).replace(".", ",") : "–");
+export const zahl = (x: number, stellen = 2) => (Number.isFinite(x) ? komma(String(Math.round(x * 10 ** stellen) / 10 ** stellen)) : "–");
 export { PROFIL_NAMEN };

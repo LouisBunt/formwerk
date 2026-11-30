@@ -4,6 +4,7 @@
 // Anfang). Zurückspulen heißt: den Eintrag springen, der zur Lücke gehört.
 
 import type { VerlaufSchritte } from "../../szene/verlauf.ts";
+import { tr } from "../../sprache/sprache.ts";
 
 export interface Chip {
   index: number; // Index in schritte().liste – Ziel von springen()
@@ -64,5 +65,5 @@ export function randScroll(x: number, links: number, rechts: number, rand = 40, 
 
 // Name des Chips für Tooltip und Hinweis
 export function chipTitel(c: Chip): string {
-  return c.zukunft ? `${c.name} – wird verworfen, wenn du weiterarbeitest` : `${c.name} – hierhin zurückspulen`;
+  return c.zukunft ? tr`${c.name} – wird verworfen, wenn du weiterarbeitest` : tr`${c.name} – hierhin zurückspulen`;
 }

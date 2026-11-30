@@ -9,6 +9,7 @@
 // die USB-/LAN-Buchsen ragen über die andere kurze Kante).
 
 import { NormFehler } from "../api/daten.ts";
+import { tr } from "../api/sprache.ts";
 
 export const PLATINEN_IDS = ["pi45"] as const;
 export type PlatinenId = (typeof PLATINEN_IDS)[number];
@@ -42,15 +43,15 @@ const ZEILEN: Readonly<Record<PlatinenId, Omit<Platine, "id">>> = {
   // RPi 4 B und 5 haben dasselbe Lochbild: 58 × 49, Löcher Ø 2,7 bei 3,5 von der linken und unteren Kante, Platine
   // 85 × 56, Ecken R 3; Lötfreifläche Ø 6 um die Löcher. Bauteile bis ≈ 16 über der Platine (USB-A/LAN).
   pi45: {
-    name: "Raspberry Pi 4/5", modell: "Raspberry Pi 4 Model B / Raspberry Pi 5",
+    name: tr("Raspberry Pi 4/5"), modell: tr("Raspberry Pi 4 Model B / Raspberry Pi 5"),
     lochbild: [58, 49], umriss: [85, 56], lochMitte: [-10, 0], lochD: 2.7, gewinde: "M2.5",
     auflage: 6, dicke: 1.6, bauteilhoehe: 16, eckRadius: 3,
     quellen: [
-      { url: "https://datasheets.raspberrypi.com/rpi4/raspberry-pi-4-mechanical-drawing.pdf", stelle: "Mechanical drawing, Lochbild 58 × 49, Ø 2,7, Platine 85 × 56" },
-      { url: "https://datasheets.raspberrypi.com/rpi5/raspberry-pi-5-mechanical-drawing.pdf", stelle: "Mechanical drawing (gleiches Lochbild)" },
+      { url: "https://datasheets.raspberrypi.com/rpi4/raspberry-pi-4-mechanical-drawing.pdf", stelle: tr("Mechanical drawing, Lochbild 58 × 49, Ø 2,7, Platine 85 × 56") },
+      { url: "https://datasheets.raspberrypi.com/rpi5/raspberry-pi-5-mechanical-drawing.pdf", stelle: tr("Mechanical drawing (gleiches Lochbild)") },
     ],
-    unsicher: { bauteilhoehe: "USB-A/LAN ≈ 16 über der Platine (Zeichnung, gerundet)", auflage: "Lötfreifläche Ø 6 (Zeichnung)" },
-    hinweise: ["nur Lochbild – Ports über die Öffnungsliste", "M2,5-Schrauben"],
+    unsicher: { bauteilhoehe: tr("USB-A/LAN ≈ 16 über der Platine (Zeichnung, gerundet)"), auflage: tr("Lötfreifläche Ø 6 (Zeichnung)") },
+    hinweise: [tr("nur Lochbild – Ports über die Öffnungsliste"), "M2,5-Schrauben"],
   },
 };
 
@@ -69,7 +70,7 @@ export const PLATINEN: Readonly<Record<PlatinenId, Readonly<Platine>>> = frieren
 export const istPlatinenId = (x: unknown): x is PlatinenId => (PLATINEN_IDS as readonly unknown[]).includes(x);
 
 export function platine(id: string): Readonly<Platine> {
-  if (!istPlatinenId(id)) throw new NormFehler(`Unbekannte Platine „${id}“ – erlaubt: ${PLATINEN_IDS.join(", ")}`);
+  if (!istPlatinenId(id)) throw new NormFehler(tr`Unbekannte Platine „${id}“ – erlaubt: ${PLATINEN_IDS.join(", ")}`);
   return PLATINEN[id];
 }
 

@@ -9,7 +9,7 @@ const { ensureLabel, isMaintainer, labelNames, section, FEATURE_LABEL } = requir
 
 const LABEL = 'braucht-info';
 const LABEL_COLOR = 'd4c5f9';
-const LABEL_DESCRIPTION = 'wartet auf Schritte zum Nachstellen vom Meldenden';
+const LABEL_DESCRIPTION = 'waiting for steps to reproduce from the reporter';
 const INFO_DAYS = 14;
 const DAY = 24 * 3600 * 1000;
 const MAX_TEXT = 20000;
@@ -40,19 +40,16 @@ function missing(title, body) {
 }
 
 function askBody(asks) {
-  const lines = ['Danke für den Bericht! Zum Nachstellen fehlt uns noch etwas:'];
+  const lines = ['Thanks for the report! To reproduce it, we still need:'];
   lines.push(
-    '- **Schritte zum Nachstellen**: was du geklickt oder getippt hast, der Reihe nach. Bei einem bestimmten ' +
-      'Projekt hilft die `.3mf`-Datei (oder ein kleines Beispiel, das den Fehler zeigt).',
+    '- **Steps to reproduce**: what you clicked or typed, in order. For a specific project, the `.3mf` file helps ' +
+      '(or a small example that shows the bug).',
   );
-  if (asks.includes('version')) lines.push('- **Formwerk-Version** (steht im Startfenster und im Menü) und dein Betriebssystem.');
+  if (asks.includes('version')) lines.push('- **Formwerk version** (shown in the start window and in the menu) and your operating system.');
   lines.push(
     '',
-    `Antworte hier oder ergänze das Issue, dann geht es zurück in die Sichtung. Ohne Antwort innerhalb von ${INFO_DAYS} Tagen ` +
-      'wird es geschlossen; du kannst es jederzeit wieder öffnen.',
-    '',
-    `_(English: please add steps to reproduce${asks.includes('version') ? ' and the Formwerk version' : ''}. ` +
-      `Without a reply within ${INFO_DAYS} days this issue is closed; reopen it any time.)_`,
+    `Reply here or add it to the issue, and it goes back into triage. Without a reply within ${INFO_DAYS} days, ` +
+      'the issue will be closed; you can reopen it at any time.',
   );
   return lines.join('\n');
 }
@@ -155,8 +152,8 @@ async function sweep({ github, context, now = Date.now() }) {
       ...repoArgs(context),
       issue_number: issue.number,
       body:
-        'Vorerst geschlossen: ohne mehr Einzelheiten können wir das nicht nachstellen. Öffne es mit Schritten zum ' +
-        'Nachstellen wieder, dann geht es weiter. _(Closed for now: reopen it with steps to reproduce.)_',
+        "Closed for now: without more details, we can't reproduce this. Reopen it with steps to reproduce, " +
+        "and we'll pick it up again.",
     });
     await github.rest.issues.update({
       ...repoArgs(context),

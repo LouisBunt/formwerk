@@ -19,6 +19,7 @@ import { Component, type ComponentChildren } from "preact";
 import { abbrechen, aktiv } from "../../befehle/rahmen.ts";
 import { plattform, rahmenPlattform } from "../../plattform.ts";
 import { autosaveNachsichern, ungespeichert } from "../projekt.ts";
+import { tr } from "../../sprache/sprache.ts";
 import "./auswege.css";
 
 // So lange warten Neu laden und Schließen höchstens auf die Notsicherung – hängt die Berechnung, käme sie nie; dann
@@ -39,12 +40,12 @@ const neuLadenStandard = () => {
 };
 
 export const FEHLERGRENZE_TEXT = {
-  titel: "Hier ist etwas schiefgegangen",
-  text: "Ein Teil der Oberfläche ließ sich nicht anzeigen. Deine Teile sind davon nicht betroffen: speichere zur Sicherheit eine Notsicherung und lade die Oberfläche dann neu.",
-  laeuft: "Notsicherung läuft …",
-  gesichert: "Gesichert – nach dem Neuladen bietet Formwerk diesen Stand zum Wiederherstellen an.",
-  gespeichert: "Alles ist schon gespeichert – Neu laden geht ohne Verlust.",
-  gescheitert: "Das hat nicht geklappt – es bleibt die letzte automatische Sicherung.",
+  titel: tr("Hier ist etwas schiefgegangen"),
+  text: tr("Ein Teil der Oberfläche ließ sich nicht anzeigen. Deine Teile sind davon nicht betroffen: speichere zur Sicherheit eine Notsicherung und lade die Oberfläche dann neu."),
+  laeuft: tr("Notsicherung läuft …"),
+  gesichert: tr("Gesichert – nach dem Neuladen bietet Formwerk diesen Stand zum Wiederherstellen an."),
+  gespeichert: tr("Alles ist schon gespeichert – Neu laden geht ohne Verlust."),
+  gescheitert: tr("Das hat nicht geklappt – es bleibt die letzte automatische Sicherung."),
 } as const;
 
 interface Eigenschaften {
@@ -133,19 +134,19 @@ export class Fehlergrenze extends Component<Eigenschaften, Stand> {
           <p>{FEHLERGRENZE_TEXT.text}</p>
           <div class="fg-knoepfe">
             <button type="button" class="primaer" data-testid="fehlergrenze-notsicherung" disabled={s === "laeuft"} onClick={this.sichern}>
-              Notsicherung speichern
+              {tr("Notsicherung speichern")}
             </button>
-            <button type="button" data-testid="fehlergrenze-neu-laden" title="Vorher wird noch eine Notsicherung gespeichert" onClick={this.neuLaden}>
-              Neu laden
+            <button type="button" data-testid="fehlergrenze-neu-laden" title={tr("Vorher wird noch eine Notsicherung gespeichert")} onClick={this.neuLaden}>
+              {tr("Neu laden")}
             </button>
             {rahmenPlattform.protokollMoeglich && (
               <button type="button" data-testid="fehlergrenze-protokoll" onClick={() => void rahmenPlattform.protokollOeffnen().catch(() => {})}>
-                Protokoll öffnen
+                {tr("Protokoll öffnen")}
               </button>
             )}
             {plattform.istDesktop && (
-              <button type="button" data-testid="fehlergrenze-beenden" title="Formwerk schließen – was nicht gespeichert ist, kommt vorher in eine Notsicherung" onClick={this.beenden}>
-                Beenden
+              <button type="button" data-testid="fehlergrenze-beenden" title={tr("Formwerk schließen – was nicht gespeichert ist, kommt vorher in eine Notsicherung")} onClick={this.beenden}>
+                {tr("Beenden")}
               </button>
             )}
           </div>

@@ -13,13 +13,14 @@ import { ArmierungFehler, type ArmPlan, type TeilPlan, werkzeugeJeTeil, zahl } f
 import { starrInvers, systemAbbilden } from "./bohrgeometrie.ts";
 import { type Werkzeug, werkzeugBauen, werkzeugVolumen } from "./werkzeugbau.ts";
 import { SEHNE, werkzeugNetz } from "./werkzeugnetz.ts";
+import { tr } from "../sprache/sprache.ts";
 
 const TOLERANZ = 0.01; // ΔV ≤ Σ V_Werkzeug · (1 + 1 %)
 
 /** Werkzeuge eines Teilplans in den Koordinaten des Körpers mit dieser Platzierung (Ähnlichkeitsabbildung). */
 export function lokaleWerkzeuge(plan: ArmPlan, teil: TeilPlan, platzierung: Matrix4): Werkzeug[] {
   const inv = starrInvers(platzierung);
-  if (!inv) throw new ArmierungFehler(`„${teil.name}“ ist ungleichmäßig skaliert oder geschert – dort geht keine Armierung`);
+  if (!inv) throw new ArmierungFehler(tr`„${teil.name}“ ist ungleichmäßig skaliert oder geschert – dort geht keine Armierung`);
   return werkzeugeJeTeil(plan, teil, (s) => systemAbbilden(s, inv));
 }
 
@@ -83,8 +84,8 @@ export async function kanalAbziehenNetz(ziel: { netz: NetzDaten; platzierung: Ma
 }
 
 function pruefen(name: string, koerperVorher: number, gueltig: boolean, koerperNachher: number, dV: number, sv: number) {
-  if (!gueltig) throw new ArmierungFehler(`Kanal in „${name}“: das Ergebnis ist ungültig`);
-  if (koerperNachher !== koerperVorher) throw new ArmierungFehler(`Kanal in „${name}“ bricht durch – das Teil zerfällt in ${koerperNachher} Stücke`);
-  if (!(dV > 0)) throw new ArmierungFehler(`Kanal in „${name}“ trifft kein Material`);
-  if (dV > sv * (1 + TOLERANZ)) throw new ArmierungFehler(`Kanal in „${name}“: ${zahl(dV, 1)} mm³ abgezogen, mehr als die Werkzeuge (${zahl(sv, 1)} mm³)`);
+  if (!gueltig) throw new ArmierungFehler(tr`Kanal in „${name}“: das Ergebnis ist ungültig`);
+  if (koerperNachher !== koerperVorher) throw new ArmierungFehler(tr`Kanal in „${name}“ bricht durch – das Teil zerfällt in ${koerperNachher} Stücke`);
+  if (!(dV > 0)) throw new ArmierungFehler(tr`Kanal in „${name}“ trifft kein Material`);
+  if (dV > sv * (1 + TOLERANZ)) throw new ArmierungFehler(tr`Kanal in „${name}“: ${zahl(dV, 1)} mm³ abgezogen, mehr als die Werkzeuge (${zahl(sv, 1)} mm³)`);
 }

@@ -73,6 +73,7 @@ import { type UeberLoch, wandUeberLoch } from "./bohrung-tiefe.ts";
 import { geometrieErsetzen, uebernehmenMitHinweisen } from "./merkmale.ts";
 import { durchgangsTiefe, durchgangsTiefeRing, quaderAustritt, strahlTreffer, type Treffer } from "./strahl.ts";
 import { verdraengtFreigeben, type Werkzeugbau, werkzeugbauFuer } from "./werkzeugbau.ts";
+import { tr } from "../sprache/sprache.ts";
 
 // ── Plan: unveränderlich, je Änderung neu (Vorschau.passtZu vergleicht per Identität) ─────────────────────
 
@@ -136,7 +137,7 @@ const UEBERSTAND_EINTRITT = 0.1;
 export function einsatzZuKurz(m: LochMasse | null, t: number): string | null {
   if (!m?.einsatz || t >= m.einsatz.laenge - 1e-9) return null;
   const { laenge, tiefe } = m.einsatz;
-  return `Tiefe ${zahl(t)} mm ist kürzer als der Einsatz (${zahl(laenge)} mm) – mindestens ${zahl(laenge)} mm tippen, besser ${zahl(tiefe)} mm (Platz für die Schmelze)`;
+  return tr`Tiefe ${zahl(t)} mm ist kürzer als der Einsatz (${zahl(laenge)} mm) – mindestens ${zahl(laenge)} mm tippen, besser ${zahl(tiefe)} mm (Platz für die Schmelze)`;
 }
 
 // Ein Loch an einem Ort: Tiefe per Strahl gegen das Netz (durch) bzw. getippt (Sackloch), dann die Segmente.
@@ -164,7 +165,7 @@ export function lochBerechnen(m: LochMasse, ort: BohrOrt, v: Readonly<BohrungVor
   };
   if (tiefe === null) {
     const d = wand(v.ende);
-    if (!d || !(d.tiefe > 1e-6)) throw new BohrFehler("Kein Austritt gefunden – hier geht keine durchgehende Bohrung (Tiefe tippen)");
+    if (!d || !(d.tiefe > 1e-6)) throw new BohrFehler(tr("Kein Austritt gefunden – hier geht keine durchgehende Bohrung (Tiefe tippen)"));
     T = d.tiefe;
     ueA = d.ueberstand;
   } else {
@@ -180,7 +181,7 @@ export function lochBerechnen(m: LochMasse, ort: BohrOrt, v: Readonly<BohrungVor
       T = d.tiefe;
       ueA = d.ueberstand;
       durch = true;
-      hinweise.push(`Tiefe ${zahl(tiefe)} mm reicht durch die Wand (${zahl(T)} mm) – durchgehend gebohrt`);
+      hinweise.push(tr`Tiefe ${zahl(tiefe)} mm reicht durch die Wand (${zahl(T)} mm) – durchgehend gebohrt`);
     }
   }
   const optionen = {
@@ -234,8 +235,8 @@ export function waendeAlles(treffer: readonly Treffer[], massstab: number, T: nu
   return { eintritt, austritt: T - t(letzter), luftBis: t(eintritte[0]), luftAb: Math.max(ab, davor ? t(davor) : 0) };
 }
 
-const OPFER_WEG = "Opferschicht weggelassen – die Wand unter der Tasche ist dünner als eine Schicht";
-const TASCHEN_NAME = { kopf: "Kopfsenkung", mutter: "Mutterfalle", einsatz: "Einsatztasche" } as const;
+const OPFER_WEG = tr("Opferschicht weggelassen – die Wand unter der Tasche ist dünner als eine Schicht");
+const TASCHEN_NAME = { kopf: tr("Kopfsenkung"), mutter: tr("Mutterfalle"), einsatz: tr("Einsatztasche") } as const;
 
 // Taschen-Segmente am Eintritt beginnen vor der Fläche (von < 0), die der Gegenseite sind an T gespiegelt (bis > T).
 // Kopf und Mutter brauchen Wand hinter sich (Schaft danach); der Einsatz muss hineinpassen und darf durch seine
@@ -247,16 +248,16 @@ export function taschenInWaenden(m: LochMasse, a: LochAufbau, T: number, w: Waen
     const tiefe = ein ? sg.bis : T - sg.von;
     const wand = ein ? w.eintritt : w.austritt;
     if (typeof wand === "string") throw new BohrFehler(wand);
-    const wo = ein ? "an der Fläche" : "am Austritt";
-    const name = sg.rolle === "kopf" && sg.form === "kegel" ? "Kegelsenkung" : TASCHEN_NAME[sg.rolle];
+    const wo = ein ? tr("an der Fläche") : tr("am Austritt");
+    const name = sg.rolle === "kopf" && sg.form === "kegel" ? tr("Kegelsenkung") : TASCHEN_NAME[sg.rolle];
     if (sg.rolle === "einsatz") {
       const l = m.einsatz?.laenge ?? 0;
-      if (wand < l - 1e-9) throw new BohrFehler(`Der Einsatz (${zahl(l)} mm) ist länger als die Wand ${wo} (${zahl(wand)} mm)`);
+      if (wand < l - 1e-9) throw new BohrFehler(tr`Der Einsatz (${zahl(l)} mm) ist länger als die Wand ${wo} (${zahl(wand)} mm)`);
       const luft = ein ? tiefe < w.luftBis - 1e-3 : T - tiefe > w.luftAb + 1e-3;
       if (tiefe > wand - 1e-9 && !luft)
-        throw new BohrFehler(`${name} (${zahl(tiefe)} mm) reicht durch die Wand ${wo} (${zahl(wand)} mm) bis ins nächste Material${ein ? " – „Durch Wand“ wählen" : ""}`);
+        throw new BohrFehler(tr`${name} (${zahl(tiefe)} mm) reicht durch die Wand ${wo} (${zahl(wand)} mm) bis ins nächste Material${ein ? tr(" – „Durch Wand“ wählen") : ""}`);
     } else if (tiefe >= wand - 1e-9)
-      throw new BohrFehler(`${name} (${zahl(tiefe)} mm) ist so tief wie die Wand ${wo} (${zahl(wand)} mm) oder tiefer – sie bräche in den Hohlraum durch`);
+      throw new BohrFehler(tr`${name} (${zahl(tiefe)} mm) ist so tief wie die Wand ${wo} (${zahl(wand)} mm) oder tiefer – sie bräche in den Hohlraum durch`);
   }
 }
 
@@ -296,7 +297,7 @@ export function planBauen(e: PlanEingabe): Plan {
         loecher.push(l);
         for (const h of l.aufbau.hinweise) hinweise.add(h);
       } catch (f) {
-        fehler = `${e.orte.length > 1 ? `Loch ${i + 1}: ` : ""}${fehlerText(f)}`;
+        fehler = `${e.orte.length > 1 ? tr`Loch ${i + 1}: ` : ""}${fehlerText(f)}`;
         break;
       }
     }
@@ -319,9 +320,9 @@ export function gleicheEingabe(a: PlanEingabe, b: PlanEingabe): boolean {
 
 // „Bohrung 3× M3 Senkkopf“ – Name des Verlaufsschritts
 export function verlaufsName(v: Readonly<BohrungVorgaben>, anzahl: number): string {
-  const typ = v.typ === "gewinde" ? (v.gewindeArt === "eindrehen" ? "Eindrehloch" : "Kernloch") : TYP_NAMEN[v.typ];
-  const mutter = istKopf(v.typ) && v.mutter ? " mit Mutter" : "";
-  return `Bohrung ${anzahl > 1 ? `${anzahl}× ` : ""}${groesseText(v.groesse)} ${typ}${mutter}`;
+  const typ = v.typ === "gewinde" ? (v.gewindeArt === "eindrehen" ? tr("Eindrehloch") : tr("Kernloch")) : TYP_NAMEN[v.typ];
+  const mutter = istKopf(v.typ) && v.mutter ? tr(" mit Mutter") : "";
+  return tr`Bohrung ${anzahl > 1 ? `${anzahl}× ` : ""}${groesseText(v.groesse)} ${typ}${mutter}`;
 }
 
 // Flächenfarben über die Historie des Booleans nachführen – allgemein in merkmale.ts (tagsNachfuehren)
@@ -350,47 +351,47 @@ function gruppenAus(p: Plan, kreise: boolean, kreiseBehalten: boolean): WahlGrup
   const gruppen: WahlGruppe[] = [
     {
       id: "groesse",
-      name: "Größe",
+      name: tr("Größe"),
       taste: "g",
       optionen: GROESSEN.map((g) => {
         const frei = verfuegbar(g, v.typ, opt);
-        return { wert: g, name: groesseText(g), an: g === v.groesse, hinweis: frei ? masseText(g, v.typ) : `${TYP_NAMEN[v.typ]} ${groesseText(g)} gibt es nicht in der Normtabelle`, ...(!frei && { gesperrt: true }) };
+        return { wert: g, name: groesseText(g), an: g === v.groesse, hinweis: frei ? masseText(g, v.typ) : tr`${TYP_NAMEN[v.typ]} ${groesseText(g)} gibt es nicht in der Normtabelle`, ...(!frei && { gesperrt: true }) };
       }),
     },
     {
       id: "typ",
-      name: "Typ",
+      name: tr("Typ"),
       taste: "t",
       kompakt: true,
       optionen: LOCH_TYPEN.map((t) => {
         const frei = verfuegbar(v.groesse, t, { ...opt, mitMutter: istKopf(t) && v.mutter });
-        return { wert: t, name: TYP_NAMEN[t], an: t === v.typ, hinweis: frei ? masseText(v.groesse, t, { ...opt, mitMutter: istKopf(t) && v.mutter }) : `${TYP_NAMEN[t]} ${groesseText(v.groesse)} gibt es nicht in der Normtabelle`, ...(!frei && { gesperrt: true }) };
+        return { wert: t, name: TYP_NAMEN[t], an: t === v.typ, hinweis: frei ? masseText(v.groesse, t, { ...opt, mitMutter: istKopf(t) && v.mutter }) : tr`${TYP_NAMEN[t]} ${groesseText(v.groesse)} gibt es nicht in der Normtabelle`, ...(!frei && { gesperrt: true }) };
       }),
     },
   ];
   if (v.typ === "gewinde")
     gruppen.push({
       id: "gewindeArt",
-      name: "Gewinde",
+      name: tr("Gewinde"),
       taste: "a",
       optionen: GEWINDE_ARTEN.map((a) => ({
         wert: a,
-        name: a === "schneiden" ? "Schneiden" : "Eindrehen",
+        name: a === "schneiden" ? tr("Schneiden") : tr("Eindrehen"),
         an: a === v.gewindeArt,
-        hinweis: a === "schneiden" ? "Kernloch nach ISO 2306, Gewinde mit dem Gewindebohrer schneiden" : "Schraube direkt ins Plastik drehen (Startwert der Messung mit 0,4er-Düse)",
+        hinweis: a === "schneiden" ? tr("Kernloch nach ISO 2306, Gewinde mit dem Gewindebohrer schneiden") : tr("Schraube direkt ins Plastik drehen (Startwert der Messung mit 0,4er-Düse)"),
       })),
     });
   else
     gruppen.push({
       id: "passung",
-      name: "Passung",
+      name: tr("Passung"),
       taste: "p",
       optionen: PASSUNGEN.map((q) => {
         const stufe = PASSUNG_NORM[q];
         let hinweis = `ISO 273 ${stufe}`;
         try {
           const m = lochMasse(v.groesse, v.typ, { ...opt, passung: q }, p.zugabe);
-          hinweis = `ISO 273 ${stufe} ${zahl(m.schaft.norm)} → Ø${zahl(m.schaft.d)} mit Zugabe`;
+          hinweis = tr`ISO 273 ${stufe} ${zahl(m.schaft.norm)} → Ø${zahl(m.schaft.d)} mit Zugabe`;
         } catch {
           /* Hinweis ohne Zahl */
         }
@@ -400,27 +401,27 @@ function gruppenAus(p: Plan, kreise: boolean, kreiseBehalten: boolean): WahlGrup
   const ende = p.tiefe !== null ? "tiefe" : v.ende;
   gruppen.push({
     id: "ende",
-    name: "Ende",
+    name: tr("Ende"),
     taste: "d",
     optionen: [
-      { wert: "wand", name: "Durch Wand", an: ende === "wand", hinweis: "Durchgehend bis zur nächsten Fläche – im Hohlkörper nur durch die angeklickte Wand" },
-      { wert: "alles", name: "Durch alles", an: ende === "alles", hinweis: "Durch den ganzen Körper bis zum letzten Austritt" },
-      { wert: "tiefe", name: "Tiefe", an: ende === "tiefe", hinweis: "Sackloch mit flachem Grund – Tiefe im Feld tippen" },
+      { wert: "wand", name: tr("Durch Wand"), an: ende === "wand", hinweis: tr("Durchgehend bis zur nächsten Fläche – im Hohlkörper nur durch die angeklickte Wand") },
+      { wert: "alles", name: tr("Durch alles"), an: ende === "alles", hinweis: tr("Durch den ganzen Körper bis zum letzten Austritt") },
+      { wert: "tiefe", name: tr("Tiefe"), an: ende === "tiefe", hinweis: tr("Sackloch mit flachem Grund – Tiefe im Feld tippen") },
     ],
   });
   if (hatSeite(v.typ))
     gruppen.push({
       id: "seite",
-      name: "Seite",
+      name: tr("Seite"),
       taste: "u",
       ort: "seite",
       optionen: [
-        { wert: "hier", name: "Hier", an: v.seite === "hier", hinweis: "Kopf, Mutter bzw. Einsatz an der angeklickten Fläche" },
+        { wert: "hier", name: tr("Hier"), an: v.seite === "hier", hinweis: tr("Kopf, Mutter bzw. Einsatz an der angeklickten Fläche") },
         {
           wert: "gegenueber",
-          name: "Gegenüber",
+          name: tr("Gegenüber"),
           an: v.seite === "gegenueber",
-          hinweis: p.tiefe !== null ? "Nur bei durchgehender Bohrung" : "Kopf, Mutter bzw. Einsatz auf der Austrittsseite",
+          hinweis: p.tiefe !== null ? tr("Nur bei durchgehender Bohrung") : tr("Kopf, Mutter bzw. Einsatz auf der Austrittsseite"),
           ...(p.tiefe !== null && { gesperrt: true }),
         },
       ],
@@ -428,57 +429,57 @@ function gruppenAus(p: Plan, kreise: boolean, kreiseBehalten: boolean): WahlGrup
   if (istKopf(v.typ))
     gruppen.push({
       id: "mutter",
-      name: "Mutter",
+      name: tr("Mutter"),
       taste: "n",
       ort: "seite",
       optionen: [
-        { wert: "ohne", name: "Ohne", an: !v.mutter },
-        { wert: "mit", name: "Mit Mutterfalle", an: v.mutter, hinweis: p.tiefe !== null ? "Nur bei durchgehender Bohrung" : "Sechskant-Tasche auf der anderen Seite als der Kopf", ...(p.tiefe !== null && { gesperrt: true }) },
+        { wert: "ohne", name: tr("Ohne"), an: !v.mutter },
+        { wert: "mit", name: tr("Mit Mutterfalle"), an: v.mutter, hinweis: p.tiefe !== null ? tr("Nur bei durchgehender Bohrung") : tr("Sechskant-Tasche auf der anderen Seite als der Kopf"), ...(p.tiefe !== null && { gesperrt: true }) },
       ],
     });
   if (mitMutter(v))
     gruppen.push({
       id: "mutterform",
-      name: "Mutterform",
+      name: tr("Mutterform"),
       taste: "m",
       ort: "seite",
       optionen: [
-        { wert: "standard", name: "ISO 4032", an: !v.mutterFlach, hinweis: "Sechskantmutter, normale Höhe" },
-        { wert: "flach", name: "ISO 4035 flach", an: v.mutterFlach, hinweis: "Flache Sechskantmutter" },
+        { wert: "standard", name: "ISO 4032", an: !v.mutterFlach, hinweis: tr("Sechskantmutter, normale Höhe") },
+        { wert: "flach", name: tr("ISO 4035 flach"), an: v.mutterFlach, hinweis: tr("Flache Sechskantmutter") },
       ],
     });
   if (v.typ !== "gewinde")
     gruppen.push({
       id: "tropfen",
-      name: "Tropfen",
+      name: tr("Tropfen"),
       taste: "o",
       ort: "seite",
       optionen: [
-        { wert: "auto", name: "Auto", an: v.tropfen === "auto", hinweis: "Tropfenform, wenn die Achse flacher als 45° liegt (waagerechte Löcher drucken ohne Stützen)" },
-        { wert: "an", name: "An", an: v.tropfen === "an" },
-        { wert: "aus", name: "Aus", an: v.tropfen === "aus" },
+        { wert: "auto", name: tr("Auto"), an: v.tropfen === "auto", hinweis: tr("Tropfenform, wenn die Achse flacher als 45° liegt (waagerechte Löcher drucken ohne Stützen)") },
+        { wert: "an", name: tr("An"), an: v.tropfen === "an" },
+        { wert: "aus", name: tr("Aus"), an: v.tropfen === "aus" },
       ],
     });
   if (hatSeite(v.typ))
     gruppen.push({
       id: "opferschicht",
-      name: "Opferschicht",
+      name: tr("Opferschicht"),
       taste: "s",
       ort: "seite",
       optionen: [
-        { wert: "auto", name: "Auto", an: v.opferschicht, hinweis: `Eine dünne Schicht (${zahl(p.zugabe.opferschicht)} mm) über Taschen, die zum Boden zeigen – nach dem Druck durchstechen` },
-        { wert: "aus", name: "Aus", an: !v.opferschicht },
+        { wert: "auto", name: tr("Auto"), an: v.opferschicht, hinweis: tr`Eine dünne Schicht (${zahl(p.zugabe.opferschicht)} mm) über Taschen, die zum Boden zeigen – nach dem Druck durchstechen` },
+        { wert: "aus", name: tr("Aus"), an: !v.opferschicht },
       ],
     });
   if (kreise)
     gruppen.push({
       id: "kreise",
-      name: "Kreise",
+      name: tr("Kreise"),
       taste: "k",
       ort: "seite",
       optionen: [
-        { wert: "entfernen", name: "Entfernen", an: !kreiseBehalten, hinweis: "Die vorausgewählten Kreise verschwinden mit dem Bohren (ein Schritt)" },
-        { wert: "behalten", name: "Kreise behalten", an: kreiseBehalten },
+        { wert: "entfernen", name: tr("Entfernen"), an: !kreiseBehalten, hinweis: tr("Die vorausgewählten Kreise verschwinden mit dem Bohren (ein Schritt)") },
+        { wert: "behalten", name: tr("Kreise behalten"), an: kreiseBehalten },
       ],
     });
   return gruppen;
@@ -486,14 +487,14 @@ function gruppenAus(p: Plan, kreise: boolean, kreiseBehalten: boolean): WahlGrup
 
 function infoAus(p: Plan, zugabenAus: boolean): InfoZeile[] {
   const info: InfoZeile[] = [];
-  if (p.fehler) info.push({ name: "Fehler", wert: p.fehler });
+  if (p.fehler) info.push({ name: tr("Fehler"), wert: p.fehler });
   if (p.masse) info.push(...massInfo(p.masse));
   const l = p.loecher[0];
-  const ende = p.tiefe !== null && !l?.durch ? `Sackloch ${zahl(p.tiefe)} mm` : p.wirksam.ende === "alles" ? "durch alles" : "durch die Wand";
-  info.push({ name: "Ende", wert: l ? `${ende} (${zahl(l.T)} mm${p.loecher.length > 1 ? " beim ersten Loch" : ""})` : ende });
-  info.push({ name: "Löcher", wert: String(p.orte.length) });
-  if (zugabenAus) info.push({ name: "Zugaben", wert: "aus – Normmaße (Slicer gleicht Löcher aus)" });
-  for (const h of p.hinweise) info.push({ name: "Hinweis", wert: h });
+  const ende = p.tiefe !== null && !l?.durch ? tr`Sackloch ${zahl(p.tiefe)} mm` : p.wirksam.ende === "alles" ? tr("durch alles") : tr("durch die Wand");
+  info.push({ name: tr("Ende"), wert: l ? `${ende} (${zahl(l.T)} mm${p.loecher.length > 1 ? tr(" beim ersten Loch") : ""})` : ende });
+  info.push({ name: tr("Löcher"), wert: String(p.orte.length) });
+  if (zugabenAus) info.push({ name: tr("Zugaben"), wert: tr("aus – Normmaße (Slicer gleicht Löcher aus)") });
+  for (const h of p.hinweise) info.push({ name: tr("Hinweis"), wert: h });
   return info;
 }
 
@@ -501,9 +502,9 @@ function infoAus(p: Plan, zugabenAus: boolean): InfoZeile[] {
 // jeder weitere Klick verwürfe sonst Getipptes
 function hinweisAus(p: Plan): string {
   const v = p.wirksam;
-  const was = `${groesseText(v.groesse)} ${v.typ === "gewinde" ? (v.gewindeArt === "eindrehen" ? "Eindrehloch" : "Kernloch") : TYP_NAMEN[v.typ]}`;
-  if (!p.orte.length) return `Bohrung ${was}: ebene Fläche anklicken – mehrere Stellen möglich`;
-  return `Bohrung ${was}: weitere Stellen anklicken, Enter übernimmt, ⌫ entfernt das letzte`;
+  const was = `${groesseText(v.groesse)} ${v.typ === "gewinde" ? (v.gewindeArt === "eindrehen" ? tr("Eindrehloch") : tr("Kernloch")) : TYP_NAMEN[v.typ]}`;
+  if (!p.orte.length) return tr`Bohrung ${was}: ebene Fläche anklicken – mehrere Stellen möglich`;
+  return tr`Bohrung ${was}: weitere Stellen anklicken, Enter übernimmt, ⌫ entfernt das letzte`;
 }
 
 // Querschnitt eines Segments bei Tiefe t (Lochkoordinaten u/v in mm), geschlossen
@@ -568,7 +569,7 @@ function orteLinien(p: Plan): Vec3[][] {
 // Alle Löcher des Plans in EINEM Boolean vom Ziel (lokal, ohne einbacken) abziehen. Die Sitzung hält die Werkzeuge,
 // bis der Boolean sie verbraucht hat – so verdrängt sie der Cache nicht dazwischen.
 async function planRechnen(k: Kontext, wb: Werkzeugbau, p: Plan): Promise<KoerperErgebnis> {
-  if (!p.ziel || p.fehler || !p.loecher.length) throw new BohrFehler(p.fehler ?? "Noch kein Loch gesetzt");
+  if (!p.ziel || p.fehler || !p.loecher.length) throw new BohrFehler(p.fehler ?? tr("Noch kein Loch gesetzt"));
   const ws = p.loecher.flatMap((l, i) => werkzeuge(l.aufbau.segmente, p.orte[i].sys));
   const s = wb.sitzung();
   try {
@@ -625,7 +626,7 @@ async function bohrung(k: Kontext) {
     if (!mitte) continue; // Rechteck, Linie …: gehört nicht zur Bohrung
     const r = await ortAusPunkt(k, cache, { p: mitte }, ziel?.id);
     if ("grund" in r) {
-      gruende.push(`Kreis „${kr.name}“: ${r.grund}`);
+      gruende.push(tr`Kreis „${kr.name}“: ${r.grund}`);
       continue;
     }
     ziel = r.ziel;
@@ -643,7 +644,7 @@ async function bohrung(k: Kontext) {
   );
   v.onAenderung = (s) => {
     vorschauKoerper.value = s.ergebnis?.koerper ?? null;
-    if (s.fehler && !s.veraltet && !k.signal.aborted) meldung.value = { text: `Vorschau: ${s.fehler.message} – ⌫ entfernt das letzte Loch`, art: "info" };
+    if (s.fehler && !s.veraltet && !k.signal.aborted) meldung.value = { text: tr`Vorschau: ${s.fehler.message} – ⌫ entfernt das letzte Loch`, art: "info" };
   };
   k.amEnde(() => {
     v.verwerfen();
@@ -698,13 +699,13 @@ async function bohrung(k: Kontext) {
       hinweis,
       punkt: true,
       // Leeres Feld + Enter übernimmt `tiefe` (fertig) – der Platzhalter sagt, was dann gilt
-      felder: [{ name: "Tiefe", einheit: "mm", ...(tiefe === null ? { platzhalter: "durch" } : { wert: tiefe, platzhalter: `Sackloch ${zahl(tiefe)}` }) }, ...zugabeFelder(vorgaben)],
+      felder: [{ id: "Tiefe", name: tr("Tiefe"), einheit: "mm", ...(tiefe === null ? { platzhalter: "durch" } : { wert: tiefe, platzhalter: tr`Sackloch ${zahl(tiefe)}` }) }, ...zugabeFelder(vorgaben)],
       fertigErlaubt: orte.length > 0,
       gruppen,
       // rueckgaengig: Strg+Z im Befehl nimmt das letzte Loch weg (Befehls-Undo), statt die Bohrung abzubrechen
-      ...(orte.length > 0 && { wahl: [{ wert: "zurueck", name: "Letztes Loch weg", taste: "Rücktaste" }], rueckgaengig: "zurueck" }),
+      ...(orte.length > 0 && { wahl: [{ wert: "zurueck", name: tr("Letztes Loch weg"), taste: "Rücktaste" }], rueckgaengig: "zurueck" }),
       info: infoAus(plan, vorgaben.zugabenAus),
-      fang: ["Zentrum"],
+      fang: ["Zentrum"], // sprache: fest
       beiBewegung: (q: Punkt) => {
         const m = plan.masse;
         if (!m || !q.normale || !q.objekt) return void (hilfslinien.value = linien);
@@ -732,7 +733,7 @@ async function bohrung(k: Kontext) {
       if (aufNetz?.art === "netz" || netzZiel) {
         const nz: NetzObjekt = aufNetz?.art === "netz" ? aufNetz : netzZiel!;
         if ((netzZiel && nz.id !== netzZiel.id) || (!netzZiel && orte.length)) {
-          k.ablehnen(`Eine Bohrung geht in einen Körper (${ziel ? `„${ziel.name}“` : "den ersten"}) – erst mit Enter übernehmen`);
+          k.ablehnen(tr`Eine Bohrung geht in einen Körper (${ziel ? `„${ziel.name}“` : tr("den ersten")}) – erst mit Enter übernehmen`);
           continue;
         }
         const o = netzOrt(nz, a.punkt.p, (plan.masse?.schaft.d ?? 3) / 2);
@@ -754,7 +755,7 @@ async function bohrung(k: Kontext) {
       const rs = (plan.masse?.schaft.d ?? 2) / 2;
       const nah = orte.findIndex((o) => abstand(o.welt.ursprung, r.ort.welt.ursprung) < rs);
       if (nah >= 0 && k.quelle === "fern") {
-        k.ablehnen(`An dieser Stelle sitzt schon Loch ${nah + 1} (näher als ${zahl(rs)} mm) – „zurueck“ entfernt das letzte`);
+        k.ablehnen(tr`An dieser Stelle sitzt schon Loch ${nah + 1} (näher als ${zahl(rs)} mm) – „zurueck“ entfernt das letzte`);
         continue;
       }
       if (nah >= 0) {
@@ -782,17 +783,17 @@ async function bohrung(k: Kontext) {
         if (a.wert === "zurueck" && orte.length) {
           orte = orte.slice(0, -1);
           if (!orte.length) [ziel, daten, netzZiel] = [null, null, null];
-        } else k.ablehnen(a.wert === "zurueck" ? "Es ist noch kein Loch gesetzt" : `Option „${a.wert}“ gibt es hier nicht`);
+        } else k.ablehnen(a.wert === "zurueck" ? tr("Es ist noch kein Loch gesetzt") : tr`Option „${a.wert}“ gibt es hier nicht`);
         continue;
       }
       const g = gruppen.find((x) => x.id === a.gruppe);
       const o: WahlOption | undefined = g?.optionen.find((x) => x.wert === a.wert);
       if (!g || !o) {
-        k.ablehnen(`„${a.wert}“ gibt es ${g ? `in „${g.name}“` : `als Gruppe „${a.gruppe}“`} nicht`);
+        k.ablehnen(tr`„${a.wert}“ gibt es ${g ? `in „${g.name}“` : tr`als Gruppe „${a.gruppe}“`} nicht`);
         continue;
       }
       if (o.gesperrt) {
-        k.ablehnen(`${g.name} „${o.name}“ geht gerade nicht: ${o.hinweis ?? "nicht wählbar"}`);
+        k.ablehnen(tr`${g.name} „${o.name}“ geht gerade nicht: ${o.hinweis ?? tr("nicht wählbar")}`);
         continue;
       }
       wahlAnwenden(vorgaben, g.id, o.wert);
@@ -813,7 +814,7 @@ async function bohrung(k: Kontext) {
       // Eine abgelehnte Tiefe ändert nichts (die Frage gilt weiter, ein Skript sieht den alten Zustand)
       const t = a.werte[0];
       if (!(Number.isFinite(t) && t > 0)) {
-        k.ablehnen("Die Tiefe muss größer als 0 sein");
+        k.ablehnen(tr("Die Tiefe muss größer als 0 sein"));
         continue;
       }
       const kurz = einsatzZuKurz(plan.masse, t);
@@ -832,13 +833,13 @@ async function bohrung(k: Kontext) {
       [tiefe, feld] = [t, undefined];
       if (!orte.length) continue; // nur die Tiefe gesetzt – jetzt Stellen anklicken
     } else if (a.art !== "fertig") {
-      k.ablehnen("Diese Eingabe passt hier nicht");
+      k.ablehnen(tr("Diese Eingabe passt hier nicht"));
       continue;
     }
 
     // Übernehmen (Enter oder getippte Tiefe mit gesetzten Löchern)
     if (!orte.length || !ziel) {
-      k.ablehnen("Noch keine Stelle gewählt – ebene Fläche anklicken");
+      k.ablehnen(tr("Noch keine Stelle gewählt – ebene Fläche anklicken"));
       continue;
     }
     const p = bereit ?? plan;
@@ -853,7 +854,7 @@ async function bohrung(k: Kontext) {
         neuNetz = await netzBohren(k, wb, netzZiel, p.loecher.map((l, i) => ({ segmente: l.aufbau.segmente, sys: p.orte[i].sys })));
       } catch (f) {
         if (istAbbruch(f, k)) throw f;
-        k.ablehnen(`Bohren ging nicht: ${fehlerText(f)} – ⌫ entfernt das letzte Loch`);
+        k.ablehnen(tr`Bohren ging nicht: ${fehlerText(f)} – ⌫ entfernt das letzte Loch`);
         continue;
       }
       const z = k.zustand();
@@ -867,12 +868,12 @@ async function bohrung(k: Kontext) {
       e = v.passtZu(p) ? v.uebernehmen()! : await planRechnen(k, wb, p);
     } catch (f) {
       if (istAbbruch(f, k)) throw f;
-      k.ablehnen(`Bohren ging nicht: ${fehlerText(f)} – ⌫ entfernt das letzte Loch`);
+      k.ablehnen(tr`Bohren ging nicht: ${fehlerText(f)} – ⌫ entfernt das letzte Loch`);
       continue;
     }
     const z = k.zustand();
     const alt = z.szene.objekte.get(ziel.id);
-    if (alt?.art !== "koerper") throw new Error("Der Zielkörper ist nicht mehr da");
+    if (alt?.art !== "koerper") throw new Error(tr("Der Zielkörper ist nicht mehr da"));
     // Direktbearbeitung: flach – Erzeuger, Merkmale und basis fallen weg (sonst verschluckte ein
     // Nachrechnen aus basis die Löcher); lokal gebohrt, die Platzierung bleibt; Farben und Maße folgen der Historie
     const flach = geometrieErsetzen(z.szene, alt.id, { handle: e.koerper, historien: [e.historie] });
@@ -893,11 +894,11 @@ async function bohrung(k: Kontext) {
         });
         if (p.tiefe !== null) {
           const grund = neuFlaechen.filter((f) => f.typ === "eben" && f.ebene && Math.abs(skalar(f.ebene.normale,ort.sys.achse)) > 0.999 && Math.abs(skalar(minus(f.mitte,ort.sys.ursprung),ort.sys.achse)-p.tiefe!*ort.sys.massstab) < 0.01).map((f) => f.tag);
-          if (grund.length) rollen.push({name:`bohrung-${nummer+i+1}.grund`,tags:grund});
+          if (grund.length) rollen.push({name:`bohrung-${nummer+i+1}.grund`,tags:grund}); // sprache: fest
         }
         if (p.wirksam.typ === "einschmelz") {
           const einsatz = tags.filter((f) => f.typ === "zylinder" && (f.achse?.radius ?? 0) > (p.masse?.schaft.d ?? 0)*ort.sys.massstab/2+0.01).map((f) => f.tag);
-          if (einsatz.length) rollen.push({name:`bohrung-${nummer+i+1}.einsatz`,tags:einsatz});
+          if (einsatz.length) rollen.push({name:`bohrung-${nummer+i+1}.einsatz`,tags:einsatz}); // sprache: fest
         }
         for (const typ of ["zylinder","kegel"] as const) {
           const t = tags.filter((f) => f.typ === typ).map((f) => f.tag);
@@ -919,18 +920,18 @@ async function bohrung(k: Kontext) {
 function zugabeFelder(v: Readonly<BohrungVorgaben>): Feld[] {
   return [
     ...ZUGABE_NAMEN.map((n) => zugabeFeld(n, v.zugabe[n])),
-    { id: "zugabenAus", name: "Zugaben aus (Normmaß)", art: "schalter", an: v.zugabenAus, ort: "seite", abschnitt: ABSCHNITT_ZUGABEN },
+    { id: "zugabenAus", name: tr("Zugaben aus (Normmaß)"), art: "schalter", an: v.zugabenAus, ort: "seite", abschnitt: ABSCHNITT_ZUGABEN },
   ];
 }
 // Ein Zugabe-Feld setzen; Grund bei ungültigem Wert
 function zugabeSetzen(v: BohrungVorgaben, feld: string, wert: unknown): string | null {
   if (feld === "zugabenAus") {
-    if (typeof wert !== "boolean") return "Zugaben aus: an oder aus";
+    if (typeof wert !== "boolean") return tr("Zugaben aus: an oder aus");
     v.zugabenAus = wert;
     return null;
   }
   const name = ZUGABE_NAMEN.find((n) => ZUGABE_FELD[n].id === feld);
-  if (!name) return `Feld „${feld}“ gibt es hier nicht`;
+  if (!name) return tr`Feld „${feld}“ gibt es hier nicht`;
   const x = typeof wert === "number" ? wert : Number(String(wert).replace(",", "."));
   const min = name === "opferschicht" ? 0 : -1;
   if (!Number.isFinite(x) || x < min || x > 2) return `${ZUGABE_FELD[name].name}: ${zahl(min)} … 2 mm`;

@@ -8,6 +8,7 @@
 //   2. die Wachen – was keine Zelle darf, gleich wie sie es versucht: Netz, Navigation, Fenster, Rechte, Geräte, Downloads.
 // Plugin-Code selbst liegt nie auf einem Zellen-Host: der Wirt (src/plugins) reicht ihn als Text hinein. Welches
 // Plugin auf welchem Host läuft, entscheidet der Wirt (wirt.ts zellenHost); hier sind alle Zellen-Hosts gleich.
+const { tr } = require("./sprache.cjs");
 
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -24,13 +25,13 @@ const ZELLEN_HOST = new RegExp(`^(?:zelle-${ID}|${GEMEINSAMER_HOST})$`);
 const ZELLEN_SEITE = new RegExp(`^app://(?:zelle-${ID}|${GEMEINSAMER_HOST})/zelle\\.html$`);
 
 const TYP = {
-  ".html": "text/html; charset=utf-8",
-  ".js": "text/javascript; charset=utf-8",
-  ".mjs": "text/javascript; charset=utf-8",
-  ".css": "text/css; charset=utf-8",
-  ".json": "application/json; charset=utf-8",
-  ".map": "application/json; charset=utf-8",
-  ".txt": "text/plain; charset=utf-8",
+  ".html": "text/html; charset=utf-8", // sprache: fest
+  ".js": "text/javascript; charset=utf-8", // sprache: fest
+  ".mjs": "text/javascript; charset=utf-8", // sprache: fest
+  ".css": "text/css; charset=utf-8", // sprache: fest
+  ".json": "application/json; charset=utf-8", // sprache: fest
+  ".map": "application/json; charset=utf-8", // sprache: fest
+  ".txt": "text/plain; charset=utf-8", // sprache: fest
   ".svg": "image/svg+xml",
   ".wasm": "application/wasm", // sonst verweigert WebAssembly.instantiateStreaming
   ".png": "image/png",
@@ -51,20 +52,20 @@ const herkunft = (devUrl) => (devUrl ? new URL(devUrl).origin : null);
 function zellenCsp(host, devUrl) {
   const eltern = ["app://bundle", herkunft(devUrl)].filter(Boolean).join(" ");
   return [
-    "sandbox allow-scripts",
-    "default-src 'none'",
-    `script-src app://${host} blob:`,
-    "worker-src blob:",
-    "frame-src 'none'",
-    "connect-src 'none'",
-    "base-uri 'none'",
-    "form-action 'none'",
+    "sandbox allow-scripts", // sprache: fest
+    "default-src 'none'", // sprache: fest
+    `script-src app://${host} blob:`, // sprache: fest
+    "worker-src blob:", // sprache: fest
+    "frame-src 'none'", // sprache: fest
+    "connect-src 'none'", // sprache: fest
+    "base-uri 'none'", // sprache: fest
+    "form-action 'none'", // sprache: fest
     `frame-ancestors ${eltern}`,
   ].join("; ");
 }
 
 // Das Bundle lässt sich von niemandem einrahmen – auch nicht von einer Zelle, die sich die App in den Bauch laden will
-const KOPF_BUNDLE = { "content-security-policy": "frame-ancestors 'none'", "x-frame-options": "DENY" };
+const KOPF_BUNDLE = { "content-security-policy": "frame-ancestors 'none'", "x-frame-options": "DENY" }; // sprache: fest
 
 // Handler für protocol.handle("app"). Liest selbst (kein net.fetch auf file://): nur echte Dateien, nach realpath
 // noch einmal gegen die Wurzel geprüft (Symlinks führen nicht hinaus), Sicherheits-Header auch auf Fehlerantworten.
@@ -74,32 +75,32 @@ function protokollHandler({ dist, devUrl, zellenOrdner = ZELLE_ORDNER }) {
     try {
       url = new URL(anfrage.url);
     } catch {
-      return new Response("ungültig", { status: 400, headers: { "x-content-type-options": "nosniff" } });
+      return new Response(tr("ungültig"), { status: 400, headers: { "x-content-type-options": "nosniff" } });
     }
     const zelle = ZELLEN_HOST.test(url.host);
     const kopf = { "x-content-type-options": "nosniff", ...(zelle ? { "content-security-policy": zellenCsp(url.host, devUrl) } : KOPF_BUNDLE) };
     const antwort = (status, text) => new Response(text, { status, headers: { ...kopf, "content-type": TYP[".txt"] } });
-    if (!zelle && url.host !== "bundle") return antwort(404, "unbekannter Host");
-    if (anfrage.method !== undefined && anfrage.method !== "GET" && anfrage.method !== "HEAD") return antwort(405, "nur lesen");
+    if (!zelle && url.host !== "bundle") return antwort(404, tr("unbekannter Host"));
+    if (anfrage.method !== undefined && anfrage.method !== "GET" && anfrage.method !== "HEAD") return antwort(405, tr("nur lesen"));
     let rel;
     try {
       rel = decodeURIComponent(url.pathname);
     } catch {
-      return antwort(400, "ungültiger Pfad"); // kaputtes %
+      return antwort(400, tr("ungültiger Pfad")); // kaputtes %
     }
-    if (rel.includes("\0")) return antwort(400, "ungültiger Pfad");
+    if (rel.includes("\0")) return antwort(400, tr("ungültiger Pfad"));
     const wurzel = zelle ? zellenOrdner : dist;
     const datei = path.join(wurzel, path.normalize(rel));
     if (!datei.startsWith(wurzel + path.sep)) return antwort(403, "verboten");
     try {
       const [echt, echteWurzel] = await Promise.all([fs.realpath(datei), fs.realpath(wurzel)]);
       if (!echt.startsWith(echteWurzel + path.sep)) return antwort(403, "verboten");
-      if (!(await fs.stat(echt)).isFile()) return antwort(404, "nicht gefunden");
+      if (!(await fs.stat(echt)).isFile()) return antwort(404, tr("nicht gefunden"));
       const daten = anfrage.method === "HEAD" ? null : await fs.readFile(echt);
       return new Response(daten, { status: 200, headers: { ...kopf, "content-type": TYP[path.extname(echt).toLowerCase()] ?? "application/octet-stream" } });
     } catch (e) {
       const fehlt = e?.code === "ENOENT" || e?.code === "ENOTDIR" || e?.code === "EISDIR";
-      return antwort(fehlt ? 404 : 500, fehlt ? "nicht gefunden" : "Lesefehler");
+      return antwort(fehlt ? 404 : 500, fehlt ? tr("nicht gefunden") : tr("Lesefehler"));
     }
   };
 }

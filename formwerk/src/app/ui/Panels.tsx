@@ -59,6 +59,7 @@ import {
   zielBestimmen,
   zielVon,
 } from "./panels.ts";
+import { tr } from "../../sprache/sprache.ts";
 
 // ── Zustand ─────────────────────────────────────────────────────────────────────────────────────────────────
 export const fenster = signal(typeof window === "undefined" ? { b: 1480, h: 900 } : { b: window.innerWidth, h: window.innerHeight });
@@ -150,7 +151,7 @@ function zusatz(id: PanelId): string | null {
   if (id === "szene") {
     const n = zustand.value.szene.objekte.size;
     const r = regionen.value.length;
-    return r > 0 ? `${n} · ${r} ${anordnungAktiv.value === "gefuehrt" ? "gezeichnete Flächen" : REGIONEN_WORT}` : String(n);
+    return r > 0 ? `${n} · ${r} ${anordnungAktiv.value === "gefuehrt" ? tr("gezeichnete Flächen") : REGIONEN_WORT}` : String(n);
   }
   if (id === "rezepte") return String(rezepteVon(zustand.value.szene).length);
   if (id === "messen") return String(masseVon(zustand.value.szene.objekte).length);
@@ -226,7 +227,7 @@ function zugStarten(e: PointerEvent, quelle: PanelId[], rahmen: HTMLElement) {
     ev.stopPropagation(); // die 3D-Ansicht soll beim Ziehen nichts hervorheben
     const { ziel, vorschau } = zielBestimmen({ x: ev.clientX, y: ev.clientY }, geo!, quelle);
     const schwebe = { x: ev.clientX - versatz.x, y: ev.clientY - versatz.y, ...groesse };
-    zug.value = { quelle, name: quelle.length > 1 ? `${quelle.length} Panels` : def.name, x: ev.clientX, y: ev.clientY, ziel, vorschau, schwebe, ansicht: geo!.ansicht, wandert: schwebIndex !== null };
+    zug.value = { quelle, name: quelle.length > 1 ? tr`${quelle.length} Panels` : def.name, x: ev.clientX, y: ev.clientY, ziel, vorschau, schwebe, ansicht: geo!.ansicht, wandert: schwebIndex !== null };
     // Ein schwebendes Panel wandert mit, solange es schwebend landen würde
     if (schwebIndex !== null) liveSetzen(schwebeSetzen(basis, schwebIndex, ziel.art === "schwebend" ? { x: schwebe.x, y: schwebe.y } : {}));
   };
@@ -321,7 +322,7 @@ function DockGriff({ rand, groesse }: { rand: Rand; groesse: number }) {
       tabIndex={0}
       aria-orientation={quer ? "vertical" : "horizontal"}
       aria-valuenow={groesse}
-      aria-label={`Breite des Docks ${rand === "unten" ? "unten (Höhe)" : rand}`}
+      aria-label={tr`Breite des Docks ${rand === "unten" ? tr("unten (Höhe)") : rand}`}
       data-testid={`dock-griff-${rand}`}
       onPointerDown={(e) => groesseZiehen(e, (dx, dy) => setzen(groesse + vz * (quer ? dx : dy)))}
       onKeyDown={(e) => {
@@ -362,7 +363,7 @@ function Trenner({ rand, i }: { rand: Rand; i: number }) {
       role="separator"
       tabIndex={0}
       aria-orientation={quer ? "vertical" : "horizontal"}
-      aria-label="Trenner zwischen zwei Panels"
+      aria-label={tr("Trenner zwischen zwei Panels")}
       data-testid={`pnl-trenner-${rand}-${i}`}
       onPointerDown={(e) => {
         const m = messen();
@@ -401,18 +402,18 @@ function menuePunkte(id: PanelId): MenuePunkt[] {
   const fn = fenster.peek();
   const n = l.schwebend.length;
   const punkte: MenuePunkt[] = [
-    { name: "Nach links andocken", tun: hin({ art: "dock", rand: "links", vor: null }), gesperrt: p.ort === "links" && allein, testid: "links" },
-    { name: "Nach rechts andocken", tun: hin({ art: "dock", rand: "rechts", vor: null }), gesperrt: p.ort === "rechts" && allein, testid: "rechts" },
-    { name: "Nach unten andocken", tun: hin({ art: "dock", rand: "unten", vor: null }), gesperrt: p.ort === "unten" && allein, testid: "unten" },
-    { name: "Schwebend lösen", tun: hin({ art: "schwebend", x: Math.round(fn.b / 2 - 160 + n * 32), y: Math.round(fn.h / 3 + n * 32), b: 320, h: 360 }), gesperrt: p.ort === "schwebend" && allein, testid: "schwebend" },
+    { name: tr("Nach links andocken"), tun: hin({ art: "dock", rand: "links", vor: null }), gesperrt: p.ort === "links" && allein, testid: "links" },
+    { name: tr("Nach rechts andocken"), tun: hin({ art: "dock", rand: "rechts", vor: null }), gesperrt: p.ort === "rechts" && allein, testid: "rechts" },
+    { name: tr("Nach unten andocken"), tun: hin({ art: "dock", rand: "unten", vor: null }), gesperrt: p.ort === "unten" && allein, testid: "unten" },
+    { name: tr("Schwebend lösen"), tun: hin({ art: "schwebend", x: Math.round(fn.b / 2 - 160 + n * 32), y: Math.round(fn.h / 3 + n * 32), b: 320, h: 360 }), gesperrt: p.ort === "schwebend" && allein, testid: "schwebend" },
   ];
   for (const z of alleGruppen(l)) {
     if (z.panels.includes(id)) continue;
     const name = z.panels.map((x) => panelDef(a, x)?.name ?? x).join(" · ");
-    punkte.push({ name: `Als Reiter zu „${name}“`, tun: hin({ art: "reiter", zu: z.panels[0] }), testid: `reiter-${z.panels[0]}` });
+    punkte.push({ name: tr`Als Reiter zu „${name}“`, tun: hin({ art: "reiter", zu: z.panels[0] }), testid: `reiter-${z.panels[0]}` });
   }
-  punkte.push({ name: g?.eingeklappt ? "Ausklappen" : "Einklappen", tun: () => speichern(einklappen(l, id)), testid: "einklappen" });
-  punkte.push({ name: "Schließen", tun: () => speichern(panelZu(l, id)), testid: "schliessen" });
+  punkte.push({ name: g?.eingeklappt ? tr("Ausklappen") : tr("Einklappen"), tun: () => speichern(einklappen(l, id)), testid: "einklappen" });
+  punkte.push({ name: tr("Schließen"), tun: () => speichern(panelZu(l, id)), testid: "schliessen" });
   return punkte;
 }
 
@@ -450,7 +451,7 @@ function PanelMenue() {
   const fn = fenster.value;
   const stil = { left: `${Math.min(m.x, fn.b - 250)}px`, top: `${Math.min(m.y, fn.h - 40 - punkte.length * 28)}px` };
   return (
-    <div class="pnl-menue" role="menu" aria-label={`Panel „${panelDef(anordnungAktiv.value, m.id)?.name ?? m.id}“`} data-testid="panel-menue" ref={ref} style={stil} onKeyDown={taste}>
+    <div class="pnl-menue" role="menu" aria-label={tr`Panel „${panelDef(anordnungAktiv.value, m.id)?.name ?? m.id}“`} data-testid="panel-menue" ref={ref} style={stil} onKeyDown={taste}>
       {punkte.map((p, i) => (
         <Fragment key={p.testid}>
           {(i === 4 || p.testid === "einklappen") && <div class="pnl-menue-trenner" role="separator" />}
@@ -468,7 +469,7 @@ type Rendern = (el: El) => ComponentChildren;
 
 // Tasten im Kopf gehören dem Kopf (Leertaste/Enter lösen den Knopf aus, statt die Befehlssuche zu öffnen)
 const kopfTaste = (e: KeyboardEvent) => {
-  if ([" ", "Enter", "Escape", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) e.stopPropagation();
+  if ([" ", "Enter", "Escape", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) e.stopPropagation(); // sprache: fest
 };
 
 function Rahmen({ g, ort, schwebIndex, rendern, stil }: { g: Gruppe; ort: Rand | "schwebend"; schwebIndex: number | null; rendern: Rendern; stil?: Record<string, string | undefined> }) {
@@ -503,7 +504,7 @@ function Rahmen({ g, ort, schwebIndex, rendern, stil }: { g: Gruppe; ort: Rand |
       aria-label={def.name}
       style={{ ...(flex ? { flex } : {}), ...stil }}
     >
-      <div class="pnl-kopf" data-testid={`panel-kopf-${g.aktiv}`} onPointerDown={(e) => kopfDown(e, null)} onKeyDown={kopfTaste} title="Ziehen: andocken, als Reiter zusammenlegen oder schwebend lösen">
+      <div class="pnl-kopf" data-testid={`panel-kopf-${g.aktiv}`} onPointerDown={(e) => kopfDown(e, null)} onKeyDown={kopfTaste} title={tr("Ziehen: andocken, als Reiter zusammenlegen oder schwebend lösen")}>
         <span class="pnl-griff" aria-hidden="true">⠿</span>
         <div class="pnl-reiterleiste" role={mehrere ? "tablist" : undefined}>
           {g.panels.map((id, i) => {
@@ -535,8 +536,8 @@ function Rahmen({ g, ort, schwebIndex, rendern, stil }: { g: Gruppe; ort: Rand |
             class="pnl-knopf"
             aria-haspopup="menu"
             aria-expanded={menue.value?.id === g.aktiv}
-            aria-label={`Panel-Menü „${def.name}“`}
-            title="Panel-Menü: andocken, schwebend, als Reiter, einklappen, schließen"
+            aria-label={tr`Panel-Menü „${def.name}“`}
+            title={tr("Panel-Menü: andocken, schwebend, als Reiter, einklappen, schließen")}
             data-testid={`panel-menue-knopf-${g.aktiv}`}
             onClick={(e) => {
               const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -545,10 +546,10 @@ function Rahmen({ g, ort, schwebIndex, rendern, stil }: { g: Gruppe; ort: Rand |
           >
             ⋯
           </button>
-          <button type="button" class="pnl-knopf" aria-expanded={!g.eingeklappt} aria-label={g.eingeklappt ? `„${def.name}“ ausklappen` : `„${def.name}“ einklappen`} title={g.eingeklappt ? "Ausklappen" : "Einklappen"} data-testid={`panel-einklappen-${g.aktiv}`} onClick={() => aendern((l) => einklappen(l, g.aktiv))}>
+          <button type="button" class="pnl-knopf" aria-expanded={!g.eingeklappt} aria-label={g.eingeklappt ? tr`„${def.name}“ ausklappen` : tr`„${def.name}“ einklappen`} title={g.eingeklappt ? tr("Ausklappen") : tr("Einklappen")} data-testid={`panel-einklappen-${g.aktiv}`} onClick={() => aendern((l) => einklappen(l, g.aktiv))}>
             {g.eingeklappt ? "▸" : "▾"}
           </button>
-          <button type="button" class="pnl-knopf" aria-label={`„${def.name}“ schließen`} title="Schließen (Ansicht → Panels öffnet es wieder)" data-testid={`panel-schliessen-${g.aktiv}`} onClick={() => aendern((l) => panelZu(l, g.aktiv))}>
+          <button type="button" class="pnl-knopf" aria-label={tr`„${def.name}“ schließen`} title={tr("Schließen (Ansicht → Panels öffnet es wieder)")} data-testid={`panel-schliessen-${g.aktiv}`} onClick={() => aendern((l) => panelZu(l, g.aktiv))}>
             ×
           </button>
         </span>

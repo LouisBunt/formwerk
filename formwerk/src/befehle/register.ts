@@ -10,6 +10,7 @@ import type { Anordnung } from "../app/ui/leisten.ts";
 import type { SkriptHilfe } from "../fern/protokoll.ts";
 import { ALLTAG, ALLTAG_BESCHREIBUNG } from "./alltag.ts";
 import type { Ausfuehrung } from "./rahmen.ts";
+import { tr } from "../sprache/sprache.ts";
 
 // „erzeuger“: Gehäuse, Eurorack, Drehknopf, Gridfinity, Magnet, Scharnier, Inlay …
 // „konstruktion“: Konstruktionsebenen, zwischen Kurven und Körper. Die Gruppe „druck“ gibt es seit 0.8.6 nicht
@@ -18,14 +19,14 @@ import type { Ausfuehrung } from "./rahmen.ts";
 export type Gruppe = "kurven" | "konstruktion" | "koerper" | "flaechen" | "bearbeiten" | "transform" | "messen" | "druck" | "datei" | "ansicht" | "auswahl" | "erzeuger";
 
 export const GRUPPEN: { id: Gruppe; name: string }[] = [
-  { id: "kurven", name: "Kurven" },
-  { id: "konstruktion", name: "Konstruktion" },
-  { id: "koerper", name: "Körper" },
-  { id: "flaechen", name: "Flächen" },
-  { id: "bearbeiten", name: "Bearbeiten" },
-  { id: "transform", name: "Transformieren" },
-  { id: "messen", name: "Messen" },
-  { id: "erzeuger", name: "Erzeuger" },
+  { id: "kurven", name: tr("Kurven") },
+  { id: "konstruktion", name: tr("Konstruktion") },
+  { id: "koerper", name: tr("Körper") },
+  { id: "flaechen", name: tr("Flächen") },
+  { id: "bearbeiten", name: tr("Bearbeiten") },
+  { id: "transform", name: tr("Transformieren") },
+  { id: "messen", name: tr("Messen") },
+  { id: "erzeuger", name: tr("Erzeuger") },
 ];
 
 // ── Bausteine und Werkzeuge ────────────────────────────────────────────────────────────────────────────────
@@ -36,20 +37,20 @@ export type Kategorie =
   | "zeichnen" | "konstruktion" | "formen" | "kanten" | "kombinieren" | "anordnen" | "verbinden" | "netz" | "messen" // Werkzeuge
   | "datei" | "bearbeiten" | "ansicht"; // nur Suche und Menü
 export const KATEGORIEN: readonly { id: Kategorie; name: string; typ: BefehlTyp }[] = [
-  { id: "grundkoerper", name: "Grundkörper", typ: "baustein" },
-  { id: "vorlagen", name: "Vorlagen", typ: "baustein" },
-  { id: "zeichnen", name: "Zeichnen", typ: "werkzeug" },
-  { id: "konstruktion", name: "Konstruktion", typ: "werkzeug" },
-  { id: "formen", name: "Formen", typ: "werkzeug" },
-  { id: "kanten", name: "Kanten", typ: "werkzeug" },
-  { id: "kombinieren", name: "Kombinieren", typ: "werkzeug" },
-  { id: "anordnen", name: "Anordnen", typ: "werkzeug" },
-  { id: "verbinden", name: "Verbinden", typ: "werkzeug" },
-  { id: "netz", name: "Netz", typ: "werkzeug" },
-  { id: "messen", name: "Messen", typ: "werkzeug" },
-  { id: "datei", name: "Datei", typ: "werkzeug" },
-  { id: "bearbeiten", name: "Bearbeiten", typ: "werkzeug" },
-  { id: "ansicht", name: "Ansicht", typ: "werkzeug" },
+  { id: "grundkoerper", name: tr("Grundkörper"), typ: "baustein" },
+  { id: "vorlagen", name: tr("Vorlagen"), typ: "baustein" },
+  { id: "zeichnen", name: tr("Zeichnen"), typ: "werkzeug" },
+  { id: "konstruktion", name: tr("Konstruktion"), typ: "werkzeug" },
+  { id: "formen", name: tr("Formen"), typ: "werkzeug" },
+  { id: "kanten", name: tr("Kanten"), typ: "werkzeug" },
+  { id: "kombinieren", name: tr("Kombinieren"), typ: "werkzeug" },
+  { id: "anordnen", name: tr("Anordnen"), typ: "werkzeug" },
+  { id: "verbinden", name: tr("Verbinden"), typ: "werkzeug" },
+  { id: "netz", name: tr("Netz"), typ: "werkzeug" },
+  { id: "messen", name: tr("Messen"), typ: "werkzeug" },
+  { id: "datei", name: tr("Datei"), typ: "werkzeug" },
+  { id: "bearbeiten", name: tr("Bearbeiten"), typ: "werkzeug" },
+  { id: "ansicht", name: tr("Ansicht"), typ: "werkzeug" },
 ];
 // Lage der Auswahl, zu der ein Werkzeug in der Kontextleiste erscheint (befehle/kontext.ts auswahlLage):
 // leer = nichts gewählt · koerper = genau ein Körper · mehrere = mindestens zwei Körper · eben/rund = ebene bzw. runde
@@ -104,9 +105,9 @@ const register = new Map<string, Befehl>();
 export const befehleStand = signal(0);
 
 export function befehlAnmelden(b: Befehl) {
-  if (register.has(b.id)) throw new Error(`Befehl doppelt angemeldet: ${b.id}`);
-  if (!b.typ || !KATEGORIEN.some((k) => k.id === b.kategorie)) throw new Error(`Befehl ${b.id}: typ und kategorie fehlen`);
-  if (KATEGORIEN.find((k) => k.id === b.kategorie)!.typ !== b.typ) throw new Error(`Befehl ${b.id}: Kategorie „${b.kategorie}“ passt nicht zu ${b.typ}`);
+  if (register.has(b.id)) throw new Error(tr`Befehl doppelt angemeldet: ${b.id}`);
+  if (!b.typ || !KATEGORIEN.some((k) => k.id === b.kategorie)) throw new Error(tr`Befehl ${b.id}: typ und kategorie fehlen`);
+  if (KATEGORIEN.find((k) => k.id === b.kategorie)!.typ !== b.typ) throw new Error(tr`Befehl ${b.id}: Kategorie „${b.kategorie}“ passt nicht zu ${b.typ}`);
   if (b.alltag === undefined && ALLTAG[b.id]) b.alltag = ALLTAG[b.id];
   if (b.beschreibungAlltag === undefined && ALLTAG_BESCHREIBUNG[b.id]) b.beschreibungAlltag = ALLTAG_BESCHREIBUNG[b.id];
   register.set(b.id, b);
@@ -119,19 +120,19 @@ export function befehlAbmelden(id: string): void {
 
 export function ausfuehrungSetzen(id: string, f: Ausfuehrung) {
   const b = register.get(id);
-  if (!b) throw new Error(`Unbekannter Befehl: ${id}`);
+  if (!b) throw new Error(tr`Unbekannter Befehl: ${id}`);
   b.ausfuehren = f;
 }
 
 export function direktSetzen(id: string, f: () => void) {
   const b = register.get(id);
-  if (!b) throw new Error(`Unbekannter Befehl: ${id}`);
+  if (!b) throw new Error(tr`Unbekannter Befehl: ${id}`);
   b.direkt = f;
 }
 
 export function skriptSetzen(id: string, s: SkriptHilfe) {
   const b = register.get(id);
-  if (!b) throw new Error(`Unbekannter Befehl: ${id}`);
+  if (!b) throw new Error(tr`Unbekannter Befehl: ${id}`);
   b.skript = s;
 }
 

@@ -48,13 +48,14 @@ import type { FlaechenArt } from "../../befehle/kontext.ts";
 import type { Zustand } from "../../szene/szene.ts";
 import { HilfeKnopf } from "./Hilfe.tsx";
 import { bereichText, FeldSteuerung, feldAnzeige, GruppeAuswahl, LeistenText, letzteFrage, mehrOffen, okDruecken, OptionKnopf, schrittWert, StartwertKnopf, sucheTaste, sucheTasten, zahlText } from "./ReglerPanel.tsx";
+import { tr } from "../../sprache/sprache.ts";
 
 // Bisher von hier geholt – die Bedienelemente wohnen jetzt bei den Feldern im Regler-Panel
 export { GruppeAuswahl, tasteAnzeige } from "./ReglerPanel.tsx";
 
 // Bedient die Fernsteuerung einen Befehl, sind Rückgängig/Wiederholen gesperrt – wie Strg+Z (tastatur.ts):
 // rueckgaengig() bräche den Fernbefehl still ab und änderte den Verlauf unter ihm. Erst Esc, dann rückgängig.
-const FERN_SPERRE = "Gesperrt, solange ein Terminal-/MCP-Client einen Befehl bedient – erst Esc";
+const FERN_SPERRE = tr("Gesperrt, solange ein Terminal-/MCP-Client einen Befehl bedient – erst Esc");
 
 // Titelleiste: Wortmarke · Menüleiste (Datei, Bearbeiten, Ansicht, Hilfe) · Rückgängig/Wiederholen als
 // Schnellknöpfe · Projektname mit ● für ungespeichert · Fensterknöpfe (die Suche sitzt in der Befehlsleiste). Doppelklick maximiert.
@@ -72,18 +73,18 @@ export function Titelleiste() {
           data-befehl="bearbeiten.rueckgaengig"
           disabled={!kannZurueck.value || fern}
           onClick={rueckgaengig}
-          aria-label="Rückgängig"
-          title={fern ? FERN_SPERRE : schrittName.value.zurueck ? `Rückgängig: ${schrittName.value.zurueck}` : ""}
+          aria-label={tr("Rückgängig")}
+          title={fern ? FERN_SPERRE : schrittName.value.zurueck ? tr`Rückgängig: ${schrittName.value.zurueck}` : ""}
         >
           ↶
         </button>
-        <button data-testid="wiederholen" data-befehl="bearbeiten.wiederholen" disabled={!kannVor.value || fern} onClick={wiederholen} aria-label="Wiederholen" title={fern ? FERN_SPERRE : schrittName.value.vor ? `Wiederholen: ${schrittName.value.vor}` : ""}>
+        <button data-testid="wiederholen" data-befehl="bearbeiten.wiederholen" disabled={!kannVor.value || fern} onClick={wiederholen} aria-label={tr("Wiederholen")} title={fern ? FERN_SPERRE : schrittName.value.vor ? tr`Wiederholen: ${schrittName.value.vor}` : ""}>
           ↷
         </button>
       </span>
       <span class="titel-mitte" data-testid="projektname">
         {projektName.value}
-        {ungespeichert.value && <span class="ungespeichert" title={`Nicht gespeichert (${kuerzel("datei.speichern") || "Strg+S"})`}> ●</span>}
+        {ungespeichert.value && <span class="ungespeichert" title={tr`Nicht gespeichert (${kuerzel("datei.speichern") || "Strg+S"})`}> ●</span>}
         <span class="version">{VERSION}</span>
       </span>
       <HilfeKnopf />
@@ -96,16 +97,16 @@ export function Fensterknoepfe() {
   if (!plattform.istDesktop) return null;
   return (
     <span class="fensterknoepfe">
-      <button onClick={() => plattform.fenster("min")} aria-label="Minimieren" data-tip="Minimieren">–</button>
-      <button onClick={() => plattform.fenster("max")} aria-label="Maximieren" data-tip="Maximieren">▢</button>
-      <button class="zu" onClick={() => plattform.fenster("zu")} aria-label="Schließen" data-tip="Formwerk schließen">✕</button>
+      <button onClick={() => plattform.fenster("min")} aria-label={tr("Minimieren")} data-tip={tr("Minimieren")}>–</button>
+      <button onClick={() => plattform.fenster("max")} aria-label={tr("Maximieren")} data-tip={tr("Maximieren")}>▢</button>
+      <button class="zu" onClick={() => plattform.fenster("zu")} aria-label={tr("Schließen")} data-tip={tr("Formwerk schließen")}>✕</button>
     </span>
   );
 }
 
 // Tooltip der Suchknöpfe: was sie tun und alle Tasten dafür (wirksame Belegung) – „Leertaste / Strg+K“
 export function sucheTipp(): Record<string, string> {
-  return { "data-tip-name": "Befehl suchen", "data-tip-taste": sucheTasten().join(" / "), "data-tip": "Tippen, was du vorhast – auch englisch. Enter startet den Befehl." };
+  return { "data-tip-name": tr("Befehl suchen"), "data-tip-taste": sucheTasten().join(" / "), "data-tip": tr("Tippen, was du vorhast – auch englisch. Enter startet den Befehl.") };
 }
 
 // Kopf der Werkstatt: Wortmarke mit Version · Menü · „Projekt ●“ in der Mitte · Suchfeld ·
@@ -120,12 +121,12 @@ export function Kopf() {
       <Menueleiste />
       <span class="titel-mitte" data-testid="projektname">
         {projektName.value}
-        {ungespeichert.value && <span class="ungespeichert" title={`Nicht gespeichert (${kuerzel("datei.speichern") || "Strg+S"})`}> ●</span>}
+        {ungespeichert.value && <span class="ungespeichert" title={tr`Nicht gespeichert (${kuerzel("datei.speichern") || "Strg+S"})`}> ●</span>}
       </span>
       <button class="kopf-suche" data-testid="kopf-suche" data-befehl-suche onClick={() => (sucheOffen.value = true)} {...sucheTipp()}>
-        <span class="kopf-lupe">⌕</span>Suchen
+        <span class="kopf-lupe">⌕</span>{tr("Suchen")}
         <span class="kopf-platz" />
-        <kbd>Leertaste</kbd>
+        <kbd>{tr("Leertaste")}</kbd>
       </button>
       <HilfeKnopf />
       <Fensterknoepfe />
@@ -297,9 +298,9 @@ function FernHinweis({ id }: { id: string }) {
     <span
       class="b-fern"
       data-testid="ferngesteuert"
-      title={`${client ? `${client} (Terminal/MCP)` : "Ein Terminal- oder MCP-Client"} bedient diesen Befehl. Esc bricht ihn ab, die Ansicht lässt sich weiter drehen.`}
+      title={tr`${client ? tr`${client} (Terminal/MCP)` : tr("Ein Terminal- oder MCP-Client")} bedient diesen Befehl. Esc bricht ihn ab, die Ansicht lässt sich weiter drehen.`}
     >
-      ⌁ ferngesteuert{client && ` von ${client}`}
+      ⌁ ferngesteuert{client && tr` von ${client}`}
     </span>
   );
 }
@@ -380,17 +381,17 @@ function LeereLeiste({ kinder }: { kinder?: ComponentChildren }) {
   return (
     <div ref={leiste} class={`befehlsleiste leer${kinder ? " ruhig" : ""}`} data-testid="kontextleiste">
       <button class="suche-knopf" data-befehl-suche onClick={() => (sucheOffen.value = true)} {...sucheTipp()}>
-        ⌕ Suche {sucheTaste() && <kbd>{sucheTaste()}</kbd>}
+        {tr("⌕ Suche")} {sucheTaste() && <kbd>{sucheTaste()}</kbd>}
       </button>
-      {v.length > 0 && <span class="v-titel">{gewaehlt ? "Passt zur Auswahl:" : "Zeichnen:"}</span>}
+      {v.length > 0 && <span class="v-titel">{gewaehlt ? tr("Passt zur Auswahl:") : tr("Zeichnen:")}</span>}
       {v.slice(0, n).map((b) => knopf(b))}
       {n < v.length && (
         <span class="ausklapp vorschlaege-mehr" data-liste={VORSCHLAG_LISTE}>
-          <button class="vorschlag mehr" data-testid="vorschlaege-mehr" aria-haspopup="menu" aria-expanded={offen} title={`${v.length - n} weitere Vorschläge`} onClick={() => (offeneListe.value = offen ? null : VORSCHLAG_LISTE)}>
+          <button class="vorschlag mehr" data-testid="vorschlaege-mehr" aria-haspopup="menu" aria-expanded={offen} title={tr`${v.length - n} weitere Vorschläge`} onClick={() => (offeneListe.value = offen ? null : VORSCHLAG_LISTE)}>
             +{v.length - n} <span class="pfeil">▾</span>
           </button>
           {offen && (
-            <ul class="ausklapp-liste" role="menu" aria-label="Weitere Vorschläge" data-testid="vorschlaege-liste">
+            <ul class="ausklapp-liste" role="menu" aria-label={tr("Weitere Vorschläge")} data-testid="vorschlaege-liste">
               {v.slice(n).map((b) => (
                 <li key={b.id} role="none">
                   {knopf(b, true)}
@@ -462,7 +463,7 @@ export function Befehlsleiste({ form = "leiste" }: { form?: "leiste" | "karte" }
       <span class="b-text">
         {lf?.schritt && (
           <span class="b-schritt" data-testid="schritt">
-            Schritt {lf.schritt.nummer} von {lf.schritt.von}
+            {tr`Schritt ${lf.schritt.nummer} von ${lf.schritt.von}`}
           </span>
         )}
         <span class="b-hinweis" data-testid="hinweis" title={f?.hinweis}>{f?.hinweis ?? "rechnet …"}</span>
@@ -483,7 +484,7 @@ export function Befehlsleiste({ form = "leiste" }: { form?: "leiste" | "karte" }
           ))}
           {mehr.length > 0 && (
             <button type="button" class="mehr-knopf" data-testid="mehr" aria-expanded={mehrAuf} onClick={() => (mehrOffen.value = !mehrAuf)}>
-              {mehrAuf ? "Weniger ▴" : "Mehr ▾"}
+              {mehrAuf ? tr("Weniger ▴") : tr("Mehr ▾")}
             </button>
           )}
           {mehrAuf &&
@@ -498,11 +499,11 @@ export function Befehlsleiste({ form = "leiste" }: { form?: "leiste" | "karte" }
       <span class="b-knoepfe">
         {lf && (lf.felder.length > 0 || lf.fertigErlaubt) && (
           <button class="ok" data-testid="befehl-ok" onClick={okDruecken} disabled={fern}>
-            {lf.okText ?? (form === "karte" ? "Anwenden" : "OK")} <kbd>Enter</kbd>
+            {lf.okText ?? (form === "karte" ? tr("Anwenden") : "OK")} <kbd>{tr("Enter")}</kbd>
           </button>
         )}
         <button class="abbrechen" data-testid="befehl-abbrechen" onClick={abbrechen}>
-          Abbrechen <kbd>Esc</kbd>
+          {tr("Abbrechen")} <kbd>{tr("Esc")}</kbd>
         </button>
       </span>
     </div>

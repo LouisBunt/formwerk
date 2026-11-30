@@ -19,6 +19,7 @@
 
 import { STARTWERTE } from "../daten/startwerte.ts";
 import { abziehen, grenzen, type Kontur2D, KonturFehler, normalisieren, type P2, PRAEZISION, type Teil, teilFlaeche, versetzen } from "./kontur2d.ts";
+import { komma, tr } from "../sprache/sprache.ts";
 
 export const ECKEN_FAKTOR = 1.42; // R = E ⊕ 1,42·r
 export const KLEINTEIL = Object.freeze({ flaeche: 4, innenkreis: 2 }); // mm² bzw. Ø in mm (weich)
@@ -69,10 +70,10 @@ interface Zelle {
  *  und immer im Rechteck (Zellen sind Rechtecke, die `box` genau füllen). `start`: zusätzlicher Kandidat (z. B.
  *  Schwerpunkt), wird ins Rechteck geholt. Für die Armierung: Freiraum statt Randabstand. */
 export function polLabelMit(abstand: (p: P2) => number, box: { min: P2; max: P2 }, genauigkeit = POL_GENAUIGKEIT, start?: P2): Pol {
-  if (!(genauigkeit > 0 && Number.isFinite(genauigkeit))) throw new KonturFehler("Die Genauigkeit muss eine Zahl größer als 0 sein");
+  if (!(genauigkeit > 0 && Number.isFinite(genauigkeit))) throw new KonturFehler(tr("Die Genauigkeit muss eine Zahl größer als 0 sein"));
   const [x0, y0] = box.min, [x1, y1] = box.max;
   const breite = x1 - x0, hoehe = y1 - y0;
-  if (!(breite >= 0 && hoehe >= 0 && Number.isFinite(breite + hoehe))) throw new KonturFehler("Ungültiger Suchbereich");
+  if (!(breite >= 0 && hoehe >= 0 && Number.isFinite(breite + hoehe))) throw new KonturFehler(tr("Ungültiger Suchbereich"));
   const zelle = (x: number, y: number, hx: number, hy: number): Zelle => {
     const d = abstand([x, y]);
     return { x, y, hx, hy, d, max: d + Math.hypot(hx, hy) };
@@ -178,7 +179,7 @@ export function breitePruefen(x: Kontur2D, breite: number): Fehlstelle[] {
 }
 
 function teilePruefen(teile: Teil[], breite: number): Fehlstelle[] {
-  if (!(Number.isFinite(breite) && breite >= 0)) throw new KonturFehler("Die Mindestbreite muss eine Zahl ≥ 0 sein");
+  if (!(Number.isFinite(breite) && breite >= 0)) throw new KonturFehler(tr("Die Mindestbreite muss eine Zahl ≥ 0 sein"));
   const r = breite / 2, rEff = r - PRAEZISION;
   if (!(rEff >= PRAEZISION)) return []; // unter dem Raster gibt es nichts zu prüfen
   const genau = Math.min(POL_GENAUIGKEIT, breite / 100);
@@ -271,7 +272,7 @@ export function machbarkeit(e: MachbarkeitEingabe, p: Readonly<MachbarkeitGrenze
   const bahnen = o.bahnen === false ? null : (o.bahnen ?? p.minWand);
   const kt = o.kleinteil === false ? null : (o.kleinteil ?? KLEINTEIL);
   for (const [n, v] of [["stegMin", steg], ["spaltMin", spalt], ["bahnen", bahnen ?? 0]] as const)
-    if (!(Number.isFinite(v) && v >= 0)) throw new KonturFehler(`Machbarkeit: ${n} muss eine Zahl ≥ 0 sein`);
+    if (!(Number.isFinite(v) && v >= 0)) throw new KonturFehler(tr`Machbarkeit: ${n} muss eine Zahl ≥ 0 sein`);
   const befunde: Befund[] = [];
   const neu = (art: BefundArt, stufe: Befund["stufe"], f: Fehlstelle | Omit<Befund, "art" | "stufe" | "text" | "grenze">, grenze: number, text: string) =>
     befunde.push({ art, stufe, grund: f.grund, teil: f.teil, breite: f.breite, grenze, flaeche: f.flaeche, ort: f.ort, bereich: f.bereich, text });
@@ -283,10 +284,10 @@ export function machbarkeit(e: MachbarkeitEingabe, p: Readonly<MachbarkeitGrenze
       if (f.hart) hart.add(f.teil);
       else if (o.ecken === false) continue;
       const text =
-        f.grund === "verschwindet" ? `Steg zu schmal: ${mm(f.breite)} < ${mm(steg)} mm – fällt im Druck weg`
-        : f.grund === "zerfaellt" ? `Steg zu schmal: Engstelle ${mm(f.breite)} < ${mm(steg)} mm – das Teil reißt dort im Druck`
-        : f.grund === "fehlstelle" ? `Steg zu schmal: ${mm(f.breite)} < ${mm(steg)} mm auf ${mm(f.flaeche)} mm² – Fehlstelle im Druck`
-        : `Spitze Ecke: wird im Druck abgerundet (${mm(f.flaeche)} mm² fehlen)`;
+        f.grund === "verschwindet" ? tr`Steg zu schmal: ${mm(f.breite)} < ${mm(steg)} mm – fällt im Druck weg`
+        : f.grund === "zerfaellt" ? tr`Steg zu schmal: Engstelle ${mm(f.breite)} < ${mm(steg)} mm – das Teil reißt dort im Druck`
+        : f.grund === "fehlstelle" ? tr`Steg zu schmal: ${mm(f.breite)} < ${mm(steg)} mm auf ${mm(f.flaeche)} mm² – Fehlstelle im Druck`
+        : tr`Spitze Ecke: wird im Druck abgerundet (${mm(f.flaeche)} mm² fehlen)`;
       neu("steg", f.hart ? "hart" : "weich", f, steg, text);
     }
     if (bahnen !== null && bahnen > steg) {
@@ -294,7 +295,7 @@ export function machbarkeit(e: MachbarkeitEingabe, p: Readonly<MachbarkeitGrenze
       const schmal = new Map<number, Fehlstelle>();
       for (const f of teilePruefen(teile, bahnen))
         if (f.grund !== "ecke" && !hart.has(f.teil) && !(f.breite >= (schmal.get(f.teil)?.breite ?? Infinity))) schmal.set(f.teil, f);
-      for (const f of schmal.values()) neu("bahnen", "weich", f, bahnen, `Steg unter 2 Bahnen: ${mm(f.breite)} < ${mm(bahnen)} mm (2 × Linienbreite) – wenig stabil`);
+      for (const f of schmal.values()) neu("bahnen", "weich", f, bahnen, tr`Steg unter 2 Bahnen: ${mm(f.breite)} < ${mm(bahnen)} mm (2 × Linienbreite) – wenig stabil`);
     }
     if (kt)
       teile.forEach((t, nr) => {
@@ -302,11 +303,11 @@ export function machbarkeit(e: MachbarkeitEingabe, p: Readonly<MachbarkeitGrenze
         const a = teilFlaeche(t);
         if (a < kt.flaeche) {
           const pol = polLabel([t])!;
-          neu("kleinteil", "weich", { grund: "flaeche", teil: nr, breite: 2 * pol.radius, flaeche: a, ort: pol.punkt, bereich: [t] }, kt.flaeche, `Kleinteil: ${mm(a)} mm² (unter ${mm(kt.flaeche)} mm²)`);
+          neu("kleinteil", "weich", { grund: "flaeche", teil: nr, breite: 2 * pol.radius, flaeche: a, ort: pol.punkt, bereich: [t] }, kt.flaeche, tr`Kleinteil: ${mm(a)} mm² (unter ${mm(kt.flaeche)} mm²)`);
         } else if (versetzen([t], -(kt.innenkreis / 2 - PRAEZISION), VERSATZ).length === 0) {
           // wie bei der Breite: genau Ø innenkreis gilt noch als groß genug
           const pol = polLabel([t])!;
-          neu("kleinteil", "weich", { grund: "innenkreis", teil: nr, breite: 2 * pol.radius, flaeche: a, ort: pol.punkt, bereich: [t] }, kt.innenkreis, `Kleinteil: Innenkreis Ø ${mm(2 * pol.radius)} mm (unter ${mm(kt.innenkreis)} mm)`);
+          neu("kleinteil", "weich", { grund: "innenkreis", teil: nr, breite: 2 * pol.radius, flaeche: a, ort: pol.punkt, bereich: [t] }, kt.innenkreis, tr`Kleinteil: Innenkreis Ø ${mm(2 * pol.radius)} mm (unter ${mm(kt.innenkreis)} mm)`);
         }
       });
   }
@@ -314,8 +315,8 @@ export function machbarkeit(e: MachbarkeitEingabe, p: Readonly<MachbarkeitGrenze
     for (const f of teilePruefen(normalisieren(e.spalt), spalt)) {
       if (f.grund === "ecke") continue; // spitze Spaltenden schließen sich ohnehin – kein Befund
       const text =
-        f.grund === "zerfaellt" ? `Spalt zu schmal: Engstelle ${mm(f.breite)} < ${mm(spalt)} mm – der Spalt wird dort im Druck geschlossen`
-        : `Spalt zu schmal: ${mm(f.breite)} < ${mm(spalt)} mm – schließt sich im Druck vermutlich`;
+        f.grund === "zerfaellt" ? tr`Spalt zu schmal: Engstelle ${mm(f.breite)} < ${mm(spalt)} mm – der Spalt wird dort im Druck geschlossen`
+        : tr`Spalt zu schmal: ${mm(f.breite)} < ${mm(spalt)} mm – schließt sich im Druck vermutlich`;
       neu("spalt", "weich", f, spalt, text);
     }
   }
@@ -330,7 +331,7 @@ export function machbarkeit(e: MachbarkeitEingabe, p: Readonly<MachbarkeitGrenze
  *  nach oben (der gelieferte Wert ist selbst machbar). */
 export function mindestFaktor(machbar: (f: number) => boolean, o: { von?: number; bis?: number; genauigkeit?: number } = {}): number | null {
   const von = o.von ?? 1, bis = o.bis ?? 8, genauigkeit = o.genauigkeit ?? 0.01;
-  if (!(von > 0 && bis >= von && Number.isFinite(bis) && genauigkeit > 0)) throw new KonturFehler("Mindestfaktor: ungültiger Bereich");
+  if (!(von > 0 && bis >= von && Number.isFinite(bis) && genauigkeit > 0)) throw new KonturFehler(tr("Mindestfaktor: ungültiger Bereich"));
   if (machbar(von)) return von;
   if (!machbar(bis)) return null;
   let lo = von, hi = bis;
@@ -343,4 +344,4 @@ export function mindestFaktor(machbar: (f: number) => boolean, o: { von?: number
 }
 
 // ── Texte ───────────────────────────────────────────────────────────────────
-const mm = (v: number) => v.toFixed(2).replace(".", ",");
+const mm = (v: number) => komma(v.toFixed(2));

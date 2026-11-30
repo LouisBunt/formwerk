@@ -9,6 +9,7 @@ import type { ErzeugerZeile, MerkmalZeile } from "../erzeuger/bearbeiten.ts";
 import type { Handle } from "../kern2/protokoll.ts";
 import type { NetzObjekt } from "../netz/objekte.ts";
 import type { Szene, SzObjekt } from "../szene/szene.ts";
+import { tr } from "../sprache/sprache.ts";
 
 export type HinweisSchwere = "warn" | "info";
 export type HinweisAktionArt = "neuPlatzieren" | "loeschen" | "neuAnhaengen" | "reparieren" | "rueckgaengig";
@@ -40,41 +41,41 @@ export function hinweiseSammeln(szene: Szene, q: Quellen): Hinweis[] {
         aus.push({
           id: `merkmal:${o.id}:${m.id}`,
           objekt: o.id,
-          titel: `${m.name} ohne Ort`,
-          text: `${m.name} an ‚${o.name}‘ hat ihren Ort verloren`,
+          titel: tr`${m.name} ohne Ort`,
+          text: tr`${m.name} an ‚${o.name}‘ hat ihren Ort verloren`,
           schwere: "warn",
-          aktion: m.neuPlatzieren === null ? { art: "neuPlatzieren", name: "Neu platzieren", merkmal: m.id } : { art: "loeschen", name: "Löschen", merkmal: m.id },
+          aktion: m.neuPlatzieren === null ? { art: "neuPlatzieren", name: tr("Neu platzieren"), merkmal: m.id } : { art: "loeschen", name: tr("Löschen"), merkmal: m.id },
         });
       }
       const info = q.info(o.handle);
       if (info && info.gueltig === false)
-        aus.push({ id: `ungueltig:${o.id}`, objekt: o.id, titel: "Körper ungültig", text: "Körper ist ungültig – letzten Schritt zurücknehmen?", schwere: "warn", aktion: { art: "rueckgaengig", name: "Rückgängig" } });
+        aus.push({ id: `ungueltig:${o.id}`, objekt: o.id, titel: tr("Körper ungültig"), text: tr("Körper ist ungültig – letzten Schritt zurücknehmen?"), schwere: "warn", aktion: { art: "rueckgaengig", name: tr("Rückgängig") } });
       // Ein Teil aus mehreren losen Stücken (zum Beispiel ein Loch, das breiter ist als das Teil): gültig, aber so druckt man es nicht
       if (info && info.stuecke !== undefined && info.stuecke > 1)
         aus.push({
           id: `getrennt:${o.id}`,
           objekt: o.id,
-          titel: "Das Teil ist zerfallen",
-          text: `‚${o.name}‘ besteht aus ${info.stuecke} losen Stücken – ↶ Rückgängig und kleiner bohren`,
+          titel: tr("Das Teil ist zerfallen"),
+          text: tr`‚${o.name}‘ besteht aus ${info.stuecke} losen Stücken – ↶ Rückgängig und kleiner bohren`,
           schwere: "warn",
-          aktion: { art: "rueckgaengig", name: "Rückgängig" },
+          aktion: { art: "rueckgaengig", name: tr("Rückgängig") },
         });
       const e = q.erzeuger(szene, o);
-      if (e?.grund) aus.push({ id: `gesperrt:${o.id}`, objekt: o.id, titel: `${e.name} gesperrt`, text: e.grund, schwere: "info" });
-      for (const [i, h] of (e?.satz?.hinweise ?? []).entries()) aus.push({ id: `satz:${o.id}:${i}`, objekt: o.id, titel: "Hinweis zum Satz", text: h, schwere: "info" });
+      if (e?.grund) aus.push({ id: `gesperrt:${o.id}`, objekt: o.id, titel: tr`${e.name} gesperrt`, text: e.grund, schwere: "info" });
+      for (const [i, h] of (e?.satz?.hinweise ?? []).entries()) aus.push({ id: `satz:${o.id}:${i}`, objekt: o.id, titel: tr("Hinweis zum Satz"), text: h, schwere: "info" });
     } else if (o.art === "ebene") {
       if (o.verwaist || q.ebene(o.id)?.verwaist)
-        aus.push({ id: `ebene:${o.id}`, objekt: o.id, titel: "Ebene ohne Bezug", text: `‚${o.name}‘ folgt nichts mehr`, schwere: "warn", aktion: { art: "neuAnhaengen", name: "Neu anhängen" } });
+        aus.push({ id: `ebene:${o.id}`, objekt: o.id, titel: tr("Ebene ohne Bezug"), text: tr`‚${o.name}‘ folgt nichts mehr`, schwere: "warn", aktion: { art: "neuAnhaengen", name: tr("Neu anhängen") } });
     } else if (o.art === "netz") {
       const b = q.netz(o);
       if (b && !b.geschlossen)
         aus.push({
           id: `netz:${o.id}`,
           objekt: o.id,
-          titel: "STL-Teil nicht dicht",
-          text: `STL-Teil nicht dicht – ${b.offeneKanten} offene ${b.offeneKanten === 1 ? "Kante" : "Kanten"}`,
+          titel: tr("STL-Teil nicht dicht"),
+          text: b.offeneKanten === 1 ? tr`STL-Teil nicht dicht – ${b.offeneKanten} offene Kante` : tr`STL-Teil nicht dicht – ${b.offeneKanten} offene Kanten`,
           schwere: "warn",
-          aktion: { art: "reparieren", name: "Reparieren" },
+          aktion: { art: "reparieren", name: tr("Reparieren") },
         });
     }
   }

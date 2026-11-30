@@ -5,6 +5,7 @@
 import { NetzFehler, type NetzDaten } from "../netz/typen.ts";
 import { type Fortschritt, netzAnalysieren, type RegionArt, type UmwandelnOptionen } from "./analyse.ts";
 import { brepBauen } from "./brep.ts";
+import { tr, trMuster } from "../sprache/sprache.ts";
 
 export interface UmwandelnBericht {
   toleranz: number;
@@ -48,11 +49,11 @@ export function umwandelnRechnen(netz: NetzDaten, o: UmwandelnOptionen & { vorsc
     }
   };
   const versuch = (nurEben: boolean, streng = !!o.streng) => {
-    const vor = nurEben && !o.nurEben ? "nur Ebenen: " : streng && !o.streng ? "ohne ungenaue Rundungen: " : "";
+    const vor = nurEben && !o.nurEben ? tr("nur Ebenen: ") : streng && !o.streng ? tr("ohne ungenaue Rundungen: ") : "";
     const an = netzAnalysieren(netz, { toleranz: o.toleranz, maxDreiecke: o.maxDreiecke, nurEben, streng, fortschritt: (x, t) => melden(0.8 * x, vor + t) });
-    melden(0.8, `${vor}Körper aufbauen`);
+    melden(0.8, tr`${vor}Körper aufbauen`);
     const b = bauen(an, { vorschau: o.vorschau });
-    melden(1, `${vor}Körper aufgebaut`);
+    melden(1, tr`${vor}Körper aufgebaut`);
     const bericht: UmwandelnBericht = {
       toleranz: an.toleranz, nurEben, ...(streng && !nurEben && { streng: true }), dreiecke: an.zahlen.dreiecke, anteile: an.anteile, zahlen: an.zahlen, meldungen: an.meldungen,
       koerper: b.koerper, flaechen: b.flaechen, kanten: b.kanten, volumenNetz: b.volumenNetz, volumenToleranz: b.volumenToleranz, toleranzMax: b.toleranzMax,
@@ -69,7 +70,7 @@ export function umwandelnRechnen(netz: NetzDaten, o: UmwandelnOptionen & { vorsc
     // Aufbaufehler (Kanten, Naht, Toleranz) und unerwartete Ausnahmen (Programmfehler im Zylinder-Aufbau) fallen
     // zurück; offene/zu große/ungültige Netze (NetzFehler anderer Art) melden sich direkt – „nur eben“ hülfe dort nicht
     if (o.nurEben || (e instanceof NetzFehler && e.art !== "unbekannt")) throw e;
-    const grund = e instanceof NetzFehler ? e.message.replace(/^Umwandlung: /, "") : `unerwarteter Fehler beim Aufbau (${e instanceof Error ? e.message : String(e)})`;
+    const grund = e instanceof NetzFehler ? e.message.replace(trMuster("Umwandlung: ", { anfang: true }), "").replace(/^Umwandlung: /, "") : tr`unerwarteter Fehler beim Aufbau (${e instanceof Error ? e.message : String(e)})`;
     // erst ohne die ungenauen Rundungen (die genauen bleiben), dann nur Ebenen
     let r: UmwandelnErgebnis | null = null;
     if (!o.streng)

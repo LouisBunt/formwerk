@@ -13,6 +13,7 @@ import { anwenden, ausEbene, einheit, kreuz, laenge, mal, minus, punkt, richtung
 import { ebenenFase } from "../../api/geometrie.ts";
 import type { BauErgebnis, BauOptionen, Bezug, TeilErgebnis } from "../../api/erzeuger.ts";
 import { type GehaeusePlan, type GehWerkzeug, type P2, type ProfilWerkzeug, wandRahmen } from "./plan.ts";
+import { tr } from "../../api/sprache.ts";
 
 export const DRUCK_OBEN: Vec3 = [0, 0, 1]; // lokal = Drucklage (Anordnung steckt im Körper, siehe plan.ts)
 
@@ -34,7 +35,7 @@ const schluessel = (art: string, daten: unknown) => `gehaeuse:${art}|${JSON.stri
 
 async function pruefen(kern: KernV2, h: Handle, name: string, signal?: AbortSignal): Promise<Info> {
   const i = await kern.anfrage("info", { handle: h }, { signal });
-  if (!i.gueltig || i.koerper !== 1 || !(i.volumen > 0)) throw new Error(`${name}: ${!i.gueltig ? "ungültiger Körper" : `${i.koerper} Körper statt einem`}`);
+  if (!i.gueltig || i.koerper !== 1 || !(i.volumen > 0)) throw new Error(`${name}: ${!i.gueltig ? tr("ungültiger Körper") : tr`${i.koerper} Körper statt einem`}`);
   return i;
 }
 
@@ -62,7 +63,7 @@ export async function profilBauen(kern: KernV2, w: ProfilWerkzeug, h: BauHilfe =
     for (const s of w.stuecke) kurven.push(await kurve(s.art === "linie" ? { art: "linie", a: p(s.a), b: p(s.b) } : { art: "bogen3", a: p(s.a), m: p(s.m), b: p(s.b) }));
     const r = (await kern.anfrage("regionen", { ebene: eb, kurven }, opt)).regionen;
     for (const x of r) zwischen.push(neu(x));
-    if (r.length !== 1) throw new KernFehler({ code: "geometrie_fehlgeschlagen", text: `Profil ergab ${r.length} Bereiche statt einem` });
+    if (r.length !== 1) throw new KernFehler({ code: "geometrie_fehlgeschlagen", text: tr`Profil ergab ${r.length} Bereiche statt einem` });
     profil = r[0];
   }
   return { handle: neu((await kern.anfrage("hochziehen", { profil, hoehe: w.hoehe, richtung: n }, opt)).koerper), zwischen };
@@ -104,7 +105,7 @@ export async function gehaeuseTeileBauen(kern: KernV2, pl: GehaeusePlan, o: { ca
   const werkzeugeBoden = await Promise.all([...sb.loecher.flatMap((l) => l.werkzeuge), ...sb.werkzeuge].map(wz));
   const boden = await cache.teil(schluessel("boden", [rohSchluessel, sb.loecher.map((l) => l.werkzeuge), sb.werkzeuge]), async (h) => {
     const k = await boolean(h, "abziehen", bodenRoh, werkzeugeBoden);
-    await pruefen(kern, k, "Boden", h.signal ?? o.signal);
+    await pruefen(kern, k, tr("Boden"), h.signal ?? o.signal);
     return k;
   });
 
@@ -126,7 +127,7 @@ export async function gehaeuseTeileBauen(kern: KernV2, pl: GehaeusePlan, o: { ca
   const einbauSchluessel = [sd.platte, sd.fase, randSchluessel, sd.loecher.map((l) => l.werkzeuge), sd.werkzeuge];
   const deckelEinbau = await cache.teil(schluessel("deckelEinbau", einbauSchluessel), async (h) => {
     const k = await boolean(h, "abziehen", deckelRoh, werkzeugeDeckel);
-    await pruefen(kern, k, "Deckel", h.signal ?? o.signal);
+    await pruefen(kern, k, tr("Deckel"), h.signal ?? o.signal);
     return k;
   });
   const deckel = await cache.teil(schluessel("deckel", [einbauSchluessel, sd.druck]), async (h) => (await kern.anfrage("einbacken", { handle: deckelEinbau, matrix: sd.druck }, opt(h))).handle);
@@ -176,6 +177,6 @@ export async function gehaeuseBauen(kern: KernV2, pl: GehaeusePlan, o: BauOption
   const h = await gehaeuseTeileBauen(kern, pl, { cache: o.cache, signal: o.signal });
   const r = bezugsRahmen(pl);
   const teil = async (rolle: string, name: string, handle: Handle, rahmen: readonly Omit<Bezug, "tag">[]): Promise<TeilErgebnis> => ({ rolle, name, handle, anordnung: pl.anordnung, druckOben: [...DRUCK_OBEN], druckbar: true, bezuege: await bezuegeFinden(kern, handle, rahmen, o.signal) });
-  return { daten:{aussen:[pl.masse.ba,pl.masse.ta,pl.masse.hb+pl.masse.d],wand:pl.masse.w,schraube:pl.masse.schraube}, teile: [await teil("boden", "Boden", h.boden, r.boden), await teil("deckel", "Deckel", h.deckel, r.deckel)], info: [], hinweise: [] };
+  return { daten:{aussen:[pl.masse.ba,pl.masse.ta,pl.masse.hb+pl.masse.d],wand:pl.masse.w,schraube:pl.masse.schraube}, teile: [await teil("boden", tr("Boden"), h.boden, r.boden), await teil("deckel", tr("Deckel"), h.deckel, r.deckel)], info: [], hinweise: [] };
 }
 

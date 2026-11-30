@@ -1,45 +1,44 @@
-name: Fehler melden / Bug report
-description: Formwerk macht etwas falsch, stürzt ab oder rechnet ein falsches Ergebnis
-title: "Fehler: "
+name: Bug report
+description: Formwerk does something wrong, crashes or computes a wrong result
+title: "Bug: "
 labels: [fehler]
 body:
   - type: markdown
     attributes:
       value: |
-        Danke, dass du dir die Zeit nimmst! Je genauer die Schritte, desto schneller lässt sich der Fehler beheben.
-        Sicherheitslücken bitte **nicht** hier melden, sondern wie in SECURITY.md beschrieben.
-        _English is fine – please fill in the same fields._
+        Thanks for taking the time! The more precise the steps, the faster the bug can be fixed.
+        Please do **not** report security vulnerabilities here; follow SECURITY.md instead.
   - type: textarea
     id: was
     attributes:
-      label: Was ist passiert
-      description: Was hast du erwartet, und was ist stattdessen passiert? Bei Maßen bitte Soll- und Istwert.
+      label: What happened
+      description: What did you expect, and what happened instead? For dimensions, please give the expected and the actual value.
     validations:
       required: true
   - type: textarea
     id: schritte
     attributes:
-      label: Schritte zum Nachstellen
+      label: Steps to reproduce
       description: |
-        Was du geklickt oder getippt hast, der Reihe nach. Bei einem bestimmten Projekt hilft die `.3mf`-Datei (oder ein
-        kleines Beispiel, das den Fehler zeigt). Über die Fernsteuerung: die Befehlsfolge, z. B.
+        What you clicked or typed, in order. For a specific project, the `.3mf` file helps (or a small example that
+        shows the bug). Via remote control: the command sequence, e.g.
         `formwerk-cli befehl koerper.quader @0,0,0 "60 40" 5`.
       placeholder: |
-        1. Quader 60 × 40 × 5 mm
-        2. Obere Kanten wählen (3), Rundung (B) mit 2 mm
-        3. Fehlermeldung „…“
+        1. Box 60 × 40 × 5 mm
+        2. Select the top edges (3), fillet (B) with 2 mm
+        3. Error message "…"
     validations:
       required: true
   - type: input
     id: version
     attributes:
-      label: Formwerk-Version und Betriebssystem
-      description: Die Version steht im Startfenster und im Menü. Dazu, ob mit nativem Kern (Paket) oder WASM (npm run dev/web).
-      placeholder: 1.2.0, Ubuntu 24.04 (GNOME), Paket
+      label: Formwerk version and operating system
+      description: The version is shown in the start window and in the menu. Also say whether you use the native kernel (package) or WASM (npm run dev/web).
+      placeholder: 1.2.0, Ubuntu 24.04 (GNOME), package
     validations:
       required: true
   - type: textarea
     id: bilder
     attributes:
-      label: Screenshots oder Video
-      description: Bei allem Sichtbaren hilft ein Bild oder ein kurzes Video am meisten. Bitte keine privaten Projekte oder persönlichen Daten.
+      label: Screenshots or video
+      description: For anything visible, an image or a short video helps most. Please no private projects or personal data.

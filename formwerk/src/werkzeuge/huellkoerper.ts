@@ -13,10 +13,11 @@ import { ausfuehrungSetzen } from "../befehle/register.ts";
 import type { Netz, Vec3 } from "../kern2/protokoll.ts";
 import { mitObjekt, type SzObjekt, type Zustand } from "../szene/szene.ts";
 import { inGefuehrt } from "../befehle/fassung.ts";
+import { tr } from "../sprache/sprache.ts";
 
 export const HUELLKOERPER_ID = "ansicht.huellkoerper";
 export type HuellArt = "quader" | "konvex";
-const NAMEN: Readonly<Record<HuellArt | "normal", string>> = { quader: "Hüllquader", konvex: "Konvexe Hülle", normal: "Normal" };
+const NAMEN: Readonly<Record<HuellArt | "normal", string>> = { quader: tr("Hüllquader"), konvex: tr("Konvexe Hülle"), normal: tr("Normal") };
 // So viele Netzpunkte gehen höchstens in die konvexe Hülle (gleichmäßig ausgedünnt) – grob genügt, und so bleibt sie
 // auch bei Tausenden Teilen schnell
 export const KONVEX_PUNKTE = 1500;
@@ -24,11 +25,11 @@ export const KONVEX_PUNKTE = 1500;
 // Alltagssprache (befehle/fassung.ts). Die Werkstatt-Texte stehen hier gesammelt – der Wächter für die Alltagssprache
 // liest diese Konstante nicht.
 const WERKSTATT_TEXTE = {
-  normal: "Das echte Netz",
-  nichts: "Hüllkörper: erst Körper oder Netzkörper wählen (eine Gruppe im Szenenbaum wählt ihre Teile)",
+  normal: tr("Das echte Netz"),
+  nichts: tr("Hüllkörper: erst Körper oder Netzkörper wählen (eine Gruppe im Szenenbaum wählt ihre Teile)"),
 } as const;
 // Hinweis an der Wahl „Normal“: die gezeigte Form ist die echte
-export const normalHinweis = () => (inGefuehrt() ? "Die echte Form" : WERKSTATT_TEXTE.normal);
+export const normalHinweis = () => (inGefuehrt() ? tr("Die echte Form") : WERKSTATT_TEXTE.normal);
 
 type Teil = Extract<SzObjekt, { art: "koerper" | "netz" }>;
 const istTeil = (o: SzObjekt | undefined): o is Teil => o?.art === "koerper" || o?.art === "netz";
@@ -50,35 +51,35 @@ export function darstellungSetzen(z: Zustand, ziele: readonly Teil[], art: Huell
     n++;
   }
   if (!n) return null;
-  const wer = n === 1 ? `„${ziele.find((o) => (o.darstellung ?? null) !== art)!.name}“` : `${n} Körper`;
-  return { name: art ? `${NAMEN[art]}: ${wer}` : `Normal zeigen: ${wer}`, zustand: { ...z, szene: s } };
+  const wer = n === 1 ? `„${ziele.find((o) => (o.darstellung ?? null) !== art)!.name}“` : tr`${n} Körper`;
+  return { name: art ? `${NAMEN[art]}: ${wer}` : tr`Normal zeigen: ${wer}`, zustand: { ...z, szene: s } };
 }
 
 async function huellkoerper(k: Kontext) {
   const z = k.zustand();
   const ziele = huellZiele(z);
-  if (!ziele.length) throw Object.assign(new Error(inGefuehrt() ? "Hüllkörper: erst Körper oder STL-Teil wählen (eine Gruppe in der Teileliste wählt ihre Teile)" : WERKSTATT_TEXTE.nichts), { code: "ungueltige_eingabe" });
+  if (!ziele.length) throw Object.assign(new Error(inGefuehrt() ? tr("Hüllkörper: erst Körper oder STL-Teil wählen (eine Gruppe in der Teileliste wählt ihre Teile)") : WERKSTATT_TEXTE.nichts), { code: "ungueltige_eingabe" });
   // Vorgabe: sind schon alle Hüllkörper, wieder normal – sonst Hüllquader (Enter schaltet also um)
   const vorgabe: HuellArt | "normal" = ziele.every((o) => o.darstellung) ? "normal" : "quader";
   const opt = (wert: HuellArt | "normal", hinweis: string): WahlOption => ({ wert, name: NAMEN[wert], an: wert === vorgabe, hinweis });
   const a = await k.frage({
-    hinweis: `${ziele.length === 1 ? `„${ziele[0].name}“` : `${ziele.length} Körper`} zeigen als – Enter: ${NAMEN[vorgabe]}`,
+    hinweis: tr`${ziele.length === 1 ? `„${ziele[0].name}“` : tr`${ziele.length} Körper`} zeigen als – Enter: ${NAMEN[vorgabe]}`,
     punkt: false,
     felder: [],
-    gruppen: [{ id: "art", name: "Zeigen als", optionen: [opt("quader", "Quader um das Teil – am schnellsten"), opt("konvex", "Grobe konvexe Hülle – Form erkennbar"), opt("normal", normalHinweis())] }],
+    gruppen: [{ id: "art", name: tr("Zeigen als"), optionen: [opt("quader", tr("Quader um das Teil – am schnellsten")), opt("konvex", tr("Grobe konvexe Hülle – Form erkennbar")), opt("normal", normalHinweis())] }],
     fertigErlaubt: true,
   });
   const wahl = a.art === "wahl" ? a.wert : a.art === "fertig" ? vorgabe : null;
-  if (wahl !== "quader" && wahl !== "konvex" && wahl !== "normal") throw Object.assign(new Error("Hüllkörper: „quader“, „konvex“ oder „normal“"), { code: "ungueltige_eingabe" });
+  if (wahl !== "quader" && wahl !== "konvex" && wahl !== "normal") throw Object.assign(new Error(tr("Hüllkörper: „quader“, „konvex“ oder „normal“")), { code: "ungueltige_eingabe" });
   const r = darstellungSetzen(k.zustand(), huellZiele(k.zustand()), wahl === "normal" ? null : wahl);
   if (!r) {
-    meldung.value = { text: `Schon so gezeigt (${NAMEN[wahl]})`, art: "info" };
+    meldung.value = { text: tr`Schon so gezeigt (${NAMEN[wahl]})`, art: "info" };
     return;
   }
   k.uebernehmen(r.name, r.zustand);
   // ein Messen-Klick trifft den gezeigten Hüllkörper – er misst dort als freier Punkt und sagt es
   // (werkzeuge/messen.ts wahlAus); Messen per Fern und an gewählten Flächen nimmt die echte Form
-  meldung.value = { text: `${r.name} – nur Anzeige: Export und Rechnen nehmen die echte Form, ein Messen-Klick trifft den Hüllkörper`, art: "info" };
+  meldung.value = { text: tr`${r.name} – nur Anzeige: Export und Rechnen nehmen die echte Form, ein Messen-Klick trifft den Hüllkörper`, art: "info" };
 }
 
 let angemeldet = false;

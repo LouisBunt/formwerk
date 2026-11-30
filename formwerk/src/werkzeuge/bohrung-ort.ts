@@ -13,6 +13,7 @@ import { aehnlichkeit, type LochSystem, lochPunkt, lochSystem, richtungAnwenden,
 import { anwenden, einheit, laenge, mal, minus, punkt as skalar } from "./mathe.ts";
 import { strahlTreffer } from "./strahl.ts";
 import { huelleMelden, infoFertig, lokaleHuelleFertig } from "../app/infos.ts";
+import { tr } from "../sprache/sprache.ts";
 
 export type Koerper = Extract<SzObjekt, { art: "koerper" }>;
 type Kurve = Extract<SzObjekt, { art: "kurve" }>;
@@ -22,7 +23,7 @@ type Kurve = Extract<SzObjekt, { art: "kurve" }>;
 export const AUF_FLAECHE = 1e-3;
 const AUF_EBENE_MIT_TAG = 0.05;
 // Klick auf eine runde oder gewölbte Fläche (Seite eines Zylinders …): Loch und Bohrung gehen nur in flache Stellen
-export const NICHT_FLACH = "Diese Fläche ist nicht flach – ein Loch geht nur in flache Stellen. Klick oben, unten oder auf eine gerade Seite";
+export const NICHT_FLACH = tr("Diese Fläche ist nicht flach – ein Loch geht nur in flache Stellen. Klick oben, unten oder auf eine gerade Seite");
 
 export interface BohrOrt {
   welt: LochSystem; // Lochmitte auf der Fläche, Achse ins Material – Welt (Hilfslinien, Abstände)
@@ -79,7 +80,7 @@ export class KoerperCache {
 }
 
 export const ungleichmaessig = (o: { name: string }) =>
-  `„${o.name}“ ist ungleichmäßig skaliert oder geschert – dort kann nicht gebohrt werden (Platzierung erst zurücksetzen)`;
+  tr`„${o.name}“ ist ungleichmäßig skaliert oder geschert – dort kann nicht gebohrt werden (Platzierung erst zurücksetzen)`;
 
 const abstandEbene = (p: Vec3, e: { ursprung: Vec3; normale: Vec3 }) => skalar(minus(p, e.ursprung), e.normale);
 
@@ -107,13 +108,13 @@ export async function ortAusPunkt(k: Kontext, cache: KoerperCache, p: Punkt, zie
   const getroffen = p.objekt !== undefined ? z.szene.objekte.get(p.objekt) : undefined;
   const alle = [...z.szene.objekte.values()].filter((o): o is Koerper => o.art === "koerper" && o.sichtbar);
   const nachZiel = [...alle.filter((o) => o.id === zielId), ...alle.filter((o) => o.id !== zielId)];
-  const gesperrt = (o: Koerper) => ({ grund: `„${o.name}“ ist gesperrt – erst entsperren, dann bohren` });
+  const gesperrt = (o: Koerper) => ({ grund: tr`„${o.name}“ ist gesperrt – erst entsperren, dann bohren` });
   // Gefunden: Sperre, „ein Körper je Durchgang“, dann das Lochsystem
   const ortAus = (o: Koerper, f: FlaechenInfo, pL: Vec3): OrtErgebnis => {
     if (o.gesperrt) return gesperrt(o);
     if (zielId !== undefined && o.id !== zielId) {
       const ziel = z.szene.objekte.get(zielId);
-      return { grund: `Eine Bohrung geht in einen Körper (${ziel ? `„${ziel.name}“` : "den ersten"}) – erst mit Enter übernehmen, dann „${o.name}“ bohren` };
+      return { grund: tr`Eine Bohrung geht in einen Körper (${ziel ? `„${ziel.name}“` : tr("den ersten")}) – erst mit Enter übernehmen, dann „${o.name}“ bohren` };
     }
     const ort = ortAusFlaeche(o.platzierung, f, pL);
     return ort ? { ziel: o, ort } : { grund: ungleichmaessig(o) };
@@ -163,12 +164,12 @@ export async function ortAusPunkt(k: Kontext, cache: KoerperCache, p: Punkt, zie
       }
     }
     if (!f) {
-      if (o === getroffen) return { grund: `Daneben – der Punkt liegt auf keiner ebenen Fläche von „${o.name}“` };
+      if (o === getroffen) return { grund: tr`Daneben – der Punkt liegt auf keiner ebenen Fläche von „${o.name}“` };
       continue;
     }
     return ortAus(o, f, pL);
   }
-  return { grund: gruende[0] ?? "Daneben – dort liegt keine ebene Körperfläche (Fläche eines Körpers anklicken)" };
+  return { grund: gruende[0] ?? tr("Daneben – dort liegt keine ebene Körperfläche (Fläche eines Körpers anklicken)") };
 }
 
 // Fang „Zentrum“ auf die Mitte eines vorhandenen Lochs (Senkung nachträglich): Der Zeiger liegt

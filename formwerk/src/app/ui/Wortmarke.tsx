@@ -5,13 +5,14 @@ import { weltVon } from "../../stil/farbwelten.ts";
 import logo from "../../stil/bild/formwerk-logo.png";
 import schriftzug from "../../stil/bild/wortmarke.svg";
 import { thema } from "../../zustand/einstellungen.ts";
+import { tr } from "../../sprache/sprache.ts";
 
 export function Wortmarke({ gross = false, klasse = "marke" }: { gross?: boolean; klasse?: string }) {
   const art = weltVon(thema.value).wortmarke;
   if (art === "raute")
     return (
       <span class={`${klasse} wortmarke raute-marke${gross ? " gross" : ""}`} data-testid="wortmarke" data-art="raute">
-        <span class="raute">◆</span> FORMWERK
+        <span class="raute">◆</span> {tr("FORMWERK")}
       </span>
     );
   return (

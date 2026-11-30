@@ -18,6 +18,7 @@ import type { NetzTeil } from "./netzteile.ts";
 import { objLesen } from "./obj.ts";
 import { stlLesen } from "./stl.ts";
 import { svgDokumentLesen } from "./svgdatei.ts";
+import { tr } from "../sprache/sprache.ts";
 
 export interface ImportDatei {
   name: string; // Dateiname mit Endung, z. B. „halter.step“ – daraus entsteht der Objektname
@@ -55,11 +56,11 @@ export async function dateiLesen(
   datei: ImportDatei,
   o: { fortschritt: (text: string, sofort?: boolean) => void; info: (h: Handle) => Promise<Info>; weiter: () => void; signal: AbortSignal },
 ): Promise<Gelesen> {
-  const name = datei.name.split(/[\\/]/).pop() || "Import";
+  const name = datei.name.split(/[\\/]/).pop() || tr("Import");
   const erkannt = formatErkennen(name, datei.daten);
   const f = erkannt.format;
   const warnungen = erkannt.warnung ? [erkannt.warnung] : [];
-  o.fortschritt(`„${name}“ wird gelesen (${groesse(datei.daten.byteLength)}) …`, true);
+  o.fortschritt(tr`„${name}“ wird gelesen (${groesse(datei.daten.byteLength)}) …`, true);
 
   switch (f.art) {
     case "koerper": {
@@ -69,7 +70,7 @@ export async function dateiLesen(
       let handles: Handle[];
       let struktur: ImportStruktur | undefined;
       try {
-        const r = await k.kern.anfrage("importieren", { format: f.id as "step" | "iges" | "brep", daten: datei.daten, ...(f.id === "step" && { struktur: true }) }, { signal: o.signal, onFortschritt: (a) => o.fortschritt(`„${name}“ wird gelesen … ${Math.round(a * 100)} %`) });
+        const r = await k.kern.anfrage("importieren", { format: f.id as "step" | "iges" | "brep", daten: datei.daten, ...(f.id === "step" && { struktur: true }) }, { signal: o.signal, onFortschritt: (a) => o.fortschritt(tr`„${name}“ wird gelesen … ${Math.round(a * 100)} %`) });
         handles = r.koerper;
         struktur = r.struktur;
       } catch (e) {
@@ -78,7 +79,7 @@ export async function dateiLesen(
         if (code === "abgebrochen") throw e;
         const grund = e instanceof Error ? e.message : String(e);
         if (code === "nicht_unterstuetzt") throw fehler(`„${name}“: ${grund}`, code);
-        throw fehler(`„${name}“ ließ sich nicht lesen – beschädigt oder ohne Geometrie (${grund})`, typeof code === "string" ? code : "geometrie_fehlgeschlagen");
+        throw fehler(tr`„${name}“ ließ sich nicht lesen – beschädigt oder ohne Geometrie (${grund})`, typeof code === "string" ? code : "geometrie_fehlgeschlagen");
       }
       for (const h of handles) k.belegen(h); // bis zum Übernehmen gehören sie dem Befehl (Aufräumen, Esc)
       o.weiter();
@@ -93,14 +94,14 @@ export async function dateiLesen(
       // Vermessen über den Cache: der nächste Import (szenenBox) kostet für diese Körper nichts mehr
       const teile: { handle: Handle; info: Info }[] = [];
       for (const [i, handle] of handles.entries()) {
-        o.fortschritt(`„${name}“: Körper ${i + 1} von ${handles.length} vermessen …`);
+        o.fortschritt(tr`„${name}“: Körper ${i + 1} von ${handles.length} vermessen …`);
         teile.push({ handle, info: await o.info(handle) });
       }
       o.weiter();
       // Solid zählen, nicht nur die Art: ohne Solid gibt der WASM-Kern die ganze Datei als ein Handle zurück, und sein
       // op_info nennt jeden COMPOUND „koerper“ – auch zwei lose Flächen (fwkern sagt dort „flaeche“)
       const solids = teile.filter((t) => t.info.art === "koerper" && t.info.koerper > 0);
-      if (!solids.length) throw fehler(`„${name}“ enthält keine Volumenkörper (nur Flächen oder Kanten) – importiert werden nur geschlossene Solids`);
+      if (!solids.length) throw fehler(tr`„${name}“ enthält keine Volumenkörper (nur Flächen oder Kanten) – importiert werden nur geschlossene Solids`);
       return { art: "koerper", format: f, teile: solids, warnungen, ...(b?.baugruppe && { bezug: true as const }) };
     }
     case "netz": {
@@ -110,15 +111,15 @@ export async function dateiLesen(
     case "kurven": {
       if (f.id === "svg") {
         const r = svgDokumentLesen(text(datei.daten), name);
-        return { art: "kurven", format: f, kurven: r.kurven, mmJeEinheit: 1, dateiEinheit: r.physisch ? "mm (aus der Datei)" : "96 dpi angenommen", warnungen: [...warnungen, ...r.warnungen] };
+        return { art: "kurven", format: f, kurven: r.kurven, mmJeEinheit: 1, dateiEinheit: r.physisch ? tr("mm (aus der Datei)") : tr("96 dpi angenommen"), warnungen: [...warnungen, ...r.warnungen] };
       }
       const r = dxfLesen(text(datei.daten), name);
-      return { art: "kurven", format: f, kurven: r.kurven, mmJeEinheit: r.mmJeEinheit, dateiEinheit: r.mmJeEinheit === null ? "ohne Angabe (mm angenommen)" : `${r.mmJeEinheit} mm je Einheit`, warnungen: [...warnungen, ...r.warnungen] };
+      return { art: "kurven", format: f, kurven: r.kurven, mmJeEinheit: r.mmJeEinheit, dateiEinheit: r.mmJeEinheit === null ? tr("ohne Angabe (mm angenommen)") : tr`${r.mmJeEinheit} mm je Einheit`, warnungen: [...warnungen, ...r.warnungen] };
     }
     case "bild":
       return { art: "bild", format: f, kopf: bildKopfLesen(datei.daten, name), daten: datei.daten, warnungen };
     case "scad": {
-      o.fortschritt(`„${name}“ wird mit OpenSCAD gerendert …`, true);
+      o.fortschritt(tr`„${name}“ wird mit OpenSCAD gerendert …`, true);
       const auftrag = datei.pfad && /\.scad$/i.test(datei.pfad) && /^(\/|[A-Za-z]:[\\/])/.test(datei.pfad) ? { pfad: datei.pfad } : { text: text(datei.daten) };
       const lauf = { signal: o.signal, fortschritt: (z: string) => o.fortschritt(`OpenSCAD: ${z}`) };
       let r;
@@ -132,7 +133,7 @@ export async function dateiLesen(
       const scadWarn = [...warnungen, ...r.meldungen.slice(0, 5).map((m) => `OpenSCAD: ${m}`)];
       if (r.format === "svg") {
         const s = svgDokumentLesen(text(r.daten), name);
-        return { art: "kurven", format: formatVon("scad"), kurven: s.kurven, mmJeEinheit: 1, warnungen: [...scadWarn, "nur 2D-Geometrie – als Kurven übernommen"] };
+        return { art: "kurven", format: formatVon("scad"), kurven: s.kurven, mmJeEinheit: 1, warnungen: [...scadWarn, tr("nur 2D-Geometrie – als Kurven übernommen")] };
       }
       const s = stlLesen(r.daten, name);
       return { art: "netz", format: f, teile: [{ name: "", positionen: s.positionen }], mmJeEinheit: null, warnungen: [...scadWarn, ...s.warnungen] };
@@ -166,10 +167,10 @@ async function netzLesen(f: Format, name: string, d: Uint8Array): Promise<Extrac
     }
     case "fbx": {
       const r = await fbxLesen(d, name);
-      return { art: "netz", format: f, teile: r.teile, mmJeEinheit: r.mmJeEinheit, dateiEinheit: `${r.mmJeEinheit / 10} cm je Einheit (UnitScaleFactor)`, warnungen: r.warnungen };
+      return { art: "netz", format: f, teile: r.teile, mmJeEinheit: r.mmJeEinheit, dateiEinheit: tr`${r.mmJeEinheit / 10} cm je Einheit (UnitScaleFactor)`, warnungen: r.warnungen };
     }
     default:
-      throw fehler(`„${name}“: ${f.name} ist kein Netzformat`);
+      throw fehler(tr`„${name}“: ${f.name} ist kein Netzformat`);
   }
 }
 
@@ -179,13 +180,13 @@ async function netzLesen(f: Format, name: string, d: Uint8Array): Promise<Extrac
 async function kernBaugruppe(name: string, handles: Handle[], s: ImportStruktur, o: { fortschritt: (text: string, sofort?: boolean) => void; info: (h: Handle) => Promise<Info>; weiter: () => void }): Promise<Omit<Extract<Gelesen, { art: "koerper" }>, "format">> {
   const infos: Info[] = [];
   for (const [i, h] of handles.entries()) {
-    o.fortschritt(`„${name}“: Teil ${i + 1} von ${handles.length} vermessen …`);
+    o.fortschritt(tr`„${name}“: Teil ${i + 1} von ${handles.length} vermessen …`);
     infos.push(await o.info(h));
   }
   o.weiter();
   const instanzen = s.instanzen.filter((x) => infos[x.koerper]?.art === "koerper" && infos[x.koerper].koerper > 0);
-  if (!instanzen.length) throw fehler(`„${name}“ enthält keine Volumenkörper (nur Flächen oder Kanten) – importiert werden nur geschlossene Solids`);
-  const warnungen = s.beschaedigt ? [`${s.beschaedigt} beschädigte${s.beschaedigt === 1 ? "r" : ""} Körper ausgelassen (ungültige Geometrie in der Datei)`] : [];
+  if (!instanzen.length) throw fehler(tr`„${name}“ enthält keine Volumenkörper (nur Flächen oder Kanten) – importiert werden nur geschlossene Solids`);
+  const warnungen = s.beschaedigt ? [tr`${s.beschaedigt} beschädigte${s.beschaedigt === 1 ? "r" : ""} Körper ausgelassen (ungültige Geometrie in der Datei)`] : [];
   const lage = (x: ImportStruktur["instanzen"][number]) => x.lage && { lage: x.lage };
   if (instanzen.length < 2 || instanzen.every((x) => !nameBereinigt(x.name)))
     return { art: "koerper", teile: instanzen.map((x) => ({ handle: handles[x.koerper], info: infos[x.koerper], ...lage(x) })), warnungen };
@@ -215,6 +216,6 @@ async function baugruppeLesen(daten: Uint8Array, handles: Handle[], o: { fortsch
   if (!z) return { gelesen: null, baugruppe: true };
   const teile = z.teile.filter((t) => t.info.art === "koerper" && t.info.koerper > 0);
   if (!teile.length) return { gelesen: null, baugruppe: true };
-  const warnungen = z.ohneStruktur ? [`${z.ohneStruktur} Körper ohne Platz in der Baugruppe (ohne Namen übernommen)`] : [];
+  const warnungen = z.ohneStruktur ? [tr`${z.ohneStruktur} Körper ohne Platz in der Baugruppe (ohne Namen übernommen)`] : [];
   return { gelesen: { art: "koerper", teile: teile.map((t) => ({ handle: t.handle, info: t.info, ...(t.name && { name: t.name }), pfad: t.pfad, knoten: t.knoten, lage: t.lage })), warnungen, baugruppe: { definitionen: z.definitionen, weg: z.weg }, bezug: true }, baugruppe: true };
 }

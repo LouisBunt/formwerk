@@ -23,6 +23,7 @@ import { INTERSECTED, MeshBVH, NOT_INTERSECTED } from "three-mesh-bvh";
 import { type Handle, KernFehler, type KernV2, type Matrix4, type Netz, type Qualitaet, type Vec3 } from "../kern2/protokoll.ts";
 import { istEins } from "../werkzeuge/mathe.ts";
 import { strahlTreffer, type Treffer } from "../werkzeuge/strahl.ts";
+import { tr } from "../sprache/sprache.ts";
 
 export class NetzFehler extends Error {
   code = "ungueltige_eingabe" as const;
@@ -57,21 +58,21 @@ export interface NetzBvh {
 /** Weltnetz + BVH aus einem Netz (rein). Wirft NetzFehler bei leerem oder kaputtem Netz und singulärer Matrix. */
 export function netzBvh(quelle: NetzQuelle, matrix?: Matrix4): NetzBvh {
   const P = quelle.positionen, I = quelle.indizes;
-  if (P.length % 3 !== 0 || I.length % 3 !== 0) throw new NetzFehler("Netz: Positionen bzw. Indizes sind kein Vielfaches von 3");
+  if (P.length % 3 !== 0 || I.length % 3 !== 0) throw new NetzFehler(tr("Netz: Positionen bzw. Indizes sind kein Vielfaches von 3"));
   const nV = P.length / 3, nT = I.length / 3;
-  if (nT === 0) throw new NetzFehler("Das Netz hat keine Dreiecke");
+  if (nT === 0) throw new NetzFehler(tr("Das Netz hat keine Dreiecke"));
   const m = matrix && !istEins(matrix) ? matrix : null;
   if (m && !(m.length === 16 && m.every(Number.isFinite) && Math.abs(m[3]) + Math.abs(m[7]) + Math.abs(m[11]) + Math.abs(m[15] - 1) < 1e-12))
-    throw new NetzFehler("Matrix muss affin sein (16 endliche Werte, letzte Zeile 0 0 0 1)");
+    throw new NetzFehler(tr("Matrix muss affin sein (16 endliche Werte, letzte Zeile 0 0 0 1)"));
   const det = m ? m[0] * (m[5] * m[10] - m[9] * m[6]) - m[4] * (m[1] * m[10] - m[9] * m[2]) + m[8] * (m[1] * m[6] - m[5] * m[2]) : 1;
-  if (!(Math.abs(det) > 1e-12)) throw new NetzFehler("Matrix ist nicht umkehrbar");
+  if (!(Math.abs(det) > 1e-12)) throw new NetzFehler(tr("Matrix ist nicht umkehrbar"));
 
   const pos = new Float32Array(P.length);
   const min: Vec3 = [Infinity, Infinity, Infinity], max: Vec3 = [-Infinity, -Infinity, -Infinity];
   for (let i = 0; i < nV; i++) {
     let x = P[3 * i], y = P[3 * i + 1], z = P[3 * i + 2];
     if (m) [x, y, z] = [m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[2] * x + m[6] * y + m[10] * z + m[14]];
-    if (!Number.isFinite(x + y + z)) throw new NetzFehler(`Netz: Eckpunkt ${i} ist keine Zahl`);
+    if (!Number.isFinite(x + y + z)) throw new NetzFehler(tr`Netz: Eckpunkt ${i} ist keine Zahl`);
     pos[3 * i] = x;
     pos[3 * i + 1] = y;
     pos[3 * i + 2] = z;
@@ -79,7 +80,7 @@ export function netzBvh(quelle: NetzQuelle, matrix?: Matrix4): NetzBvh {
   const idx = new Uint32Array(I.length);
   for (let i = 0; i < I.length; i++) {
     const v = I[i];
-    if (!(Number.isInteger(v) && v >= 0 && v < nV)) throw new NetzFehler(`Netz: Index ${v} verweist auf keinen Eckpunkt`);
+    if (!(Number.isInteger(v) && v >= 0 && v < nV)) throw new NetzFehler(tr`Netz: Index ${v} verweist auf keinen Eckpunkt`);
     idx[i] = v;
   }
   for (let i = 0; i < nV; i++) for (let k = 0; k < 3; k++) {

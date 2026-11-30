@@ -1,56 +1,56 @@
-Formwerk – CAD für den 3D-Druck (https://github.com/LouisBunt/formwerk)
+Formwerk – CAD for 3D printing (https://github.com/LouisBunt/formwerk)
 
-Übernommenes und angepasstes Material Dritter
-=============================================
+Third-party material adopted and adapted
+========================================
 
 SolidCraft (https://github.com/tangency-labs/solidcraft)
 Copyright (c) 2026 SolidCraft contributors.
-Lizenz: MIT OR Apache-2.0 (LICENSE-MIT, LICENSE-APACHE im SolidCraft-Repo).
-Die NOTICE von SolidCraft liegt wörtlich in drittanbieter/solidcraft/NOTICE.upstream (im Paket unter
+License: MIT OR Apache-2.0 (LICENSE-MIT, LICENSE-APACHE in the SolidCraft repo).
+SolidCraft's NOTICE is included verbatim in drittanbieter/solidcraft/NOTICE.upstream (in the package under
 lizenzen/solidcraft/).
 
-  - src/fern/aliase.ts – `naechster` (der nächste erlaubte Schlüssel bei Tippfehlern, Schwelle ⌊Länge/3⌋, mindestens
-    eine Änderung) nach crates/engine/src/schema/check.rs `nearest`.
-  - Ideen ohne übernommenen Code (Fernsteuerung, MCP-Werkzeuge): Stapel mit Rollback und Prüf-Schritten (crates/mcp tools.rs),
-    Messen mit Items (docs/mcp.md), Agenten-Zeiger (ui-egui/src/agent_cursor.rs), Wirkungsklassen der Werkzeuge,
-    Hilfe-Themen im Bündel (skill_reference).
-  - electron/updater.cjs (Auto-Updater, 0.96) – `pruefsummeAusListe` (SHA256SUMS-Zeilen „<hex>  <name>“ bzw.
-    „<hex> *<name>“) nach crates/ui-egui/src/update/install.rs `expected_sha256`; Ideen ohne übernommenen Code: die
-    Prüfung gegen SHA256SUMS wird nie übersprungen, stille Suche beim Start, „Diese Version überspringen“
+  - src/fern/aliase.ts – `naechster` (the nearest allowed key for typos, threshold ⌊length/3⌋, at least one edit)
+    after crates/engine/src/schema/check.rs `nearest`.
+  - Ideas without adopted code (remote control, MCP tools): batches with rollback and check steps (crates/mcp tools.rs),
+    measuring with items (docs/mcp.md), agent pointer (ui-egui/src/agent_cursor.rs), effect classes of the tools,
+    help topics in the bundle (skill_reference).
+  - electron/updater.cjs (auto-updater, 0.96) – `pruefsummeAusListe` (SHA256SUMS lines "<hex>  <name>" or
+    "<hex> *<name>") after crates/ui-egui/src/update/install.rs `expected_sha256`; ideas without adopted code: the
+    check against SHA256SUMS is never skipped, silent check at startup, "Skip this version"
     (crates/ui-egui/src/update.rs).
-  - src/umwandeln/ (0.96 STL → echter Körper) – Ideen ohne übernommenen Code aus crates/kernel/src/mesh_convert.rs
-    `convert_prismatic_mesh` und crates/engine/src/cmd/mesh.rs: geschlossenes, gleichsinniges Netz als Vorbedingung,
-    Dreiecks-Grenze mit klarer Meldung, Toleranz-Bereich, Zylinder nur, wo sie in der Toleranz „zertifiziert“ sind,
-    nichts Stilles bei Unpassendem.
-  - Referenzteile-Prüfung (1.1: scripts/oracle.ts, scripts/oracle/, tests/oracle/) nach tests/oracle/README.md und
-    `cargo xtask oracle` (xtask/src/main.rs `cmd_oracle`): je Fall ein Rezept und die Sollwerte (expected.json →
-    erwartet.json: Quelle, Methode, Körperzahl, Volumen, Fläche, Schwerpunkt, Hülle, Flächenzahl, Vergleichsliste,
-    Toleranzen – dort rel 1e-3 und abs 1e-3 × Hüllendiagonale, bei uns strenger: 1e-6 und 0,01 mm –, bekannte Fehler
-    getrennt gezählt), Oberflächenabstand gegen ein Referenznetz, Export-Roundtrip und ein Bericht als Markdown –
-    eigener Code, kein übernommener. Analytische Sollwerte nach den dortigen Fällen 03, 07, 08, 09, 11, 12, 13, 14,
-    15, 19, 38 und 43 (bei uns Fälle 04, 12, 14, 15, 18, 19, 05, 07, 06, 23, 37 und 38, als Formeln nachgerechnet).
-  - scripts/claim/ (Claim-Bot) und scripts/triage/ (Triage-Bot, `braucht-info`) im Wurzelordner des Repos – portiert
-    und an Formwerk angepasst (deutsche Antworten, Labels, Pfade) nach scripts/claim/claim.js,
-    scripts/triage/triage.js und scripts/triage/needs-info.js samt Tests; scripts/geschuetzt/ nach dem Vorbild von
-    scripts/kernel-paused/kernel-paused.js. Aufbau der Workflows (.github/workflows/claim.yml, triage.yml,
-    geschuetzt.yml) nach SolidCraft .github/workflows/claim.yml, triage.yml, kernel-paused.yml; Gliederung von
-    AGENTS.md, skills/, CONTRIBUTING.md, SECURITY.md und .coderabbit.yaml nach SolidCraft (eigener Text).
+  - src/umwandeln/ (0.96 STL → real solid) – ideas without adopted code from crates/kernel/src/mesh_convert.rs
+    `convert_prismatic_mesh` and crates/engine/src/cmd/mesh.rs: a closed, consistently oriented mesh as a
+    precondition, a triangle limit with a clear message, a tolerance range, cylinders only where they are "certified"
+    within the tolerance, nothing silent when something doesn't fit.
+  - Reference-part check (1.1: scripts/oracle.ts, scripts/oracle/, tests/oracle/) after tests/oracle/README.md and
+    `cargo xtask oracle` (xtask/src/main.rs `cmd_oracle`): per case a recipe and the expected values (expected.json →
+    erwartet.json: source, method, number of solids, volume, area, center of mass, bounding box, number of faces,
+    comparison list, tolerances – there rel 1e-3 and abs 1e-3 × bounding-box diagonal, ours stricter: 1e-6 and
+    0.01 mm –, known failures counted separately), surface distance to a reference mesh, export round trip and a report
+    as Markdown – own code, none adopted. Analytical expected values after the cases 03, 07, 08, 09, 11, 12, 13, 14,
+    15, 19, 38 and 43 there (ours: cases 04, 12, 14, 15, 18, 19, 05, 07, 06, 23, 37 and 38, recalculated as formulas).
+  - scripts/claim/ (claim bot) and scripts/triage/ (triage bot, `braucht-info`) in the repo's root folder – ported and
+    adapted to Formwerk (replies, labels, paths) after scripts/claim/claim.js, scripts/triage/triage.js and
+    scripts/triage/needs-info.js including tests; scripts/geschuetzt/ modeled on scripts/kernel-paused/kernel-paused.js.
+    Structure of the workflows (.github/workflows/claim.yml, triage.yml, geschuetzt.yml) after SolidCraft
+    .github/workflows/claim.yml, triage.yml, kernel-paused.yml; outline of AGENTS.md, skills/, CONTRIBUTING.md,
+    SECURITY.md and .coderabbit.yaml after SolidCraft (own text).
 
-Formwerk selbst
+Formwerk itself
 ===============
 
-Copyright (c) 2026 LouisBunt und Formwerk-Mitwirkende.
-Lizenz: MIT OR Apache-2.0 (LICENSE-MIT, LICENSE-APACHE im Wurzelordner des Repos). Lizenzen der mitgelieferten
-Bibliotheken Dritter (u. a. OpenCascade, LGPL-2.1 mit Ausnahme) bleiben unberührt; siehe im Paket unter lizenzen/:
-DRITTANBIETER.txt (npm-Bausteine, beim Paketieren gesammelt), DRITTANBIETER-RUST-NATIV.txt (Rust-Bausteine des
-Skizzen-Lösers und die nativen Abhängigkeiten des Kerns, im Repo unter drittanbieter/) sowie die Ordner opencascade/
-und solidcraft/ (im Repo unter drittanbieter/).
+Copyright (c) 2026 LouisBunt and Formwerk contributors.
+License: MIT OR Apache-2.0 (LICENSE-MIT, LICENSE-APACHE in the repo's root folder). The licenses of the bundled
+third-party libraries (among them OpenCascade, LGPL-2.1 with exception) remain unaffected; see in the package under
+lizenzen/: DRITTANBIETER.txt (npm components, collected during packaging), DRITTANBIETER-RUST-NATIV.txt (Rust
+components of the sketch solver and the native dependencies of the kernel, in the repo under drittanbieter/) and the
+folders opencascade/ and solidcraft/ (in the repo under drittanbieter/).
 
-Testdaten (scripts/daten/, tests/): eigene Entwürfe des Autors und von Formwerk selbst erzeugte Dateien (Erzeugungs-
-skripte liegen daneben, wo es sie gibt; die Dateien unter scripts/daten/0.8/ entstanden mit Formwerk 0.8), sofern eine
-Datei nichts anderes vermerkt – unter derselben Lizenz wie Formwerk.
+Test data (scripts/daten/, tests/): the author's own designs and files generated by Formwerk itself (generation scripts
+sit next to them where they exist; the files under scripts/daten/0.8/ were made with Formwerk 0.8), unless a file says
+otherwise – under the same license as Formwerk.
 
-Schriftzug (src/stil/bild/wortmarke.svg): Glyphen-Umrisse aus Sedgwick Ave Display (Copyright 2017 The Sedgwick Ave
-Project Authors, https://github.com/googlefonts/sedgwickave, SIL Open Font License 1.1, npm-Paket
-@fontsource/sedgwick-ave-display), mit scripts/wortmarke-svg.py zu Pfaden gewandelt; Lizenztext in
-src/stil/bild/wortmarke-schrift-LIZENZ.txt. Die Schriftdatei selbst liegt dem Schriftzug nicht bei.
+Lettering (src/stil/bild/wortmarke.svg): glyph outlines from Sedgwick Ave Display (Copyright 2017 The Sedgwick Ave
+Project Authors, https://github.com/googlefonts/sedgwickave, SIL Open Font License 1.1, npm package
+@fontsource/sedgwick-ave-display), converted to paths with scripts/wortmarke-svg.py; license text in
+src/stil/bild/wortmarke-schrift-LIZENZ.txt. The font file itself is not included with the lettering.

@@ -11,14 +11,15 @@ import { anleitungFuer } from "../../befehle/anleitungen.ts";
 import { type Befehl, KATEGORIEN, normal } from "../../befehle/register.ts";
 import type { Belegung, Ebene } from "../../befehle/tasten.ts";
 import { THEMA_ZWECK, THEMEN } from "../../fern/hilfe-themen.ts";
+import { tr } from "../../sprache/sprache.ts";
 
 export type AbschnittId = "erste-schritte" | "werkzeuge" | "tasten" | "drucken" | "fern";
 export const ABSCHNITTE: readonly { id: AbschnittId; name: string }[] = [
-  { id: "erste-schritte", name: "Erste Schritte" },
-  { id: "werkzeuge", name: "Werkzeuge" },
-  { id: "tasten", name: "Tastenkürzel" },
-  { id: "drucken", name: "Drucken" },
-  { id: "fern", name: "Fernsteuerung/MCP" },
+  { id: "erste-schritte", name: tr("Erste Schritte") },
+  { id: "werkzeuge", name: tr("Werkzeuge") },
+  { id: "tasten", name: tr("Tastenkürzel") },
+  { id: "drucken", name: tr("Drucken") },
+  { id: "fern", name: tr("Fernsteuerung/MCP") },
 ];
 
 export interface HilfeEintrag {
@@ -40,37 +41,37 @@ export interface HilfeEintrag {
 
 // Namen der Tasten-Aktionen ohne Katalog-Eintrag (app/tastatur.ts AKTIONEN, Befehls-Ebene des Rahmens)
 export const AKTION_NAMEN: Readonly<Record<string, string>> = Object.freeze({
-  "befehle.suchen": "Befehlssuche",
-  "befehle.letztenWiederholen": "Letzten Befehl wiederholen",
-  "auswahl.modusKoerper": "Auswahl: Körper",
-  "auswahl.modusFlaeche": "Auswahl: Fläche",
-  "auswahl.modusKante": "Auswahl: Kante",
-  "auswahl.modusKurve": "Auswahl: Kurve",
-  "auswahl.alles": "Alles auswählen",
-  "auswahl.aufheben": "Auswahl aufheben",
-  "ansicht.aufAuswahl": "Auswahl zeigen",
-  "ansicht.ausblenden": "Ausblenden",
-  "ansicht.allesEinblenden": "Alles einblenden",
-  "ansicht.vorne": "Ansicht vorne",
-  "ansicht.oben": "Ansicht oben",
-  "ansicht.rechts": "Ansicht rechts",
-  "ansicht.iso": "Ansicht iso",
-  "ansicht.orthoPerspektive": "Ortho/Perspektive",
-  "ansicht.vollbild": "Vollbild",
-  "app.beenden": "Beenden",
-  "app.einstellungen": "Einstellungen",
-  "hilfe.zeigen": "Hilfe",
-  "bearbeiten.kopieren": "Kopieren",
-  "bearbeiten.einfuegen": "Einfügen",
-  "befehl.bestaetigen": "Bestätigen (OK)",
-  "befehl.abbrechen": "Abbrechen",
-  "befehl.naechstesFeld": "Nächstes Feld",
-  "befehl.achseX": "Achse X sperren",
-  "befehl.achseY": "Achse Y sperren",
-  "befehl.achseZ": "Achse Z sperren",
+  "befehle.suchen": tr("Befehlssuche"),
+  "befehle.letztenWiederholen": tr("Letzten Befehl wiederholen"),
+  "auswahl.modusKoerper": tr("Auswahl: Körper"),
+  "auswahl.modusFlaeche": tr("Auswahl: Fläche"),
+  "auswahl.modusKante": tr("Auswahl: Kante"),
+  "auswahl.modusKurve": tr("Auswahl: Kurve"),
+  "auswahl.alles": tr("Alles auswählen"),
+  "auswahl.aufheben": tr("Auswahl aufheben"),
+  "ansicht.aufAuswahl": tr("Auswahl zeigen"),
+  "ansicht.ausblenden": tr("Ausblenden"),
+  "ansicht.allesEinblenden": tr("Alles einblenden"),
+  "ansicht.vorne": tr("Ansicht vorne"),
+  "ansicht.oben": tr("Ansicht oben"),
+  "ansicht.rechts": tr("Ansicht rechts"),
+  "ansicht.iso": tr("Ansicht iso"),
+  "ansicht.orthoPerspektive": tr("Ortho/Perspektive"),
+  "ansicht.vollbild": tr("Vollbild"),
+  "app.beenden": tr("Beenden"),
+  "app.einstellungen": tr("Einstellungen"),
+  "hilfe.zeigen": tr("Hilfe"),
+  "bearbeiten.kopieren": tr("Kopieren"),
+  "bearbeiten.einfuegen": tr("Einfügen"),
+  "befehl.bestaetigen": tr("Bestätigen (OK)"),
+  "befehl.abbrechen": tr("Abbrechen"),
+  "befehl.naechstesFeld": tr("Nächstes Feld"),
+  "befehl.achseX": tr("Achse X sperren"),
+  "befehl.achseY": tr("Achse Y sperren"),
+  "befehl.achseZ": tr("Achse Z sperren"),
 });
 
-export const EBENE_NAMEN: Readonly<Record<Ebene, string>> = Object.freeze({ global: "Immer", ansicht: "Ohne laufenden Befehl", befehl: "Während eines Befehls" });
+export const EBENE_NAMEN: Readonly<Record<Ebene, string>> = Object.freeze({ global: tr("Immer"), ansicht: tr("Ohne laufenden Befehl"), befehl: tr("Während eines Befehls") });
 const EBENEN: readonly Ebene[] = ["global", "ansicht", "befehl"];
 
 export const aktionName = (id: string, finden: (id: string) => Befehl | undefined) => finden(id)?.name ?? AKTION_NAMEN[id] ?? id;
@@ -129,41 +130,41 @@ export const textFlach = (text: string, taste: (id: string) => string, name: (id
 function ersteSchritte(maus: string): HilfeEintrag[] {
   const e = (id: string, titel: string, text: string, rest: Partial<HilfeEintrag> = {}): HilfeEintrag => ({ id: `erste:${id}`, abschnitt: "erste-schritte", titel, text, ...rest });
   return [
-    e("aufbau", "So ist Formwerk aufgebaut", "Oben suchst du Befehle und findest die Werkzeuge, links stehen deine Teile, rechts die Eigenschaften der Auswahl. In der Mitte liegt das Modell auf einem endlosen Raster: ein Kästchen ist 1 cm. Die Anordnung wählst du unter Einstellungen → Aussehen.", { suchbegriffe: ["oberfläche", "layout", "anordnung", "raster", "teileliste", "szenenbaum"] }),
-    e("suche", "Befehl suchen", "{befehle.suchen} öffnet die Befehlssuche. Tipp einfach, was du vorhast – „Rechteck“, „Loch M3“, auch englisch wie „box“. Enter startet den Befehl, Esc schließt die Suche.", { suchbegriffe: ["suche", "befehl", "palette", "finden"] }),
-    e("ansicht", "Ansicht bewegen", `Maus: ${maus}. {ansicht.alles} zeigt alles, {ansicht.aufAuswahl} holt die Auswahl heran, {ansicht.iso} {ansicht.vorne} {ansicht.oben} sind die Standardansichten.`, { suchbegriffe: ["drehen", "zoomen", "kamera", "maus", "navigation"] }),
-    e("erstes-teil", "Das erste Teil", "Zeichne ein Rechteck auf den Boden: erste Ecke klicken, zweite Ecke klicken – oder gleich die Maße tippen („40 20“) und Enter. Dann die Fläche hochziehen ({koerper.hochziehen}): Höhe tippen, Enter. Fertige Teile wie Quader, Gehäuse oder Gridfinity-Behälter findest du unter „Fertige Teile“ (Werkstatt: „Erzeuger“) und in der Suche.", { suchbegriffe: ["anfangen", "start", "rechteck", "hochziehen", "push pull", "quader"] }),
-    e("buchstaben", "Die Buchstaben neben den Einstellungen", "Neben vielen Einstellungen in den Karten steht ein Buchstabe, auch unter „Mehr“ beim Speichern für den Slicer (zum Beispiel F oder W). Das ist eine Abkürzung für die Tastatur: Tippst du ihn, solange du nicht in einem Feld schreibst, wählt er die Einstellung; bei einer Gruppe schaltet er zur nächsten Möglichkeit, mit Umschalt zur vorigen. Du kommst auch ohne sie ans Ziel – jede Einstellung lässt sich anklicken.", { suchbegriffe: ["buchstabe", "taste", "mehr", "kürzel", "abkürzung", "einstellung", "karte"] }),
-    e("masse-aendern", "Maße eines Teils später ändern", "Quader, Zylinder, Gehäuse, Drehknopf und die anderen fertigen Teile merken sich ihre Maße. Klick das Teil an und drück {erzeuger.bearbeiten} oder doppelklick es in der Liste „Deine Teile“ (Werkstatt: „Szene“): dann änderst du Breite, Tiefe, Höhe und die übrigen Einstellungen, und das Teil wird neu gebaut.", { suchbegriffe: ["maße ändern", "größe ändern", "einstellungen", "parameter", "erzeuger", "doppelklick", "nachträglich"] }),
-    e("uebung", "Übung: Dein erstes Teil", "Mach mit: Quader bauen, ein Loch bohren, für den Slicer speichern. Die Übung zeigt dir, wo du klicken musst, und wartet, bis du jeden Schritt selbst gemacht hast.", { aktion: "uebung", suchbegriffe: ["übung", "üben", "lernen", "anfänger", "tutorial", "mitmachen"] }),
-    e("auswahl", "Auswählen", "Klick wählt, ⇧ nimmt dazu, Strg nimmt weg, Ziehen wählt im Rechteck. {auswahl.modusKoerper} {auswahl.modusFlaeche} {auswahl.modusKante} {auswahl.modusKurve} schalten auf Körper, Fläche, Kante oder Kurve. {auswahl.aufheben} hebt die Auswahl auf.", { suchbegriffe: ["wählen", "markieren", "fläche", "kante"] }),
-    e("zahlen", "Zahlen tippen", "Läuft ein Werkzeug, gehen getippte Zahlen direkt in sein Feld – ohne vorher hineinzuklicken. {befehl.naechstesFeld} springt ins nächste Feld, {befehl.bestaetigen} übernimmt, {befehl.abbrechen} bricht ab. Beim Verschieben sperren {befehl.achseX} {befehl.achseY} {befehl.achseZ} die Achse.", { suchbegriffe: ["maß", "eingabe", "wert", "genau", "exakt"] }),
-    e("verlauf", "Rückgängig und Speichern", "{bearbeiten.rueckgaengig} nimmt den letzten Schritt zurück, {bearbeiten.wiederholen} holt ihn wieder. {datei.speichern} speichert das Projekt als 3MF – zum Weiterbearbeiten, mit allen Einstellungen deiner Teile. Die Datei für den Slicer ist etwas anderes: die schreibt der Export, in „Geführt“ der Knopf „Für den Slicer speichern“, sonst „Exportieren“ ({datei.exportieren}). Autosave sichert zusätzlich alle paar Minuten im Nutzerordner.", { suchbegriffe: ["undo", "zurück", "sichern", "save"] }),
-    e("tour", "Einführung", "Die kurze Tour zeigt dir in sechs Schritten die wichtigsten Stellen: Suche, Zeichnen, Hochziehen, Teileliste, Export und diese Hilfe.", { aktion: "tour", suchbegriffe: ["tour", "einführung", "rundgang", "intro"] }),
+    e("aufbau", tr("So ist Formwerk aufgebaut"), tr("Oben suchst du Befehle und findest die Werkzeuge, links stehen deine Teile, rechts die Eigenschaften der Auswahl. In der Mitte liegt das Modell auf einem endlosen Raster: ein Kästchen ist 1 cm. Die Anordnung wählst du unter Einstellungen → Aussehen."), { suchbegriffe: ["oberfläche", "layout", "anordnung", "raster", "teileliste", "szenenbaum"] }),
+    e("suche", tr("Befehl suchen"), tr("{befehle.suchen} öffnet die Befehlssuche. Tipp einfach, was du vorhast – „Rechteck“, „Loch M3“, auch englisch wie „box“. Enter startet den Befehl, Esc schließt die Suche."), { suchbegriffe: ["suche", "befehl", "palette", "finden"] }),
+    e("ansicht", tr("Ansicht bewegen"), tr`Maus: ${maus}. {ansicht.alles} zeigt alles, {ansicht.aufAuswahl} holt die Auswahl heran, {ansicht.iso} {ansicht.vorne} {ansicht.oben} sind die Standardansichten.`, { suchbegriffe: ["drehen", "zoomen", "kamera", "maus", "navigation"] }),
+    e("erstes-teil", tr("Das erste Teil"), tr("Zeichne ein Rechteck auf den Boden: erste Ecke klicken, zweite Ecke klicken – oder gleich die Maße tippen („40 20“) und Enter. Dann die Fläche hochziehen ({koerper.hochziehen}): Höhe tippen, Enter. Fertige Teile wie Quader, Gehäuse oder Gridfinity-Behälter findest du unter „Fertige Teile“ (Werkstatt: „Erzeuger“) und in der Suche."), { suchbegriffe: ["anfangen", "start", "rechteck", "hochziehen", "push pull", "quader"] }),
+    e("buchstaben", tr("Die Buchstaben neben den Einstellungen"), tr("Neben vielen Einstellungen in den Karten steht ein Buchstabe, auch unter „Mehr“ beim Speichern für den Slicer (zum Beispiel F oder W). Das ist eine Abkürzung für die Tastatur: Tippst du ihn, solange du nicht in einem Feld schreibst, wählt er die Einstellung; bei einer Gruppe schaltet er zur nächsten Möglichkeit, mit Umschalt zur vorigen. Du kommst auch ohne sie ans Ziel – jede Einstellung lässt sich anklicken."), { suchbegriffe: ["buchstabe", "taste", "mehr", "kürzel", "abkürzung", "einstellung", "karte"] }),
+    e("masse-aendern", tr("Maße eines Teils später ändern"), tr("Quader, Zylinder, Gehäuse, Drehknopf und die anderen fertigen Teile merken sich ihre Maße. Klick das Teil an und drück {erzeuger.bearbeiten} oder doppelklick es in der Liste „Deine Teile“ (Werkstatt: „Szene“): dann änderst du Breite, Tiefe, Höhe und die übrigen Einstellungen, und das Teil wird neu gebaut."), { suchbegriffe: ["maße ändern", "größe ändern", "einstellungen", "parameter", "erzeuger", "doppelklick", "nachträglich"] }),
+    e("uebung", tr("Übung: Dein erstes Teil"), tr("Mach mit: Quader bauen, ein Loch bohren, für den Slicer speichern. Die Übung zeigt dir, wo du klicken musst, und wartet, bis du jeden Schritt selbst gemacht hast."), { aktion: "uebung", suchbegriffe: ["übung", "üben", "lernen", "anfänger", "tutorial", "mitmachen"] }),
+    e("auswahl", tr("Auswählen"), tr("Klick wählt, ⇧ nimmt dazu, Strg nimmt weg, Ziehen wählt im Rechteck. {auswahl.modusKoerper} {auswahl.modusFlaeche} {auswahl.modusKante} {auswahl.modusKurve} schalten auf Körper, Fläche, Kante oder Kurve. {auswahl.aufheben} hebt die Auswahl auf."), { suchbegriffe: ["wählen", "markieren", "fläche", "kante"] }),
+    e("zahlen", tr("Zahlen tippen"), tr("Läuft ein Werkzeug, gehen getippte Zahlen direkt in sein Feld – ohne vorher hineinzuklicken. {befehl.naechstesFeld} springt ins nächste Feld, {befehl.bestaetigen} übernimmt, {befehl.abbrechen} bricht ab. Beim Verschieben sperren {befehl.achseX} {befehl.achseY} {befehl.achseZ} die Achse."), { suchbegriffe: ["maß", "eingabe", "wert", "genau", "exakt"] }),
+    e("verlauf", tr("Rückgängig und Speichern"), tr("{bearbeiten.rueckgaengig} nimmt den letzten Schritt zurück, {bearbeiten.wiederholen} holt ihn wieder. {datei.speichern} speichert das Projekt als 3MF – zum Weiterbearbeiten, mit allen Einstellungen deiner Teile. Die Datei für den Slicer ist etwas anderes: die schreibt der Export, in „Geführt“ der Knopf „Für den Slicer speichern“, sonst „Exportieren“ ({datei.exportieren}). Autosave sichert zusätzlich alle paar Minuten im Nutzerordner."), { suchbegriffe: ["undo", "zurück", "sichern", "save"] }),
+    e("tour", tr("Einführung"), tr("Die kurze Tour zeigt dir in sechs Schritten die wichtigsten Stellen: Suche, Zeichnen, Hochziehen, Teileliste, Export und diese Hilfe."), { aktion: "tour", suchbegriffe: ["tour", "einführung", "rundgang", "intro"] }),
   ];
 }
 
 function drucken(): HilfeEintrag[] {
   const e = (id: string, titel: string, text: string, rest: Partial<HilfeEintrag> = {}): HilfeEintrag => ({ id: `drucken:${id}`, abschnitt: "drucken", titel, text, ...rest });
   return [
-    e("export", "Für den Slicer speichern", "Der große Knopf rechts unten heißt in „Geführt“ „Für den Slicer speichern“: Eine Karte fragt, wohin die 3MF-Datei mit allen sichtbaren Teilen soll; was du sonst einstellen kannst, steht unter „Mehr“. In den anderen Anordnungen heißt er „Exportieren“ ({datei.exportieren}) und fragt nach dem Format. 3MF ist für Slicer die beste Wahl (Millimeter, je Teil ein Objekt), STL geht überall. Ohne Auswahl gehen alle sichtbaren Teile mit, bei denen „Im Export“ an ist. Das Projekt (zum Weiterbearbeiten) und die Datei für den Slicer (zum Drucken) sind zweierlei: {datei.speichern} sichert das Projekt, der Export schreibt die Druckdatei.", { befehl: "datei.exportieren", suchbegriffe: ["slicer", "stl", "3mf", "orca", "prusa", "export"] }),
-    e("drucker", "Kein Drucker eingestellt", "Formwerk kennt keinen Drucker: Maße gelten genau so, wie du sie eingibst. Spiel und Passungen (Loch +0,2 mm, Spiel 0,2 mm …) sind normale Felder mit Startwert. Gleicht dein Slicer schon etwas aus, stell das Feld auf 0.", { suchbegriffe: ["passung", "toleranz", "spiel", "zugabe", "düse"] }),
-    e("flach", "Flach aufs Bett", "{transform.aufBett} legt die Auswahl auf den Boden (Z = 0). Im Export legt „Flach legen“ (l) jedes Teil auf seine größte Fläche – die Szene bleibt dabei, wie sie ist.", { befehl: "transform.aufBett", suchbegriffe: ["bett", "boden", "auflegen", "drucklage"] }),
-    e("feinheit", "Glatte Rundungen", "Netzformate (3MF, STL, OBJ …) gehen in „normal“, „fein“ oder „sehr fein“ hinaus (n im Export). Feiner heißt glattere Rundungen und größere Dateien.", { suchbegriffe: ["auflösung", "facetten", "fein", "qualität"] }),
-    e("gross", "Zu groß fürs Bett", "Der STL-Zerleger schneidet ein großes Teil in Stücke, die ins Bett passen, mit Dübellöchern an den Schnittflächen. Lange, flache Teile wie ein Schwert teilt er auf Wunsch zusätzlich in der Mittelebene – beide Hälften liegen flach, die Fugen sind versetzt wie bei einer Mauer, ein Stab läuft durch alle Fugen. Die Armierung zieht einen Kanal für einen Stab durch mehrere Teile.", { befehl: "druck.zerleger", suchbegriffe: ["zerlegen", "teilen", "dübel", "armierung", "cosplay", "mittelebene", "schwert", "passstift"] }),
-    e("pause", "Einlagen und Pausen", "Hat ein Teil Einlagen (Magnet, Mutter), nennt der Export die Höhe, bei der der Slicer anhalten soll („Pause bei Z 7,6 mm“). Die Pause selbst stellst du im Slicer ein.", { suchbegriffe: ["magnet", "mutter", "einlage", "pause", "farbwechsel"] }),
+    e("export", tr("Für den Slicer speichern"), tr("Der große Knopf rechts unten heißt in „Geführt“ „Für den Slicer speichern“: Eine Karte fragt, wohin die 3MF-Datei mit allen sichtbaren Teilen soll; was du sonst einstellen kannst, steht unter „Mehr“. In den anderen Anordnungen heißt er „Exportieren“ ({datei.exportieren}) und fragt nach dem Format. 3MF ist für Slicer die beste Wahl (Millimeter, je Teil ein Objekt), STL geht überall. Ohne Auswahl gehen alle sichtbaren Teile mit, bei denen „Im Export“ an ist. Das Projekt (zum Weiterbearbeiten) und die Datei für den Slicer (zum Drucken) sind zweierlei: {datei.speichern} sichert das Projekt, der Export schreibt die Druckdatei."), { befehl: "datei.exportieren", suchbegriffe: ["slicer", "stl", "3mf", "orca", "prusa", "export"] }),
+    e("drucker", tr("Kein Drucker eingestellt"), tr("Formwerk kennt keinen Drucker: Maße gelten genau so, wie du sie eingibst. Spiel und Passungen (Loch +0,2 mm, Spiel 0,2 mm …) sind normale Felder mit Startwert. Gleicht dein Slicer schon etwas aus, stell das Feld auf 0."), { suchbegriffe: ["passung", "toleranz", "spiel", "zugabe", "düse"] }),
+    e("flach", tr("Flach aufs Bett"), tr("{transform.aufBett} legt die Auswahl auf den Boden (Z = 0). Im Export legt „Flach legen“ (l) jedes Teil auf seine größte Fläche – die Szene bleibt dabei, wie sie ist."), { befehl: "transform.aufBett", suchbegriffe: ["bett", "boden", "auflegen", "drucklage"] }),
+    e("feinheit", tr("Glatte Rundungen"), tr("Netzformate (3MF, STL, OBJ …) gehen in „normal“, „fein“ oder „sehr fein“ hinaus (n im Export). Feiner heißt glattere Rundungen und größere Dateien."), { suchbegriffe: ["auflösung", "facetten", "fein", "qualität"] }),
+    e("gross", tr("Zu groß fürs Bett"), tr("Der STL-Zerleger schneidet ein großes Teil in Stücke, die ins Bett passen, mit Dübellöchern an den Schnittflächen. Lange, flache Teile wie ein Schwert teilt er auf Wunsch zusätzlich in der Mittelebene – beide Hälften liegen flach, die Fugen sind versetzt wie bei einer Mauer, ein Stab läuft durch alle Fugen. Die Armierung zieht einen Kanal für einen Stab durch mehrere Teile."), { befehl: "druck.zerleger", suchbegriffe: ["zerlegen", "teilen", "dübel", "armierung", "cosplay", "mittelebene", "schwert", "passstift"] }),
+    e("pause", tr("Einlagen und Pausen"), tr("Hat ein Teil Einlagen (Magnet, Mutter), nennt der Export die Höhe, bei der der Slicer anhalten soll („Pause bei Z 7,6 mm“). Die Pause selbst stellst du im Slicer ein."), { suchbegriffe: ["magnet", "mutter", "einlage", "pause", "farbwechsel"] }),
   ];
 }
 
 function fernsteuerung(): HilfeEintrag[] {
   const e = (id: string, titel: string, text: string, rest: Partial<HilfeEintrag> = {}): HilfeEintrag => ({ id: `fern:${id}`, abschnitt: "fern", titel, text, ...rest });
   return [
-    e("was", "Was ist das?", "Claude Code, Codex oder dein Terminal können Formwerk bedienen – mit denselben Befehlen und Fragen wie Maus und Tastatur, nur ohne Klicks. Sie arbeiten in deinem offenen Fenster, und du siehst live zu.", { suchbegriffe: ["mcp", "claude", "codex", "ki", "agent", "fern"] }),
-    e("vorrang", "Du hast Vorrang", "Bedient ein Client einen Befehl, steht „⌁ ferngesteuert“ in der Leiste. Esc bricht ihn ab; die Ansicht kannst du dabei weiter drehen. Ein Klick oder eine Taste von dir hält die KI an, bis du „Weiter“ drückst.", { suchbegriffe: ["abbrechen", "stopp", "esc", "vorrang"] }),
-    e("live", "Live-Leiste und Zeiger", "Arbeitet Claude in deinem Fenster, fährt ein violetter Zeiger zum Werkzeug, und unten zeigt die Leiste „Claude arbeitet: …“ mit Pause, Stopp, Tempo und den Schritten – jeder mit ↶ „bis hier zurück“.", { suchbegriffe: ["live", "zeiger", "pause", "tempo"] }),
-    e("terminal", "Terminal", "formwerk-cli status zeigt die Verbindung, formwerk-cli befehle quader die Befehle mit Beispielen, formwerk-cli einrichten den MCP-Eintrag für Claude Code und Codex (ändert nichts).", { suchbegriffe: ["cli", "terminal", "formwerk-cli", "einrichten"] }),
-    e("status", "Wer ist verbunden?", "Die Statusleiste zeigt verbundene Clients (⌁). Die Verbindung läuft nur über einen Socket für deinen Nutzer, ohne Netzwerk-Port; FORMWERK_FERN=0 schaltet sie ab.", { suchbegriffe: ["socket", "verbindung", "sicherheit", "abschalten"] }),
-    e("themen", "Hilfe-Themen für KI-Agenten", `Agenten lesen über formwerk_hilfe eigene Leitfäden: ${THEMEN.map((t) => `${t} (${THEMA_ZWECK[t]})`).join(" · ")}.`, { suchbegriffe: ["formwerk_hilfe", "thema", "leitfaden"] }),
+    e("was", tr("Was ist das?"), tr("Claude Code, Codex oder dein Terminal können Formwerk bedienen – mit denselben Befehlen und Fragen wie Maus und Tastatur, nur ohne Klicks. Sie arbeiten in deinem offenen Fenster, und du siehst live zu."), { suchbegriffe: ["mcp", "claude", "codex", "ki", "agent", "fern"] }),
+    e("vorrang", tr("Du hast Vorrang"), tr("Bedient ein Client einen Befehl, steht „⌁ ferngesteuert“ in der Leiste. Esc bricht ihn ab; die Ansicht kannst du dabei weiter drehen. Ein Klick oder eine Taste von dir hält die KI an, bis du „Weiter“ drückst."), { suchbegriffe: ["abbrechen", "stopp", "esc", "vorrang"] }),
+    e("live", tr("Live-Leiste und Zeiger"), tr("Arbeitet Claude in deinem Fenster, fährt ein violetter Zeiger zum Werkzeug, und unten zeigt die Leiste „Claude arbeitet: …“ mit Pause, Stopp, Tempo und den Schritten – jeder mit ↶ „bis hier zurück“."), { suchbegriffe: ["live", "zeiger", "pause", "tempo"] }),
+    e("terminal", tr("Terminal"), tr("formwerk-cli status zeigt die Verbindung, formwerk-cli befehle quader die Befehle mit Beispielen, formwerk-cli einrichten den MCP-Eintrag für Claude Code und Codex (ändert nichts)."), { suchbegriffe: ["cli", "terminal", "formwerk-cli", "einrichten"] }),
+    e("status", tr("Wer ist verbunden?"), tr("Die Statusleiste zeigt verbundene Clients (⌁). Die Verbindung läuft nur über einen Socket für deinen Nutzer, ohne Netzwerk-Port; FORMWERK_FERN=0 schaltet sie ab."), { suchbegriffe: ["socket", "verbindung", "sicherheit", "abschalten"] }),
+    e("themen", tr("Hilfe-Themen für KI-Agenten"), tr`Agenten lesen über formwerk_hilfe eigene Leitfäden: ${THEMEN.map((t) => `${t} (${THEMA_ZWECK[t]})`).join(" · ")}.`, { suchbegriffe: ["formwerk_hilfe", "thema", "leitfaden"] }),
   ];
 }
 

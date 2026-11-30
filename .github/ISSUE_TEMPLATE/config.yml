@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
-  - name: Sicherheitslücke melden
+  - name: Report a security vulnerability
     url: https://github.com/LouisBunt/formwerk/security/advisories/new
-    about: Bitte privat melden, nicht als öffentliches Issue (siehe SECURITY.md).
-  - name: Fragen & Hilfe
+    about: Please report it privately, not as a public issue (see SECURITY.md).
+  - name: Questions & help
     url: https://github.com/LouisBunt/formwerk/discussions
-    about: Fragen zur Bedienung, Ideen und Austausch gehören in die Diskussionen, nicht in ein Issue.
+    about: Questions about using Formwerk, ideas and discussion belong in Discussions, not in an issue.

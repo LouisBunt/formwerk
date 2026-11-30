@@ -35,6 +35,7 @@ import { mitObjekt, ohneObjekte, type Szene, type SzObjekt, type Zustand } from 
 import { anwenden, einheit, invers, kreuz, laenge, mal, matMal, minus, plus, punkt, richtungAnwenden } from "./mathe.ts";
 import { ankerNachfuehren, ankerPunkt, infoJetzt } from "./punktanker.ts";
 import { sicherFreigeben, type TeilCache, type Werkzeug, Werkzeugbau, werkzeugBauen, werkzeugbauFuer } from "./werkzeugbau.ts";
+import { komma, tr } from "../sprache/sprache.ts";
 
 type Koerper = Extract<SzObjekt, { art: "koerper" }>;
 type Historie = TagHistorie | null | undefined;
@@ -161,8 +162,8 @@ export function masseNachfuehren(s: Szene, id: string, historien: readonly Histo
     if (ziele.some((z, i) => z !== m.ziele[i])) szene = mitObjekt(szene, { ...m, ziele });
   }
   if (weg.length) szene = ohneObjekte(szene, weg);
-  const hinweise = weg.length ? [`${weg.length === 1 ? "Ein Maß" : `${weg.length} Maße`} auf geänderten Flächen entfernt`] : [];
-  if (verloren.length) hinweise.push(`${verloren.map((n) => `„${n}“`).join(", ")}: Bezugspunkt verloren – das Maß bleibt an der letzten Stelle`);
+  const hinweise = weg.length ? [tr`${weg.length === 1 ? tr("Ein Maß") : tr`${weg.length} Maße`} auf geänderten Flächen entfernt`] : [];
+  if (verloren.length) hinweise.push(tr`${verloren.map((n) => `„${n}“`).join(", ")}: Bezugspunkt verloren – das Maß bleibt an der letzten Stelle`);
   return { szene, hinweise };
 }
 
@@ -170,7 +171,7 @@ export function masseNachfuehren(s: Szene, id: string, historien: readonly Histo
 // Tags nachführen – eine Ebene, deren Fläche wegfällt, verwaist (die Lage friert der Haken in uebernehmen ein)
 export function geometrieErsetzen(s: Szene, id: string, neu: NeueGeometrie): { szene: Szene; hinweise: string[] } {
   const o = s.objekte.get(id);
-  if (o?.art !== "koerper") throw new Error(`Objekt ${id} ist kein Körper`);
+  if (o?.art !== "koerper") throw new Error(tr`Objekt ${id} ist kein Körper`);
   // Boolean in Weltlage (neue Platzierung): gespeicherte Punkte der Maße von der alten in die neue körperlokale Lage
   const umrechnen = neu.platzierung && !gleich(neu.platzierung, o.platzierung) ? matMal(invers(neu.platzierung), o.platzierung) : undefined;
   const m = masseNachfuehren(mitObjekt(s, flach(o, neu)), id, neu.historien ?? [], o.handle, umrechnen);
@@ -214,7 +215,7 @@ export interface MerkmalArt {
 
 const arten = new Map<string, MerkmalArt>();
 export function merkmalArtAnmelden(a: MerkmalArt): void {
-  if (arten.has(a.art)) throw new Error(`Merkmal-Art doppelt angemeldet: ${a.art}`);
+  if (arten.has(a.art)) throw new Error(tr`Merkmal-Art doppelt angemeldet: ${a.art}`);
   arten.set(a.art, a);
 }
 export const merkmalArtAbmelden = (art: string): void => void arten.delete(art); // Plugins beim Abmelden, Tests
@@ -226,8 +227,8 @@ export function merkmaleSperre(o: SzObjekt): { ok: false; sperre: "merkmale"; gr
   if (o.art !== "koerper") return null;
   for (const m of o.merkmale ?? []) {
     const a = arten.get(m.art);
-    if (!a) return { ok: false, sperre: "merkmale", grund: `„${o.name}“ trägt ein Merkmal „${m.art}“, das diese Formwerk-Version nicht nachrechnen kann – nur Rückgängig` };
-    if (m.version > (a.version ?? 1)) return { ok: false, sperre: "merkmale", grund: `„${o.name}“: Merkmal „${m.art}“ v${m.version} mit neuerer Formwerk-Version erstellt – nur lesbar` };
+    if (!a) return { ok: false, sperre: "merkmale", grund: tr`„${o.name}“ trägt ein Merkmal „${m.art}“, das diese Formwerk-Version nicht nachrechnen kann – nur Rückgängig` };
+    if (m.version > (a.version ?? 1)) return { ok: false, sperre: "merkmale", grund: tr`„${o.name}“: Merkmal „${m.art}“ v${m.version} mit neuerer Formwerk-Version erstellt – nur lesbar` };
   }
   return null;
 }
@@ -294,35 +295,35 @@ export interface NachrechnenErgebnis {
   hinweise: string[];
 }
 
-const zahl = (v: number) => String(Math.round(v * 1000) / 1000).replace(".", ",");
+const zahl = (v: number) => komma(String(Math.round(v * 1000) / 1000));
 
 type Pruefung = { ok: true; bezug: Bezug } | { ok: false; grund: string };
 
 // Anker gegen den neuen Bau: Rolle da, Fläche eben mit der Rahmen-Normale, Punkt auf der (begrenzten) Fläche
 async function ankerPruefen(kern: KernV2, basis: Handle, info: () => Promise<Info>, a: Anker, bezuege: readonly Bezug[], signal?: AbortSignal): Promise<Pruefung> {
   const kandidaten = bezuege.filter((b) => b.rolle === a.bezug);
-  if (!kandidaten.length) return { ok: false, grund: `Bezug „${a.bezug}“ fehlt` };
-  let grund = `Fläche „${a.bezug}“ fehlt`;
+  if (!kandidaten.length) return { ok: false, grund: tr`Bezug „${a.bezug}“ fehlt` };
+  let grund = tr`Fläche „${a.bezug}“ fehlt`;
   for (const b of kandidaten) {
     if (!rahmenGueltig(b.rahmen)) {
-      grund = `Rahmen von „${a.bezug}“ ist ungültig`;
+      grund = tr`Rahmen von „${a.bezug}“ ist ungültig`;
       continue;
     }
     const n = rahmenNormale(b.rahmen);
     const f = (await info()).flaechen.find((x) => x.tag === b.tag);
     if (!f) continue;
     if (f.typ !== "eben" || !f.ebene || laenge(minus(einheit(f.ebene.normale), n)) > ANKER_TOL) {
-      grund = `Fläche „${a.bezug}“ zeigt nicht mehr in Richtung des Bezugs`;
+      grund = tr`Fläche „${a.bezug}“ zeigt nicht mehr in Richtung des Bezugs`;
       continue;
     }
     const p = ankerOrt(a, b.rahmen).p;
     if (Math.abs(punkt(minus(p, f.ebene.ursprung), n)) > ANKER_TOL) {
-      grund = `Bezug „${a.bezug}“ liegt nicht in seiner Fläche`;
+      grund = tr`Bezug „${a.bezug}“ liegt nicht in seiner Fläche`;
       continue;
     }
     const d = await kern.anfrage("messen", { a: { handle: basis, tag: b.tag }, b: { punkt: p } }, { signal });
     if (d.abstand <= ANKER_TOL) return { ok: true, bezug: b };
-    grund = `Ort (u ${zahl(a.u)}, v ${zahl(a.v)}) liegt nicht mehr auf „${a.bezug}“`;
+    grund = tr`Ort (u ${zahl(a.u)}, v ${zahl(a.v)}) liegt nicht mehr auf „${a.bezug}“`;
   }
   return { ok: false, grund };
 }
@@ -341,12 +342,12 @@ export async function merkmaleNachrechnen(kern: KernV2, e: NachrechnenEingabe): 
   const verwaisen = (m: Merkmal, grund: string) => {
     verwaist.push(m.id);
     aus.push(m.verwaist ? m : { ...m, verwaist: true });
-    if (!m.verwaist) hinweise.push(`Merkmal „${m.art}“ verwaist (${grund}) – deaktiviert, neu platzieren oder löschen`);
+    if (!m.verwaist) hinweise.push(tr`Merkmal „${m.art}“ verwaist (${grund}) – deaktiviert, neu platzieren oder löschen`);
   };
   for (const m of e.merkmale) {
     const art = arten.get(m.art);
-    if (!art) throw new Error(`Merkmal „${m.art}“ ist dieser Formwerk-Version unbekannt – nicht nachrechenbar`);
-    if (m.version > (art.version ?? 1)) throw new Error(`Merkmal „${m.art}“ v${m.version} ist neuer als diese Formwerk-Version`);
+    if (!art) throw new Error(tr`Merkmal „${m.art}“ ist dieser Formwerk-Version unbekannt – nicht nachrechenbar`);
+    if (m.version > (art.version ?? 1)) throw new Error(tr`Merkmal „${m.art}“ v${m.version} ist neuer als diese Formwerk-Version`);
     if (m.verwaist && !e.bezuege) {
       verwaist.push(m.id); // ohne neuen Rahmen nicht auswertbar: bleibt, wie es ist
       aus.push(m);
@@ -375,11 +376,11 @@ export async function merkmaleNachrechnen(kern: KernV2, e: NachrechnenEingabe): 
       continue;
     }
     const werkzeuge = art.werkzeuge(m, orte.map(ortWieGespeichert));
-    if (!werkzeuge.length) throw new Error(`Merkmal „${m.art}“ (${m.id}) liefert kein Werkzeug`);
+    if (!werkzeuge.length) throw new Error(tr`Merkmal „${m.art}“ (${m.id}) liefert kein Werkzeug`);
     aktiv.push({ m, orte, werkzeuge });
   }
   const wiederAktiv = (m: Merkmal) => {
-    if (m.verwaist) hinweise.push(`Merkmal „${m.art}“ trifft seinen Bezug wieder – wieder aktiv`);
+    if (m.verwaist) hinweise.push(tr`Merkmal „${m.art}“ trifft seinen Bezug wieder – wieder aktiv`);
   };
   if (!aktiv.length) return { handle: e.basis, merkmale: aus, historie: null, verwaist, hinweise }; // alle verwaist
 
@@ -412,7 +413,7 @@ export async function merkmaleNachrechnen(kern: KernV2, e: NachrechnenEingabe): 
       // körperlokaler Ort neben dem neu angeordneten Teil) – verwaist statt still verschwunden. Sein Werkzeug ging
       // ins Leere, das Ergebnis ist also basis − die übrigen.
       if (e.bezuege && !flaechen.length) {
-        verwaisen(a.m, "trifft den Körper nicht mehr");
+        verwaisen(a.m, tr("trifft den Körper nicht mehr"));
         continue;
       }
       wiederAktiv(a.m);
@@ -435,7 +436,7 @@ export async function merkmaleNachrechnen(kern: KernV2, e: NachrechnenEingabe): 
 // rufen und `belegen` (k.belegen) mitgeben: sonst kann das Kern-Aufräumen der Oberfläche die Zwischenstände zwischen
 // zwei Anfragen wegräumen. Was hier entsteht, geht am Ende nach der Eigentumsregel.
 export async function invariantePruefen(kern: KernV2, o: Koerper, opt: { belegen?: (h: Handle) => void; signal?: AbortSignal; tol?: number } = {}): Promise<{ ok: boolean; ist: number; soll: number; schnitt: number; grund?: string }> {
-  if (!o.merkmale?.length || o.basisHandle === undefined) return { ok: true, ist: 0, soll: 0, schnitt: 0, grund: "ohne Merkmale" };
+  if (!o.merkmale?.length || o.basisHandle === undefined) return { ok: true, ist: 0, soll: 0, schnitt: 0, grund: tr("ohne Merkmale") };
   const tol = opt.tol ?? 1e-6;
   const eigene: Handle[] = [];
   const belegen = (h: Handle) => {
@@ -454,7 +455,7 @@ export async function invariantePruefen(kern: KernV2, o: Koerper, opt: { belegen
     const schnitt = await vol(s.koerper);
     const grenze = tol * Math.max(1, Math.abs(soll));
     const ok = Math.abs(ist - soll) <= grenze && Math.abs(schnitt - soll) <= grenze;
-    return { ok, ist, soll, schnitt, ...(!ok && { grund: `Volumen ${ist} ≠ basis − Werkzeuge ${soll} (Schnitt ${schnitt})` }) };
+    return { ok, ist, soll, schnitt, ...(!ok && { grund: tr`Volumen ${ist} ≠ basis − Werkzeuge ${soll} (Schnitt ${schnitt})` }) };
   } finally {
     void sicherFreigeben(kern, eigene).catch(() => {});
   }
@@ -466,7 +467,7 @@ export async function invariantePruefen(kern: KernV2, o: Koerper, opt: { belegen
 // Körper (für EINEN Schritt des Aufrufers).
 export async function merkmalEntfernen(kern: KernV2, o: Koerper, id: string, opt: Pick<NachrechnenEingabe, "signal" | "belegen" | "cache"> = {}): Promise<Koerper> {
   const m = o.merkmale?.find((x) => x.id === id);
-  if (!m) throw new Error(`„${o.name}“ hat kein Merkmal ${id}`);
+  if (!m) throw new Error(tr`„${o.name}“ hat kein Merkmal ${id}`);
   const rest = o.merkmale!.filter((x) => x.id !== id);
   if (m.verwaist) {
     if (rest.length) return { ...o, merkmale: rest };
@@ -475,7 +476,7 @@ export async function merkmalEntfernen(kern: KernV2, o: Koerper, id: string, opt
     void _b;
     return r; // nur verwaiste: handle = basis
   }
-  if (o.basisHandle === undefined) throw new Error(`„${o.name}“: Merkmale ohne basis – nicht nachrechenbar`);
+  if (o.basisHandle === undefined) throw new Error(tr`„${o.name}“: Merkmale ohne basis – nicht nachrechenbar`);
   const neu = rest.length ? await merkmaleNachrechnen(kern, { basis: o.basisHandle, merkmale: rest, ...opt }) : null;
   const handle = neu?.handle ?? o.basisHandle;
   const tags = new Set((await kern.anfrage("info", { handle }, { signal: opt.signal })).flaechen.map((f) => f.tag));

@@ -21,6 +21,7 @@ import { Gruppe, Komponente, type NetzRef, Objekt, type ShapeRef, Variable, VERW
 import type { Handle } from "../kern2/protokoll.ts";
 import { type Auswahl, brauchtBasis, LEERE_AUSWAHL, type NetzDaten, type Szene, type SzObjekt, type Zustand } from "./szene.ts";
 import type { Eintrag } from "./verlauf.ts";
+import { tr } from "../sprache/sprache.ts";
 
 export const VERLAUF_DATEI = "Formwerk/verlauf.json";
 const utf8 = new TextEncoder();
@@ -47,7 +48,7 @@ const SchrittDatei = z.object({
   auswahl: z.object({ objekte: z.array(z.string().min(1).max(256)), teile: z.array(Teil) }).optional(),
 });
 type SchrittDatei = z.infer<typeof SchrittDatei>;
-const VerlaufDateiSchema = z.object({ version: z.literal(1), aktuell: z.number().int().min(0), schritte: z.array(SchrittDatei).min(1) }).refine((v) => v.aktuell < v.schritte.length, "aktuell außerhalb der Schritte");
+const VerlaufDateiSchema = z.object({ version: z.literal(1), aktuell: z.number().int().min(0), schritte: z.array(SchrittDatei).min(1) }).refine((v) => v.aktuell < v.schritte.length, tr("aktuell außerhalb der Schritte"));
 
 // ── Schreiben ────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -245,7 +246,7 @@ export async function verlaufVormerken(roh: Uint8Array | undefined, h: LeseHilfe
         const zeit = s.zeit ? Date.parse(s.zeit) : NaN;
         eintraege.push({ name: s.name, zustand: zustaende.get(i)!, nurAuswahl: s.nurAuswahl === true, nr: 0, ...(s.quelle && { quelle: s.quelle }), ...(s.client !== undefined && { client: s.client }), ...(Number.isFinite(zeit) && { zeit }) });
       }
-      return { eintraege, aktuell: aktuell - von, ...(fehlen && { hinweis: `Verlauf: ${fehlen} ${fehlen === 1 ? "Schritt fehlt" : "Schritte fehlen"} in der Datei (Shapes oder Daten beschädigt) – Rückgängig reicht nur bis davor` }) };
+      return { eintraege, aktuell: aktuell - von, ...(fehlen && { hinweis: tr`Verlauf: ${fehlen} ${fehlen === 1 ? tr("Schritt fehlt") : tr("Schritte fehlen")} in der Datei (Shapes oder Daten beschädigt) – Rückgängig reicht nur bis davor` }) };
     },
   };
 }

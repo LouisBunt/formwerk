@@ -32,6 +32,22 @@ Weitere Handbücher: [Plugins](../docs/plugins.md) und [Fernsteuerung: Terminal 
 | A · X (Skizze) | Bogen (a schaltet 3-Punkt / Mittelpunkt / tangential) · Trimmen (Schere, nur im Skizzenmodus) – siehe „Neu in 0.9 (Teil 1)“ |
 | Umschalt+M · B/C/O (Skizze) | Maß – in einer Skizze das Skizzenmaß, sonst das Körpermaß · im Skizzenmodus: Ecke runden / fasen, Kurvenversatz – siehe „Neu in 0.9 (Teil 2)“ |
 
+### Neu in 1.3 – Englisch und Transparenz
+
+- **Englisch:** die ganze Oberfläche gibt es auf Englisch und Deutsch. Formwerk startet in der Systemsprache; unter
+  Einstellungen → „Sprache“ lässt sie sich umstellen, die Änderung gilt nach einem Neustart von Formwerk. Hilfe,
+  Rundgang, Übung, Befehlsnamen und Fragen, Parameter der Erzeuger und Plugins sowie Meldungen sind übersetzt; die
+  Syntax der Fernsteuerung (`formwerk-cli`, MCP) bleibt deutsch, damit Skripte und Agenten weiter funktionieren.
+- **Handbücher auf Englisch:** [MANUAL.md](MANUAL.md), [docs/remote-control.md](../docs/remote-control.md) und
+  [docs/plugin-guide.md](../docs/plugin-guide.md); die deutschen Fassungen bleiben daneben.
+- **Vibe-coded, offen gesagt:** Die README sagt jetzt vorne, dass den Code von Formwerk KI-Agenten geschrieben haben.
+- **Plugins ohne Sandbox des Betriebssystems:** Läuft Formwerk ohne die Sandbox des Systems (das AppImage auf Systemen
+  ohne Nutzer-Namensräume, etwa Ubuntu 24.04), sagt der Plugin-Dialog das deutlich, und ein selbst geholtes Plugin
+  braucht beim Installieren eine zweite Bestätigung („Trotzdem installieren“). Mitgelieferte Plugins laufen wie bisher.
+- **Sichereres Speichern und OpenSCAD:** „Neu speichern“ prüft Zielpfade wie „Speichern“; OpenSCAD startet nur noch
+  über einen absoluten Pfad. Electron 44.11.6.
+- **Entfernt:** die Spendenlinks im Hilfe-Menü und im Über-Fenster.
+
 ### Neu in 1.2 – Plugins
 
 - **Plugins:** Erzeuger kommen als Plugins. Unter Einstellungen → Plugins stehen die mitgelieferten und die eigenen

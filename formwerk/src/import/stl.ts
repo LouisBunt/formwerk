@@ -3,6 +3,8 @@
 // Ergebnis ist immer ein Fehler. Verschweißen (exakt), entartete/doppelte Dreiecke und gegensinnige Duplikate erledigt
 // die Netz-API (netz/netz.ts aufbereiten) – hier entsteht nur die Dreieckssuppe (drei Punkte je Dreieck).
 
+import { gebiet, tr } from "../sprache/sprache.ts";
+
 const fehler = (text: string) => Object.assign(new Error(text), { code: "ungueltige_eingabe" });
 
 export interface StlErgebnis {
@@ -40,8 +42,8 @@ function asciiLesen(text: string, warnungen: string[]): Float32Array {
     }
     for (const x of p) werte.push(x);
   }
-  if (solids > 1) warnungen.push(`${solids} solid-Abschnitte – zu einem Netz zusammengefasst`);
-  if (kaputt) warnungen.push(`${kaputt} Dreiecke mit ungültigen Zahlen verworfen`);
+  if (solids > 1) warnungen.push(tr`${solids} solid-Abschnitte – zu einem Netz zusammengefasst`);
+  if (kaputt) warnungen.push(tr`${kaputt} Dreiecke mit ungültigen Zahlen verworfen`);
   return Float32Array.from(werte);
 }
 
@@ -54,7 +56,7 @@ export function stlLesen(d: Uint8Array, name = "STL"): StlErgebnis {
   const solid = /^solid\b/i.test(kopf);
 
   const binaer = (anzahl: number): StlErgebnis => {
-    if (anzahl === 0) throw fehler(`„${name}“ enthält keine Dreiecke`);
+    if (anzahl === 0) throw fehler(tr`„${name}“ enthält keine Dreiecke`);
     return { positionen: binaerLesen(d, anzahl), dreiecke: anzahl, binaer: true, warnungen };
   };
 
@@ -65,14 +67,14 @@ export function stlLesen(d: Uint8Array, name = "STL"): StlErgebnis {
     // „solid“ im Kopf, aber kein lesbares ASCII: eine Binär-STL, deren Kopf mit „solid“ beginnt (Fülldaten am Ende)
   }
   if (n > 0 && groesse > 84 + 50 * n) {
-    warnungen.push(`${(groesse - 84 - 50 * n).toLocaleString("de-DE")} Byte Fülldaten am Dateiende ignoriert`);
+    warnungen.push(tr`${(groesse - 84 - 50 * n).toLocaleString(gebiet())} Byte Fülldaten am Dateiende ignoriert`);
     return binaer(n);
   }
   if (n > 0 && groesse >= 84 + 50) {
     // abgeschnitten: nur die vollständigen Dreiecke
     const da = Math.floor((groesse - 84) / 50);
-    warnungen.push(`Datei abgeschnitten: ${da.toLocaleString("de-DE")} von ${n.toLocaleString("de-DE")} Dreiecken gelesen`);
+    warnungen.push(tr`Datei abgeschnitten: ${da.toLocaleString(gebiet())} von ${n.toLocaleString(gebiet())} Dreiecken gelesen`);
     return binaer(da);
   }
-  throw fehler(`„${name}“ enthält keine Dreiecke${solid ? "" : " (weder ASCII- noch Binär-STL)"}`);
+  throw fehler(tr`„${name}“ enthält keine Dreiecke${solid ? "" : tr(" (weder ASCII- noch Binär-STL)")}`);
 }

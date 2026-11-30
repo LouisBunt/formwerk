@@ -39,6 +39,7 @@ import {
   DECKEL_SCHLITZ_ABSTAND, DOM_IN_WAND, type GehaeuseMasse, type GehaeuseParameter, gehaeuseVorgaben, KANTE_SICHER, masseAbleiten, type OeffnungEintrag, oeffnungenText, oeffnungenVon,
   RANDZONE_ZUSCHLAG, SEITEN_NAMEN, schlitzRand, type Seite, UEBERSTAND, VERSENKT, type Wand, WAENDE, ZWICKEL_IN_WAND,
 } from "./parameter.ts";
+import { tr } from "../../api/sprache.ts";
 
 export type Rundquader = { art: "rundquader"; ebene: Ebene; mitte: [number, number]; breite: number; tiefe: number; radius: number; hoehe: number };
 export type Lage = "nebeneinander" | "hintereinander" | "einzeln";
@@ -154,7 +155,7 @@ const radius = (r: number) => (r > 0.01 ? r6(r) : 0);
 const rq = (z0: number, breite: number, tiefe: number, r: number, hoehe: number): Rundquader => ({ art: "rundquader", ebene: ebeneZ(z0), mitte: [0, 0], breite: r6(breite), tiefe: r6(tiefe), radius: radius(r), hoehe: r6(hoehe) });
 // Vorzeichen der Ecken in der Reihenfolge von masse.dom.mitten
 const ECKEN: [number, number][] = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
-export const ECKEN_NAMEN = ["vorne links", "vorne rechts", "hinten rechts", "hinten links"] as const;
+export const ECKEN_NAMEN = [tr("vorne links"), tr("vorne rechts"), tr("hinten rechts"), tr("hinten links")] as const;
 const U = UEBERSTAND;
 
 // Achsparalleler Quader zwischen zwei Ecken (in beliebiger Reihenfolge)
@@ -267,11 +268,11 @@ const oeffnungsName = (e: OeffnungEintrag): string => {
   const wo = SEITEN_NAMEN[e.seite];
   switch (e.typ) {
     case "rund":
-      return `Rund Ø${mm(e.d!)} ${wo}`;
+      return tr`Rund Ø${mm(e.d!)} ${wo}`;
     case "kerbe":
-      return `Kerbe Ø${mm(e.d!)} ${wo}`;
+      return tr`Kerbe Ø${mm(e.d!)} ${wo}`;
     case "rechteck":
-      return `Rechteck ${mm(e.b!)} × ${mm(e.h!)} ${wo}`;
+      return tr`Rechteck ${mm(e.b!)} × ${mm(e.h!)} ${wo}`;
     case "verschraubung":
       return `${durchfuehrung(e.teil!).name} ${wo}`;
     case "einbauteil":
@@ -315,7 +316,7 @@ function seitenOeffnung(k: Kontext, e: OeffnungEintrag, nr: number): OeffnungPla
         sperr: { u0: u - rr, u1: u + rr, z0: zc - rr, z1: zc + rr * Math.SQRT2 },
         innen: U,
         soll: { ab: tropfenFlaeche(rr) * w, an: 0, rand: 0 },
-        info: `Ø${mm(e.d!)} (Modell Ø${mm(dm)}, Tropfen)`, hinweise: [],
+        info: tr`Ø${mm(e.d!)} (Modell Ø${mm(dm)}, Tropfen)`, hinweise: [],
       });
     }
     case "verschraubung": {
@@ -325,7 +326,7 @@ function seitenOeffnung(k: Kontext, e: OeffnungEintrag, nr: number): OeffnungPla
       const kappe = rr + KAPPE_UEBER_R;
       const { wandV, ringD } = ringwulst(z);
       const R = ringD / 2;
-      if (wandV !== null && wandV < w - 1e-9) return { fehler: `Öffnung ${nr} (${name}): Wand ${mm(w)} > ${mm(wandV)} – die Gegenmutter (${mm(z.mutter!.hoehe)}) greift auf ${mm(z.gewinde.laenge)} Gewinde nicht voll` };
+      if (wandV !== null && wandV < w - 1e-9) return { fehler: tr`Öffnung ${nr} (${name}): Wand ${mm(w)} > ${mm(wandV)} – die Gegenmutter (${mm(z.mutter!.hoehe)}) greift auf ${mm(z.gewinde.laenge)} Gewinde nicht voll` };
       const wulst = wandV !== null && wandV > w + 1e-9;
       const wEff = wulst ? wandV! : w;
       const c = rr * Math.SQRT1_2;
@@ -339,22 +340,22 @@ function seitenOeffnung(k: Kontext, e: OeffnungEintrag, nr: number): OeffnungPla
       // Ringwulst innen: Tropfen mit Spitze unten (45°, stützfrei); reicht die Spitze in den Boden, endet er 0,01 darin
       const anbauten: GehWerkzeug[] = wulst ? [wandProfil(r, wulstProfil(u, zc, R, m.b - VERSENKT), w - VERSENKT, wandV!)] : [];
       const wulstFlaeche = wulst ? profilFlaeche(wulstProfil(u, zc, R, m.b)) : 0;
-      const hinweise = [`${z.name}: nur handfest anziehen`];
-      if (!z.mutter) hinweise.push(`${z.name}: Gegenmutter-Maße fehlen – ohne Ringwulst, nachmessen`);
+      const hinweise = [tr`${z.name}: nur handfest anziehen`];
+      if (!z.mutter) hinweise.push(tr`${z.name}: Gegenmutter-Maße fehlen – ohne Ringwulst, nachmessen`);
       return plan({
         werkzeuge: [wandProfil(r, st, -U, wEff + U)], anbauten, randWerkzeuge: [],
         sperr: { u0: u - R, u1: u + R, z0: Math.max(m.b, zc - (wulst ? R * Math.SQRT2 : R)), z1: zc + R },
         bodenKante: zc - R,
         innen: Math.max(wEff - w + U, U),
         soll: { ab: gekappterTropfenFlaeche(rr, kappe) * wEff, an: wulstFlaeche * (wEff - w), rand: 0 },
-        info: `${z.name} · Loch Ø${mm(dm)} gekappt · Wand ${mm(wEff)}${wulst ? ` · Ringwulst Ø${mm(ringD)}` : ""} · handfest`, hinweise,
+        info: tr`${z.name} · Loch Ø${mm(dm)} gekappt · Wand ${mm(wEff)}${wulst ? tr` · Ringwulst Ø${mm(ringD)}` : ""} · handfest`, hinweise,
       });
     }
     case "einbauteil": {
       const t = einbauteil(e.teil!);
       const dm = lochImModell(t, m.zugabe, true);
       const g = gewindeBereich(t);
-      if (g && w < g.tMin - 1e-9) return { fehler: `Öffnung ${nr} (${name}): Wand ${mm(w)} < ${mm(g.tMin)} – das Gewinde beginnt erst dahinter` };
+      if (g && w < g.tMin - 1e-9) return { fehler: tr`Öffnung ${nr} (${name}): Wand ${mm(w)} < ${mm(g.tMin)} – das Gewinde beginnt erst dahinter` };
       const freistich = g !== null && w > g.tMax + 1e-9;
       const rest = freistich ? g!.tMax : w;
       const huelle = Math.hypot(t.koerper.b / 2, Math.max(t.koerper.oben, t.koerper.unten));
@@ -376,15 +377,15 @@ function seitenOeffnung(k: Kontext, e: OeffnungEintrag, nr: number): OeffnungPla
       const rFrei = Math.max(randFrei(t), dm / 2, freistich ? Rf : 0);
       const oben = Math.max(rFrei, lochOben, freistich ? Rf * Math.SQRT2 : 0);
       const hinweise: string[] = [];
-      if (freistich && g!.tMax < m.minWand - 1e-9) hinweise.push(`${name}: Restwand ${mm(g!.tMax)} am Freistich dünner als 2 Linien (${mm(m.minWand)})`);
-      if (g && !g.sicher) hinweise.push(`${t.name}: Gewinde-/Muttermaße ≈ – nachmessen`);
-      if (t.nase) hinweise.push(`${t.name}: Nase steht ${wertText(t, "nase.hoehe")} vor – abbrechen (keine Tasche in v1)`);
+      if (freistich && g!.tMax < m.minWand - 1e-9) hinweise.push(tr`${name}: Restwand ${mm(g!.tMax)} am Freistich dünner als 2 Linien (${mm(m.minWand)})`);
+      if (g && !g.sicher) hinweise.push(tr`${t.name}: Gewinde-/Muttermaße ≈ – nachmessen`);
+      if (t.nase) hinweise.push(tr`${t.name}: Nase steht ${wertText(t, "nase.hoehe")} vor – abbrechen (keine Tasche in v1)`);
       return plan({
         werkzeuge, anbauten: [], randWerkzeuge: [],
         sperr: { u0: u - rFrei, u1: u + rFrei, z0: zc - rFrei, z1: zc + oben },
         innen: U + (freistich ? EINS_PLUS : 0),
         soll: { ab: lochFlaeche * rest + (freistich ? tropfenFlaeche(Rf) * (w - rest) : 0), an: 0, rand: 0 },
-        info: `${t.name} · Loch ${t.loch.form === "quadrat" ? "□" : "Ø"}${mm(dm)}${freistich ? ` · Freistich auf ${mm(rest)}` : g ? ` · Wand ${mm(w)} ≤ ${mm(g.tMax)}` : ""}`,
+        info: tr`${t.name} · Loch ${t.loch.form === "quadrat" ? "□" : "Ø"}${mm(dm)}${freistich ? tr` · Freistich auf ${mm(rest)}` : g ? tr` · Wand ${mm(w)} ≤ ${mm(g.tMax)}` : ""}`,
         hinweise,
       });
     }
@@ -406,19 +407,19 @@ function seitenOeffnung(k: Kontext, e: OeffnungEintrag, nr: number): OeffnungPla
         sperr: { u0: u - aus, u1: u + aus, z0: zk - rho, z1: m.hb },
         innen: U,
         soll: { ab: (W * (m.hb - zk) + (Math.PI * rho * rho) / 2) * w, an: 0, rand: 2 * aus * m.tl * m.f },
-        info: `Kerbe Ø${mm(e.d!)} · Breite ${mm(W)} · Zentrierrand ausgeklinkt`, hinweise: [],
+        info: tr`Kerbe Ø${mm(e.d!)} · Breite ${mm(W)} · Zentrierrand ausgeklinkt`, hinweise: [],
       });
     }
     case "rechteck": {
       const bm = r6(e.b! + m.zugabe.loch), hm = r6(e.h! + m.zugabe.loch);
       const q = wandRechteck(r, u, zc, bm, hm, RECHTECK_RADIUS, -U, w + U, e.b! <= RECHTECK_FLACH + 1e-9);
-      const hinweise = !q.dach && bm > 5 ? [`${name}: flache Decke ${mm(bm)} mm (Brücke über 5 mm – bewusst)`] : [];
+      const hinweise = !q.dach && bm > 5 ? [tr`${name}: flache Decke ${mm(bm)} mm (Brücke über 5 mm – bewusst)`] : [];
       return plan({
         werkzeuge: [q.werkzeug], anbauten: [], randWerkzeuge: [],
         sperr: { u0: u - bm / 2, u1: u + bm / 2, z0: zc - hm / 2, z1: zc + hm / 2 + (q.dach ? bm / 2 : 0) },
         innen: U,
         soll: { ab: q.flaeche * w, an: 0, rand: 0 },
-        info: `${mm(e.b!)} × ${mm(e.h!)} (Modell ${mm(bm)} × ${mm(hm)}) · ${q.dach ? "45°-Dach" : "flache Decke"}`, hinweise,
+        info: tr`${mm(e.b!)} × ${mm(e.h!)} (Modell ${mm(bm)} × ${mm(hm)}) · ${q.dach ? "45°-Dach" : tr("flache Decke")}`, hinweise,
       });
     }
   }
@@ -441,14 +442,14 @@ function deckelOeffnung(k: Kontext, e: OeffnungEintrag, nr: number): OeffnungPla
         sperr: { u0: x - dm / 2, u1: x + dm / 2, z0: y - dm / 2, z1: y + dm / 2 },
         innen: 0,
         soll: { ab: Math.PI * (dm / 2) ** 2 * d, an: 0, rand: 0 },
-        info: `Ø${mm(e.d!)} (Modell Ø${mm(dm)})`, hinweise: [],
+        info: tr`Ø${mm(e.d!)} (Modell Ø${mm(dm)})`, hinweise: [],
       });
     }
     case "einbauteil": {
       const t = einbauteil(e.teil!);
       const dm = lochImModell(t, m.zugabe);
       const g = gewindeBereich(t);
-      if (g && d < g.tMin - 1e-9) return { fehler: `Öffnung ${nr} (${name}): Deckel ${mm(d)} < ${mm(g.tMin)} – das Gewinde beginnt erst dahinter` };
+      if (g && d < g.tMin - 1e-9) return { fehler: tr`Öffnung ${nr} (${name}): Deckel ${mm(d)} < ${mm(g.tMin)} – das Gewinde beginnt erst dahinter` };
       const freistich = g !== null && d > g.tMax + 1e-9;
       const rest = freistich ? g!.tMax : d;
       const huelle = Math.hypot(t.koerper.b / 2, Math.max(t.koerper.oben, t.koerper.unten));
@@ -466,14 +467,14 @@ function deckelOeffnung(k: Kontext, e: OeffnungEintrag, nr: number): OeffnungPla
       if (freistich) werkzeuge.push(lochWerkzeug({ form: "zylinder", r: Rf, von: g!.tMax, bis: d + U + EINS_PLUS, rolle: "kopf" }, sys));
       const rFrei = Math.max(randFrei(t), dm / 2, freistich ? Rf : 0);
       const hinweise: string[] = [];
-      if (g && !g.sicher) hinweise.push(`${t.name}: Gewinde-/Muttermaße ≈ – nachmessen`);
-      if (t.nase) hinweise.push(`${t.name}: Nase steht ${wertText(t, "nase.hoehe")} vor – abbrechen (keine Tasche in v1)`);
+      if (g && !g.sicher) hinweise.push(tr`${t.name}: Gewinde-/Muttermaße ≈ – nachmessen`);
+      if (t.nase) hinweise.push(tr`${t.name}: Nase steht ${wertText(t, "nase.hoehe")} vor – abbrechen (keine Tasche in v1)`);
       return plan({
         werkzeuge, anbauten: [], randWerkzeuge: [],
         sperr: { u0: x - rFrei, u1: x + rFrei, z0: y - rFrei, z1: y + rFrei },
         innen: 0,
         soll: { ab: lochFlaeche * rest + (freistich ? Math.PI * Rf * Rf * (d - rest) : 0), an: 0, rand: 0 },
-        info: `${t.name} · Loch ${t.loch.form === "quadrat" ? "□" : "Ø"}${mm(dm)}${freistich ? ` · Freistich auf ${mm(rest)}` : ""}`,
+        info: tr`${t.name} · Loch ${t.loch.form === "quadrat" ? "□" : "Ø"}${mm(dm)}${freistich ? tr` · Freistich auf ${mm(rest)}` : ""}`,
         hinweise,
       });
     }
@@ -484,11 +485,11 @@ function deckelOeffnung(k: Kontext, e: OeffnungEintrag, nr: number): OeffnungPla
         sperr: { u0: x - bm / 2, u1: x + bm / 2, z0: y - hm / 2, z1: y + hm / 2 },
         innen: 0,
         soll: { ab: rundrechteckFlaeche({ breite: bm, tiefe: hm, radius: RECHTECK_RADIUS }) * d, an: 0, rand: 0 },
-        info: `${mm(e.b!)} × ${mm(e.h!)} (Modell ${mm(bm)} × ${mm(hm)})`, hinweise: [],
+        info: tr`${mm(e.b!)} × ${mm(e.h!)} (Modell ${mm(bm)} × ${mm(hm)})`, hinweise: [],
       });
     }
     default:
-      return { fehler: `Öffnung ${nr} (${name}): nur in einer Seitenwand` };
+      return { fehler: tr`Öffnung ${nr} (${name}): nur in einer Seitenwand` };
   }
 }
 
@@ -516,29 +517,29 @@ export function oeffnungenPlanen(k: Kontext, liste: readonly OeffnungEintrag[]):
     try {
       o = e.seite === "deckel" ? deckelOeffnung(k, e, nr) : seitenOeffnung(k, e, nr);
     } catch (f) {
-      return { ok: false, fehler: `Öffnung ${nr}: ${f instanceof Error ? f.message : String(f)}` };
+      return { ok: false, fehler: tr`Öffnung ${nr}: ${f instanceof Error ? f.message : String(f)}` };
     }
     if ("fehler" in o) return { ok: false, fehler: o.fehler };
     const s = o.sperr;
-    const wer = `Öffnung ${nr} (${o.name})`;
+    const wer = tr`Öffnung ${nr} (${o.name})`;
     if (e.seite === "deckel") {
       const xMax = m.bi / 2 - deckelRand(m), yMax = m.ti / 2 - deckelRand(m);
       if (s.u0 < -xMax - 1e-9 || s.u1 > xMax + 1e-9 || s.z0 < -yMax - 1e-9 || s.z1 > yMax + 1e-9)
-        return { ok: false, fehler: `${wer}: zu nah am Zentrierrand – im Deckel |x| ≤ ${mm(xMax)}, |y| ≤ ${mm(yMax)} für den ganzen Sperrbereich` };
+        return { ok: false, fehler: tr`${wer}: zu nah am Zentrierrand – im Deckel |x| ≤ ${mm(xMax)}, |y| ≤ ${mm(yMax)} für den ganzen Sperrbereich` };
       const frei = m.dom.r + m.s + m.minWand;
-      for (const [j, c] of m.dom.mitten.entries()) if (punktAbstand(s, c) < frei - 1e-9) return { ok: false, fehler: `${wer}: zu nah am Dom ${ECKEN_NAMEN[j]}` };
+      for (const [j, c] of m.dom.mitten.entries()) if (punktAbstand(s, c) < frei - 1e-9) return { ok: false, fehler: tr`${wer}: zu nah am Dom ${ECKEN_NAMEN[j]}` };
     } else {
       const r = wandRahmen(m, e.seite as Wand);
       const frei = r.laenge / 2 - eckZone(m);
-      if (s.u0 < -frei - 1e-9 || s.u1 > frei + 1e-9) return { ok: false, fehler: `${wer}: zu nah an der Ecke (Dom) – |u| ± ${mm((s.u1 - s.u0) / 2)} ≤ ${mm(frei)}` };
+      if (s.u0 < -frei - 1e-9 || s.u1 > frei + 1e-9) return { ok: false, fehler: tr`${wer}: zu nah an der Ecke (Dom) – |u| ± ${mm((s.u1 - s.u0) / 2)} ≤ ${mm(frei)}` };
       const unten = o.bodenKante ?? s.z0;
-      if (unten < m.b + RANDZONE_ZUSCHLAG - 1e-9) return { ok: false, fehler: `${wer}: zu nah am Boden – Unterkante ${mm(unten - m.b)} über dem Innenboden, mindestens ${RANDZONE_ZUSCHLAG}` };
+      if (unten < m.b + RANDZONE_ZUSCHLAG - 1e-9) return { ok: false, fehler: tr`${wer}: zu nah am Boden – Unterkante ${mm(unten - m.b)} über dem Innenboden, mindestens ${RANDZONE_ZUSCHLAG}` };
       if (e.typ !== "kerbe" && s.z1 > m.randzone + 1e-9)
-        return { ok: false, fehler: `${wer}: reicht in die Randzone (oberste ${mm(m.f + RANDZONE_ZUSCHLAG)} mm) – Oberkante ${mm(s.z1 - m.b)} über dem Innenboden, höchstens ${mm(m.randzone - m.b)}` };
+        return { ok: false, fehler: tr`${wer}: reicht in die Randzone (oberste ${mm(m.f + RANDZONE_ZUSCHLAG)} mm) – Oberkante ${mm(s.z1 - m.b)} über dem Innenboden, höchstens ${mm(m.randzone - m.b)}` };
     }
     for (const a of aus) {
       if (a.eintrag.seite !== e.seite) continue;
-      if (bereichAbstand(a.sperr, s) < m.minWand - 1e-9) return { ok: false, fehler: `${wer} überlappt Öffnung ${a.nr} (${a.name}) – Abstand mindestens ${mm(m.minWand)}` };
+      if (bereichAbstand(a.sperr, s) < m.minWand - 1e-9) return { ok: false, fehler: tr`${wer} überlappt Öffnung ${a.nr} (${a.name}) – Abstand mindestens ${mm(m.minWand)}` };
     }
     aus.push(o);
   }
@@ -592,7 +593,7 @@ function schlitzePlanen(m: GehaeuseMasse, oeffnungen: readonly OeffnungPlan[], h
     }
   }
   const weg = SEITEN_ORDNUNG.filter((s) => entfallen[s] > 0).map((s) => `${entfallen[s]} ${SEITEN_NAMEN[s]}`);
-  if (weg.length) hinweise.push(`Lüftungsschlitze in Sperrzonen von Öffnungen entfallen: ${weg.join(", ")}`);
+  if (weg.length) hinweise.push(tr`Lüftungsschlitze in Sperrzonen von Öffnungen entfallen: ${weg.join(", ")}`);
   return { werkzeuge, anzahl, entfallen, flaeche: b * l.laenge + (b * b) / 4, deckelFlaeche: b * l.deckelLaenge };
 }
 const SEITEN_ORDNUNG: readonly Seite[] = ["vorne", "hinten", "links", "rechts", "deckel"];
@@ -612,26 +613,26 @@ function saeulenPlanen(m: GehaeuseMasse, innenMax: number): { ok: true; saeulen:
   const R = SPERR_ECKE;
   const hx = ux / 2 + SPERR_ZUGABE - R, hy = uy / 2 + SPERR_ZUGABE - R;
   const kern: Bereich = { u0: mx - hx, u1: mx + hx, z0: my - hy, z1: my + hy };
-  const name = pl.daten ? pl.daten.name : "Platine";
+  const name = pl.daten ? pl.daten.name : tr("Platine");
   // Wände: der ganze Sperrumriss im Innenraum
   if (kern.u0 - R < -m.bi / 2 - 1e-9 || kern.u1 + R > m.bi / 2 + 1e-9 || kern.z0 - R < -m.ti / 2 - 1e-9 || kern.z1 + R > m.ti / 2 + 1e-9) {
     const wo = kern.u0 - R < -m.bi / 2 ? "links" : kern.u1 + R > m.bi / 2 ? "rechts" : kern.z0 - R < -m.ti / 2 ? "vorne" : "hinten";
-    return { ok: false, fehler: `${name} stößt an die Wand ${wo} (Umriss ${mm(ux)} × ${mm(uy)} + ${mm(SPERR_ZUGABE)} je Seite)`, feld: "platineX" };
+    return { ok: false, fehler: tr`${name} stößt an die Wand ${wo} (Umriss ${mm(ux)} × ${mm(uy)} + ${mm(SPERR_ZUGABE)} je Seite)`, feld: "platineX" };
   }
   for (const [j, c] of m.dom.mitten.entries()) {
-    if (punktAbstand(kern, c) < R + m.dom.r - 1e-9) return { ok: false, fehler: `${name} kollidiert mit Dom ${ECKEN_NAMEN[j]}`, feld: "lochbild" };
+    if (punktAbstand(kern, c) < R + m.dom.r - 1e-9) return { ok: false, fehler: tr`${name} kollidiert mit Dom ${ECKEN_NAMEN[j]}`, feld: "lochbild" };
     const zw = zwickel(m, j, 0, 1) as Primitiv & { art: "quader" };
     const zb: Bereich = { u0: zw.ecke[0], u1: zw.ecke[0] + zw.groesse[0], z0: zw.ecke[1], z1: zw.ecke[1] + zw.groesse[1] };
-    if (bereichAbstand(kern, zb) < R - 1e-9) return { ok: false, fehler: `${name} kollidiert mit Dom ${ECKEN_NAMEN[j]} (Zwickel)`, feld: "lochbild" };
+    if (bereichAbstand(kern, zb) < R - 1e-9) return { ok: false, fehler: tr`${name} kollidiert mit Dom ${ECKEN_NAMEN[j]} (Zwickel)`, feld: "lochbild" };
   }
   // Säulen: kein Berühren von Dom, Zwickel und Wand (Boolean ohne Tangenten)
   const rs = pl.saeuleD / 2;
   for (const [i, p] of mitten.entries()) {
-    const wer = `Säule ${i + 1}`;
+    const wer = tr`Säule ${i + 1}`;
     const frei = rs + innenMax + KANTE_SICHER;
-    if (Math.abs(p[0]) + frei > m.bi / 2 + 1e-9 || Math.abs(p[1]) + frei > m.ti / 2 + 1e-9) return { ok: false, fehler: `${wer} zu nah an der Wand (Mitte mindestens ${mm(frei)} von der Innenwand)`, feld: "platineX" };
+    if (Math.abs(p[0]) + frei > m.bi / 2 + 1e-9 || Math.abs(p[1]) + frei > m.ti / 2 + 1e-9) return { ok: false, fehler: tr`${wer} zu nah an der Wand (Mitte mindestens ${mm(frei)} von der Innenwand)`, feld: "platineX" };
     for (const [j, c] of m.dom.mitten.entries()) {
-      if (Math.hypot(p[0] - c[0], p[1] - c[1]) < rs + m.dom.r + KANTE_SICHER - 1e-9) return { ok: false, fehler: `${wer} kollidiert mit Dom ${ECKEN_NAMEN[j]}`, feld: "lochbild" };
+      if (Math.hypot(p[0] - c[0], p[1] - c[1]) < rs + m.dom.r + KANTE_SICHER - 1e-9) return { ok: false, fehler: tr`${wer} kollidiert mit Dom ${ECKEN_NAMEN[j]}`, feld: "lochbild" };
     }
   }
   // Säulen untereinander: ohne Überlappung und mit Mindestwand zwischen den Säulen (Einsatzlöcher, ruthex ≥ 1,6)
@@ -639,7 +640,7 @@ function saeulenPlanen(m: GehaeuseMasse, innenMax: number): { ok: true; saeulen:
     for (let j = i + 1; j < mitten.length; j++) {
       const d = Math.hypot(mitten[i][0] - mitten[j][0], mitten[i][1] - mitten[j][1]);
       const min = 2 * rs + m.minWand;
-      if (d < min - 1e-9) return { ok: false, fehler: `Säulen ${i + 1} und ${j + 1} zu eng (Abstand ${mm(d)} < ${mm(min)} = 2 Säulen + Mindestwand)`, feld: "lochB" };
+      if (d < min - 1e-9) return { ok: false, fehler: tr`Säulen ${i + 1} und ${j + 1} zu eng (Abstand ${mm(d)} < ${mm(min)} = 2 Säulen + Mindestwand)`, feld: "lochB" };
     }
   const z0 = r6(m.b - VERSENKT);
   const oben = r6(m.b + pl.saeuleH);
@@ -672,7 +673,7 @@ function saeulenPlanen(m: GehaeuseMasse, innenMax: number): { ok: true; saeulen:
 // entfällt mit Hinweis. Beide Kerne bauen danach gleich (eine Polylinie mit doppeltem Punkt wirft auf WASM).
 export const PUNKT_ABSTAND = 1e-4;
 export const FLAECHE_MIN = 1e-6;
-export const HINWEIS_OHNE_FLAECHE = "Baustein ohne Fläche entfällt – z. B. Dach trifft Fensterboden oder Tropfenkappe ≥ Spitze";
+export const HINWEIS_OHNE_FLAECHE = tr("Baustein ohne Fläche entfällt – z. B. Dach trifft Fensterboden oder Tropfenkappe ≥ Spitze");
 export function profilBereinigen(w: ProfilWerkzeug): ProfilWerkzeug | null {
   const behalten = w.stuecke.filter((s) => s.art !== "linie" || Math.hypot(s.b[0] - s.a[0], s.b[1] - s.a[1]) >= PUNKT_ABSTAND);
   if (!behalten.length || !(w.hoehe >= FLAECHE_MIN)) return null;
@@ -785,8 +786,8 @@ export function gehaeusePlan(p: GehaeuseParameter): PlanErgebnis<GehaeusePlan> {
   const info: InfoZeile[] = [
     ...a.info,
     ...planInfo(plan),
-    { name: "Volumen", wert: `Boden ${cm3(plan.soll.boden)} cm³ · Deckel ${cm3(plan.soll.deckel)} cm³` },
-    { name: "Lage", wert: lageText(an.lage, ABLAGE_ABSTAND) },
+    { name: tr("Volumen"), wert: tr`Boden ${cm3(plan.soll.boden)} cm³ · Deckel ${cm3(plan.soll.deckel)} cm³` },
+    { name: tr("Lage"), wert: lageText(an.lage, ABLAGE_ABSTAND) },
   ];
   return { ok: true, plan, info, hinweise };
 }
@@ -803,7 +804,7 @@ function paarAnordnen(ba: number): { anordnung: Matrix4; delta: [number, number]
 function planInfo(pl: GehaeusePlan): InfoZeile[] {
   const z: InfoZeile[] = [];
   const o = pl.oeffnungen;
-  z.push({ name: "Öffnungen", wert: o.length ? `${o.length} von 24` : "keine (Abschnitt Öffnungen: Typ und Seite wählen, „Neu“)" });
+  z.push({ name: tr("Öffnungen"), wert: o.length ? tr`${o.length} von 24` : tr("keine (Abschnitt Öffnungen: Typ und Seite wählen, „Neu“)") });
   for (const x of o) {
     const e = x.eintrag;
     z.push({ name: `  ${x.nr}`, wert: `${x.name} · u ${mm(e.u)}${e.v !== undefined ? ` v ${mm(e.v)}` : ""} · ${x.info}` });
@@ -812,16 +813,16 @@ function planInfo(pl: GehaeusePlan): InfoZeile[] {
   if (s) {
     const l = pl.masse.lueftung!;
     const teile = SEITEN_ORDNUNG.filter((x) => s.anzahl[x] > 0).map((x) => `${s.anzahl[x]} ${SEITEN_NAMEN[x]}`);
-    const mass = l.seiten ? `${mm(l.breite)} × ${mm(l.laenge)} + Dach` : `${mm(l.breite)} × ${mm(l.deckelLaenge)}`;
-    z.push({ name: "Lüftung", wert: `${teile.join(" · ") || "keine Schlitze"} · Schlitz ${mass} · Steg ${mm(l.steg)}` });
+    const mass = l.seiten ? tr`${mm(l.breite)} × ${mm(l.laenge)} + Dach` : `${mm(l.breite)} × ${mm(l.deckelLaenge)}`;
+    z.push({ name: tr("Lüftung"), wert: tr`${teile.join(" · ") || tr("keine Schlitze")} · Schlitz ${mass} · Steg ${mm(l.steg)}` });
   }
   return z;
 }
 
 function lageText(lage: Lage, abstand: number): string {
-  if (lage === "nebeneinander") return `Boden + Deckel umgedreht rechts daneben (Abstand ${mm(abstand)})`;
-  if (lage === "hintereinander") return `Boden + Deckel umgedreht dahinter (Abstand ${mm(abstand)})`;
-  return "Deckel einzeln";
+  if (lage === "nebeneinander") return tr`Boden + Deckel umgedreht rechts daneben (Abstand ${mm(abstand)})`;
+  if (lage === "hintereinander") return tr`Boden + Deckel umgedreht dahinter (Abstand ${mm(abstand)})`;
+  return tr("Deckel einzeln");
 }
 
 // ── Soll-Volumen (analytisch) ─────────────────────────────────────────────────────────────────────────────
@@ -873,7 +874,7 @@ export function lochVolumen(segmente: readonly Segment[], T: number): number {
   const lin = segmente.map((s) => {
     if (s.form === "zylinder") return { von: s.von, bis: s.bis, a: s.r, k: 0 };
     if (s.form === "kegel") return { von: s.von, bis: s.bis, a: s.r1 - ((s.r2 - s.r1) / (s.bis - s.von)) * s.von, k: (s.r2 - s.r1) / (s.bis - s.von) };
-    throw new Error(`Lochform ${s.form} hat kein Radiusprofil`);
+    throw new Error(tr`Lochform ${s.form} hat kein Radiusprofil`);
   });
   const stellen = new Set<number>([0, T]);
   for (const x of lin) for (const t of [x.von, x.bis]) if (t > 0 && t < T) stellen.add(t);
@@ -939,7 +940,7 @@ export function sollVolumen(pl: Omit<GehaeusePlan, "soll">): GehaeuseSoll {
 // der Welt (beide Teile stehen an der Platzierung O, der Deckel trägt seine Anordnung im Körper)
 export function beispielErwartet(abweichung: Partial<GehaeuseParameter>) {
   const r = gehaeusePlan({ ...gehaeuseVorgaben(), ...abweichung });
-  if (!r.ok) throw new Error(`Gehäuse-Beispiel: ${r.fehler}`);
+  if (!r.ok) throw new Error(tr`Gehäuse-Beispiel: ${r.fehler}`);
   const { masse: m, anordnung: o, deckel } = r.plan;
   const ox = o[12], oy = o[13];
   const dx = deckel.druck[12], dy = deckel.druck[13];
@@ -963,26 +964,26 @@ const textMasse = (m: GehaeuseMasse) => `${mm(m.bi)} × ${mm(m.ti)} × ${mm(m.hi
 
 export const GEHAEUSE_SKRIPT: SkriptHilfe = {
   ablauf: [
-    "Eine Frage in Schleife: „B T H“ (Innenmaße, mm) mit Enter übernehmen, Optionen mit „gruppe=wert“, Seitenfelder mit „feld=wert“; „fertig“ legt Boden und Deckel an",
-    "Öffnungen: die ganze Liste als JSON in „oeffnungen={…}“ – oder Typ/Seite/u/v/d/ob/oh setzen (ändert die zuletzt gesetzte Öffnung) und „oeffnung=neu“ (Kopie daneben) bzw. „oeffnung=weg“",
+    tr("Eine Frage in Schleife: „B T H“ (Innenmaße, mm) mit Enter übernehmen, Optionen mit „gruppe=wert“, Seitenfelder mit „feld=wert“; „fertig“ legt Boden und Deckel an"),
+    tr("Öffnungen: die ganze Liste als JSON in „oeffnungen={…}“ – oder Typ/Seite/u/v/d/ob/oh setzen (ändert die zuletzt gesetzte Öffnung) und „oeffnung=neu“ (Kopie daneben) bzw. „oeffnung=weg“"),
   ],
   hinweise: [
-    "Gruppen: massbezug=innen|aussen, schraube=M2.5|M3|M4, befestigung=einschmelz|eindrehen, kopf=senk|zylinder, lueftung=aus|seiten|deckel|beide, lochbild=aus|eigen|pi, gewinde=M2.5|M3, drehung=0|90",
-    "Felder: wand, boden, eckradius, deckel, randhoehe, restboden, schlitzBreite, schlitzSteg, schlitzLaenge, lochB, lochT, saeule, platineX, platineY (mm) – wand/deckel/restboden/schlitzSteg/schlitzLaenge = 0 heißt automatisch; Passung: spiel (je Seite, 0,2), bodenfase (0,4, 0 = aus); Zugaben: zugabeLoch 0,2 · zugabeKopf 0,25 · zugabeEinschmelz 0,1 · zugabeKernloch 0",
-    "Öffnung: {\"typ\": rund|verschraubung|einbauteil|kerbe|rechteck, \"seite\": vorne|hinten|links|rechts|deckel, \"u\": längs der Wand von außen gesehen nach rechts (0 = Mitte; Deckel: x), \"v\": Höhe der Mitte über dem Innenboden (Deckel: y), rund/kerbe \"d\", rechteck \"b\"/\"h\", verschraubung \"teil\": M12|M16|M20, einbauteil \"teil\": klinke|poti9|poti16|drehgeber|led3|led5|kipp|taster6|taster12}; Liste {\"liste\": […], \"v\": 1}",
-    "Ergebnis: zwei Körper „Boden“ und „Deckel“ in einer Gruppe, in Drucklage – der Deckel liegt umgedreht rechts daneben (Abstand 6), das Paar mittig um den Ursprung",
-    "Später ändern: erzeuger.setzen {id, parameter} an Boden oder Deckel – beide rechnen in einem Schritt mit",
-    "Nicht genannte Werte kommen aus „zuletzt benutzt“ bzw. den Vorgaben – für feste Ergebnisse alles setzen",
+    tr("Gruppen: massbezug=innen|aussen, schraube=M2.5|M3|M4, befestigung=einschmelz|eindrehen, kopf=senk|zylinder, lueftung=aus|seiten|deckel|beide, lochbild=aus|eigen|pi, gewinde=M2.5|M3, drehung=0|90"),
+    tr("Felder: wand, boden, eckradius, deckel, randhoehe, restboden, schlitzBreite, schlitzSteg, schlitzLaenge, lochB, lochT, saeule, platineX, platineY (mm) – wand/deckel/restboden/schlitzSteg/schlitzLaenge = 0 heißt automatisch; Passung: spiel (je Seite, 0,2), bodenfase (0,4, 0 = aus); Zugaben: zugabeLoch 0,2 · zugabeKopf 0,25 · zugabeEinschmelz 0,1 · zugabeKernloch 0"),
+    tr("Öffnung: {\"typ\": rund|verschraubung|einbauteil|kerbe|rechteck, \"seite\": vorne|hinten|links|rechts|deckel, \"u\": längs der Wand von außen gesehen nach rechts (0 = Mitte; Deckel: x), \"v\": Höhe der Mitte über dem Innenboden (Deckel: y), rund/kerbe \"d\", rechteck \"b\"/\"h\", verschraubung \"teil\": M12|M16|M20, einbauteil \"teil\": klinke|poti9|poti16|drehgeber|led3|led5|kipp|taster6|taster12}; Liste {\"liste\": […], \"v\": 1}"),
+    tr("Ergebnis: zwei Körper „Boden“ und „Deckel“ in einer Gruppe, in Drucklage – der Deckel liegt umgedreht rechts daneben (Abstand 6), das Paar mittig um den Ursprung"),
+    tr("Später ändern: erzeuger.setzen {id, parameter} an Boden oder Deckel – beide rechnen in einem Schritt mit"),
+    tr("Nicht genannte Werte kommen aus „zuletzt benutzt“ bzw. den Vorgaben – für feste Ergebnisse alles setzen"),
   ],
   beispiele: [
     {
       antworten: ["110 70 40", "fertig"],
-      ergebnis: `Gehäuse ${textMasse(B1.plan.masse)} innen, 4 × ${groesseText(B1.plan.masse.schraube.groesse)} × ${B1.plan.masse.schraube.laenge} Senkkopf in Einschmelzmuttern`,
+      ergebnis: tr`Gehäuse ${textMasse(B1.plan.masse)} innen, 4 × ${groesseText(B1.plan.masse.schraube.groesse)} × ${B1.plan.masse.schraube.laenge} Senkkopf in Einschmelzmuttern`,
       erwartet: { neu: 2, volumen: B1.volumen, min: B1.min, max: B1.max },
     },
     {
       antworten: ["110 70 40", "lueftung=seiten", "lochbild=pi", `oeffnungen=${oeffnungenText(BEISPIEL_OEFFNUNGEN)}`, "fertig"],
-      ergebnis: `Gehäuse ${textMasse(B2.plan.masse)} innen mit Seitenlüftung, Pi-Säulen, ST-M16 hinten, 2 Klinken + Poti vorne, USB-C links`,
+      ergebnis: tr`Gehäuse ${textMasse(B2.plan.masse)} innen mit Seitenlüftung, Pi-Säulen, ST-M16 hinten, 2 Klinken + Poti vorne, USB-C links`,
       erwartet: { neu: 2, volumen: B2.volumen, min: B2.min, max: B2.max },
     },
   ],

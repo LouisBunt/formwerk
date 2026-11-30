@@ -32,6 +32,7 @@ import {
   type LiveVorspielPlan,
   liveHakenSetzen,
 } from "./verteiler.ts";
+import { inAllenSprachen } from "../sprache/sprache.ts";
 
 export { LIVE_TEMPOS };
 export type { LiveTempo };
@@ -338,7 +339,7 @@ export function nutzerHinweise(von: number): string[] {
   const jetzt = stand.peek();
   if (jetzt === von) return [];
   const delta = deltaSeit(von);
-  const seine = delta?.schritte.filter((s) => s.quelle === "nutzer" && s.name !== "Auswahl") ?? [];
+  const seine = delta?.schritte.filter((s) => s.quelle === "nutzer" && !inAllenSprachen("Auswahl").includes(s.name)) ?? [];
   if (delta && !seine.length) return [];
   const namen = [...new Set(seine.map((s) => s.name))].slice(0, 5);
   return [`Der Nutzer hat zwischendurch gearbeitet${namen.length ? `: ${namen.map((n) => `„${n}“`).join(", ")}` : ""} (Stand ${von} → ${jetzt}) – Bezüge prüfen`];
