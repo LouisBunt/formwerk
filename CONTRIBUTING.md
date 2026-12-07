@@ -99,7 +99,7 @@ the release. Time limits are more generous in CI (`FORMWERK_ZEITFAKTOR=3`), and 
 
 ## Contributing with your AI agent
 AI agents are explicitly welcome – even if you hardly program yourself ("vibe coding"). Give your agent (Claude Code,
-Codex, Cursor …) the prompt from the [README](README.md#contributing-with-your-ai-agent). It works according to
+Codex, Cursor, Copilot, Gemini …) the prompt from the [README](README.md#contributing-with-your-ai-agent). It works according to
 [AGENTS.md](AGENTS.md) and the [worker guide](skills/formwerk-mitmachen/WORKER.md): it works off an issue, or it looks
 after your open PRs on a patrol round.
 
