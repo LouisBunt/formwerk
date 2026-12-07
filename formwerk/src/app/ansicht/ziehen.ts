@@ -37,6 +37,7 @@ import { ausstehendeLagen, blickRichtung, greifpunktFangen, mausObjekt, mausPunk
 import { k as kern, uebernehmen, zustand } from "../zustand.ts";
 import type { GriffArt } from "./gizmo.ts";
 import { feinAnker, type ZugAnker, zugText } from "./zugmathe.ts";
+import { gebiet, tr } from "../../sprache/sprache.ts";
 
 export const ZIEHEN_ID = "transform.ziehen";
 // Zahlenmodus am Gizmo (Klick ohne Zug): Pfeil → Ziehen, Ring → Drehen, Würfel → Skalieren (transform.ts)
@@ -117,7 +118,7 @@ export function dominanteAchse(d: { x: number; y: number; z: number }, achsen: r
   return best;
 }
 
-const zahlText = (v: number) => (v < 0 ? "−" : "") + Math.abs(v).toLocaleString("de-DE", { maximumFractionDigits: 3 });
+const zahlText = (v: number) => (v < 0 ? "−" : "") + Math.abs(v).toLocaleString(gebiet(), { maximumFractionDigits: 3 });
 
 // ── Bewegung fragen (gemeinsam für Ziehen, G und Umschalt+D) ────────────────────────────────────────────
 
@@ -171,11 +172,11 @@ async function bewegungFragen(k: Kontext, o: Bewegung): Promise<BewegungErgebnis
   const kopierbar = o.kopieVon.map((id) => s0.objekte.get(id)).filter((x): x is Extract<SzObjekt, { handle: Handle }> => !!x && "handle" in x && !x.gesperrt);
 
   const anzeigeText = (getippt: THREE.Vector3 | null) => {
-    if (getippt) return felderAchsen().map((a, i) => `${a.toUpperCase()} ${zahlText(tipp[i] ?? 0)} mm`).join("  ") + (kopie ? "  · Kopie" : "");
+    if (getippt) return felderAchsen().map((a, i) => `${a.toUpperCase()} ${zahlText(tipp[i] ?? 0)} mm`).join("  ") + (kopie ? tr("  · Kopie") : "");
     const art = achse ?? (o.griff && o.griff.length === 2 ? o.griff : "frei");
     // Gefangen: alle drei Achsen (der Fang darf die Zugebene verlassen)
     const normale = fangText && !achse ? V([0, 0, 0]) : V(ebene.normale);
-    return zugText(d, { art, achse: achse ? V(ACHSE[achse]) : undefined, normale, fein, frei }) + (fangText ? `  · ${fangText}` : "") + (kopie ? "  · Kopie" : "");
+    return zugText(d, { art, achse: achse ? V(ACHSE[achse]) : undefined, normale, fein, frei }) + (fangText ? `  · ${fangText}` : "") + (kopie ? tr("  · Kopie") : "");
   };
   // Fangpunkt → Versatz: voll in 3D; mit Achsensperre auf die Achse, mit Ebenengriff in die Griffebene
   const fangVersatz = (q: Vec3): THREE.Vector3 => {
@@ -223,16 +224,16 @@ async function bewegungFragen(k: Kontext, o: Bewegung): Promise<BewegungErgebnis
     const a = felderAchsen();
     const felder: Feld[] = a.map((x) => ({ name: x.toUpperCase(), einheit: "mm" as const, ...(a.length > 1 && { leer: 0 }) }));
     const wahl: (WahlOption & { taste: string })[] = [];
-    if (o.basisWahl && !punktZuPunkt) wahl.push({ wert: "basis", name: "Basispunkt", taste: "b", hinweis: "Punkt am Objekt wählen, dann den Zielpunkt (Punkt zu Punkt)" });
-    if (o.kopie !== null) wahl.push({ wert: "kopie", name: "Kopie", taste: "c", an: kopie, hinweis: "Das Original bleibt, die Kopie liegt am Ziel" });
-    const entlang = achse ? ` entlang ${achse.toUpperCase()}` : "";
+    if (o.basisWahl && !punktZuPunkt) wahl.push({ wert: "basis", name: tr("Basispunkt"), taste: "b", hinweis: tr("Punkt am Objekt wählen, dann den Zielpunkt (Punkt zu Punkt)") });
+    if (o.kopie !== null) wahl.push({ wert: "kopie", name: tr("Kopie"), taste: "c", an: kopie, hinweis: tr("Das Original bleibt, die Kopie liegt am Ziel") });
+    const entlang = achse ? tr` entlang ${achse.toUpperCase()}` : "";
     const hinweis = o.zahl
-      ? `${o.titel}${entlang}: Abstand tippen, Enter übernimmt`
+      ? tr`${o.titel}${entlang}: Abstand tippen, Enter übernimmt`
       : punktZuPunkt
-        ? `${o.titel}: Zielpunkt setzen – oder Abstand tippen`
+        ? tr`${o.titel}: Zielpunkt setzen – oder Abstand tippen`
         : o.zug
-          ? `${o.titel}${entlang} – Zahl tippen · x/y/z sperrt · Umschalt fein · Strg frei · Esc bricht ab`
-          : `${o.titel}${entlang}: Maus bewegt, Klick setzt – oder Abstand tippen (x/y/z sperrt die Achse)`;
+          ? tr`${o.titel}${entlang} – Zahl tippen · x/y/z sperrt · Umschalt fein · Strg frei · Esc bricht ab`
+          : tr`${o.titel}${entlang}: Maus bewegt, Klick setzt – oder Abstand tippen (x/y/z sperrt die Achse)`;
     const bewegung = !o.zahl && !punktZuPunkt;
     return {
       hinweis,
@@ -288,7 +289,7 @@ async function bewegungFragen(k: Kontext, o: Bewegung): Promise<BewegungErgebnis
       if (a.wert === "kopie" && o.kopie !== null) kopie = !kopie;
       else if (a.wert === "basis" && o.basisWahl && !punktZuPunkt) {
         vorschauBewegung.value = null; // beim Wählen des Basispunkts steht alles an seinem Platz
-        const b = await k.frage({ hinweis: `${o.titel}: Basispunkt wählen (Ecke, Mitte, Zentrum)`, punkt: true, felder: [], fertigErlaubt: false });
+        const b = await k.frage({ hinweis: tr`${o.titel}: Basispunkt wählen (Ecke, Mitte, Zentrum)`, punkt: true, felder: [], fertigErlaubt: false });
         if (b.art !== "punkt") continue;
         basis = V(b.punkt.p);
         ebene = { ...ebene, ursprung: v3(basis) };
@@ -342,7 +343,7 @@ async function imLaufUebernehmen(k: Kontext, ids: readonly string[], d: Vec3, au
   const z = k.zustand();
   const s = await versetzt(z.szene, ids, d, async (h, m) => (await k.kern.anfrage("einbacken", { handle: h, matrix: m }, { signal: k.signal })).handle);
   if (s === z.szene) return;
-  k.uebernehmen(o.name ?? schrittName("Verschieben", d), { szene: s, auswahl: nurDiese(s, auswahl) }, { ersetzen: o.ersetzen });
+  k.uebernehmen(o.name ?? schrittName(tr("Verschieben"), d), { szene: s, auswahl: nurDiese(s, auswahl) }, { ersetzen: o.ersetzen });
 }
 
 // Kopie ziehen (c, Alt): Duplizieren wie bearbeiten.duplizieren (Namen, Satz-Ids, Einheiten), dann
@@ -350,7 +351,7 @@ async function imLaufUebernehmen(k: Kontext, ids: readonly string[], d: Vec3, au
 let duplizierenOriginal: Ausfuehrung | null = null;
 async function kopieUebernehmen(k: Kontext, gezogen: readonly string[], d: Vec3) {
   const dup = duplizierenOriginal ?? befehl("bearbeiten.duplizieren")?.ausfuehren;
-  if (!dup) throw fehler("Kopieren geht nicht: Duplizieren ist nicht angemeldet");
+  if (!dup) throw fehler(tr("Kopieren geht nicht: Duplizieren ist nicht angemeldet"));
   let kopie: Zustand | null = null;
   const vorher = k.zustand();
   const unter: Kontext = { ...k, zustand: () => ({ ...vorher, auswahl: { objekte: [...gezogen], teile: [] } }), uebernehmen: (_name, neu) => void (kopie = neu) };
@@ -359,7 +360,7 @@ async function kopieUebernehmen(k: Kontext, gezogen: readonly string[], d: Vec3)
   if (!fertig) return;
   const ids = fertig.auswahl.objekte;
   const s = await versetzt(fertig.szene, ids, d, async (h, m) => (await k.kern.anfrage("einbacken", { handle: h, matrix: m }, { signal: k.signal })).handle);
-  k.uebernehmen(schrittName("Kopie", d), { szene: s, auswahl: nurDiese(s, ids) });
+  k.uebernehmen(schrittName(tr("Kopie"), d), { szene: s, auswahl: nurDiese(s, ids) });
 }
 
 // Übernahmen eines Zugs laufen der Reihe nach, unabhängig vom Befehl (der ist mit dem Loslassen fertig): Körper
@@ -383,7 +384,7 @@ export function bewegungUebernehmen(ids: readonly string[], d: Vec3, auswahl: re
   const loesen = () => lagenLoesen(gehalten);
   lauf.then(loesen, (e) => {
     loesen();
-    meldung.value = { text: `Verschieben ging nicht: ${e instanceof Error ? e.message : e}`, art: "fehler" };
+    meldung.value = { text: tr`Verschieben ging nicht: ${e instanceof Error ? e.message : e}`, art: "fehler" };
   });
   return lauf.then((a) => a === "uebernommen", () => false);
 }
@@ -400,10 +401,10 @@ async function jetzt(ids: readonly string[], d: Vec3, auswahl: readonly string[]
   // der Nutzer inzwischen geändert hat, gilt dann auch im übernommenen Schritt
   const neu = zustand.peek();
   if (neu.szene !== z.szene) {
-    meldung.value = { text: "Verschieben verworfen – die Szene hat sich inzwischen geändert", art: "info" };
+    meldung.value = { text: tr("Verschieben verworfen – die Szene hat sich inzwischen geändert"), art: "info" };
     return "verworfen";
   }
-  uebernehmen(schrittName("Verschieben", d), { szene: s, auswahl: neu.auswahl !== z.auswahl ? neu.auswahl : nurDiese(s, auswahl) });
+  uebernehmen(schrittName(tr("Verschieben"), d), { szene: s, auswahl: neu.auswahl !== z.auswahl ? neu.auswahl : nurDiese(s, auswahl) });
   return "uebernommen";
 }
 
@@ -451,8 +452,8 @@ export function folgtFehler(s: Szene, ids: readonly string[]): Error | null {
   for (const id of ids) {
     const o = s.objekte.get(id);
     if (o?.art !== "ebene" || !o.bezug) continue;
-    const z = o.bezug.art === "bett" ? "dem Boden" : `‚${s.objekte.get(o.bezug.ziele[0]?.objekt ?? "")?.name ?? "?"}‘`;
-    return fehler(`${o.name} folgt ${z} – erst fixieren (Eigenschaften)`);
+    const z = o.bezug.art === "bett" ? tr("dem Boden") : `‚${s.objekte.get(o.bezug.ziele[0]?.objekt ?? "")?.name ?? "?"}‘`;
+    return fehler(tr`${o.name} folgt ${z} – erst fixieren (Eigenschaften)`);
   }
   return null;
 }
@@ -465,7 +466,7 @@ export function bewegteIds(s: Szene, ids: readonly string[]): string[] {
 function zugParameter(x: unknown): ZugParameter {
   const p = x as Partial<ZugParameter> | null | undefined;
   const vec = (v: unknown): v is Vec3 => Array.isArray(v) && v.length === 3 && v.every((n) => typeof n === "number" && Number.isFinite(n));
-  if (!p || !Array.isArray(p.ids) || !p.ids.every((i) => typeof i === "string") || !vec(p.basis)) throw fehler("Ziehen braucht {ids, basis}");
+  if (!p || !Array.isArray(p.ids) || !p.ids.every((i) => typeof i === "string") || !vec(p.basis)) throw fehler(tr("Ziehen braucht {ids, basis}"));
   return p as ZugParameter;
 }
 
@@ -490,7 +491,7 @@ async function ziehen(k: Kontext) {
     zahl: !!p.zahl,
     kopie: p.zahl ? null : !!p.kopie, // Zahlenmodus: c gehört der Ansicht (Fase), wie jede Buchstabentaste dort
     basisWahl: false,
-    titel: "Ziehen",
+    titel: tr("Ziehen"),
     kopieVon: gezogen,
     ...(p.griff && { griff: p.griff }),
   });
@@ -528,9 +529,9 @@ async function verschiebenFolgen(k: Kontext) {
   let gewaehlt = z.auswahl.objekte.filter((id) => z.szene.objekte.has(id));
   const unter = mausObjekt.peek();
   if (gewaehlt.length === 0 && unter && beweglich(z.szene, unter)) gewaehlt = [unter];
-  if (gewaehlt.length === 0) throw fehler("Erst Objekte auswählen");
+  if (gewaehlt.length === 0) throw fehler(tr("Erst Objekte auswählen"));
   const ids = bewegteIds(z.szene, gewaehlt); // Gesperrtes nicht
-  if (ids.length === 0) throw folgtFehler(z.szene, gewaehlt) ?? fehler("Gesperrt – nichts zu verschieben");
+  if (ids.length === 0) throw folgtFehler(z.szene, gewaehlt) ?? fehler(tr("Gesperrt – nichts zu verschieben"));
   const basis = greifpunktFangen(ids) ?? mausPunkt.peek() ?? (await unterseitenMitte(k, ids));
   const r = await bewegungFragen(k, {
     ids,
@@ -542,7 +543,7 @@ async function verschiebenFolgen(k: Kontext) {
     zahl: false,
     kopie: false,
     basisWahl: true,
-    titel: "Verschieben",
+    titel: tr("Verschieben"),
     kopieVon: gewaehlt,
   });
   if (!r) return;
@@ -569,11 +570,11 @@ async function duplizierenFolgen(k: Kontext, dup: Ausfuehrung) {
     zahl: false,
     kopie: null,
     basisWahl: true,
-    titel: "Duplikat verschieben",
+    titel: tr("Duplikat verschieben"),
     kopieVon: [],
   });
   if (!r) return; // nichts bewegt: die Kopie bleibt deckungsgleich (Schritt „Duplizieren“)
-  await imLaufUebernehmen(k, ids, r.d, kopien, { name: schrittName("Duplizieren und verschieben", r.d), ersetzen: true });
+  await imLaufUebernehmen(k, ids, r.d, kopien, { name: schrittName(tr("Duplizieren und verschieben"), r.d), ersetzen: true });
 }
 
 // Anmelden – NACH grundwerkzeugeAnmelden (start.tsx): G und Duplizieren behalten ihre bisherige Ausführung für die

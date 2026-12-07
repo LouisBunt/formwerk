@@ -14,7 +14,7 @@ import { geschlossenheit } from "../analyse/netz.ts";
 import { k, zustand } from "../app/zustand.ts";
 import { ausfuehrungSetzen } from "../befehle/register.ts";
 import { anordnen } from "../daten/ablage.ts";
-import { dreiMf, type NetzTeil, stlBinaer } from "../daten/dreimf.ts";
+import { dreiMf, dreiMfInstanziert, type DreiMfItem, type NetzTeil, stlBinaer } from "../daten/dreimf.ts";
 import { type EinheitObjekt, exportEinheiten, type ExportEinheitPlan, stellungsMatrix } from "../daten/exporteinheiten.ts";
 import { exportBefehl } from "../export/befehl.ts";
 import { dateiName, eindeutigeNamen, EINHEIT_FAKTOR, EINHEIT_NAMEN, type ExportEinheit, type ExportFormat, type Feinheit, FEINHEIT_NAMEN, FEINHEIT_QUALITAET, formatInfo } from "../export/formate.ts";
@@ -22,20 +22,23 @@ import { einlagenHinweise } from "../export/hinweise.ts";
 import { amfText, glbBinaer, gltfText, objText, plyBinaer, skaliert } from "../export/netzformate.ts";
 import { dxfText, svgText } from "../export/skizze.ts";
 import { type ExportUmfang, skizzeErstellen } from "../export/skizze-export.ts";
+import { zeichnungAnmelden } from "../export/zeichnung.ts";
 import type { Handle, Matrix4, Qualitaet, Vec3 } from "../kern2/protokoll.ts";
+import { instanzBlaetter } from "../szene/komponenten.ts";
 import type { Szene, SzObjekt } from "../szene/szene.ts";
 import { EINS, matMal } from "./mathe.ts";
 import { inGefuehrt } from "../befehle/fassung.ts";
+import { gebiet, tr, trMuster } from "../sprache/sprache.ts";
 
 // Werkstatt, Werkbank und Klassisch behalten ihre Wörter (Netzkörper, B-Rep, Kern, Vernetzung), „Geführt“ sagt es in
 // Alltagssprache (befehle/fassung.ts). Die Werkstatt-Texte stehen hier gesammelt – der Wächter für die Alltagssprache
 // liest diese Konstante nicht.
 const WERKSTATT_TEXTE = {
-  netzkoerper: (name: string, format: string) => `„${name}“ ist ein Netzkörper – im ${format} nicht möglich (3MF, STL, OBJ, PLY, AMF oder glTF nehmen)`,
-  keinKoerper: (format: string) => `Kein Körper zum Exportieren (${format} kann nur B-Rep-Körper)`,
-  feinheit: (feinheit: string) => `Dieser Kern kennt die Feinheit „${feinheit}“ noch nicht (älterer Build) – mit „normal“ vernetzt`,
-  netzOffen: (name: string, kanten: string) => `„${name}“: ${kanten} – Netz reparieren`,
-  vernetzungOffen: (name: string) => `„${name}“: Vernetzung offen – Feinheit ändern`,
+  netzkoerper: (name: string, format: string) => tr`„${name}“ ist ein Netzkörper – im ${format} nicht möglich (3MF, STL, OBJ, PLY, AMF oder glTF nehmen)`,
+  keinKoerper: (format: string) => tr`Kein Körper zum Exportieren (${format} kann nur B-Rep-Körper)`,
+  feinheit: (feinheit: string) => tr`Dieser Kern kennt die Feinheit „${feinheit}“ noch nicht (älterer Build) – mit „normal“ vernetzt`,
+  netzOffen: (name: string, kanten: string) => tr`„${name}“: ${kanten} – Netz reparieren`,
+  vernetzungOffen: (name: string) => tr`„${name}“: Vernetzung offen – Feinheit ändern`,
 } as const;
 
 export type { ExportFormat, Feinheit } from "../export/formate.ts";
@@ -141,26 +144,41 @@ export interface ExportErgebnis {
 }
 
 const objekteVon = (szene: Szene, teile: readonly SzObjekt[] | null): ReadonlyMap<string, SzObjekt> => {
-  if (!teile) return szene.objekte;
   const m = new Map(szene.objekte);
-  for (const t of teile) m.set(t.id, t); // ausdrücklich übergebene Teile (mit eigener Lage) gelten
+  if (teile) for (const t of teile) m.set(t.id, t);
+  // Verknüpfte Komponenten-Instanzen für den Export als virtuelle Körper/Netze in Weltlage auflösen
+  for (const o of [...m.values()]) {
+    if (o.art !== "instanz") continue;
+    const blaetter = instanzBlaetter(szene, o);
+    blaetter.forEach((b, idx) => {
+      const vid = `${o.id}::${idx}`;
+      m.set(vid, {
+        ...b.objekt,
+        id: vid,
+        name: blaetter.length === 1 ? o.name : `${o.name} · ${b.objekt.name}`,
+        platzierung: b.platzierung,
+        sichtbar: o.sichtbar,
+        ...(b.farbe && { farbe: b.farbe }),
+      } as SzObjekt);
+    });
+  }
   return m;
 };
 
-const zahl = (v: number, s = 2) => v.toLocaleString("de-DE", { maximumFractionDigits: s });
+const zahl = (v: number, s = 2) => v.toLocaleString(gebiet(), { maximumFractionDigits: s });
 
 // Hat ein Teil Passungen oder Einlagen, die eine Skalierung ungültig macht?
 export const hatPassungen = (o: SzObjekt): boolean => ("erzeuger" in o && !!o.erzeuger) || ("merkmale" in o && !!o.merkmale?.length) || ("einlagen" in o && !!o.einlagen?.length);
 
-export const NICHTS_ZU_EXPORTIEREN = "Nichts zu exportieren";
+export const NICHTS_ZU_EXPORTIEREN = tr("Nichts zu exportieren");
 const fehlerEingabe = (text: string) => Object.assign(new Error(text), { code: "ungueltige_eingabe" });
 // Name der gemeinsamen Datei: ein Teil → sein Name, sonst „Formwerk-Teile“
 const eindeutig = (d: ExportDatei[]) => eindeutigeNamen(d.map((x) => x.name)).forEach((n, i) => (d[i].name = n));
-const gemeinsamerName = (namen: readonly string[], f: ExportFormat) => dateiName(namen.length === 1 ? namen[0] : "Formwerk-Teile", f);
+const gemeinsamerName = (namen: readonly string[], f: ExportFormat) => dateiName(namen.length === 1 ? namen[0] : tr("Formwerk-Teile"), f);
 
 export async function exportErstellen(format: ExportFormat, teileVorgabe: readonly SzObjekt[] | null = null, o: ExportOptionen = {}): Promise<ExportErgebnis> {
   const info = formatInfo(format);
-  if (!info) throw fehlerEingabe(`Unbekanntes Exportformat „${String(format)}“`);
+  if (!info) throw fehlerEingabe(tr`Unbekanntes Exportformat „${String(format)}“`);
   const z = zustand.peek();
   const szene = o.szene ?? z.szene;
   const einheit: ExportEinheit = format === "glb" || format === "gltf" ? "m" : info.einheit ? (o.einheit ?? "mm") : "mm";
@@ -174,19 +192,35 @@ export async function exportErstellen(format: ExportFormat, teileVorgabe: readon
     const namen = sk.objekte.map((id) => szene.objekte.get(id)?.name ?? id);
     const daten = (format === "svg" ? svgText : dxfText)(sk.elemente, { faktor, einheit, titel: namen.join(", ") });
     const kreise = sk.elemente.filter((e) => e.art === "kreis").length;
-    const hinweise = [`${sk.elemente.length} ${sk.elemente.length === 1 ? "Kontur" : "Konturen"}${kreise ? `, davon ${kreise} ${kreise === 1 ? "Kreis" : "Kreise"}` : ""} · Einheit ${EINHEIT_NAMEN[einheit]}`, ...sk.hinweise];
+    const hinweise = [tr`${sk.elemente.length} ${sk.elemente.length === 1 ? tr("Kontur") : tr("Konturen")}${kreise ? tr`, davon ${kreise} ${kreise === 1 ? tr("Kreis") : tr("Kreise")}` : ""} · Einheit ${EINHEIT_NAMEN[einheit]}`, ...sk.hinweise];
     return { daten, dateien: [{ name: gemeinsamerName(namen, format), daten }], einheit, format, koerper: sk.objekte, einheiten: [], flach: false, feinheit: null, hinweise, warnungen: [...sk.hinweise] };
   }
 
   const objekte = objekteVon(szene, teileVorgabe);
-  let ids: string[] | null = teileVorgabe ? teileVorgabe.map((t) => t.id) : null;
+  const instanzZuBlaetter = (rawIds: readonly string[]): string[] => {
+    const out: string[] = [];
+    for (const id of rawIds) {
+      if (objekte.get(id)?.art === "instanz") {
+        for (let idx = 0; ; idx++) {
+          const vid = `${id}::${idx}`;
+          if (!objekte.has(vid)) break;
+          out.push(vid);
+        }
+      } else {
+        out.push(id);
+      }
+    }
+    return out;
+  };
+
+  let ids: string[] | null = teileVorgabe ? instanzZuBlaetter(teileVorgabe.map((t) => t.id)) : null;
   const umfang = o.umfang;
   if (!ids) {
     if (umfang === "alle") ids = [...objekte.values()].filter(istTeilArt).map((t) => t.id);
     else if (umfang !== "sichtbar" && (!o.szene || umfang === "auswahl")) {
-      const gewaehlt = (o.szene && o.szene !== z.szene ? [] : z.auswahl.objekte).filter((id) => istTeilArt(objekte.get(id)));
+      const gewaehlt = instanzZuBlaetter(o.szene && o.szene !== z.szene ? [] : z.auswahl.objekte).filter((id) => istTeilArt(objekte.get(id)));
       if (gewaehlt.length) ids = gewaehlt;
-      else if (umfang === "auswahl") throw fehlerEingabe("Kein Körper ausgewählt – „alles Sichtbare“ oder „alles“ nehmen");
+      else if (umfang === "auswahl") throw fehlerEingabe(tr("Kein Körper ausgewählt – „alles Sichtbare“ oder „alles“ nehmen"));
     }
   }
   const plan = exportEinheiten(objekte as ReadonlyMap<string, EinheitObjekt>, { ids });
@@ -198,9 +232,9 @@ export async function exportErstellen(format: ExportFormat, teileVorgabe: readon
   const teil = (id: string) => objekte.get(id) as Teil;
 
   const flach = info.flach && o.flach === true;
-  if (!info.flach && o.flach === true) hinweise.push(`${info.name} bleibt in Szenenlage (Flach legen nur für 3MF, STL, OBJ, PLY und AMF)`);
-  if (info.einheit && einheit !== "mm") hinweise.push(`Einheit ${EINHEIT_NAMEN[einheit]}: Zahlen in der Datei umgerechnet (1 mm = ${faktor === 1 / 25.4 ? "1/25,4" : zahl(faktor, 4)} ${EINHEIT_NAMEN[einheit]})`);
-  if (o.einheit && o.einheit !== einheit) hinweise.push(`${info.name} schreibt immer in ${einheit === "m" ? "Metern (glTF-Norm, Y oben)" : "Millimetern"} – Einheit ${EINHEIT_NAMEN[o.einheit]} gilt hier nicht`);
+  if (!info.flach && o.flach === true) hinweise.push(tr`${info.name} bleibt in Szenenlage (Flach legen nur für 3MF, STL, OBJ, PLY und AMF)`);
+  if (info.einheit && einheit !== "mm") hinweise.push(tr`Einheit ${EINHEIT_NAMEN[einheit]}: Zahlen in der Datei umgerechnet (1 mm = ${faktor === 1 / 25.4 ? "1/25,4" : zahl(faktor, 4)} ${EINHEIT_NAMEN[einheit]})`);
+  if (o.einheit && o.einheit !== einheit) hinweise.push(tr`${info.name} schreibt immer in ${einheit === "m" ? tr("Metern (glTF-Norm, Y oben)") : tr("Millimetern")} – Einheit ${EINHEIT_NAMEN[o.einheit]} gilt hier nicht`);
 
   // STEP/IGES/BREP: exakte Geometrie über den Kern (Netzkörper nicht möglich), Szenenlage
   if (info.art === "koerper") {
@@ -209,7 +243,7 @@ export async function exportErstellen(format: ExportFormat, teileVorgabe: readon
       for (const id of e.teile) {
         const t = teil(id);
         if (t.art !== "koerper") {
-          warnen(inGefuehrt() ? `„${t.name}“ ist ein STL-Teil – im ${info.name} nicht möglich (3MF, STL, OBJ, PLY, AMF oder glTF nehmen)` : WERKSTATT_TEXTE.netzkoerper(t.name, info.name));
+          warnen(inGefuehrt() ? tr`„${t.name}“ ist ein STL-Teil – im ${info.name} nicht möglich (3MF, STL, OBJ, PLY, AMF oder glTF nehmen)` : WERKSTATT_TEXTE.netzkoerper(t.name, info.name));
           continue;
         }
         handles.push(t.handle);
@@ -217,7 +251,7 @@ export async function exportErstellen(format: ExportFormat, teileVorgabe: readon
         koerper.push(id);
       }
     }
-    if (!handles.length) throw fehlerEingabe(inGefuehrt() ? `Kein Körper zum Exportieren (${info.name} kann nur exakte Körper, keine STL-Teile)` : WERKSTATT_TEXTE.keinKoerper(info.name));
+    if (!handles.length) throw fehlerEingabe(inGefuehrt() ? tr`Kein Körper zum Exportieren (${info.name} kann nur exakte Körper, keine STL-Teile)` : WERKSTATT_TEXTE.keinKoerper(info.name));
     const kernFormat = format as "step" | "iges" | "brep";
     const dateien: ExportDatei[] = [];
     if (o.jeObjekt && handles.length > 1)
@@ -229,20 +263,28 @@ export async function exportErstellen(format: ExportFormat, teileVorgabe: readon
     return { daten: dateien[0].daten, dateien, einheit, format, koerper, einheiten, flach: false, feinheit: null, hinweise: [...hinweise, ...warnungen], warnungen };
   }
 
-  // Netze je Teil in Welt (B-Rep mit der Feinheit vernetzt), Geschlossenheit je Teil
+  // Netze je Teil in Welt (B-Rep mit der Feinheit vernetzt), Geschlossenheit je Teil – gecacht je Handle für Instanzen
   const feinheit = o.feinheit ?? FEINHEIT_VORGABE;
   let ohneFeinheit = false; // älterer nativer Kern (vor 0.8.6): kennt „fein“/„sehrFein“ nicht
-  const vernetzen = async (handle: Handle) => {
+  const netzCache = new Map<Handle, Promise<{ positionen: Float32Array; indizes: Uint32Array }>>();
+  const offenCache = new Map<Handle, number>();
+  const vernetzen = (handle: Handle) => {
+    let p = netzCache.get(handle);
+    if (p) return p;
     const anfrage = (qualitaet: Qualitaet) => k().anfrage("tessellieren", { handle, qualitaet }, { signal: o.signal });
-    if (feinheit === "normal" || ohneFeinheit) return anfrage("export");
-    try {
-      return await anfrage(FEINHEIT_QUALITAET[feinheit]);
-    } catch (f) {
-      if ((f as { code?: string }).code !== "ungueltige_eingabe" || !/Netzqualität/.test((f as Error).message)) throw f;
-      ohneFeinheit = true;
-      warnen(inGefuehrt() ? `Diese Formwerk-Version kennt die Feinheit „${FEINHEIT_NAMEN[feinheit]}“ noch nicht – „normal“ genommen` : WERKSTATT_TEXTE.feinheit(FEINHEIT_NAMEN[feinheit]));
-      return anfrage("export");
-    }
+    p = (async () => {
+      if (feinheit === "normal" || ohneFeinheit) return anfrage("export");
+      try {
+        return await anfrage(FEINHEIT_QUALITAET[feinheit]);
+      } catch (f) {
+        if ((f as { code?: string }).code !== "ungueltige_eingabe" || !(trMuster("Unbekannte Netzqualität.").test((f as Error).message) || /Netzqualität/.test((f as Error).message))) throw f;
+        ohneFeinheit = true;
+        warnen(inGefuehrt() ? tr`Diese Formwerk-Version kennt die Feinheit „${FEINHEIT_NAMEN[feinheit]}“ noch nicht – „normal“ genommen` : WERKSTATT_TEXTE.feinheit(FEINHEIT_NAMEN[feinheit]));
+        return anfrage("export");
+      }
+    })();
+    netzCache.set(handle, p);
+    return p;
   };
   const welt: { positionen: Float64Array; indizes: Uint32Array }[] = [];
   for (const e of plan.einheiten) {
@@ -251,12 +293,22 @@ export async function exportErstellen(format: ExportFormat, teileVorgabe: readon
       const t = teil(id);
       const lokal = t.art === "netz" ? t.netz : await vernetzen(t.handle);
       const n = netzInLage(lokal.positionen, lokal.indizes, t.platzierung);
-      const offen = geschlossenheit(n.positionen, n.indizes).offeneKanten;
-      const kanten = `${offen} offene ${offen === 1 ? "Kante" : "Kanten"}`;
+      let offen: number;
+      if (t.art === "koerper" && Math.abs(det3(t.platzierung)) > 1e-9) {
+        const gemerkt = offenCache.get(t.handle);
+        if (gemerkt !== undefined) offen = gemerkt;
+        else {
+          offen = geschlossenheit(lokal.positionen, lokal.indizes).offeneKanten;
+          offenCache.set(t.handle, offen);
+        }
+      } else {
+        offen = geschlossenheit(n.positionen, n.indizes).offeneKanten;
+      }
+      const kanten = offen === 1 ? tr`${offen} offene Kante` : tr`${offen} offene Kanten`;
       if (offen > 0)
         warnen(
           inGefuehrt()
-            ? t.art === "netz" ? `„${t.name}“: ${kanten} – „STL-Teil reparieren“ schließt sie` : `„${t.name}“: beim Zerlegen in Dreiecke blieben Lücken – Feinheit ändern`
+            ? t.art === "netz" ? tr`„${t.name}“: ${kanten} – „STL-Teil reparieren“ schließt sie` : tr`„${t.name}“: beim Zerlegen in Dreiecke blieben Lücken – Feinheit ändern`
             : t.art === "netz" ? WERKSTATT_TEXTE.netzOffen(t.name, kanten) : WERKSTATT_TEXTE.vernetzungOffen(t.name),
         );
       stuecke.push(n);
@@ -277,7 +329,7 @@ export async function exportErstellen(format: ExportFormat, teileVorgabe: readon
     const platz = new Map(anordnen(boxen, { abstand: EXPORT_ABSTAND }).plaetze.map((p) => [p.id, p.matrix]));
     plan.einheiten.forEach((e, i) => (lagen[i] = matMal(platz.get(e.id)!, lagen[i])));
     const gedreht = plan.einheiten.filter((e) => stellungsMatrix(e)).map((e) => `„${e.name}“`);
-    hinweise.push(`Flach gelegt${gedreht.length ? ` – gedreht: ${gedreht.join(", ")}` : ""}`);
+    hinweise.push(tr`Flach gelegt${gedreht.length ? tr` – gedreht: ${gedreht.join(", ")}` : ""}`);
   }
 
   // Ausgabe-Netze und Hinweise aus den Einlagen (Höhe ab der Unterkante der Einheit in Exportlage)
@@ -292,7 +344,7 @@ export async function exportErstellen(format: ExportFormat, teileVorgabe: readon
       const t = teil(id);
       if (t.einlagen?.length) hinweise.push(...einlagenHinweise(t.name, t.einlagen, matMal(lagen[i], t.platzierung), b.min[2]));
     }
-    if (!flach && stellungsMatrix(e) && e.teile.some((id) => teil(id).einlagen?.length)) hinweise.push(`„${e.name}“: Höhen gelten für die Lage in der Szene – „Flach legen“ dreht das Teil`);
+    if (!flach && stellungsMatrix(e) && e.teile.some((id) => teil(id).einlagen?.length)) hinweise.push(tr`„${e.name}“: Höhen gelten für die Lage in der Szene – „Flach legen“ dreht das Teil`);
   });
   warnen(...skalierHinweise(plan.einheiten, objekte));
 
@@ -315,7 +367,7 @@ function skalierHinweise(einheiten: readonly ExportEinheitPlan[], objekte: Reado
   for (const e of einheiten)
     for (const id of e.teile) {
       const t = objekte.get(id)!;
-      if ("platzierung" in t && istSkaliert(t.platzierung) && hatPassungen(t)) aus.push(`„${t.name}“ ist skaliert – Passmaße ungültig (Skalierung zurücksetzen)`);
+      if ("platzierung" in t && istSkaliert(t.platzierung) && hatPassungen(t)) aus.push(tr`„${t.name}“ ist skaliert – Passmaße ungültig (Skalierung zurücksetzen)`);
     }
   return aus;
 }
@@ -324,13 +376,79 @@ function skalierHinweise(einheiten: readonly ExportEinheitPlan[], objekte: Reado
 // Inlays, Feinheit normal. Leere Szene → leeres Modell. 1.1: Teile einer importierten Baugruppe kommen ohne „Im Export“
 // (import/einfuegen.ts) – eine Baugruppe (Druckkopf: 2 500 Körper) einzeln zu vernetzen sprengte beim Speichern den
 // Speicher, und sie ist Bezug, kein Druckteil. Ein eingeschaltetes Teil gehört dazu wie jedes andere.
+// 1.4: Nicht-gespiegelte Einzelteile, die dasselbe Handle (oder Netz) mehrfach nutzen (Komponenten-Instanzen!),
+// werden nur 1× vernetzt und 1× als <object> im 3MF abgelegt, jede Platzierung als <item transform="..."/>.
 export async function slicerNetz(szene: Szene): Promise<Uint8Array> {
-  try {
-    return (await exportErstellen("3mf", null, { szene, feinheit: "normal" })).daten;
-  } catch (f) {
-    if ((f as { code?: string }).code === "ungueltige_eingabe") return dreiMf([]);
-    throw f;
+  const objekte = objekteVon(szene, null);
+  const plan = exportEinheiten(objekte as ReadonlyMap<string, EinheitObjekt>, { ids: null });
+  if (plan.einheiten.length === 0) return dreiMf([]);
+
+  const teil = (id: string) => objekte.get(id) as Teil;
+  const handleAnzahl = new Map<Handle, number>();
+  const netzAnzahl = new Map<object, number>();
+  for (const e of plan.einheiten) {
+    if (e.teile.length !== 1) continue;
+    const t = teil(e.teile[0]);
+    if (det3(t.platzierung) <= 1e-9) continue;
+    if (t.art === "koerper") handleAnzahl.set(t.handle, (handleAnzahl.get(t.handle) ?? 0) + 1);
+    else netzAnzahl.set(t.netz, (netzAnzahl.get(t.netz) ?? 0) + 1);
   }
+
+  const netzCache = new Map<Handle, Promise<{ positionen: Float32Array; indizes: Uint32Array }>>();
+  const vernetzen = (handle: Handle) => {
+    let p = netzCache.get(handle);
+    if (!p) {
+      p = k().anfrage("tessellieren", { handle, qualitaet: "export" });
+      netzCache.set(handle, p);
+    }
+    return p;
+  };
+
+  const dreiMfObjekte: NetzTeil[] = [];
+  const items: DreiMfItem[] = [];
+  const handleObjIdx = new Map<Handle, number>();
+  const netzObjIdx = new Map<object, number>();
+
+  for (const e of plan.einheiten) {
+    if (e.teile.length === 1) {
+      const t = teil(e.teile[0]);
+      if (det3(t.platzierung) > 1e-9) {
+        if (t.art === "koerper" && (handleAnzahl.get(t.handle) ?? 0) >= 2) {
+          let idx = handleObjIdx.get(t.handle);
+          if (idx === undefined) {
+            const lokal = await vernetzen(t.handle);
+            idx = dreiMfObjekte.length;
+            dreiMfObjekte.push({ name: e.name, positionen: lokal.positionen, indizes: lokal.indizes });
+            handleObjIdx.set(t.handle, idx);
+          }
+          items.push({ objektIndex: idx, matrix: t.platzierung });
+          continue;
+        }
+        if (t.art === "netz" && (netzAnzahl.get(t.netz) ?? 0) >= 2) {
+          let idx = netzObjIdx.get(t.netz);
+          if (idx === undefined) {
+            idx = dreiMfObjekte.length;
+            dreiMfObjekte.push({ name: e.name, positionen: t.netz.positionen, indizes: t.netz.indizes });
+            netzObjIdx.set(t.netz, idx);
+          }
+          items.push({ objektIndex: idx, matrix: t.platzierung });
+          continue;
+        }
+      }
+    }
+    // Einmalige Einheit, Verbundeinheit oder gespiegelt → in Weltlage backen, <item> ohne transform
+    const stuecke: { positionen: Float64Array; indizes: Uint32Array }[] = [];
+    for (const id of e.teile) {
+      const t = teil(id);
+      const lokal = t.art === "netz" ? t.netz : await vernetzen(t.handle);
+      stuecke.push(netzInLage(lokal.positionen, lokal.indizes, t.platzierung));
+    }
+    const v = stuecke.length === 1 ? stuecke[0] : verketten(stuecke);
+    const idx = dreiMfObjekte.length;
+    dreiMfObjekte.push({ name: e.name, positionen: v.positionen, indizes: v.indizes });
+    items.push({ objektIndex: idx });
+  }
+  return dreiMfInstanziert(dreiMfObjekte, items);
 }
 
 // Kurzschnittstelle (Tests): nur die Bytes, Szenenlage wie übergeben
@@ -359,4 +477,5 @@ export function exportMeldung(e: Pick<ExportErgebnis, "dateien" | "hinweise" | "
 // Datei → Exportieren (Strg+E): Dialog mit Format, Umfang, Einheit, Flach legen, Feinheit, Dateien (export/befehl.ts)
 export function exportAnmelden() {
   ausfuehrungSetzen("datei.exportieren", exportBefehl);
+  zeichnungAnmelden();
 }

@@ -36,6 +36,7 @@ import { lochSystem } from "../werkzeuge/bohrgeometrie.ts";
 import { einheit, kreuz, laenge, mal, minus, plus, punkt } from "../werkzeuge/mathe.ts";
 import type { Werkzeug } from "../werkzeuge/werkzeugbau.ts";
 import type { Achse, Mittelebene, Sperrzone, Zelle, ZerlegerVorbereitung } from "./plan.ts";
+import { tr, trMuster } from "../sprache/sprache.ts";
 
 /** Fugenebene, in der die Stabachse liegt: x_achse = lage (Mittelebene oder Längsfuge). */
 export interface StabFuge {
@@ -81,7 +82,7 @@ export const stabZaehler = { achsen: 0, proben: 0 }; // gerechnete Achsvorschlä
 
 const XYZ = ["X", "Y", "Z"] as const;
 const einheitsVektor = (a: Achse): Vec3 => [a === 0 ? 1 : 0, a === 1 ? 1 : 0, a === 2 ? 1 : 0];
-const fugeText = (f: StabFuge) => (f.mittelebene ? "der Mittelebene" : `der Fuge quer zu ${XYZ[f.achse]} bei ${zahl(f.lage)}`);
+const fugeText = (f: StabFuge) => (f.mittelebene ? tr("der Mittelebene") : tr`der Fuge quer zu ${XYZ[f.achse]} bei ${zahl(f.lage)}`);
 
 interface Probe {
   P1: Vec3;
@@ -175,7 +176,7 @@ function probeRechnen(v: ZerlegerVorbereitung, ach: { punkt: Vec3; richtung: Vec
   for (const f of fugen) {
     const n = einheitsVektor(f.achse);
     const inEbene = minus(a, mal(n, punkt(a, n)));
-    if (laenge(inEbene) < 0.5) return f.mittelebene ? "Die Stabachse steht quer zur Mittelebene – Stab ohne Mittelebene planen" : `Die Stabachse steht quer zu ${fugeText(f)}`;
+    if (laenge(inEbene) < 0.5) return f.mittelebene ? tr("Die Stabachse steht quer zur Mittelebene – Stab ohne Mittelebene planen") : tr`Die Stabachse steht quer zu ${fugeText(f)}`;
     a = kanonisch(einheit(inEbene));
     P = [...P] as Vec3;
     P[f.achse] = f.lage;
@@ -202,7 +203,7 @@ function probeRechnen(v: ZerlegerVorbereitung, ach: { punkt: Vec3; richtung: Vec
     const richtung = a;
     const zusatz = fugen.length ? (r: number) => rinnenPunkte(r, richtung, fugen, seiten) : undefined;
     const plan = armierungPlanen(v.vorb, { halbzeug: "cfk-8", lage: "offen", w, fase: false, rinne: false, kegelende: false, achse: { von: P1, bis: P2 }, signal, stationen, zusatzPunkte: zusatz });
-    ergebnis = plan.material[1] > plan.material[0] ? { P1, a, plan, stationen, schluessel, zusatz } : "Die Stabachse trifft das Netz nicht";
+    ergebnis = plan.material[1] > plan.material[0] ? { P1, a, plan, stationen, schluessel, zusatz } : tr("Die Stabachse trifft das Netz nicht");
   } catch (e) {
     if (signal?.aborted) throw e;
     ergebnis = e instanceof Error ? e.message : String(e);
@@ -277,10 +278,10 @@ function stabWaehlen(probe: Probe, wahl: string, w: number): { id: string; cs: n
       const b = bereichFuer(x);
       if (b && b.lauf >= STAB_START.anteil * (m1 - m0)) return { id: x, cs: b.cs, ce: b.ce };
     }
-    return `auch ${HALBZEUGE[STAB_AUTO_IDS[STAB_AUTO_IDS.length - 1]].name} hat keinen Lauf über die halbe Länge (Wand ≥ ${zahl(w)} mm) – das Teil ist zu dünn`;
+    return tr`auch ${HALBZEUGE[STAB_AUTO_IDS[STAB_AUTO_IDS.length - 1]].name} hat keinen Lauf über die halbe Länge (Wand ≥ ${zahl(w)} mm) – das Teil ist zu dünn`;
   }
   const b = bereichFuer(wahl);
-  return b ? { id: wahl, cs: b.cs, ce: b.ce } : `${HALBZEUGE[wahl].name} passt nirgends mit ${zahl(w)} mm Wand – kleineren Stab wählen`;
+  return b ? { id: wahl, cs: b.cs, ce: b.ce } : tr`${HALBZEUGE[wahl].name} passt nirgends mit ${zahl(w)} mm Wand – kleineren Stab wählen`;
 }
 
 // Kanal auf der Geraden der Probe (ihre Querschnitte aus dem Zwischenspeicher)
@@ -363,9 +364,9 @@ export function laengsfugenWand(zellen: readonly Zelle[], von: Vec3, bis: Vec3, 
 /** Stab planen (siehe Kopf). `wahl`: „auto“ oder eine Halbzeug-Id (Stab). Kein Stab → Warnung, stab null. */
 export function stabPlanen(v: ZerlegerVorbereitung, o: { wahl: string; mittelebene: Mittelebene | null; zellen: readonly Zelle[]; w: number; signal?: AbortSignal }): { stab: ZerlegerStab | null; fehler: string[]; warnungen: string[]; hinweise: string[] } {
   const fehler: string[] = [], warnungen: string[] = [], hinweise: string[] = [];
-  const nichts = (text: string) => (warnungen.push(`Kein Stab: ${text}`), { stab: null, fehler, warnungen, hinweise });
+  const nichts = (text: string) => (warnungen.push(tr`Kein Stab: ${text}`), { stab: null, fehler, warnungen, hinweise });
   const auto = o.wahl === "auto";
-  if (!auto && !STAB_IDS.includes(o.wahl)) throw new Error(`Stab „${o.wahl}“ gibt es nicht (auto, ${STAB_IDS.join(", ")})`);
+  if (!auto && !STAB_IDS.includes(o.wahl)) throw new Error(tr`Stab „${o.wahl}“ gibt es nicht (auto, ${STAB_IDS.join(", ")})`);
   const ach = achseHolen(v, o.w, o.signal);
   if (typeof ach === "string") return nichts(ach);
   const fl = (r: number) => laengsfaseBreite(r); // Längsfase (wie armierungPlanen)
@@ -380,7 +381,7 @@ export function stabPlanen(v: ZerlegerVorbereitung, o: { wahl: string; mittelebe
     id = wahl.id;
     plan = kanalPlanen(v, probe, id, wahl.cs, wahl.ce, o.w, o.signal);
     const teil = plan.teile[0];
-    if (!teil) return nichts("der Armierungs-Planer findet keinen Kanal");
+    if (!teil) return nichts(tr("der Armierungs-Planer findet keinen Kanal"));
     const u = fugen.length ? einheitsVektor(fugen[0].achse) : teil.u;
     walls = laengsfugenWand(o.zellen, plan.kanalVon, plan.kanalBis, kanalQuerschnitt(plan.mass.r, plan.achse.richtung, u, fugen, fl(plan.mass.r)), fugen);
     // Längsfugen mit zu dünner Wand: in die nächste Fuge je freier Achse legen (höchstens zwei Achsen quer zum Stab)
@@ -390,24 +391,24 @@ export function stabPlanen(v: ZerlegerVorbereitung, o: { wahl: string; mittelebe
     if (!neu.size || runde >= 2) break;
     for (const x of neu.values()) {
       fugen = [...fugen, { achse: x.achse, lage: x.lage, mittelebene: false }];
-      const wo = `in die Fuge quer zu ${XYZ[x.achse]} bei ${zahl(x.lage)} gelegt`;
-      gerueckt.push(x.wand < 0 ? `${wo} – sonst schnitte sie den Kanal längs auf` : `${wo} – sonst nur ${zahl(x.wand)} mm Wand zu ihr (mindestens ${zahl(o.w)})`);
+      const wo = tr`in die Fuge quer zu ${XYZ[x.achse]} bei ${zahl(x.lage)} gelegt`;
+      gerueckt.push(x.wand < 0 ? tr`${wo} – sonst schnitte sie den Kanal längs auf` : tr`${wo} – sonst nur ${zahl(x.wand)} mm Wand zu ihr (mindestens ${zahl(o.w)})`);
     }
   }
   const teil = plan!.teile[0];
   // Längsfugen, die bleiben: zu dünn → Fehler (in eine zweite Fuge derselben Achse kann der Stab nicht)
   for (const x of walls)
     if (x.wand < o.w - 1e-9)
-      fehler.push(`Stab: ${x.wand < 0 ? `die Fuge quer zu ${XYZ[x.achse]} bei ${zahl(x.lage)} schneidet den Kanal an` : `nur ${zahl(x.wand)} mm Wand zur Fuge quer zu ${XYZ[x.achse]} bei ${zahl(x.lage)}`} (Zellen ${x.zellen.map((z) => z + 1).join(", ")}) – mindestens ${zahl(o.w)} mm: Schnitt verschieben oder kleineren Stab`);
+      fehler.push(tr`Stab: ${x.wand < 0 ? tr`die Fuge quer zu ${XYZ[x.achse]} bei ${zahl(x.lage)} schneidet den Kanal an` : tr`nur ${zahl(x.wand)} mm Wand zur Fuge quer zu ${XYZ[x.achse]} bei ${zahl(x.lage)}`} (Zellen ${x.zellen.map((z) => z + 1).join(", ")}) – mindestens ${zahl(o.w)} mm: Schnitt verschieben oder kleineren Stab`);
   // Der Planer sieht nur das ungeteilte Netz: „geschlossen“ stimmt nicht – die Schnitte öffnen den Kanal (unten geprüft)
-  const geschlossen = /^Kanal in Teil „.*“ geschlossen$/;
-  for (const f of plan!.fehler) if (!geschlossen.test(f.text)) fehler.push(`Stab: ${f.text}`);
-  for (const x of plan!.warnungen) warnungen.push(`Stab: ${x.text}`);
+  const geschlossen = trMuster("Kanal in Teil „{0}“ geschlossen");
+  for (const f of plan!.fehler) if (!geschlossen.test(f.text)) fehler.push(tr`Stab: ${f.text}`);
+  for (const x of plan!.warnungen) warnungen.push(tr`Stab: ${x.text}`);
   // Ohne Fugenebene muss der Kanal mindestens eine Schnittfläche kreuzen – sonst wäre er im Teil eingeschlossen
   const von = plan!.kanalVon, bis = plan!.kanalBis;
   if (!fugen.length) {
     const drin = o.zellen.find((z) => [von, bis].every((p) => p.every((x, i) => x >= z.min[i] - 1e-9 && x <= z.max[i] + 1e-9)));
-    if (drin) fehler.push(`Stab: der Kanal liegt ganz in Zelle ${drin.index + 1} und wäre geschlossen – mehr Schnitte oder Mittelebene`);
+    if (drin) fehler.push(tr`Stab: der Kanal liegt ganz in Zelle ${drin.index + 1} und wäre geschlossen – mehr Schnitte oder Mittelebene`);
   }
   // Werkzeuge: geschlossen wie geplant; in Fugenebenen das Achteck nach der (ersten) Fuge ausgerichtet und die Längsfase
   // – je Fuge über die Stücke des Kanals, an denen sie liegt: beide Spitzen (Sechseck, 2·f² je mm) oder, wo die Schicht
@@ -435,8 +436,8 @@ export function stabPlanen(v: ZerlegerVorbereitung, o: { wahl: string; mittelebe
     wand, laengsfase: f, werkzeuge, volumen, epoxidMl: plan!.epoxidMl, sperrzone: zone,
     vorschau: [[von, bis], stabRing(von, plan!.achse.richtung, r), stabRing(bis, plan!.achse.richtung, r)],
   };
-  hinweise.push(...gerueckt.map((x) => `Stab ${x}`));
-  hinweise.push(`Stab ${stab.halbzeug.name} × ${zahl(stab.laenge, 0)} mm (${stab.zuschnitt}) ${stabOrt(stab)}; Kanal Ø ${zahl(stab.mass.D, 2)} achteckig${f ? `, Längsfase ${zahl(f, 2)}` : ""}, Wand ≥ ${zahl(stab.wand, 1)} mm, Epoxid ≈ ${zahl(stab.epoxidMl, 1)} ml`);
+  hinweise.push(...gerueckt.map((x) => tr`Stab ${x}`));
+  hinweise.push(tr`Stab ${stab.halbzeug.name} × ${zahl(stab.laenge, 0)} mm (${stab.zuschnitt}) ${stabOrt(stab)}; Kanal Ø ${zahl(stab.mass.D, 2)} achteckig${f ? tr`, Längsfase ${zahl(f, 2)}` : ""}, Wand ≥ ${zahl(stab.wand, 1)} mm, Epoxid ≈ ${zahl(stab.epoxidMl, 1)} ml`);
   return { stab, fehler, warnungen, hinweise };
 }
 
@@ -460,9 +461,9 @@ function fasenStuecke(plusSeite: readonly [number, number][], minusSeite: readon
 
 /** Wo der Stab liegt und wie er montiert wird (Hinweis, Info, Meldung). */
 export function stabOrt(s: Pick<ZerlegerStab, "fugen">): string {
-  if (!s.fugen.length) return "längs durch die Fugen – beim Zusammenstecken einfädeln";
+  if (!s.fugen.length) return tr("längs durch die Fugen – beim Zusammenstecken einfädeln");
   const nur = s.fugen.length === 1 && s.fugen[0].mittelebene;
-  return `in ${s.fugen.map(fugeText).join(" und ")} – Rinne in ${nur ? "beiden Hälften" : "den Teilen beiderseits"}, beim Kleben einlegen`;
+  return tr`in ${s.fugen.map(fugeText).join(" und ")} – Rinne in ${nur ? tr("beiden Hälften") : tr("den Teilen beiderseits")}, beim Kleben einlegen`;
 }
 
 /** Ring um die Stabachse (Vorschau): n Punkte im Abstand r in der Ebene quer zur Achse am Punkt p. */

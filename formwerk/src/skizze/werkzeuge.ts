@@ -25,7 +25,8 @@ import { vorschlaegeAnnehmen } from "./vorschlaege.ts";
 import * as G from "./geom2d.ts";
 import { type BedingungsArt, eckeLoeser, type MassArt, type SkElement, type SkizzenModell, type SkMass, type VersatzForm, versatzRechnen } from "./modell.ts";
 import { aenderbar, aktiveSkizze, sperrText } from "./modus.ts";
-import { elementVon, formVon, punktLage, type SkizzenObjekt, type UV, uvVon } from "./skizze.ts";
+import { elementVon, flaechenKanten, formVon, kantenProjizierenInSkizze, konstruktionUmschalten, musterKreisInSkizze, musterLinearInSkizze, punktLage, type SkizzenObjekt, spiegelnInSkizze, type UV, uvVon } from "./skizze.ts";
+import { tr } from "../sprache/sprache.ts";
 
 const fehler = (text: string) => Object.assign(new Error(text), { code: "ungueltige_eingabe" });
 
@@ -55,7 +56,7 @@ export function skizzeZurHand(k: Kontext): SkizzenObjekt | undefined {
 }
 function skizzeDes(k: Kontext, was: string): SkizzenObjekt {
   const o = skizzeZurHand(k);
-  if (!o) throw fehler(`${was} geht nur in einer Skizze – erst eine Skizze öffnen (Doppelklick)`);
+  if (!o) throw fehler(tr`${was} geht nur in einer Skizze – erst eine Skizze öffnen (Doppelklick)`);
   return aenderbar(o);
 }
 const jetztVon = (k: Kontext, id: string) => {
@@ -64,13 +65,17 @@ const jetztVon = (k: Kontext, id: string) => {
 };
 const uvAus = (o: SkizzenObjekt, p: Punkt): UV => uvVon(o.ebene, aufEbeneProjizieren(o.ebene, p.roh ?? p.p));
 
-function setzen(k: Kontext, o: SkizzenObjekt, modell: SkizzenModell, schritt: string, teile: number[] = []) {
+function setzen(k: Kontext, o: SkizzenObjekt, modell: SkizzenModell, schritt: string, teile: number[] = [], ersetzen = false) {
   const z = k.zustand();
   // Der Stand von jetzt, nicht der vom Befehlsstart: wurde die Skizze gesperrt, während der Befehl fragte (Szenenbaum,
   // Fern), übernimmt er nichts – und Sperre, Name, Lage kommen nie aus einem älteren Stand zurück
   const jetzt = z.szene.objekte.get(o.id);
   const basis = jetzt?.art === "skizze" ? aenderbar(jetzt) : o;
-  k.uebernehmen(schritt, { szene: mitObjekt(z.szene, { ...basis, modell }), auswahl: { objekte: [o.id], teile: teile.map((n): Teilauswahl => ({ objekt: o.id, art: "element", tag: n })) } });
+  k.uebernehmen(
+    schritt,
+    { szene: mitObjekt(z.szene, { ...basis, modell }), auswahl: { objekte: [o.id], teile: teile.map((n): Teilauswahl => ({ objekt: o.id, art: "element", tag: n })) } },
+    ersetzen ? { ersetzen: true } : undefined,
+  );
 }
 
 // Getroffenes Teil: ein Punkt (nah an einem Endpunkt: 15 % der Länge, höchstens 2 mm) oder das Element
@@ -101,7 +106,7 @@ export function teilAn(o: SkizzenObjekt, p: Punkt): Teil | null {
 // Ein Teil für einen Slot der manuellen Bedingung
 function slotTeil(o: SkizzenObjekt, p: Punkt, s: Slot): number | string {
   const t = teilAn(o, p);
-  if (!t) return "Ein Teil dieser Skizze anklicken";
+  if (!t) return tr("Ein Teil dieser Skizze anklicken");
   if (s === "p") {
     if (t.art === "punkt") return t.n;
     if (t.e.art !== "linie") return t.e.p[0]; // Kreis/Bogen: sein Mittelpunkt
@@ -112,12 +117,12 @@ function slotTeil(o: SkizzenObjekt, p: Punkt, s: Slot): number | string {
   // Element verlangt: ein Klick nahe dem Endpunkt meint trotzdem das Element
   const n = t.art === "element" ? t.n : p.tag!;
   const e = elementVon(o.modell, n);
-  if (!e) return "Ein Element anklicken";
-  if (s === "l" && e.art !== "linie") return "Eine Linie anklicken";
-  if (s === "r" && e.art === "linie") return "Einen Kreis oder Bogen anklicken";
+  if (!e) return tr("Ein Element anklicken");
+  if (s === "l" && e.art !== "linie") return tr("Eine Linie anklicken");
+  if (s === "r" && e.art === "linie") return tr("Einen Kreis oder Bogen anklicken");
   return n;
 }
-const SLOT_TEXT: Record<Slot, string> = { p: "Punkt", l: "Linie", r: "Kreis/Bogen", k: "Linie, Kreis oder Bogen" };
+const SLOT_TEXT: Record<Slot, string> = { p: tr("Punkt"), l: tr("Linie"), r: tr("Kreis/Bogen"), k: tr("Linie, Kreis oder Bogen") };
 
 // ── Bedingung von Hand ─────────────────────────────────────────────────────────────────────────────────────
 // Passende Arten zu schon gewählten Elementen (Vorschlag in der Wahl)
@@ -133,7 +138,7 @@ export function passendeArten(m: SkizzenModell, ns: readonly number[]): Bedingun
 }
 
 async function bedingungBefehl(k: Kontext) {
-  const o0 = skizzeDes(k, "Bedingungen");
+  const o0 = skizzeDes(k, tr("Bedingungen"));
   const id = o0.id;
   const par = k.parameter as { art?: string } | undefined;
   let art = (BEDINGUNG_TASTEN.some(([a]) => a === par?.art) ? par!.art : undefined) as BedingungsArt | undefined;
@@ -142,8 +147,8 @@ async function bedingungBefehl(k: Kontext) {
   const vorschlag = passendeArten(o0.modell, vorgewaehlt);
   const gruppe = (): WahlGruppe => ({
     id: "art",
-    name: "Art",
-    optionen: BEDINGUNG_TASTEN.map(([a, taste]) => ({ wert: a, name: BEDINGUNG_NAMEN[a], taste, an: art === a, ...(vorschlag.includes(a) && { hinweis: "passt zur Auswahl" }) })),
+    name: tr("Art"),
+    optionen: BEDINGUNG_TASTEN.map(([a, taste]) => ({ wert: a, name: BEDINGUNG_NAMEN[a], taste, an: art === a, ...(vorschlag.includes(a) && { hinweis: tr("passt zur Auswahl") }) })),
   });
   let refs: number[] = [];
   let angelegt = 0;
@@ -157,7 +162,7 @@ async function bedingungBefehl(k: Kontext) {
       k.ablehnen(r.fehler);
       return false;
     }
-    setzen(k, o, r.modell, `Bedingung ‚${name}‘`, [r.n]);
+    setzen(k, o, r.modell, tr`Bedingung ‚${name}‘`, [r.n]);
     angelegt++;
     return true;
   };
@@ -180,7 +185,7 @@ async function bedingungBefehl(k: Kontext) {
     const o = jetztVon(k, id);
     if (!o) return;
     const r = await k.frage({
-      hinweis: !slots ? "Art wählen (h v p r t g o m s f k l)" : `${BEDINGUNG_NAMEN[art!]}: ${SLOT_TEXT[slots[refs.length]]} anklicken${slots.length > 1 ? ` (${refs.length + 1} von ${slots.length})` : ""} – Enter beendet`,
+      hinweis: !slots ? tr("Art wählen (h v p r t g o m s f k l)") : tr`${BEDINGUNG_NAMEN[art!]}: ${SLOT_TEXT[slots[refs.length]]} anklicken${slots.length > 1 ? tr` (${refs.length + 1} von ${slots.length})` : ""} – Enter beendet`,
       punkt: !!slots,
       felder: [],
       fertigErlaubt: true,
@@ -204,19 +209,19 @@ async function bedingungBefehl(k: Kontext) {
       continue;
     }
     if (refs.includes(t)) {
-      k.ablehnen("Schon gewählt – ein anderes Teil anklicken");
+      k.ablehnen(tr("Schon gewählt – ein anderes Teil anklicken"));
       continue;
     }
     refs.push(t);
     if (refs.length < slots.length) continue;
     if (art === "tangential" && refs.every((n) => elementVon(o.modell, n)?.art === "linie")) {
       refs = [];
-      k.ablehnen("Tangential braucht einen Kreis oder Bogen");
+      k.ablehnen(tr("Tangential braucht einen Kreis oder Bogen"));
       continue;
     }
     anlegen();
   }
-  if (!angelegt && k.quelle !== "nutzer") throw fehler("Keine Bedingung angelegt");
+  if (!angelegt && k.quelle !== "nutzer") throw fehler(tr("Keine Bedingung angelegt"));
 }
 function slotPasst(m: SkizzenModell, n: number, s: Slot): boolean {
   if (s === "p") return m.punkte.some((x) => x.n === n); // Punkt-Slots nehmen vorgewählte Skizzenpunkte
@@ -229,7 +234,7 @@ function slotPasst(m: SkizzenModell, n: number, s: Slot): boolean {
 // Welches Maß ergibt sich aus den angeklickten Teilen und der Platzierung?
 export function massVorschlag(m: SkizzenModell, a: Teil, b: Teil | null, lage: UV, rundArt?: "radius" | "durchmesser"): { art: MassArt; refs: number[]; extra?: Partial<SkMass> } | string {
   if (!b) {
-    if (a.art === "punkt") return "Ein zweites Teil anklicken";
+    if (a.art === "punkt") return tr("Ein zweites Teil anklicken");
     if (a.e.art === "linie") return { art: "laenge", refs: [a.n] };
     return { art: rundArt ?? (a.e.art === "kreis" ? "durchmesser" : "radius"), refs: [a.n] };
   }
@@ -251,7 +256,7 @@ export function massVorschlag(m: SkizzenModell, a: Teil, b: Teil | null, lage: U
     if (Math.abs(kreuz) <= 1e-9 * Math.hypot(...d1) * Math.hypot(...d2)) return { art: "abstand", refs: [a.e.p[0], b.n] };
     return winkelVorschlag(a.n, b.n, f1, f2, d1, d2, lage);
   }
-  return "Diese Teile lassen sich nicht bemaßen (Punkt, Linie, Kreis/Bogen)";
+  return tr("Diese Teile lassen sich nicht bemaßen (Punkt, Linie, Kreis/Bogen)");
 }
 // Winkel zweier Linien: der Quadrant (Strahlenpaar) um den Schnittpunkt, in dem die Maus liegt. Der Löser misst
 // gegen den Uhrzeigersinn von a nach b (flip: von −a); gewählt wird die Fassung mit 0 < w < 180.
@@ -282,30 +287,30 @@ async function massBefehl(k: Kontext) {
   const o0 = p.id || (p.teile && !p.teile.some((t) => t.art === "element")) ? undefined : skizzeZurHand(k);
   if (!o0) return koerperMessen(k);
   // Ein Maß ändert die Skizze; gemessen wird in einer gesperrten mit „Abstand messen“ (m)
-  if (o0.gesperrt) throw Object.assign(new Error(`${sperrText(o0)} – messen mit „Abstand messen“ (m)`), { code: "verboten" });
+  if (o0.gesperrt) throw Object.assign(new Error(tr`${sperrText(o0)} – messen mit „Abstand messen“ (m)`), { code: "verboten" });
   const id = o0.id;
   let angelegt = 0;
   // Per Fern vorgewählt (ein oder zwei Teile): ein Maß, platziert neben den Teilen, dann nur der Wert
   const vor = k.quelle === "nutzer" ? [] : vorgewaehlteNummern(k, id);
-  if (vor.length > 2) throw fehler("Ein Maß nimmt ein oder zwei Teile einer Skizze");
+  if (vor.length > 2) throw fehler(tr("Ein Maß nimmt ein oder zwei Teile einer Skizze"));
   // Ein vorgewähltes Maß: nur den Wert ändern (wie Doppelklick auf die Zahl)
   const vorhanden = vor.length === 1 ? o0.modell.masse.find((x) => x.n === vor[0]) : undefined;
   if (vorhanden) {
-    const r = await k.frage({ hinweis: `${MASS_NAMEN[vorhanden.art]}: neuer Wert`, punkt: false, felder: [{ name: MASS_NAMEN[vorhanden.art], einheit: vorhanden.art === "winkel" ? "°" : "mm", wert: vorhanden.wert }], fertigErlaubt: false });
+    const r = await k.frage({ hinweis: tr`${MASS_NAMEN[vorhanden.art]}: neuer Wert`, punkt: false, felder: [{ name: MASS_NAMEN[vorhanden.art], einheit: vorhanden.art === "winkel" ? "°" : "mm", wert: vorhanden.wert }], fertigErlaubt: false });
     const wert = r.art === "werte" ? r.werte[0] : undefined;
-    if (wert === undefined || wert === null) throw fehler("Wert fehlt");
+    if (wert === undefined || wert === null) throw fehler(tr("Wert fehlt"));
     const e = massAendern(o0.modell, vorhanden.n, wert);
     if (!e.ok) {
       warnen(id, e.beteiligte);
       throw fehler(e.fehler);
     }
     const einheit = vorhanden.art === "winkel" ? "°" : " mm";
-    return setzen(k, o0, e.modell, `Maß ${zahlText(vorhanden.wert)} → ${zahlText(wert)}${einheit}`, [vorhanden.n]);
+    return setzen(k, o0, e.modell, tr`Maß ${zahlText(vorhanden.wert)} → ${zahlText(wert)}${einheit}`, [vorhanden.n]);
   }
   let vorab: { a: Teil; b: Teil | null; lage: UV } | null = null;
   if (vor.length) {
     const [a, b] = vor.map((n) => teilVon(o0, n));
-    if (!a || (vor.length === 2 && !b)) throw fehler("Die gewählten Teile gibt es in der Skizze nicht");
+    if (!a || (vor.length === 2 && !b)) throw fehler(tr("Die gewählten Teile gibt es in der Skizze nicht"));
     vorab = { a, b: b ?? null, lage: massLage(o0, a, b ?? null) };
   }
   for (;;) {
@@ -318,17 +323,17 @@ async function massBefehl(k: Kontext) {
     if (vorab) {
       ({ a, b, lage } = vorab);
     } else {
-      const r1 = await k.frage({ hinweis: "Linie, Kreis, Bogen oder Punkt anklicken – Enter beendet", punkt: true, felder: [], fertigErlaubt: true, zeichenEbene: o.ebene, fang: [] });
+      const r1 = await k.frage({ hinweis: tr("Linie, Kreis, Bogen oder Punkt anklicken – Enter beendet"), punkt: true, felder: [], fertigErlaubt: true, zeichenEbene: o.ebene, fang: [] });
       if (r1.art === "fertig") break;
       if (r1.art !== "punkt") continue;
       a = teilAn(o, r1.punkt);
       if (!a) {
-        k.ablehnen("Ein Teil dieser Skizze anklicken");
+        k.ablehnen(tr("Ein Teil dieser Skizze anklicken"));
         continue;
       }
       // zweites Teil oder Platzierung
       for (;;) {
-        const r = await k.frage({ hinweis: b ? "Maß platzieren" : "Zweites Teil anklicken – oder das Maß platzieren", punkt: true, felder: [], fertigErlaubt: false, zeichenEbene: o.ebene, fang: [] });
+        const r = await k.frage({ hinweis: b ? tr("Maß platzieren") : tr("Zweites Teil anklicken – oder das Maß platzieren"), punkt: true, felder: [], fertigErlaubt: false, zeichenEbene: o.ebene, fang: [] });
         if (r.art !== "punkt") continue;
         const t: Teil | null = b ? null : teilAn(o, r.punkt);
         // dasselbe Teil oder ein Endpunkt der eigenen Linie/des eigenen Bogens: das ist die Platzierung
@@ -352,11 +357,11 @@ async function massBefehl(k: Kontext) {
       const ist = istwert(o.modell, v.art, v.refs, v.extra);
       const rund = v.art === "radius" || v.art === "durchmesser";
       const r = await k.frage({
-        hinweis: `${MASS_NAMEN[v.art]}: Wert tippen, Enter übernimmt${rund ? " – Tab: Radius/Durchmesser" : ""}`,
+        hinweis: tr`${MASS_NAMEN[v.art]}: Wert tippen, Enter übernimmt${rund ? tr(" – Tab: Radius/Durchmesser") : ""}`,
         punkt: false,
         felder: [{ name: MASS_NAMEN[v.art], einheit: v.art === "winkel" ? "°" : "mm", ...(ist !== null && { wert: Math.round(ist * 1000) / 1000 }) }],
         fertigErlaubt: true,
-        ...(rund && { gruppen: [{ id: "rund", name: "Maß", taste: "Tab", optionen: [{ wert: "durchmesser", name: "Durchmesser", an: v.art === "durchmesser" }, { wert: "radius", name: "Radius", an: v.art === "radius" }] }] }),
+        ...(rund && { gruppen: [{ id: "rund", name: tr("Maß"), taste: "Tab", optionen: [{ wert: "durchmesser", name: tr("Durchmesser"), an: v.art === "durchmesser" }, { wert: "radius", name: tr("Radius"), an: v.art === "radius" }] }] }),
       });
       if (r.art === "wahl") {
         if (r.gruppe === "rund") rundArt = r.wert === "radius" ? "radius" : r.wert === "durchmesser" ? "durchmesser" : v.art === "radius" ? "durchmesser" : "radius";
@@ -372,14 +377,14 @@ async function massBefehl(k: Kontext) {
         break;
       }
       const x = e.modell.masse.find((y) => y.n === e.n)!;
-      setzen(k, jetzt, e.modell, `Maß ${zahlText(x.wert)}${v.art === "winkel" ? "°" : " mm"}${e.getrieben ? " (getrieben)" : ""}`, [e.n]);
-      if (e.getrieben) meldung.value = { text: `Würde überbestimmen – getriebenes Maß (${zahlText(x.wert)})`, art: "info" };
+      setzen(k, jetzt, e.modell, tr`Maß ${zahlText(x.wert)}${v.art === "winkel" ? "°" : " mm"}${e.getrieben ? " (getrieben)" : ""}`, [e.n]);
+      if (e.getrieben) meldung.value = { text: tr`Würde überbestimmen – getriebenes Maß (${zahlText(x.wert)})`, art: "info" };
       angelegt++;
       break;
     }
     if (vorab) return;
   }
-  if (!angelegt && k.quelle !== "nutzer") throw fehler("Kein Maß angelegt");
+  if (!angelegt && k.quelle !== "nutzer") throw fehler(tr("Kein Maß angelegt"));
 }
 // Platzierung eines vorgewählten Maßes: neben der Linie, außen am Kreis, zwischen zwei Teilen (Winkel: im Winkel
 // zwischen den Linienmitten, Punkte: seitlich der Verbindung – waagrecht/senkrecht ausgerichtete Punkte ergeben so
@@ -424,13 +429,13 @@ export function skizzenMessung(o: SkizzenObjekt, a: Teil, b: Teil | null): Skizz
   // künstlichen Lage neben der Verbindung
   const v = a.art === "punkt" && b?.art === "punkt" ? { ...v0, art: "abstand" as MassArt } : v0;
   const ist = istwert(o.modell, v.art, v.refs, v.extra);
-  if (ist === null) return "Das lässt sich nicht messen";
+  if (ist === null) return tr("Das lässt sich nicht messen");
   return { ...v, lage, wert: v.art === "winkel" && ist >= 180 ? ist - 180 : ist };
 }
 export function skizzenMassBehalten(k: Kontext, o0: SkizzenObjekt, m: SkizzenMessung): string {
   // der Stand von jetzt (nicht der der Messung): inzwischen gesperrt bzw. gelöscht → ablehnen
   const o = jetztVon(k, o0.id);
-  if (!o) throw fehler("Die Skizze gibt es nicht mehr");
+  if (!o) throw fehler(tr("Die Skizze gibt es nicht mehr"));
   aenderbar(o);
   const e = massAnlegen(o.modell, m.art, m.refs, undefined, m.lage, m.extra);
   if (!e.ok) {
@@ -438,26 +443,26 @@ export function skizzenMassBehalten(k: Kontext, o0: SkizzenObjekt, m: SkizzenMes
     throw fehler(e.fehler);
   }
   const x = e.modell.masse.find((y) => y.n === e.n)!;
-  const text = `Maß ${zahlText(x.wert)}${m.art === "winkel" ? "°" : " mm"}${e.getrieben ? " (getrieben)" : ""}`;
+  const text = tr`Maß ${zahlText(x.wert)}${m.art === "winkel" ? "°" : " mm"}${e.getrieben ? " (getrieben)" : ""}`;
   setzen(k, o, e.modell, text, [e.n]);
   return text;
 }
 
 // Oberfläche: Maß ändern (Doppelklick auf die Zahl), getrieben umschalten, Regel löschen (× bzw. Eigenschaften)
 async function massAendernBefehl(k: Kontext) {
-  const p = k.parameter as { skizze?: string; n?: number; wert?: number } | undefined;
+  const p = k.parameter as { skizze?: string; n?: number; wert?: number; formel?: string | null } | undefined;
   const o = p?.skizze ? jetztVon(k, p.skizze) : undefined;
-  if (!o || p?.n === undefined || p.wert === undefined) throw fehler("Maß fehlt");
+  if (!o || p?.n === undefined || p.wert === undefined) throw fehler(tr("Maß fehlt"));
   aenderbar(o);
   const alt = o.modell.masse.find((x) => x.n === p.n);
-  if (!alt) throw fehler("Maß fehlt");
-  const r = massAendern(o.modell, p.n, p.wert);
+  if (!alt) throw fehler(tr("Maß fehlt"));
+  const r = massAendern(o.modell, p.n, p.wert, p.formel);
   if (!r.ok) {
     warnen(o.id, r.beteiligte);
     throw fehler(r.fehler);
   }
   const e = alt.art === "winkel" ? "°" : " mm";
-  setzen(k, o, r.modell, `Maß ${zahlText(alt.wert)} → ${zahlText(p.wert)}${e}`, [p.n]);
+  setzen(k, o, r.modell, tr`Maß ${zahlText(alt.wert)} → ${zahlText(p.wert)}${e}`, [p.n]);
 }
 async function getriebenBefehl(k: Kontext) {
   // {skizze, n} aus den Eigenschaften; sonst ein gewähltes Maß (Suche, per Fern parameter {mass})
@@ -465,52 +470,52 @@ async function getriebenBefehl(k: Kontext) {
   if (!p?.skizze) {
     const z = k.zustand();
     const t = z.auswahl.teile.filter((x) => x.art === "element" && (z.szene.objekte.get(x.objekt) as SkizzenObjekt | undefined)?.modell?.masse.some((m) => m.n === x.tag));
-    if (t.length > 1) throw fehler("Genau ein Maß wählen");
+    if (t.length > 1) throw fehler(tr("Genau ein Maß wählen"));
     if (t.length === 1) p = { skizze: t[0].objekt, n: t[0].tag };
   }
   const o = p?.skizze ? jetztVon(k, p.skizze) : undefined;
-  if (!o || p?.n === undefined) throw fehler("Erst ein Skizzenmaß wählen");
+  if (!o || p?.n === undefined) throw fehler(tr("Erst ein Skizzenmaß wählen"));
   aenderbar(o);
   const r = getriebenUmschalten(o.modell, p.n);
   if (!r.ok) throw fehler(r.fehler);
-  setzen(k, o, r.modell, r.getrieben ? "Maß getrieben" : "Maß treibend", [p.n]);
+  setzen(k, o, r.modell, r.getrieben ? tr("Maß getrieben") : tr("Maß treibend"), [p.n]);
 }
 async function regelLoeschenBefehl(k: Kontext) {
   const p = k.parameter as { skizze?: string; n?: number[] | number } | undefined;
   const o = p?.skizze ? jetztVon(k, p.skizze) : undefined;
   const ns = p?.n === undefined ? [] : Array.isArray(p.n) ? p.n : [p.n];
-  if (!o || !ns.length) throw fehler("Bedingung fehlt");
+  if (!o || !ns.length) throw fehler(tr("Bedingung fehlt"));
   aenderbar(o);
   const masse = ns.filter((n) => o.modell.masse.some((x) => x.n === n)).length;
-  setzen(k, o, regelnLoeschen(o.modell, ns), ns.length > 1 ? `${ns.length} Bedingungen gelöscht` : masse ? "Maß gelöscht" : "Bedingung gelöscht");
+  setzen(k, o, regelnLoeschen(o.modell, ns), ns.length > 1 ? tr`${ns.length} Bedingungen gelöscht` : masse ? tr("Maß gelöscht") : tr("Bedingung gelöscht"));
 }
 
 // Vorschläge bestätigen (n fehlt = alle der Skizze) oder mit `verwerfen` löschen
 async function vorschlagBefehl(k: Kontext) {
   const p = k.parameter as { skizze?: string; n?: number[] | number; verwerfen?: boolean } | undefined;
   const o = p?.skizze ? jetztVon(k, p.skizze) : undefined;
-  if (!o) throw fehler("Skizze fehlt");
+  if (!o) throw fehler(tr("Skizze fehlt"));
   aenderbar(o);
   const ns = p?.n === undefined ? [] : Array.isArray(p.n) ? p.n : [p.n];
   if (p?.verwerfen) {
     const weg = (ns.length ? o.modell.bedingungen.filter((b) => ns.includes(b.n)) : o.modell.bedingungen).filter((b) => b.vorschlag).map((b) => b.n);
-    if (!weg.length) throw fehler("Kein Vorschlag gewählt");
-    return setzen(k, o, regelnLoeschen(o.modell, weg), weg.length === 1 ? "Vorschlag verworfen" : `${weg.length} Vorschläge verworfen`);
+    if (!weg.length) throw fehler(tr("Kein Vorschlag gewählt"));
+    return setzen(k, o, regelnLoeschen(o.modell, weg), weg.length === 1 ? tr("Vorschlag verworfen") : tr`${weg.length} Vorschläge verworfen`);
   }
   const r = vorschlaegeAnnehmen(o.modell, ns);
   if (!r.ok) throw fehler(r.fehler);
-  setzen(k, o, r.modell, r.anzahl === 1 ? "Vorschlag übernommen" : `${r.anzahl} Vorschläge übernommen`);
+  setzen(k, o, r.modell, r.anzahl === 1 ? tr("Vorschlag übernommen") : tr`${r.anzahl} Vorschläge übernommen`);
 }
 
 // ── Ecken ────────────────────────────────────────────────────────────────────────────────────────────────
 async function eckeBefehl(k: Kontext) {
-  const o0 = skizzeDes(k, "Ecken");
+  const o0 = skizzeDes(k, tr("Ecken"));
   const id = o0.id;
   const par = k.parameter as { art?: string; wert?: number; wert2?: number } | undefined;
   let art: "rundung" | "fase" = par?.art === "fase" ? "fase" : "rundung";
   let wert = par?.wert && par.wert > 0 ? par.wert : 5;
   let wert2: number | undefined = par?.wert2 && par.wert2 > 0 ? par.wert2 : undefined; // Fase: zweiter Schenkel (sonst gleich)
-  const faseText = () => `Fase ${zahlText(wert)}${wert2 !== undefined && wert2 !== wert ? ` × ${zahlText(wert2)}` : ""}`;
+  const faseText = () => tr`Fase ${zahlText(wert)}${wert2 !== undefined && wert2 !== wert ? ` × ${zahlText(wert2)}` : ""}`;
   let erste: number | undefined; // erste Rundung dieses Laufs (die weiteren werden „gleich“)
   // Die erste ist nur ein Bogen mit eigenem Radius-Maß: eine Ecke am Versatz-Ziel (skizze/ecken.ts) hängt an ihrer Quelle
   // (dort ein anderer Radius) – „gleich“ zu ihr gäbe der nächsten Ecke den Radius der Quelle
@@ -518,15 +523,15 @@ async function eckeBefehl(k: Kontext) {
     if (art === "rundung" && erste === undefined && e.bogen !== undefined && e.modell.masse.some((x) => x.art === "radius" && x.refs[0] === e.bogen)) erste = e.bogen;
   };
   let ecken = 0;
-  const gruppe = (): WahlGruppe => ({ id: "art", name: "Ecke", taste: "Tab", optionen: [{ wert: "rundung", name: "Rundung", an: art === "rundung" }, { wert: "fase", name: "Fase", an: art === "fase" }] });
+  const gruppe = (): WahlGruppe => ({ id: "art", name: tr("Ecke"), taste: "Tab", optionen: [{ wert: "rundung", name: tr("Rundung"), an: art === "rundung" }, { wert: "fase", name: tr("Fase"), an: art === "fase" }] });
   // Per Fern vorgewählte Eckpunkte: alle in einem Lauf, dann fertig; die erste Rundung trägt das Radius-Maß
   const vor = k.quelle === "nutzer" ? [] : vorgewaehlteNummern(k, id).filter((n) => o0.modell.punkte.some((x) => x.n === n));
   for (const punkt of vor) {
     const o = jetztVon(k, id)!;
     const e = art === "rundung" ? eckeRunden(o.modell, punkt, wert, erste) : eckeFasen(o.modell, punkt, wert, wert2);
-    if ("fehler" in e) throw fehler(`Punkt ${punkt}: ${e.fehler}`);
+    if ("fehler" in e) throw fehler(tr`Punkt ${punkt}: ${e.fehler}`);
     ersteMerken(e);
-    setzen(k, o, e.modell, art === "rundung" ? `Ecke R ${zahlText(wert)}` : faseText(), e.bogen !== undefined ? [e.bogen] : []);
+    setzen(k, o, e.modell, art === "rundung" ? tr`Ecke R ${zahlText(wert)}` : faseText(), e.bogen !== undefined ? [e.bogen] : []);
     if (e.hinweis) meldung.value = { text: e.hinweis, art: "info" };
     ecken++;
   }
@@ -535,14 +540,14 @@ async function eckeBefehl(k: Kontext) {
     const o = jetztVon(k, id);
     if (!o) return;
     const r = await k.frage({
-      hinweis: `${art === "rundung" ? `Rundung R ${zahlText(wert)}` : faseText()}: Ecke anklicken (Punkt zwischen zwei Linien/Bögen${art === "fase" ? "; der angeklickte Schenkel bekommt den ersten Wert" : ""}) – Wert tippen, Enter beendet`,
+      hinweis: tr`${art === "rundung" ? tr`Rundung R ${zahlText(wert)}` : faseText()}: Ecke anklicken (Punkt zwischen zwei Linien/Bögen${art === "fase" ? tr("; der angeklickte Schenkel bekommt den ersten Wert") : ""}) – Wert tippen, Enter beendet`,
       punkt: true,
       // ohne Vorgabe im Feld (sonst wäre Enter mit demselben Wert „fertig“, Gleichheitsregel); der Wert steht als Platzhalter
       felder:
         art === "rundung"
-          ? [{ name: "Radius", einheit: "mm", platzhalter: zahlText(wert) }]
+          ? [{ id: "Radius", name: tr("Radius"), einheit: "mm", platzhalter: zahlText(wert) }]
           : [
-              { name: "Schenkel", einheit: "mm", platzhalter: zahlText(wert) },
+              { id: "Schenkel", name: tr("Schenkel"), einheit: "mm", platzhalter: zahlText(wert) },
               { name: "Schenkel 2", einheit: "mm", platzhalter: zahlText(wert2 ?? wert) },
             ],
       fertigErlaubt: true,
@@ -558,7 +563,7 @@ async function eckeBefehl(k: Kontext) {
     }
     if (r.art === "werte") {
       const [w1, w2] = r.werte;
-      if ((w1 !== undefined && !(w1 > 0)) || (w2 !== undefined && !(w2 > 0)) || (w1 === undefined && w2 === undefined)) k.ablehnen("Der Wert muss größer als 0 sein");
+      if ((w1 !== undefined && !(w1 > 0)) || (w2 !== undefined && !(w2 > 0)) || (w1 === undefined && w2 === undefined)) k.ablehnen(tr("Der Wert muss größer als 0 sein"));
       else {
         if (w1 !== undefined) (wert = w1), (erste = undefined);
         // ein neuer erster Schenkel ohne zweiten: wieder gleich lang
@@ -570,7 +575,7 @@ async function eckeBefehl(k: Kontext) {
     const t = teilAn(o, r.punkt);
     const punkt = t?.art === "punkt" ? t.n : t ? eckeAm(o.modell, t.n, uvAus(o, r.punkt)) : null;
     if (punkt === null) {
-      k.ablehnen("keine Ecke");
+      k.ablehnen(tr("keine Ecke"));
       continue;
     }
     // Fase: der angeklickte Schenkel (auch nahe der Ecke, wo der Klick den Eckpunkt trifft) bekommt den ersten Wert
@@ -587,12 +592,12 @@ async function eckeBefehl(k: Kontext) {
       continue;
     }
     ersteMerken(e);
-    setzen(k, o, e.modell, art === "rundung" ? `Ecke R ${zahlText(wert)}` : faseText(), e.bogen !== undefined ? [e.bogen] : []);
-    const hinweise = [...(e.hinweis ? [e.hinweis] : []), ...(e.entfernt ? [`${e.entfernt} Bedingung${e.entfernt === 1 ? "" : "en"} entfernt`] : [])];
+    setzen(k, o, e.modell, art === "rundung" ? tr`Ecke R ${zahlText(wert)}` : faseText(), e.bogen !== undefined ? [e.bogen] : []);
+    const hinweise = [...(e.hinweis ? [e.hinweis] : []), ...(e.entfernt ? [tr`${e.entfernt} Bedingung${e.entfernt === 1 ? "" : "en"} entfernt`] : [])];
     if (hinweise.length) meldung.value = { text: hinweise.join(" · "), art: "info" };
     ecken++;
   }
-  if (!ecken && k.quelle !== "nutzer") throw fehler("Keine Ecke angelegt");
+  if (!ecken && k.quelle !== "nutzer") throw fehler(tr("Keine Ecke angelegt"));
 }
 
 // ── Versatz ──────────────────────────────────────────────────────────────────────────────────────────────
@@ -613,30 +618,30 @@ function versatzForm2(f: VersatzForm): G.Form2 {
 }
 
 async function versatzBefehl(k: Kontext) {
-  const o0 = skizzeDes(k, "Kurvenversatz");
+  const o0 = skizzeDes(k, tr("Kurvenversatz"));
   const id = o0.id;
   const z0 = k.zustand();
   let start = z0.auswahl.teile.find((t) => t.objekt === id && t.art === "element" && elementVon(o0.modell, t.tag))?.tag;
   while (start === undefined) {
-    const r = await k.frage({ hinweis: "Element der Kette anklicken", punkt: true, felder: [], fertigErlaubt: false, zeichenEbene: o0.ebene, fang: [] });
+    const r = await k.frage({ hinweis: tr("Element der Kette anklicken"), punkt: true, felder: [], fertigErlaubt: false, zeichenEbene: o0.ebene, fang: [] });
     if (r.art !== "punkt") continue;
     if (r.punkt.objekt === id && r.punkt.tag !== undefined && elementVon(o0.modell, r.punkt.tag)) start = r.punkt.tag;
-    else k.ablehnen("Ein Element dieser Skizze anklicken");
+    else k.ablehnen(tr("Ein Element dieser Skizze anklicken"));
   }
   const kette = ketteAb(o0.modell, start);
-  if (!kette) throw fehler("Ein Skizzenelement wählen");
+  if (!kette) throw fehler(tr("Ein Skizzenelement wählen"));
   let seite: "aussen" | "innen" = "aussen";
   let d = 2;
   for (;;) {
     const o = jetztVon(k, id)!;
     const r = await k.frage({
-      hinweis: `Abstand tippen oder die Seite mit der Maus zeigen (${kette.kette.length} Element${kette.kette.length === 1 ? "" : "e"}) – Tab dreht die Seite`,
+      hinweis: tr`Abstand tippen oder die Seite mit der Maus zeigen (${kette.kette.length} Element${kette.kette.length === 1 ? "" : "e"}) – Tab dreht die Seite`,
       punkt: true,
-      felder: [{ name: "Abstand", einheit: "mm", wert: d }],
+      felder: [{ id: "Abstand", name: tr("Abstand"), einheit: "mm", wert: d }],
       fertigErlaubt: true,
       zeichenEbene: o.ebene,
       fang: [],
-      gruppen: [{ id: "seite", name: "Seite", taste: "Tab", optionen: [{ wert: "aussen", name: "außen", an: seite === "aussen" }, { wert: "innen", name: "innen", an: seite === "innen" }] }],
+      gruppen: [{ id: "seite", name: tr("Seite"), taste: "Tab", optionen: [{ wert: "aussen", name: tr("außen"), an: seite === "aussen" }, { wert: "innen", name: tr("innen"), an: seite === "innen" }] }],
     });
     if (r.art === "wahl") {
       if (r.gruppe === "seite") seite = r.wert === "innen" ? "innen" : r.wert === "aussen" ? "aussen" : seite === "innen" ? "aussen" : "innen";
@@ -654,7 +659,7 @@ async function versatzBefehl(k: Kontext) {
         k.ablehnen(e.fehler);
         continue;
       }
-      return setzen(k, o, e.modell, `Versatz ${zahlText(d)} mm`, e.ziele);
+      return setzen(k, o, e.modell, tr`Versatz ${zahlText(d)} mm`, e.ziele);
     }
     if (r.art === "werte" && r.werte[0] !== undefined) d = r.werte[0];
     else if (r.art !== "fertig") continue;
@@ -663,7 +668,326 @@ async function versatzBefehl(k: Kontext) {
       k.ablehnen(e.fehler);
       continue;
     }
-    return setzen(k, o, e.modell, `Versatz ${zahlText(d)} mm`, e.ziele);
+    return setzen(k, o, e.modell, tr`Versatz ${zahlText(d)} mm`, e.ziele);
+  }
+}
+
+// ── Konstruktionsgeometrie (Hilfslinie) ──────────────────────────────────────────────────────────────────
+async function konstruktionBefehl(k: Kontext) {
+  const o0 = skizzeDes(k, tr("Hilfslinie"));
+  const id = o0.id;
+  const par = k.parameter as { an?: boolean } | undefined;
+  const vor = vorgewaehlteNummern(k, id).filter((n) => !!elementVon(o0.modell, n));
+  if (vor.length) {
+    const res = konstruktionUmschalten(o0.modell, vor, par?.an);
+    return setzen(k, o0, res.modell, res.an ? tr("Als Hilfslinie") : tr("Als Profil"), res.geaendert);
+  }
+  if (k.quelle !== "nutzer") throw fehler(tr("Erst Elemente der Skizze wählen"));
+  let schritte = 0;
+  for (;;) {
+    const o = jetztVon(k, id);
+    if (!o) return;
+    const r = await k.frage({
+      hinweis: tr("Elemente der Skizze anklicken (umschalten), Enter beendet"),
+      punkt: true,
+      felder: [],
+      fertigErlaubt: true,
+      zeichenEbene: o.ebene,
+      fang: [],
+    });
+    if (r.art === "fertig") return;
+    if (r.art !== "punkt") continue;
+    if (r.punkt.objekt !== id || r.punkt.tag === undefined || !elementVon(o.modell, r.punkt.tag)) {
+      k.ablehnen(tr("Ein Element dieser Skizze anklicken"));
+      continue;
+    }
+    const res = konstruktionUmschalten(o.modell, [r.punkt.tag], par?.an);
+    setzen(k, o, res.modell, res.an ? tr("Als Hilfslinie") : tr("Als Profil"), res.geaendert, schritte > 0);
+    schritte++;
+  }
+}
+
+// ── Skizze spiegeln ──────────────────────────────────────────────────────────────────────────────────────
+async function spiegelnBefehl(k: Kontext) {
+  const o0 = skizzeDes(k, tr("Skizze spiegeln"));
+  const id = o0.id;
+  const par = k.parameter as { achse?: number } | undefined;
+  let elemente = vorgewaehlteNummern(k, id).filter((n) => !!elementVon(o0.modell, n));
+  if (!elemente.length) {
+    if (k.quelle !== "nutzer") throw fehler(tr("Mindestens ein Element zum Spiegeln wählen"));
+    const gewaehlt = new Set<number>();
+    for (;;) {
+      const o = jetztVon(k, id);
+      if (!o) return;
+      const r = await k.frage({
+        hinweis: gewaehlt.size
+          ? tr`${gewaehlt.size} Element${gewaehlt.size === 1 ? "" : "e"} gewählt – weitere anklicken oder Enter für Spiegelachse`
+          : tr("Elemente zum Spiegeln anklicken, dann Enter"),
+        punkt: true,
+        felder: [],
+        fertigErlaubt: gewaehlt.size > 0,
+        zeichenEbene: o.ebene,
+        fang: [],
+      });
+      if (r.art === "fertig") break;
+      if (r.art !== "punkt") continue;
+      if (r.punkt.objekt !== id || r.punkt.tag === undefined || !elementVon(o.modell, r.punkt.tag)) {
+        k.ablehnen(tr("Ein Element dieser Skizze anklicken"));
+        continue;
+      }
+      if (gewaehlt.has(r.punkt.tag)) gewaehlt.delete(r.punkt.tag);
+      else gewaehlt.add(r.punkt.tag);
+    }
+    elemente = [...gewaehlt];
+  }
+  let achse = par?.achse;
+  while (achse === undefined) {
+    const o = jetztVon(k, id);
+    if (!o) return;
+    const r = await k.frage({
+      hinweis: tr("Spiegelachse (Linie der Skizze) anklicken"),
+      punkt: true,
+      felder: [],
+      fertigErlaubt: false,
+      zeichenEbene: o.ebene,
+      fang: [],
+    });
+    if (r.art !== "punkt") continue;
+    const el = r.punkt.objekt === id && r.punkt.tag !== undefined ? elementVon(o.modell, r.punkt.tag) : undefined;
+    if (!el || el.art !== "linie") {
+      k.ablehnen(tr("Spiegelachse muss eine Linie dieser Skizze sein"));
+      continue;
+    }
+    achse = el.n;
+  }
+  const o = jetztVon(k, id);
+  if (!o) return;
+  const res = spiegelnInSkizze(o.modell, elemente, achse);
+  if ("fehler" in res) throw fehler(res.fehler);
+  setzen(k, o, res.modell, tr("Skizze spiegeln"), res.elemente);
+}
+
+// ── 3D-Kanten / -Flächen in Skizze projizieren ───────────────────────────────────────────────────────────
+async function projizierenBefehl(k: Kontext) {
+  const o0 = skizzeDes(k, tr("Kanten projizieren"));
+  const id = o0.id;
+  const par = k.parameter as { teile?: Teilauswahl[]; konstruktion?: boolean } | undefined;
+  let hilfs = !!par?.konstruktion;
+  const projiziereTeile = async (o: SkizzenObjekt, ziele: readonly Teilauswahl[]) => {
+    const z = k.zustand();
+    const jeObjekt = new Map<string, Teilauswahl[]>();
+    for (const t of ziele) {
+      if (t.art !== "kante" && t.art !== "flaeche") continue;
+      const liste = jeObjekt.get(t.objekt) ?? [];
+      liste.push(t);
+      jeObjekt.set(t.objekt, liste);
+    }
+    let modell = o.modell;
+    const elemente: number[] = [];
+    let uebersprungen = 0;
+    for (const [objId, liste] of jeObjekt) {
+      const obj = z.szene.objekte.get(objId);
+      if (!obj || obj.art !== "koerper" || !obj.sichtbar) continue;
+      const info = await k.kern.anfrage("info", { handle: obj.handle }, { signal: k.signal });
+      const kanten = liste.flatMap((t) =>
+        t.art === "kante" ? info.kanten.filter((x) => x.tag === t.tag) : flaechenKanten(info, t.tag),
+      );
+      if (!kanten.length) continue;
+      const res = kantenProjizierenInSkizze(modell, o.ebene, kanten, obj.platzierung, { hilfs, fest: true });
+      modell = res.modell;
+      elemente.push(...res.elemente);
+      uebersprungen += res.uebersprungen;
+    }
+    return { modell, elemente, uebersprungen };
+  };
+
+  const vor = par?.teile?.length
+    ? par.teile
+    : k.zustand().auswahl.teile.filter((t) => t.art === "kante" || t.art === "flaeche");
+  if (vor.length) {
+    const res = await projiziereTeile(o0, vor);
+    if (!res.elemente.length) throw fehler(tr("Keine projizierbaren Kanten gefunden (nur gerade Kanten und parallele Kreise/Bögen)"));
+    setzen(k, o0, res.modell, tr("Kanten projizieren"), res.elemente);
+    if (res.uebersprungen) meldung.value = { text: tr`${res.uebersprungen} nicht projizierbare Kante${res.uebersprungen === 1 ? "" : "n"} übersprungen`, art: "info" };
+    return;
+  }
+
+  let projiziert = 0;
+  for (;;) {
+    const o = jetztVon(k, id);
+    if (!o) return;
+    const r = await k.frage({
+      hinweis: tr("Kante oder Fläche eines Körpers anklicken (k = Hilfslinie), Enter beendet"),
+      punkt: true,
+      felder: [],
+      fertigErlaubt: true,
+      fang: [],
+      gruppen: [
+        {
+          id: "art",
+          name: tr("Art"),
+          taste: "k",
+          optionen: [
+            { wert: "profil", name: tr("Profil"), an: !hilfs },
+            { wert: "konstruktion", name: tr("Hilfslinie"), an: hilfs },
+          ],
+        },
+      ],
+    });
+    if (r.art === "wahl") {
+      if (r.gruppe === "art") hilfs = r.wert === "konstruktion";
+      continue;
+    }
+    if (r.art === "fertig") {
+      if (!projiziert && k.quelle !== "nutzer") throw fehler(tr("Keine Kante projiziert"));
+      return;
+    }
+    if (r.art !== "punkt") continue;
+    const obj = r.punkt.objekt ? k.zustand().szene.objekte.get(r.punkt.objekt) : undefined;
+    if (!obj || obj.art !== "koerper" || r.punkt.tag === undefined) {
+      k.ablehnen(tr("Eine Kante oder Fläche eines Körpers anklicken"));
+      continue;
+    }
+    const istKante = r.punkt.quelle?.art === "kante" || r.punkt.fang === "Kante" || (!r.punkt.normale && r.punkt.quelle?.art !== "flaeche");
+    const res = await projiziereTeile(o, [{ objekt: obj.id, art: istKante ? "kante" : "flaeche", tag: r.punkt.tag }]);
+    if (!res.elemente.length) {
+      k.ablehnen(tr("Keine neuen projizierbaren Kanten gefunden"));
+      continue;
+    }
+    setzen(k, o, res.modell, tr("Kanten projizieren"), res.elemente, projiziert > 0);
+    projiziert += res.elemente.length;
+    if (res.uebersprungen) meldung.value = { text: tr`${res.uebersprungen} nicht projizierbare Kante${res.uebersprungen === 1 ? "" : "n"} übersprungen`, art: "info" };
+  }
+}
+
+// ── 2D-Skizzenmuster (Linear & Kreis) ────────────────────────────────────────────────────────────────────
+async function musterSkizzeBefehl(k: Kontext) {
+  const o0 = skizzeDes(k, tr("Skizzenmuster"));
+  const id = o0.id;
+  const par = k.parameter as
+    | { art?: "linear" | "kreis"; anzahl?: number; abstandX?: number; abstandY?: number; anzahlY?: number; mitte?: [number, number]; winkel?: number }
+    | undefined;
+  let elemente = vorgewaehlteNummern(k, id).filter((n) => !!elementVon(o0.modell, n));
+  if (!elemente.length) {
+    if (k.quelle !== "nutzer") throw fehler(tr("Mindestens ein Element für das Muster wählen"));
+    const gewaehlt = new Set<number>();
+    for (;;) {
+      const o = jetztVon(k, id);
+      if (!o) return;
+      const r = await k.frage({
+        hinweis: gewaehlt.size
+          ? tr`${gewaehlt.size} Element${gewaehlt.size === 1 ? "" : "e"} gewählt – weitere anklicken oder Enter`
+          : tr("Elemente für das Muster anklicken, dann Enter"),
+        punkt: true,
+        felder: [],
+        fertigErlaubt: gewaehlt.size > 0,
+        zeichenEbene: o.ebene,
+        fang: [],
+      });
+      if (r.art === "fertig") break;
+      if (r.art !== "punkt") continue;
+      if (r.punkt.objekt !== id || r.punkt.tag === undefined || !elementVon(o.modell, r.punkt.tag)) {
+        k.ablehnen(tr("Ein Element dieser Skizze anklicken"));
+        continue;
+      }
+      if (gewaehlt.has(r.punkt.tag)) gewaehlt.delete(r.punkt.tag);
+      else gewaehlt.add(r.punkt.tag);
+    }
+    elemente = [...gewaehlt];
+  }
+
+  let art: "linear" | "kreis" = par?.art ?? "linear";
+  let anzahl = par?.anzahl ?? (art === "kreis" ? 6 : 3);
+  let abstandX = par?.abstandX ?? 15;
+  let abstandY = par?.abstandY ?? 0;
+  let anzahlY = par?.anzahlY ?? 1;
+  let winkel = par?.winkel ?? 360;
+  let mitte: UV = par?.mitte ?? [0, 0];
+
+  const anwenden = (o: SkizzenObjekt) => {
+    const res =
+      art === "linear"
+        ? musterLinearInSkizze(o.modell, elemente, { anzahlX: anzahl, abstandX, anzahlY, abstandY })
+        : musterKreisInSkizze(o.modell, elemente, { mitte, anzahl, winkelGrad: winkel });
+    if ("fehler" in res) return res;
+    setzen(k, o, res.modell, art === "linear" ? tr("Skizzenmuster linear") : tr("Skizzenmuster Kreis"), res.elemente);
+    return null;
+  };
+
+  if (par?.art) {
+    const o = jetztVon(k, id);
+    if (!o) return;
+    const f = anwenden(o);
+    if (f) throw fehler(f.fehler);
+    return;
+  }
+
+  for (;;) {
+    const o = jetztVon(k, id);
+    if (!o) return;
+    const gruppen: WahlGruppe[] = [
+      {
+        id: "art",
+        name: tr("Art"),
+        taste: "a",
+        optionen: [
+          { wert: "linear", name: tr("Linear"), an: art === "linear" },
+          { wert: "kreis", name: tr("Kreis"), an: art === "kreis" },
+        ],
+      },
+    ];
+    const r = await k.frage(
+      art === "linear"
+        ? {
+            hinweis: tr("Anzahl und Abstand X/Y tippen (a = Linear/Kreis), Enter übernimmt"),
+            punkt: false,
+            felder: [
+              { id: "Anzahl", name: tr("Anzahl"), wert: anzahl, min: 2, max: 200, schritt: 1 },
+              { id: "AbstandX", name: tr("Abstand X"), einheit: "mm", wert: abstandX },
+              { id: "AbstandY", name: tr("Abstand Y"), einheit: "mm", wert: abstandY, leer: 0 },
+            ],
+            fertigErlaubt: true,
+            gruppen,
+          }
+        : {
+            hinweis: tr("Drehzentrum anklicken (Standard 0,0) und Anzahl/Winkel tippen (a = Linear/Kreis), Enter übernimmt"),
+            punkt: true,
+            felder: [
+              { id: "Anzahl", name: tr("Anzahl"), wert: anzahl, min: 2, max: 200, schritt: 1 },
+              { id: "Winkel", name: tr("Winkel"), einheit: "°", wert: winkel },
+            ],
+            fertigErlaubt: true,
+            zeichenEbene: o.ebene,
+            gruppen,
+          },
+    );
+    if (r.art === "wahl") {
+      if (r.gruppe === "art") {
+        art = r.wert === "kreis" ? "kreis" : "linear";
+        anzahl = art === "kreis" ? 6 : 3;
+      }
+      continue;
+    }
+    if (r.art === "punkt" && art === "kreis") {
+      mitte = uvAus(o, r.punkt);
+      continue;
+    }
+    if (r.art === "werte") {
+      if (art === "linear") {
+        anzahl = Math.round(r.werte[0] ?? anzahl);
+        abstandX = r.werte[1] ?? abstandX;
+        abstandY = r.werte[2] ?? abstandY;
+      } else {
+        anzahl = Math.round(r.werte[0] ?? anzahl);
+        winkel = r.werte[1] ?? winkel;
+      }
+    } else if (r.art !== "fertig") continue;
+    const f = anwenden(o);
+    if (f) {
+      k.ablehnen(f.fehler);
+      continue;
+    }
+    return;
   }
 }
 
@@ -680,4 +1004,8 @@ export function skizzenWerkzeugeAnmelden() {
   ausfuehrungSetzen("skizze.vorschlag", vorschlagBefehl);
   ausfuehrungSetzen("kurven.ecke", eckeBefehl);
   ausfuehrungSetzen("kurven.versatz", versatzBefehl);
+  ausfuehrungSetzen("skizze.konstruktion", konstruktionBefehl);
+  ausfuehrungSetzen("skizze.spiegeln", spiegelnBefehl);
+  ausfuehrungSetzen("skizze.projizieren", projizierenBefehl);
+  ausfuehrungSetzen("skizze.muster", musterSkizzeBefehl);
 }

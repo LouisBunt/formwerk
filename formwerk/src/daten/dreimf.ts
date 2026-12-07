@@ -1,5 +1,6 @@
 // 3MF mit mehreren Teilen (je Exporteinheit ein Objekt + Build-Item) – das, was Slicer zum Drucken brauchen.
-// Netze werden verschweißt (gemeinsame Eckpunkte), damit Slicer sie als dicht erkennen. Seit 0.8.6 ohne
+// Netze werden verschweißt (gemeinsame Eckpunkte), damit Slicer sie als dicht erkennen – aufgetrennte Kanten eines
+// reparierten Netzes bleiben dabei getrennt (analyse/netz.ts verschweissen). Seit 0.8.6 ohne
 // Pausen-Metadaten: Pausen und Farbwechsel nennt die Export-Meldung, eingetragen werden sie im Slicer. Dazu ein binäres
 // STL aus denselben Netzen.
 // Die Dreieckswindung bringt der Aufrufer mit (gegen den Uhrzeigersinn von außen gesehen; nach einer Spiegelung
@@ -8,8 +9,22 @@
 import { strToU8, zipSync } from "fflate";
 import { verschweissen } from "../analyse/netz.ts";
 import type { NetzTeil } from "../export/netzformate.ts";
+import type { Matrix4 } from "../kern2/protokoll.ts";
 
 export type { NetzTeil };
+
+export interface DreiMfItem {
+  objektIndex: number;
+  matrix?: Matrix4;
+}
+
+const EINS_M = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] as const;
+const istEins = (m: Matrix4): boolean => EINS_M.every((v, i) => Math.abs(m[i] - v) <= 1e-9);
+const transformAttr = (m: Matrix4 | undefined): string => {
+  if (!m || istEins(m)) return "";
+  const w = [m[0], m[1], m[2], m[4], m[5], m[6], m[8], m[9], m[10], m[12], m[13], m[14]].map((v) => +v.toFixed(6));
+  return ` transform="${w.join(" ")}"`;
+};
 
 const CONTENT_TYPES = `<?xml version="1.0" encoding="UTF-8"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
@@ -22,7 +37,8 @@ const RELS = `<?xml version="1.0" encoding="UTF-8"?>
 </Relationships>`;
 const xml = (s: string) => s.replace(/[<>&"]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" })[c]!);
 
-export function dreiMf(teile: NetzTeil[]): Uint8Array {
+// 3MF mit geteilten Objekten und instanziierten <item transform="..."/>-Einträgen (3MF Core Spec 1.2.3)
+export function dreiMfInstanziert(objekte: readonly NetzTeil[], items: readonly DreiMfItem[]): Uint8Array {
   const z = (v: number) => +v.toFixed(5);
   const out = [
     `<?xml version="1.0" encoding="UTF-8"?>`,
@@ -30,7 +46,7 @@ export function dreiMf(teile: NetzTeil[]): Uint8Array {
     `<metadata name="Application">Formwerk 2.0</metadata>`,
     `<resources>`,
   ];
-  teile.forEach((t, i) => {
+  objekte.forEach((t, i) => {
     const { punkte, dreiecke } = verschweissen(t.positionen, t.indizes);
     out.push(`<object id="${i + 1}" type="model" name="${xml(t.name)}"><mesh><vertices>`);
     for (let j = 0; j < punkte.length; j += 3) out.push(`<vertex x="${z(punkte[j])}" y="${z(punkte[j + 1])}" z="${z(punkte[j + 2])}"/>`);
@@ -38,12 +54,16 @@ export function dreiMf(teile: NetzTeil[]): Uint8Array {
     for (let j = 0; j < dreiecke.length; j += 3) out.push(`<triangle v1="${dreiecke[j]}" v2="${dreiecke[j + 1]}" v3="${dreiecke[j + 2]}"/>`);
     out.push(`</triangles></mesh></object>`);
   });
-  out.push(`</resources><build>`, ...teile.map((_, i) => `<item objectid="${i + 1}"/>`), `</build></model>`);
+  out.push(`</resources><build>`, ...items.map((it) => `<item objectid="${it.objektIndex + 1}"${transformAttr(it.matrix)}/>`), `</build></model>`);
   return zipSync({
     "[Content_Types].xml": strToU8(CONTENT_TYPES),
     "_rels/.rels": strToU8(RELS),
     "3D/3dmodel.model": strToU8(out.join("\n")),
   });
+}
+
+export function dreiMf(teile: NetzTeil[]): Uint8Array {
+  return dreiMfInstanziert(teile, teile.map((_, i) => ({ objektIndex: i })));
 }
 
 // Binäres STL: 80 Byte Kopf, Dreieckszahl, je Dreieck Normale (aus der Windung), 3 Ecken, 2 Byte Attribut.

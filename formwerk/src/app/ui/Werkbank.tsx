@@ -34,8 +34,9 @@ import { objektSymbol } from "./symbole.ts";
 import { artName, panelAnforderung, Szenenbaum, useAuswahlObjekt, useGesamtGroesse, zahl } from "./Seiten.tsx";
 import { Wortmarke } from "./Wortmarke.tsx";
 import { usePassend, WerkzeugZeile } from "./werkzeugzeile.tsx";
+import { tr } from "../../sprache/sprache.ts";
 
-const FERN_SPERRE = "Gesperrt, solange ein Terminal-/MCP-Client einen Befehl bedient – erst Esc";
+const FERN_SPERRE = tr("Gesperrt, solange ein Terminal-/MCP-Client einen Befehl bedient – erst Esc");
 
 // ── Kopf-Insel: Logo · Projekt ● · ↶ ↷ · ☰ (die Menüleiste klappt in der Insel aus) ─────────────────────────────
 export function KopfInsel() {
@@ -53,17 +54,17 @@ export function KopfInsel() {
       <span class="wb-trenner" />
       <span class="titel-mitte" data-testid="projektname">
         {projektName.value}
-        {ungespeichert.value && <span class="ungespeichert" title={`Nicht gespeichert (${kuerzel("datei.speichern") || "Strg+S"})`}> ●</span>}
+        {ungespeichert.value && <span class="ungespeichert" title={tr`Nicht gespeichert (${kuerzel("datei.speichern") || "Strg+S"})`}> ●</span>}
       </span>
       <span class="wb-trenner" />
       <span class="wb-undo">
-        <button data-testid="rueckgaengig" data-befehl="bearbeiten.rueckgaengig" disabled={!kannZurueck.value || fern} onClick={rueckgaengig} aria-label="Rückgängig" title={fern ? FERN_SPERRE : schrittName.value.zurueck ? `Rückgängig: ${schrittName.value.zurueck}` : ""}>
+        <button data-testid="rueckgaengig" data-befehl="bearbeiten.rueckgaengig" disabled={!kannZurueck.value || fern} onClick={rueckgaengig} aria-label={tr("Rückgängig")} title={fern ? FERN_SPERRE : schrittName.value.zurueck ? tr`Rückgängig: ${schrittName.value.zurueck}` : ""}>
           ↶
         </button>
-        <button data-testid="wiederholen" data-befehl="bearbeiten.wiederholen" disabled={!kannVor.value || fern} onClick={wiederholen} aria-label="Wiederholen" title={fern ? FERN_SPERRE : schrittName.value.vor ? `Wiederholen: ${schrittName.value.vor}` : ""}>
+        <button data-testid="wiederholen" data-befehl="bearbeiten.wiederholen" disabled={!kannVor.value || fern} onClick={wiederholen} aria-label={tr("Wiederholen")} title={fern ? FERN_SPERRE : schrittName.value.vor ? tr`Wiederholen: ${schrittName.value.vor}` : ""}>
           ↷
         </button>
-        <button class={`wb-menue${auf ? " an" : ""}`} data-testid="kopf-menue" aria-expanded={auf} aria-label="Menü" title="Menü (Datei, Bearbeiten, Ansicht, Hilfe)" onClick={() => menueUmschalten(auf)}>
+        <button class={`wb-menue${auf ? " an" : ""}`} data-testid="kopf-menue" aria-expanded={auf} aria-label={tr("Menü")} title={tr("Menü (Datei, Bearbeiten, Ansicht, Hilfe)")} onClick={() => menueUmschalten(auf)}>
           ☰
         </button>
         <HilfeKnopf />
@@ -79,8 +80,8 @@ export function SucheInsel() {
   return (
     <button class="wb-insel wb-suche" data-testid="wb-suche" data-befehl-suche onClick={() => (sucheOffen.value = true)} {...sucheTipp()}>
       <span class="kopf-lupe">⌕</span>
-      <span class="wb-suche-text">Befehl suchen</span>
-      <kbd>Leertaste</kbd>
+      <span class="wb-suche-text">{tr("Befehl suchen")}</span>
+      <kbd>{tr("Leertaste")}</kbd>
     </button>
   );
 }
@@ -116,7 +117,7 @@ export function Werkzeugleiste() {
   const gruppen = r ? reiterInhalt(r, alle, anordnungAktiv.value).filter((g) => !g.auswahl) : [];
   return (
     <div class="wb-leiste" data-testid="werkzeugleiste">
-      <div class="wb-insel wb-symbole" role="tablist" aria-label="Werkzeuge">
+      <div class="wb-insel wb-symbole" role="tablist" aria-label={tr("Werkzeuge")}>
         {REITER.map((x) => {
           const treffer = passend ? reiterInhalt(x, alle, anordnungAktiv.value).some((g) => g.befehle.some((b) => passend.has(b.id))) : false;
           return [
@@ -132,7 +133,7 @@ export function Werkzeugleiste() {
               onClick={() => (gruppeOffen.value = offen === x.id ? null : x.id)}
             >
               {x.symbol}
-              {treffer && offen !== x.id && <span class="w-reiter-punkt" title="Passt zur Auswahl" />}
+              {treffer && offen !== x.id && <span class="w-reiter-punkt" title={tr("Passt zur Auswahl")} />}
             </button>,
           ];
         })}
@@ -170,17 +171,17 @@ function ObjektInfo() {
   if (teile.length > 0) {
     const kanten = teile[0].art === "kante";
     symbol = kanten ? "⌇" : "▱";
-    name = `${teile.length} ${kanten ? (teile.length === 1 ? "Kante" : "Kanten") : teile.length === 1 ? "Fläche" : "Flächen"}`;
-    art = "gewählt";
+    name = `${teile.length} ${kanten ? (teile.length === 1 ? tr("Kante") : tr("Kanten")) : teile.length === 1 ? tr("Fläche") : tr("Flächen")}`;
+    art = tr("gewählt");
   } else if (id) {
     symbol = o?.art === "koerper" ? "▣" : o ? objektSymbol(o).zeichen : "▱";
-    name = o?.name ?? "Region";
-    art = o ? artName(o.art) : "Region";
+    name = o?.name ?? tr("Region");
+    art = o ? artName(o.art) : tr("Region");
     masse = groesse;
   } else {
     symbol = "▣";
-    name = `${nObjekte} Objekte`;
-    art = "gewählt";
+    name = tr`${nObjekte} Objekte`;
+    art = tr("gewählt");
     masse = gesamt;
   }
   return (
@@ -202,16 +203,16 @@ function ObjektInfo() {
       )}
       {id && info && (info.volumen > 0 || info.flaeche > 0) && (
         <div class="wb-karte-zeile" data-testid="objektkarte-volumen">
-          {info.volumen > 0 && <span>Volumen {zahl(info.volumen / 1000, 1)} cm³</span>}
-          {info.flaeche > 0 && <span>Oberfläche {zahl(info.flaeche / 100, 0)} cm²</span>}
+          {info.volumen > 0 && <span>{tr("Volumen")} {zahl(info.volumen / 1000, 1)} cm³</span>}
+          {info.flaeche > 0 && <span>{tr("Oberfläche")} {zahl(info.flaeche / 100, 0)} cm²</span>}
         </div>
       )}
       {hinweise.length > 0 && (
         <div class="wb-hinweise" data-testid="objektkarte-hinweise">
           <span class="gf-punkt warn" />
-          <span class="wb-hinweise-text">{hinweise.length} {hinweise.length === 1 ? "Hinweis" : "Hinweise"}</span>
+          <span class="wb-hinweise-text">{hinweise.length} {hinweise.length === 1 ? tr("Hinweis") : tr("Hinweise")}</span>
           <button class="wb-ansehen" data-testid="hinweise-ansehen" aria-pressed={pinsAn.value} onClick={() => (pinsAn.value = !pinsAn.value)}>
-            Ansehen ›
+            {tr("Ansehen ›")}
           </button>
         </div>
       )}
@@ -241,7 +242,7 @@ export function KontextInsel() {
   const gewaehlt = z.auswahl.objekte.length + z.auswahl.teile.length > 0;
   return (
     <div class="wb-insel wb-kontext" data-testid="kontextleiste">
-      <span class="wb-kontext-titel">{gewaehlt ? "Passt zur Auswahl:" : "Zeichnen:"}</span>
+      <span class="wb-kontext-titel">{gewaehlt ? tr("Passt zur Auswahl:") : tr("Zeichnen:")}</span>
       {v.map((b) => (
         <button key={b.id} class="vorschlag" data-testid={`vorschlag-${b.id}`} data-befehl={b.id} disabled={b.gesperrt !== undefined} onClick={() => void nutzerStarten(b.id)} title={b.gesperrt ?? b.beschreibung}>
           <span class="b-symbol">{b.symbol}</span> {b.name} {tasteFuer(b.id) && <kbd>{tasteFuer(b.id)}</kbd>}
@@ -267,18 +268,18 @@ export function StatusChip() {
       <div class="wb-insel wb-chip">
         <span class="s-kern" data-testid="kern-status">
           <span class={`s-punkt${kernBereit.value ? " ok" : ""}`} />
-          {kernBereit.value ? "Kern bereit" : "Kern startet"}
+          {kernBereit.value ? tr("Kern bereit") : tr("Kern startet")}
         </span>
         <span class="wb-punkt">·</span>
-        <span data-testid="raster-status">Raster {rasterText(rasterSchritt.value)}</span>
+        <span data-testid="raster-status">{tr("Raster")} {rasterText(rasterSchritt.value)}</span>
         <span class="wb-punkt">·</span>
-        <span data-testid="fang-status">{einstellungen.value.fangen ? "Fang an" : "Fang aus"}</span>
+        <span data-testid="fang-status">{einstellungen.value.fangen ? tr("Fang an") : tr("Fang aus")}</span>
         {aktiveSkizzeZeile.value && <span class="wb-punkt">·</span>}
         <SkizzenStatus />
         <FernStatus />
         <span class="wb-trenner" />
-        <button class={`wb-szene-knopf${szeneAuf.value ? " an" : ""}`} data-testid="szene-knopf" aria-expanded={szeneAuf.value} title="Szene ein- oder ausklappen" onClick={() => (szeneAuf.value = !szeneAuf.value)}>
-          Szene · {n} {szeneAuf.value ? "▾" : "▴"}
+        <button class={`wb-szene-knopf${szeneAuf.value ? " an" : ""}`} data-testid="szene-knopf" aria-expanded={szeneAuf.value} title={tr("Szene ein- oder ausklappen")} onClick={() => (szeneAuf.value = !szeneAuf.value)}>
+          {tr("Szene ·")} {n} {szeneAuf.value ? "▾" : "▴"}
         </button>
       </div>
     </div>

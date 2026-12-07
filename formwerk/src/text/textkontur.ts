@@ -19,6 +19,7 @@
 
 import type { Font, Glyph, GlyphRun, PfadBefehl } from "fontkit";
 import { ausRingen, grenzen, type Kontur2D, type P2, type Ring, runden, SEHNEN_TOLERANZ, vereinigen } from "../geometrie/kontur2d.ts";
+import { tr } from "../sprache/sprache.ts";
 
 export type Ausrichtung = "links" | "mitte" | "rechts";
 export const AUSRICHTUNGEN: readonly Ausrichtung[] = ["links", "mitte", "rechts"];
@@ -160,14 +161,14 @@ const zeichenVon = (g: Glyph) => (g.codePoints?.length ? String.fromCodePoint(..
 
 /** Text → Kontur in mm (erste Grundlinie y = 0, Ausrichtung um x = 0). */
 export function textKontur(f: Font, text: string, o: TextOptionen): TextErgebnis {
-  if (!(Number.isFinite(o.hoehe) && o.hoehe > 0)) throw new TextFehler("Die Höhe muss größer als 0 sein");
-  if ([...text].length > MAX_ZEICHEN) throw new TextFehler(`Höchstens ${MAX_ZEICHEN} Zeichen`);
+  if (!(Number.isFinite(o.hoehe) && o.hoehe > 0)) throw new TextFehler(tr("Die Höhe muss größer als 0 sein"));
+  if ([...text].length > MAX_ZEICHEN) throw new TextFehler(tr`Höchstens ${MAX_ZEICHEN} Zeichen`);
   const versal = versalEinheiten(f);
   const s = o.hoehe / versal;
   const laufweite = o.laufweite ?? 0;
   const zeilenabstand = o.zeilenabstand ?? 1;
   const kursiv = o.kursiv ?? 0;
-  if (![laufweite, zeilenabstand, kursiv].every(Number.isFinite) || Math.abs(kursiv) >= 80) throw new TextFehler("Laufweite, Zeilenabstand und Neigung müssen endliche Zahlen sein (Neigung unter 80°)");
+  if (![laufweite, zeilenabstand, kursiv].every(Number.isFinite) || Math.abs(kursiv) >= 80) throw new TextFehler(tr("Laufweite, Zeilenabstand und Neigung müssen endliche Zahlen sein (Neigung unter 80°)"));
   const tan = Math.tan((kursiv * Math.PI) / 180);
   const zeilenhoehe = zeilenabstand * zeilenEinheiten(f) * s;
   const tol = (o.toleranz ?? SEHNEN_TOLERANZ) / s / (1 + Math.abs(tan));

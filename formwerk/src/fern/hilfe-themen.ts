@@ -2,7 +2,7 @@
 // Abschnitt „Fernsteuerung“) sie zeigen kann; die Texte liest src/fern/hilfe.ts.
 
 // Reihenfolge der Übersicht; jedes Thema nennt nur Werkzeuge, die es gibt (Test: fern-ausgabe-test)
-export const THEMEN = ["arbeitsweise", "kurzschrift", "bezuege", "stapel", "rezepte", "messen", "bilder", "live", "fallen", "kosten"] as const;
+export const THEMEN = ["arbeitsweise", "kurzschrift", "bezuege", "stapel", "rezepte", "messen", "bilder", "live", "fallen", "kosten", "vollcad"] as const;
 export type Thema = (typeof THEMEN)[number];
 
 export const THEMA_ZWECK: Readonly<Record<Thema, string>> = Object.freeze({
@@ -16,5 +16,6 @@ export const THEMA_ZWECK: Readonly<Record<Thema, string>> = Object.freeze({
   live: "Zeiger und Leiste im Fenster des Nutzers: Auftrag, Pause/Stopp, unsichtbar und übergeben",
   fallen: "Häufige Fehler und wie man sie vermeidet",
   kosten: "Größe der Antworten und sparsames Arbeiten",
+  vollcad: "Parameter (fx), Werkstoffe, Baugruppen, Normteile, Gelenke, 2D-PDF & BOM",
 });
 

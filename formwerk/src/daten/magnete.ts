@@ -1,5 +1,7 @@
 // Herstellerdaten Webcraft/supermagnete (Stand 25.10.2026).
 // Haftkräfte gelten axial auf Stahl ohne Spalt; durch Kunststoff deutlich geringer.
+
+import { tr } from "../api/sprache.ts";
 export interface Magnet { id: string; name: string; d: number; h: number; toleranz: number; guete: string; haftkraftN?: number; maxTemp: number; quelle: string; ungeprueft?: boolean }
 const quelle = (mass: string, id: string) => `https://www.supermagnete.de/scheibenmagnete-neodym/scheibenmagnet-${mass}_${id}`;
 export const MAGNETE: Readonly<Record<string, Readonly<Magnet>>> = Object.freeze({
@@ -10,11 +12,11 @@ export const MAGNETE: Readonly<Record<string, Readonly<Magnet>>> = Object.freeze
   // weitere Nennmaße, ohne bestätigte Güte/Kraft/Temperatur des konkreten Kaufs.
   ...Object.fromEntries([[4,2],[5,2],[6,3],[8,2],[10,2],[10,5],[12,3],[15,3],[20,3]].map(([d,h]) => {
     const id = `${d}x${h}`;
-    return [id, Object.freeze({ id, name: `${d}×${h} · ungeprüft`, d, h, toleranz: .1, guete: "N42/N45 angenommen", maxTemp: 80, quelle: "Nennmaß; Güte, Toleranz und Temperatur beim Kauf prüfen", ungeprueft: true })];
+    return [id, Object.freeze({ id, name: tr`${d}×${h} · ungeprüft`, d, h, toleranz: .1, guete: tr("N42/N45 angenommen"), maxTemp: 80, quelle: tr("Nennmaß; Güte, Toleranz und Temperatur beim Kauf prüfen"), ungeprueft: true })];
   })),
 });
 export const MAGNET_IDS = Object.freeze(Object.keys(MAGNETE));
 export function eigenerMagnet(d: number, h: number): Magnet {
-  if (!Number.isFinite(d) || d < 2 || d > 30 || !Number.isFinite(h) || h < 1 || h > 10) throw new Error("Eigener Magnet: Ø 2…30, Höhe 1…10 mm");
-  return { id: "eigen", name: `${d}×${h} · ungeprüft`, d, h, toleranz: .1, guete: "unbekannt", maxTemp: 80, quelle: "Nutzereingabe; Maße, Toleranz und Temperatur vor Verwendung prüfen", ungeprueft: true };
+  if (!Number.isFinite(d) || d < 2 || d > 30 || !Number.isFinite(h) || h < 1 || h > 10) throw new Error(tr("Eigener Magnet: Ø 2…30, Höhe 1…10 mm"));
+  return { id: "eigen", name: tr`${d}×${h} · ungeprüft`, d, h, toleranz: .1, guete: "unbekannt", maxTemp: 80, quelle: tr("Nutzereingabe; Maße, Toleranz und Temperatur vor Verwendung prüfen"), ungeprueft: true };
 }

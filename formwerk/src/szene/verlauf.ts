@@ -10,6 +10,7 @@
 
 import type { Handle } from "../kern2/protokoll.ts";
 import { handlesVon, type NetzDaten, netzBytes, netzeVon, type Zustand } from "./szene.ts";
+import { tr } from "../sprache/sprache.ts";
 
 export type SchrittQuelle = "nutzer" | "fern";
 // Wer einen Schritt gemacht hat: der Nutzer in der Oberfläche oder ein Fern-Client („formwerk-mcp/claude-code“ …)
@@ -81,7 +82,7 @@ export class Verlauf {
   epoche = 0; // zählt jede Änderung – Auslöser für Aufräumen und Neuzeichnen
 
   constructor(start: Zustand, grenzen: Partial<Grenzen> = {}) {
-    this.jetzt = { name: "Start", zustand: start, nurAuswahl: false, nr: 0 };
+    this.jetzt = { name: tr("Start"), zustand: start, nurAuswahl: false, nr: 0 };
     this.grenzen = { schritte: 200, bytes: 512 * 2 ** 20, ...grenzen };
   }
 

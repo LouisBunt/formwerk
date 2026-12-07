@@ -18,6 +18,11 @@ import type { StapelErgebnis } from "../src/fern/protokoll.ts";
 import { ausfuehren, fehlerBild, type FernKontext } from "../src/fern/verteiler.ts";
 import { dateiImportieren } from "../src/import/ablauf.ts";
 import { baugruppeZuordnen } from "../src/import/baugruppe.ts";
+import { dreimfLesen } from "../src/import/dreimf.ts";
+import { explosionAnwenden } from "../src/baugruppe/explosion.ts";
+import { instanzBlaetter } from "../src/szene/komponenten.ts";
+import { zeichnungErstellen } from "../src/export/zeichnung.ts";
+import { drehung } from "../src/werkzeuge/mathe.ts";
 import { entschluesseln, stepStrukturLesen } from "../src/import/step-struktur.ts";
 import type { Art, Handle, Info, KernV2, Matrix4, Vec3 } from "../src/kern2/protokoll.ts";
 import { leereSzene, mitObjekt, type Szene, type SzObjekt } from "../src/szene/szene.ts";
@@ -206,8 +211,8 @@ await test("Hüllen nur aus den gezeichneten Netzen (Ansicht, ohne Info): Kern-I
 
 // ══ Speichern ═══════════════════════════════════════════════════════════════════════════════════════════════
 
-// Objekte im Slicer-Netz der Projektdatei (3D/3dmodel.model)
-const slicerObjekte = async () => (strFromU8(unzipSync(await projektSchreiben(zustand.peek()))["3D/3dmodel.model"]).match(/<object /g) ?? []).length;
+// Platzierte Teile (<item>) im Slicer-Netz der Projektdatei (3D/3dmodel.model – gleiche Handles teilen sich ein <object>)
+const slicerObjekte = async () => (strFromU8(unzipSync(await projektSchreiben(zustand.peek()))["3D/3dmodel.model"]).match(/<item /g) ?? []).length;
 
 await test("Speichern mit 300 Bezugsteilen („Im Export“ aus, wie aus einer Baugruppe): keine Vernetzung, ein Shape für alle", async () => {
   infosVergessen();
@@ -231,6 +236,98 @@ await test("Speichern mit 300 Bezugsteilen („Im Export“ aus, wie aus einer B
   assert.equal(new Set(importe.map((o) => (o as { handle: Handle }).handle)).size, 1);
   assert.deepEqual((importe[0] as { herkunft?: unknown }).herkunft, { datei: "kopf.step", pfad: ["Kopf"] });
   assert.ok(importe.every((o) => (o as { druckbar?: boolean }).druckbar === false));
+});
+
+await test("Speichern mit 20 druckbaren Komponenten-Instanzen: nur 1× tessellieren, 1 <object> + 20 <item transform> im 3MF-Slicer-Netz", async () => {
+  infosVergessen();
+  await ruhe();
+  const q = await quader([6, 4, 2]);
+  let szene = mitObjekt(leereSzene(), koerper("quelle", q, { name: "Spindel-Segment" }));
+  szene = { ...szene, komponenten: [{ id: "k_seg", name: "Segment", objekte: ["quelle"] }] };
+  for (let i = 1; i < 20; i++) {
+    szene = mitObjekt(szene, {
+      id: `inst_${i}`,
+      name: `Spindel ${i}`,
+      art: "instanz",
+      komponente: "k_seg",
+      platzierung: verschiebung([i * 10, 0, 0]),
+      sichtbar: true,
+      gesperrt: false,
+    });
+  }
+  laden(alsZustand(szene));
+  const { wert: datei, anfragen } = await zaehlen(() => projektSchreiben(alsZustand(szene)))();
+  assert.equal(anfragen.get("tessellieren") ?? 0, 1, "gemeinsames Handle wird nur 1× vernetzt");
+  const modell = strFromU8(unzipSync(datei)["3D/3dmodel.model"]);
+  assert.equal((modell.match(/<object /g) ?? []).length, 1, "nur 1 <object> im Slicer-Netz für 20 Exemplare");
+  assert.equal((modell.match(/<item /g) ?? []).length, 20, "genau 20 <item> im <build>");
+  // 3MF-Leser löst alle 20 Instanzen wieder an ihren exakten Weltpositionen auf
+  const gelesen = dreimfLesen(datei, "instanzen.3mf");
+  assert.equal(gelesen.teile.length, 20, "3MF-Leser liest 20 Teile");
+  const maxX = Math.max(...gelesen.teile.map((t) => {
+    let m = -Infinity;
+    for (let i = 0; i < t.positionen.length; i += 3) if (t.positionen[i] > m) m = t.positionen[i];
+    return m;
+  }));
+  assert.ok(Math.abs(maxX - (19 * 10 + 6)) < 1e-3, `letzte Instanz bei X = 196 (gemessen ${maxX})`);
+});
+
+await test("Explosionsansicht: mehrteilige Komponente + gedrehte Instanz ohne Doppelversatz, .3mf-Rundlauf, 2D-Explosionslinien & verlustfreier Rückbau", async () => {
+  await ruhe();
+  const q1 = await quader([10, 10, 10]);
+  const q2 = await quader([10, 10, 10], [0, 0, 10]);
+  let szene = mitObjekt(leereSzene(), koerper("teil1", q1, { name: "Sockel" }));
+  szene = mitObjekt(szene, koerper("teil2", q2, { name: "Kappe" }));
+  szene = { ...szene, komponenten: [{ id: "k_fuss", name: "Fuss", objekte: ["teil1", "teil2"] }] };
+  // Gedrehte + verschobene Instanz (90° um Z + Verschiebung [50, 0, 0])
+  const mInst = matMal(verschiebung([50, 0, 0]), drehung([0, 0, 1], 90));
+  szene = mitObjekt(szene, {
+    id: "inst_rot",
+    name: "Fuss 2",
+    art: "instanz",
+    komponente: "k_fuss",
+    platzierung: mInst,
+    sichtbar: true,
+    gesperrt: false,
+  });
+  const basisBlaetter = instanzBlaetter(szene, szene.objekte.get("inst_rot") as Extract<SzObjekt, { art: "instanz" }>);
+  const basisPunkt = anwenden(basisBlaetter[0].platzierung, [5, 5, 5]);
+  const huellen = new Map([
+    ["teil1", { min: [0, 0, 0] as Vec3, max: [10, 10, 10] as Vec3 }],
+    ["teil2", { min: [0, 0, 10] as Vec3, max: [10, 10, 20] as Vec3 }],
+    ["inst_rot", { min: [40, 0, 0] as Vec3, max: [50, 10, 20] as Vec3 }],
+  ]);
+
+  const exp = explosionAnwenden(szene, huellen, { art: "radial", faktor: 1 });
+  assert.ok(exp.explosion && exp.explosion.faktor === 1, "Explosion aktiv");
+  const eTeil1 = exp.explosion.eintraege.find((e) => e.id === "teil1")!;
+  const eTeil2 = exp.explosion.eintraege.find((e) => e.id === "teil2")!;
+  const eInst = exp.explosion.eintraege.find((e) => e.id === "inst_rot")!;
+  assert.deepEqual(eTeil1.versatz, eTeil2.versatz, "mehrteilige Komponente bleibt zusammen");
+  // Instanz-Blatt liegt exakt auf basisPunkt + eInst.versatz (kein Doppelversatz trotz 90°-Drehung!)
+  const expBlaetter = instanzBlaetter(exp, exp.objekte.get("inst_rot") as Extract<SzObjekt, { art: "instanz" }>);
+  const expPunkt = anwenden(expBlaetter[0].platzierung, [5, 5, 5]);
+  for (let a = 0; a < 3; a++) {
+    assert.ok(Math.abs(expPunkt[a] - (basisPunkt[a] + eInst.versatz[a])) < 1e-6, `Achse ${a}: ${expPunkt[a]} vs ${basisPunkt[a] + eInst.versatz[a]}`);
+  }
+
+  // .3mf-Rundlauf erhält explosion
+  laden(alsZustand(exp));
+  const datei = await projektSchreiben(alsZustand(exp));
+  const geladen = await projektLesen(datei);
+  assert.ok(geladen.explosion && geladen.explosion.art === "radial" && geladen.explosion.faktor === 1, "Explosion überlebt .3mf");
+
+  // 2D-Zeichnung (SVG) enthält die gestrichelten Explosionslinien
+  const zeich = await zeichnungErstellen(k(), exp, { ansicht: "vorne", verdeckt: false, masse: false });
+  assert.ok(zeich.svg.includes("stroke-dasharray"), "2D-Zeichnung zeichnet gestrichelte Explosionslinien");
+
+  // Rückbau (faktor = 0) stellt alle Matrizen exakt wieder her
+  const zurueck = explosionAnwenden(geladen, new Map(), { faktor: 0 });
+  assert.equal(zurueck.explosion, undefined, "Explosion beendet");
+  const zInst = zurueck.objekte.get("inst_rot") as Extract<SzObjekt, { art: "instanz" }>;
+  for (let i = 0; i < 16; i++) {
+    assert.ok(Math.abs(zInst.platzierung[i] - mInst[i]) < 1e-9, `Matrix[${i}] exakt wiederhergestellt`);
+  }
 });
 
 await test("Bearbeiteter Import: Boolean setzt herkunft.bearbeitet, „Im Export“ bleibt, wie es ist", async () => {

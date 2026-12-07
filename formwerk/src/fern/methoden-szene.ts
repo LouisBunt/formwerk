@@ -28,8 +28,15 @@ import { alleBefehle, type Befehl, befehl, suchen } from "../befehle/register.ts
 import { KernFehler, type Matrix4 } from "../kern2/protokoll.ts";
 import { speicherOptionen } from "../plattform.ts";
 import { type Auswahl, neueId, type Szene, type SzObjekt, unterschied, type Zustand } from "../szene/szene.ts";
+import { instanzBlaetter } from "../szene/komponenten.ts";
+import { szeneAufBasis } from "../baugruppe/explosion.ts";
 import { SPERRE_STATTDESSEN, sperreVerletzung } from "../szene/sperre.ts";
 import { exportErstellen } from "../werkzeuge/export.ts";
+import { zeichnungErstellen } from "../export/zeichnung.ts";
+import { masseInGramm } from "../daten/werkstoffe.ts";
+import { variablenAufloesen } from "../parameter/parameter.ts";
+import { stuecklisteBerechnen, stuecklisteCsv, stuecklisteMarkdown } from "../werkzeuge/stueckliste.ts";
+import { vollcadMethodenAnmelden } from "./methoden-vollcad.ts";
 import { elementeAbfragen, elementPruefen, skizzenInfo } from "./skizzen.ts";
 import { anwenden, EINS, invers } from "../werkzeuge/mathe.ts";
 import { belegung } from "../zustand/einstellungen.ts";
@@ -283,6 +290,34 @@ export async function objektGeometrie(o: SzObjekt, koordinaten: "welt" | "lokal"
     // Hülle aus dem Modell (Welt); Flächen bilden erst die Regionen
     const h = weltHuelle(o, (e) => !e.hilfs);
     return h && { art: "kurve", volumen: 0, flaeche: 0, min: h.min, max: h.max, gueltig: true, koerper: 0, flaechenAnzahl: 0, kantenAnzahl: o.modell.elemente.filter((e) => !e.hilfs).length };
+  }
+  if (o.art === "instanz") {
+    const blaetter = instanzBlaetter(zustand.peek().szene, koordinaten === "welt" ? o : { ...o, platzierung: [...EINS] });
+    let volumen = 0, flaeche = 0, koerper = 0, flaechenAnzahl = 0, kantenAnzahl = 0, gueltig = true, hat = false;
+    const min: [number, number, number] = [Infinity, Infinity, Infinity];
+    const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
+    for (const b of blaetter) {
+      let g: GeometrieBild | null = null;
+      if (b.objekt.art === "koerper") {
+        g = geometrieBild(await infoVon(b.objekt.handle), abbildung(b.platzierung), false, false);
+      } else if (b.objekt.art === "netz") {
+        const p = await netzPruefungVon(netzTransformieren(b.objekt.netz, b.platzierung));
+        g = { art: "sonstige", volumen: Math.abs(p.volumen), flaeche: p.flaeche, min: p.min, max: p.max, gueltig: p.geschlossen, koerper: p.teile, flaechenAnzahl: 0, kantenAnzahl: 0 };
+      }
+      if (!g) continue;
+      hat = true;
+      volumen += g.volumen;
+      flaeche += g.flaeche;
+      koerper += g.koerper;
+      flaechenAnzahl += g.flaechenAnzahl;
+      kantenAnzahl += g.kantenAnzahl;
+      gueltig &&= g.gueltig;
+      for (let i = 0; i < 3; i++) {
+        min[i] = Math.min(min[i], g.min[i]);
+        max[i] = Math.max(max[i], g.max[i]);
+      }
+    }
+    return hat ? { art: "koerper", volumen, flaeche, min, max, gueltig, koerper, flaechenAnzahl, kantenAnzahl } : null;
   }
   if (!("handle" in o)) return null;
   return geometrieBild(await infoVon(o.handle), abbildung(koordinaten === "welt" ? o.platzierung : null), mitFlaechen, mitKanten);
@@ -763,6 +798,22 @@ async function szeneKurz(p: Params<"szene.lesen">, objekte: SzObjekt[], rs: read
     }));
   const bilder = referenzbilder.peek();
   if (bilder.length) ergebnis.referenzbilder = bilder.map((b) => ({ id: b.id, datei: b.name, ebene: b.ebene }));
+  if (z.szene.variablen.length) {
+    const auf = variablenAufloesen(z.szene.variablen);
+    ergebnis.variablen = z.szene.variablen.map((va) => ({
+      name: va.name,
+      ausdruck: va.ausdruck,
+      ...(auf.werte[va.name] !== undefined && { wert: auf.werte[va.name] }),
+    }));
+  }
+  if (z.szene.komponenten.length) {
+    const iz = new Map<string, number>();
+    for (const o of z.szene.objekte.values()) if (o.art === "instanz") iz.set(o.komponente, (iz.get(o.komponente) ?? 0) + 1);
+    ergebnis.komponenten = z.szene.komponenten.map((komp) => ({ id: komp.id, name: komp.name, instanzen: iz.get(komp.id) ?? 0 }));
+  }
+  if (z.szene.gelenke?.length) {
+    ergebnis.gelenke = z.szene.gelenke.map((g) => ({ id: g.id, name: g.name, art: g.art, a: g.a, b: g.b, wert: g.wert }));
+  }
   const schritte = verlaufEintraege().eintraege.length - 1;
   if (v.zurueck || v.vor || schritte) ergebnis.verlauf = { ...(v.zurueck && { zurueck: v.zurueck }), ...(v.vor && { vor: v.vor }), ...(schritte && { schritte }) };
   if (a) ergebnis.befehl = { id: a.id, name: a.name, quelle: a.quelle };
@@ -953,6 +1004,15 @@ async function objektInfoEins(o: SzObjekt, p: Params<"objekt.info">, kx: FernKon
   if (ka) ergebnis.kanten = ka.map((e0) => ({ ...kanteKurz(e0), ...(e0.flaechen && { flaechen: e0.flaechen }), ...(e0.knick !== undefined && { knick: grad(e0.knick) }) }));
   if (fangpunkte) ergebnis.fangpunkte = fangpunkte.map((f) => ({ art: f.art, p: vecMm(f.p), tag: f.tag }));
   if (schema) ergebnis.schema = schema;
+  if ((o.art === "koerper" || o.art === "netz") && o.werkstoff) {
+    ergebnis.werkstoff = { id: o.werkstoff.id, name: o.werkstoff.name ?? o.werkstoff.id, dichte: o.werkstoff.dichte };
+    const volMm3 = o.art === "koerper" ? (info ? info.volumen * a.detBetrag : 0) : (netz?.volumen ?? 0);
+    if (volMm3 > 0) ergebnis.masseG = Math.round(masseInGramm(volMm3, o.werkstoff.dichte) * 100) / 100;
+  }
+  const objGelenke = (zustand.peek().szene.gelenke ?? [])
+    .filter((g) => g.a === o.id || g.b === o.id)
+    .map((g) => ({ id: g.id, name: g.name, art: g.art, partner: g.a === o.id ? g.b : g.a, wert: g.wert }));
+  if (objGelenke.length) ergebnis.gelenke = objGelenke;
   if (mehr) {
     ergebnis.mehr = true;
     ergebnis.weiter = weiter;
@@ -1011,7 +1071,7 @@ async function teileSuchen(p: Params<"teile.suchen">, kx: FernKontext): Promise<
 // Alle Ids einer Szene, die Verweise tragen können: Objekte, Gruppen, Komponenten, Sätze, starre Einheiten, Merkmale,
 // Einlagen und ihre Paare
 function szenenIds(s: Szene): Set<string> {
-  const ids = new Set<string>([...s.objekte.keys(), ...s.gruppen.map((g) => g.id), ...s.komponenten.map((x) => x.id), ...(s.rezepte ?? []).map((r) => r.id)]);
+  const ids = new Set<string>([...s.objekte.keys(), ...s.gruppen.map((g) => g.id), ...s.komponenten.map((x) => x.id), ...(s.rezepte ?? []).map((r) => r.id), ...(s.gelenke ?? []).map((g) => g.id)]);
   for (const o of s.objekte.values()) {
     const x = o as Record<string, unknown> & { erzeuger?: { satz?: { id: string } }; einheit?: string; merkmale?: { id: string }[]; einlagen?: { id: string; paar?: string }[] };
     if (x.erzeuger?.satz) ids.add(x.erzeuger.satz.id);
@@ -1038,7 +1098,8 @@ function idsErsetzen<T>(x: T, neu: ReadonlyMap<string, string>): T {
 
 // Die Objekte von `quelle` hinter die von `ziel` (Gruppen, Komponenten und Variablen dazu); jede Id, die es im Ziel
 // schon gibt, bekommt eine neue – in allen Verweisen
-export function szenenEinfuegen(ziel: Szene, quelle: Szene): { szene: Szene; neu: string[]; umbenannt: number; warnungen: string[] } {
+export function szenenEinfuegen(ziel: Szene, quelleRoh: Szene): { szene: Szene; neu: string[]; umbenannt: number; warnungen: string[] } {
+  const quelle = quelleRoh.explosion ? szeneAufBasis(quelleRoh) : quelleRoh;
   const belegt = szenenIds(ziel);
   const neu = new Map<string, string>();
   for (const id of szenenIds(quelle)) if (belegt.has(id)) neu.set(id, neueId(/^[A-Za-z]/.test(id) ? id[0]! : "o"));
@@ -1067,8 +1128,9 @@ export function szenenEinfuegen(ziel: Szene, quelle: Szene): { szene: Szene; neu
     if (name !== r.name) warnungen.push(`Rezept „${r.name}“ gibt es schon – das eingefügte heißt „${name}“`);
     rezepte.push({ ...r, id: neu.get(r.id) ?? r.id, name });
   }
+  const gelenke = [...(ziel.gelenke ?? []), ...(quelle.gelenke ?? []).map((g) => idsErsetzen(g, neu))];
   return {
-    szene: { objekte, gruppen: [...ziel.gruppen, ...quelle.gruppen.map((g) => idsErsetzen(g, neu))], komponenten: [...ziel.komponenten, ...quelle.komponenten.map((x) => idsErsetzen(x, neu))], variablen, ...(rezepte.length && { rezepte }) },
+    szene: { objekte, gruppen: [...ziel.gruppen, ...quelle.gruppen.map((g) => idsErsetzen(g, neu))], komponenten: [...ziel.komponenten, ...quelle.komponenten.map((x) => idsErsetzen(x, neu))], variablen, ...(rezepte.length && { rezepte }), ...(gelenke.length && { gelenke }), ...(ziel.explosion && { explosion: ziel.explosion }) },
     neu: eingefuegt,
     umbenannt: neu.size,
     warnungen,
@@ -1088,6 +1150,7 @@ export function methodenSzeneAnmelden(o: SzeneOptionen = {}): void {
   // Schritte von Fernbefehlen tragen den Client, der gerade ändert; Ringpuffer und Ereignisse laufen mit
   fernClientMelden(() => fernBelegt.peek()?.client);
   ereignisseStarten();
+  vollcadMethodenAnmelden();
   effect(() => {
     const m = meldung.value;
     if (m && !m.fluechtig) meldungAufnehmen(m.art, "app", m.text); // Fortschrittszeilen gehören nicht ins Log
@@ -1476,10 +1539,50 @@ export function methodenSzeneAnmelden(o: SzeneOptionen = {}): void {
     const format = p.format ?? FORMAT_VON_ENDUNG[endungVon(p.pfad)];
     const teile = p.ids?.map((ref) => {
       const x = objektRef(ref);
-      if (!["koerper", "netz", "kurve", "flaeche", "ebene"].includes(x.art)) throw new FernFehler("nicht_gefunden", `„${x.name}“ (${x.id}) lässt sich nicht exportieren – Körper, Netzkörper, Kurven oder Ebenen`, { was: "objekt", id: x.id });
+      if (!["koerper", "netz", "kurve", "flaeche", "ebene", "instanz"].includes(x.art)) throw new FernFehler("nicht_gefunden", `„${x.name}“ (${x.id}) lässt sich nicht exportieren – Körper, Netzkörper, Instanzen, Kurven oder Ebenen`, { was: "objekt", id: x.id });
       return x;
     });
     await kernNoetig(kx);
+    const szene = zustand.peek().szene;
+    const exportZiele = (artErlaubt: (o: SzObjekt) => boolean): readonly string[] | undefined => {
+      if (teile) return teile.map((t) => t.id);
+      const z = zustand.peek();
+      if (p.umfang === "auswahl") return z.auswahl.objekte;
+      if (p.umfang === "alle") return [...szene.objekte.keys()];
+      if (p.umfang === "sichtbar") return undefined;
+      const gew = z.auswahl.objekte.filter((id) => {
+        const o = szene.objekte.get(id);
+        return o ? artErlaubt(o) : false;
+      });
+      return gew.length ? gew : undefined;
+    };
+    // 1.4 Voll-CAD: 2D-Zeichnungsblatt (PDF immer; SVG/DXF wenn zeichnung-Optionen übergeben)
+    if (format === "pdf" || ((format === "svg" || format === "dxf") && p.zeichnung !== undefined)) {
+      const ziele = exportZiele((o) => o.art === "koerper" || o.art === "instanz");
+      const erg = await zeichnungErstellen(k(), szene, { ...p.zeichnung, ziele, signal: kx.signal }).catch((f: unknown) => {
+        if (f instanceof Error && (f as { code?: string }).code === "ungueltige_eingabe") throw new FernFehler("nicht_gefunden", f.message, { was: "objekt" });
+        throw f;
+      });
+      const daten = format === "pdf" ? erg.pdf : new TextEncoder().encode(format === "svg" ? erg.svg : erg.dxf);
+      const liste = (ziele?.length ? ziele.map((id) => szene.objekte.get(id)).filter((x): x is SzObjekt => !!x) : [...szene.objekte.values()].filter((x) => x.sichtbar)).filter((x) => x.art === "koerper" || x.art === "instanz");
+      const koerper = liste.map((x) => x.id);
+      const objekte = liste.map((x) => ({ id: x.id, name: x.name }));
+      const hinweise = [`Zeichnung ${erg.blattMm[0]}×${erg.blattMm[1]} mm, Maßstab ${erg.massstabText}, ${erg.ansichten} Ansicht(en)${erg.hatSchnitt ? " inkl. Schnitt A–A" : ""}`];
+      return { daten, format, koerper, flach: false, hinweise, objekte };
+    }
+    // 1.4 Voll-CAD: Stückliste / BOM als CSV oder Markdown
+    if (format === "csv" || format === "md") {
+      const ziele = exportZiele((o) => o.art === "koerper" || o.art === "netz" || o.art === "instanz");
+      const bericht = await stuecklisteBerechnen(k(), szene, ziele, kx.signal);
+      if (bericht.teileGesamt === 0) throw new FernFehler("nicht_gefunden", "Keine sichtbaren Körper, Netzkörper oder Instanzen für die Stückliste", { was: "objekt" });
+      const text = format === "csv" ? stuecklisteCsv(bericht) : stuecklisteMarkdown(bericht);
+      const daten = new TextEncoder().encode(text);
+      const liste = (ziele?.length ? ziele.map((id) => szene.objekte.get(id)).filter((x): x is SzObjekt => !!x) : [...szene.objekte.values()].filter((x) => x.sichtbar)).filter((x) => x.art === "koerper" || x.art === "netz" || x.art === "instanz");
+      const koerper = liste.map((x) => x.id);
+      const objekte = liste.map((x) => ({ id: x.id, name: x.name }));
+      const hinweise = [`Stückliste: ${bericht.positionen.length} Position(en), ${bericht.teileGesamt} Teil(e)`];
+      return { daten, format, koerper, flach: false, hinweise, objekte };
+    }
     // Ohne ids wie die Oberfläche (umfang; Standard: Auswahl, sonst alle sichtbaren im Export – Körper UND Netzkörper,
     // Inlays nur gewählt); mit ids genau diese – starre Einheiten kommen dazu. flach: je Einheit flach gelegt
     // (bisher „Druckstellung“), sonst Szenenlage; feinheit: Vernetzung der Netzformate (Vorgabe fein). jeObjekt: je Einheit eine Datei (der Kleber legt sie neben pfad).
@@ -1493,7 +1596,6 @@ export function methodenSzeneAnmelden(o: SzeneOptionen = {}): void {
       }
       throw f;
     });
-    const szene = zustand.peek().szene;
     const objekte = e.koerper.map((id) => ({ id, name: szene.objekte.get(id)?.name ?? id }));
     return { daten: e.daten, format, koerper: e.koerper, flach: e.flach, hinweise: e.hinweise, objekte, ...(p.jeObjekt && e.dateien.length > 1 && { dateien: e.dateien.map((d) => ({ name: d.name, daten: d.daten })) }) };
   });

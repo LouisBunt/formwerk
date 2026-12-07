@@ -16,10 +16,11 @@ import type { Box } from "../daten/ablage.ts";
 import type { AnfrageOptionen, Handle, Info, KernV2, Matrix4, Netz, Vec3 } from "../kern2/protokoll.ts";
 import { istEins } from "./mathe.ts";
 import { inGefuehrt } from "../befehle/fassung.ts";
+import { tr } from "../sprache/sprache.ts";
 
 // Die Werkstatt behält ihr Wort („BRepCheck“), „Geführt“ sagt es ohne (befehle/fassung.ts) – der Wächter für die
 // Alltagssprache liest diese Konstante nicht
-const WERKSTATT_TEXTE = { ungueltig: "Schnitt ungültig (BRepCheck)" } as const;
+const WERKSTATT_TEXTE = { ungueltig: tr("Schnitt ungültig (BRepCheck)") } as const;
 
 export type { Box };
 export type Achse = 0 | 1 | 2;
@@ -225,13 +226,13 @@ export async function boxSchneiden(kern: KernV2, ziel: Handle, box: Box, o: Schn
   const mein = (h: Handle) => (o.belegen?.(h), h);
   const versuch = async (b: Box, n: 0 | 1): Promise<SchnittErgebnis> => {
     const g = boxGroesse(b);
-    if (!(g[0] > 0 && g[1] > 0 && g[2] > 0)) throw Object.assign(new Error("Box ohne Ausdehnung"), { code: "ungueltige_eingabe" });
+    if (!(g[0] > 0 && g[1] > 0 && g[2] > 0)) throw Object.assign(new Error(tr("Box ohne Ausdehnung")), { code: "ungueltige_eingabe" });
     o.vorVersuch?.(n);
     const q = mein((await kern.anfrage("primitiv", { def: { art: "quader", ecke: [...b.min], groesse: g } }, opt)).koerper);
     const r = mein((await kern.anfrage("boolean", { art: "schneiden", ziel, werkzeuge: [q] }, opt)).koerper);
     const info = await kern.anfrage("info", { handle: r }, opt);
     const leer = info.koerper === 0 || info.volumen < LEER_VOLUMEN;
-    if (!leer && !info.gueltig) throw Object.assign(new Error(inGefuehrt() ? "Der Schnitt ist ungültig" : WERKSTATT_TEXTE.ungueltig), { code: "geometrie_fehlgeschlagen" });
+    if (!leer && !info.gueltig) throw Object.assign(new Error(inGefuehrt() ? tr("Der Schnitt ist ungültig") : WERKSTATT_TEXTE.ungueltig), { code: "geometrie_fehlgeschlagen" });
     return { handle: leer ? null : r, info, box: b, wiederholt: n === 1 };
   };
   try {

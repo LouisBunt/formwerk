@@ -24,16 +24,17 @@ import { inGefuehrt } from "../befehle/fassung.ts";
 import { einstellungen } from "../zustand/einstellungen.ts";
 import { anwenden, einheit, kreuz, laenge, mal, minus, plus, punkt, richtungAnwenden } from "./mathe.ts";
 import { geometrieErsetzen, uebernehmenMitHinweisen } from "./merkmale.ts";
+import { gebiet, tr } from "../sprache/sprache.ts";
 
 export const VERSATZ_ID = "bearbeiten.versatz";
 // Werkstatt, Werkbank und Klassisch behalten ihre Fachwörter, „Geführt“ sagt es in Alltagssprache (befehle/fassung.ts).
 // Die Werkstatt-Texte stehen hier gesammelt – der Wächter für die Alltagssprache liest diese Konstante nicht.
 const WERKSTATT_TEXTE = {
-  flach: (name: string) => `macht ‚${name}‘ flach – Maß/Parameter ändern hält es parametrisch`,
-  netz: "Netzkörper: erst in Körper umwandeln",
+  flach: (name: string) => tr`macht ‚${name}‘ flach – Maß/Parameter ändern hält es parametrisch`,
+  netz: tr("Netzkörper: erst in Körper umwandeln"),
 } as const;
 // Hinweis der Infozeile: ein Teil mit Maßen wird durch das Verschieben der Wand flach
-export const flachHinweis = (name: string) => (inGefuehrt() ? `macht ‚${name}‘ flach – mit „Einstellungen des Teils ändern“ bleiben die Maße änderbar` : WERKSTATT_TEXTE.flach(name));
+export const flachHinweis = (name: string) => (inGefuehrt() ? tr`macht ‚${name}‘ flach – mit „Einstellungen des Teils ändern“ bleiben die Maße änderbar` : WERKSTATT_TEXTE.flach(name));
 type Koerper = Extract<SzObjekt, { art: "koerper" }>;
 const fehler = (text: string) => Object.assign(new Error(text), { code: "ungueltige_eingabe" });
 
@@ -50,13 +51,13 @@ export function griffWert(roh: number, o: { raster: number; fein?: boolean; frei
 // Abstand einer Wand bis zur Ebene durch einen Fangpunkt (entlang ihrer Normale)
 export const abstandBisPunkt = (mitte: Vec3, normale: Vec3, p: Vec3) => punkt(minus(p, mitte), einheit(normale));
 
-const zahl = (v: number) => (v < 0 ? "−" : "+") + Math.abs(Math.round(v * 1000) / 1000).toLocaleString("de-DE", { maximumFractionDigits: 3 });
-export const versatzName = (abstand: number, anzahl = 1) => `${anzahl > 1 ? "Wände" : "Wand"} verschieben ${zahl(abstand)} mm${anzahl > 1 ? ` (${anzahl})` : ""}`;
+const zahl = (v: number) => (v < 0 ? "−" : "+") + Math.abs(Math.round(v * 1000) / 1000).toLocaleString(gebiet(), { maximumFractionDigits: 3 });
+export const versatzName = (abstand: number, anzahl = 1) => tr`${anzahl > 1 ? tr("Wände") : tr("Wand")} verschieben ${zahl(abstand)} mm${anzahl > 1 ? ` (${anzahl})` : ""}`;
 
 // Maßname der Normale: Höhe (Z), Breite (X), Tiefe (Y), sonst Dicke
 export function massName(n: Vec3): string {
   const a = einheit(n).map(Math.abs);
-  return a[2] > 0.999 ? "Höhe" : a[0] > 0.999 ? "Breite" : a[1] > 0.999 ? "Tiefe" : "Dicke";
+  return a[2] > 0.999 ? tr("Höhe") : a[0] > 0.999 ? tr("Breite") : a[1] > 0.999 ? tr("Tiefe") : tr("Dicke");
 }
 
 // Zylinderfläche in Weltlage: Achse, Radius (Welt-mm), Bohrung (Außennormale zeigt zur Achse)
@@ -90,8 +91,8 @@ export function rundAbstand(r: Rund, p: Vec3): number {
 // Durchmesser nach dem Versatz bzw. der Versatz zu einem Durchmesser
 export const rundDurchmesser = (r: Rund, abstand: number) => 2 * (r.bohrung ? r.radius - abstand : r.radius + abstand);
 export const rundAusDurchmesser = (r: Rund, d: number) => (r.bohrung ? r.radius - d / 2 : d / 2 - r.radius);
-const mm = (v: number) => (Math.round(v * 1000) / 1000).toLocaleString("de-DE", { maximumFractionDigits: 3 });
-export const rundText = (r: Rund, abstand: number) => `${r.bohrung ? "Bohrung" : "Bolzen"} Ø ${mm(2 * r.radius)} → ${mm(rundDurchmesser(r, abstand))}`;
+const mm = (v: number) => (Math.round(v * 1000) / 1000).toLocaleString(gebiet(), { maximumFractionDigits: 3 });
+export const rundText = (r: Rund, abstand: number) => `${r.bohrung ? tr("Bohrung") : tr("Bolzen")} Ø ${mm(2 * r.radius)} → ${mm(rundDurchmesser(r, abstand))}`;
 
 // Wandpfeil an einer Fläche (Welt): eben – Fuß im Flächenschwerpunkt, Richtung = Außennormale; Zylinder – Fuß auf der
 // Wand an der Zeigerstelle `bei` (Welt; fehlt: quer zur Achse auf halber Höhe), Richtung radial nach außen bzw. bei
@@ -141,9 +142,9 @@ function flaechenGruppieren(k: Kontext, teile: readonly Teilauswahl[]): { o: Koe
   for (const t of teile) {
     if (t.art !== "flaeche") continue;
     const o = s.objekte.get(t.objekt);
-    if (o?.art === "netz") throw fehler(inGefuehrt() ? "STL-Teil: erst in einen Körper umwandeln" : WERKSTATT_TEXTE.netz);
+    if (o?.art === "netz") throw fehler(inGefuehrt() ? tr("STL-Teil: erst in einen Körper umwandeln") : WERKSTATT_TEXTE.netz);
     if (o?.art !== "koerper") continue;
-    if (o.gesperrt) throw fehler(`‚${o.name}‘ ist gesperrt`);
+    if (o.gesperrt) throw fehler(tr`‚${o.name}‘ ist gesperrt`);
     je.set(o.id, [...new Set([...(je.get(o.id) ?? []), t.tag])]);
   }
   return [...je].map(([id, tags]) => ({ o: s.objekte.get(id) as Koerper, tags }));
@@ -153,7 +154,7 @@ async function lageBestimmen(k: Kontext, objekte: { o: Koerper; tags: Tag[] }[],
   const erste = objekte[0];
   const info: Info = await k.kern.anfrage("info", { handle: erste.o.handle }, { signal: k.signal });
   const f = info.flaechen.find((x) => x.tag === erste.tags[0]);
-  if (!f) throw fehler("Die Fläche gibt es nicht mehr");
+  if (!f) throw fehler(tr("Die Fläche gibt es nicht mehr"));
   const m = erste.o.platzierung;
   // Ohne Pfeil: eben die Normale, Zylinder radial quer zur Achse, sonst (Kegel, Kugel …) nur für die Anzeige
   const ziel = wandZiel(info, f.tag, m);
@@ -175,7 +176,7 @@ async function flaechenAnklicken(k: Kontext): Promise<Teilauswahl[]> {
   const teile: Teilauswahl[] = [];
   for (;;) {
     const r = await k.frage({
-      hinweis: teile.length ? `${teile.length} Fläche${teile.length === 1 ? "" : "n"} – weitere anklicken, Enter weiter` : "Fläche anklicken (Wand ziehen, auch Bohrung oder Bolzen)",
+      hinweis: teile.length ? tr`${teile.length} Fläche${teile.length === 1 ? "" : "n"} – weitere anklicken, Enter weiter` : tr("Fläche anklicken (Wand ziehen, auch Bohrung oder Bolzen)"),
       punkt: true,
       felder: [],
       fertigErlaubt: teile.length > 0,
@@ -184,7 +185,7 @@ async function flaechenAnklicken(k: Kontext): Promise<Teilauswahl[]> {
     if (r.art !== "punkt") continue;
     const { objekt, tag } = r.punkt;
     if (!objekt || tag === undefined) {
-      k.ablehnen("Daneben – eine Körperfläche anklicken");
+      k.ablehnen(tr("Daneben – eine Körperfläche anklicken"));
       continue;
     }
     if (!teile.some((t) => t.objekt === objekt && t.tag === tag)) teile.push({ objekt, art: "flaeche", tag });
@@ -195,13 +196,13 @@ async function versatz(k: Kontext) {
   const p = (k.parameter ?? {}) as VersatzParameter;
   const z = k.zustand();
   const vorgewaehlt = (p.flaechen ?? z.auswahl.teile).filter((t) => t.art === "flaeche" && z.szene.objekte.has(t.objekt));
-  if (!vorgewaehlt.length && z.auswahl.objekte.some((id) => z.szene.objekte.get(id)?.art === "netz")) throw fehler(inGefuehrt() ? "STL-Teil: erst in einen Körper umwandeln" : WERKSTATT_TEXTE.netz);
+  if (!vorgewaehlt.length && z.auswahl.objekte.some((id) => z.szene.objekte.get(id)?.art === "netz")) throw fehler(inGefuehrt() ? tr("STL-Teil: erst in einen Körper umwandeln") : WERKSTATT_TEXTE.netz);
   const teile = vorgewaehlt.length ? vorgewaehlt : await flaechenAnklicken(k);
   const objekte = flaechenGruppieren(k, teile);
-  if (!objekte.length) throw fehler("Erst Flächen eines Körpers wählen (Taste 2 = Flächen-Modus)");
+  if (!objekte.length) throw fehler(tr("Erst Flächen eines Körpers wählen (Taste 2 = Flächen-Modus)"));
   const lage = await lageBestimmen(k, objekte, p);
   const anzahl = objekte.reduce((s, x) => s + x.tags.length, 0);
-  const flachInfo: InfoZeile[] = objekte.filter(({ o }) => o.erzeuger).map(({ o }) => ({ name: "Hinweis", wert: flachHinweis(o.name) }));
+  const flachInfo: InfoZeile[] = objekte.filter(({ o }) => o.erzeuger).map(({ o }) => ({ name: tr("Hinweis"), wert: flachHinweis(o.name) }));
 
   type Ergebnis = { id: string; r: KoerperErgebnis }[];
   const rechnen = async (abstand: number): Promise<Ergebnis> => {
@@ -253,20 +254,20 @@ async function versatz(k: Kontext) {
     }
   };
   const rund = lage.rund;
-  const masz = (a: number) => (rund ? rundText(rund, a) : `${massName(lage.normale)} ${(Math.round((lage.ausdehnung + a) * 1000) / 1000).toLocaleString("de-DE")}`);
+  const masz = (a: number) => (rund ? rundText(rund, a) : `${massName(lage.normale)} ${(Math.round((lage.ausdehnung + a) * 1000) / 1000).toLocaleString(gebiet())}`);
   const anzeige = (a: number, o: { fein?: boolean; frei?: boolean; fang?: string | null } = {}) =>
-    (zugAnzeige.value = { text: `Wand ${zahl(a)} mm · ${masz(a)}${o.fang ? `  · ${o.fang}` : ""}`, fein: !!o.fein, frei: !!o.frei, getippt: false });
+    (zugAnzeige.value = { text: tr`Wand ${zahl(a)} mm · ${masz(a)}${o.fang ? `  · ${o.fang}` : ""}`, fein: !!o.fein, frei: !!o.frei, getippt: false });
   const info = (): InfoZeile[] => [
-    { name: "Flächen", wert: String(anzahl) },
-    ...(rund ? [{ name: rund.bohrung ? "Bohrung" : "Bolzen", wert: rundText(rund, wert).replace(/^\S+ /, "") }] : []),
+    { name: tr("Flächen"), wert: String(anzahl) },
+    ...(rund ? [{ name: rund.bohrung ? tr("Bohrung") : tr("Bolzen"), wert: rundText(rund, wert).replace(/^\S+ /, "") }] : []),
     ...flachInfo,
-    ...(vorschauFehler ? [{ name: "Geht nicht", wert: vorschauFehler }] : []),
+    ...(vorschauFehler ? [{ name: tr("Geht nicht"), wert: vorschauFehler }] : []),
   ];
   // Ø, wie das Feld ihn zeigt (gerundet) – auch für die Erkennung, ob „Ø neu“ geändert wurde
   const dAnzeige = (a: number) => (rund ? Math.round(rundDurchmesser(rund, a) * 1e6) / 1e6 : 0);
   // Felder: Abstand, bei Zylindern dazu „Ø neu“ (beide zeigen den aktuellen Stand – Gleichheitsregel)
   const felder = (a: number) => [
-    { name: "Abstand", einheit: "mm" as const, leer: 0, ...(a !== 0 && { wert: a }) },
+    { id: "Abstand", name: tr("Abstand"), einheit: "mm" as const, leer: 0, ...(a !== 0 && { wert: a }) },
     ...(rund ? [{ name: "Ø neu", id: "durchmesser", einheit: "mm" as const, wert: dAnzeige(a), min: 0 }] : []),
   ];
   // Getippte Werte → Abstand: ein geändertes „Ø neu“ geht vor
@@ -294,7 +295,7 @@ async function versatz(k: Kontext) {
     anzeige(0);
     for (;;) {
       const r = await k.frage({
-        hinweis: "Wand ziehen – Zahl tippen · Umschalt fein · Strg frei · Esc bricht ab",
+        hinweis: tr("Wand ziehen – Zahl tippen · Umschalt fein · Strg frei · Esc bricht ab"),
         punkt: true,
         felder: felder(0),
         fertigErlaubt: true,
@@ -313,7 +314,7 @@ async function versatz(k: Kontext) {
           const a = ausWerten(w, 0);
           if (a === null) return;
           setzen(a);
-          zugAnzeige.value = { text: `Wand ${zahl(a)} mm${rund ? ` · ${rundText(rund, a)}` : ""}`, fein: false, frei: false, getippt: true };
+          zugAnzeige.value = { text: tr`Wand ${zahl(a)} mm${rund ? ` · ${rundText(rund, a)}` : ""}`, fein: false, frei: false, getippt: true };
         },
       });
       if (r.art === "werte") return uebernehmenMit(ausWerten(r.werte, 0) ?? 0);
@@ -330,7 +331,7 @@ async function versatz(k: Kontext) {
   for (;;) {
     const a0 = wert;
     const r = await k.frage({
-      hinweis: `${rund ? "Abstand oder Ø tippen" : "Abstand tippen"} (+ = Material dazu${rund?.bohrung ? ", Bohrung kleiner" : ""}) – ${anzahl} Fläche${anzahl === 1 ? "" : "n"}`,
+      hinweis: tr`${rund ? tr("Abstand oder Ø tippen") : tr("Abstand tippen")} (+ = Material dazu${rund?.bohrung ? tr(", Bohrung kleiner") : ""}) – ${anzahl} Fläche${anzahl === 1 ? "" : "n"}`,
       punkt: false,
       felder: felder(a0),
       fertigErlaubt: true,

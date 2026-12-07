@@ -5,7 +5,7 @@ import { signal } from "@preact/signals";
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { zuletzt } from "../../befehle/rahmen.ts";
 import { alleBefehle, type Befehl, type Braucht, GRUPPEN, suchen, vorschlaege } from "../../befehle/register.ts";
-import { tastenFuer } from "../../befehle/tasten.ts";
+import { tasteText, tastenFuer } from "../../befehle/tasten.ts";
 import { anordnungAktiv } from "./anordnung.ts";
 import { inGefuehrt } from "../../befehle/fassung.ts";
 import { belegung } from "../../zustand/einstellungen.ts";
@@ -14,14 +14,15 @@ import { sucheOffen, zustand } from "../zustand.ts";
 import { regalDa, regalListe, rezeptTeilNeu } from "../../rezepte/aktionen.ts";
 import { rezepteVon } from "../../rezepte/zugriff.ts";
 import { panelListe, panelOffen, panelsZuruecksetzen, panelUmschalten } from "./Panels.tsx";
+import { tr } from "../../sprache/sprache.ts";
 
 // Die Werkstatt behält ihr Beispiel („fillet“ – wer von Fusion oder Plasticity kommt, sucht so), „Geführt“ nennt nur
 // deutsche Wörter (befehle/fassung.ts). Der Wächter für die Alltagssprache liest diese Konstante nicht.
-const WERKSTATT_TEXTE = { platzhalter: "Befehl suchen … (z. B. hochziehen, fillet, rechteck)" } as const;
+const WERKSTATT_TEXTE = { platzhalter: tr("Befehl suchen … (z. B. hochziehen, fillet, rechteck)") } as const;
 
-const gruppenName = (g: string) => GRUPPEN.find((x) => x.id === g)?.name ?? (g === "datei" ? "Datei" : g === "ansicht" ? "Ansicht" : "");
+const gruppenName = (g: string) => GRUPPEN.find((x) => x.id === g)?.name ?? (g === "datei" ? tr("Datei") : g === "ansicht" ? tr("Ansicht") : "");
 // Taste aus der wirksamen Belegung (eigene Kürzel aus den Einstellungen gelten); Anzeige wie bisher („u“, „⇧+E“)
-export const tasteFuer = (id: string) => tastenFuer(belegung.value, id)[0]?.replace("Umschalt", "⇧") ?? "";
+export const tasteFuer = (id: string) => tasteText(tastenFuer(belegung.value, id)[0]?.replace("Umschalt", "⇧") ?? "");
 
 export function auswahlArten(): Braucht[] {
   const w = zustand.value.auswahl;
@@ -68,10 +69,10 @@ function panelTreffer(klein: string): RezeptTreffer[] {
     .filter((d) => (allgemein && !rest) || (rest.length >= 3 && wortAnfang(d.name, rest)))
     .map((d) => {
       const offen = panelOffen(d.id);
-      return { id: `panel:${d.id}`, aus: d.id, name: `Panel ‚${d.name}‘ ${offen ? "ausblenden" : "einblenden"}`, gruppe: "Panels", symbol: "▤", tun: () => panelUmschalten(d.id) };
+      return { id: `panel:${d.id}`, aus: d.id, name: tr`Panel ‚${d.name}‘ ${offen ? "ausblenden" : "einblenden"}`, gruppe: tr("Panels"), symbol: "▤", tun: () => panelUmschalten(d.id) };
     });
-  if (panelListe().length && ((allgemein && (!rest || "zurücksetzen".startsWith(rest))) || (klein.length >= 4 && "layout zurücksetzen".startsWith(klein))))
-    aus.push({ id: "panel:zuruecksetzen", aus: "", name: "Panels zurücksetzen", gruppe: "Panels", symbol: "▤", tun: panelsZuruecksetzen });
+  if (panelListe().length && ((allgemein && (!rest || tr("zurücksetzen").startsWith(rest))) || (klein.length >= 4 && tr("layout zurücksetzen").startsWith(klein))))
+    aus.push({ id: "panel:zuruecksetzen", aus: "", name: tr("Panels zurücksetzen"), gruppe: tr("Panels"), symbol: "▤", tun: panelsZuruecksetzen });
   return aus;
 }
 
@@ -105,8 +106,8 @@ export function Befehlssuche() {
   const rezeptTreffer: RezeptTreffer[] = !klein
     ? []
     : [
-        ...rezepteVon(zustand.value.szene).filter((r) => r.name.toLowerCase().includes(klein) || "rezept".startsWith(klein)).map((r) => ({ id: r.id, aus: r.id, name: `Rezept ‚${r.name}‘: weiteres Teil`, gruppe: "Meine Rezepte" })),
-        ...(regalDa() ? (regalListe.value ?? []).filter((r) => !r.ungueltig && (r.name.toLowerCase().includes(klein) || "regal".startsWith(klein) || "rezept".startsWith(klein))).map((r) => ({ id: `regal:${r.id}`, aus: `regal:${r.id}`, name: `Aus dem Regal: ${r.name}`, gruppe: "Rezept-Regal" })) : []),
+        ...rezepteVon(zustand.value.szene).filter((r) => r.name.toLowerCase().includes(klein) || "rezept".startsWith(klein)).map((r) => ({ id: r.id, aus: r.id, name: tr`Rezept ‚${r.name}‘: weiteres Teil`, gruppe: tr("Meine Rezepte") })),
+        ...(regalDa() ? (regalListe.value ?? []).filter((r) => !r.ungueltig && (r.name.toLowerCase().includes(klein) || "regal".startsWith(klein) || "rezept".startsWith(klein))).map((r) => ({ id: `regal:${r.id}`, aus: `regal:${r.id}`, name: tr`Aus dem Regal: ${r.name}`, gruppe: tr("Rezept-Regal") })) : []),
       ]
         .slice(0, 6)
         .concat(panelTreffer(klein));
@@ -152,11 +153,11 @@ export function Befehlssuche() {
   };
   return (
     <div class="suche-huelle" onMouseDown={(e) => e.target === e.currentTarget && (sucheOffen.value = false)}>
-      <div class="suche" role="dialog" aria-label="Befehlssuche" data-testid="befehlssuche">
+      <div class="suche" role="dialog" aria-label={tr("Befehlssuche")} data-testid="befehlssuche">
         <input
           ref={eingabe}
           class="suche-eingabe"
-          placeholder={inGefuehrt() ? "Befehl suchen … (z. B. hochziehen, rundung, box)" : WERKSTATT_TEXTE.platzhalter}
+          placeholder={inGefuehrt() ? tr("Befehl suchen … (z. B. hochziehen, rundung, box)") : WERKSTATT_TEXTE.platzhalter}
           value={text}
           onInput={(e) => (setText((e.target as HTMLInputElement).value), setWahl(0))}
           onKeyDown={taste}
@@ -173,9 +174,9 @@ export function Befehlssuche() {
               <span class="s-name">
                 {b.name}
                 {b.alltag && b.alltag !== b.name && <span class="s-alltag">{b.alltag}</span>}
-                {vorschlag.includes(b) && !text && <span class="s-vorschlag">passt zur Auswahl</span>}
+                {vorschlag.includes(b) && !text && <span class="s-vorschlag">{tr("passt zur Auswahl")}</span>}
               </span>
-              <span class="s-gruppe">{b.ausfuehren || b.direkt ? gruppenName(b.gruppe) : "kommt bald"}</span>
+              <span class="s-gruppe">{b.ausfuehren || b.direkt ? gruppenName(b.gruppe) : tr("kommt bald")}</span>
               {tasteFuer(b.id) && <kbd class="s-taste">{tasteFuer(b.id)}</kbd>}
             </li>
           ))}
@@ -186,7 +187,7 @@ export function Befehlssuche() {
               <span class="s-gruppe">{t.gruppe}</span>
             </li>
           ))}
-          {gesamt === 0 && <li class="suche-leer">Kein Befehl gefunden</li>}
+          {gesamt === 0 && <li class="suche-leer">{tr("Kein Befehl gefunden")}</li>}
         </ul>
       </div>
     </div>

@@ -6,16 +6,19 @@ import { inGefuehrt } from "../befehle/fassung.ts";
 import { anzeigeNetz } from "./anzeigenetz.ts";
 import { type ManifoldModul, manifoldMasse, netzBoolean, netzEbenenSchnitt } from "./manifold.ts";
 import { aufbereiten, laengenPruefen, pruefen } from "./netz.ts";
+import { type DruckfertigBericht, type DruckfertigOptionen, druckfertigRechnen, vorlageMessen } from "./druckfertig.ts";
 import { reparieren } from "./reparatur.ts";
-import type { AnzeigeNetz, BooleanNetzArt, NetzBericht, NetzDaten, NetzEbene, NetzOperand, NetzPruefung, ReparaturBericht } from "./typen.ts";
+import { type AnzeigeNetz, type BooleanNetzArt, fehlerDaten, type NetzBericht, type NetzDaten, type NetzEbene, type NetzFehlerDaten, type NetzOperand, type NetzPruefung, type ReparaturBericht } from "./typen.ts";
 import { schalenVereinen, type ZerlegerErgebnis, zerlegenRechnen } from "../zerleger/ausfuehren.ts";
 import type { ZerlegerPlan } from "../zerleger/plan.ts";
+import { type SchaleErgebnis, type SchalePlan, schaleVorbereiten, type SchaleVorbereitung, schaleZerlegenStueckweise } from "../zerleger/schale.ts";
 import type { UmwandelnOptionen } from "../umwandeln/analyse.ts";
 import { type UmwandelnErgebnis, umwandelnRechnen } from "../umwandeln/rechnen.ts";
+import { tr } from "../sprache/sprache.ts";
 
 // Die Werkstatt behält ihr Wort, „Geführt“ sagt es in Alltagssprache (befehle/fassung.ts) – der Wächter für die
 // Alltagssprache liest diese Konstante nicht
-const WERKSTATT_TEXTE = { unbekannt: (art: string) => `Unbekannte Netz-Anfrage: ${art}` } as const;
+const WERKSTATT_TEXTE = { unbekannt: (art: string) => tr`Unbekannte Netz-Anfrage: ${art}` } as const;
 
 export interface NetzAnfragen {
   // Dreiecke übernehmen: exakt verschweißen, aufräumen, prüfen. Ohne indizes: Dreieckssuppe.
@@ -30,6 +33,14 @@ export interface NetzAnfragen {
   zerlegen: { netz: NetzDaten; plan: ZerlegerPlan; koerper?: boolean }; // STL-Zerleger (0.95): Weltnetz + Plan
   schalen: { netz: NetzDaten; koerper?: boolean }; // 1.2 Zerleger: Schalen, die sich durchdringen, vor dem Planen vereinen
   umwandeln: { netz: NetzDaten; optionen: UmwandelnOptionen & { vorschau?: boolean } }; // 0.96 STL → Körper: BREP-Text
+  // Rüstung druckfertig: prüfen, Innenteile, verdicken, Wand messen. massstab ≠ 1: erst ins Weltmaß (wie bei „vorlage“)
+  druckfertig: { netz: NetzDaten; optionen: DruckfertigOptionen; massstab?: number };
+  // 1.2 Zerleger, offene Fläche (zerleger/schale.ts): Weltnetz verschweißen und vermessen, dann nach Plan zuschneiden
+  schaleVorbereiten: { netz: NetzDaten; name: string };
+  schaleZuschnitt: { vorbereitung: SchaleVorbereitung; plan: SchalePlan };
+  // Druckfertig, Vorwahl der Richtung: Anteil der Vorlage unter der Mindestwand (Stichprobe, druckfertig.ts vorlageMessen).
+  // massstab ≠ 1: das Netz erst ins Weltmaß bringen (wie netzImWeltmass – hier, damit auch das nicht im Hauptthread rechnet)
+  vorlage: { netz: NetzDaten; mindest: number; massstab?: number };
 }
 export interface NetzErgebnisse {
   anlegen: { netz: NetzDaten; bericht: NetzBericht };
@@ -42,6 +53,10 @@ export interface NetzErgebnisse {
   zerlegen: ZerlegerErgebnis;
   schalen: { netz: NetzDaten | null; doppelt: number }; // netz null: nichts zu vereinen
   umwandeln: UmwandelnErgebnis;
+  druckfertig: { netz: NetzDaten; bericht: DruckfertigBericht };
+  schaleVorbereiten: SchaleVorbereitung;
+  schaleZuschnitt: SchaleErgebnis;
+  vorlage: { anteil: number | null; dreiecke: number }; // anteil null: nicht messbar (nur ein Hinweis, nie ein Fehler)
 }
 export type NetzArt = keyof NetzAnfragen;
 
@@ -59,16 +74,31 @@ export function fortschrittDrossel(senden: (anteil: number, text: string) => voi
   };
 }
 
+// Netz mal Maßstab (wie umwandeln/ablauf.ts netzImWeltmass, aber im Worker und ohne Zwischenspeicher); neu verschweißen:
+// gerundet können zwei fast gleiche Punkte zusammenfallen
+function insWeltmass(n: NetzDaten, massstab = 1): NetzDaten {
+  if (massstab === 1) return n;
+  if (!(Number.isFinite(massstab) && massstab > 0)) throw new Error(tr("Der Maßstab muss eine positive Zahl sein"));
+  const p = new Float32Array(n.positionen.length);
+  for (let i = 0; i < p.length; i++) p[i] = n.positionen[i] * massstab;
+  return aufbereiten(p, n.indizes).netz;
+}
+
 const puffer = (...n: (NetzDaten | null)[]) => n.flatMap((x) => (x ? [x.positionen.buffer, x.indizes.buffer] : [])) as ArrayBuffer[];
 
-// `fortschritt` (1.1, bisher nur „umwandeln“): Anteil 0…1 und Schritt; wirft er, endet die Rechnung (Abbruch)
+// `fortschritt` (1.1): Anteil 0…1 und Schritt; wirft er, endet die Rechnung (Abbruch).
+// `pause` (1.2): zwischen Rechenschritten der Rechnungen, die in Schritten laufen („schaleZuschnitt“, „vorlage“). Im Worker
+// nichts (dort beendet ein Abbruch den ganzen Worker); direkt in Node eine Runde der Ereignisschleife, die bei einem Abbruch
+// wirft (dienst.ts) – so bleibt auch ohne Worker die Oberfläche bedienbar und ein Abbruch greift.
 export async function ausfuehren<A extends NetzArt>(
-  art: A, d: NetzAnfragen[A], modul: () => Promise<ManifoldModul>, fortschritt?: (anteil: number, text: string) => void,
+  art: A, d: NetzAnfragen[A], modul: () => Promise<ManifoldModul>, fortschritt?: (anteil: number, text: string) => void, pause: () => Promise<void> = async () => {},
 ): Promise<{ ergebnis: NetzErgebnisse[A]; transfer: ArrayBuffer[] }> {
   const fertig = <B extends NetzArt>(ergebnis: NetzErgebnisse[B], transfer: ArrayBuffer[] = []) => ({ ergebnis, transfer }) as unknown as { ergebnis: NetzErgebnisse[A]; transfer: ArrayBuffer[] };
   switch (art) {
     case "anlegen": {
       const a = d as NetzAnfragen["anlegen"];
+      // Suppe (STL) wird voll verschweißt; ein schon repariertes Netz (Kopie, Einfügen, Laden) behält seine
+      // aufgetrennten Kanten – aufbereiten() schweißt keine Punkte mit dichtem Fächer zu einer Mehrfachkante
       const { netz, aufbereitung } = aufbereiten(a.positionen, a.indizes);
       return fertig<"anlegen">({ netz, bericht: { ...pruefen(netz), aufbereitung } }, puffer(netz));
     }
@@ -115,6 +145,55 @@ export async function ausfuehren<A extends NetzArt>(
       const a = d as NetzAnfragen["umwandeln"];
       return fertig<"umwandeln">(umwandelnRechnen(a.netz, { ...a.optionen, fortschritt }));
     }
+    case "druckfertig": {
+      const a = d as NetzAnfragen["druckfertig"];
+      const r = druckfertigRechnen(insWeltmass(a.netz, a.massstab), a.optionen, fortschritt);
+      return fertig<"druckfertig">(r, puffer(r.netz));
+    }
+    case "schaleVorbereiten": {
+      const a = d as NetzAnfragen["schaleVorbereiten"];
+      const r = schaleVorbereiten(a.netz, a.name, fortschritt);
+      return fertig<"schaleVorbereiten">(r, puffer(r.netz));
+    }
+    case "schaleZuschnitt": {
+      const a = d as NetzAnfragen["schaleZuschnitt"];
+      const r = await schaleZerlegenStueckweise(a.vorbereitung, a.plan, { pause, fortschritt });
+      return fertig<"schaleZuschnitt">(r, r.teile.flatMap((t) => puffer(t.netz)));
+    }
+    case "vorlage": {
+      const a = d as NetzAnfragen["vorlage"];
+      fortschritt?.(0, tr("Wand der Vorlage messen"));
+      await pause();
+      const n = insWeltmass(a.netz, a.massstab);
+      const anteil = vorlageMessen({ positions: n.positionen, indices: n.indizes }, a.mindest);
+      fortschritt?.(1, tr("Wand der Vorlage messen"));
+      return fertig<"vorlage">({ anteil, dreiecke: n.indizes.length / 3 });
+    }
   }
-  throw new Error(inGefuehrt() ? `Unbekannte Anfrage an die Rechnung mit STL-Teilen: ${String(art)}` : WERKSTATT_TEXTE.unbekannt(String(art)));
+  throw new Error(inGefuehrt() ? tr`Unbekannte Anfrage an die Rechnung mit STL-Teilen: ${String(art)}` : WERKSTATT_TEXTE.unbekannt(String(art)));
+}
+
+// ── Nachrichten zwischen Oberfläche und Worker (worker.ts, dienst.ts) ──
+export interface NetzNachricht {
+  id: number;
+  art: NetzArt;
+  daten: NetzAnfragen[NetzArt];
+  gefuehrt?: boolean; // Anordnung „Geführt“ im Fenster: Meldungen in Alltagssprache (befehle/fassung.ts)
+}
+export type NetzAntwort = { id: number; ok: true; ergebnis: unknown } | { id: number; ok: false; fehler: NetzFehlerDaten } | { id: number; fortschritt: number; text: string };
+
+// Eine Anfrage im Worker bearbeiten: Fortschritt gedrosselt (je Schritt höchstens alle `ms`), Ergebnis mit Übertragung
+// seiner Arrays (transfer, keine Kopie), Fehler als Daten. Getrennt von worker.ts, damit Tests denselben Ablauf in einem
+// Node-Thread fahren können (scripts/netz-worker-schale-test.ts).
+export async function nachrichtBearbeiten(
+  n: NetzNachricht, modul: () => Promise<ManifoldModul>, senden: (antwort: NetzAntwort, transfer?: ArrayBuffer[]) => void, ms = 100,
+): Promise<void> {
+  const { id } = n;
+  const fortschritt = fortschrittDrossel((anteil, text) => senden({ id, fortschritt: anteil, text }), ms);
+  try {
+    const { ergebnis, transfer } = await ausfuehren(n.art, n.daten, modul, fortschritt);
+    senden({ id, ok: true, ergebnis }, transfer);
+  } catch (e) {
+    senden({ id, ok: false, fehler: fehlerDaten(e) });
+  }
 }

@@ -87,6 +87,12 @@ export interface TagHistorie {
   erzeugtAus: [Tag, Tag[]][];
 }
 
+// Querschnitt für „loft“: Ellipse (Halbachse a entlang xAchse, b senkrecht dazu in der Ebene mit der Normalen) oder ein
+// geschlossener Spline durch die Punkte (Startpunkt nicht am Ende wiederholen, mindestens drei).
+export type LoftQuerschnitt =
+  | { art: "ellipse"; mitte: Vec3; normale: Vec3; xAchse: Vec3; a: number; b: number }
+  | { art: "spline"; punkte: Vec3[] };
+
 export interface KoerperErgebnis {
   koerper: Handle;
   historie: TagHistorie;
@@ -175,8 +181,8 @@ export interface Anfragen {
   regionen: { ebene: Ebene; kurven: Handle[] };
   hochziehen: { profil: Handle; hoehe: number; richtung?: Vec3; boolean?: { art: BooleanArt; ziel: Handle } };
   boolean: { art: BooleanArt; ziel: Handle; werkzeuge: Handle[] };
-  rundung: { koerper: Handle; kanten: Tag[]; radius: number };
-  fase: { koerper: Handle; kanten: Tag[]; breite: number };
+  rundung: { koerper: Handle; kanten: Tag[]; radius: number; radius2?: number };
+  fase: { koerper: Handle; kanten: Tag[]; breite: number; breite2?: number; winkel?: number; flaeche?: Tag };
   einbacken: { handle: Handle; matrix: Matrix4 };
   tessellieren: { handle: Handle; qualitaet: Qualitaet };
   // frisch (additiv): rechnet neu, auch wenn der Kern das Ergebnis für dieses Shape schon kennt. Ohne frisch darf ein
@@ -229,6 +235,16 @@ export interface Anfragen {
   // weichen ab, weil schon kurve „spline“ verschieden gebaut wird (WASM approximiert mit 1e-4, fwkern interpoliert;
   // gemessen rel. 1,35e-3) – erst nach einem Angleich der Spline-Kurven gilt die Gleichheit auch dort.
   drehen: { profil: Handle; achse: { punkt: Vec3; richtung: Vec3 }; winkel?: number; start?: number };
+  // Loft, additiv: ein Körper durch mindestens zwei geschlossene Querschnitte (Ellipsen oder geschlossene Splines durch
+  // Punkte), in Reihenfolge (BRepOffsetAPI_ThruSections). solid (Standard true) schließt die Enden, ruled (Standard
+  // false) verbindet gerade statt glatt. Die Naht jedes Querschnitts wird an den Vorgänger angeglichen und die
+  // Windung kettenweise ausgerichtet, damit der Körper sich nicht verdrillt. Kein Eingabe-Handle, keine Historie.
+  // Ein Ergebnis, das ungültig oder unplausibel ist (Volumen außerhalb 0,5…2 × Σ Δh·(A1+A2)/2), → geometrie_fehlgeschlagen.
+  // WASM = nativ (Volumen rel. 1e-6) ohne Glättung; mit glaetten weichen die Kerne ab, weil die B-Spline-Näherung von
+  // der OpenCascade-Fassung abhängt (gemessen 7,3e-5).
+  // glaetten (Standard false): OpenCascades Glättung (SetSmoothing, Näherung statt Interpolation) – bei vielen
+  // Spline-Querschnitten instabil (WASM: Speicherfehler, fwkern: Absturz), darum nur auf ausdrücklichen Wunsch.
+  loft: { querschnitte: LoftQuerschnitt[]; solid?: boolean; ruled?: boolean; glaetten?: boolean };
   // K6, additiv (nur WASM): ein neuer Worker setzt die Nummern des alten fort. Hebt den Handle- bzw. Tag-Zähler
   // mindestens auf den angegebenen Wert (= nächste freie Nummer), senkt nie – sonst kämen Handle-Nummern oder Tags
   // zweimal vor. Ohne Felder nur lesen. Ergebnis: die Zähler danach. fwkern: nicht_unterstuetzt (der native Host
@@ -256,6 +272,37 @@ export interface Anfragen {
   // Hüllmaß-Dicke, oder das Ergebnis ist kein gültiger Körper), geometrie_fehlgeschlagen wenn OpenCascade scheitert
   // (z. B. Innenrundungen kleiner als die Wand).
   schale: { koerper: Handle; offen: Tag[]; dicke: number; richtung: "innen" | "aussen" };
+  // Additiv (Etappe 1b Voll-CAD): Körper an einer unendlichen Ebene (punkt, normale) in getrennte Volumenkörper teilen
+  // (BRepAlgoAPI_Splitter). „unten“ = Halbraum gegen normale ((X − punkt)·n ≤ 0), „oben“ = Halbraum in +normale.
+  // Mindestens ein Volumenkörper muss auf jeder Seite liegen (sonst ungueltige_eingabe). Deterministische Sortierung:
+  // „unten“ vor „oben“, bei Gleichstand nach Schwerpunkt (X, Y, Z). Tags über alle Ergebnis-Handles sind disjunkt;
+  // ungeteilte Flächen/Kanten behalten beim ersten Vorkommen ihren Original-Tag, geteilte und Schnittflächen bekommen
+  // frische Tags mit Abbildung in historien[i].
+  teilen: { koerper: Handle; ebene: { punkt: Vec3; normale: Vec3 } };
+  // Additiv (Etappe 1b Voll-CAD): geschlossenes ebenes Profil (Fläche/Region – auch mit Innenlöchern – oder geschlossene
+  // ebene Kurve) entlang eines zusammenhängenden Pfads (pfad + optionale weitere verbundene Kurven pfadKurven) austragen
+  // (BRepOffsetAPI_MakePipeShell, CorrectedFrenet). ecken: „eckig“ (Standard, Gehrung/RightCorner) oder „rund“
+  // (RoundCorner). Lehnt koplanare 0-Volumen-Sweeps und zu eng gekrümmte Pfade (Krümmungsfaltung κ·ΔP ≥ 1) ab.
+  sweep: { profil: Handle; pfad: Handle; pfadKurven?: Handle[]; ecken?: "eckig" | "rund" };
+  // Additiv (Etappe 1d Voll-CAD): Entformungsschräge / Flächen um `winkel` Grad (±0,001…85°) relativ zur Zugrichtung
+  // `richtung` und Neutralebene `ebene` neigen (BRepOffsetAPI_DraftAngle).
+  entformen: { koerper: Handle; flaechen: Tag[]; richtung: Vec3; ebene: { punkt: Vec3; normale: Vec3 }; winkel: number };
+  // Additiv (Etappe 4a Voll-CAD): technische 2D-Ansicht (HLRBRep_Algo) mit sichtbaren und optional verdeckten Kanten.
+  // `richtung` zeigt vom Modell zum Betrachter; `oben` legt +Y auf dem Blatt fest (rechts = hoch × N).
+  projektion2d: { handles: Handle[]; matrizen?: Matrix4[]; richtung: Vec3; oben: Vec3; verdeckt?: boolean };
+  // Additiv (Etappe 1e Voll-CAD): echtes helikales 3D-ISO-60°-Gewinde (außen oder innen), optional direkt mit
+  // einem Zielkörper vereint (außen) bzw. abgezogen (innen).
+  gewinde: {
+    art: "aussen" | "innen";
+    basis: Vec3;
+    achse: Vec3;
+    durchmesser: number;
+    steigung: number;
+    laenge: number;
+    spiel?: number;
+    links?: boolean;
+    koerper?: Handle;
+  };
 }
 
 // Grenzen für „drehen“ – beide Kerne prüfen identisch (fwkern: native/src/fwkern/geometry.cpp).
@@ -311,9 +358,15 @@ export interface Ergebnisse {
   sichern: { gesichert: number };
   freigeben: { freigegeben: number; verbleibend: number }; // freigegeben = tatsächlich gelöschte Handles
   drehen: KoerperErgebnis;
+  loft: { koerper: Handle; volumen: number | null; hinweise: string[] };
   zaehler: { handle: Handle; tag: Tag };
   flaechenVersetzen: KoerperErgebnis;
   schale: KoerperErgebnis;
+  teilen: { koerper: Handle[]; seiten: ("unten" | "oben")[]; historien: TagHistorie[] };
+  sweep: KoerperErgebnis;
+  entformen: KoerperErgebnis;
+  projektion2d: { sichtbar: [number, number][][]; verdeckt: [number, number][][] };
+  gewinde: KoerperErgebnis;
 }
 
 export type Art = keyof Anfragen;

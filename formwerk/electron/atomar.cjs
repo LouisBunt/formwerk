@@ -16,6 +16,7 @@
 // anderes fs/promises entgegen (Fehler an jeder Stelle nachstellen; auch /proc/<pid> wird darüber gelesen) und
 // wahlweise, wer dieser Prozess ist (kennungLesen).
 "use strict";
+const { tr } = require("./sprache.cjs");
 
 const { constants: K, readFileSync, readlinkSync } = require("node:fs");
 const fsVorgabe = require("node:fs/promises");
@@ -127,27 +128,30 @@ function prozessLebt(pid) {
   }
 }
 
-// Grund eines Schreibfehlers in Worten – für Meldungen an den Nutzer (main.cjs, fernsteuerung.cjs, sicherungen.cjs)
-const GRUENDE = Object.freeze({
-  ENOSPC: "kein Platz mehr auf dem Datenträger",
-  EDQUOT: "das Speicherkontingent ist erschöpft",
-  EACCES: "keine Schreibrechte für den Ordner oder die Datei",
-  EPERM: "das Schreiben ist hier nicht erlaubt",
-  EROFS: "der Datenträger ist schreibgeschützt",
-  EIO: "Schreibfehler des Datenträgers",
-  ENOENT: "den Ordner gibt es nicht (mehr)",
-  ENOTDIR: "der Ordner ist kein Ordner",
-  EISDIR: "unter diesem Namen liegt ein Ordner",
-  ENAMETOOLONG: "der Dateiname ist zu lang",
-  EBUSY: "die Datei ist gerade in Benutzung",
-  ETXTBSY: "die Datei ist gerade in Benutzung",
-  EMFILE: "zu viele offene Dateien",
-  ENFILE: "zu viele offene Dateien",
-  EEXIST: "die Datei gibt es schon",
-});
+// Grund eines Schreibfehlers in Worten – für Meldungen an den Nutzer (main.cjs, fernsteuerung.cjs, sicherungen.cjs).
+// Erst beim ersten Gebrauch gebildet: main.cjs lädt dieses Modul, bevor die Sprache feststeht (sprache.cjs).
+let gruendeFest = null;
+const gruende = () => (gruendeFest ??= Object.freeze({
+  ENOSPC: tr("kein Platz mehr auf dem Datenträger"),
+  EDQUOT: tr("das Speicherkontingent ist erschöpft"),
+  EACCES: tr("keine Schreibrechte für den Ordner oder die Datei"),
+  EPERM: tr("das Schreiben ist hier nicht erlaubt"),
+  EROFS: tr("der Datenträger ist schreibgeschützt"),
+  EIO: tr("Schreibfehler des Datenträgers"),
+  ENOENT: tr("den Ordner gibt es nicht (mehr)"),
+  ENOTDIR: tr("der Ordner ist kein Ordner"),
+  EISDIR: tr("unter diesem Namen liegt ein Ordner"),
+  ENAMETOOLONG: tr("der Dateiname ist zu lang"),
+  EBUSY: tr("die Datei ist gerade in Benutzung"),
+  ETXTBSY: tr("die Datei ist gerade in Benutzung"),
+  EMFILE: tr("zu viele offene Dateien"),
+  ENFILE: tr("zu viele offene Dateien"),
+  EEXIST: tr("die Datei gibt es schon"),
+}));
 function fehlerGrund(fehler) {
   const code = typeof fehler?.code === "string" ? fehler.code : "";
-  const wort = Object.hasOwn(GRUENDE, code) ? GRUENDE[code] : null;
+  const g = gruende();
+  const wort = Object.hasOwn(g, code) ? g[code] : null;
   if (wort) return `${wort} (${code})`;
   return String(fehler?.message ?? fehler).slice(0, 300);
 }
@@ -156,9 +160,9 @@ function fehlerGrund(fehler) {
 async function schreibMeldung(ziel, fehler) {
   const name = `„${path.basename(ziel)}“`;
   const grund = fehlerGrund(fehler);
-  if (fehler?.atomar?.ersetzt) return `${name} ist geschrieben, aber der Datenträger hat das Speichern nicht bestätigt: ${grund}. Bitte noch einmal speichern – am besten an einen anderen Ort.`;
+  if (fehler?.atomar?.ersetzt) return tr`${name} ist geschrieben, aber der Datenträger hat das Speichern nicht bestätigt: ${grund}. Bitte noch einmal speichern – am besten an einen anderen Ort.`;
   const da = await fsVorgabe.lstat(ziel).then(() => true, () => false);
-  return `${name} wurde nicht gespeichert: ${grund}. ${da ? "Die bisherige Datei ist unverändert." : "Es wurde nichts angelegt."}`;
+  return tr`${name} wurde nicht gespeichert: ${grund}. ${da ? tr("Die bisherige Datei ist unverändert.") : tr("Es wurde nichts angelegt.")}`;
 }
 
 // kennung: wer dieser Prozess ist (Vorgabe: einmal gelesen, kennungLesen) – Tests stellen eine andere oder keine nach
@@ -239,7 +243,7 @@ function mitFs(fs, kennung = selbst) {
   // schon standen und nicht vorgemerkt sind, gelten als bestätigt.
   async function ordnerAnlegen(ordner) {
     const ziel = path.resolve(ordner);
-    const keinOrdner = (o) => Object.assign(new Error(`ENOTDIR: kein Ordner, ${o}`), { code: "ENOTDIR" });
+    const keinOrdner = (o) => Object.assign(new Error(tr`ENOTDIR: kein Ordner, ${o}`), { code: "ENOTDIR" });
     const fehlen = [];
     for (let o = ziel; ; ) {
       try {
@@ -319,7 +323,7 @@ function mitFs(fs, kennung = selbst) {
         if (e?.code !== "ENOENT") throw e; // unklar: lieber nicht einsetzen
         da = false;
       }
-      if (da) throw Object.assign(new Error(`EEXIST: Datei existiert schon, ${ziel}`), { code: "EEXIST", path: ziel });
+      if (da) throw Object.assign(new Error(tr`EEXIST: Datei existiert schon, ${ziel}`), { code: "EEXIST", path: ziel });
       await fs.rename(tmp, ziel);
     });
   }

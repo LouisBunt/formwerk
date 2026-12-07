@@ -15,6 +15,7 @@
 import { computed } from "@preact/signals";
 import type { MausPreset } from "../../daten/schema.ts";
 import { einstellungen } from "../../zustand/einstellungen.ts";
+import { tr } from "../../sprache/sprache.ts";
 
 export type KameraAktion = "drehen" | "schieben" | "zoomen" | "keine";
 export interface MausBelegung {
@@ -29,11 +30,11 @@ export interface Zusatztasten {
 }
 
 export const PRESET_NAMEN: Readonly<Record<MausPreset, { name: string; text: string }>> = {
-  formwerk: { name: "Formwerk", text: "Mitte dreht · ⇧+Mitte schiebt · Strg+Mitte zoomt · Rad zoomt" },
-  blender: { name: "Blender", text: "Mitte dreht · ⇧+Mitte schiebt · Strg+Mitte zoomt · Rad zoomt" },
-  fusion: { name: "Fusion 360", text: "Mitte schiebt · ⇧+Mitte dreht · Rad zoomt" },
-  plasticity: { name: "Plasticity", text: "Rechts dreht · Mitte schiebt · ⇧+Rechts schiebt · Alt+Rechts zoomt · Rad zoomt" },
-  einfach: { name: "Einfach", text: "Ziehen im Leeren dreht · Mitte schiebt · Rad zoomt · Touchpad: zwei Finger drehen, Zange zoomt" },
+  formwerk: { name: "Formwerk", text: tr("Mitte dreht · ⇧+Mitte schiebt · Strg+Mitte zoomt · Rad zoomt") },
+  blender: { name: tr("Blender"), text: tr("Mitte dreht · ⇧+Mitte schiebt · Strg+Mitte zoomt · Rad zoomt") },
+  fusion: { name: "Fusion 360", text: tr("Mitte schiebt · ⇧+Mitte dreht · Rad zoomt") },
+  plasticity: { name: tr("Plasticity"), text: tr("Rechts dreht · Mitte schiebt · ⇧+Rechts schiebt · Alt+Rechts zoomt · Rad zoomt") },
+  einfach: { name: tr("Einfach"), text: tr("Ziehen im Leeren dreht · Mitte schiebt · Rad zoomt · Touchpad: zwei Finger drehen, Zange zoomt") },
 };
 
 export function mausBelegung(preset: MausPreset, m: Zusatztasten): MausBelegung {
@@ -131,12 +132,12 @@ export function radFaktor(e: Pick<RadEreignis, "deltaY" | "deltaMode" | "ctrlKey
 // Beschrifteter Würfel (Anordnung „Geführt“): Seiten, ihr Text und der Hinweis beim Überfahren
 export type WuerfelSeite = "oben" | "unten" | "vorne" | "hinten" | "links" | "rechts";
 export const WUERFEL_SEITEN: Readonly<Record<WuerfelSeite, { text: string; tipp: string }>> = {
-  oben: { text: "Oben", tipp: "Von oben ansehen" },
-  unten: { text: "Unten", tipp: "Von unten ansehen" },
-  vorne: { text: "Vorne", tipp: "Von vorne ansehen" },
-  hinten: { text: "Hinten", tipp: "Von hinten ansehen" },
-  links: { text: "Links", tipp: "Von links ansehen" },
-  rechts: { text: "Rechts", tipp: "Von rechts ansehen" },
+  oben: { text: tr("Oben"), tipp: tr("Von oben ansehen") },
+  unten: { text: tr("Unten"), tipp: tr("Von unten ansehen") },
+  vorne: { text: tr("Vorne"), tipp: tr("Von vorne ansehen") },
+  hinten: { text: tr("Hinten"), tipp: tr("Von hinten ansehen") },
+  links: { text: tr("Links"), tipp: tr("Von links ansehen") },
+  rechts: { text: tr("Rechts"), tipp: tr("Von rechts ansehen") },
 };
 
 // Drehung des Würfels als CSS matrix3d. Die Seiten liegen im Würfel so, wie man sie von vorne sieht (CSS: x rechts,

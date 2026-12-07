@@ -33,6 +33,7 @@ import { anforderung, type Anforderung, type Punkt, type PunktQuelle, type Zeige
 import type { Ebene, KantenInfo, Matrix4, Netz, Tag, Vec3 } from "../../kern2/protokoll.ts";
 import { anwenden, aufEbene, ausEbene, ebenenY, einheit, kreuz, laenge, mal, minus, plus, punkt, richtungAnwenden } from "../../werkzeuge/mathe.ts";
 import { einstellungen } from "../../zustand/einstellungen.ts";
+import { gebiet, tr } from "../../sprache/sprache.ts";
 
 // Was punktMitFang vom Treffer der Ansicht braucht (ansicht2.ts Treffer, ohne three.js)
 export interface FangTreffer {
@@ -58,8 +59,22 @@ export interface FangAnsicht {
 }
 
 // Fangarten (Werte von Punkt.fang) – Reihenfolge wie in den Einstellungen
-export const FANG_ARTEN = ["Ecke", "Mitte", "Zentrum", "Schnitt", "Kante", "Fläche", "Hilfslinie", "Raster"] as const;
+export const FANG_ARTEN = ["Ecke", "Mitte", "Zentrum", "Schnitt", "Kante", "Fläche", "Hilfslinie", "Raster"] as const; // sprache: fest
 export type FangArt = (typeof FANG_ARTEN)[number];
+// Anzeige einer Fangart in der Sprache der Oberfläche (die Art selbst bleibt deutsch: Einstellungen, Befehle, Fern)
+export function fangName(art: string): string {
+  switch (art) {
+    case "Ecke": return tr("Ecke");
+    case "Mitte": return tr("Mitte");
+    case "Zentrum": return tr("Zentrum");
+    case "Schnitt": return tr("Schnitt");
+    case "Kante": return tr("Kante");
+    case "Fläche": return tr("Fläche");
+    case "Hilfslinie": return tr("Hilfslinie");
+    case "Raster": return tr("Raster");
+    default: return art;
+  }
+}
 export const FANG_NAH = 6; // px: Stufen 2 und 3
 const RANG: Record<string, number> = { Ecke: 0, Zentrum: 1, Mitte: 2, Schnitt: 3 };
 const MERK_MS = 250;
@@ -85,7 +100,7 @@ interface FangObjekt {
 }
 const objekte = new Map<string, FangObjekt>(); // Objekt → Fangdaten in Welt
 
-const NAMEN: Record<string, string> = { ecke: "Ecke", kantenmitte: "Mitte", zentrum: "Zentrum" };
+const NAMEN: Record<string, string> = { ecke: "Ecke", kantenmitte: "Mitte", zentrum: "Zentrum" }; // sprache: fest
 
 // Fangdaten eines Objekts aus dem Netz der Tessellierung (bindung2.ts) – Punkte, Kantenpolylinien, Toleranz. Exportiert
 // auch für die Tests (tasten-test.ts, fang-test.ts). Ein Aufruf ersetzt die alten Daten; exakte Kanten (fangExaktSetzen)
@@ -235,7 +250,7 @@ function besser(a: Kandidat, b: Kandidat): number {
 
 const gleichPunkt = (a: Vec3, b: Vec3, tol = 1e-6) => Math.abs(a[0] - b[0]) <= tol && Math.abs(a[1] - b[1]) <= tol && Math.abs(a[2] - b[2]) <= tol;
 const det3 = (m: Matrix4) => m[0] * (m[5] * m[10] - m[9] * m[6]) - m[4] * (m[1] * m[10] - m[9] * m[2]) + m[8] * (m[1] * m[6] - m[5] * m[2]);
-const zahlText = (v: number) => v.toLocaleString("de-DE", { maximumFractionDigits: 2 });
+const zahlText = (v: number) => v.toLocaleString(gebiet(), { maximumFractionDigits: 2 });
 
 // Nächste Parameter zweier Geraden p + s·u und q + t·v (Lotstrecke); null bei parallelen
 function lot(p: Vec3, u: Vec3, q: Vec3, v: Vec3): [number, number] | null {
@@ -430,7 +445,7 @@ function suchen(a: FangAnsicht, t: FangTreffer, f: Partial<Pick<Anforderung, "fa
           pa = pb;
         }
       }
-  if (!s.nurPunkte && artAn(f, "Schnitt")) {
+  if (!s.nurPunkte && artAn(f, "Schnitt")) { // sprache: fest
     const liste = strecken.length > 160 ? [...strecken].sort((x, y) => x.d - y.d).slice(0, 160) : strecken;
     for (let i = 0; i < liste.length; i++)
       for (let j = i + 1; j < liste.length; j++) {
@@ -474,7 +489,7 @@ function suchen(a: FangAnsicht, t: FangTreffer, f: Partial<Pick<Anforderung, "fa
         if (!pq) continue;
         stufe1.push({
           p: schnitt,
-          art: "Schnitt",
+          art: "Schnitt", // sprache: fest
           d: Math.hypot(pq.x - z.x, pq.y - z.y),
           rang: RANG.Schnitt,
           tiefe: pq.tiefe,
@@ -499,7 +514,7 @@ function suchen(a: FangAnsicht, t: FangTreffer, f: Partial<Pick<Anforderung, "fa
   const basisP = s.basis && inEbene(s.basis);
   if (basisP && !herkuenfte.some((m) => gleichPunkt(m.p, basisP))) herkuenfte.push({ p: basisP, art: "Basis" });
   const linien: { m: Merkpunkt; r: Vec3; achse: FangHilfe["linien"][number]["achse"] }[] = [];
-  if (artAn(f, "Hilfslinie")) for (const m of herkuenfte) for (const r of s.richtungen) linien.push({ m, r: r.r, achse: r.achse });
+  if (artAn(f, "Hilfslinie")) for (const m of herkuenfte) for (const r of s.richtungen) linien.push({ m, r: r.r, achse: r.achse }); // sprache: fest
   // Bild einer Hilfslinie: das Bild einer Geraden ist (auch perspektivisch) eine Gerade – durch das Bild des Merkpunkts
   // und das eines Punkts 1 mm weiter. Ferne Punkte (±1000 mm) lägen perspektivisch oft hinter der Kamera.
   const bildLinie = (l: (typeof linien)[number]) => {
@@ -521,7 +536,7 @@ function suchen(a: FangAnsicht, t: FangTreffer, f: Partial<Pick<Anforderung, "fa
     if (s.raster) u = Math.round(Math.round(u / s.raster) * s.raster * 1e9) / 1e9;
     return plus(l.m.p, mal(l.r, u)).map((v) => v + 0) as Vec3;
   };
-  const linienText = (l: (typeof linien)[number]) => `${l.achse.toUpperCase()} von ${l.m.art}`;
+  const linienText = (l: (typeof linien)[number]) => tr`${l.achse.toUpperCase()} von ${fangName(l.m.art)}`;
   const linieZeigen = (l: (typeof linien)[number], p: Vec3) => ({ a: l.m.p, b: p, achse: l.achse });
 
   // ── Stufe 2: Hilfslinie × Hilfslinie, Hilfslinie × Kante ──
@@ -539,7 +554,7 @@ function suchen(a: FangAnsicht, t: FangTreffer, f: Partial<Pick<Anforderung, "fa
       const pq = proj(p);
       if (!pq) continue;
       const d = Math.hypot(pq.x - z.x, pq.y - z.y);
-      if (d < FANG_NAH) stufe2.push({ p, art: "Hilfslinie", d, rang: 0, tiefe: pq.tiefe, text: `Schnitt ${linienText(x)} / ${linienText(y)}`, quelle: { ...(x.m.objekt && { objekt: x.m.objekt }), art: "hilfslinie", richtung: x.r, von: x.m.p, zweiteLinie: { von: y.m.p, richtung: y.r } }, linien: [linieZeigen(x, p), linieZeigen(y, p)] });
+      if (d < FANG_NAH) stufe2.push({ p, art: "Hilfslinie", d, rang: 0, tiefe: pq.tiefe, text: `${tr("Schnitt")} ${linienText(x)} / ${linienText(y)}`, quelle: { ...(x.m.objekt && { objekt: x.m.objekt }), art: "hilfslinie", richtung: x.r, von: x.m.p, zweiteLinie: { von: y.m.p, richtung: y.r } }, linien: [linieZeigen(x, p), linieZeigen(y, p)] }); // sprache: fest
     }
     for (const st of strecken) {
       if (st.d >= FANG_NAH) continue;
@@ -551,7 +566,7 @@ function suchen(a: FangAnsicht, t: FangTreffer, f: Partial<Pick<Anforderung, "fa
       const pq = proj(q);
       if (!pq) continue;
       const d = Math.hypot(pq.x - z.x, pq.y - z.y);
-      if (d < FANG_NAH) stufe2.push({ p: q, art: "Hilfslinie", d, rang: 0, tiefe: pq.tiefe, text: `Schnitt ${linienText(x)} / Kante ‚${st.o.name}‘`, objekt: st.id, quelle: { objekt: st.id, art: "kante", ...(st.k.tag !== undefined && { tag: st.k.tag }), richtung: x.r, von: x.m.p }, linien: [linieZeigen(x, q)] });
+      if (d < FANG_NAH) stufe2.push({ p: q, art: "Hilfslinie", d, rang: 0, tiefe: pq.tiefe, text: `${tr("Schnitt")} ${linienText(x)} / ${tr("Kante")} ‚${st.o.name}‘`, objekt: st.id, quelle: { objekt: st.id, art: "kante", ...(st.k.tag !== undefined && { tag: st.k.tag }), richtung: x.r, von: x.m.p }, linien: [linieZeigen(x, q)] }); // sprache: fest
     }
   }
   const b2 = erster(stufe2);
@@ -560,7 +575,7 @@ function suchen(a: FangAnsicht, t: FangTreffer, f: Partial<Pick<Anforderung, "fa
 
   // ── Stufe 3: Kante und Hilfslinie ──
   const stufe3: Kandidat[] = [];
-  if (artAn(f, "Kante"))
+  if (artAn(f, "Kante")) // sprache: fest
     for (const st of strecken) {
       if (st.d >= FANG_NAH) continue;
       let p = aufStrecke(st.a, st.b, st.pa, st.pb, z, t.strahl);
@@ -574,13 +589,13 @@ function suchen(a: FangAnsicht, t: FangTreffer, f: Partial<Pick<Anforderung, "fa
       }
       const pq = proj(p);
       if (!pq) continue;
-      stufe3.push({ p, art: "Kante", d: st.d, rang: 0, tiefe: pq.tiefe, text: `Kante · ‚${st.o.name}‘`, objekt: st.id, quelle: { objekt: st.id, art: "kante", ...(st.k.tag !== undefined && { tag: st.k.tag }) } });
+      stufe3.push({ p, art: "Kante", d: st.d, rang: 0, tiefe: pq.tiefe, text: tr`Kante · ‚${st.o.name}‘`, objekt: st.id, quelle: { objekt: st.id, art: "kante", ...(st.k.tag !== undefined && { tag: st.k.tag }) } }); // sprache: fest
     }
   for (const { l, b } of nahLinien) {
     const p = punktAufLinie(l, b);
     const pq = proj(p);
     if (!pq) continue;
-    stufe3.push({ p, art: "Hilfslinie", d: Math.hypot(pq.x - z.x, pq.y - z.y), rang: 0, tiefe: pq.tiefe, text: linienText(l), quelle: { ...(l.m.objekt && { objekt: l.m.objekt }), art: "hilfslinie", richtung: l.r, von: l.m.p }, linien: [linieZeigen(l, p)] });
+    stufe3.push({ p, art: "Hilfslinie", d: Math.hypot(pq.x - z.x, pq.y - z.y), rang: 0, tiefe: pq.tiefe, text: linienText(l), quelle: { ...(l.m.objekt && { objekt: l.m.objekt }), art: "hilfslinie", richtung: l.r, von: l.m.p }, linien: [linieZeigen(l, p)] }); // sprache: fest
   }
   const b3 = erster(stufe3);
   return b3 ? { ...b3, stufe: 3 } : null;
@@ -590,17 +605,17 @@ function suchen(a: FangAnsicht, t: FangTreffer, f: Partial<Pick<Anforderung, "fa
 // Deckungsgleiche Punkte (gemeinsame Ecke zweier Körper) nennen beide.
 function text1(b: Kandidat, alle: readonly Kandidat[]): string {
   const name = (id?: string) => (id ? `‚${objekte.get(id)?.name ?? id}‘` : "");
-  if (b.art === "Schnitt") return `Schnitt${b.ungefaehr ? " ≈" : ""} · ${name(b.quelle?.objekt)} / ${name(b.quelle?.zweites?.objekt)}`;
+  if (b.art === "Schnitt") return `${tr("Schnitt")}${b.ungefaehr ? " ≈" : ""} · ${name(b.quelle?.objekt)} / ${name(b.quelle?.zweites?.objekt)}`; // sprache: fest
   const mit = [...new Set(alle.filter((x) => x.art === b.art && x.objekt && gleichPunkt(x.p, b.p)).map((x) => x.objekt!))];
   const namen = (mit.length ? mit : [b.objekt]).map(name).join(" / ");
-  if (b.art === "Mitte") return `Mitte · Kante von ${namen}`;
-  if (b.art === "Zentrum") {
+  if (b.art === "Mitte") return tr`Mitte · Kante von ${namen}`; // sprache: fest
+  if (b.art === "Zentrum") { // sprache: fest
     const o = b.objekt ? objekte.get(b.objekt) : undefined;
     const k = o?.kanten.find((x) => x.exakt?.art === "kreis" && gleichPunkt(x.exakt.mitte, b.p, 1e-6));
     if (o && !o.exaktDa) exaktHolen(b.objekt!);
-    return k?.exakt?.art === "kreis" ? `Zentrum · Ø ${zahlText(2 * k.exakt.radius)} · ${namen}` : `Zentrum · ${namen}`;
+    return k?.exakt?.art === "kreis" ? tr`Zentrum · Ø ${zahlText(2 * k.exakt.radius)} · ${namen}` : tr`Zentrum · ${namen}`;
   }
-  return `${b.art} · ${namen}`;
+  return `${fangName(b.art)} · ${namen}`;
 }
 
 // Richtungen der Hilfslinien: u/v der Zeichenebene, sonst Welt-X/Y/Z; bei einer Bewegung nur die in der Zugebene
@@ -667,7 +682,7 @@ export function punktMitFang(a: FangAnsicht, t: FangTreffer, f: FangFrage | null
       anzeigen(g?.linien ?? []);
       if (g) return { p: g.p, ...(t.roh && { roh: t.roh }), fein: false, frei: false, fang: g.art, fangText: g.text, ...(g.quelle && { quelle: g.quelle }), bildschirm: t.bildschirm };
     } else anzeigen([]);
-    return { p, ...(t.roh && { roh: t.roh }), fein, frei: strg, ...(!strg && { fang: "Raster" }), bildschirm: t.bildschirm };
+    return { p, ...(t.roh && { roh: t.roh }), fein, frei: strg, ...(!strg && { fang: "Raster" }), bildschirm: t.bildschirm }; // sprache: fest
   }
   if (f?.achse) {
     // Ziehen entlang einer Achse (Höhe beim Hochziehen): ein Fangpunkt der Stufe 1 liefert seinen Fußpunkt, sonst auf
@@ -678,27 +693,27 @@ export function punktMitFang(a: FangAnsicht, t: FangTreffer, f: FangFrage | null
       const g = suchen(a, t, f, { stufen: 1, ohne, nurPunkte: true, richtungen: [] });
       if (g) {
         const s = ((g.p[0] - o[0]) * d[0] + (g.p[1] - o[1]) * d[1] + (g.p[2] - o[2]) * d[2]) / (l * l);
-        return { ...basis, p: [o[0] + d[0] * s, o[1] + d[1] * s, o[2] + d[2] * s], fang: g.art, fangText: `Höhe bis ${g.text}`, ...(g.quelle && { quelle: g.quelle }) };
+        return { ...basis, p: [o[0] + d[0] * s, o[1] + d[1] * s, o[2] + d[2] * s], fang: g.art, fangText: tr`Höhe bis ${g.text}`, ...(g.quelle && { quelle: g.quelle }) };
       }
     }
     const s = ((t.p[0] - o[0]) * d[0] + (t.p[1] - o[1]) * d[1] + (t.p[2] - o[2]) * d[2]) / (l * l);
     const gerundet = Math.round(s * l * 2) / 2 / l;
-    return { ...basis, p: [o[0] + d[0] * gerundet, o[1] + d[1] * gerundet, o[2] + d[2] * gerundet], fang: "Raster" };
+    return { ...basis, p: [o[0] + d[0] * gerundet, o[1] + d[1] * gerundet, o[2] + d[2] * gerundet], fang: "Raster" }; // sprache: fest
   }
   if (strg) {
     anzeigen([]);
     return basis;
   }
   if (e.fangen) {
-    const g = suchen(a, t, f, { stufen: 3, ohne, richtungen: richtungenFuer(f), ...(f?.basis && f.basisHilfslinien !== false && { basis: f.basis }), ...(artAn(f, "Raster") && { raster: e.raster }), ...(f?.zeichenEbene && { ebene: f.zeichenEbene }) });
+    const g = suchen(a, t, f, { stufen: 3, ohne, richtungen: richtungenFuer(f), ...(f?.basis && f.basisHilfslinien !== false && { basis: f.basis }), ...(artAn(f, "Raster") && { raster: e.raster }), ...(f?.zeichenEbene && { ebene: f.zeichenEbene }) }); // sprache: fest
     verweilen(g && g.stufe === 1 ? { schluessel: `${g.objekt}|${g.art}|${g.p.join(",")}`, m: { p: g.p, art: g.art, objekt: g.objekt } } : null);
     anzeigen(g?.linien ?? []);
     if (g) return { ...basis, p: g.p, fang: g.art, fangText: g.text, ...(g.quelle && { quelle: g.quelle }) };
   } else anzeigen([]);
   const re = rasterEbene(t, f);
-  if (e.fangen && !re && t.art === "koerper" && t.objekt && artAn(f, "Fläche"))
-    return { ...basis, fang: "Fläche", fangText: `Fläche · ‚${objekte.get(t.objekt)?.name ?? t.objekt}‘`, quelle: { objekt: t.objekt, art: "flaeche", ...(t.flaeche !== undefined && { tag: t.flaeche }) } };
-  if (re && artAn(f, "Raster")) return { ...basis, p: rastern(re, t.p, e.raster), fang: "Raster" };
+  if (e.fangen && !re && t.art === "koerper" && t.objekt && artAn(f, "Fläche")) // sprache: fest
+    return { ...basis, fang: "Fläche", fangText: tr`Fläche · ‚${objekte.get(t.objekt)?.name ?? t.objekt}‘`, quelle: { objekt: t.objekt, art: "flaeche", ...(t.flaeche !== undefined && { tag: t.flaeche }) } }; // sprache: fest
+  if (re && artAn(f, "Raster")) return { ...basis, p: rastern(re, t.p, e.raster), fang: "Raster" }; // sprache: fest
   return basis;
 }
 

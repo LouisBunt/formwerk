@@ -7,13 +7,14 @@
 // Tags werden nie übersetzt: sie überleben schreiben/lesen unverändert.
 
 import { type Anfragen, type Art, type Ergebnisse, type Fehler, type Handle, KernFehler } from "./protokoll.ts";
+import { tr } from "../sprache/sprache.ts";
 
 // Pfade in den Daten: "a.b" = Feld b in Feld a, "x[]" = jedes Element des Felds x. Fehlt ein Feld (optional), zählt
 // es nicht. Der Typ verlangt einen Eintrag je Art – eine neue Anfrage lässt sich ohne diese Angabe nicht übersetzen.
 type Pfade = { readonly [A in Art]: readonly string[] };
 
 export const ANFRAGE_HANDLES: Pfade = {
-  status: [], primitiv: [], kurve: [], importieren: [],
+  status: [], primitiv: [], kurve: [], importieren: [], loft: [],
   lesen: [], // lesen.handle ist eine gewünschte Nummer, kein vorhandenes Handle (siehe Umschreibung.anfrage)
   zaehler: [], // Zähler, keine Handles – im Rückfall führt PortKern den externen Zähler selbst
   regionen: ["kurven[]"],
@@ -21,6 +22,8 @@ export const ANFRAGE_HANDLES: Pfade = {
   boolean: ["ziel", "werkzeuge[]"],
   rundung: ["koerper"], fase: ["koerper"], drehen: ["profil"],
   flaechenVersetzen: ["koerper"], schale: ["koerper"],
+  teilen: ["koerper"], sweep: ["profil", "pfad", "pfadKurven[]"],
+  entformen: ["koerper"], projektion2d: ["handles[]"], gewinde: ["koerper"],
   einbacken: ["handle"], tessellieren: ["handle"], info: ["handle"], huelle: ["handle"], schreiben: ["handle"],
   messen: ["a.handle", "b.handle"],
   exportieren: ["handles[]"], sichern: ["handles[]"],
@@ -28,10 +31,10 @@ export const ANFRAGE_HANDLES: Pfade = {
 };
 
 export const ERGEBNIS_HANDLES: Pfade = {
-  status: [], tessellieren: [], info: [], huelle: [], messen: [], schreiben: [], exportieren: [], aufraeumen: [], sichern: [], freigeben: [], zaehler: [],
+  status: [], tessellieren: [], info: [], huelle: [], messen: [], schreiben: [], exportieren: [], aufraeumen: [], sichern: [], freigeben: [], zaehler: [], projektion2d: [],
   primitiv: ["koerper"], kurve: ["kurve"], regionen: ["regionen[]"], importieren: ["koerper[]"],
   hochziehen: ["koerper"], boolean: ["koerper"], rundung: ["koerper"], fase: ["koerper"], drehen: ["koerper"],
-  flaechenVersetzen: ["koerper"], schale: ["koerper"],
+  flaechenVersetzen: ["koerper"], schale: ["koerper"], loft: ["koerper"], sweep: ["koerper"], teilen: ["koerper[]"], entformen: ["koerper"], gewinde: ["koerper"],
   einbacken: ["handle"], lesen: ["handle"],
 };
 
@@ -104,7 +107,7 @@ export class Umschreibung {
       const i = this.intern.get(h);
       if (i !== undefined) return (zuExtern.set(i, h), i);
       if (NACHSICHTIG[art]) return null;
-      throw new KernFehler({ code: "nicht_gefunden", text: `Handle ${h} ist unbekannt oder freigegeben`, details: { handle: h } });
+      throw new KernFehler({ code: "nicht_gefunden", text: tr`Handle ${h} ist unbekannt oder freigegeben`, details: { handle: h } });
     });
     let gewuenscht: Handle | undefined;
     if (art === "lesen") {
@@ -112,7 +115,7 @@ export class Umschreibung {
       if (handle !== undefined) {
         // dieselbe Regel wie im Kern: nur ab dem Zähler, jede Nummer nur einmal
         if (!istHandle(handle) || handle < this.naechstesExtern)
-          throw new KernFehler({ code: "ungueltige_eingabe", text: `lesen: Handle ${handle} war in dieser Sitzung schon vergeben (frei ab ${this.naechstesExtern}) – Handle-Nummern kommen nie zweimal vor`, details: { handle } });
+          throw new KernFehler({ code: "ungueltige_eingabe", text: tr`lesen: Handle ${handle} war in dieser Sitzung schon vergeben (frei ab ${this.naechstesExtern}) – Handle-Nummern kommen nie zweimal vor`, details: { handle } });
         gewuenscht = handle;
         this.naechstesExtern = handle + 1; // schon jetzt reservieren: ein zweites lesen mit derselben Nummer scheitert
         uebersetzt = rest as Anfragen[A];

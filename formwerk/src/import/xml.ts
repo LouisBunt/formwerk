@@ -3,6 +3,8 @@
 // gelesen, Kommentare und Verarbeitungsanweisungen übersprungen. Namensräume bleiben im Namen („p:path“); lokal() schneidet
 // den Präfix ab.
 
+import { tr } from "../sprache/sprache.ts";
+
 export interface XmlKnoten {
   name: string;
   attr: Record<string, string>;
@@ -43,7 +45,7 @@ export function xmlLesen(text: string, wo = "XML"): XmlKnoten {
       if (stapel.length > 1) oben.text += entitaeten(m[6]);
     } else if (m[3] !== undefined) {
       if (m[2] === "/") {
-        if (stapel.length <= 1 || oben.name !== m[3]) throw fehler(`${wo}: </${m[3]}> passt nicht`);
+        if (stapel.length <= 1 || oben.name !== m[3]) throw fehler(tr`${wo}: </${m[3]}> passt nicht`);
         stapel.pop();
       } else {
         const k: XmlKnoten = { name: m[3], attr: attribute(m[4]), kinder: [], text: "" };
@@ -52,9 +54,9 @@ export function xmlLesen(text: string, wo = "XML"): XmlKnoten {
       }
     }
   }
-  if (re.lastIndex < text.length && text.slice(re.lastIndex).trim()) throw fehler(`${wo}: unlesbar ab Zeichen ${re.lastIndex}`);
-  if (stapel.length > 1) throw fehler(`${wo}: <${stapel[stapel.length - 1].name}> nicht geschlossen (Datei abgeschnitten?)`);
-  if (!wurzel.kinder.length) throw fehler(`${wo}: kein Element gefunden`);
+  if (re.lastIndex < text.length && text.slice(re.lastIndex).trim()) throw fehler(tr`${wo}: unlesbar ab Zeichen ${re.lastIndex}`);
+  if (stapel.length > 1) throw fehler(tr`${wo}: <${stapel[stapel.length - 1].name}> nicht geschlossen (Datei abgeschnitten?)`);
+  if (!wurzel.kinder.length) throw fehler(tr`${wo}: kein Element gefunden`);
   return wurzel;
 }
 

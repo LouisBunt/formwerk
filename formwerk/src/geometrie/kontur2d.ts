@@ -28,6 +28,7 @@ import {
   type PolyPath64,
   PolyTree64,
 } from "clipper2-ts";
+import { tr } from "../sprache/sprache.ts";
 
 export type P2 = [number, number];
 /** Geschlossener Ring ohne wiederholten Startpunkt. */
@@ -65,9 +66,9 @@ export class KonturFehler extends Error {
 
 // ── Raster und Umwandlung (nur hier kommen Clipper-Typen vor) ───────────────
 const ganz = (v: number) => {
-  if (!Number.isFinite(v)) throw new KonturFehler(`Ungültige Koordinate ${v}`);
+  if (!Number.isFinite(v)) throw new KonturFehler(tr`Ungültige Koordinate ${v}`);
   const g = Math.round(v * SKALA);
-  if (!Number.isSafeInteger(g)) throw new KonturFehler(`Koordinate ${v} liegt außerhalb des Rechenbereichs`);
+  if (!Number.isSafeInteger(g)) throw new KonturFehler(tr`Koordinate ${v} liegt außerhalb des Rechenbereichs`);
   return g;
 };
 /** Koordinate auf das Raster runden (wie es jede Operation tut). */
@@ -81,7 +82,7 @@ function zuPfad(r: Ring, positiv?: boolean): Path64 {
 // Ein Versatz kann aus dem Rechenbereich hinausführen (riesiger Abstand, Gehrungsspitze) – dann Fehler statt
 // Koordinaten, die nicht mehr auf dem Raster liegen
 const ausPfad = (p: Path64): Ring => p.map((q) => {
-  if (!(Math.abs(q.x) <= Number.MAX_SAFE_INTEGER && Math.abs(q.y) <= Number.MAX_SAFE_INTEGER)) throw new KonturFehler("Das Ergebnis liegt außerhalb des Rechenbereichs");
+  if (!(Math.abs(q.x) <= Number.MAX_SAFE_INTEGER && Math.abs(q.y) <= Number.MAX_SAFE_INTEGER)) throw new KonturFehler(tr("Das Ergebnis liegt außerhalb des Rechenbereichs"));
   return [q.x / SKALA, q.y / SKALA];
 });
 
@@ -93,7 +94,7 @@ function nonZero(ringe: Paths64, loecher: Paths64 = []): Paths64 {
   c.addSubject(ringe);
   if (loecher.length > 0) c.addClip(loecher);
   const pfade: Paths64 = [];
-  if (!c.execute(loecher.length > 0 ? ClipType.Difference : ClipType.Union, FillRule.NonZero, pfade)) throw new KonturFehler("Ein Teil ließ sich nicht berechnen");
+  if (!c.execute(loecher.length > 0 ? ClipType.Difference : ClipType.Union, FillRule.NonZero, pfade)) throw new KonturFehler(tr("Ein Teil ließ sich nicht berechnen"));
   return pfade;
 }
 
@@ -133,7 +134,7 @@ function rechnen(art: ClipType, a: Paths64, b: Paths64 | null, regel: FillRule):
   c.addSubject(a);
   if (b) c.addClip(b);
   const baum = new PolyTree64();
-  if (!c.execute(art, regel, baum)) throw new KonturFehler("Die Kontur ließ sich nicht berechnen");
+  if (!c.execute(art, regel, baum)) throw new KonturFehler(tr("Die Kontur ließ sich nicht berechnen"));
   return ausBaum(baum);
 }
 
@@ -226,23 +227,23 @@ export interface VersatzOptionen {
 // Abstand Millionen Punkte (Speicher voll), und rundet 1 − tol/|d| auf 1, unendlich viele.
 function versatzEinheiten(abstand: number, toleranz: number, rund: boolean): { d: number; tol: number } {
   const d = abstand * SKALA, betrag = Math.abs(d);
-  if (!(betrag <= Number.MAX_SAFE_INTEGER)) throw new KonturFehler(`Der Versatz ${abstand} führt aus dem Rechenbereich`);
+  if (!(betrag <= Number.MAX_SAFE_INTEGER)) throw new KonturFehler(tr`Der Versatz ${abstand} führt aus dem Rechenbereich`);
   const tol = Math.max(1, Math.min(toleranz * SKALA, betrag));
   if (rund && tol < betrag && !(Math.PI / Math.acos(1 - tol / betrag) <= MAX_SEGMENTE))
-    throw new KonturFehler(`Der Versatz ${abstand} ist für runde Ecken mit Sehnentoleranz ${toleranz} zu groß`);
+    throw new KonturFehler(tr`Der Versatz ${abstand} ist für runde Ecken mit Sehnentoleranz ${toleranz} zu groß`);
   return { d, tol };
 }
 
 function optionenPruefen(toleranz: number, gehrung: number) {
-  if (!(toleranz > 0)) throw new KonturFehler("Die Sehnentoleranz muss größer als 0 sein");
-  if (!(gehrung >= 1)) throw new KonturFehler("Die Gehrungsgrenze muss mindestens 1 sein");
+  if (!(toleranz > 0)) throw new KonturFehler(tr("Die Sehnentoleranz muss größer als 0 sein"));
+  if (!(gehrung >= 1)) throw new KonturFehler(tr("Die Gehrungsgrenze muss mindestens 1 sein"));
 }
 
 /** Versatz um `abstand` (positiv = nach außen, Löcher werden kleiner; negativ = nach innen).
  *  „rund“: konvexe Ecken werden Bögen (Sehnen innerhalb `toleranz`), „spitz“: Gehrung (Quadrat bleibt Quadrat).
  *  Konkave Ecken bleiben in beiden Fällen spitz – das ist der exakte Parallelabstand. */
 export function versetzen(k: Kontur2D, abstand: number, o: VersatzOptionen = {}): Kontur2D {
-  if (!Number.isFinite(abstand)) throw new KonturFehler("Der Versatz muss eine Zahl sein");
+  if (!Number.isFinite(abstand)) throw new KonturFehler(tr("Der Versatz muss eine Zahl sein"));
   const rund = (o.ecken ?? "rund") === "rund", toleranz = o.toleranz ?? SEHNEN_TOLERANZ, gehrung = o.gehrung ?? GEHRUNG_GRENZE;
   optionenPruefen(toleranz, gehrung);
   if (Math.abs(abstand) < PRAEZISION / 2) return normalisieren(k);
@@ -263,8 +264,8 @@ export interface BandOptionen {
 /** Offene Polylinie → Band der Breite `breite` (je Seite breite/2), z. B. Stege und Verbindungen. */
 export function band(punkte: P2[], breite: number, o: BandOptionen = {}): Kontur2D {
   // Unendlich ergäbe still eine leere Kontur (Clipper-Versatz ins Unendliche) – wie bei versetzen() ein Fehler
-  if (!(Number.isFinite(breite) && breite > 0)) throw new KonturFehler("Die Bandbreite muss eine Zahl größer als 0 sein");
-  if (punkte.length < 2) throw new KonturFehler("Ein Band braucht mindestens zwei Punkte");
+  if (!(Number.isFinite(breite) && breite > 0)) throw new KonturFehler(tr("Die Bandbreite muss eine Zahl größer als 0 sein"));
+  if (punkte.length < 2) throw new KonturFehler(tr("Ein Band braucht mindestens zwei Punkte"));
   const ende = o.enden === "rund" ? EndType.Round : o.enden === "eckig" ? EndType.Square : EndType.Butt;
   const rund = (o.ecken ?? "rund") === "rund", toleranz = o.toleranz ?? SEHNEN_TOLERANZ, gehrung = o.gehrung ?? GEHRUNG_GRENZE;
   optionenPruefen(toleranz, gehrung);
@@ -282,7 +283,7 @@ export function band(punkte: P2[], breite: number, o: BandOptionen = {}): Kontur
  *  Ringe, die dabei zerfallen, fallen weg. */
 export function vereinfachen(k: Kontur2D, toleranz: number): Kontur2D {
   // Unendlich ließe RDP je Ring nur zwei Punkte übrig, die Kontur fiele still weg
-  if (!(Number.isFinite(toleranz) && toleranz > 0)) throw new KonturFehler("Die Toleranz muss eine Zahl größer als 0 sein");
+  if (!(Number.isFinite(toleranz) && toleranz > 0)) throw new KonturFehler(tr("Die Toleranz muss eine Zahl größer als 0 sein"));
   const pfade = normalPfade(normalisieren(k)).map((p) => rdpRing(p, toleranz * SKALA)).filter((p) => p.length >= 3);
   return rechnen(ClipType.Union, pfade, null, FillRule.Positive);
 }
@@ -332,7 +333,7 @@ export interface SplitterOptionen {
  *  Ein Loch, das wegfällt, wird gefüllt; das übrige Teil bleibt Punkt für Punkt unverändert. */
 export function splitterEntfernen(k: Kontur2D, o: SplitterOptionen = {}): Kontur2D {
   const minBreite = o.minBreite ?? 0, minFlaeche = o.minFlaeche ?? 0;
-  if (!(minBreite >= 0 && minFlaeche >= 0)) throw new KonturFehler("Splitter-Grenzen dürfen nicht negativ sein");
+  if (!(minBreite >= 0 && minFlaeche >= 0)) throw new KonturFehler(tr("Splitter-Grenzen dürfen nicht negativ sein"));
   const splitter = (ring: Ring) => {
     if (Math.abs(ringFlaeche(ring)) < minFlaeche) return true;
     return minBreite > 0 && versetzen([{ aussen: orientiert(ring, true), loecher: [] }], -minBreite / 2).length === 0;
@@ -361,17 +362,17 @@ export interface SehnenOptionen {
 /** Segmentzahl für einen Bogen mit Öffnungswinkel `winkel` (Bogenmaß), sodass die Abweichung ≤ toleranz. */
 export function sehnenAnzahl(radius: number, winkel: number, o: SehnenOptionen = {}): number {
   const tol = o.toleranz ?? SEHNEN_TOLERANZ;
-  if (!(radius > 0)) throw new KonturFehler("Der Radius muss größer als 0 sein");
-  if (!(tol > 0)) throw new KonturFehler("Die Sehnentoleranz muss größer als 0 sein");
+  if (!(radius > 0)) throw new KonturFehler(tr("Der Radius muss größer als 0 sein"));
+  if (!(tol > 0)) throw new KonturFehler(tr("Die Sehnentoleranz muss größer als 0 sein"));
   // Halber Segmentwinkel φ: innen Pfeilhöhe r(1 − cos φ) ≤ tol, außen Eckabstand (r + z)/cos φ − r ≤ tol.
   // Über 1 − cos φ = 2 sin²(φ/2) gerechnet: acos(1 − tol/r) löscht bei großem r/tol aus (φ = 0 → „zu fein“).
-  if (o.lage === "aussen" && !(tol > AUSSEN_ZUGABE)) throw new KonturFehler(`Für „aussen“ muss die Sehnentoleranz größer als ${AUSSEN_ZUGABE} sein`);
+  if (o.lage === "aussen" && !(tol > AUSSEN_ZUGABE)) throw new KonturFehler(tr`Für „aussen“ muss die Sehnentoleranz größer als ${AUSSEN_ZUGABE} sein`);
   const einsMinusCos = o.lage === "aussen" ? (tol - AUSSEN_ZUGABE) / (radius + tol) : tol / radius;
   const phi = 2 * Math.asin(Math.sqrt(Math.min(1, einsMinusCos / 2)));
   const voll = Math.max(o.minSegmente ?? MIN_SEGMENTE, 3);
   const anteil = Math.abs(winkel) / (2 * Math.PI);
   const n = Math.max(1, Math.ceil(Math.abs(winkel) / (2 * phi) - 1e-9), Math.ceil(voll * anteil - 1e-9));
-  if (!(n <= MAX_SEGMENTE)) throw new KonturFehler(`Sehnentoleranz ${tol} ist für Radius ${radius} zu fein`);
+  if (!(n <= MAX_SEGMENTE)) throw new KonturFehler(tr`Sehnentoleranz ${tol} ist für Radius ${radius} zu fein`);
   return n;
 }
 
@@ -392,7 +393,7 @@ export function kreis(mitte: P2, radius: number, o: SehnenOptionen = {}): Ring {
  *  nur die Zwischenecken nach außen. */
 export function bogen(mitte: P2, radius: number, start: number, ende: number, o: SehnenOptionen = {}): P2[] {
   const a0 = (start * Math.PI) / 180, sweep = ((ende - start) * Math.PI) / 180;
-  if (!Number.isFinite(sweep) || sweep === 0) throw new KonturFehler("Der Bogen braucht einen Öffnungswinkel");
+  if (!Number.isFinite(sweep) || sweep === 0) throw new KonturFehler(tr("Der Bogen braucht einen Öffnungswinkel"));
   return bogenPunkte(mitte, radius, a0, sweep, o);
 }
 
@@ -418,7 +419,7 @@ export function bogen3(a: P2, m: P2, b: P2, o: SehnenOptionen = {}): P2[] {
   const [mx, my] = [m[0] - a[0], m[1] - a[1]], [bx, by] = [b[0] - a[0], b[1] - a[1]];
   const d = 2 * (mx * by - my * bx); // > 0: a → m → b links herum
   // kollinear: Sinus des Winkels zwischen a→m und a→b unter 1e-12 (oder zwei Punkte gleich)
-  if (!(Math.abs(d) / 2 > 1e-12 * Math.hypot(mx, my) * Math.hypot(bx, by))) throw new KonturFehler("Die drei Bogenpunkte liegen auf einer Geraden");
+  if (!(Math.abs(d) / 2 > 1e-12 * Math.hypot(mx, my) * Math.hypot(bx, by))) throw new KonturFehler(tr("Die drei Bogenpunkte liegen auf einer Geraden"));
   const qm = mx * mx + my * my, qb = bx * bx + by * by;
   const c: P2 = [a[0] + (qm * by - qb * my) / d, a[1] + (qb * mx - qm * bx) / d];
   const r = Math.hypot(a[0] - c[0], a[1] - c[1]);

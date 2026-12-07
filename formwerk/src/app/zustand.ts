@@ -1,8 +1,9 @@
 // Zustand der Oberfläche 2.0: Verlauf (Snapshot-Undo) + Signals für Ansicht und Leisten.
 // Nach jeder Änderung räumt der Kern auf (Markieren-und-Aufräumen) – gebündelt.
 
-import { batch, effect, signal } from "@preact/signals";
-import { abbrechen, aktiv, belegteHandles, meldung, rahmenEinrichten } from "../befehle/rahmen.ts";
+import { batch, computed, effect, signal } from "@preact/signals";
+import { abbrechen, aktiv, belegteHandles, meldung, rahmenEinrichten, variablenQuelleSetzen } from "../befehle/rahmen.ts";
+import { variablenAufloesen } from "../parameter/parameter.ts";
 import type { Handle, KernV2 } from "../kern2/protokoll.ts";
 import { schnitt } from "./ansicht/schnitt.ts";
 import { ebenenNachfuehren, lageAus, type NachfuehrHilfe } from "../szene/ebenen.ts";
@@ -11,6 +12,7 @@ import { sperreAnwenden } from "../szene/sperre.ts";
 import { type Eintrag, type Herkunft, type Marke, type SchrittQuelle, Verlauf, type VerlaufSchritte } from "../szene/verlauf.ts";
 import { verlaufAusDatei } from "../szene/verlauf-datei.ts";
 import { eigentumEinrichten } from "../werkzeuge/werkzeugbau.ts";
+import { tr } from "../sprache/sprache.ts";
 
 export type AuswahlModus = "koerper" | "flaeche" | "kante" | "kurve";
 
@@ -35,6 +37,9 @@ let kern: KernV2 | null = null;
 const regionenHandles = new Set<number>(); // vom Regionen-Cache belegt (siehe regionen.ts)
 
 export const zustand = signal<Zustand>(verlauf.zustand);
+export const variablenStand = computed(() => variablenAufloesen(zustand.value.szene.variablen));
+export const variablenWerte = computed(() => variablenStand.value.werte);
+variablenQuelleSetzen(() => variablenWerte.peek());
 export const kannZurueck = signal(false);
 export const kannVor = signal(false);
 export const schrittName = signal<{ zurueck: string | null; vor: string | null }>({ zurueck: null, vor: null });
@@ -65,7 +70,7 @@ export function kernSetzen(roh: KernV2) {
   kernBereit.value = true;
 }
 export function k(): KernV2 {
-  if (!kern) throw new Error("Kern noch nicht bereit");
+  if (!kern) throw new Error(tr("Kern noch nicht bereit"));
   return kern;
 }
 
@@ -257,7 +262,7 @@ export function wiederholen(): boolean {
 export function zurueckspulen(index: number): boolean {
   abbrechen();
   if (!verlauf.springen(index)) return false;
-  spiegeln({ art: "zuruecksetzen", name: "Zurückspulen", ...herkunft() }); // Ereignis wie die Marken-Rücksetzung
+  spiegeln({ art: "zuruecksetzen", name: tr("Zurückspulen"), ...herkunft() }); // Ereignis wie die Marken-Rücksetzung
   return true;
 }
 
@@ -277,7 +282,7 @@ export function laden(z: Zustand) {
     verlauf = Verlauf.ausEintraegen(eintraege, g.aktuell);
     if (g.hinweis) meldung.value = { text: g.hinweis, art: "info" };
   } else verlauf = new Verlauf(z);
-  spiegeln({ art: "laden", name: "Laden", ...herkunft() });
+  spiegeln({ art: "laden", name: tr("Laden"), ...herkunft() });
 }
 
 // ── Verlauf lesen, Marken ───────────────────────────────────────────────────────────────────
@@ -293,7 +298,7 @@ export const schritteSeitMarke = (m: Marke): readonly Eintrag[] | null => verlau
 // Genau zurück zur Marke (Zustand, Undo/Redo). Der Aufrufer stellt sicher, dass kein Befehl läuft.
 export function zurMarke(m: Marke): boolean {
   if (!verlauf.zuruecksetzen(m)) return false;
-  spiegeln({ art: "zuruecksetzen", name: m.name ?? "Zurück zur Marke", ...herkunft() });
+  spiegeln({ art: "zuruecksetzen", name: m.name ?? tr("Zurück zur Marke"), ...herkunft() });
   return true;
 }
 // Die Schritte seit der Marke zu einem Eintrag (Stapel); der Zustand bleibt, nur der Verlauf ändert sich

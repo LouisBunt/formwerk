@@ -6,6 +6,7 @@ import { z } from "zod";
 import { altRasterOderStandard, altWert, type MigrationsKontext, STARTWERTE } from "../api/daten.ts";
 import { type DrehProfil, drehprofilAusEcken, type P2 } from "../api/geometrie.ts";
 import type { Parameter, PlanErgebnis } from "../api/erzeuger.ts";
+import { gebiet, tr } from "../api/sprache.ts";
 
 export const BAJONETT_VERSION = 2;
 export const B = STARTWERTE.bajonett;
@@ -22,8 +23,8 @@ export const FORM_FELDER = ["nasenTiefe", "nasenHoehe", "nasenLage", "halsWand",
 type FormFeld = (typeof FORM_FELDER)[number];
 export type BajonettForm = Readonly<typeof B & { minWand: number }>;
 const FORM_NAMEN: Readonly<Record<FormFeld, string>> = {
-  nasenTiefe: "Nasentiefe", nasenHoehe: "Nasenhöhe", nasenLage: "Nasenlage", halsWand: "Halswand", verankerung: "Verankerung", restWand: "Restwand",
-  stegMin: "Mindeststeg", randMin: "Mindest-Randsteg", rastSanft: "Rast sanft", rastFest: "Rast fest", rastRadius: "Rastradius", minWand: "Mindestwand",
+  nasenTiefe: tr("Nasentiefe"), nasenHoehe: tr("Nasenhöhe"), nasenLage: tr("Nasenlage"), halsWand: tr("Halswand"), verankerung: tr("Verankerung"), restWand: tr("Restwand"),
+  stegMin: tr("Mindeststeg"), randMin: tr("Mindest-Randsteg"), rastSanft: tr("Rast sanft"), rastFest: tr("Rast fest"), rastRadius: tr("Rastradius"), minWand: tr("Mindestwand"),
 };
 export function bajonettForm(form: string): BajonettForm | null {
   const start: BajonettForm = { ...B, minWand: MIN_WAND };
@@ -69,49 +70,49 @@ export interface BajonettPlan {
 }
 const grad = (r: number) => r * 180 / Math.PI;
 // Zahlen in Meldungen deutsch („0,25“), mit fester Nachkommazahl
-const de = (x: number, n: number) => x.toLocaleString("de-DE", { minimumFractionDigits: n, maximumFractionDigits: n });
+const de = (x: number, n: number) => x.toLocaleString(gebiet(), { minimumFractionDigits: n, maximumFractionDigits: n });
 const kontur = (punkte: P2[], winkel = 360, start = 0): BajonettProfil => ({ profil: drehprofilAusEcken(punkte), winkel, start });
 export function bajonettVorgaben(): BajonettParameter {
   return { ziel:"eigen", oeffnung:"geschlossen", "fest.passung":"", mitte: [0,0,0], durchmesser: 50, hoehe: 12, winkel: 90, nasen: 3, passung: "normal", rast: "sanft", richtung: "rechts", flanke: "45", hals: "rohr", druckstellung: "daneben", ...PASSUNG_SPIEL.normal, einfuehrung: B.einfuehrung, deckplatte: B.deckplatte, wand: 0, form: "" };
 }
 export function bajonettPlan(eingabe: BajonettParameter): PlanErgebnis<BajonettPlan> {
   const geprueft = BajonettSchema.safeParse(eingabe);
-  if (!geprueft.success) return { ok: false, fehler: geprueft.error.issues[0]?.message ?? "Ungültige Maße", feld: String(geprueft.error.issues[0]?.path[0] ?? "durchmesser") };
+  if (!geprueft.success) return { ok: false, fehler: geprueft.error.issues[0]?.message ?? tr("Ungültige Maße"), feld: String(geprueft.error.issues[0]?.path[0] ?? "durchmesser") };
   const p=geprueft.data;
   if(p["fest.passung"]){
     try { const fest=JSON.parse(p["fest.passung"]) as Record<string,unknown>;
-      for(const [k,v] of Object.entries(fest))if(JSON.stringify(p[k as keyof BajonettParameter])!==JSON.stringify(v))return {ok:false,fehler:"Partner ist flach – Passmaße sind gesperrt; nur Deckplatte und Außenwand ändern",feld:k};
-    } catch {return {ok:false,fehler:"Gespeicherte Passmaße sind ungültig"};}
+      for(const [k,v] of Object.entries(fest))if(JSON.stringify(p[k as keyof BajonettParameter])!==JSON.stringify(v))return {ok:false,fehler:tr("Partner ist flach – Passmaße sind gesperrt; nur Deckplatte und Außenwand ändern"),feld:k};
+    } catch {return {ok:false,fehler:tr("Gespeicherte Passmaße sind ungültig")};}
   }
   return rechnen(p);
 }
 function rechnen(p: BajonettParameter): PlanErgebnis<BajonettPlan> {
   const b = bajonettForm(p.form), hinweise: string[] = [];
-  if (!b) return { ok: false, fehler: "Gespeicherte Formmaße sind ungültig", feld: "durchmesser" };
+  if (!b) return { ok: false, fehler: tr("Gespeicherte Formmaße sind ungültig"), feld: "durchmesser" };
   const MIN_WAND = b.minWand;
   const sr = p.spiel, sz = p.spielAxial;
   const r = p.durchmesser / 2, rd = r + sr, rt = r + b.nasenTiefe, rg = rt + sr;
   const wandHals = Math.max(b.halsWand, MIN_WAND + b.verankerung);
   const wand = Math.max(p.wand, b.nasenTiefe + Math.max(MIN_WAND, b.restWand));
-  if (p.wand > 0 && p.wand < wand) hinweise.push(`Deckelwand auf ${de(wand, 2)} mm angehoben`);
+  if (p.wand > 0 && p.wand < wand) hinweise.push(tr`Deckelwand auf ${de(wand, 2)} mm angehoben`);
   const ra = rd + wand;
-  if (wandHals >= r) return { ok: false, fehler: "Halswand lässt keine Rohröffnung übrig", feld: "durchmesser" };
+  if (wandHals >= r) return { ok: false, fehler: tr("Halswand lässt keine Rohröffnung übrig"), feld: "durchmesser" };
   const breite = Math.min(20, Math.max(6, .15 * p.durchmesser));
   const beta = breite / r, steg = Math.max(2 * MIN_WAND, b.stegMin);
   const winkelMax = 360 / p.nasen - grad(beta + 2 * sr / r + steg / r);
-  if (winkelMax < 20 || (p.durchmesser < 30 && p.nasen > 2)) return { ok: false, fehler: "Zu wenig Steg zwischen den Schlitzen – 2 Nasen oder größeren Durchmesser wählen", feld: "nasen" };
+  if (winkelMax < 20 || (p.durchmesser < 30 && p.nasen > 2)) return { ok: false, fehler: tr("Zu wenig Steg zwischen den Schlitzen – 2 Nasen oder größeren Durchmesser wählen"), feld: "nasen" };
   const winkel = p.winkel <= winkelMax ? p.winkel : Math.floor(winkelMax / b.winkelRaster) * b.winkelRaster;
-  if (winkel !== p.winkel) hinweise.push(`Drehwinkel auf ${winkel.toLocaleString("de-DE")}° geklemmt (θmax ${de(winkelMax, 1)}°)`);
+  if (winkel !== p.winkel) hinweise.push(tr`Drehwinkel auf ${winkel.toLocaleString(gebiet())}° geklemmt (θmax ${de(winkelMax, 1)}°)`);
   const zn = b.nasenLage, hn = b.nasenHoehe, ce = p.einfuehrung, top = p.deckplatte;
   const t = p.flanke === "45" ? 1 : 0, cos = p.flanke === "45" ? Math.SQRT1_2 : 1;
   const hmin = zn + hn + sz + 1;
   const hoehe = Math.max(p.hoehe, hmin);
-  if (hoehe !== p.hoehe) hinweise.push(`Halshöhe auf ${de(hoehe, 2)} mm angehoben`);
+  if (hoehe !== p.hoehe) hinweise.push(tr`Halshöhe auf ${de(hoehe, 2)} mm angehoben`);
   const rand = 2 * sz, oben = hoehe + rand + top, zo = zn + hn + sz;
   const zf = (rr: number) => zn - sz / cos + (rr - r) * t;
-  if (zf(rd) - rand < b.randMin - 1e-8) return { ok: false, fehler: "Randsteg unter der Nut ist zu dünn – weniger Spiel wählen", feld: "spielAxial" };
-  if (hn < b.nasenTiefe * t + ce + NASEN_RESERVE) return { ok: false, fehler: "Nasenhöhe reicht für Flanke und Einführschräge nicht aus", feld: "einfuehrung" };
-  if (top < STARTWERTE.hoehe.deckplatteMin - 1e-9) return { ok: false, fehler: `Deckplatte mindestens ${de(STARTWERTE.hoehe.deckplatteMin, 1)} mm`, feld: "deckplatte" };
+  if (zf(rd) - rand < b.randMin - 1e-8) return { ok: false, fehler: tr("Randsteg unter der Nut ist zu dünn – weniger Spiel wählen"), feld: "spielAxial" };
+  if (hn < b.nasenTiefe * t + ce + NASEN_RESERVE) return { ok: false, fehler: tr("Nasenhöhe reicht für Flanke und Einführschräge nicht aus"), feld: "einfuehrung" };
+  if (top < STARTWERTE.hoehe.deckplatteMin - 1e-9) return { ok: false, fehler: tr`Deckplatte mindestens ${de(STARTWERTE.hoehe.deckplatteMin, 1)} mm`, feld: "deckplatte" };
   const profilHals = kontur([[p.hals === "voll" ? 0 : r - wandHals, 0], [r, 0], [r, hoehe], [p.hals === "voll" ? 0 : r - wandHals, hoehe]]);
   const naseP: P2[] = [[r-b.verankerung, zn-b.verankerung*t], [rt, zn+b.nasenTiefe*t], [rt, zn+hn-ce]];
   if (ce > 0) naseP.push([rt-ce, zn+hn]);
@@ -122,7 +123,7 @@ function rechnen(p: BajonettParameter): PlanErgebnis<BajonettPlan> {
   const nasen: BajonettProfil[] = [], ausschnitte: BajonettProfil[] = [], rast: BajonettPlan["rast"] = [];
   const sigma = p.richtung === "rechts" ? 1 : -1, gamma = winkel + grad(beta + 2*sr/r), schlitz = grad(beta + 2*sr/r);
   const ueber = p.rast === "aus" ? 0 : p.rast === "sanft" ? b.rastSanft : b.rastFest;
-  if (ueber > 0 && b.rastRadius <= ueber + sr) return { ok: false, fehler: "Rastradius reicht für Überdeckung und Radialspiel nicht aus", feld: "rast" };
+  if (ueber > 0 && b.rastRadius <= ueber + sr) return { ok: false, fehler: tr("Rastradius reicht für Überdeckung und Radialspiel nicht aus"), feld: "rast" };
   for (let i=0; i<p.nasen; i++) {
     const phi = i*360/p.nasen;
     nasen.push(kontur(sauber(naseP), grad(beta), phi-grad(beta)/2));
@@ -136,7 +137,7 @@ function rechnen(p: BajonettParameter): PlanErgebnis<BajonettPlan> {
   }
   const plan: BajonettPlan = { parameter: {...p,winkel,hoehe}, radius:r, aussenRadius:ra, innenRadius:rd, hoehe, oben, rand, winkel, winkelMax, spielR:sr, spielZ:sz, axialspiel:sz+sz/cos, beta, hals:profilHals, nasen, deckel:kontur(sauber(deckP)), ausschnitte, rast, form: b };
   const alt = FORM_FELDER.filter((f) => b[f] !== (f === "minWand" ? STARTWERTE.grenze.wand : B[f])).map((f) => `${FORM_NAMEN[f]} ${de(b[f], 2)}`);
-  return { ok:true, plan, info:[{name:"Passung", wert:`Spiel r/t/z ${de(sr, 2)} / ${de(sr, 2)} / ${de(sz, 2)} mm · θmax ${de(winkelMax, 1)}° · Axialspiel ${de(sz+sz/cos, 2)} mm`}, ...(alt.length ? [{ name: "aus 0.8 übernommen", wert: alt.join(" · ") }] : [])], hinweise };
+  return { ok:true, plan, info:[{name:tr("Passung"), wert:tr`Spiel r/t/z ${de(sr, 2)} / ${de(sr, 2)} / ${de(sz, 2)} mm · θmax ${de(winkelMax, 1)}° · Axialspiel ${de(sz+sz/cos, 2)} mm`}, ...(alt.length ? [{ name: tr("aus 0.8 übernommen"), wert: alt.join(" · ") }] : [])], hinweise };
 }
 
 // ── Migration v1 → v2 ──────────────────────────────────────────────────────────────────────────────

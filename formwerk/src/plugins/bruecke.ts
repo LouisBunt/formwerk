@@ -27,6 +27,8 @@ import type { TeilCache } from "../werkzeuge/werkzeugbau.ts";
 import { type Abmelden, registriere } from "./anmeldung.ts";
 import { konsoleSchreiben } from "./konsole.ts";
 import { type Beschreibung, type PluginBau, PluginFehler, type PluginPlan } from "./leitung.ts";
+import { gebiet, tr } from "../sprache/sprache.ts";
+import { trPlugin } from "../sprache/plugins.ts";
 
 /** Was ein Bau in der Zelle mitbekommt (Teilmenge der Rufoptionen der Leitung). */
 export interface ZellenBauOptionen {
@@ -82,7 +84,7 @@ const NACHLADEN_PAUSE_MS = 30_000;
 // Regel in der Leitung (leitung.ts) und in der Laufzeit der Zelle (electron/zelle/laufzeit.js; bruecke-test prüft das)
 export const ART = /^(?!.*--)(?!.*-\d)[a-z](?:[a-z0-9-]{0,46}[a-z0-9])?$/;
 const BEFEHL_MAX = 64; // wie BefehlId und EigeneTasteSchema (daten/schema.ts)
-export const ART_REGEL = "Die Art eines Erzeugers beginnt mit einem Kleinbuchstaben, besteht aus Kleinbuchstaben, Ziffern und Bindestrichen (nicht am Ende, nicht doppelt, keine Ziffer direkt nach einem Bindestrich) und hat höchstens 48 Zeichen.";
+export const ART_REGEL = tr("Die Art eines Erzeugers beginnt mit einem Kleinbuchstaben, besteht aus Kleinbuchstaben, Ziffern und Bindestrichen (nicht am Ende, nicht doppelt, keine Ziffer direkt nach einem Bindestrich) und hat höchstens 48 Zeichen.");
 
 /**
  * Unter welcher Art ein Erzeuger im Register und in Projekten steht (docs/plugins.md#namensraum): nur die Arten der
@@ -101,12 +103,23 @@ type Daten = Record<string, unknown>;
 const istObjekt = (x: unknown): x is Daten => x !== null && typeof x === "object" && !Array.isArray(x);
 const istZahl = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
 const text = (x: unknown, max: number): string | undefined => (typeof x === "string" && x.trim() ? x.trim().slice(0, max) : undefined);
-const zahlText = (n: number) => n.toLocaleString("de-DE", { maximumFractionDigits: 6, useGrouping: false });
+// Info-Zeilen aus einem Bau oder Plan des Plugins in der Sprache der Oberfläche
+function infoUebersetzt<T extends { name?: string; wert: string }>(info: readonly T[]): T[];
+function infoUebersetzt<T extends { name?: string; wert: string }>(info: readonly T[] | undefined): T[] | undefined;
+function infoUebersetzt<T extends { name?: string; wert: string }>(info: readonly T[] | undefined): T[] | undefined {
+  return info?.map((z) => ({ ...z, ...(z.name !== undefined && { name: trPlugin(z.name) }), wert: trPlugin(z.wert) }));
+}
+// Sichtbarer Text eines Plugins: in der Sprache der Oberfläche (sprache/plugins.ts), gekürzt wird vorher
+const ptext = (x: unknown, max: number): string | undefined => {
+  const t = text(x, max);
+  return t === undefined ? undefined : trPlugin(t);
+};
+const zahlText = (n: number) => n.toLocaleString(gebiet(), { maximumFractionDigits: 6, useGrouping: false });
 
 // "zahl" ist die Zahl ohne Einheit (Anteile, Faktoren)
 type ZahlTyp = "zahl" | "mm" | "grad" | "anzahl";
 const EINHEIT: Record<Exclude<ZahlTyp, "zahl">, "mm" | "°" | "×"> = { mm: "mm", grad: "°", anzahl: "×" };
-const PARAM_ARTEN = "mit fw.zahl, fw.mm, fw.grad, fw.anzahl, fw.schalter, fw.text oder fw.wahl beschreiben.";
+const PARAM_ARTEN = tr("mit fw.zahl, fw.mm, fw.grad, fw.anzahl, fw.schalter, fw.text oder fw.wahl beschreiben.");
 
 interface Gemeinsam {
   key: string;
@@ -152,24 +165,24 @@ const istZahlParam = (p: Param): p is ZahlParam => p.typ === "zahl" || p.typ ===
 
 function parameterLesen(art: string, roh: Readonly<Daten>): Param[] {
   const namen = Object.keys(roh);
-  if (namen.length > BRUECKE_GRENZEN.parameter) throw new PluginFehler(`Erzeuger „${art}“: höchstens ${BRUECKE_GRENZEN.parameter} Parameter.`);
+  if (namen.length > BRUECKE_GRENZEN.parameter) throw new PluginFehler(tr`Erzeuger „${art}“: höchstens ${BRUECKE_GRENZEN.parameter} Parameter.`);
   return namen.map((key): Param => {
-    const falsch = (grund: string) => new PluginFehler(`Erzeuger „${art}“, Parameter „${key.slice(0, 40)}“: ${grund}`);
-    if (!SCHLUESSEL.test(key)) throw falsch("der Name beginnt mit einem Buchstaben und besteht aus Buchstaben, Ziffern und _.");
+    const falsch = (grund: string) => new PluginFehler(tr`Erzeuger „${art}“, Parameter „${key.slice(0, 40)}“: ${grund}`);
+    if (!SCHLUESSEL.test(key)) throw falsch(tr("der Name beginnt mit einem Buchstaben und besteht aus Buchstaben, Ziffern und _."));
     const d = roh[key];
     if (!istObjekt(d)) throw falsch(PARAM_ARTEN);
-    if (d.versteckt !== undefined && typeof d.versteckt !== "boolean") throw falsch("versteckt ist ja (true) oder nein (false).");
+    if (d.versteckt !== undefined && typeof d.versteckt !== "boolean") throw falsch(tr("versteckt ist ja (true) oder nein (false)."));
     const gemeinsam = (ort: "leiste" | "seite"): Gemeinsam => ({
       key,
-      name: text(d.name, 60) ?? key,
-      ...(text(d.abschnitt, 40) && { abschnitt: text(d.abschnitt, 40) }),
+      name: ptext(d.name, 60) ?? key,
+      ...(ptext(d.abschnitt, 40) && { abschnitt: ptext(d.abschnitt, 40) }),
       ort: d.ort === "leiste" || d.ort === "seite" ? d.ort : ort,
       versteckt: d.versteckt === true,
     });
     // Gruppentaste: ein Kleinbuchstabe (ob sie frei ist, prüft zellenErzeuger mit dem Rahmen)
     const taste = (): { taste?: string } => {
       if (d.taste === undefined || d.taste === null) return {};
-      if (typeof d.taste !== "string" || !/^[a-z]$/.test(d.taste)) throw falsch("taste ist ein Kleinbuchstabe (a–z).");
+      if (typeof d.taste !== "string" || !/^[a-z]$/.test(d.taste)) throw falsch(tr("taste ist ein Kleinbuchstabe (a–z)."));
       return { taste: d.taste };
     };
     switch (d.typ) {
@@ -178,37 +191,37 @@ function parameterLesen(art: string, roh: Readonly<Daten>): Param[] {
       case "grad":
       case "anzahl": {
         const ganz = d.typ === "anzahl";
-        if (!istZahl(d.start)) throw falsch("der Startwert muss eine Zahl sein.");
-        for (const f of ["min", "max", "schritt"] as const) if (d[f] !== undefined && !istZahl(d[f])) throw falsch(`${f} muss eine Zahl sein.`);
+        if (!istZahl(d.start)) throw falsch(tr("der Startwert muss eine Zahl sein."));
+        for (const f of ["min", "max", "schritt"] as const) if (d[f] !== undefined && !istZahl(d[f])) throw falsch(tr`${f} muss eine Zahl sein.`);
         const min = d.min as number | undefined;
         const max = d.max as number | undefined;
         const schritt = (d.schritt as number | undefined) ?? (ganz ? 1 : undefined);
-        if (min !== undefined && max !== undefined && min > max) throw falsch("min liegt über max.");
-        if (schritt !== undefined && schritt <= 0) throw falsch("schritt muss größer als 0 sein.");
-        if (ganz && [d.start, min, max, schritt].some((x) => x !== undefined && !Number.isInteger(x))) throw falsch("eine Anzahl kennt nur ganze Zahlen.");
-        if ((min !== undefined && d.start < min) || (max !== undefined && d.start > max)) throw falsch("der Startwert liegt außerhalb von min und max.");
+        if (min !== undefined && max !== undefined && min > max) throw falsch(tr("min liegt über max."));
+        if (schritt !== undefined && schritt <= 0) throw falsch(tr("schritt muss größer als 0 sein."));
+        if (ganz && [d.start, min, max, schritt].some((x) => x !== undefined && !Number.isInteger(x))) throw falsch(tr("eine Anzahl kennt nur ganze Zahlen."));
+        if ((min !== undefined && d.start < min) || (max !== undefined && d.start > max)) throw falsch(tr("der Startwert liegt außerhalb von min und max."));
         const regler = d.regler === true;
-        if (regler && (min === undefined || max === undefined)) throw falsch("ein Regler braucht min und max.");
-        if (d.platzhalter !== undefined && typeof d.platzhalter !== "string") throw falsch("platzhalter ist ein Text.");
-        if (d.einheit !== undefined && d.einheit !== false) throw falsch("einheit kennt nur false (ohne Einheit am Feld).");
-        if (d.startwert !== undefined && typeof d.startwert !== "boolean") throw falsch("startwert ist ja (true) oder nein (false).");
-        const platzhalter = text(d.platzhalter, 40);
+        if (regler && (min === undefined || max === undefined)) throw falsch(tr("ein Regler braucht min und max."));
+        if (d.platzhalter !== undefined && typeof d.platzhalter !== "string") throw falsch(tr("platzhalter ist ein Text."));
+        if (d.einheit !== undefined && d.einheit !== false) throw falsch(tr("einheit kennt nur false (ohne Einheit am Feld)."));
+        if (d.startwert !== undefined && typeof d.startwert !== "boolean") throw falsch(tr("startwert ist ja (true) oder nein (false)."));
+        const platzhalter = ptext(d.platzhalter, 40);
         let auswahl: ZahlParam["auswahl"];
         if (d.auswahl !== undefined && d.auswahl !== null) {
-          if (!Array.isArray(d.auswahl) || d.auswahl.length < 1 || d.auswahl.length > 20) throw falsch("auswahl ist eine Liste mit 1 bis 20 Einträgen { wert, name?, hinweis? }.");
+          if (!Array.isArray(d.auswahl) || d.auswahl.length < 1 || d.auswahl.length > 20) throw falsch(tr("auswahl ist eine Liste mit 1 bis 20 Einträgen { wert, name?, hinweis? }."));
           auswahl = (d.auswahl as unknown[]).map((s) => {
-            if (!istObjekt(s) || !istZahl(s.wert)) throw falsch("jeder Eintrag der Auswahl ist { wert: Zahl, name?, hinweis? }.");
+            if (!istObjekt(s) || !istZahl(s.wert)) throw falsch(tr("jeder Eintrag der Auswahl ist { wert: Zahl, name?, hinweis? }."));
             const w = s.wert as number;
-            if ((min !== undefined && w < min) || (max !== undefined && w > max)) throw falsch(`der Auswahlwert ${zahlText(w)} liegt außerhalb von min und max.`);
-            if (ganz && !Number.isInteger(w)) throw falsch("eine Anzahl kennt nur ganze Auswahlwerte.");
-            if (s.name !== undefined && typeof s.name !== "string") throw falsch("der Name eines Auswahlwerts ist ein Text.");
-            const hinweis = text(s.hinweis, 200);
-            return { wert: w, name: text(s.name, 60) ?? zahlText(w), ...(hinweis && { hinweis }) };
+            if ((min !== undefined && w < min) || (max !== undefined && w > max)) throw falsch(tr`der Auswahlwert ${zahlText(w)} liegt außerhalb von min und max.`);
+            if (ganz && !Number.isInteger(w)) throw falsch(tr("eine Anzahl kennt nur ganze Auswahlwerte."));
+            if (s.name !== undefined && typeof s.name !== "string") throw falsch(tr("der Name eines Auswahlwerts ist ein Text."));
+            const hinweis = ptext(s.hinweis, 200);
+            return { wert: w, name: ptext(s.name, 60) ?? zahlText(w), ...(hinweis && { hinweis }) };
           });
-          if (new Set(auswahl.map((s) => s.wert)).size !== auswahl.length) throw falsch("ein Wert steht doppelt in der Auswahl.");
+          if (new Set(auswahl.map((s) => s.wert)).size !== auswahl.length) throw falsch(tr("ein Wert steht doppelt in der Auswahl."));
         }
         const t = taste();
-        if (t.taste && !auswahl) throw falsch("eine Taste gibt es bei Zahlen nur mit auswahl.");
+        if (t.taste && !auswahl) throw falsch(tr("eine Taste gibt es bei Zahlen nur mit auswahl."));
         return {
           ...gemeinsam(regler ? "seite" : "leiste"),
           ...(auswahl && { auswahl }),
@@ -225,31 +238,31 @@ function parameterLesen(art: string, roh: Readonly<Daten>): Param[] {
         };
       }
       case "schalter": {
-        if (typeof d.start !== "boolean") throw falsch("der Startwert muss an (true) oder aus (false) sein.");
+        if (typeof d.start !== "boolean") throw falsch(tr("der Startwert muss an (true) oder aus (false) sein."));
         const t = taste();
         return { ...gemeinsam(t.taste ? "leiste" : "seite"), typ: "schalter", start: d.start, ...t };
       }
       case "text": {
-        if (typeof d.start !== "string") throw falsch("der Startwert muss ein Text sein.");
-        if (d.max !== undefined && (!Number.isInteger(d.max) || (d.max as number) < 1)) throw falsch("max muss eine ganze Zahl ab 1 sein.");
+        if (typeof d.start !== "string") throw falsch(tr("der Startwert muss ein Text sein."));
+        if (d.max !== undefined && (!Number.isInteger(d.max) || (d.max as number) < 1)) throw falsch(tr("max muss eine ganze Zahl ab 1 sein."));
         const max = Math.min((d.max as number | undefined) ?? BRUECKE_GRENZEN.text, BRUECKE_GRENZEN.text);
-        if (d.start.length > max) throw falsch("der Startwert ist länger als erlaubt.");
+        if (d.start.length > max) throw falsch(tr("der Startwert ist länger als erlaubt."));
         return { ...gemeinsam("seite"), typ: "text", start: d.start, max };
       }
       case "wahl": {
-        if (!Array.isArray(d.werte) || d.werte.length < 1 || d.werte.length > BRUECKE_GRENZEN.optionen) throw falsch(`eine Wahl braucht 1 bis ${BRUECKE_GRENZEN.optionen} Werte.`);
+        if (!Array.isArray(d.werte) || d.werte.length < 1 || d.werte.length > BRUECKE_GRENZEN.optionen) throw falsch(tr`eine Wahl braucht 1 bis ${BRUECKE_GRENZEN.optionen} Werte.`);
         const optionen = (d.werte as unknown[]).map((w) => {
           const wert = typeof w === "string" ? w : istObjekt(w) && typeof w.wert === "string" ? w.wert : undefined;
-          if (wert === undefined || !wert || wert.length > 64) throw falsch("jeder Wert ist ein Text (höchstens 64 Zeichen) oder { wert, name }.");
+          if (wert === undefined || !wert || wert.length > 64) throw falsch(tr("jeder Wert ist ein Text (höchstens 64 Zeichen) oder { wert, name }."));
           const o = istObjekt(w) ? w : {};
-          return { wert, name: text(o.name, 60) ?? wert, ...(text(o.hinweis, 200) && { hinweis: text(o.hinweis, 200) }) };
+          return { wert, name: ptext(o.name, 60) ?? wert, ...(text(o.hinweis, 200) && { hinweis: ptext(o.hinweis, 200) }) };
         });
-        if (new Set(optionen.map((o) => o.wert)).size !== optionen.length) throw falsch("ein Wert steht doppelt in der Wahl.");
-        if (typeof d.start !== "string" || !optionen.some((o) => o.wert === d.start)) throw falsch("der Startwert ist keiner der Werte.");
+        if (new Set(optionen.map((o) => o.wert)).size !== optionen.length) throw falsch(tr("ein Wert steht doppelt in der Wahl."));
+        if (typeof d.start !== "string" || !optionen.some((o) => o.wert === d.start)) throw falsch(tr("der Startwert ist keiner der Werte."));
         return { ...gemeinsam("seite"), typ: "wahl", start: d.start, optionen, ...taste() };
       }
       case "liste":
-        throw falsch("Listen-Parameter gibt es für Plugins noch nicht.");
+        throw falsch(tr("Listen-Parameter gibt es für Plugins noch nicht."));
       default:
         throw falsch(PARAM_ARTEN);
     }
@@ -258,13 +271,13 @@ function parameterLesen(art: string, roh: Readonly<Daten>): Param[] {
 
 // Schema eines Parameters; die Meldungen stehen hinter „<Parameter>: “ (ablauf.ts schemaFehler)
 function wertSchema(p: Param): z.ZodType {
-  if (p.typ === "schalter") return z.boolean("an oder aus erwartet");
-  if (p.typ === "text") return z.string("Text erwartet").max(p.max, `höchstens ${p.max} Zeichen`);
-  if (p.typ === "wahl") return z.enum(p.optionen.map((o) => o.wert) as [string, ...string[]], `erlaubt: ${p.optionen.map((o) => o.wert).join(", ")}`.slice(0, 300));
-  let s = z.number("Zahl erwartet");
-  if (p.typ === "anzahl") s = s.int("ganze Zahl erwartet");
-  if (p.min !== undefined) s = s.min(p.min, `mindestens ${zahlText(p.min)}`);
-  if (p.max !== undefined) s = s.max(p.max, `höchstens ${zahlText(p.max)}`);
+  if (p.typ === "schalter") return z.boolean(tr("an oder aus erwartet"));
+  if (p.typ === "text") return z.string(tr("Text erwartet")).max(p.max, tr`höchstens ${p.max} Zeichen`);
+  if (p.typ === "wahl") return z.enum(p.optionen.map((o) => o.wert) as [string, ...string[]], tr`erlaubt: ${p.optionen.map((o) => o.wert).join(", ")}`.slice(0, 300));
+  let s = z.number(tr("Zahl erwartet"));
+  if (p.typ === "anzahl") s = s.int(tr("ganze Zahl erwartet"));
+  if (p.min !== undefined) s = s.min(p.min, tr`mindestens ${zahlText(p.min)}`);
+  if (p.max !== undefined) s = s.max(p.max, tr`höchstens ${zahlText(p.max)}`);
   return s;
 }
 
@@ -272,16 +285,16 @@ function wertSchema(p: Param): z.ZodType {
 
 // Fester Text des Plugins über bzw. unter den Feldern (was der Plan errechnet, kommt je Aufruf dazu)
 function hinweisLesen(art: string, b: Beschreibung): { hinweis?: string; info?: InfoZeile[] } {
-  const falsch = (grund: string) => new PluginFehler(`Erzeuger „${art}“, ${grund}`);
-  if (b.hinweis !== undefined && b.hinweis !== null && typeof b.hinweis !== "string") throw falsch("hinweis: erwartet einen Text.");
-  const hinweis = text(b.hinweis, 200);
+  const falsch = (grund: string) => new PluginFehler(tr`Erzeuger „${art}“, ${grund}`);
+  if (b.hinweis !== undefined && b.hinweis !== null && typeof b.hinweis !== "string") throw falsch(tr("hinweis: erwartet einen Text."));
+  const hinweis = ptext(b.hinweis, 200);
   let info: InfoZeile[] | undefined;
   if (b.info !== undefined && b.info !== null) {
-    if (!Array.isArray(b.info) || b.info.length > BRUECKE_GRENZEN.info) throw falsch(`info: erwartet eine Liste mit höchstens ${BRUECKE_GRENZEN.info} Zeilen { name?, wert }.`);
+    if (!Array.isArray(b.info) || b.info.length > BRUECKE_GRENZEN.info) throw falsch(tr`info: erwartet eine Liste mit höchstens ${BRUECKE_GRENZEN.info} Zeilen { name?, wert }.`);
     info = (b.info as unknown[]).map((x): InfoZeile => {
-      const wert = istObjekt(x) ? text(x.wert, 500) : undefined;
-      if (!istObjekt(x) || !wert || (x.name !== undefined && typeof x.name !== "string")) throw falsch("info: jede Zeile ist { name?, wert } mit Texten.");
-      const name = text(x.name, 60);
+      const wert = istObjekt(x) ? ptext(x.wert, 500) : undefined;
+      if (!istObjekt(x) || !wert || (x.name !== undefined && typeof x.name !== "string")) throw falsch(tr("info: jede Zeile ist { name?, wert } mit Texten."));
+      const name = ptext(x.name, 60);
       return name ? { name, wert } : { wert };
     });
   }
@@ -318,63 +331,63 @@ export interface Ueberlagerung {
 }
 
 function ueberlagerungLesen(art: string, roh: unknown, ps: readonly Param[]): Ueberlagerung {
-  const falsch = (grund: string) => new PluginFehler(`Erzeuger „${art}“, fragen(p): ${grund}`);
-  if (!istObjekt(roh)) throw falsch("erwartet { hinweis, verstecken, felder, optionen, info }.");
-  for (const k of Object.keys(roh)) if (!["hinweis", "verstecken", "felder", "optionen", "info"].includes(k)) throw falsch(`„${k.slice(0, 40)}“ kennt Formwerk nicht (hinweis, verstecken, felder, optionen, info).`);
+  const falsch = (grund: string) => new PluginFehler(tr`Erzeuger „${art}“, fragen(p): ${grund}`);
+  if (!istObjekt(roh)) throw falsch(tr("erwartet { hinweis, verstecken, felder, optionen, info }."));
+  for (const k of Object.keys(roh)) if (!["hinweis", "verstecken", "felder", "optionen", "info"].includes(k)) throw falsch(tr`„${k.slice(0, 40)}“ kennt Formwerk nicht (hinweis, verstecken, felder, optionen, info).`);
   const param = (key: string, wozu: string): Param => {
     const d = ps.find((x) => x.key === key);
-    if (!d) throw falsch(`${wozu}: „${key.slice(0, 40)}“ ist kein Parameter.`);
+    if (!d) throw falsch(tr`${wozu}: „${key.slice(0, 40)}“ ist kein Parameter.`);
     return d;
   };
-  if (roh.hinweis !== undefined && roh.hinweis !== null && typeof roh.hinweis !== "string") throw falsch("hinweis ist ein Text.");
-  const hinweis = text(roh.hinweis, 200);
+  if (roh.hinweis !== undefined && roh.hinweis !== null && typeof roh.hinweis !== "string") throw falsch(tr("hinweis ist ein Text."));
+  const hinweis = ptext(roh.hinweis, 200);
   const verstecken = new Set<string>();
   if (roh.verstecken !== undefined && roh.verstecken !== null) {
-    if (!Array.isArray(roh.verstecken) || roh.verstecken.length > BRUECKE_GRENZEN.parameter) throw falsch("verstecken ist eine Liste von Parameter-Namen.");
+    if (!Array.isArray(roh.verstecken) || roh.verstecken.length > BRUECKE_GRENZEN.parameter) throw falsch(tr("verstecken ist eine Liste von Parameter-Namen."));
     for (const k of roh.verstecken as unknown[]) {
-      if (typeof k !== "string") throw falsch("verstecken ist eine Liste von Parameter-Namen.");
+      if (typeof k !== "string") throw falsch(tr("verstecken ist eine Liste von Parameter-Namen."));
       verstecken.add(param(k, "verstecken").key);
     }
   }
   const felder = new Map<string, FeldUeber>();
   if (roh.felder !== undefined && roh.felder !== null) {
-    if (!istObjekt(roh.felder)) throw falsch("felder ist { parameter: { name, min, max, schritt, platzhalter } }.");
+    if (!istObjekt(roh.felder)) throw falsch(tr("felder ist { parameter: { name, min, max, schritt, platzhalter } }."));
     for (const key of Object.keys(roh.felder)) {
       const d = param(key, "felder");
-      if (!istZahlParam(d)) throw falsch(`felder: „${key}“ ist kein Zahl-Parameter.`);
+      if (!istZahlParam(d)) throw falsch(tr`felder: „${key}“ ist kein Zahl-Parameter.`);
       const f = roh.felder[key];
-      if (!istObjekt(f)) throw falsch(`felder.${key} ist { name, min, max, schritt, platzhalter }.`);
+      if (!istObjekt(f)) throw falsch(tr`felder.${key} ist { name, min, max, schritt, platzhalter }.`);
       const u: FeldUeber = {};
       for (const g of ["min", "max", "schritt"] as const) {
         if (f[g] === undefined) continue;
-        if (!istZahl(f[g])) throw falsch(`felder.${key}.${g} ist eine Zahl.`);
+        if (!istZahl(f[g])) throw falsch(tr`felder.${key}.${g} ist eine Zahl.`);
         u[g] = f[g] as number;
       }
-      if (u.schritt !== undefined && u.schritt <= 0) throw falsch(`felder.${key}.schritt ist größer als 0.`);
-      if (u.min !== undefined && u.max !== undefined && u.min > u.max) throw falsch(`felder.${key}: min liegt über max.`);
-      if (f.einheit !== undefined && f.einheit !== null && f.einheit !== "mm" && f.einheit !== "°" && f.einheit !== "×") throw falsch(`felder.${key}.einheit ist "mm", "°", "×" oder null.`);
-      const name = text(f.name, 60);
-      const platzhalter = text(f.platzhalter, 40);
+      if (u.schritt !== undefined && u.schritt <= 0) throw falsch(tr`felder.${key}.schritt ist größer als 0.`);
+      if (u.min !== undefined && u.max !== undefined && u.min > u.max) throw falsch(tr`felder.${key}: min liegt über max.`);
+      if (f.einheit !== undefined && f.einheit !== null && f.einheit !== "mm" && f.einheit !== "°" && f.einheit !== "×") throw falsch(tr`felder.${key}.einheit ist "mm", "°", "×" oder null.`);
+      const name = ptext(f.name, 60);
+      const platzhalter = ptext(f.platzhalter, 40);
       felder.set(key, { ...u, ...(name && { name }), ...(platzhalter && { platzhalter }), ...(f.einheit !== undefined && { einheit: f.einheit as FeldUeber["einheit"] }) });
     }
   }
   const optionen = new Map<string, Map<string, OptionUeber>>();
   if (roh.optionen !== undefined && roh.optionen !== null) {
-    if (!istObjekt(roh.optionen)) throw falsch("optionen ist { parameter: { wert: { name, hinweis, gesperrt, versteckt } } }.");
+    if (!istObjekt(roh.optionen)) throw falsch(tr("optionen ist { parameter: { wert: { name, hinweis, gesperrt, versteckt } } }."));
     for (const key of Object.keys(roh.optionen)) {
       const d = param(key, "optionen");
       const werte = d.typ === "wahl" ? d.optionen.map((o) => o.wert) : d.typ === "schalter" && d.taste ? ["true", "false"] : istZahlParam(d) && d.auswahl ? d.auswahl.map((s) => String(s.wert)) : null;
-      if (!werte) throw falsch(`optionen: „${key}“ ist keine Wahl (und kein Schalter mit Taste, keine Zahl mit Auswahl).`);
+      if (!werte) throw falsch(tr`optionen: „${key}“ ist keine Wahl (und kein Schalter mit Taste, keine Zahl mit Auswahl).`);
       const je = roh.optionen[key];
-      if (!istObjekt(je)) throw falsch(`optionen.${key} ist { wert: { name, hinweis, gesperrt, versteckt } }.`);
+      if (!istObjekt(je)) throw falsch(tr`optionen.${key} ist { wert: { name, hinweis, gesperrt, versteckt } }.`);
       const m = new Map<string, OptionUeber>();
       for (const wert of Object.keys(je)) {
-        if (!werte.includes(wert)) throw falsch(`optionen.${key}: „${wert.slice(0, 40)}“ ist keiner der Werte.`);
+        if (!werte.includes(wert)) throw falsch(tr`optionen.${key}: „${wert.slice(0, 40)}“ ist keiner der Werte.`);
         const o = je[wert];
-        if (!istObjekt(o)) throw falsch(`optionen.${key}.${wert} ist { name, hinweis, gesperrt, versteckt }.`);
-        for (const g of ["gesperrt", "versteckt"] as const) if (o[g] !== undefined && typeof o[g] !== "boolean") throw falsch(`optionen.${key}.${wert}.${g} ist ja (true) oder nein (false).`);
-        const name = text(o.name, 60);
-        const hinweis = text(o.hinweis, 200);
+        if (!istObjekt(o)) throw falsch(tr`optionen.${key}.${wert} ist { name, hinweis, gesperrt, versteckt }.`);
+        for (const g of ["gesperrt", "versteckt"] as const) if (o[g] !== undefined && typeof o[g] !== "boolean") throw falsch(tr`optionen.${key}.${wert}.${g} ist ja (true) oder nein (false).`);
+        const name = ptext(o.name, 60);
+        const hinweis = ptext(o.hinweis, 200);
         m.set(wert, { ...(name && { name }), ...(hinweis && { hinweis }), ...(o.gesperrt === true && { gesperrt: true }), ...(o.versteckt === true && { versteckt: true }) });
       }
       optionen.set(key, m);
@@ -440,8 +453,8 @@ function fragenVon(ps: readonly Param[], fest: { hinweis?: string; info?: InfoZe
             taste: d.taste,
             optionen: optionen(
               [
-                { wert: "true", name: "an" },
-                { wert: "false", name: "aus" },
+                { wert: "true", name: tr("an") },
+                { wert: "false", name: tr("aus") },
               ],
               String(an),
             ),
@@ -463,18 +476,18 @@ function fragenVon(ps: readonly Param[], fest: { hinweis?: string; info?: InfoZe
 
 function masseLesen(art: string, roh: unknown, ps: readonly Param[]): BeliebigerErzeuger["masse"] {
   if (roh === undefined || roh === null) return undefined;
-  const falsch = (grund: string) => new PluginFehler(`Erzeuger „${art}“, masse: ${grund}`);
-  if (!istObjekt(roh)) throw falsch("erwartet { x, y, z } mit je { param, faktor }.");
+  const falsch = (grund: string) => new PluginFehler(tr`Erzeuger „${art}“, masse: ${grund}`);
+  if (!istObjekt(roh)) throw falsch(tr("erwartet { x, y, z } mit je { param, faktor }."));
   const aus: Partial<Record<"x" | "y" | "z", MassAbbildung>> = {};
   for (const achse of Object.keys(roh)) {
-    if (achse !== "x" && achse !== "y" && achse !== "z") throw falsch(`„${achse.slice(0, 20)}“ ist keine Achse (x, y, z).`);
+    if (achse !== "x" && achse !== "y" && achse !== "z") throw falsch(tr`„${achse.slice(0, 20)}“ ist keine Achse (x, y, z).`);
     const m = roh[achse];
-    if (!istObjekt(m) || typeof m.param !== "string") throw falsch(`${achse} braucht { param, faktor }.`);
+    if (!istObjekt(m) || typeof m.param !== "string") throw falsch(tr`${achse} braucht { param, faktor }.`);
     const ziel = ps.find((p) => p.key === m.param);
-    if (!ziel || !istZahlParam(ziel)) throw falsch(`${achse}: „${m.param.slice(0, 40)}“ ist kein Zahl-Parameter.`);
+    if (!ziel || !istZahlParam(ziel)) throw falsch(tr`${achse}: „${m.param.slice(0, 40)}“ ist kein Zahl-Parameter.`);
     const faktor = m.faktor ?? 1;
-    if (!istZahl(faktor) || faktor === 0) throw falsch(`${achse}: faktor muss eine Zahl ungleich 0 sein.`);
-    if (m.schritt !== undefined && (!istZahl(m.schritt) || m.schritt <= 0)) throw falsch(`${achse}: schritt muss größer als 0 sein.`);
+    if (!istZahl(faktor) || faktor === 0) throw falsch(tr`${achse}: faktor muss eine Zahl ungleich 0 sein.`);
+    if (m.schritt !== undefined && (!istZahl(m.schritt) || m.schritt <= 0)) throw falsch(tr`${achse}: schritt muss größer als 0 sein.`);
     aus[achse] = { param: ziel.key, faktor, ...(m.schritt !== undefined && { schritt: m.schritt as number }) };
   }
   return Object.keys(aus).length ? aus : undefined;
@@ -482,25 +495,25 @@ function masseLesen(art: string, roh: unknown, ps: readonly Param[]): Beliebiger
 
 function kopplungLesen(art: string, roh: unknown, ps: readonly Param[]): BeliebigerErzeuger["kopplung"] {
   if (roh === undefined || roh === null) return undefined;
-  const falsch = (grund: string) => new PluginFehler(`Erzeuger „${art}“, kopplung: ${grund}`);
-  if (!istObjekt(roh)) throw falsch("erwartet { wahl: { wert: { parameter: wert } } }.");
+  const falsch = (grund: string) => new PluginFehler(tr`Erzeuger „${art}“, kopplung: ${grund}`);
+  if (!istObjekt(roh)) throw falsch(tr("erwartet { wahl: { wert: { parameter: wert } } }."));
   const aus: Record<string, Record<string, Parameter>> = {};
   for (const gruppe of Object.keys(roh)) {
     const wahl = ps.find((p) => p.key === gruppe);
     const je = roh[gruppe];
-    if (!wahl || wahl.typ !== "wahl") throw falsch(`„${gruppe.slice(0, 40)}“ ist keine Wahl.`);
-    if (!istObjekt(je)) throw falsch(`${gruppe} braucht { wert: { parameter: wert } }.`);
+    if (!wahl || wahl.typ !== "wahl") throw falsch(tr`„${gruppe.slice(0, 40)}“ ist keine Wahl.`);
+    if (!istObjekt(je)) throw falsch(tr`${gruppe} braucht { wert: { parameter: wert } }.`);
     aus[gruppe] = {};
     for (const wert of Object.keys(je)) {
       const setzt = je[wert];
-      if (!wahl.optionen.some((o) => o.wert === wert)) throw falsch(`${gruppe}: „${wert.slice(0, 40)}“ ist keiner der Werte.`);
-      if (!istObjekt(setzt)) throw falsch(`${gruppe}.${wert} braucht { parameter: wert }.`);
+      if (!wahl.optionen.some((o) => o.wert === wert)) throw falsch(tr`${gruppe}: „${wert.slice(0, 40)}“ ist keiner der Werte.`);
+      if (!istObjekt(setzt)) throw falsch(tr`${gruppe}.${wert} braucht { parameter: wert }.`);
       const satz: Parameter = {};
       for (const key of Object.keys(setzt)) {
         const ziel = ps.find((p) => p.key === key);
-        if (!ziel || ziel.key === gruppe) throw falsch(`${gruppe}.${wert}: „${key.slice(0, 40)}“ ist kein anderer Parameter.`);
+        if (!ziel || ziel.key === gruppe) throw falsch(tr`${gruppe}.${wert}: „${key.slice(0, 40)}“ ist kein anderer Parameter.`);
         const r = wertSchema(ziel).safeParse(setzt[key]);
-        if (!r.success) throw falsch(`${gruppe}.${wert}.${key}: ${r.error.issues[0]?.message ?? "ungültig"}.`);
+        if (!r.success) throw falsch(`${gruppe}.${wert}.${key}: ${r.error.issues[0]?.message ?? tr("ungültig")}.`);
         satz[key] = r.data as Parameter[string];
       }
       aus[gruppe][wert] = satz;
@@ -543,7 +556,7 @@ function katalogVon(b: Beschreibung, id: string, name: string): Befehl {
     kategorie: k.kategorie === "grundkoerper" ? "grundkoerper" : "vorlagen",
     symbol: symbol ? [...symbol].slice(0, 2).join("") : "◇",
     suchbegriffe: [...new Set([name.toLowerCase(), ...such])].slice(0, 20),
-    beschreibung: text(k.beschreibung, 200) ?? name,
+    beschreibung: ptext(k.beschreibung, 200) ?? name,
   };
 }
 
@@ -551,32 +564,32 @@ const vec3 = (x: unknown): x is Vec3 => Array.isArray(x) && x.length === 3 && x.
 
 function beispieleLesen(art: string, roh: unknown): SkriptBeispiel[] {
   if (roh === undefined || roh === null) return [];
-  const falsch = (grund: string) => new PluginFehler(`Erzeuger „${art}“, beispiele: ${grund}`);
-  if (!Array.isArray(roh) || roh.length > BRUECKE_GRENZEN.beispiele) throw falsch(`erwartet eine Liste mit höchstens ${BRUECKE_GRENZEN.beispiele} Beispielen.`);
+  const falsch = (grund: string) => new PluginFehler(tr`Erzeuger „${art}“, beispiele: ${grund}`);
+  if (!Array.isArray(roh) || roh.length > BRUECKE_GRENZEN.beispiele) throw falsch(tr`erwartet eine Liste mit höchstens ${BRUECKE_GRENZEN.beispiele} Beispielen.`);
   return (roh as unknown[]).map((x, i): SkriptBeispiel => {
-    const nr = `Beispiel ${i + 1}`;
-    if (!istObjekt(x) || !Array.isArray(x.antworten) || x.antworten.length < 1 || x.antworten.length > BRUECKE_GRENZEN.antworten) throw falsch(`${nr} braucht antworten (Liste aus Texten wie "breite=40" und "fertig").`);
+    const nr = tr`Beispiel ${i + 1}`;
+    if (!istObjekt(x) || !Array.isArray(x.antworten) || x.antworten.length < 1 || x.antworten.length > BRUECKE_GRENZEN.antworten) throw falsch(tr`${nr} braucht antworten (Liste aus Texten wie "breite=40" und "fertig").`);
     const antworten = (x.antworten as unknown[]).map((a): SkriptAntwort => {
       if (istZahl(a)) return a;
-      if (typeof a !== "string" || !a || a.length > 1000) throw falsch(`${nr}: jede Antwort ist ein Text oder eine Zahl.`);
+      if (typeof a !== "string" || !a || a.length > 1000) throw falsch(tr`${nr}: jede Antwort ist ein Text oder eine Zahl.`);
       return a;
     });
     const ergebnis = text(x.ergebnis, 200);
-    if (!ergebnis) throw falsch(`${nr} braucht ergebnis – in Worten, was entsteht.`);
+    if (!ergebnis) throw falsch(tr`${nr} braucht ergebnis – in Worten, was entsteht.`);
     const bsp: SkriptBeispiel = { antworten, ergebnis };
     if (x.erwartet !== undefined) {
       const e = x.erwartet;
-      if (!istObjekt(e)) throw falsch(`${nr}: erwartet ist { neu, volumen, min, max }.`);
+      if (!istObjekt(e)) throw falsch(tr`${nr}: erwartet ist { neu, volumen, min, max }.`);
       const erwartet: NonNullable<SkriptBeispiel["erwartet"]> = {};
       for (const f of ["neu", "volumen"] as const) {
         if (e[f] === undefined) continue;
-        if (!istZahl(e[f]) || (e[f] as number) < 0 || (f === "neu" && !Number.isInteger(e[f]))) throw falsch(`${nr}: erwartet.${f} muss eine Zahl ab 0 sein.`);
+        if (!istZahl(e[f]) || (e[f] as number) < 0 || (f === "neu" && !Number.isInteger(e[f]))) throw falsch(tr`${nr}: erwartet.${f} muss eine Zahl ab 0 sein.`);
         erwartet[f] = e[f] as number;
       }
       for (const f of ["min", "max"] as const) {
         if (e[f] === undefined) continue;
         const v = e[f];
-        if (!vec3(v)) throw falsch(`${nr}: erwartet.${f} besteht aus drei Zahlen.`);
+        if (!vec3(v)) throw falsch(tr`${nr}: erwartet.${f} besteht aus drei Zahlen.`);
         erwartet[f] = [v[0], v[1], v[2]];
       }
       bsp.erwartet = erwartet;
@@ -588,13 +601,13 @@ function beispieleLesen(art: string, roh: unknown): SkriptBeispiel[] {
 // Eigene Hilfe des Plugins für die Fernsteuerung: { ablauf?, hinweise? } – je eine kurze Liste von Texten
 function hilfeLesen(art: string, roh: unknown): { ablauf?: string[]; hinweise?: string[] } {
   if (roh === undefined || roh === null) return {};
-  const falsch = (grund: string) => new PluginFehler(`Erzeuger „${art}“, hilfe: ${grund}`);
-  if (!istObjekt(roh)) throw falsch("erwartet { ablauf, hinweise } mit Listen aus Texten.");
+  const falsch = (grund: string) => new PluginFehler(tr`Erzeuger „${art}“, hilfe: ${grund}`);
+  if (!istObjekt(roh)) throw falsch(tr("erwartet { ablauf, hinweise } mit Listen aus Texten."));
   const liste = (f: "ablauf" | "hinweise"): string[] | undefined => {
     const x = roh[f];
     if (x === undefined || x === null) return undefined;
-    if (!Array.isArray(x) || x.length > BRUECKE_GRENZEN.hilfe || !x.every((t) => text(t, BRUECKE_GRENZEN.text) !== undefined)) throw falsch(`${f} ist eine Liste mit höchstens ${BRUECKE_GRENZEN.hilfe} Texten.`);
-    return x.length ? (x as unknown[]).map((t) => text(t, BRUECKE_GRENZEN.text)!) : undefined;
+    if (!Array.isArray(x) || x.length > BRUECKE_GRENZEN.hilfe || !x.every((t) => text(t, BRUECKE_GRENZEN.text) !== undefined)) throw falsch(tr`${f} ist eine Liste mit höchstens ${BRUECKE_GRENZEN.hilfe} Texten.`);
+    return x.length ? (x as unknown[]).map((t) => ptext(t, BRUECKE_GRENZEN.text)!) : undefined;
   };
   const ablauf = liste("ablauf");
   const hinweise = liste("hinweise");
@@ -603,7 +616,7 @@ function hilfeLesen(art: string, roh: unknown): { ablauf?: string[]; hinweise?: 
 
 function skriptVon(art: string, b: Beschreibung, ps: readonly Param[]): SkriptHilfe {
   const teile = ps.filter((p) => !p.versteckt).map((p) => {
-    if (istZahlParam(p)) return `${p.key}=<${p.typ === "anzahl" ? "Anzahl" : p.typ === "zahl" ? "Zahl" : EINHEIT[p.typ]}>`;
+    if (istZahlParam(p)) return `${p.key}=<${p.typ === "anzahl" ? tr("Anzahl") : p.typ === "zahl" ? tr("Zahl") : EINHEIT[p.typ]}>`;
     if (p.typ === "schalter") return `${p.key}=an|aus`;
     if (p.typ === "text") return `${p.key}=<Text>`;
     return `${p.key}=${p.optionen.map((o) => o.wert).join("|")}`.slice(0, 200);
@@ -611,10 +624,10 @@ function skriptVon(art: string, b: Beschreibung, ps: readonly Param[]): SkriptHi
   const beispiele = beispieleLesen(art, b.beispiele);
   const hilfe = hilfeLesen(art, b.hilfe);
   return {
-    ablauf: hilfe.ablauf ?? [teile.length ? `${teile.join(", ")} ändern; fertig übernimmt` : "fertig übernimmt"],
-    hinweise: [...(hilfe.hinweise ?? []), "Erzeuger aus einem Plugin. Parameter ändern (Umschalt+E) baut ihn neu; Esc verwirft die Vorschau."],
+    ablauf: hilfe.ablauf ?? [teile.length ? tr`${teile.join(", ")} ändern; fertig übernimmt` : tr("fertig übernimmt")],
+    hinweise: [...(hilfe.hinweise ?? []), tr("Erzeuger aus einem Plugin. Parameter ändern (Umschalt+E) baut ihn neu; Esc verwirft die Vorschau.")],
     beispiele,
-    ...(beispiele.length === 0 && { ohneBeispiel: "Das Plugin liefert kein Beispiel." }),
+    ...(beispiele.length === 0 && { ohneBeispiel: tr("Das Plugin liefert kein Beispiel.") }),
   };
 }
 
@@ -637,11 +650,11 @@ export function zellenErzeuger(zelle: ZellenSeite, b: Beschreibung): ZellenErzeu
   const art = zellenArt(zelle.plugin, eigene);
   // Arten der ausgezogenen Erzeuger gehören ihrem mitgelieferten Plugin (alte Projekte tragen sie ohne Plugin-Angabe)
   const befehlId = zellenBefehlFuer(zelle.plugin, eigene);
-  if (befehlId.length > BEFEHL_MAX) throw new PluginFehler(`Erzeuger „${eigene}“: Plugin-Kennung und Art ergeben einen zu langen Befehl (${befehlId}, höchstens ${BEFEHL_MAX} Zeichen).`);
-  if (!Number.isInteger(b.version) || b.version < 1) throw new PluginFehler(`Erzeuger „${eigene}“: version muss eine ganze Zahl ab 1 sein.`);
-  const name = text(b.name, 60);
-  if (!name) throw new PluginFehler(`Erzeuger „${eigene}“: name fehlt.`);
-  if (!istObjekt(b.parameter)) throw new PluginFehler(`Erzeuger „${eigene}“: parameter fehlt.`);
+  if (befehlId.length > BEFEHL_MAX) throw new PluginFehler(tr`Erzeuger „${eigene}“: Plugin-Kennung und Art ergeben einen zu langen Befehl (${befehlId}, höchstens ${BEFEHL_MAX} Zeichen).`);
+  if (!Number.isInteger(b.version) || b.version < 1) throw new PluginFehler(tr`Erzeuger „${eigene}“: version muss eine ganze Zahl ab 1 sein.`);
+  const name = ptext(b.name, 60);
+  if (!name) throw new PluginFehler(tr`Erzeuger „${eigene}“: name fehlt.`);
+  if (!istObjekt(b.parameter)) throw new PluginFehler(tr`Erzeuger „${eigene}“: parameter fehlt.`);
   const ps = parameterLesen(eigene, b.parameter);
   // Fehlt einem gespeicherten Objekt ein Schlüssel (das Plugin hat seither einen Parameter ergänzt), gilt sein Startwert –
   // sonst wäre das Objekt nur lesbar (formwerk.d.ts: „Neue Parameter mit Startwert ergänzen“)
@@ -657,8 +670,8 @@ export function zellenErzeuger(zelle: ZellenSeite, b: Beschreibung): ZellenErzeu
   const fest = hinweisLesen(eigene, b);
   tastenPruefen(eigene, ps, stufen);
 
-  if (stufen && ps.length === 0) throw new PluginFehler(`Erzeuger „${eigene}“: stufen braucht mindestens einen Parameter (V und Enter auf einem Umriss rechnen über ihn neu).`);
-  if (stufen && ps.some((d) => d.key === "vorschau")) throw new PluginFehler(`Erzeuger „${eigene}“: der Parameter „vorschau“ ist mit stufen vergeben (Gruppe „Vorschau“, Taste V).`);
+  if (stufen && ps.length === 0) throw new PluginFehler(tr`Erzeuger „${eigene}“: stufen braucht mindestens einen Parameter (V und Enter auf einem Umriss rechnen über ihn neu).`);
+  if (stufen && ps.some((d) => d.key === "vorschau")) throw new PluginFehler(tr`Erzeuger „${eigene}“: der Parameter „vorschau“ ist mit stufen vergeben (Gruppe „Vorschau“, Taste V).`);
 
   // Überlagerungen aus fragen(p), je Wertesatz – der Rahmen fragt den Dialog erst, wenn der Plan dazu steht (ablauf.ts
   // erzeugerLauf); ein älterer Plan, der später ankommt, verdrängt so nichts Falsches. Für Werte ohne Plan (ein Objekt
@@ -750,9 +763,9 @@ export function zellenErzeuger(zelle: ZellenSeite, b: Beschreibung): ZellenErzeu
       const bau = await zelle.bauen(eigene, plan.roh, { kern, signal: o.signal, stufe, cache, fortschritt });
       const teile = bau.teile.map((t): TeilErgebnis => {
         if (!t.geliehen) o.belegen(t.handle);
-        return { rolle: t.rolle, name: t.name, handle: t.handle, anordnung: t.anordnung ?? [...EINS], druckbar: t.druckbar ?? true, ...(t.druckOben && { druckOben: t.druckOben }) };
+        return { rolle: t.rolle, name: trPlugin(t.name), handle: t.handle, anordnung: t.anordnung ?? [...EINS], druckbar: t.druckbar ?? true, ...(t.druckOben && { druckOben: t.druckOben }) };
       });
-      return { teile, info: bau.info, hinweise: bau.hinweise };
+      return { teile, info: infoUebersetzt(bau.info), hinweise: bau.hinweise?.map(trPlugin) };
     } finally {
       const m = meldung.peek();
       if (gezeigt && m?.fluechtig && m.text === (gezeigt as { text: string }).text) meldung.value = null;
@@ -778,13 +791,13 @@ export function zellenErzeuger(zelle: ZellenSeite, b: Beschreibung): ZellenErzeu
         async normalisieren(p: Parameter): Promise<Parameter> {
           const roh = await zelle.normalisieren!(eigene, { ...p });
           if (roh === null || roh === undefined) return p;
-          const falsch = (grund: string) => new PluginFehler(`Erzeuger „${eigene}“, normalisieren(p): ${grund}`);
-          if (!istObjekt(roh)) throw falsch("erwartet die geänderten Werte als { parameter: wert }.");
-          for (const k of Object.keys(roh)) if (!ps.some((x) => x.key === k)) throw falsch(`„${k.slice(0, 40)}“ ist kein Parameter.`);
+          const falsch = (grund: string) => new PluginFehler(tr`Erzeuger „${eigene}“, normalisieren(p): ${grund}`);
+          if (!istObjekt(roh)) throw falsch(tr("erwartet die geänderten Werte als { parameter: wert }."));
+          for (const k of Object.keys(roh)) if (!ps.some((x) => x.key === k)) throw falsch(tr`„${k.slice(0, 40)}“ ist kein Parameter.`);
           const r = schema.safeParse({ ...p, ...roh });
           if (!r.success) {
             const i = r.error.issues[0];
-            throw Object.assign(falsch(`${i?.path.length ? `${i.path.join(".")}: ` : ""}${i?.message ?? "ungültige Werte"}`), { ...(typeof i?.path[0] === "string" && { feld: i.path[0] }) });
+            throw Object.assign(falsch(`${i?.path.length ? `${i.path.join(".")}: ` : ""}${i?.message ?? tr("ungültige Werte")}`), { ...(typeof i?.path[0] === "string" && { feld: i.path[0] }) });
           }
           return gleicheWerte(r.data, p) ? p : r.data;
         },
@@ -804,7 +817,7 @@ export function zellenErzeuger(zelle: ZellenSeite, b: Beschreibung): ZellenErzeu
           }
         }
         merkenUnter(schluesselVon(p, stand), u, groesse(r.fragen));
-        return { ok: true, plan: { roh: mitPlan ? r.plan : { ...p }, vorschau: r.vorschau }, ...(r.info.length > 0 && { info: r.info }), ...(r.hinweise.length > 0 && { hinweise: r.hinweise }) };
+        return { ok: true, plan: { roh: mitPlan ? r.plan : { ...p }, vorschau: r.vorschau }, ...(r.info.length > 0 && { info: infoUebersetzt(r.info) }), ...(r.hinweise.length > 0 && { hinweise: r.hinweise.map(trPlugin) }) };
       } catch (e) {
         if (!(e instanceof PluginFehler)) throw e;
         // Ohne Plan kein fragen(p) im selben Ruf: den Dialog für diese Werte einzeln holen – scheitert schon der Startplan,
@@ -837,9 +850,9 @@ function tastenPruefen(art: string, ps: readonly Param[], stufen: boolean): void
   if (!gruppen.length) return;
   if (stufen) gruppen.push(vorschauGruppe());
   try {
-    anforderungsTasten({ gruppen, felder: ps.some(istZahlParam) ? [{ name: "Zahl" }] : [] });
+    anforderungsTasten({ gruppen, felder: ps.some(istZahlParam) ? [{ name: tr("Zahl") }] : [] });
   } catch (e) {
-    throw new PluginFehler(`Erzeuger „${art}“: ${(e as Error).message}.`);
+    throw new PluginFehler(tr`Erzeuger „${art}“: ${(e as Error).message}.`);
   }
 }
 

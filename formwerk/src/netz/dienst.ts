@@ -8,10 +8,14 @@
 // - Abbrechen (AbortSignal, z. B. Esc im Befehl) beendet den Worker: WASM-Rechnungen lassen sich nicht anhalten.
 //   Die übrigen offenen Anfragen (z. B. Anzeige eines anderen Netzes) gehen an den frischen Worker, statt mit
 //   abgebrochen zu werden.
+// - Direkt (Node, ohne Worker) rechnet alles im selben Thread. Rechnungen in Schritten („schaleZuschnitt“) geben
+//   zwischen den Schritten die Ereignisschleife frei; ein Abbruch greift dort und spätestens am Ende (das Ergebnis
+//   verfällt dann) – wie beim Worker wirft die Anfrage „abgebrochen“.
 
-import type { NetzAnfragen, NetzArt, NetzErgebnisse } from "./logik.ts";
+import type { NetzAnfragen, NetzAntwort, NetzArt, NetzErgebnisse } from "./logik.ts";
 import { inGefuehrt } from "../befehle/fassung.ts";
-import { fehlerAusDaten, NetzFehler, type NetzFehlerDaten } from "./typen.ts";
+import { fehlerAusDaten, NetzFehler } from "./typen.ts";
+import { tr, workerName } from "../sprache/sprache.ts";
 
 export type NetzFortschritt = (anteil: number, text: string) => void;
 export interface NetzAnfrageOptionen {
@@ -22,7 +26,6 @@ export interface NetzDienst {
   anfrage<A extends NetzArt>(art: A, daten: NetzAnfragen[A], o?: NetzAnfrageOptionen): Promise<NetzErgebnisse[A]>;
 }
 
-type Antwort = { id: number; ok: true; ergebnis: unknown } | { id: number; ok: false; fehler: NetzFehlerDaten } | { id: number; fortschritt: number; text: string };
 type Wartend = { erfuellen: (e: unknown) => void; ablehnen: (e: Error) => void; fortschritt?: NetzFortschritt; nachricht: { id: number; art: NetzArt; daten: unknown; gefuehrt: boolean } };
 
 export const netzZaehler = { anfragen: 0, offen: 0, neustarts: 0 }; // für Tests und Diagnose
@@ -30,19 +33,27 @@ export const netzZaehler = { anfragen: 0, offen: 0, neustarts: 0 }; // für Test
 // Werkstatt, Werkbank und Klassisch behalten ihre Wörter, „Geführt“ sagt es in Alltagssprache (befehle/fassung.ts). Die
 // Werkstatt-Texte stehen hier gesammelt – der Wächter für die Alltagssprache liest diese Konstante nicht.
 const WERKSTATT_TEXTE = {
-  absturz: (grund: string) => `Netz-Kern abgestürzt: ${grund || "Worker-Fehler"}`,
-  unlesbar: "Netz-Kern: Nachricht nicht lesbar",
+  absturz: (grund: string) => tr`Netz-Kern abgestürzt: ${grund || tr("Worker-Fehler")}`,
+  unlesbar: tr("Netz-Kern: Nachricht nicht lesbar"),
 } as const;
 
+// Ein Worker, wie ihn der Dienst braucht (Tests setzen einen Node-Thread ein: scripts/netz-worker-schale-test.ts)
+export type NetzWorker = Pick<Worker, "postMessage" | "terminate" | "onmessage" | "onerror" | "onmessageerror">;
+const neuerWorker = (): NetzWorker => new Worker(new URL("./worker.ts", import.meta.url), { type: "module", name: workerName("netz") });
+
 class WorkerDienst implements NetzDienst {
-  private worker: Worker | null = null;
+  private worker: NetzWorker | null = null;
   private naechste = 1;
   private wartend = new Map<number, Wartend>();
+  private erzeugen: () => NetzWorker;
+  constructor(erzeugen: () => NetzWorker = neuerWorker) {
+    this.erzeugen = erzeugen;
+  }
 
-  private holen(): Worker {
+  private holen(): NetzWorker {
     if (this.worker) return this.worker;
-    const w = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
-    w.onmessage = (ev: MessageEvent<Antwort>) => {
+    const w = this.erzeugen();
+    w.onmessage = (ev: MessageEvent<NetzAntwort>) => {
       if ("fortschritt" in ev.data) {
         const { fortschritt, text } = ev.data;
         try {
@@ -63,8 +74,8 @@ class WorkerDienst implements NetzDienst {
         x.ablehnen(f);
       }
     };
-    w.onerror = (ev) => this.neustart(new NetzFehler("unbekannt", inGefuehrt() ? `Die Rechnung mit STL-Teilen ist abgestürzt: ${ev.message || "Fehler im Hintergrundprozess"}` : WERKSTATT_TEXTE.absturz(ev.message), { reparierbar: false }));
-    w.onmessageerror = () => this.neustart(new NetzFehler("unbekannt", inGefuehrt() ? "Die Rechnung mit STL-Teilen hat eine unlesbare Antwort geliefert" : WERKSTATT_TEXTE.unlesbar, { reparierbar: false }));
+    w.onerror = (ev) => this.neustart(new NetzFehler("unbekannt", inGefuehrt() ? tr`Die Rechnung mit STL-Teilen ist abgestürzt: ${ev.message || tr("Fehler im Hintergrundprozess")}` : WERKSTATT_TEXTE.absturz(ev.message), { reparierbar: false }));
+    w.onmessageerror = () => this.neustart(new NetzFehler("unbekannt", inGefuehrt() ? tr("Die Rechnung mit STL-Teilen hat eine unlesbare Antwort geliefert") : WERKSTATT_TEXTE.unlesbar, { reparierbar: false }));
     this.worker = w;
     return w;
   }
@@ -88,7 +99,7 @@ class WorkerDienst implements NetzDienst {
     this.worker?.terminate();
     this.worker = null;
     netzZaehler.neustarts++;
-    x.ablehnen(new NetzFehler("abgebrochen", "Abgebrochen", { reparierbar: false }));
+    x.ablehnen(new NetzFehler("abgebrochen", tr("Abgebrochen"), { reparierbar: false }));
     netzZaehler.offen = this.wartend.size;
     if (this.wartend.size) {
       const w = this.holen();
@@ -97,7 +108,7 @@ class WorkerDienst implements NetzDienst {
   }
 
   anfrage<A extends NetzArt>(art: A, daten: NetzAnfragen[A], o: NetzAnfrageOptionen = {}): Promise<NetzErgebnisse[A]> {
-    if (o.signal?.aborted) return Promise.reject(new NetzFehler("abgebrochen", "Abgebrochen", { reparierbar: false }));
+    if (o.signal?.aborted) return Promise.reject(new NetzFehler("abgebrochen", tr("Abgebrochen"), { reparierbar: false }));
     const id = this.naechste++;
     netzZaehler.anfragen++;
     return new Promise<NetzErgebnisse[A]>((erfuellen, ablehnen) => {
@@ -117,21 +128,34 @@ class WorkerDienst implements NetzDienst {
 function direktDienst(): NetzDienst {
   return {
     async anfrage(art, daten, o = {}) {
-      if (o.signal?.aborted) throw new NetzFehler("abgebrochen", "Abgebrochen", { reparierbar: false });
+      if (o.signal?.aborted) throw new NetzFehler("abgebrochen", tr("Abgebrochen"), { reparierbar: false });
       netzZaehler.anfragen++;
       const [{ ausfuehren }, { manifoldLaden }] = await Promise.all([import("./logik.ts"), import("./manifold.ts")]);
+      const abgebrochen = () => {
+        if (o.signal?.aborted) throw new NetzFehler("abgebrochen", tr("Abgebrochen"), { reparierbar: false });
+      };
       const fortschritt = (anteil: number, text: string) => {
-        if (o.signal?.aborted) throw new NetzFehler("abgebrochen", "Abgebrochen", { reparierbar: false });
+        abgebrochen();
         try {
           o.fortschritt?.(anteil, text);
         } catch {
           /* Beobachter */
         }
       };
-      return (await ausfuehren(art, daten, () => manifoldLaden(), fortschritt)).ergebnis;
+      // zwischen Rechenschritten: eine Runde der Ereignisschleife (Oberfläche, Esc), dann das Signal prüfen
+      const pause = async () => {
+        await new Promise<void>((r) => setTimeout(r, 0));
+        abgebrochen();
+      };
+      const { ergebnis } = await ausfuehren(art, daten, () => manifoldLaden(), fortschritt, pause);
+      abgebrochen(); // abgebrochen, während die Rechnung lief: das Ergebnis verfällt wie beim Worker
+      return ergebnis;
     },
   };
 }
+
+/** Dienst über einen Worker – `erzeugen` nur für Tests (Standard: netz/worker.ts). */
+export const workerDienst = (erzeugen?: () => NetzWorker): NetzDienst => new WorkerDienst(erzeugen);
 
 let dienst: NetzDienst | null = null;
 export function netzDienst(): NetzDienst {

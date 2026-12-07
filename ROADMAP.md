@@ -1,41 +1,44 @@
-# Fahrplan / Roadmap
+# Roadmap
 
-Ehrlich vorweg: Formwerk wird **zuerst für Linux** gebaut und geprüft. Alles andere ist Hilfe-Gesucht-Gebiet.
-Was in einer Version schon drin ist, steht im [CHANGELOG](CHANGELOG.md).
+To be upfront: Formwerk is built and tested **for Linux first**. Everything else is help-wanted territory.
+What is already in a version is listed in the [CHANGELOG](CHANGELOG.md).
 
-_English: Formwerk is Linux-first. This page lists what works today, what is in progress, where help is wanted and the
-known limits. The project and its UI are German; issues in English are welcome._
+## Works today
 
-## Geht heute
+- Direct modeling on real solids (OpenCascade): extrude, revolve, loft, sweep, split, draft, ribs, 3D ISO threads,
+  variable fillets, asymmetric/angle chamfers, shell, booleans, sketches with constraints and global parameters (`fx`).
+- Assemblies: linked components and instances, DIN/ISO standard parts, kinematic joints and exploded views.
+- Technical 2D drawings (vector PDF, SVG, DXF with 4 views and hatched section `A–A`), material mass/center of gravity
+  and CSV/Markdown bill of materials.
+- Parametric generators as plugins (enclosures, Gridfinity, stacking boxes, pegboard, decor, Cosplay, vase, knob …).
+- Mesh workshop: check STL files, thicken open shells, split them, STL → body.
+- Import and export: 3MF (also as the project format), STL, STEP, OBJ, DXF, SVG, PDF and more.
+- Remote control with `formwerk-cli` and the MCP server ([docs/remote-control.md](docs/remote-control.md)).
+- Packages for Linux: AppImage, pacman package and the setup `Formwerk-Setup-<version>.run`.
 
-- Direktmodellieren auf echten Körpern (OpenCascade), Skizzen mit Bedingungen, Normteile, Booleans, Rundung, Fase, Schale.
-- Parametrische Erzeuger als Plugins (Gehäuse, Gridfinity, Stapelboxen, Lochwand, Deko, Vase, Drehknopf …).
-- Netz-Werkstatt: STL prüfen, zerlegen, STL → Körper.
-- Import und Export: 3MF (auch als Projektformat), STL, STEP, OBJ, DXF, SVG u. a.
-- Fernsteuerung mit `formwerk-cli` und MCP-Server ([docs/fernsteuerung.md](docs/fernsteuerung.md)).
-- Pakete für Linux: AppImage, pacman-Paket und das Setup `Formwerk-Setup-<version>.run`.
+## Planned
 
-## In Arbeit / geplant für 1.3
+- **Update notice via GitHub Releases:** the app reports by itself when a new version has been released.
+- **Release workflow in GitHub Actions:** packages are built automatically on a version tag and attached to the
+  release.
+- More is collected as issues with the label `wunsch` (feature request).
 
-- **Update-Hinweis über GitHub-Releases:** Die App meldet selbst, wenn eine neue Version erschienen ist.
-- **Release-Workflow in GitHub Actions:** Pakete werden bei einem Versions-Tag automatisch gebaut und an das Release gehängt.
-- Weiteres wird als Issue mit dem Label `wunsch` gesammelt.
+## Help wanted
 
-## Hilfe gesucht
+Any help is welcome here (see [CONTRIBUTING.md](CONTRIBUTING.md); please discuss it in the issue first):
 
-Hier ist jede Hilfe willkommen (siehe [CONTRIBUTING.md](CONTRIBUTING.md); vorher bitte im Issue absprechen):
+- **Windows package:** `npm run paket:win` is prepared but not tested. Needed: testing on real Windows, bug reports,
+  adjustments (paths, isolation of the computation kernel, remote control).
+- **English texts:** since 1.3 the app and the manuals are also in English. The translation was made by AI agents;
+  corrections of wording and terms are welcome.
+- **macOS:** neither built nor tested so far.
+- Bug reports with steps to reproduce, and tests that pin down a bug.
 
-- **Windows-Paket:** `npm run paket:win` ist vorbereitet, aber nicht erprobt. Gebraucht: Test auf echtem Windows,
-  Fehlerberichte, Anpassungen (Pfade, Abschottung des Rechenkerns, Fernsteuerung).
-- **Englische Oberfläche:** Oberfläche, Hilfe und Bezeichner sind deutsch. Gebraucht: ein Konzept für Übersetzungen und
-  eine erste englische Fassung der Texte.
-- **macOS:** bisher weder gebaut noch getestet.
-- Fehlerberichte mit Schritten zum Nachstellen und Tests, die einen Fehler festnageln.
+## Known limits
 
-## Bekannte Grenzen
-
-- Linux zuerst: Entwickelt und getestet wird unter Linux (CI: Ubuntu 24.04). Windows und macOS sind nicht erprobt.
-- Die Abschottung des Rechenkerns für fremde Dateien gibt es nur unter Linux.
-- Das Windows-Setup wäre nicht signiert (SmartScreen würde warnen).
-- Update-Hinweise gibt es bis 1.3 nur über einen selbst gewählten Ordner, nicht über GitHub.
-- Bedienung und Handbücher sind deutsch.
+- Linux first: development and testing happen on Linux (CI: Ubuntu 24.04). Windows and macOS have not been tried.
+- The isolation of the computation kernel for third-party files exists only on Linux.
+- The Windows setup would not be signed (SmartScreen would warn).
+- Update notices only come through a folder you choose yourself, not through GitHub.
+- German is the source language; the English UI and manuals were translated by AI agents and may contain rough spots.
+- Releases are not signed; `SHA256SUMS` only protects against corrupted downloads (see [SECURITY.md](SECURITY.md)).

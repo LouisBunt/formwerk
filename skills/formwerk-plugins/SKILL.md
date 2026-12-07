@@ -1,42 +1,43 @@
 ---
 name: formwerk-plugins
-description: Ein Zell-Plugin für Formwerk schreiben, ändern und beitragen – eine neue parametrische Vorlage (Erzeuger) als Ordner unter formwerk/plugins/ mit plugin.json und plugin.js oder eine Änderung an einem mitgelieferten Plugin (Vase, Gridfinity, Drehknopf, Stapelboxen, Lochwand, Deko) – Parameter, Plan, Bau über die Kern-API, Tests in beiden Kernen, Eintragen als mitgeliefertes Plugin, Regeln zu Herkunft und Druckbarkeit. Laden bei „Plugin“, „Zell-Plugin“, „neue Vorlage“, „neuer Parameter“, „plugin.js“, „fw.erzeuger“, „formwerk.d.ts“, „mitgeliefert“.
+description: Write, change and contribute a cell plugin for Formwerk – a new parametric template (generator) as a folder under formwerk/plugins/ with plugin.json and plugin.js, or a change to a bundled plugin (Vase, Gridfinity, Drehknopf, Stapelboxen, Lochwand, Deko) – parameters, plan, build via the kernel API, tests in both kernels, registering as a bundled plugin, rules on provenance and printability. Load for "plugin", "cell plugin" (Zell-Plugin), "new template" (neue Vorlage), "new parameter" (neuer Parameter), "plugin.js", "fw.erzeuger", "formwerk.d.ts", "bundled" (mitgeliefert).
 ---
 
-# Zell-Plugin beitragen
+# Contributing a cell plugin
 
-Neue Vorlagen (Erzeuger) kommen als **Zell-Plugin**: ein Ordner `formwerk/plugins/<id>/` mit `plugin.json` und
-`plugin.js` – **eine** ESM-Datei ohne Importe. Sie läuft abgeschottet in einer Zelle (iframe + Worker: kein Netz, keine
-Dateien, kein DOM) und baut Geometrie nur über die Kern-API. **Zuerst lesen:** `formwerk/plugins/formwerk.d.ts` – die
-Typen sind maßgeblich. Das Handbuch dazu ist [`docs/plugins.md`](../../docs/plugins.md) (Zelle, Lebenslauf, Grenzen,
-Verteilen). Vorbilder: `plugins/stapelboxen/` (Muster für Namen und Test: zwei Arten, `fragen`, Stufen, Teil-Cache),
-`drehknopf/` (`normalisieren`, `auswahl`), `vase/` (kleinstes).
-Vase, Gridfinity und Drehknopf waren früher eingebaut und behalten Art und Befehl von damals (`ALT_ARTEN` in
-`src/erzeuger/alt-arten.ts`, z. B. Art `vase`, Befehl `erzeuger.vase`) – ihre Namen sind kein Muster für Neues.
-Pfade unten gelten ab `formwerk/`. Ein vorhandenes Plugin ändern: [weiter unten](#ein-mitgeliefertes-plugin-ändern).
+New templates (generators) come as a **cell plugin**: a folder `formwerk/plugins/<id>/` with `plugin.json` and
+`plugin.js` – **one** ESM file without imports. It runs sandboxed in a cell (iframe + worker: no network, no files,
+no DOM) and builds geometry only through the kernel API. **Read first:** `formwerk/plugins/formwerk.d.ts` – the types
+are authoritative. The handbook for this is [`docs/plugin-guide.md`](../../docs/plugin-guide.md) (cell, lifecycle,
+limits, distribution). Models: `plugins/stapelboxen/` (pattern for names and test: two kinds, `fragen`, stages, part
+cache), `drehknopf/` (`normalisieren`, `auswahl`), `vase/` (smallest).
+Vase, Gridfinity and Drehknopf used to be built in and keep the kind and command from back then (`ALT_ARTEN` in
+`src/erzeuger/alt-arten.ts`, e.g. kind `vase`, command `erzeuger.vase`) – their names are no pattern for new ones.
+Paths below are relative to `formwerk/`. To change an existing plugin: [see below](#changing-a-bundled-plugin).
 
-## Plugin oder Befehl?
-- **Plugin:** Aus Parametern entstehen neue Teile, die bearbeitbar bleiben (Umschalt+E). Es braucht nichts aus der Szene.
-- **Befehl** (`formwerk-befehle`): arbeitet an Auswahl oder vorhandenen Objekten, braucht Klicks auf Flächen und Kanten,
-  Dateien, Schriften oder ein eigenes Panel – das gibt es in einer Zelle nicht. Erzeuger in `src/`: `formwerk-erzeuger`.
-- Fehlt der Kern-API etwas (z. B. Loft): erst ein Issue – neue Kern-Operationen sind geschützter Bereich.
-- **Mitgeliefert oder eigenes Plugin?** Ins Repo kommt ein neues Plugin nur, wenn ein Maintainer im Issue zugestimmt
-  hat: Es steht dann bei allen im Regal, und seine Namen gelten für immer. Sonst baust du es als eigenes Plugin
-  (Einstellungen → Plugins → „Neues Plugin …“; „Teilen“ ergibt ein `.fwplugin`) und zeigst es im Issue.
+## Plugin or command?
+- **Plugin:** parameters produce new parts that stay editable (Shift+E). It needs nothing from the scene.
+- **Command** (`formwerk-befehle`): works on the selection or existing objects, needs clicks on faces and edges, files,
+  fonts or a panel of its own – none of that exists in a cell. Generators in `src/`: `formwerk-erzeuger`.
+- If the kernel API lacks something (e.g. loft): an issue first – new kernel operations are a protected area.
+- **Bundled or your own plugin?** A new plugin enters the repo only if a maintainer has agreed in the issue: it is then
+  on everyone's shelf, and its names apply forever. Otherwise build it as your own plugin
+  (Settings → Plugins → "Neues Plugin …" (New plugin …); "Teilen" (Share) yields a `.fwplugin`) and show it in the issue.
 
-## Vom leeren Ordner zum Plugin
-0. **Entwurf zuerst**, als Kommentar im Issue: Id, Arten, Parameter (Schlüssel, Startwert, Grenzen), Teile mit Rollen,
-   Drucklage, zwei Sätze zur Form – diese Namen gelten nach dem Merge für immer. Lässt das Issue nur die Form offen,
-   schlägst du vor und baust; fehlt, was ein Parameter meint, fragst du (Stopp-Regel 3 der Worker-Anweisung
-   `skills/formwerk-mitmachen/WORKER.md`). Fang klein an: eine Art, wenige Parameter; weitere Arten in eigenen PRs.
-1. **Id** = Ordnername = `id` in `plugin.json`: Kleinbuchstaben, Ziffern, `-`; beginnt mit einem Buchstaben, kein `-` am
-   Ende, kein `--`, kein `-` vor einer Ziffer (gilt auch für jede `art`). Die Art nennt das Teil (wie `stapelbox`,
-   `haken`). Der Befehl heißt `erzeuger.<id>.<art>` (bis 64 Zeichen; `box-hoch` → `boxHoch`), im Projekt steht
-   `<id>--<art>`. Vergeben: Ordner in `plugins/`, `EINGEBAUT` in `electron/plugin-regal.cjs`.
-2. **`plugin.json`:** `id`, `name`, `version` (neu `"1.0.0"`), `api` (immer `1`), `beschreibung`, wahlweise `autor`.
-3. **`plugin.js`:** oben ein Kommentar (was entsteht, Bauweise, Quellen der Maße), dann die Rechnung als reine Funktionen
-   mit `export` (der Test importiert sie; sie kennen `fw` nicht und melden eine Absage als `{ ok: false, fehler, feld }`),
-   am Ende die Anmeldung:
+## From an empty folder to a plugin
+0. **Draft first**, as a comment in the issue: id, kinds, parameters (key, start value, limits), parts with roles,
+   print orientation, two sentences on the shape – these names apply forever after the merge. If the issue leaves only
+   the shape open, you propose and build; if what a parameter means is missing, you ask (stop rule 3 of the worker
+   instructions `skills/formwerk-mitmachen/WORKER.md`). Start small: one kind, few parameters; more kinds in PRs of their
+   own.
+1. **Id** = folder name = `id` in `plugin.json`: lowercase letters, digits, `-`; starts with a letter, no `-` at the
+   end, no `--`, no `-` before a digit (also applies to every `art`). The kind names the part (like `stapelbox`,
+   `haken`). The command is called `erzeuger.<id>.<art>` (up to 64 characters; `box-hoch` → `boxHoch`), in the project
+   it is `<id>--<art>`. Taken: folders in `plugins/`, `EINGEBAUT` in `electron/plugin-regal.cjs`.
+2. **`plugin.json`:** `id`, `name`, `version` (new: `"1.0.0"`), `api` (always `1`), `beschreibung`, optionally `autor`.
+3. **`plugin.js`:** a comment at the top (what is produced, construction, sources of the dimensions), then the
+   computation as pure functions with `export` (the test imports them; they do not know `fw` and report a refusal as
+   `{ ok: false, fehler, feld }`), at the end the registration:
    ```js
    /** @param {import("../formwerk").Formwerk} fw */
    export default function (fw) {
@@ -55,126 +56,131 @@ Pfade unten gelten ab `formwerk/`. Ein vorhandenes Plugin ändern: [weiter unten
      });
    }
    ```
-4. **Parameter:** `fw.mm`, `fw.grad`, `fw.anzahl` (ganze Zahl), `fw.zahl` (ohne Einheit), `fw.schalter`, `fw.text`,
-   `fw.wahl(start, werte)`. Zahlen nehmen `min`, `max`, `schritt`, `regler` und `auswahl` (feste Werte als Wahl neben dem
-   Feld), alle nehmen `name`, `abschnitt`, `versteckt`. Der Startwert liegt in `min`/`max`. Feste Grenzen prüft Formwerk;
-   was von anderen Werten abhängt, prüft `plan`. Texte deutsch, kurz, du-Form, Zahlen mit Dezimalkomma.
-5. **Pflicht für ein mitgeliefertes Plugin:** `katalog` (Symbol, Suchbegriffe, Beschreibung bis 200 Zeichen) und je Art
-   `beispiele` – Antworten wie `"breite=40"`, zuletzt `"fertig"`; mit `ergebnis` und `erwartet` (`neu`, `volumen`, `min`,
-   `max`, aus der Formel gerechnet). Dein Test spielt sie ab (Tests, Punkt 3).
-   **Wahlweise:** `normalisieren(p)` gleicht Werte vor jedem Plan an (eine Vorlage setzt ihre Maße); zweimal angewandt
-   ändert es nichts mehr. `fragen(p)` passt den Dialog an die Werte an: verstecken, Grenzen, Optionen sperren – nie neue
-   Felder. Mit `stufen: true` baut `bauen` bei `o.stufe === "umriss"` nur eine schnelle Hülle, und `plan` meldet
-   `vorschau: "umriss"`, wenn der Körper für die Vorschau zu teuer ist. Dazu `hilfe` (Ablauf und Hinweise für die
-   Fernsteuerung), `masse` und `kopplung`.
-6. **Ergebnis:** `teile`, jedes mit eigener `rolle` (bleibt über Neuberechnungen gleich), `name`, `handle`, wahlweise
-   `anordnung`, `druckOben`, `druckbar`; `info` (Zeilen `{ name?, wert }` unter den Feldern) und `hinweise` (kurze Sätze
-   für die Meldungszeile). `kern.cache.teil(schluessel, bauen)` merkt Körper – der Schlüssel nennt **alle** Maße.
-   Liefert `bauen` mehrere Teile (Serie, Deckel, Kacheln): `mehrteilVorschau: true`, sonst vereint die Vorschau sie bei
-   jeder Änderung per Boolean.
-   **Profil-Teile** (Clip, Haken, Winkel): Punkte als geschlossene Polylinie hochziehen – `kern.kurve({ art:
-   "polylinie", punkte, geschlossen: true })`, dann `kern.hochziehen(kurve, breite, { richtung })` (`prismaBauen` in
-   `plugins/drehknopf/`). Mit Bögen: Kurven einzeln, dann `kern.regionen(ebene, kurven)` – jeder geschlossene Bereich
-   kommt einzeln zurück (Profil mit Loch: Ring und Loch), darum die Anzahl prüfen (so `plugins/vase/`). `richtung`
-   immer angeben: Ohne sie wählen die beiden Kerne nicht immer dieselbe.
-7. **Fehler mit Feld:** falsche Werte → `throw fw.fehler("Text", "parameter")` – in `plan`, aus dem Ergebnis der reinen
-   Funktion (Beispiel oben). Programmfehler einfach werfen; sie stehen mit Zeilennummer unter Einstellungen → Plugins →
-   Konsole.
-8. **Ansehen** (ein Fenster, meist Sache des Menschen): `npm run dev` lädt `plugins/` beim Start. Schneller: Einstellungen
-   → Plugins → „Neues Plugin …“ – im eigenen Plugin-Ordner lädt Speichern sofort neu; danach nach `plugins/<id>/` legen
-   (für `version` gilt die Regel unten, auch wo ein Kommentar der Vorlage „erhöhen“ sagt).
+4. **Parameters:** `fw.mm`, `fw.grad`, `fw.anzahl` (integer), `fw.zahl` (unitless), `fw.schalter`, `fw.text`,
+   `fw.wahl(start, werte)`. Numbers take `min`, `max`, `schritt`, `regler` and `auswahl` (fixed values as a choice next
+   to the field), all take `name`, `abschnitt`, `versteckt`. The start value lies within `min`/`max`. Formwerk checks
+   fixed limits; `plan` checks whatever depends on other values. Texts German, short, informal "du" form, numbers with a
+   decimal comma.
+5. **Required for a bundled plugin:** `katalog` (symbol, search terms, description up to 200 characters) and per kind
+   `beispiele` – answers like `"breite=40"`, last `"fertig"` (done); with `ergebnis` and `erwartet` (`neu`, `volumen`,
+   `min`, `max`, computed from the formula). Your test plays them back (Tests, point 3).
+   **Optional:** `normalisieren(p)` adjusts values before every plan (a template sets its dimensions); applied twice it
+   changes nothing more. `fragen(p)` adapts the dialog to the values: hide, limits, lock options – never new fields.
+   With `stufen: true`, `bauen` builds only a fast hull when `o.stufe === "umriss"`, and `plan` reports
+   `vorschau: "umriss"` when the body is too expensive for the preview. Also `hilfe` (procedure and hints for remote
+   control), `masse` and `kopplung`.
+6. **Result:** `teile`, each with its own `rolle` (stays the same across recomputations), `name`, `handle`, optionally
+   `anordnung`, `druckOben`, `druckbar`; `info` (lines `{ name?, wert }` under the fields) and `hinweise` (short
+   sentences for the message line). `kern.cache.teil(schluessel, bauen)` remembers bodies – the key names **all**
+   dimensions. If `bauen` returns several parts (series, lids, tiles): `mehrteilVorschau: true`, otherwise the preview
+   merges them with a boolean on every change.
+   **Profile parts** (clip, hook, angle): extrude points as a closed polyline – `kern.kurve({ art:
+   "polylinie", punkte, geschlossen: true })`, then `kern.hochziehen(kurve, breite, { richtung })` (`prismaBauen` in
+   `plugins/drehknopf/`). With arcs: curves individually, then `kern.regionen(ebene, kurven)` – every closed area comes
+   back individually (profile with a hole: ring and hole), so check the count (as in `plugins/vase/`). Always give
+   `richtung`: without it the two kernels do not always choose the same one.
+7. **Error with field:** wrong values → `throw fw.fehler("Text", "parameter")` – in `plan`, from the result of the pure
+   function (example above). Just throw program errors; they appear with a line number under Settings → Plugins →
+   Console.
+8. **Looking at it** (a window, usually the human's job): `npm run dev` loads `plugins/` at start. Faster: Settings →
+   Plugins → "Neues Plugin …" – in your own plugin folder, saving reloads immediately; afterwards put it in
+   `plugins/<id>/` (for `version` the rule below applies, even where a comment in the template says "raise").
 
-## Ein mitgeliefertes Plugin ändern
-Kein neuer Ordner, kein Entwurf im Issue, kein „Eintragen“. Für einen neuen Parameter:
-1. In `parameter` ergänzen und in den Tabellen, die das Plugin selbst führt (Vase: `VASE_VORGABEN`, `FELDER`). Sein
-   Startwert ergibt die bisherige Form (Regel „Gespeicherte Projekte“); was von anderen Werten abhängt, lehnt `plan`
-   mit Feld ab.
-2. `plan` rechnet Volumen und Hülle neu vor, `bauen` baut genau das. `hilfe.ablauf` nennt den Parameter, ein Eintrag in
-   `beispiele` mit `erwartet` zeigt ihn.
-3. Tests: neue Fälle in `scripts/<id>-test.ts` (rein, Kernbau, Befehl). Wo ein Test die Felder zählt oder aufzählt
-   (Vase: `scripts/vase-ui-test.tsx`, `e2e/vase.spec.ts`), ziehst du ihn nach (Worker-Anweisung, Schritt 3 Punkt 4).
-4. Die `version` in `plugin.json` bleibt stehen: Sie steht wörtlich in den Tests und in gespeicherten Objekten. Ob sie
-   steigt, entscheidet der Maintainer.
-5. Prüfen: `npm run typecheck`, `npm run test:ci -- --nur=<id>,grenze,migration`, vor dem PR `npm run test:ci` (Vase,
-   Gridfinity und Drehknopf stecken auch in anderen Tests, z. B. `befehle-test`) und die Spec des Plugins:
+## Changing a bundled plugin
+No new folder, no draft in the issue, no "registering". For a new parameter:
+1. Add it in `parameter` and in the tables the plugin keeps itself (Vase: `VASE_VORGABEN`, `FELDER`). Its start value
+   yields the previous shape (rule "Saved projects"); what depends on other values is rejected by `plan` with a field.
+2. `plan` recomputes volume and bounding box in advance, `bauen` builds exactly that. `hilfe.ablauf` names the
+   parameter, an entry in `beispiele` with `erwartet` shows it.
+3. Tests: new cases in `scripts/<id>-test.ts` (pure, kernel build, command). Where a test counts or enumerates the
+   fields (Vase: `scripts/vase-ui-test.tsx`, `e2e/vase.spec.ts`), you update it (worker instructions, step 3 point 4).
+4. The `version` in `plugin.json` stays put: it appears verbatim in the tests and in saved objects. Whether it goes up
+   is decided by the maintainer.
+5. Verify: `npm run typecheck`, `npm run test:ci -- --nur=<id>,grenze,migration`, before the PR `npm run test:ci` (Vase,
+   Gridfinity and Drehknopf also appear in other tests, e.g. `befehle-test`) and the plugin's spec:
    `npm run e2e -- e2e/<id>.spec.ts` (Deko, Lochwand, Stapelboxen: `e2e/plugins-mitgeliefert.spec.ts`).
-6. `scripts/migration-test.ts` baut Vase, Gridfinity und Drehknopf aus alten Testprojekten neu und vergleicht danach
-   ihre Parameter Schlüssel für Schlüssel („Parameter wie migriert“). Ein neuer Parameter gehört dort mit seinem
-   Startwert ins Soll (Worker-Anweisung, Schritt 3 Punkt 4) – den Vergleich nicht lockern. Hast du den nativen Kern
-   nicht gebaut, sag im PR, dass du nur mit WASM geprüft hast.
+6. `scripts/migration-test.ts` rebuilds Vase, Gridfinity and Drehknopf from old test projects and then compares their
+   parameters key by key ("Parameter wie migriert", i.e. parameters as migrated). A new parameter belongs there with its
+   start value in the expected values (worker instructions, step 3 point 4) – do not loosen the comparison. If you have
+   not built the native kernel, say in the PR that you only tested with WASM.
 
-## Regeln
-- **Keine Importe:** kein `import`, kein `require`, genau ein `export default function (fw)` (`npm run test:grenze`).
-- **Kern nur über die API:** `kern.*` aus `formwerk.d.ts`. Handles (Nummern der Körper) gelten nur in diesem einen
-  `bauen`; die Zelle verlassen nur Daten (keine Funktionen, Klassen, `Map`, `Date`).
-- **Plan und Bau stimmen überein:** `plan` ist rein (ohne Kern) und rechnet vor, was entsteht – Maße, Teile, Info;
-  `bauen` baut genau das. Was `beispiele[].erwartet` nennt (neue Objekte, Volumen, Hülle), muss der Bau treffen.
-- **Beide Kerne:** WASM und nativer Kern ergeben dasselbe; jeder Test läuft auch mit `--kern=nativ`.
-- **Gespeicherte Projekte:** Objekte stehen als `<id>--<art>` mit ihren Werten im Projekt. `id`, `art`,
-  Parameter-Schlüssel und Rollen **nie** umbenennen oder entfernen, Grenzen nicht enger ziehen, Wahl-Werte nicht
-  streichen. Ein neuer Parameter gilt bei alten Objekten mit seinem Startwert – der muss die bisherige Form ergeben
-  (z. B. Option „aus“). `version` in `fw.erzeuger` (die ganze Zahl) nie erhöhen (neu: 1): `migrieren` und `kurz` stehen
-  in den Typen, laufen aber noch nicht – alte Objekte wären dann nur lesbar. `normalisieren` läuft nicht beim Laden:
-  alte Werte nie umdeuten.
-- **Grenzen der Zelle** (`FRISTEN` in `src/plugins/leitung.ts`, `GRENZEN` in `vermittler.ts`, `BRUECKE_GRENZEN` in
-  `bruecke.ts`): `plan` 5 s, `bauen` 60 s eigene Rechenzeit (Kernzeit zählt nicht); je Bau 256 Teile, 4096 lebende
-  Körper, 20 000 Anfragen (64 gleichzeitig, je 16 MB); 100 Parameter. Mitgelieferte bekommen mehr (`MITGELIEFERT_RAHMEN`).
+## Rules
+- **No imports:** no `import`, no `require`, exactly one `export default function (fw)` (`npm run test:grenze`).
+- **Kernel only via the API:** `kern.*` from `formwerk.d.ts`. Handles (numbers of the bodies) are valid only in this one
+  `bauen`; only data leaves the cell (no functions, classes, `Map`, `Date`).
+- **Plan and build agree:** `plan` is pure (without the kernel) and computes in advance what is produced – dimensions,
+  parts, info; `bauen` builds exactly that. What `beispiele[].erwartet` names (new objects, volume, bounding box) the
+  build must hit.
+- **Both kernels:** WASM and native kernel give the same result; every test also runs with `--kern=nativ`.
+- **Saved projects:** objects are stored as `<id>--<art>` with their values in the project. **Never** rename or remove
+  `id`, `art`, parameter keys and roles, do not narrow limits, do not delete choice values. A new parameter applies to
+  old objects with its start value – which must yield the previous shape (e.g. option "off"). **Never** raise `version`
+  in `fw.erzeuger` (the integer; new: 1): `migrieren` and `kurz` are in the types but do not run yet – old objects would
+  then be read-only. `normalisieren` does not run on load: never reinterpret old values.
+- **Cell limits** (`FRISTEN` in `src/plugins/leitung.ts`, `GRENZEN` in `vermittler.ts`, `BRUECKE_GRENZEN` in
+  `bruecke.ts`): `plan` 5 s, `bauen` 60 s of its own compute time (kernel time does not count); per build 256 parts,
+  4096 live bodies, 20,000 requests (64 at a time, 16 MB each); 100 parameters. Bundled plugins get more
+  (`MITGELIEFERT_RAHMEN`).
 
-## Herkunft und Recht
-- **Geometrie selbst konstruieren.** Keine fremden Modelle übernehmen, nachbauen oder nachzeichnen (STL, STEP, SCAD …).
-- **Maße anderer Systeme sind Fakten** (Raster, Lochabstand, Norm): erlaubt, mit Quelle im Kommentar von `plugin.js`
-  (Norm, Datenblatt, eigene Messung). Verbietet die Lizenz eines Systems abgeleitete Werke, bau es nicht nach.
-- **Marken nur beschreibend:** „passt zu …“ in Beschreibung oder Hinweis, dazu „keine Verbindung zu …“ (so in
-  `plugins/lochwand/`). Nie im Namen von Plugin, Art oder Befehl, kein Logo, kein „offiziell“ oder „Original“.
-- **Code:** selbst geschrieben, oder aus einer Quelle mit freier Lizenz (MIT, Apache-2.0, BSD) samt Eintrag in
-  `formwerk/NOTICE`; nichts aus GPL-, LGPL- oder AGPL-Projekten. Prüfe, was dein KI-Agent liefert – du reichst es ein.
+## Provenance and legal
+- **Design the geometry yourself.** Do not take over, copy or trace foreign models (STL, STEP, SCAD …).
+- **Dimensions of other systems are facts** (grid, hole spacing, standard): allowed, with the source in the comment of
+  `plugin.js` (standard, datasheet, own measurement). If a system's license forbids derived works, do not replicate it.
+- **Trademarks only descriptively:** "fits …" in the description or hint, plus "no affiliation with …" (as in
+  `plugins/lochwand/`). Never in the name of plugin, kind or command, no logo, no "official" or "original".
+- **Code:** written yourself, or from a source with a free license (MIT, Apache-2.0, BSD) together with an entry in
+  `formwerk/NOTICE`; nothing from GPL, LGPL or AGPL projects. Check what your AI agent delivers – you are the one
+  submitting it.
 
-## Druckbarkeit
-- **Druckerfrei:** keine Namen von Druckern oder Slicer-Programmen, keine Profile oder Presets, keine Kalibrier-Begriffe
-  in Namen, Hinweisen, Info und Beschreibung (Muster `VERBOTEN` in `scripts/druckerfrei-test.ts`). Allgemeine Wörter wie
-  „Slicer“, „Stützen“ oder „Vasenmodus“ sind in Ordnung. `npm run test:druckerfrei` durchsucht `plugins/` nicht – die
-  Regel gilt trotzdem.
-- **Kein Bauraum:** Größen nicht wegen eines Druckbetts begrenzen; große Teile teilt ein Kachel-Parameter mit Vorgabe
-  (`kachelBreite` in `plugins/lochwand/`). Spiel und Passung sind Parameter mit Startwert.
-- **Der Plan sagt, was der Druck braucht:** Teile in Drucklage auf Z = 0, `druckOben` nennt die Richtung. Überhänge über
-  45° oder zu dünne Wände: anpassen und im Hinweis nennen, Stützen ansagen oder mit `fw.fehler` am Feld ablehnen.
+## Printability
+- **Printer-free:** no names of printers or slicer programs, no profiles or presets, no calibration terms in names,
+  hints, info and description (pattern `VERBOTEN` in `scripts/druckerfrei-test.ts`). General words like "Slicer",
+  "Stützen" (supports) or "Vasenmodus" (vase mode) are fine. `npm run test:druckerfrei` does not search `plugins/` – the
+  rule applies anyway.
+- **No build volume:** do not limit sizes because of a print bed; a tile parameter with a default splits large parts
+  (`kachelBreite` in `plugins/lochwand/`). Clearance and fit are parameters with a start value.
+- **The plan says what printing needs:** parts in print orientation on Z = 0, `druckOben` names the direction.
+  Overhangs beyond 45° or walls that are too thin: adjust and say so in the hint, announce supports or reject with
+  `fw.fehler` at the field.
 
-## Tests (`scripts/<id>-test.ts`; Vorbild `stapelboxen-test.ts`, kleiner `vase-test.ts` – dort mit den alten Namen)
-Ohne Schalter rechnet der Test mit WASM, mit `--kern=nativ` mit dem nativen Kern (braucht `npm run build:kern`; die CI
-baut ihn nicht – hast du ihn nicht gebaut, schreib das in den PR). Mindestens:
-1. **Rein:** `plugin.js` importieren und die Plan-Funktionen prüfen: Sollwerte, Grenzwerte, jede Absage mit Feld. Der
-   Import braucht den Umweg `(await import("../plugins/<id>/plugin.js" as string)) as { kistePlanen(p: unknown): … }` –
-   die Typprüfung nimmt keine `.js`-Datei ohne Typen, du schreibst sie im Test hin.
-   **Sollwerte unabhängig vom Plan** – Formeln im Test nur aus den Parametern, nie aus Plan oder Ergebnis abgeschrieben.
-2. **Kernbau über die echte Zelle:** `await zellenPluginLaden("<id>")` (`scripts/zellen-plugin.ts`; eigener Probe-Code:
-   `zellenPluginAusCode`), dann `erzeugerDef(zellenArt({ id: "<id>", mitgeliefert: true }, "<art>"))` – `erzeugerDef` aus
-   `src/erzeuger/registry.ts`, `zellenArt`, `zellenBefehlFuer` und `ZellPlan` aus `src/plugins/bruecke.ts`. `def.plan(p)`
-   liefert `{ ok, plan }`: `plan` ist der Umschlag `ZellPlan`, dein Plan steht in `plan.roh`; an
-   `def.bauen(kern, plan, { signal, cache, belegen })` geht der Umschlag. Je Art: gültig, ein Körper je Teil, Volumen
-   und Hülle gegen die Formel, Rollen, `druckOben`; Absagen kommen mit Feld an; Abbruch vor dem Bau belegt nichts; mit
-   Stufen der Umriss; mit Teil-Cache: andere Maße, anderer Körper; keine Unterseite über 45° außer auf dem Bett
-   (`druckPruefen` in `stapelboxen-test.ts` ist eine lokale Funktion: kopieren, ohne die Griffloch-Ausnahme).
-3. **Der echte Befehl:** jedes Beispiel aus `beispiele` abspielen (Zahl der Objekte, Volumen, Hülle), dann Parameter
-   ändern (`erzeuger.bearbeiten`), Speichern und Laden, Rückgängig – das Gerüst dafür (`bedienen`, `warte`) steht in
-   `vase-test.ts`. Zeitgrenzen nur über `zeitGrenze(ms)` aus `./zeitbudget.ts`, auch wo ein Vorbild noch feste
-   Millisekunden vergleicht (`formwerk-tests`).
+## Tests (`scripts/<id>-test.ts`; model `stapelboxen-test.ts`, smaller `vase-test.ts` – there with the old names)
+Without a switch the test computes with WASM, with `--kern=nativ` with the native kernel (needs `npm run build:kern`; CI
+does not build it – if you have not built it, say so in the PR). At least:
+1. **Pure:** import `plugin.js` and check the plan functions: expected values, limit values, every refusal with its
+   field. The import needs the detour `(await import("../plugins/<id>/plugin.js" as string)) as { kistePlanen(p: unknown): … }` –
+   the type check does not accept a `.js` file without types, so you write them out in the test.
+   **Expected values independent of the plan** – formulas in the test only from the parameters, never copied from the
+   plan or the result.
+2. **Kernel build through the real cell:** `await zellenPluginLaden("<id>")` (`scripts/zellen-plugin.ts`; your own probe
+   code: `zellenPluginAusCode`), then `erzeugerDef(zellenArt({ id: "<id>", mitgeliefert: true }, "<art>"))` – `erzeugerDef`
+   from `src/erzeuger/registry.ts`, `zellenArt`, `zellenBefehlFuer` and `ZellPlan` from `src/plugins/bruecke.ts`.
+   `def.plan(p)` returns `{ ok, plan }`: `plan` is the envelope `ZellPlan`, your plan is in `plan.roh`; the envelope goes
+   to `def.bauen(kern, plan, { signal, cache, belegen })`. Per kind: valid, one body per part, volume and bounding box
+   against the formula, roles, `druckOben`; refusals arrive with a field; aborting before the build claims nothing; with
+   stages the outline; with part cache: other dimensions, other body; no underside beyond 45° except on the bed
+   (`druckPruefen` in `stapelboxen-test.ts` is a local function: copy it, without the finger-hole exception).
+3. **The real command:** play back every example from `beispiele` (number of objects, volume, bounding box), then change
+   parameters (`erzeuger.bearbeiten`), save and load, undo – the scaffolding for this (`bedienen`, `warte`) is in
+   `vase-test.ts`. Time limits only via `zeitGrenze(ms)` from `./zeitbudget.ts`, even where a model still compares
+   fixed milliseconds (`formwerk-tests`).
 
-`npm run typecheck` prüft `src`, `scripts` und `e2e`, aber nicht `plugins/*/plugin.js`: Tippfehler in `kern.*`-Aufrufen
-findet erst der Test.
+`npm run typecheck` checks `src`, `scripts` and `e2e`, but not `plugins/*/plugin.js`: typos in `kern.*` calls are found
+only by the test.
 
-## Eintragen und einreichen
-- `package.json`: `"test:<id>": "node scripts/<id>-test.ts && node scripts/<id>-test.ts --kern=nativ"` und
-  `npm run test:<id>` in die Kette `test:alle` (bei den anderen Plugins) – `test:ci` liest sie von dort.
-- E2E-Listen: `e2e/plugins-mitgeliefert.spec.ts` (`ERZEUGER`: je Erzeuger eine Zeile `{ plugin, suche, befehl, art, neu }`
-  mit Befehl `erzeuger.<id>.<art>` und Art `<id>--<art>`), `e2e/plugin-regal.spec.ts` (`"mitgeliefert:<id>:an"` in der
-  sortierten Liste), `e2e/erstwahl.spec.ts` (Liste `gesehen`).
-- `LIESMICH.md` (die in `formwerk/`): ein Unterpunkt bei „Mitgeliefert“ im obersten „Neu in …“. `docs/plugins.md`
-  (Repo-Wurzel), Abschnitt „Mitgelieferte Plugins“: eine Zeile in der Tabelle (Id, Inhalt, Arten, Befehle). Was offen
-  bleibt, gehört ins Issue. Paket, Regal und Erstwahl lesen den Ordner `plugins/` selbst.
-- Zwischendurch: `npm run test:ci -- --nur=<id>,grenze,plugin,regal,zelle,bruecke` (dein Test und die Wächter). Vor dem
-  PR: `npm run typecheck`, `npm run test:ci` und
+## Registering and submitting
+- `package.json`: `"test:<id>": "node scripts/<id>-test.ts && node scripts/<id>-test.ts --kern=nativ"` and
+  `npm run test:<id>` in the `test:alle` chain (with the other plugins) – `test:ci` reads them from there.
+- E2E lists: `e2e/plugins-mitgeliefert.spec.ts` (`ERZEUGER`: one line per generator `{ plugin, suche, befehl, art, neu }`
+  with command `erzeuger.<id>.<art>` and kind `<id>--<art>`), `e2e/plugin-regal.spec.ts` (`"mitgeliefert:<id>:an"` in the
+  sorted list), `e2e/erstwahl.spec.ts` (list `gesehen`).
+- `MANUAL.md` (the one in `formwerk/`): a sub-item under "Mitgeliefert" (Bundled) in the topmost "Neu in …" (New in …).
+  `docs/plugin-guide.md` (repo root), section "Mitgelieferte Plugins" (Bundled plugins): one line in the table (id,
+  content, kinds, commands). What stays open belongs in the issue. Package, shelf and first choice read the `plugins/`
+  folder themselves.
+- Along the way: `npm run test:ci -- --nur=<id>,grenze,plugin,regal,zelle,bruecke` (your test and the guards). Before
+  the PR: `npm run typecheck`, `npm run test:ci` and
   `npm run e2e -- e2e/plugins-mitgeliefert.spec.ts e2e/plugin-regal.spec.ts e2e/erstwahl.spec.ts`.
-- PR: ein Plugin je PR, `Ändert eine Vorgabe: nein` (rein zusätzlich). Im Text: Id, Arten, Parameter-Schlüssel und
-  Rollen als Liste (sie gelten nach dem Merge für immer), Quellen der Maße, was du selbst geprüft hast
-  (`formwerk-mitmachen`) und ein Bild von Dialog und Teil – nach Schritt 5 der Worker-Anweisung: vorübergehend zwei
-  `screenshot`-Zeilen in `e2e/plugins-mitgeliefert.spec.ts`, bei offenem Dialog und vor `Control+z`.
+- PR: one plugin per PR, `Ändert eine Vorgabe: nein` (purely additive). In the text: id, kinds, parameter keys and roles
+  as a list (they apply forever after the merge), sources of the dimensions, what you checked yourself
+  (`formwerk-mitmachen`) and a picture of the dialog and part – following step 5 of the worker instructions: temporarily
+  two `screenshot` lines in `e2e/plugins-mitgeliefert.spec.ts`, with the dialog open and before `Control+z`.

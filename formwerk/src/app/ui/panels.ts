@@ -10,6 +10,7 @@
 //   Die Werkbank hat keine Panels (alles schwebt dort als Insel).
 
 import { type Anordnung, ANORDNUNGEN, type Element, type Raster } from "./leisten.ts";
+import { tr } from "../../sprache/sprache.ts";
 
 export type PanelAnordnung = Exclude<Anordnung, "werkbank">;
 export type PanelId = "werkzeuge" | "szene" | "rezepte" | "eigenschaften" | "teil" | "befehl" | "verlauf" | "messen";
@@ -32,28 +33,28 @@ const def = (id: PanelId, name: string, elemente: readonly Element[], rand: Rand
 // Reihenfolge = Standard-Reihenfolge im Dock
 export const PANELS: Readonly<Record<PanelAnordnung, readonly PanelDef[]>> = Object.freeze({
   werkstatt: [
-    def("szene", "Szene", ["szene"], "links", { fuellt: true }),
-    def("rezepte", "Rezepte", ["rezepte"], "links"),
-    def("eigenschaften", "Eigenschaften", ["rechte-spalte", "export"], "rechts", { fuellt: true }),
-    def("messen", "Messen", ["messen"], "rechts"), // 1.1: Messwert und Maße; ohne Inhalt kein Platz (Panels.tsx)
-    def("verlauf", "Verlauf", ["verlauf"], "unten"),
+    def("szene", tr("Szene"), ["szene"], "links", { fuellt: true }),
+    def("rezepte", tr("Rezepte"), ["rezepte"], "links"),
+    def("eigenschaften", tr("Eigenschaften"), ["rechte-spalte", "export"], "rechts", { fuellt: true }),
+    def("messen", tr("Messen"), ["messen"], "rechts"), // 1.1: Messwert und Maße; ohne Inhalt kein Platz (Panels.tsx)
+    def("verlauf", tr("Verlauf"), ["verlauf"], "unten"),
   ],
   klassisch: [
-    def("werkzeuge", "Werkzeuge", ["werkzeuge"], "links"),
-    def("szene", "Szene", ["outliner"], "links", { fuellt: true }),
-    def("rezepte", "Rezepte", ["rezepte"], "links"),
-    def("eigenschaften", "Eigenschaften", ["rechte-spalte"], "rechts", { fuellt: true }),
-    def("messen", "Messen", ["messen"], "rechts"),
-    def("verlauf", "Verlauf", ["verlauf"], "unten", { offen: false }),
+    def("werkzeuge", tr("Werkzeuge"), ["werkzeuge"], "links"),
+    def("szene", tr("Szene"), ["outliner"], "links", { fuellt: true }),
+    def("rezepte", tr("Rezepte"), ["rezepte"], "links"),
+    def("eigenschaften", tr("Eigenschaften"), ["rechte-spalte"], "rechts", { fuellt: true }),
+    def("messen", tr("Messen"), ["messen"], "rechts"),
+    def("verlauf", tr("Verlauf"), ["verlauf"], "unten", { offen: false }),
   ],
   gefuehrt: [
-    def("werkzeuge", "Werkzeuge", ["naechster-schritt", "tun", "fertige-teile"], "links"),
-    def("rezepte", "Rezepte", ["rezepte"], "links"),
-    def("szene", "Deine Teile", ["szene"], "links", { fuellt: true }),
-    def("teil", "Dein Teil", ["dein-teil", "hinweise"], "rechts"),
-    def("befehl", "Einstellungen", ["befehl-panel", "export"], "rechts"), // Seitenfelder laufender Befehle und der Speichern-Knopf; ohne fuellt, sonst steht eine leere Fläche über dem Knopf
-    def("messen", "Messen", ["messen"], "rechts"),
-    def("verlauf", "Verlauf", ["verlauf"], "unten", { offen: false }),
+    def("werkzeuge", tr("Werkzeuge"), ["naechster-schritt", "tun", "fertige-teile"], "links"),
+    def("rezepte", tr("Rezepte"), ["rezepte"], "links"),
+    def("szene", tr("Deine Teile"), ["szene"], "links", { fuellt: true }),
+    def("teil", tr("Dein Teil"), ["dein-teil", "hinweise"], "rechts"),
+    def("befehl", tr("Einstellungen"), ["befehl-panel", "export"], "rechts"), // Seitenfelder laufender Befehle und der Speichern-Knopf; ohne fuellt, sonst steht eine leere Fläche über dem Knopf
+    def("messen", tr("Messen"), ["messen"], "rechts"),
+    def("verlauf", tr("Verlauf"), ["verlauf"], "unten", { offen: false }),
   ],
 });
 
@@ -423,9 +424,9 @@ export function rasterMitPanels(r: Raster, w: Wirksam): { spalten: string; zeile
   } else if (w.unten > 0) {
     const hi = flaechen.findIndex((z) => z.split(" ").includes("ansicht"));
     zeilen.splice(hi + 1, 0, `${w.unten}px`);
-    flaechen.splice(hi + 1, 0, "verlauf verlauf verlauf");
+    flaechen.splice(hi + 1, 0, tr("verlauf verlauf verlauf"));
   }
-  return { spalten: `${w.links}px minmax(0, 1fr) ${w.rechts}px`, zeilen: zeilen.join(" "), flaechen };
+  return { spalten: `${w.links}px minmax(0, 1fr) ${w.rechts}px`, zeilen: zeilen.join(" "), flaechen }; // sprache: fest
 }
 
 // ── Andock-Ziel beim Ziehen ─────────────────────────────────────────────────────────────────────────────────

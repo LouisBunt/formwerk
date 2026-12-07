@@ -9,11 +9,12 @@ import type { Handle, Info, Matrix4, Vec3 } from "../kern2/protokoll.ts";
 import type { NetzDaten, SzObjekt } from "../szene/szene.ts";
 import { anwenden } from "../werkzeuge/mathe.ts";
 import { IMPORT_ENDUNGEN } from "./formate.ts";
+import { gebiet, tr } from "../sprache/sprache.ts";
 
 export const NAME_MAX = 180; // Objektnamen dürfen 200 Zeichen haben – Platz für „ 123“
 
 export const fehler = (text: string, code = "ungueltige_eingabe") => Object.assign(new Error(text), { code });
-export const zahl = (v: number, stellen = 1) => v.toLocaleString("de-DE", { maximumFractionDigits: stellen });
+export const zahl = (v: number, stellen = 1) => v.toLocaleString(gebiet(), { maximumFractionDigits: stellen });
 export const r6 = (v: number) => Math.round(v * 1e6) / 1e6;
 export const groesse = (bytes: number) => (bytes < 1024 * 1024 ? `${zahl(Math.max(1, bytes / 1024), 0)} kB` : `${zahl(bytes / 1024 / 1024)} MB`);
 
@@ -22,7 +23,7 @@ export function importName(datei: string): string {
   const name = datei.split(/[\\/]/).pop() ?? "";
   const i = name.lastIndexOf(".");
   const ohne = i >= 0 && IMPORT_ENDUNGEN.includes(name.slice(i).toLowerCase()) ? name.slice(0, i) : name;
-  return ohne.trim().slice(0, NAME_MAX) || "Import";
+  return ohne.trim().slice(0, NAME_MAX) || tr("Import");
 }
 
 // Ein Teil: der Dateiname (belegt → „Name 2“, „Name 3“ …); mehrere: „Name 1“, „Name 2“ … an belegten vorbei
@@ -43,21 +44,21 @@ export function importNamen(belegt: Iterable<string>, basis: string, anzahl: num
 // STEP (ISO 10303-21) beginnt mit „ISO-10303-21;“ (davor allenfalls BOM, Leerraum, Kommentar) – gesucht wird in den
 // ersten 4 KB. Gezippte STEP-Dateien (.stpZ, AP242-Container) liest der Kern nicht: gleich verständlich ablehnen.
 export function stepKopfPruefen(name: string, daten: Uint8Array): void {
-  if (daten.byteLength === 0) throw fehler(`„${name}“ ist leer`);
-  if ((daten[0] === 0x50 && daten[1] === 0x4b) || (daten[0] === 0x1f && daten[1] === 0x8b)) throw fehler(`„${name}“ ist gepackt (ZIP/GZIP) – erst entpacken, dann importieren`);
+  if (daten.byteLength === 0) throw fehler(tr`„${name}“ ist leer`);
+  if ((daten[0] === 0x50 && daten[1] === 0x4b) || (daten[0] === 0x1f && daten[1] === 0x8b)) throw fehler(tr`„${name}“ ist gepackt (ZIP/GZIP) – erst entpacken, dann importieren`);
   const kopf = new TextDecoder("utf-8").decode(daten.subarray(0, 4096));
-  if (!kopf.includes("ISO-10303-21")) throw fehler(`„${name}“ ist keine STEP-Datei – der Kopf „ISO-10303-21“ fehlt`);
+  if (!kopf.includes("ISO-10303-21")) throw fehler(tr`„${name}“ ist keine STEP-Datei – der Kopf „ISO-10303-21“ fehlt`);
 }
 // IGES: 80-spaltige Sätze, Spalte 73 = Abschnitt (S Start, G Global …)
 export function igesKopfPruefen(name: string, daten: Uint8Array): void {
-  if (daten.byteLength === 0) throw fehler(`„${name}“ ist leer`);
+  if (daten.byteLength === 0) throw fehler(tr`„${name}“ ist leer`);
   const zeile = new TextDecoder("latin1").decode(daten.subarray(0, 200)).split(/\r?\n/, 1)[0];
-  if (zeile.length < 73 || !"SGF".includes(zeile[72]) || zeile[72] === "") throw fehler(`„${name}“ ist keine IGES-Datei – Spalte 73 der ersten Zeile muss „S“ sein`);
+  if (zeile.length < 73 || !"SGF".includes(zeile[72]) || zeile[72] === "") throw fehler(tr`„${name}“ ist keine IGES-Datei – Spalte 73 der ersten Zeile muss „S“ sein`);
 }
 // BREP: „CASCADE Topology“ im Kopf (Text: BRepTools, binär: BinTools „Open CASCADE Topology“)
 export function brepKopfPruefen(name: string, daten: Uint8Array): void {
-  if (daten.byteLength === 0) throw fehler(`„${name}“ ist leer`);
-  if (!new TextDecoder("latin1").decode(daten.subarray(0, 4096)).includes("CASCADE Topology")) throw fehler(`„${name}“ ist keine BREP-Datei – die Kennung „CASCADE Topology“ fehlt`);
+  if (daten.byteLength === 0) throw fehler(tr`„${name}“ ist leer`);
+  if (!new TextDecoder("latin1").decode(daten.subarray(0, 4096)).includes("CASCADE Topology")) throw fehler(tr`„${name}“ ist keine BREP-Datei – die Kennung „CASCADE Topology“ fehlt`);
 }
 
 // Hüllquader einer lokalen Box nach der Platzierung (alle 8 Ecken – auch gedreht korrekt)
@@ -158,7 +159,7 @@ function fehlendeMelden(name: string, neu: readonly { id: string; handle: Handle
     return o?.art === "koerper" && o.handle === x.handle && o.sichtbar;
   });
   const fehlen = pruefbar.filter((x) => !da.has(x.id)).length;
-  if (fehlen) meldung.value = { text: `„${name}“: ${fehlen} von ${pruefbar.length} Körpern nicht darstellbar – der Kern konnte sie nicht vernetzen`, art: "fehler" };
+  if (fehlen) meldung.value = { text: tr`„${name}“: ${fehlen} von ${pruefbar.length} Körpern nicht darstellbar – der Kern konnte sie nicht vernetzen`, art: "fehler" };
 }
 
 // Abbruch über ein zweites Signal (Fern-Client weg, Zeitlimit): wie Esc, nur mit dessen Grund

@@ -41,6 +41,7 @@ const Tast = await import("../src/app/tastatur.ts");
 const M = await import("../src/app/ui/Menue.tsx");
 const St = await import("../src/app/ui/Startfenster.tsx");
 const Ei = await import("../src/app/ui/Einstellungen.tsx");
+const Pm = await import("../src/app/ui/ParameterFenster.tsx");
 const { Titelleiste } = await import("../src/app/ui/Kopf.tsx");
 const { App2 } = await import("../src/app/ui/App2.tsx");
 const { zeigerBewegt } = await import("../src/app/ui/Befehlssuche.tsx");
@@ -371,7 +372,8 @@ await test("SSR Titelleiste: Menüleiste mit vier Menüen, Schnellknöpfe, offen
   Tast.menueOffen.value = 0;
   h = render(<Titelleiste />);
   assert.match(h, /data-testid="menue-liste-datei"/);
-  for (const name of ["Neu …", "Öffnen …", "Zuletzt geöffnet", "Speichern", "Speichern unter …", "Importieren …", "Exportieren …", "Einstellungen …", "Beenden"]) assert.ok(h.includes(name), name);
+  for (const name of ["Neu …", "Meine Projekte …", "Öffnen …", "Zuletzt geöffnet", "Speichern", "Speichern unter …", "Importieren …", "Exportieren …", "Einstellungen …", "Beenden"]) assert.ok(h.includes(name), name);
+  assert.match(h, /data-testid="menue-eintrag-datei\.projekte"/);
   const zeile = (id: string) => h.slice(h.indexOf(`data-testid="menue-eintrag-${id}"`), h.indexOf("</button>", h.indexOf(`data-testid="menue-eintrag-${id}"`)));
   assert.match(zeile("datei.speichern"), /Strg\+S/);
   assert.match(zeile("datei.importieren"), /Strg\+I/);
@@ -385,7 +387,8 @@ await test("SSR Titelleiste: Menüleiste mit vier Menüen, Schnellknöpfe, offen
   zuruecksetzen();
   Tast.menueOffen.value = 1;
   h = render(<Titelleiste />);
-  for (const name of ["Rückgängig", "Wiederholen", "Duplizieren", "Löschen", "Alles auswählen", "Auswahl aufheben", "Befehlssuche …"]) assert.ok(h.includes(name), name);
+  for (const name of ["Rückgängig", "Wiederholen", "Duplizieren", "Löschen", "Alles auswählen", "Auswahl aufheben", "Befehlssuche …", "Parameter …"]) assert.ok(h.includes(name), name);
+  assert.match(h, /data-testid="menue-eintrag-app\.parameter"/);
   Tast.menueOffen.value = 2;
   h = render(<Titelleiste />);
   for (const name of ["Standardansichten", "Orthografisch", "Alles zeigen", "Auswahl zeigen", "Raster", "Leistungs-HUD", "Vollbild"]) assert.ok(h.includes(name), name);
@@ -412,8 +415,21 @@ await test("SSR Startfenster: Vorlagen, Öffnen/Importieren, Zuletzt-Hinweis, Zi
   assert.match(h, /Halter/);
   assert.match(h, /4 Objekte/);
   assert.match(h, /schließen/, "beim Start: Esc schließt nur");
+  assert.match(h, /data-testid="start-zurueck"/);
+  // Über Datei → Meine Projekte …: zeigt „Zurück zum Projekt“ und markiert das offene Projekt
+  P.projektPfad.value = "/tmp/mein-projekt.3mf";
+  E.einstellen("zuletztGeoeffnet", [{ pfad: "/tmp/mein-projekt.3mf", name: "Mein Projekt", zeit: "2026-10-22T10:00:00.000Z" }]);
+  Tast.projekteZeigen();
+  assert.equal(Tast.startfensterOffen.value, "projekte");
+  h = render(<St.Startfenster />);
+  assert.match(h, /Zurück zum Projekt/);
+  assert.match(h, /zurück zum Projekt/);
+  assert.match(h, /class="s-karte offen"/);
+  assert.match(h, /class="s-offen">Offen</);
+  P.projektPfad.value = null;
   P.wiederherstellung.value = null;
   Tast.startfensterOffen.value = null;
+  zuruecksetzen();
 });
 await test("SSR Einstellungen: drei Bereiche, Felder je Bereich, Tastenkürzel-Tabelle mit eigener Taste", () => {
   assert.equal(render(<Ei.EinstellungenFenster />), "");
@@ -422,10 +438,13 @@ await test("SSR Einstellungen: drei Bereiche, Felder je Bereich, Tastenkürzel-T
   for (const id of ["einst-bereich-allgemein", "einst-bereich-aussehen", "einst-bereich-tasten", "einst-einheit-mm", "einst-einheit-zoll", "einst-raster", "einst-autosave", "einst-autosaveMinuten", "einst-sicherungen", "einst-zuletztAnzahl", "einst-startfenster", "einst-reset-allgemein"])
     assert.match(h, new RegExp(`data-testid="${id}"`), id);
   assert.match(h, /class="rahmen-fenster einstellungen"/, "Tasten im Fenster gehören dem Fenster");
+  assert.match(h, /data-testid="einst-suche"/, "Globale Einstellungs-Suche im Fensterkopf");
   Tast.einstellungenOffen.value = "aussehen";
   h = render(<Ei.EinstellungenFenster />);
   for (const id of ["einst-farbwelt-lavendel", "einst-farbwelt-midnight", "einst-farbwelt-hell", "einst-farbwelt-orange", "einst-farbwelt-rot", "einst-akzent", "einst-hintergrund", "einst-speedlines", "einst-maus-formwerk", "einst-maus-blender", "einst-maus-fusion", "einst-maus-plasticity"])
     assert.match(h, new RegExp(`data-testid="${id}"`), id);
+  assert.match(h, /class="e-layout-bild"/, "Visuelle Anordnungsvorschau");
+  assert.match(h, /class="e-maus-bild"/, "Visuelle Maus-Vorschau");
   assert.match(h, /aria-checked="true"[^>]*data-testid="einst-maus-formwerk"/);
   Tast.einstellungenOffen.value = "tasten";
   E.tastenSetzen(T.tasteSetzen([], "datei.speichern", "global", "Strg+Umschalt+w"));
@@ -441,6 +460,35 @@ await test("SSR Einstellungen: drei Bereiche, Felder je Bereich, Tastenkürzel-T
   assert.equal(new Set(zeilen.map((z) => `${z.ebene}|${z.befehl}`)).size, zeilen.length);
   Tast.einstellungenOffen.value = null;
   zuruecksetzen();
+});
+await test("SSR ParameterFenster: leerer Hinweis, Variablen mit Ergebnis und Kreisbezug-Fehler", () => {
+  assert.equal(render(<Pm.ParameterFenster />), "", "zu");
+  Tast.parameterZeigen();
+  let h = render(<Pm.ParameterFenster />);
+  assert.match(h, /data-testid="parameter-fenster"/);
+  assert.match(h, /data-testid="param-leer"/);
+  assert.match(h, /data-testid="param-neu-name"/);
+  Z.laden({
+    szene: {
+      objekte: new Map(),
+      gruppen: [],
+      komponenten: [],
+      variablen: [
+        { name: "innen", ausdruck: "40" },
+        { name: "wand", ausdruck: "2,4" },
+        { name: "aussen", ausdruck: "innen + 2 * wand" },
+        { name: "x", ausdruck: "y + 1" },
+        { name: "y", ausdruck: "x + 1" },
+      ],
+    },
+    auswahl: { objekte: [], teile: [] },
+  });
+  h = render(<Pm.ParameterFenster />);
+  assert.match(h, /data-testid="param-zeile-aussen"/);
+  assert.match(h, /= 44,8/);
+  assert.match(h, /Kreisbezug/);
+  Tast.parameterOffen.value = false;
+  Z.laden({ szene: { objekte: new Map(), gruppen: [], komponenten: [], variablen: [] }, auswahl: { objekte: [], teile: [] } });
 });
 await test("SSR App2: Rahmen hängt drin, Statusleiste zeigt „Raster 1 cm“, Einheit und Fangschritt im Tooltip (druckerfrei)", () => {
   E.einstellen("einheit", "zoll");

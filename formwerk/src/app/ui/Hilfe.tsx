@@ -18,6 +18,7 @@ import { uebungStarten } from "../hilfe/uebung.ts";
 import { einstellungenZeigen, nutzerStarten } from "../tastatur.ts";
 import { anordnungAktiv } from "./anordnung.ts";
 import { tasteAnzeige } from "./ReglerPanel.tsx";
+import { tr } from "../../sprache/sprache.ts";
 
 // „?“-Knopf für die Köpfe der Anordnungen; Tooltip aus dem Katalog (hilfe.zeigen)
 export function HilfeKnopf({ klasse = "", children = "?" }: { klasse?: string; children?: ComponentChildren }) {
@@ -29,7 +30,7 @@ export function HilfeKnopf({ klasse = "", children = "?" }: { klasse?: string; c
       data-testid="hilfe-knopf"
       data-befehl="hilfe.zeigen"
       data-hilfe-knopf
-      aria-label="Hilfe"
+      aria-label={tr("Hilfe")}
       aria-expanded={offen}
       onClick={() => (offen ? hilfeSchliessen() : hilfeZeigen())}
     >
@@ -79,7 +80,7 @@ function Eintrag({ e, an }: { e: HilfeEintrag; an: boolean }) {
       )}
       {e.schritte && (
         <div class="h-anleitung" data-testid={`hilfe-anleitung-${e.befehl}`}>
-          <span class="h-anleitung-titel">So geht's in „Geführt“:</span>
+          <span class="h-anleitung-titel">{tr("So geht's in „Geführt“:")}</span>
           <ol class="h-schritte">
             {e.schritte.map((t, i) => (
               <li key={i}>
@@ -87,26 +88,26 @@ function Eintrag({ e, an }: { e: HilfeEintrag; an: boolean }) {
               </li>
             ))}
           </ol>
-          {e.beispiel && <p class="h-beispiel">Beispiel: {e.beispiel}</p>}
+          {e.beispiel && <p class="h-beispiel">{tr("Beispiel:")} {e.beispiel}</p>}
         </div>
       )}
       {(e.bald || startbar || e.aktion) && (
         <div class="h-aktionen">
-          {e.bald && <span class="h-bald">kommt bald</span>}
+          {e.bald && <span class="h-bald">{tr("kommt bald")}</span>}
           {startbar && !laufend && (
             <button type="button" class="h-klein" data-testid={`hilfe-starten-${b!.id}`} onClick={() => (hilfeSchliessen(), void nutzerStarten(b!.id))}>
-              Starten
+              {tr("Starten")}
             </button>
           )}
-          {laufend && <span class="h-laeuft">läuft gerade</span>}
+          {laufend && <span class="h-laeuft">{tr("läuft gerade")}</span>}
           {e.aktion === "tour" && (
             <button type="button" class="primaer h-klein" data-testid="hilfe-tour" onClick={() => tourStarten()}>
-              Einführung starten
+              {tr("Einführung starten")}
             </button>
           )}
           {e.aktion === "uebung" && (
             <button type="button" class="primaer h-klein" data-testid="hilfe-uebung" onClick={() => (hilfeSchliessen(), uebungStarten())}>
-              Übung starten
+              {tr("Übung starten")}
             </button>
           )}
         </div>
@@ -169,7 +170,7 @@ export function HilfeFenster() {
     <div
       class="rahmen-fenster hilfe-fenster"
       role="dialog"
-      aria-label="Hilfe"
+      aria-label={tr("Hilfe")}
       tabIndex={-1}
       data-testid="hilfe-fenster"
       data-abschnitt={abschnitt}
@@ -182,8 +183,8 @@ export function HilfeFenster() {
       }}
     >
       <header class="h-fenster-kopf">
-        <span class="h-fenster-titel">Hilfe</span>
-        <button type="button" class="e-zu" onClick={hilfeSchliessen} aria-label="Hilfe schließen" data-tip="Schließen (Esc)" data-testid="hilfe-zu">
+        <span class="h-fenster-titel">{tr("Hilfe")}</span>
+        <button type="button" class="e-zu" onClick={hilfeSchliessen} aria-label={tr("Hilfe schließen")} data-tip={tr("Schließen (Esc)")} data-testid="hilfe-zu">
           ✕
         </button>
       </header>
@@ -192,14 +193,14 @@ export function HilfeFenster() {
         <input
           ref={eingabe}
           type="search"
-          placeholder="Hilfe durchsuchen … (z. B. Loch, exportieren, Strg)"
-          aria-label="Hilfe durchsuchen"
+          placeholder={tr("Hilfe durchsuchen … (z. B. Loch, exportieren, Strg)")}
+          aria-label={tr("Hilfe durchsuchen")}
           data-testid="hilfe-suche"
           value={suche}
           onInput={(e) => setSuche((e.currentTarget as HTMLInputElement).value)}
         />
       </label>
-      <nav class="h-abschnitte" role="tablist" aria-label="Abschnitte">
+      <nav class="h-abschnitte" role="tablist" aria-label={tr("Abschnitte")}>
         {ABSCHNITTE.map((a) => (
           <button
             key={a.id}
@@ -215,12 +216,12 @@ export function HilfeFenster() {
         ))}
       </nav>
       <div class="h-liste" ref={liste} data-testid="hilfe-liste">
-        {q && <div class="h-treffer" data-testid="hilfe-treffer">{sichtbar.length === 0 ? `Nichts zu „${q}“ gefunden – andere Worte oder die Befehlssuche probieren.` : `${sichtbar.length} Treffer`}</div>}
+        {q && <div class="h-treffer" data-testid="hilfe-treffer">{sichtbar.length === 0 ? tr`Nichts zu „${q}“ gefunden – andere Worte oder die Befehlssuche probieren.` : tr`${sichtbar.length} Treffer`}</div>}
         {!q && abschnitt === "tasten" && (
           <p class="h-hinweis">
-            So sind die Tasten gerade belegt.{" "}
+            {tr("So sind die Tasten gerade belegt.")}{" "}
             <button type="button" class="h-link" data-testid="hilfe-tasten-aendern" onClick={() => (hilfeSchliessen(), einstellungenZeigen("tasten"))}>
-              In den Einstellungen ändern …
+              {tr("In den Einstellungen ändern …")}
             </button>
           </p>
         )}
@@ -229,9 +230,9 @@ export function HilfeFenster() {
       <footer class="h-fuss">
         {(() => {
           const t = tastenFuer(bel, "hilfe.zeigen")[0];
-          return t ? <><kbd>{tasteAnzeige(t)}</kbd> öffnet die Hilfe zum laufenden Werkzeug · </> : null;
+          return t ? <><kbd>{tasteAnzeige(t)}</kbd> {tr("öffnet die Hilfe zum laufenden Werkzeug ·")} </> : null;
         })()}
-        <kbd>Esc</kbd> schließt
+        <kbd>{tr("Esc")}</kbd> {tr("schließt")}
       </footer>
     </div>
   );

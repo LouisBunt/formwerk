@@ -47,20 +47,21 @@ import {
 import { type FlaechenStueck, kegelAusgleich, mitFesterAchse, NormalenStreuung, radialNeu } from "./kegel.ts";
 import { torusAusgleich } from "./torus.ts";
 import { inGefuehrt } from "../befehle/fassung.ts";
+import { gebiet, tr } from "../sprache/sprache.ts";
 
 // Werkstatt, Werkbank und Klassisch behalten ihre Wörter („Netz“), „Geführt“ sagt „STL-Teil“ (befehle/fassung.ts). Die
 // Werkstatt-Texte stehen hier gesammelt – der Wächter für die Alltagssprache liest diese Konstante nicht. Die Analyse
 // läuft im Netz-Worker: die Anordnung kommt dort mit der Anfrage.
 const WERKSTATT_TEXTE = {
-  keineDreiecke: "Das Netz hat keine Dreiecke",
-  zuViele: (n: string, grenze: string, start: string, max: string) => `Das Netz hat ${n} Dreiecke – die Umwandlung nimmt höchstens ${grenze} (Startwert ${start}, bis ${max} einstellbar); vorher vereinfachen oder zerlegen`,
-  unendlich: "Das Netz hat Punkte ohne endliche Koordinaten",
-  entartet: "Das Netz hat entartete Dreiecke (doppelter Punkt) – erst „Netz reparieren“",
-  offen: (teile: string) => `Das Netz ist nicht geschlossen (${teile}) – erst „Netz reparieren“, dann umwandeln`,
-  faecher: "Das Netz berührt sich in einem Punkt (mehrere Fächer an einer Ecke) – erst „Netz reparieren“ oder die Teile trennen",
-  pruefen: "Netz prüfen",
-  schalen: (n: number) => `Das Netz besteht aus ${n} Schalen (Teile oder Hohlräume)`,
-  grob: "Rundung daneben nicht erkannt (zu grob vernetzt oder nicht kreisrund) – feineres Netz ab etwa 8 Reihen je Viertelkreis",
+  keineDreiecke: tr("Das Netz hat keine Dreiecke"),
+  zuViele: (n: string, grenze: string, start: string, max: string) => tr`Das Netz hat ${n} Dreiecke – die Umwandlung nimmt höchstens ${grenze} (Startwert ${start}, bis ${max} einstellbar); vorher vereinfachen oder zerlegen`,
+  unendlich: tr("Das Netz hat Punkte ohne endliche Koordinaten"),
+  entartet: tr("Das Netz hat entartete Dreiecke (doppelter Punkt) – erst „Netz reparieren“"),
+  offen: (teile: string) => tr`Das Netz ist nicht geschlossen (${teile}) – erst „Netz reparieren“, dann umwandeln`,
+  faecher: tr("Das Netz berührt sich in einem Punkt (mehrere Fächer an einer Ecke) – erst „Netz reparieren“ oder die Teile trennen"),
+  pruefen: tr("Netz prüfen"),
+  schalen: (n: number) => tr`Das Netz besteht aus ${n} Schalen (Teile oder Hohlräume)`,
+  grob: tr("Rundung daneben nicht erkannt (zu grob vernetzt oder nicht kreisrund) – feineres Netz ab etwa 8 Reihen je Viertelkreis"),
 } as const;
 
 export type RegionArt = "eben" | "zylinder" | "kegel" | "torus" | "facettiert";
@@ -179,24 +180,24 @@ export type { DrehG, V3 } from "./geometrie.ts";
 // ── 1. Topologie ────────────────────────────────────────────────────────────────────────────────────────────
 export function topologie(netz: NetzDaten, maxDreiecke: number = UMWANDELN_START.maxDreiecke): Topologie {
   const nT = netz.indizes.length / 3, nP = netz.positionen.length / 3;
-  if (!Number.isInteger(nT) || !Number.isInteger(nP) || nT === 0) throw new NetzFehler("leer", inGefuehrt() ? "Das STL-Teil hat keine Dreiecke" : WERKSTATT_TEXTE.keineDreiecke, { reparierbar: false });
+  if (!Number.isInteger(nT) || !Number.isInteger(nP) || nT === 0) throw new NetzFehler("leer", inGefuehrt() ? tr("Das STL-Teil hat keine Dreiecke") : WERKSTATT_TEXTE.keineDreiecke, { reparierbar: false });
   // NaN (z. B. aus einem Skript) machte jeden Vergleich falsch und höbe die Grenze auf
   if (typeof maxDreiecke !== "number" || Number.isNaN(maxDreiecke))
-    throw new NetzFehler("ungueltig", `Grenze Dreiecke ${String(maxDreiecke)} geht nicht (1 … ${DREIECKE_MAX.toLocaleString("de-DE")})`, { reparierbar: false });
+    throw new NetzFehler("ungueltig", tr`Grenze Dreiecke ${String(maxDreiecke)} geht nicht (1 … ${DREIECKE_MAX.toLocaleString(gebiet())})`, { reparierbar: false });
   const grenze = Math.min(DREIECKE_MAX, Math.max(1, Math.floor(maxDreiecke)));
   if (nT > grenze)
     throw new NetzFehler(
       "zu-gross",
       inGefuehrt()
-        ? `Das STL-Teil hat ${nT.toLocaleString("de-DE")} Dreiecke – die Umwandlung nimmt höchstens ${grenze.toLocaleString("de-DE")} (Startwert ${UMWANDELN_START.maxDreiecke.toLocaleString("de-DE")}, bis ${DREIECKE_MAX.toLocaleString("de-DE")} einstellbar); vorher vereinfachen oder zerlegen`
-        : WERKSTATT_TEXTE.zuViele(nT.toLocaleString("de-DE"), grenze.toLocaleString("de-DE"), UMWANDELN_START.maxDreiecke.toLocaleString("de-DE"), DREIECKE_MAX.toLocaleString("de-DE")),
+        ? tr`Das STL-Teil hat ${nT.toLocaleString(gebiet())} Dreiecke – die Umwandlung nimmt höchstens ${grenze.toLocaleString(gebiet())} (Startwert ${UMWANDELN_START.maxDreiecke.toLocaleString(gebiet())}, bis ${DREIECKE_MAX.toLocaleString(gebiet())} einstellbar); vorher vereinfachen oder zerlegen`
+        : WERKSTATT_TEXTE.zuViele(nT.toLocaleString(gebiet()), grenze.toLocaleString(gebiet()), UMWANDELN_START.maxDreiecke.toLocaleString(gebiet()), DREIECKE_MAX.toLocaleString(gebiet())),
       { reparierbar: false },
     );
   const P = Float64Array.from(netz.positionen), T = netz.indizes;
-  for (let i = 0; i < T.length; i++) if (T[i] >= nP) throw new NetzFehler("ungueltig", "Ein Dreieck zeigt auf einen fehlenden Punkt", { reparierbar: true });
+  for (let i = 0; i < T.length; i++) if (T[i] >= nP) throw new NetzFehler("ungueltig", tr("Ein Dreieck zeigt auf einen fehlenden Punkt"), { reparierbar: true });
   let gross = 0;
   for (let i = 0; i < P.length; i++) {
-    if (!Number.isFinite(P[i])) throw new NetzFehler("ungueltig", inGefuehrt() ? "Das STL-Teil hat Punkte ohne endliche Koordinaten" : WERKSTATT_TEXTE.unendlich, { reparierbar: true });
+    if (!Number.isFinite(P[i])) throw new NetzFehler("ungueltig", inGefuehrt() ? tr("Das STL-Teil hat Punkte ohne endliche Koordinaten") : WERKSTATT_TEXTE.unendlich, { reparierbar: true });
     gross = Math.max(gross, Math.abs(P[i]));
   }
   const zwilling = new Int32Array(3 * nT).fill(-1);
@@ -205,7 +206,7 @@ export function topologie(netz: NetzDaten, maxDreiecke: number = UMWANDELN_START
   for (let h = 0; h < 3 * nT; h++) {
     const t = (h / 3) | 0, k = h % 3;
     const a = T[h], b = T[3 * t + ((k + 1) % 3)];
-    if (a === b) throw new NetzFehler("nicht-manifold", inGefuehrt() ? "Das STL-Teil hat entartete Dreiecke (doppelter Punkt) – erst das STL-Teil reparieren" : WERKSTATT_TEXTE.entartet, { reparierbar: true });
+    if (a === b) throw new NetzFehler("nicht-manifold", inGefuehrt() ? tr("Das STL-Teil hat entartete Dreiecke (doppelter Punkt) – erst das STL-Teil reparieren") : WERKSTATT_TEXTE.entartet, { reparierbar: true });
     const s = a * nP + b;
     if (kanten.has(s)) doppelt++;
     else kanten.set(s, h);
@@ -219,8 +220,8 @@ export function topologie(netz: NetzDaten, maxDreiecke: number = UMWANDELN_START
     else zwilling[h] = z;
   }
   if (offen || doppelt) {
-    const teile = [offen && `${offen.toLocaleString("de-DE")} offene Kanten`, doppelt && `${doppelt.toLocaleString("de-DE")} mehrfache/gleichsinnige Kanten`].filter(Boolean).join(", ");
-    throw new NetzFehler("nicht-manifold", inGefuehrt() ? `Das STL-Teil ist nicht geschlossen (${teile}) – erst das STL-Teil reparieren, dann umwandeln` : WERKSTATT_TEXTE.offen(teile), { reparierbar: true });
+    const teile = [offen && tr`${offen.toLocaleString(gebiet())} offene Kanten`, doppelt && tr`${doppelt.toLocaleString(gebiet())} mehrfache/gleichsinnige Kanten`].filter(Boolean).join(", ");
+    throw new NetzFehler("nicht-manifold", inGefuehrt() ? tr`Das STL-Teil ist nicht geschlossen (${teile}) – erst das STL-Teil reparieren, dann umwandeln` : WERKSTATT_TEXTE.offen(teile), { reparierbar: true });
   }
   // Je Punkt genau ein Fächer
   const grad = new Int32Array(nP);
@@ -239,7 +240,7 @@ export function topologie(netz: NetzDaten, maxDreiecke: number = UMWANDELN_START
       n++;
     } while (h !== h0 && n <= grad[v]);
     if (n !== grad[v])
-      throw new NetzFehler("nicht-manifold", inGefuehrt() ? "Das STL-Teil berührt sich in einem Punkt (mehrere Fächer an einer Ecke) – erst das STL-Teil reparieren oder die Teile trennen" : WERKSTATT_TEXTE.faecher, { reparierbar: true });
+      throw new NetzFehler("nicht-manifold", inGefuehrt() ? tr("Das STL-Teil berührt sich in einem Punkt (mehrere Fächer an einer Ecke) – erst das STL-Teil reparieren oder die Teile trennen") : WERKSTATT_TEXTE.faecher, { reparierbar: true });
   }
   // Normalen, Flächen, Höhen
   const N = new Float64Array(3 * nT), A = new Float64Array(nT), H = new Float64Array(nT);
@@ -1162,9 +1163,9 @@ export function randSchleifen(topo: Topologie, region: Int32Array, r: number, dr
 export function netzAnalysieren(netz: NetzDaten, o: UmwandelnOptionen & { fortschritt?: Fortschritt } = {}): UmwandelnAnalyse {
   const toleranz = o.toleranz ?? UMWANDELN_START.toleranz;
   if (!(Number.isFinite(toleranz) && toleranz >= TOLERANZ_MIN && toleranz <= TOLERANZ_MAX))
-    throw new NetzFehler("ungueltig", `Toleranz ${toleranz} mm geht nicht (${TOLERANZ_MIN} … ${TOLERANZ_MAX})`, { reparierbar: false });
+    throw new NetzFehler("ungueltig", tr`Toleranz ${toleranz} mm geht nicht (${TOLERANZ_MIN} … ${TOLERANZ_MAX})`, { reparierbar: false });
   const melden = o.fortschritt ?? (() => {});
-  melden(0, inGefuehrt() ? "STL-Teil prüfen" : WERKSTATT_TEXTE.pruefen);
+  melden(0, inGefuehrt() ? tr("STL-Teil prüfen") : WERKSTATT_TEXTE.pruefen);
   const topo = topologie(netz, o.maxDreiecke ?? UMWANDELN_START.maxDreiecke);
   const { P, T } = topo;
   const nT = T.length / 3;
@@ -1172,7 +1173,7 @@ export function netzAnalysieren(netz: NetzDaten, o: UmwandelnOptionen & { fortsc
   for (let i = 0; i < P.length; i += 3)
     for (let a = 0; a < 3; a++) (min[a] = Math.min(min[a], P[i + a])), (max[a] = Math.max(max[a], P[i + a]));
   const diagonale = len(sub(max, min));
-  melden(0.05, "Ebenen suchen");
+  melden(0.05, tr("Ebenen suchen"));
   const gewachsen = stueckeWachsen(topo, toleranz);
   const { stueck, stuecke } = ebenenVereinen(topo, gewachsen.stueck, gewachsen.stuecke, toleranz);
   let nb = nachbarn(topo, stueck, stuecke.length);
@@ -1183,27 +1184,27 @@ export function netzAnalysieren(netz: NetzDaten, o: UmwandelnOptionen & { fortsc
   if (!o.nurEben) {
     // Tori zuerst: schmale Reihen einer Rundung passen sonst einzeln auf Zylinder (am Übergang zum Bolzen) oder
     // Kegelstümpfe; ein Zylinder oder Kegel passt nie auf einen Torus (gerader Meridian)
-    melden(0.15, "Rundungen suchen");
-    const tor = torusSuchen(topo, stuecke, stueck, nb, toleranz, diagonale, (x) => melden(0.15 + 0.15 * x, "Rundungen suchen"));
+    melden(0.15, tr("Rundungen suchen"));
+    const tor = torusSuchen(topo, stuecke, stueck, nb, toleranz, diagonale, (x) => melden(0.15 + 0.15 * x, tr("Rundungen suchen")));
     // die Torus-Suche kann Dreiecke aus Ebenen abspalten (neue Stücke): Nachbarschaft neu
     if (tor.mengen.length) nb = nachbarn(topo, stueck, stuecke.length);
     const belegt = new Int32Array(stuecke.length).fill(-1);
     tor.mengen.forEach((m) => m.forEach((s) => (belegt[s] = 0)));
     // Zylinder vor Kegeln: auf einen Zylinder passt kein Kegel genauer als er selbst; umgekehrt passt ein schmales
     // Kegelband (Fase) über einen Teil des Umfangs auch auf einen schrägen Zylinder – das fängt kegelband() ab
-    melden(0.3, "Zylinder suchen");
-    const zyl = zylinderSuchen(topo, stuecke, nb, toleranz, diagonale, (x) => melden(0.3 + 0.35 * x, "Zylinder suchen"), belegt);
+    melden(0.3, tr("Zylinder suchen"));
+    const zyl = zylinderSuchen(topo, stuecke, nb, toleranz, diagonale, (x) => melden(0.3 + 0.35 * x, tr("Zylinder suchen")), belegt);
     zyl.mengen.forEach((m) => m.forEach((s) => (belegt[s] = 0)));
-    melden(0.65, "Kegel suchen");
-    const keg = kegelSuchen(topo, stuecke, nb, toleranz, diagonale, belegt, (x) => melden(0.65 + 0.2 * x, "Kegel suchen"));
+    melden(0.65, tr("Kegel suchen"));
+    const keg = kegelSuchen(topo, stuecke, nb, toleranz, diagonale, belegt, (x) => melden(0.65 + 0.2 * x, tr("Kegel suchen")));
     dreh = { mengen: [...zyl.mengen, ...tor.mengen, ...keg.mengen], fits: [...zyl.fits, ...tor.fits, ...keg.fits] };
     if (o.streng) {
       const lose = dreh.fits.map((f) => f.max > STRENG * toleranz);
-      if (lose.some(Boolean)) meldungen.push(`${lose.filter(Boolean).length} ungenaue Rundungen facettiert (Abweichung über ${STRENG * 100} % der Toleranz)`);
+      if (lose.some(Boolean)) meldungen.push(tr`${lose.filter(Boolean).length} ungenaue Rundungen facettiert (Abweichung über ${STRENG * 100} % der Toleranz)`);
       dreh = { mengen: dreh.mengen.filter((_, i) => !lose[i]), fits: dreh.fits.filter((_, i) => !lose[i]) };
     }
   }
-  melden(0.85, "Ränder prüfen");
+  melden(0.85, tr("Ränder prüfen"));
   const verworfen: Record<string, number> = {};
   let regionen: RegionIntern[] = [], region: Int32Array = new Int32Array(nT);
   if (dreh.mengen.length) {
@@ -1240,7 +1241,7 @@ export function netzAnalysieren(netz: NetzDaten, o: UmwandelnOptionen & { fortsc
     const nrRaus = new Set([...raus.keys()].map((r) => regionen[r].zylinderNr!));
     dreh = { mengen: dreh.mengen.filter((_, i) => !nrRaus.has(i)), fits: dreh.fits.filter((_, i) => !nrRaus.has(i)) };
   }
-  melden(0.95, "Flächen ordnen");
+  melden(0.95, tr("Flächen ordnen"));
   // Facettierte Stücke, die nicht exakt eben sind (z. B. zwei Dreiecke einer gekrümmten Fläche), zerfallen in einzelne
   // Dreiecke mit eigener Ebene: sonst zöge das Einrasten ihre Ecken auf den Schnitt fast paralleler Ebenen
   const exakt = Math.max(1e-6, 20 * topo.rauschen);
@@ -1269,8 +1270,8 @@ export function netzAnalysieren(netz: NetzDaten, o: UmwandelnOptionen & { fortsc
   }
   for (const [k, n] of Object.entries(verworfen)) {
     const [art, grund] = k.split("|");
-    const name = art === "kegel" ? "Kegel" : art === "torus" ? "Torus" : "Zylinder";
-    meldungen.push(`${n} ${name} ${n === 1 ? "bleibt" : "bleiben"} facettiert: ${grund}`);
+    const name = art === "kegel" ? tr("Kegel") : art === "torus" ? tr("Torus") : tr("Zylinder");
+    meldungen.push(tr`${n} ${name} ${n === 1 ? "bleibt" : "bleiben"} facettiert: ${grund}`);
   }
 
   // Anteile und Zahlen
@@ -1285,8 +1286,8 @@ export function netzAnalysieren(netz: NetzDaten, o: UmwandelnOptionen & { fortsc
     if (rg.kegel?.bohrung) zahlen.senkungen++;
   }
   const anteile = { eben: flaeche.eben / gesamt, zylinder: flaeche.zylinder / gesamt, kegel: flaeche.kegel / gesamt, torus: flaeche.torus / gesamt, facettiert: flaeche.facettiert / gesamt };
-  if (topo.teile > 1) meldungen.push(inGefuehrt() ? `Das STL-Teil besteht aus ${topo.teile} Schalen (Teile oder Hohlräume)` : WERKSTATT_TEXTE.schalen(topo.teile));
-  melden(1, "Analyse fertig");
+  if (topo.teile > 1) meldungen.push(inGefuehrt() ? tr`Das STL-Teil besteht aus ${topo.teile} Schalen (Teile oder Hohlräume)` : WERKSTATT_TEXTE.schalen(topo.teile));
+  melden(1, tr("Analyse fertig"));
   return { topo, region, regionen: regionen.map(({ zylinderNr: _, ...r }) => r), toleranz, nurEben: !!o.nurEben, meldungen, anteile, zahlen, volumen: netzVolumen(topo) };
 }
 
@@ -1509,14 +1510,14 @@ function drehRandPruefen(topo: Topologie, region: Int32Array, regionen: Region[]
       if (!k) alleKreis = false;
       if (!mantel && !k) {
         const n = regionen[q];
-        if (n.dreh && !gefallen(q)) return koaxialGleich(z, n.dreh) ? "Radien passen am Übergang nicht" : "zwei Rundungen schneiden sich";
+        if (n.dreh && !gefallen(q)) return koaxialGleich(z, n.dreh) ? tr("Radien passen am Übergang nicht") : tr("zwei Rundungen schneiden sich");
         // Flacher Knick über den Rand (≤ ZYL_KNICK): daneben liegt keine scharfe Kante, sondern eine Rundung (oder
         // flache Schräge), die nicht erkannt wurde – der Grund soll das sagen statt „Fase, Senkung …“ (grob vernetzte
         // Rundungen unter etwa 8 Reihen je Viertelkreis findet die Torus-Suche nicht)
         const ta = 3 * dreieckVon(h), tb = 3 * dreieckVon(zwilling[h]);
         const flach = topo.N[ta] * topo.N[tb] + topo.N[ta + 1] * topo.N[tb + 1] + topo.N[ta + 2] * topo.N[tb + 2] >= Math.cos(ZYL_KNICK);
-        if (flach) return inGefuehrt() ? "Rundung daneben nicht erkannt (zu grob in Dreiecke zerlegt oder nicht kreisrund) – besser sind etwa 8 Dreiecksreihen je Viertelkreis" : WERKSTATT_TEXTE.grob;
-        return z.form === "zylinder" ? "Rand nicht kreisförmig (Fase, Senkung oder schräger Anschnitt)" : "Rand nicht kreisförmig (schräger Anschnitt)";
+        if (flach) return inGefuehrt() ? tr("Rundung daneben nicht erkannt (zu grob in Dreiecke zerlegt oder nicht kreisrund) – besser sind etwa 8 Dreiecksreihen je Viertelkreis") : WERKSTATT_TEXTE.grob;
+        return z.form === "zylinder" ? tr("Rand nicht kreisförmig (Fase, Senkung oder schräger Anschnitt)") : tr("Rand nicht kreisförmig (schräger Anschnitt)");
       }
     }
     if (alleKreis) kreisSchleifen++;
@@ -1524,10 +1525,10 @@ function drehRandPruefen(topo: Topologie, region: Int32Array, regionen: Region[]
   // Ring (voller Umlauf) oder Teil? Entscheidet die Randtopologie, nicht die Winkellücke: ein Rand = Teilfläche
   // (auch 330° oder eine Welle mit flacher Abflachung), zwei reine Kreisränder = Ring
   // Torus nur als voller Ring (zwei Kreisränder): ein Teil hätte Meridian-Bögen als Rand
-  if (z.form === "torus") return schleifen.length === 2 && kreisSchleifen === 2 ? null : "Rundung nur als voller Ring";
+  if (z.form === "torus") return schleifen.length === 2 && kreisSchleifen === 2 ? null : tr("Rundung nur als voller Ring");
   if (schleifen.length === 1) return null;
   if (schleifen.length === 2 && kreisSchleifen === 2) return null;
-  return winkelLuecke(topo, regionen[r]) < Math.PI / 4 ? "voller Umlauf ohne zwei Kreisränder (Querbohrung?)" : "Rand mit Loch (Querbohrung?)";
+  return winkelLuecke(topo, regionen[r]) < Math.PI / 4 ? tr("voller Umlauf ohne zwei Kreisränder (Querbohrung?)") : tr("Rand mit Loch (Querbohrung?)");
 }
 
 // Größte Lücke der Punktwinkel um die Achse (Bogenmaß): klein = voller Umlauf

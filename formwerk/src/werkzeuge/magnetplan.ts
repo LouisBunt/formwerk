@@ -3,6 +3,7 @@
 // eingegeben (kein Schichtraster). Die Pause gehört bei Z = Oberkante Tasche (in Drucklage) – im Slicer setzen.
 import type { Magnet } from "../daten/magnete.ts";
 import { STARTWERTE } from "../api/daten.ts";
+import { komma, tr } from "../api/sprache.ts";
 export type MagnetArt = "eingeschlossen" | "kleben" | "pressen";
 export const MAGNET_ARTEN = ["eingeschlossen", "kleben", "pressen"] as const;
 const glatt = (v: number) => Math.round(v * 1e9) / 1e9;
@@ -30,14 +31,14 @@ export interface MagnetPlan {
 }
 export function magnetPlan(e: MagnetPlanEingabe): MagnetPlan {
   const m = e.magnet, warnungen: string[] = [];
-  if (!(Number.isFinite(e.zFlaeche) && e.zFlaeche > 0)) throw new Error("Körperdicke muss positiv sein");
-  if (!MAGNET_ARTEN.includes(e.art)) throw new Error("Unbekannte Taschenart");
-  if (e.achseSenkrecht === false) throw new Error("Magnettaschen benötigen im MVP eine waagrechte ebene Fläche; eingeschlossen nur senkrechte Achse in Druckstellung");
-  if (!(Number.isFinite(e.spiel) && e.spiel >= -0.5 && e.spiel <= 2)) throw new Error("Spiel muss zwischen −0,5 und 2 mm liegen");
-  if (!(Number.isFinite(e.luft) && e.luft >= 0 && e.luft <= 3)) throw new Error("Luft muss zwischen 0 und 3 mm liegen");
+  if (!(Number.isFinite(e.zFlaeche) && e.zFlaeche > 0)) throw new Error(tr("Körperdicke muss positiv sein"));
+  if (!MAGNET_ARTEN.includes(e.art)) throw new Error(tr("Unbekannte Taschenart"));
+  if (e.achseSenkrecht === false) throw new Error(tr("Magnettaschen benötigen im MVP eine waagrechte ebene Fläche; eingeschlossen nur senkrechte Achse in Druckstellung"));
+  if (!(Number.isFinite(e.spiel) && e.spiel >= -0.5 && e.spiel <= 2)) throw new Error(tr("Spiel muss zwischen −0,5 und 2 mm liegen"));
+  if (!(Number.isFinite(e.luft) && e.luft >= 0 && e.luft <= 3)) throw new Error(tr("Luft muss zwischen 0 und 3 mm liegen"));
   const eingeschlossen = e.art === "eingeschlossen";
-  if (eingeschlossen && e.luft < LUFT_MIN - 1e-9) throw new Error(`Luft über dem Magneten mindestens ${String(LUFT_MIN).replace(".", ",")} mm – sonst drückt die Brücke auf den Magneten`);
-  if (eingeschlossen && !(Number.isFinite(e.decke) && e.decke >= 0.2 && e.decke <= 5)) throw new Error("Decke muss zwischen 0,2 und 5 mm liegen");
+  if (eingeschlossen && e.luft < LUFT_MIN - 1e-9) throw new Error(tr`Luft über dem Magneten mindestens ${komma(String(LUFT_MIN))} mm – sonst drückt die Brücke auf den Magneten`);
+  if (eingeschlossen && !(Number.isFinite(e.decke) && e.decke >= 0.2 && e.decke <= 5)) throw new Error(tr("Decke muss zwischen 0,2 und 5 mm liegen"));
   const d = glatt(m.d + e.spiel);
   const c = eingeschlossen ? e.decke : 0;
   const tiefe0 = glatt(eingeschlossen ? m.h + m.toleranz + e.luft : m.h + e.luft);
@@ -46,10 +47,10 @@ export function magnetPlan(e: MagnetPlanEingabe): MagnetPlan {
   const unten = glatt(oben - tiefe0);
   const tiefe = glatt(oben - unten);
   const mindestDicke = glatt(BODEN_MIN + tiefe + c);
-  if (unten < BODEN_MIN - 1e-6) throw new Error(`Mindestdicke ${mindestDicke.toFixed(2).replace(".", ",")} mm nötig; Körper zu dünn – kleben oder stärkeres Teil wählen`);
+  if (unten < BODEN_MIN - 1e-6) throw Object.assign(new Error(tr`Mindestdicke ${komma(mindestDicke.toFixed(2))} mm nötig; Körper zu dünn – kleben oder stärkeres Teil wählen`), { mindestdicke: true }); // befehl.ts erkennt sie daran (nicht am Text)
   const roheLichteHoehe = glatt(tiefe - m.h - m.toleranz);
   // Oberkante der Tasche in Drucklage: liegt die Fügefläche beim Druck unten, zählt der Abstand von der Fläche aus
   const druckOben = e.flaecheUnten ? glatt(e.zFlaeche - unten) : oben;
-  if (m.ungeprueft) warnungen.push("Magnetdaten ungeprüft: Temperatur, Toleranz und Polung prüfen");
+  if (m.ungeprueft) warnungen.push(tr("Magnetdaten ungeprüft: Temperatur, Toleranz und Polung prüfen"));
   return { magnet: m, art: e.art, d, tiefe, abdeckung: glatt(e.zFlaeche - oben), oben, unten, spiel: e.spiel, luft: e.luft, roheLichteHoehe, mindestDicke, warnungen, pause: eingeschlossen ? { z: druckOben } : null };
 }

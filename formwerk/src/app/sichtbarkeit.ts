@@ -4,8 +4,9 @@
 // keiner, wenn nichts verborgen ist. Regionen sind abgeleitet und haben kein eigenes Auge.
 
 import { LEERE_AUSWAHL, mitObjekt, type SzObjekt, type Zustand } from "../szene/szene.ts";
+import { tr } from "../sprache/sprache.ts";
 
-export const ERST_AUSWAEHLEN = "Erst etwas auswählen";
+export const ERST_AUSWAEHLEN = tr("Erst etwas auswählen");
 
 export function auswahlAusblenden(z: Zustand): { name: string; zustand: Zustand } | { meldung: string } {
   const ids = [...new Set([...z.auswahl.objekte, ...z.auswahl.teile.map((t) => t.objekt)])].filter((id) => z.szene.objekte.has(id));
@@ -18,11 +19,11 @@ export function auswahlAusblenden(z: Zustand): { name: string; zustand: Zustand 
     s = mitObjekt(s, { ...o, sichtbar: false } as SzObjekt);
     n++;
   }
-  return { name: `Ausblenden (${n})`, zustand: { szene: s, auswahl: LEERE_AUSWAHL } };
+  return { name: tr`Ausblenden (${n})`, zustand: { szene: s, auswahl: LEERE_AUSWAHL } };
 }
 
 export function allesEinblenden(z: Zustand): { name: string; zustand: Zustand } | null {
   let s = z.szene;
   for (const o of z.szene.objekte.values()) if (!o.sichtbar) s = mitObjekt(s, { ...o, sichtbar: true } as SzObjekt);
-  return s === z.szene ? null : { name: "Alles einblenden", zustand: { ...z, szene: s } };
+  return s === z.szene ? null : { name: tr("Alles einblenden"), zustand: { ...z, szene: s } };
 }

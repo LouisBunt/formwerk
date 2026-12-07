@@ -25,6 +25,7 @@ import { EINS } from "../werkzeuge/mathe.ts";
 import { aufBreite, bildUmriss, GRIFFE, MAX_PUNKTE, SPALT_MIN, STEG_MIN, stempelBauen, StempelFehler, stempelGeometrie, type StempelGeometrie, type StempelParameter, stempelPruefen, type StempelPruefung, StempelSchema, stempelVorgaben, svgUmriss, TESTBILD } from "./stempel.ts";
 import { STEMPEL_ART, STEMPEL_BEFEHL, STEMPEL_KATALOG } from "./eintrag.ts";
 import { gewaehltMerken, selbstGewaehlt } from "./gewaehlt.ts";
+import { gebiet, tr } from "../sprache/sprache.ts";
 
 export const SVG_ENDUNGEN: readonly string[] = [".svg"];
 export { STEMPEL_ART, STEMPEL_BEFEHL, STEMPEL_KATALOG };
@@ -62,12 +63,12 @@ function ausTeilParametern(pfad: string): boolean {
 // Voller Pfad (gemerkt wird er Zeichen für Zeichen, der Name allein hilft nicht weiter) und der Weg dorthin – im
 // Rezept-Panel gibt es weder Stempel noch „Wählen …“
 function nichtGewaehlt(pfad: string, feld: "bild" | "kontur"): string {
-  const [was, motiv, name] = feld === "bild" ? ["Bilder", "Bild", "Bild"] : ["SVG-Dateien", "Kontur", "SVG-Datei"];
-  return `„${pfad}“ nicht gelesen: ${was} liest der Stempel in Rezepten und per Fernsteuerung nur, wenn du sie einmal selbst gewählt hast. So geht es: Stempel öffnen (Befehlssuche „Stempel“), Motiv „${motiv}“, bei „${name}“ auf „Wählen …“ und diese Datei nehmen – danach merkt Formwerk sie sich auf diesem Rechner${feld === "bild" ? `; ${TESTBILD}schachbrett geht immer` : ""}`;
+  const [was, motiv, name] = feld === "bild" ? [tr("Bilder"), tr("Bild"), tr("Bild")] : [tr("SVG-Dateien"), tr("Kontur"), tr("SVG-Datei")];
+  return tr`„${pfad}“ nicht gelesen: ${was} liest der Stempel in Rezepten und per Fernsteuerung nur, wenn du sie einmal selbst gewählt hast. So geht es: Stempel öffnen (Befehlssuche „Stempel“), Motiv „${motiv}“, bei „${name}“ auf „Wählen …“ und diese Datei nehmen – danach merkt Formwerk sie sich auf diesem Rechner${feld === "bild" ? tr`; ${TESTBILD}schachbrett geht immer` : ""}`;
 }
 async function dateiHolen(pfad: string, endungen: readonly string[]): Promise<GewaehlteDatei> {
   if (stempelHaken.lesen) return stempelHaken.lesen(pfad, endungen);
-  if (ohneFenster()) throw new StempelFehler("Ohne Oberfläche lassen sich keine Dateien lesen – testbild:schachbrett geht immer");
+  if (ohneFenster()) throw new StempelFehler(tr("Ohne Oberfläche lassen sich keine Dateien lesen – testbild:schachbrett geht immer"));
   try {
     return await plattform.dateiLesen(pfad, endungen);
   } catch (e) {
@@ -84,7 +85,7 @@ const dateiname = (pfad: string) => pfad.split(/[\\/]/).pop() ?? pfad;
 function testbildId(pfad: string): TestbildId | null {
   if (!pfad.startsWith(TESTBILD)) return null;
   const id = pfad.slice(TESTBILD.length) as TestbildId;
-  if (!TESTBILDER.includes(id)) throw new StempelFehler(`Testbild „${id}“ gibt es nicht – ${TESTBILDER.map((t) => TESTBILD + t).join(", ")}`, "bild");
+  if (!TESTBILDER.includes(id)) throw new StempelFehler(tr`Testbild „${id}“ gibt es nicht – ${TESTBILDER.map((t) => TESTBILD + t).join(", ")}`, "bild");
   return id;
 }
 function bildSofort(pfad: string): Graubild | null {
@@ -119,7 +120,7 @@ interface Motiv {
   info: InfoZeile[];
   hinweise: string[];
 }
-const mm = (v: number) => Number(v.toFixed(3)).toLocaleString("de-DE");
+const mm = (v: number) => Number(v.toFixed(3)).toLocaleString(gebiet());
 const kurz = (t: string, n = 24) => {
   const z = zeilenTeilen(t).filter((x) => x.trim()).join(" ");
   return [...z].length > n ? `${[...z].slice(0, n - 1).join("")}…` : z;
@@ -132,15 +133,15 @@ function textPlanVon(p: StempelParameter): TextPlan {
 }
 function ausBild(p: StempelParameter, g: Graubild): Motiv {
   const u = bildUmriss(g, { breite: p.breite, schwelle: p.schwelle, invertieren: p.invertieren, glaetten: p.glaetten, aufloesung: p.aufloesung });
-  if (!u.kontur.length) throw new StempelFehler(`Im Bild ist bei Schwelle ${mm(p.schwelle)} nichts ${p.invertieren ? "hell" : "dunkel"} genug – Schwelle ändern oder invertieren`, "schwelle");
-  const info: InfoZeile[] = [{ name: "Bild", wert: `${g.name} · ${g.breite} × ${g.hoehe} px → Raster ${u.px} × ${u.py} (${mm(u.pixel)} mm je Pixel)${u.kruemel ? ` · ${u.kruemel} Krümel entfernt` : ""}` }];
+  if (!u.kontur.length) throw new StempelFehler(tr`Im Bild ist bei Schwelle ${mm(p.schwelle)} nichts ${p.invertieren ? "hell" : "dunkel"} genug – Schwelle ändern oder invertieren`, "schwelle");
+  const info: InfoZeile[] = [{ name: tr("Bild"), wert: tr`${g.name} · ${g.breite} × ${g.hoehe} px → Raster ${u.px} × ${u.py} (${mm(u.pixel)} mm je Pixel)${u.kruemel ? tr` · ${u.kruemel} Krümel entfernt` : ""}` }];
   return { kontur: u.kontur, name: dateiname(g.name), info, hinweise: [] };
 }
 function ausSvg(p: StempelParameter, text: string): Motiv {
   const r = svgUmriss(text, dateiname(p.kontur));
   const kontur = aufBreite(r.kontur, p.breite);
-  const info: InfoZeile[] = [{ name: "Kontur", wert: `${dateiname(p.kontur)} · ${r.kontur.length} Teil${r.kontur.length === 1 ? "" : "e"}${r.offen ? ` · ${r.offen} offene Linie${r.offen === 1 ? "" : "n"} ignoriert` : ""}` }];
-  return { kontur, name: dateiname(p.kontur), info, hinweise: r.warnungen.map((w) => `Kontur: ${w}`) };
+  const info: InfoZeile[] = [{ name: tr("Kontur"), wert: tr`${dateiname(p.kontur)} · ${r.kontur.length} Teil${r.kontur.length === 1 ? "" : "e"}${r.offen ? tr` · ${r.offen} offene Linie${r.offen === 1 ? "" : "n"} ignoriert` : ""}` }];
+  return { kontur, name: dateiname(p.kontur), info, hinweise: r.warnungen.map((w) => tr`Kontur: ${w}`) };
 }
 
 const motive = new Map<string, Motiv>();
@@ -166,9 +167,9 @@ function motivSofort(p: StempelParameter): Motiv | null {
   const t = svgs.get(p.kontur.trim());
   return t === undefined ? null : merken(k, ausSvg(p, t));
 }
-const BILD_FEHLT = `Bild angeben: Pfad (${BILD_ENDUNGEN.join(", ")}) oder ${TESTBILD}schachbrett`;
-const KONTUR_FEHLT = "Kontur angeben: Pfad einer SVG-Datei";
-const SCHRIFT_FEHLT = "Schrift wählen (Suche) – oder Motiv Bild/Kontur";
+const BILD_FEHLT = tr`Bild angeben: Pfad (${BILD_ENDUNGEN.join(", ")}) oder ${TESTBILD}schachbrett`;
+const KONTUR_FEHLT = tr("Kontur angeben: Pfad einer SVG-Datei");
+const SCHRIFT_FEHLT = tr("Schrift wählen (Suche) – oder Motiv Bild/Kontur");
 async function motivLaden(p: StempelParameter): Promise<Motiv> {
   if (p.quelle === "bild" && !p.bild.trim()) throw new StempelFehler(BILD_FEHLT, "bild");
   if (p.quelle === "kontur" && !p.kontur.trim()) throw new StempelFehler(KONTUR_FEHLT, "kontur");
@@ -201,7 +202,7 @@ export interface StempelPlan {
 const pruefungen = new Map<string, StempelPruefung>();
 function standRechnen(p: StempelParameter, motiv: Motiv): Stand {
   const punkte = motiv.kontur.reduce((s, t) => s + t.aussen.length + t.loecher.reduce((l, r) => l + r.length, 0), 0);
-  if (punkte > MAX_PUNKTE) throw new StempelFehler(`Das Motiv hat ${punkte.toLocaleString("de-DE")} Umrisspunkte (höchstens ${MAX_PUNKTE.toLocaleString("de-DE")}) – Auflösung senken oder glätten`, p.quelle === "bild" ? "aufloesung" : p.quelle);
+  if (punkte > MAX_PUNKTE) throw new StempelFehler(tr`Das Motiv hat ${punkte.toLocaleString(gebiet())} Umrisspunkte (höchstens ${MAX_PUNKTE.toLocaleString(gebiet())}) – Auflösung senken oder glätten`, p.quelle === "bild" ? "aufloesung" : p.quelle);
   const geo = stempelGeometrie(motiv.kontur, p, p.quelle === "text" ? "text" : p.quelle);
   // Plattenkontur statt einzelner Felder: Eckradius, Form und Rand ändern sie alle
   const k = JSON.stringify([motivSchluessel(p), geo.platte.kontur, p.minSteg, p.minSpalt]);
@@ -223,23 +224,23 @@ export function stempelPlan(roh: StempelParameter): PlanErgebnis<StempelPlan> {
   if (!r.success) return { ok: false, fehler: r.error.issues[0].message, feld: String(r.error.issues[0].path[0]) };
   const p = r.data;
   if (p.quelle === "text") {
-    if (!zeilenTeilen(p.text).some((z) => z.trim())) return { ok: false, fehler: "Text eingeben", feld: "text" };
-    if ([...p.text].length > MAX_ZEICHEN) return { ok: false, fehler: `Höchstens ${MAX_ZEICHEN} Zeichen`, feld: "text" };
+    if (!zeilenTeilen(p.text).some((z) => z.trim())) return { ok: false, fehler: tr("Text eingeben"), feld: "text" };
+    if ([...p.text].length > MAX_ZEICHEN) return { ok: false, fehler: tr`Höchstens ${MAX_ZEICHEN} Zeichen`, feld: "text" };
     // Ohne Schrift (keine installiert, Fern ohne Vorwahl) geht der Befehl trotzdem auf: Umschalten auf Bild/Kontur
-    if (!p.schrift.trim()) return { ok: true, plan: { p, stand: null }, info: [{ name: "Motiv", wert: SCHRIFT_FEHLT }] };
+    if (!p.schrift.trim()) return { ok: true, plan: { p, stand: null }, info: [{ name: tr("Motiv"), wert: SCHRIFT_FEHLT }] };
     if (schriftenBericht() && !schriftAufloesen(p.schrift)) {
       void schriftenEinlesen();
-      return { ok: false, fehler: `Schrift „${p.schrift}“ ist hier nicht installiert – eine andere wählen (Suche)`, feld: "schrift" };
+      return { ok: false, fehler: tr`Schrift „${p.schrift}“ ist hier nicht installiert – eine andere wählen (Suche)`, feld: "schrift" };
     }
   } else if (p.quelle === "bild") {
     const b = p.bild.trim();
     // Leer ist erlaubt (Umschalten auf „Bild“ geht vor dem Pfad) – Vorschau und Enter sagen dann, was fehlt
-    if (!b) return { ok: true, plan: { p, stand: null }, info: [{ name: "Motiv", wert: BILD_FEHLT }] };
-    if (!b.startsWith(TESTBILD) && !BILD_ENDUNGEN.includes(endung(b))) return { ok: false, fehler: `Bild: erlaubt sind ${BILD_ENDUNGEN.join(", ")}`, feld: "bild" };
+    if (!b) return { ok: true, plan: { p, stand: null }, info: [{ name: tr("Motiv"), wert: BILD_FEHLT }] };
+    if (!b.startsWith(TESTBILD) && !BILD_ENDUNGEN.includes(endung(b))) return { ok: false, fehler: tr`Bild: erlaubt sind ${BILD_ENDUNGEN.join(", ")}`, feld: "bild" };
   } else {
     const k = p.kontur.trim();
-    if (!k) return { ok: true, plan: { p, stand: null }, info: [{ name: "Motiv", wert: KONTUR_FEHLT }] };
-    if (endung(k) !== ".svg") return { ok: false, fehler: "Kontur: nur SVG-Dateien (.svg)", feld: "kontur" };
+    if (!k) return { ok: true, plan: { p, stand: null }, info: [{ name: tr("Motiv"), wert: KONTUR_FEHLT }] };
+    if (endung(k) !== ".svg") return { ok: false, fehler: tr("Kontur: nur SVG-Dateien (.svg)"), feld: "kontur" };
   }
   let motiv: Motiv | null;
   try {
@@ -247,9 +248,9 @@ export function stempelPlan(roh: StempelParameter): PlanErgebnis<StempelPlan> {
   } catch (e) {
     // Motiv geht so nicht (Zeichen fehlen in der Schrift, Bild ohne dunkle Fläche …): nicht ablehnen – sonst ginge der
     // Befehl mit den Vorgaben gar nicht erst auf (Fern: „Vorauswahl abgelehnt“). Vorschau und Enter nennen den Grund.
-    return { ok: true, plan: { p, stand: null }, info: [{ name: "Motiv", wert: fehlerVon(e).fehler }] };
+    return { ok: true, plan: { p, stand: null }, info: [{ name: tr("Motiv"), wert: fehlerVon(e).fehler }] };
   }
-  if (!motiv) return { ok: true, plan: { p, stand: null }, info: [{ name: "Motiv", wert: p.quelle === "text" ? "Schrift wird geladen …" : "Datei wird beim ersten Bau gelesen …" }] };
+  if (!motiv) return { ok: true, plan: { p, stand: null }, info: [{ name: tr("Motiv"), wert: p.quelle === "text" ? tr("Schrift wird geladen …") : tr("Datei wird beim ersten Bau gelesen …") }] };
   try {
     const stand = standRechnen(p, motiv);
     return { ok: true, plan: { p, stand }, info: stand.info };
@@ -270,7 +271,7 @@ export async function stempelErzeugen(kern: KernV2, plan: StempelPlan, o: BauOpt
   const g = st.geo;
   return {
     daten: { breite: g.platte.breite, tiefe: g.platte.tiefe, hoehe: g.z.oben, volumen: g.volumen, pruefung: st.pruefung.stufe },
-    teile: [{ rolle: "stempel", name: `Stempel „${st.motiv.name}“`, handle, anordnung: EINS, druckOben: [0, 0, 1], druckbar: true }],
+    teile: [{ rolle: "stempel", name: tr`Stempel „${st.motiv.name}“`, handle, anordnung: EINS, druckOben: [0, 0, 1], druckbar: true }],
     info: plan.stand ? [] : st.info,
     hinweise: st.hinweise,
   };
@@ -278,60 +279,60 @@ export async function stempelErzeugen(kern: KernV2, plan: StempelPlan, o: BauOpt
 
 // ── Fragen ─────────────────────────────────────────────────────────────────────────────────────────────────
 
-const MOTIV = "Motiv";
-const PLATTE = "Platte";
-const GRIFF = "Griff";
-const PRUEFUNG = "Prüfung";
+const MOTIV = tr("Motiv");
+const PLATTE = tr("Platte");
+const GRIFF = tr("Griff");
+const PRUEFUNG = tr("Prüfung");
 const seite = (abschnitt: string, f: Feld): Feld => ({ ort: "seite", abschnitt, ...f });
 
 export function stempelFragen(p: StempelParameter): Fragen {
   const felder: Feld[] = [];
   if (p.quelle === "text") {
     felder.push(
-      { id: "text", name: "Text", art: "text", platzhalter: "Text – neue Zeile mit \\n" },
-      { id: "hoehe", name: "Schrifthöhe", einheit: "mm", min: 1, max: 300, schritt: 0.5 },
+      { id: "text", name: tr("Text"), art: "text", platzhalter: tr("Text – neue Zeile mit \\n") },
+      { id: "hoehe", name: tr("Schrifthöhe"), einheit: "mm", min: 1, max: 300, schritt: 0.5 },
     );
-  } else felder.push({ id: "breite", name: p.quelle === "bild" ? "Bildbreite" : "Breite", einheit: "mm", min: 1, max: 500, schritt: 1 });
-  felder.push({ id: "relief", name: "Relief", einheit: "mm", min: 0.1, max: 20, schritt: 0.1 });
-  if (p.quelle === "text") felder.push(seite(MOTIV, { id: "suche", name: "Schrift suchen", art: "text", platzhalter: "Name, z. B. dejavu bold" }));
+  } else felder.push({ id: "breite", name: p.quelle === "bild" ? tr("Bildbreite") : tr("Breite"), einheit: "mm", min: 1, max: 500, schritt: 1 });
+  felder.push({ id: "relief", name: tr("Relief"), einheit: "mm", min: 0.1, max: 20, schritt: 0.1 });
+  if (p.quelle === "text") felder.push(seite(MOTIV, { id: "suche", name: tr("Schrift suchen"), art: "text", platzhalter: tr("Name, z. B. dejavu bold") }));
   else if (p.quelle === "bild") {
     felder.push(
-      seite(MOTIV, { id: "bild", name: "Bild", art: "datei", platzhalter: `Pfad – oder ${TESTBILD}schachbrett`, dialog: { titel: "Bild für den Stempel wählen", endungen: [...BILD_ENDUNGEN] } }),
-      seite(MOTIV, { id: "schwelle", name: "Schwelle (dunkler wird Relief)", art: "regler", min: 0.01, max: 0.99, schritt: 0.01 }),
-      seite(MOTIV, { id: "invertieren", name: "Invertieren (hell wird Relief)", art: "schalter" }),
-      seite(MOTIV, { id: "glaetten", name: "Glätten", art: "regler", einheit: "mm", min: 0, max: 2, schritt: 0.05 }),
-      seite(MOTIV, { id: "aufloesung", name: "Auflösung (Pixel je mm)", min: 1, max: 40, schritt: 1 }),
+      seite(MOTIV, { id: "bild", name: tr("Bild"), art: "datei", platzhalter: tr`Pfad – oder ${TESTBILD}schachbrett`, dialog: { titel: tr("Bild für den Stempel wählen"), endungen: [...BILD_ENDUNGEN] } }),
+      seite(MOTIV, { id: "schwelle", name: tr("Schwelle (dunkler wird Relief)"), art: "regler", min: 0.01, max: 0.99, schritt: 0.01 }),
+      seite(MOTIV, { id: "invertieren", name: tr("Invertieren (hell wird Relief)"), art: "schalter" }),
+      seite(MOTIV, { id: "glaetten", name: tr("Glätten"), art: "regler", einheit: "mm", min: 0, max: 2, schritt: 0.05 }),
+      seite(MOTIV, { id: "aufloesung", name: tr("Auflösung (Pixel je mm)"), min: 1, max: 40, schritt: 1 }),
     );
-  } else felder.push(seite(MOTIV, { id: "kontur", name: "SVG-Datei", art: "datei", endungen: [...SVG_ENDUNGEN], platzhalter: "Pfad zur .svg", dialog: { titel: "SVG-Kontur für den Stempel wählen", endungen: [...SVG_ENDUNGEN] } }));
+  } else felder.push(seite(MOTIV, { id: "kontur", name: tr("SVG-Datei"), art: "datei", endungen: [...SVG_ENDUNGEN], platzhalter: tr("Pfad zur .svg"), dialog: { titel: tr("SVG-Kontur für den Stempel wählen"), endungen: [...SVG_ENDUNGEN] } }));
   felder.push(
-    seite(PLATTE, { id: "platte", name: "Plattendicke", einheit: "mm", min: 0.4, max: 50, schritt: 0.2 }),
-    seite(PLATTE, { id: "rand", name: "Rand ums Motiv", einheit: "mm", min: 0, max: 100, schritt: 0.5 }),
+    seite(PLATTE, { id: "platte", name: tr("Plattendicke"), einheit: "mm", min: 0.4, max: 50, schritt: 0.2 }),
+    seite(PLATTE, { id: "rand", name: tr("Rand ums Motiv"), einheit: "mm", min: 0, max: 100, schritt: 0.5 }),
   );
-  if (p.form === "rechteck") felder.push(seite(PLATTE, { id: "ecke", name: "Eckradius", einheit: "mm", min: 0, max: 100, schritt: 0.5 }));
+  if (p.form === "rechteck") felder.push(seite(PLATTE, { id: "ecke", name: tr("Eckradius"), einheit: "mm", min: 0, max: 100, schritt: 0.5 }));
   if (p.griff === "knauf")
     felder.push(
       seite(GRIFF, { id: "griffDurchmesser", name: "Griff Ø", einheit: "mm", min: 4, max: 200, schritt: 1 }),
-      seite(GRIFF, { id: "griffHoehe", name: "Griffhöhe", einheit: "mm", min: 3, max: 300, schritt: 1 }),
+      seite(GRIFF, { id: "griffHoehe", name: tr("Griffhöhe"), einheit: "mm", min: 3, max: 300, schritt: 1 }),
     );
   felder.push(
-    seite(PRUEFUNG, { id: "minSteg", name: "Feinster Strich", einheit: "mm", min: 0, max: 10, schritt: 0.05, startwert: STEG_MIN }),
-    seite(PRUEFUNG, { id: "minSpalt", name: "Engster Spalt", einheit: "mm", min: 0, max: 10, schritt: 0.05, startwert: SPALT_MIN }),
+    seite(PRUEFUNG, { id: "minSteg", name: tr("Feinster Strich"), einheit: "mm", min: 0, max: 10, schritt: 0.05, startwert: STEG_MIN }),
+    seite(PRUEFUNG, { id: "minSpalt", name: tr("Engster Spalt"), einheit: "mm", min: 0, max: 10, schritt: 0.05, startwert: SPALT_MIN }),
   );
   const gruppen: WahlGruppe[] = [
-    { id: "quelle", name: "Motiv", taste: "q", optionen: [{ wert: "text", name: "Text", hinweis: "Text mit einer installierten Schrift" }, { wert: "bild", name: "Bild", hinweis: "PNG/JPG/WebP – dunkle Flächen werden Relief" }, { wert: "kontur", name: "Kontur", hinweis: "SVG-Datei mit geschlossenen Formen" }] },
-    { id: "form", name: "Plattenform", ort: "seite", abschnitt: PLATTE, optionen: [{ wert: "rechteck", name: "Rechteck" }, { wert: "rund", name: "rund" }] },
-    { id: "griff", name: "Griff", ort: "seite", abschnitt: GRIFF, optionen: GRIFFE.map((g) => ({ wert: g, name: g === "knauf" ? "Knauf" : "ohne", hinweis: g === "knauf" ? "Stiel mit 45°-Kragen, Druck mit Griff nach unten" : "flache Platte, z. B. auf einen Holzklotz kleben" })) },
+    { id: "quelle", name: tr("Motiv"), taste: "q", optionen: [{ wert: "text", name: tr("Text"), hinweis: tr("Text mit einer installierten Schrift") }, { wert: "bild", name: tr("Bild"), hinweis: tr("PNG/JPG/WebP – dunkle Flächen werden Relief") }, { wert: "kontur", name: tr("Kontur"), hinweis: tr("SVG-Datei mit geschlossenen Formen") }] },
+    { id: "form", name: tr("Plattenform"), ort: "seite", abschnitt: PLATTE, optionen: [{ wert: "rechteck", name: tr("Rechteck") }, { wert: "rund", name: tr("rund") }] },
+    { id: "griff", name: tr("Griff"), ort: "seite", abschnitt: GRIFF, optionen: GRIFFE.map((g) => ({ wert: g, name: g === "knauf" ? tr("Knauf") : "ohne", hinweis: g === "knauf" ? tr("Stiel mit 45°-Kragen, Druck mit Griff nach unten") : tr("flache Platte, z. B. auf einen Holzklotz kleben") })) },
   ];
-  if (p.quelle === "text") gruppen.push({ id: "schrift", name: "Schrift", ort: "seite", abschnitt: MOTIV, kompakt: true, optionen: trefferOptionen({ ...textVorgaben(), suche: p.suche, schrift: p.schrift }) });
+  if (p.quelle === "text") gruppen.push({ id: "schrift", name: tr("Schrift"), ort: "seite", abschnitt: MOTIV, kompakt: true, optionen: trefferOptionen({ ...textVorgaben(), suche: p.suche, schrift: p.schrift }) });
   return {
-    hinweis: "Stempel – Motiv wählen, Enter übernimmt; die Oberseite steht gespiegelt, damit der Abdruck richtig liest",
+    hinweis: tr("Stempel – Motiv wählen, Enter übernimmt; die Oberseite steht gespiegelt, damit der Abdruck richtig liest"),
     felder, gruppen,
-    info: [{ name: "Grenzen", wert: `Strich ≥ ${mm(p.minSteg)} mm, Spalt ≥ ${mm(p.minSpalt)} mm (◇ 2 × Linie 0,45)` }],
+    info: [{ name: tr("Grenzen"), wert: tr`Strich ≥ ${mm(p.minSteg)} mm, Spalt ≥ ${mm(p.minSpalt)} mm (◇ 2 × Linie 0,45)` }],
   };
 }
 
 export const STEMPEL: ErzeugerDef<StempelParameter, StempelPlan> = {
-  art: STEMPEL_ART, version: 1, befehl: STEMPEL_BEFEHL, name: "Stempel", schema: StempelSchema, mehrteilVorschau: true,
+  art: STEMPEL_ART, version: 1, befehl: STEMPEL_BEFEHL, name: tr("Stempel"), schema: StempelSchema, mehrteilVorschau: true,
   vorgaben: () => stempelVorgaben(standardSchrift()),
   plan: stempelPlan, bauen: stempelErzeugen, fragen: stempelFragen,
 };
@@ -357,7 +358,7 @@ export function stempelAusfuehrung() {
 }
 
 export function stempelAnmelden(): void {
-  if (!befehl(STEMPEL_BEFEHL)) throw new Error(`Befehl ${STEMPEL_BEFEHL} fehlt im Katalog (befehle/katalog.ts)`);
+  if (!befehl(STEMPEL_BEFEHL)) throw new Error(tr`Befehl ${STEMPEL_BEFEHL} fehlt im Katalog (befehle/katalog.ts)`);
   if (!erzeugerDef(STEMPEL_ART)) erzeugerAnmelden(STEMPEL);
   ausfuehrungSetzen(STEMPEL_BEFEHL, stempelAusfuehrung());
 }

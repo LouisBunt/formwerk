@@ -19,16 +19,17 @@ import { aktiveAnsicht2 } from "../ansicht/bindung2.ts";
 import { schnitt, schnittBereich } from "../ansicht/schnitt.ts";
 import type { Voreinstellung } from "../ansicht/ansicht2.ts";
 import { kernHinweis } from "../kernhinweis.ts";
-import { UNTERSTUETZEN, projektLinks } from "../links.ts";
+import { projektLinks } from "../links.ts";
 import { zuletztListe } from "../projekt.ts";
 import { UPDATE_BEFEHL, updateSucht, updateSuchen } from "../update.ts";
 import { hilfeZeigen, tourStarten } from "../hilfe/zustand.ts";
-import { aktionAusfuehren, aufAuswahl, einstellungenZeigen, menueOffen, projektOeffnenFragen, rahmenModal, startfensterZeigen, ueberOffen } from "../tastatur.ts";
+import { aktionAusfuehren, aufAuswahl, einstellungenZeigen, menueOffen, parameterZeigen, projekteZeigen, projektOeffnenFragen, rahmenModal, startfensterZeigen, ueberOffen } from "../tastatur.ts";
 import { kannVor, kannZurueck, kernBereit, rueckgaengig, schrittName, sucheOffen, wiederholen, zustand } from "../zustand.ts";
 import { tasteAnzeige } from "./ReglerPanel.tsx";
 import { zuletztOeffnen } from "./Startfenster.tsx";
 import { Wortmarke } from "./Wortmarke.tsx";
 import { panelListe, panelOffen, panelsZuruecksetzen, panelUmschalten } from "./Panels.tsx";
+import { tr } from "../../sprache/sprache.ts";
 
 export interface MenueEintrag {
   name: string;
@@ -55,30 +56,30 @@ export function kuerzel(id: string): string {
 }
 
 const fern = () => aktiv.value?.quelle === "fern";
-const FERN_SPERRE = "Gesperrt, solange ein Terminal-/MCP-Client einen Befehl bedient – erst Esc";
+const FERN_SPERRE = tr("Gesperrt, solange ein Terminal-/MCP-Client einen Befehl bedient – erst Esc");
 const hatAuswahl = () => zustand.value.auswahl.objekte.length + zustand.value.auswahl.teile.length > 0;
 
 const ANSICHTEN: [Voreinstellung, string, string?][] = [
-  ["iso", "Iso", "ansicht.iso"],
-  ["vorne", "Vorne", "ansicht.vorne"],
-  ["hinten", "Hinten"],
-  ["links", "Links"],
-  ["rechts", "Rechts", "ansicht.rechts"],
-  ["oben", "Oben", "ansicht.oben"],
-  ["unten", "Unten"],
+  ["iso", tr("Iso"), "ansicht.iso"],
+  ["vorne", tr("Vorne"), "ansicht.vorne"],
+  ["hinten", tr("Hinten")],
+  ["links", tr("Links")],
+  ["rechts", tr("Rechts"), "ansicht.rechts"],
+  ["oben", tr("Oben"), "ansicht.oben"],
+  ["unten", tr("Unten")],
 ];
 
 // Ansicht → Panels (1.0): jedes Panel der Anordnung ein- und ausblenden, dazu „Panels zurücksetzen“
 function panelEintraege(): MenueTeil[] {
   const liste = panelListe();
-  if (!liste.length) return [{ name: "In der Werkbank schwebt alles als Insel", gesperrt: true, testid: "panels-keine" }];
-  return [...liste.map((d): MenueEintrag => ({ name: d.name, haken: panelOffen(d.id), tun: () => panelUmschalten(d.id), testid: `panel-${d.id}` })), "—", { name: "Panels zurücksetzen", tun: panelsZuruecksetzen, testid: "panels-zuruecksetzen" }];
+  if (!liste.length) return [{ name: tr("In der Werkbank schwebt alles als Insel"), gesperrt: true, testid: "panels-keine" }];
+  return [...liste.map((d): MenueEintrag => ({ name: d.name, haken: panelOffen(d.id), tun: () => panelUmschalten(d.id), testid: `panel-${d.id}` })), "—", { name: tr("Panels zurücksetzen"), tun: panelsZuruecksetzen, testid: "panels-zuruecksetzen" }];
 }
 
 function zuletztEintraege(): MenueTeil[] {
   const liste = zuletztListe.value;
-  if (!rahmenPlattform.zuletztMoeglich) return [{ name: "Nur in der Desktop-App", gesperrt: true }];
-  if (liste.length === 0) return [{ name: "Noch nichts geöffnet", gesperrt: true }];
+  if (!rahmenPlattform.zuletztMoeglich) return [{ name: tr("Nur in der Desktop-App"), gesperrt: true }];
+  if (liste.length === 0) return [{ name: tr("Noch nichts geöffnet"), gesperrt: true }];
   return [
     ...liste.map((e: ZuletztEintrag, i): MenueEintrag => ({
       name: e.name || e.pfad.split(/[\\/]/).pop() || e.pfad,
@@ -88,101 +89,105 @@ function zuletztEintraege(): MenueTeil[] {
       testid: `zuletzt-${i}`,
     })),
     "—",
-    { name: "Liste leeren", tun: () => einstellen("zuletztGeoeffnet", []) },
+    { name: tr("Liste leeren"), tun: () => einstellen("zuletztGeoeffnet", []) },
   ];
 }
 
 export const MENUES: readonly Hauptmenue[] = [
   {
     id: "datei",
-    name: "Datei",
+    name: tr("Datei"),
     eintraege: () => [
-      { name: "Neu …", id: "datei.neu", tun: startfensterZeigen },
-      { name: "Öffnen …", id: "datei.oeffnen", tun: () => void projektOeffnenFragen(), gesperrt: !kernBereit.value },
-      { name: "Zuletzt geöffnet", unter: zuletztEintraege, testid: "zuletzt" },
+      { name: tr("Neu …"), id: "datei.neu", tun: startfensterZeigen },
+      { name: tr("Meine Projekte …"), id: "datei.projekte", tun: projekteZeigen },
+      { name: tr("Öffnen …"), id: "datei.oeffnen", tun: () => void projektOeffnenFragen(), gesperrt: !kernBereit.value },
+      { name: tr("Zuletzt geöffnet"), unter: zuletztEintraege, testid: "zuletzt" },
       "—",
-      { name: "Speichern", id: "datei.speichern", gesperrt: !kernBereit.value },
-      { name: "Speichern unter …", id: "datei.speichernUnter", gesperrt: !kernBereit.value },
+      { name: tr("Speichern"), id: "datei.speichern", gesperrt: !kernBereit.value },
+      { name: tr("Speichern unter …"), id: "datei.speichernUnter", gesperrt: !kernBereit.value },
       "—",
-      { name: "Importieren …", id: "datei.importieren", gesperrt: !befehl("datei.importieren") || !kernBereit.value },
-      { name: "Exportieren …", id: "datei.exportieren", gesperrt: !befehl("datei.exportieren") },
-      { name: "Im Slicer öffnen", id: "datei.imSlicer", gesperrt: !befehl("datei.imSlicer")?.ausfuehren || !kernBereit.value, titel: "Auswahl bzw. alles Sichtbare mit „Im Export“ als 3MF an den Slicer aus den Einstellungen (Standard OrcaSlicer)" },
+      { name: tr("Importieren …"), id: "datei.importieren", gesperrt: !befehl("datei.importieren") || !kernBereit.value },
+      { name: tr("Exportieren …"), id: "datei.exportieren", gesperrt: !befehl("datei.exportieren") },
+      { name: tr("2D-Zeichnung exportieren …"), id: "datei.zeichnung", gesperrt: !kernBereit.value },
+      { name: tr("Stückliste exportieren …"), id: "messen.stueckliste", gesperrt: !kernBereit.value },
+      { name: tr("Im Slicer öffnen"), id: "datei.imSlicer", gesperrt: !befehl("datei.imSlicer")?.ausfuehren || !kernBereit.value, titel: tr("Auswahl bzw. alles Sichtbare mit „Im Export“ als 3MF an den Slicer aus den Einstellungen (Standard OrcaSlicer)") },
       "—",
-      { name: "Einstellungen …", id: "app.einstellungen", tun: () => einstellungenZeigen("allgemein") },
-      { name: "Plugins …", id: "app.plugins", tun: () => einstellungenZeigen("plugins"), titel: "Plugins an- und ausschalten, installieren, entfernen" },
+      { name: tr("Einstellungen …"), id: "app.einstellungen", tun: () => einstellungenZeigen("allgemein") },
+      { name: tr("Plugins …"), id: "app.plugins", tun: () => einstellungenZeigen("plugins"), titel: tr("Plugins an- und ausschalten, installieren, entfernen") },
       "—",
-      { name: "Beenden", id: "app.beenden", tun: () => plattform.fenster("zu"), gesperrt: !plattform.istDesktop, titel: plattform.istDesktop ? "" : "Im Browser: Tab schließen" },
+      { name: tr("Beenden"), id: "app.beenden", tun: () => plattform.fenster("zu"), gesperrt: !plattform.istDesktop, titel: plattform.istDesktop ? "" : tr("Im Browser: Tab schließen") },
     ],
   },
   {
     id: "bearbeiten",
-    name: "Bearbeiten",
+    name: tr("Bearbeiten"),
     eintraege: () => {
       const s = schrittName.value;
       return [
-        { name: s.zurueck ? `Rückgängig: ${s.zurueck}` : "Rückgängig", id: "bearbeiten.rueckgaengig", tun: () => void rueckgaengig(), gesperrt: !kannZurueck.value || fern(), titel: fern() ? FERN_SPERRE : "" },
-        { name: s.vor ? `Wiederholen: ${s.vor}` : "Wiederholen", id: "bearbeiten.wiederholen", tun: () => void wiederholen(), gesperrt: !kannVor.value || fern(), titel: fern() ? FERN_SPERRE : "" },
+        { name: s.zurueck ? tr`Rückgängig: ${s.zurueck}` : tr("Rückgängig"), id: "bearbeiten.rueckgaengig", tun: () => void rueckgaengig(), gesperrt: !kannZurueck.value || fern(), titel: fern() ? FERN_SPERRE : "" },
+        { name: s.vor ? tr`Wiederholen: ${s.vor}` : tr("Wiederholen"), id: "bearbeiten.wiederholen", tun: () => void wiederholen(), gesperrt: !kannVor.value || fern(), titel: fern() ? FERN_SPERRE : "" },
         "—",
-        { name: "Duplizieren", id: "bearbeiten.duplizieren", gesperrt: !hatAuswahl() || !kernBereit.value },
-        { name: "Löschen", id: "bearbeiten.loeschen", gesperrt: !hatAuswahl() || !kernBereit.value },
-        { name: "Sperren/Entsperren", id: "objekt.sperren", gesperrt: !hatAuswahl() || fern(), titel: fern() ? FERN_SPERRE : "Gesperrte Objekte lassen sich weder löschen noch bewegen – auch nicht per Fern" },
+        { name: tr("Duplizieren"), id: "bearbeiten.duplizieren", gesperrt: !hatAuswahl() || !kernBereit.value },
+        { name: tr("Löschen"), id: "bearbeiten.loeschen", gesperrt: !hatAuswahl() || !kernBereit.value },
+        { name: tr("Sperren/Entsperren"), id: "objekt.sperren", gesperrt: !hatAuswahl() || fern(), titel: fern() ? FERN_SPERRE : tr("Gesperrte Objekte lassen sich weder löschen noch bewegen – auch nicht per Fern") },
         "—",
-        { name: "Alles auswählen", id: "auswahl.alles", gesperrt: zustand.value.szene.objekte.size === 0 },
-        { name: "Auswahl aufheben", id: "auswahl.aufheben", gesperrt: !hatAuswahl() },
+        { name: tr("Alles auswählen"), id: "auswahl.alles", gesperrt: zustand.value.szene.objekte.size === 0 },
+        { name: tr("Auswahl aufheben"), id: "auswahl.aufheben", gesperrt: !hatAuswahl() },
         "—",
-        { name: "Befehlssuche …", id: "befehle.suchen", tun: () => (sucheOffen.value = true) },
+        { name: tr("Befehlssuche …"), id: "befehle.suchen", tun: () => (sucheOffen.value = true) },
+        { name: tr("Parameter …"), id: "app.parameter", tun: parameterZeigen },
+        { name: tr("Normteil einfügen …"), id: "normteil.einfuegen", gesperrt: !kernBereit.value },
+        { name: tr("Explosionsansicht …"), id: "baugruppe.explosion", gesperrt: !kernBereit.value || zustand.value.szene.objekte.size < 2 },
       ];
     },
   },
   {
     id: "ansicht",
-    name: "Ansicht",
+    name: tr("Ansicht"),
     eintraege: () => {
       const e = einstellungen.value;
       return [
-        { name: "Standardansichten", unter: () => ANSICHTEN.map(([v, name, id]) => ({ name, id, tun: () => aktiveAnsicht2()?.ansicht(v) })), testid: "standardansichten" },
-        { name: "Orthografisch", id: "ansicht.orthoPerspektive", haken: e.ortho },
+        { name: tr("Standardansichten"), unter: () => ANSICHTEN.map(([v, name, id]) => ({ name, id, tun: () => aktiveAnsicht2()?.ansicht(v) })), testid: "standardansichten" },
+        { name: tr("Orthografisch"), id: "ansicht.orthoPerspektive", haken: e.ortho },
         "—",
-        { name: "Alles zeigen", id: "ansicht.alles" },
-        { name: "Auswahl zeigen", id: "ansicht.aufAuswahl", tun: aufAuswahl, gesperrt: !hatAuswahl() },
+        { name: tr("Alles zeigen"), id: "ansicht.alles" },
+        { name: tr("Auswahl zeigen"), id: "ansicht.aufAuswahl", tun: aufAuswahl, gesperrt: !hatAuswahl() },
         "—",
-        { name: "Ausblenden", id: "ansicht.ausblenden", gesperrt: !hatAuswahl() },
-        { name: "Alles einblenden", id: "ansicht.allesEinblenden", gesperrt: ![...zustand.value.szene.objekte.values()].some((o) => !o.sichtbar) },
-        { name: "Hüllkörper zeigen …", id: "ansicht.huellkoerper", gesperrt: !hatAuswahl() || fern(), titel: fern() ? FERN_SPERRE : "Gewählte Körper als Hüllquader oder konvexe Hülle zeigen (große Baugruppen)" },
+        { name: tr("Ausblenden"), id: "ansicht.ausblenden", gesperrt: !hatAuswahl() },
+        { name: tr("Alles einblenden"), id: "ansicht.allesEinblenden", gesperrt: ![...zustand.value.szene.objekte.values()].some((o) => !o.sichtbar) },
+        { name: tr("Hüllkörper zeigen …"), id: "ansicht.huellkoerper", gesperrt: !hatAuswahl() || fern(), titel: fern() ? FERN_SPERRE : tr("Gewählte Körper als Hüllquader oder konvexe Hülle zeigen (große Baugruppen)") },
         "—",
-        { name: "Raster", id: "ansicht.raster", haken: e.rasterZeigen },
-        { name: "Lineal", id: "ansicht.lineal", haken: e.linealZeigen },
-        { name: "Maße", id: "ansicht.masse", haken: e.masseZeigen },
-        { name: "Ebenen", id: "ansicht.ebenen", haken: e.ebenenZeigen },
-        { name: "Schnitt", id: "ansicht.schnitt", haken: schnitt.value.an, gesperrt: !schnitt.value.an && !schnittBereich.value },
-        { name: "Leistungs-HUD", id: "ansicht.leistungsHud", haken: e.leistungsHud },
+        { name: tr("Raster"), id: "ansicht.raster", haken: e.rasterZeigen },
+        { name: tr("Lineal"), id: "ansicht.lineal", haken: e.linealZeigen },
+        { name: tr("Maße"), id: "ansicht.masse", haken: e.masseZeigen },
+        { name: tr("Ebenen"), id: "ansicht.ebenen", haken: e.ebenenZeigen },
+        { name: tr("Schnitt"), id: "ansicht.schnitt", haken: schnitt.value.an, gesperrt: !schnitt.value.an && !schnittBereich.value },
+        { name: tr("Leistungs-HUD"), id: "ansicht.leistungsHud", haken: e.leistungsHud },
         "—",
-        { name: "Panels", unter: panelEintraege, testid: "panels" },
+        { name: tr("Panels"), unter: panelEintraege, testid: "panels" },
         "—",
-        { name: "Vollbild", id: "ansicht.vollbild" },
+        { name: tr("Vollbild"), id: "ansicht.vollbild" },
       ];
     },
   },
   {
     id: "hilfe",
-    name: "Hilfe",
+    name: tr("Hilfe"),
     eintraege: () => [
-      { name: "Hilfe", id: "hilfe.zeigen", tun: () => hilfeZeigen() }, // 1.0: Hilfe-Fenster (app/ui/Hilfe.tsx)
-      { name: "Einführung starten", id: "hilfe.einfuehrung", tun: () => tourStarten() },
-      { name: "Tastenkürzel", testid: "tastenkuerzel", tun: () => hilfeZeigen({ abschnitt: "tasten" }) },
-      { name: "Tastenkürzel ändern …", testid: "tasten-aendern", tun: () => einstellungenZeigen("tasten") },
+      { name: tr("Hilfe"), id: "hilfe.zeigen", tun: () => hilfeZeigen() }, // 1.0: Hilfe-Fenster (app/ui/Hilfe.tsx)
+      { name: tr("Einführung starten"), id: "hilfe.einfuehrung", tun: () => tourStarten() },
+      { name: tr("Tastenkürzel"), testid: "tastenkuerzel", tun: () => hilfeZeigen({ abschnitt: "tasten" }) },
+      { name: tr("Tastenkürzel ändern …"), testid: "tasten-aendern", tun: () => einstellungenZeigen("tasten") },
       {
-        name: "Protokoll öffnen",
+        name: tr("Protokoll öffnen"),
         gesperrt: !rahmenPlattform.protokollMoeglich,
-        titel: "formwerk.log im Nutzerordner – Fehler und Warnungen der Oberfläche",
-        tun: () => void rahmenPlattform.protokollOeffnen().catch((f) => (meldung.value = { text: `Protokoll: ${f instanceof Error ? f.message : String(f)}`, art: "fehler" })),
+        titel: tr("formwerk.log im Nutzerordner – Fehler und Warnungen der Oberfläche"),
+        tun: () => void rahmenPlattform.protokollOeffnen().catch((f) => (meldung.value = { text: tr`Protokoll: ${f instanceof Error ? f.message : String(f)}`, art: "fehler" })),
       },
       // 0.96 Auto-Updater (app/update.ts)
-      { name: "Nach Updates suchen …", id: UPDATE_BEFEHL, gesperrt: !updatePlattform.moeglich || updateSucht.value, titel: "Im Update-Ordner (Einstellungen → Allgemein) nach einer neueren Version suchen", tun: () => void updateSuchen({ manuell: true }) },
-      // Nur ein Eintrag – bei mehreren Wegen (UNTERSTUETZEN) öffnet er den ersten; die Zeile im Über-Fenster nennt alle
-      { name: "Formwerk unterstützen …", testid: "unterstuetzen", titel: "Formwerk ist kostenlos – freiwillige Unterstützung im Browser öffnen", tun: () => void window.open(UNTERSTUETZEN[0].url, "_blank", "noopener,noreferrer") },
+      { name: tr("Nach Updates suchen …"), id: UPDATE_BEFEHL, gesperrt: !updatePlattform.moeglich || updateSucht.value, titel: tr("Im Update-Ordner (Einstellungen → Allgemein) nach einer neueren Version suchen"), tun: () => void updateSuchen({ manuell: true }) },
       "—",
-      { name: `Über Formwerk ${VERSION}`, tun: () => (ueberOffen.value = true), testid: "ueber" },
+      { name: tr`Über Formwerk ${VERSION}`, tun: () => (ueberOffen.value = true), testid: "ueber" },
     ],
   },
 ];
@@ -248,7 +253,7 @@ function Liste({ menue }: { menue: Hauptmenue }) {
         if (!nutzbar(t)) return <div key={`t${i}`} class="m-trenner" role="separator" />;
         const offen = i === markiert && unter !== null && !!t.unter;
         return (
-          <div key={t.name} class="m-zeile-rahmen">
+          <div key={t.id ?? t.testid ?? t.name} class="m-zeile-rahmen">
             <Zeile
               e={t}
               an={i === markiert}
@@ -375,7 +380,7 @@ export function Menueleiste() {
     };
   }, []);
   return (
-    <nav class="menueleiste" role="menubar" aria-label="Hauptmenü" ref={leiste}>
+    <nav class="menueleiste" role="menubar" aria-label={tr("Hauptmenü")} ref={leiste}>
       {MENUES.map((m, i) => (
         <div key={m.id} class="m-haupt">
           <button
@@ -413,21 +418,21 @@ export function UeberFenster() {
   if (!ueberOffen.value) return null;
   return (
     <div class="rahmen-hinter" onMouseDown={(e) => e.target === e.currentTarget && (ueberOffen.value = false)}>
-      <div class="rahmen-dialog ueber" role="dialog" aria-modal="true" aria-label="Über Formwerk" data-testid="ueber-fenster">
+      <div class="rahmen-dialog ueber" role="dialog" aria-modal="true" aria-label={tr("Über Formwerk")} data-testid="ueber-fenster">
         <div class="u-marke">
           <Wortmarke gross klasse="u-wortmarke" />
         </div>
-        <div class="u-version">Version {VERSION}</div>
-        <p>CAD für den 3D-Druck – Direktmodellieren mit B-Rep (OpenCascade). Kein Drucker nötig: Maße gelten wie eingegeben, der Boden liegt bei Z = 0.</p>
+        <div class="u-version">{tr("Version")} {VERSION}</div>
+        <p>{tr("CAD für den 3D-Druck – Direktmodellieren mit B-Rep (OpenCascade). Kein Drucker nötig: Maße gelten wie eingegeben, der Boden liegt bei Z = 0.")}</p>
         <dl>
-          <dt>Kern</dt>
+          <dt>{tr("Kern")}</dt>
           <dd data-testid="ueber-kern">
             {kernBereit.value ? "bereit" : "startet …"}
-            {typeof window !== "undefined" && window.formwerkKernKennung ? ` · Bau ${window.formwerkKernKennung}` : ""}
+            {typeof window !== "undefined" && window.formwerkKernKennung ? tr` · Bau ${window.formwerkKernKennung}` : ""}
           </dd>
           {kernHinweis.value && (
             <>
-              <dt>Achtung</dt>
+              <dt>{tr("Achtung")}</dt>
               <dd data-testid="ueber-kern-hinweis">
                 {kernHinweis.value}
               </dd>
@@ -435,24 +440,21 @@ export function UeberFenster() {
           )}
           {typeof window !== "undefined" && (window as { formwerkOhneSandbox?: boolean }).formwerkOhneSandbox && (
             <>
-              <dt>Sandbox aus</dt>
+              <dt>{tr("Sandbox aus")}</dt>
               <dd data-testid="ueber-sandbox">
-                Formwerk läuft ohne Chromium-Sandbox (--no-sandbox): Oberfläche und Plugins sind nicht durch das Betriebssystem abgeschottet. Das
-                AppImage startet so, wo das System keine Nutzer-Namensräume erlaubt – mit erlaubten Nutzer-Namensräumen (unter Ubuntu ein
-                AppArmor-Profil) läuft es wieder abgeschottet.
+                {tr("Formwerk läuft ohne Chromium-Sandbox (--no-sandbox): Oberfläche und Plugins sind nicht durch das Betriebssystem abgeschottet. Das AppImage startet so, wo das System keine Nutzer-Namensräume erlaubt – mit erlaubten Nutzer-Namensräumen (unter Ubuntu ein AppArmor-Profil) läuft es wieder abgeschottet.")}
               </dd>
             </>
           )}
-          <dt>Plattform</dt>
-          <dd>{plattform.istDesktop ? "Desktop-App" : "Browser"}</dd>
-          <dt>Drittanbieter</dt>
+          <dt>{tr("Plattform")}</dt>
+          <dd>{plattform.istDesktop ? tr("Desktop-App") : tr("Browser")}</dd>
+          <dt>{tr("Drittanbieter")}</dt>
           <dd data-testid="ueber-lizenzen">
-            OpenCascade (LGPL-2.1) · Skizzenlöser aus SolidCraft 0.23.1 (MIT oder Apache-2.0, Lizenztexte im Ordner
-            „lizenzen“) · three.js, Preact (MIT)
+            {tr("OpenCascade (LGPL-2.1) · Skizzenlöser aus SolidCraft 0.23.1 (MIT oder Apache-2.0, Lizenztexte im Ordner „lizenzen“) · three.js, Preact (MIT)")}
           </dd>
         </dl>
         <p class="u-links" data-testid="ueber-links">
-          Formwerk ist kostenlos.{" "}
+          {tr("Formwerk ist kostenlos.")}{" "}
           {projektLinks().map((l, i) => (
             <Fragment key={l.url}>
               {i > 0 && " · "}
@@ -464,7 +466,7 @@ export function UeberFenster() {
         </p>
         <div class="d-knoepfe">
           <button type="button" class="primaer" onClick={() => (ueberOffen.value = false)} autoFocus>
-            Schließen
+            {tr("Schließen")}
           </button>
         </div>
       </div>

@@ -6,6 +6,7 @@ import { dreiMf, stlBinaer } from "../daten/dreimf.ts";
 import { hoehenfeldNetz, type ReliefNetz } from "./netz.ts";
 import { type ReliefPlan, wechselHinweis } from "./plan.ts";
 import type { ReliefParameter } from "./stand.ts";
+import { tr } from "../sprache/sprache.ts";
 
 export interface ReliefDateien {
   dreimf: Uint8Array;
@@ -22,7 +23,7 @@ export function reliefDateien(plan: ReliefPlan, p: ReliefParameter, name: string
   const teil = { name, positionen: netz.positionen, indizes: netz.indizes };
   return {
     dreimf: dreiMf([teil]),
-    stl: stlBinaer([teil], `Formwerk Relief ${name}`.slice(0, 80)),
+    stl: stlBinaer([teil], tr`Formwerk Relief ${name}`.slice(0, 80)),
     netz,
     wechsel: p.modus === "sw" ? wechselHinweis(plan, p) : null,
   };

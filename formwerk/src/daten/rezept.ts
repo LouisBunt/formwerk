@@ -5,6 +5,7 @@
 // Offen (looseObject): Felder einer neueren Formwerk-Version bleiben erhalten und werden bitgleich zurückgeschrieben.
 
 import { z } from "zod";
+import { tr } from "../sprache/sprache.ts";
 
 const zahl = z.number().finite();
 const utf8 = new TextEncoder();
@@ -16,7 +17,10 @@ export const REZEPT_GRENZEN = Object.freeze({
   name: 80,
   parameter: 30,
   schritte: 200,
-  ergebnis: 20,
+  // Je Ergebnis ein Körper plus eine Lage (16 Zahlen): ein paar KB im Rezept, das 256-KB-Limit bleibt die harte Kappe.
+  // 20 war nur ein Bauchwert; eine Cosplay-Figur hat 29 Teile, ein Rezept „Louis“ soll sie ganz halten. 64 lässt Luft
+  // und bleibt weit unter dem, was Abspielen, Verlauf und Szenenbaum je Rezept sinnvoll tragen.
+  ergebnis: 64,
   text: 120,
   tiefe: 32, // Verschachtelung je Schritt (der Schritt selbst ist Ebene 1)
 });
@@ -28,7 +32,7 @@ export const RESERVIERTE_PARAMETER: readonly string[] = Object.freeze(["rezept",
 // „Wand_2“. Groß und klein sind verschiedene Namen; keine Umlaute, Bindestriche oder Leerzeichen (der Name steht in
 // Ausdrücken: ${lochD/2}). Früher nur Kleinbuchstaben – ältere Projekte bleiben gültig.
 export const PARAMETER_NAME = /^[A-Za-z][A-Za-z0-9_]*$/;
-export const PARAMETER_NAME_REGEL = "Buchstaben (a–z, A–Z), Ziffern und _, der erste ein Buchstabe, höchstens 40 Zeichen – z. B. „innenbreite“ oder „lochD“";
+export const PARAMETER_NAME_REGEL = tr("Buchstaben (a–z, A–Z), Ziffern und _, der erste ein Buchstabe, höchstens 40 Zeichen – z. B. „innenbreite“ oder „lochD“");
 export const EINHEITEN = ["mm", "°", "×", ""] as const;
 
 export const RezeptParameter = z
@@ -36,9 +40,9 @@ export const RezeptParameter = z
     name: z
       .string()
       .min(1)
-      .max(40, { error: (i) => `Parametername „${String(i.input).slice(0, 20)}…“ ist zu lang – erlaubt sind ${PARAMETER_NAME_REGEL}` })
-      .regex(PARAMETER_NAME, { error: (i) => `Parametername „${String(i.input).slice(0, 40)}“ ungültig – erlaubt sind ${PARAMETER_NAME_REGEL}` })
-      .refine((n) => !RESERVIERTE_PARAMETER.includes(n.toLowerCase()), "Name ist reserviert"),
+      .max(40, { error: (i) => tr`Parametername „${String(i.input).slice(0, 20)}…“ ist zu lang – erlaubt sind ${PARAMETER_NAME_REGEL}` })
+      .regex(PARAMETER_NAME, { error: (i) => tr`Parametername „${String(i.input).slice(0, 40)}“ ungültig – erlaubt sind ${PARAMETER_NAME_REGEL}` })
+      .refine((n) => !RESERVIERTE_PARAMETER.includes(n.toLowerCase()), tr("Name ist reserviert")),
     wert: zahl,
     einheit: z.enum(EINHEITEN).optional(),
     min: zahl.optional(),
@@ -47,9 +51,9 @@ export const RezeptParameter = z
     text: z.string().max(REZEPT_GRENZEN.text).optional(),
   })
   .superRefine((p, ctx) => {
-    if (p.min !== undefined && p.max !== undefined && p.min > p.max) ctx.addIssue({ code: "custom", message: "min liegt über max", path: ["min"] });
-    if (p.min !== undefined && p.wert < p.min) ctx.addIssue({ code: "custom", message: `wert ${p.wert} liegt unter min ${p.min}`, path: ["wert"] });
-    if (p.max !== undefined && p.wert > p.max) ctx.addIssue({ code: "custom", message: `wert ${p.wert} liegt über max ${p.max}`, path: ["wert"] });
+    if (p.min !== undefined && p.max !== undefined && p.min > p.max) ctx.addIssue({ code: "custom", message: tr("min liegt über max"), path: ["min"] });
+    if (p.min !== undefined && p.wert < p.min) ctx.addIssue({ code: "custom", message: tr`wert ${p.wert} liegt unter min ${p.min}`, path: ["wert"] });
+    if (p.max !== undefined && p.wert > p.max) ctx.addIssue({ code: "custom", message: tr`wert ${p.wert} liegt über max ${p.max}`, path: ["wert"] });
   });
 export type RezeptParameter = z.infer<typeof RezeptParameter>;
 
@@ -69,13 +73,14 @@ export function jsonTiefe(x: unknown, grenze = Infinity): number {
 }
 export const RezeptSchritt = z
   .record(z.string(), z.unknown())
-  .refine((s) => SCHRITT_ARTEN.filter((a) => Object.hasOwn(s, a)).length === 1, `Schritt braucht genau eins von: ${SCHRITT_ARTEN.join(", ")}`)
-  .refine((s) => jsonTiefe(s, REZEPT_GRENZEN.tiefe) <= REZEPT_GRENZEN.tiefe, `Schritt zu tief verschachtelt (höchstens ${REZEPT_GRENZEN.tiefe} Ebenen)`);
+  .refine((s) => SCHRITT_ARTEN.filter((a) => Object.hasOwn(s, a)).length === 1, tr`Schritt braucht genau eins von: ${SCHRITT_ARTEN.join(", ")}`)
+  .refine((s) => jsonTiefe(s, REZEPT_GRENZEN.tiefe) <= REZEPT_GRENZEN.tiefe, tr`Schritt zu tief verschachtelt (höchstens ${REZEPT_GRENZEN.tiefe} Ebenen)`);
 export type RezeptSchritt = z.infer<typeof RezeptSchritt>;
 
 const Matrix = z.array(zahl).length(16);
 // „$halter“ – Alias eines Ergebnisobjekts (wie ALIAS_MUSTER der Fernsteuerung)
-export const ERGEBNIS_ALIAS = /^\$[A-Za-z_][A-Za-z0-9_-]*$/;
+// Auch mit Satzteil („$figur.unterarm-links“): so erreicht ein Erzeuger mit vielen Teilen jedes Teil einzeln
+export const ERGEBNIS_ALIAS = /^\$[A-Za-z_][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)?$/;
 
 export const Rezept = z
   .looseObject({
@@ -84,15 +89,15 @@ export const Rezept = z
     version: z.number().int().positive(), // diese Version kennt 1; höhere sind nur lesbar (rezeptLesbar)
     parameter: z.array(RezeptParameter).max(REZEPT_GRENZEN.parameter),
     schritte: z.array(RezeptSchritt).min(1).max(REZEPT_GRENZEN.schritte),
-    ergebnis: z.array(z.string().regex(ERGEBNIS_ALIAS, "Alias wie „$halter“")).min(1).max(REZEPT_GRENZEN.ergebnis),
+    ergebnis: z.array(z.string().regex(ERGEBNIS_ALIAS, tr("Alias wie „$halter“"))).min(1).max(REZEPT_GRENZEN.ergebnis),
     lage: z.array(Matrix).max(REZEPT_GRENZEN.ergebnis).optional(),
     quelle: z.looseObject({ client: z.string().max(100), datum: z.iso.datetime() }),
   })
   .superRefine((r, ctx) => {
     const namen = r.parameter.map((p) => p.name);
-    if (new Set(namen).size !== namen.length) ctx.addIssue({ code: "custom", message: "Parametername doppelt", path: ["parameter"] });
-    if (new Set(r.ergebnis).size !== r.ergebnis.length) ctx.addIssue({ code: "custom", message: "Ergebnis-Alias doppelt", path: ["ergebnis"] });
-    if (utf8.encode(JSON.stringify(r)).length > REZEPT_GRENZEN.bytes) ctx.addIssue({ code: "custom", message: `Rezept über ${REZEPT_GRENZEN.bytes / 1024} KB`, path: [] });
+    if (new Set(namen).size !== namen.length) ctx.addIssue({ code: "custom", message: tr("Parametername doppelt"), path: ["parameter"] });
+    if (new Set(r.ergebnis).size !== r.ergebnis.length) ctx.addIssue({ code: "custom", message: tr("Ergebnis-Alias doppelt"), path: ["ergebnis"] });
+    if (utf8.encode(JSON.stringify(r)).length > REZEPT_GRENZEN.bytes) ctx.addIssue({ code: "custom", message: tr`Rezept über ${REZEPT_GRENZEN.bytes / 1024} KB`, path: [] });
   });
 export type Rezept = z.infer<typeof Rezept>;
 

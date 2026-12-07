@@ -6,6 +6,7 @@ import type { ParamWert } from "../daten/schema.ts";
 import { type Achse, EINHEIT_MM, type Einheit, type Format, type FormatId } from "./formate.ts";
 import type { Ablage } from "./hilfen.ts";
 import type { EbenenWahl } from "./kurven.ts";
+import { tr } from "../sprache/sprache.ts";
 
 export interface ImportOptionen {
   einheit: Einheit;
@@ -53,15 +54,15 @@ export function optionenPruefen(f: Format, roh: Record<string, unknown>): { opti
     if (ok(v)) o[k] = v as ImportOptionen[K];
     else fehler.push(`${k}: ${text}`);
   };
-  nimm("einheit", (v) => EINHEITEN.includes(v as Einheit) && (v !== "datei" || f.einheit === "datei") && (f.einheitWaehlbar || v === f.einheit), f.einheitWaehlbar ? `eine von ${(f.einheit === "datei" ? EINHEITEN : EINHEITEN.slice(1)).join(", ")}` : `bei ${f.name} kommt die Einheit aus der Datei – nur „datei“ (Größe über massstab)`);
-  nimm("massstab", (v) => typeof v === "number" && v >= MASSSTAB_GRENZEN.min && v <= MASSSTAB_GRENZEN.max, `Zahl von ${MASSSTAB_GRENZEN.min} bis ${MASSSTAB_GRENZEN.max}`);
-  nimm("achse", (v) => v === "z" || v === "y" || v === "flach", "z, y oder flach");
-  nimm("aufsBett", (v) => typeof v === "boolean", "true oder false");
-  nimm("ablage", (v) => v === "rechts" || v === "mittig" || v === "datei", "rechts, mittig oder datei");
-  nimm("teile", (v) => v === "einzeln" || v === "zusammen", "einzeln oder zusammen");
-  nimm("ebene", (v) => v === "xy" || v === "xz" || v === "yz", "xy, xz oder yz");
-  nimm("bildAls", (v) => v === "referenz" || v === "relief", "referenz oder relief");
-  nimm("bildBreite", (v) => typeof v === "number" && v >= 0 && v <= BILD_BREITE_MAX, `0 bis ${BILD_BREITE_MAX} mm`);
+  nimm("einheit", (v) => EINHEITEN.includes(v as Einheit) && (v !== "datei" || f.einheit === "datei") && (f.einheitWaehlbar || v === f.einheit), f.einheitWaehlbar ? tr`eine von ${(f.einheit === "datei" ? EINHEITEN : EINHEITEN.slice(1)).join(", ")}` : tr`bei ${f.name} kommt die Einheit aus der Datei – nur „datei“ (Größe über massstab)`);
+  nimm("massstab", (v) => typeof v === "number" && v >= MASSSTAB_GRENZEN.min && v <= MASSSTAB_GRENZEN.max, tr`Zahl von ${MASSSTAB_GRENZEN.min} bis ${MASSSTAB_GRENZEN.max}`);
+  nimm("achse", (v) => v === "z" || v === "y" || v === "flach", tr("z, y oder flach"));
+  nimm("aufsBett", (v) => typeof v === "boolean", tr("true oder false"));
+  nimm("ablage", (v) => v === "rechts" || v === "mittig" || v === "datei", tr("rechts, mittig oder datei"));
+  nimm("teile", (v) => v === "einzeln" || v === "zusammen", tr("einzeln oder zusammen"));
+  nimm("ebene", (v) => v === "xy" || v === "xz" || v === "yz", tr("xy, xz oder yz"));
+  nimm("bildAls", (v) => v === "referenz" || v === "relief", tr("referenz oder relief"));
+  nimm("bildBreite", (v) => typeof v === "number" && v >= 0 && v <= BILD_BREITE_MAX, tr`0 bis ${BILD_BREITE_MAX} mm`);
   return { optionen: o, fehler };
 }
 

@@ -22,6 +22,7 @@ import { NetzFehler } from "../netz/typen.ts";
 import { inGefuehrt } from "../befehle/fassung.ts";
 import { dreieckVon, naechste, randSchleifen, REGION_ARTEN, type Region, type RegionArt, type UmwandelnAnalyse, vorige } from "./analyse.ts";
 import { add, cross, type DrehG, drehAbstand, drehNormale, dot, eigen3, len, mul, norm, punkt, senkrecht, sub, type V3 } from "./geometrie.ts";
+import { gebiet, tr } from "../sprache/sprache.ts";
 
 const KAPPE = Math.cos(1 * (Math.PI / 180));
 // Eigenwert-Grenze beim Einrasten: Flächen unter 30° gelten als parallel – ihr Schnitt läge bis Toleranz/sin(15°)
@@ -34,11 +35,11 @@ const BREP_OHNE_DREIECKE = "Triangulations 0";
 // Werkstatt, Werkbank und Klassisch behalten ihre Wörter („Netz“), „Geführt“ sagt „STL-Teil“ (befehle/fassung.ts). Die
 // Werkstatt-Texte stehen hier gesammelt – der Wächter für die Alltagssprache liest diese Konstante nicht.
 const WERKSTATT_TEXTE = {
-  unendlich: "Umwandlung: Zahl nicht endlich – Netz zu ungewöhnlich",
+  unendlich: tr("Umwandlung: Zahl nicht endlich – Netz zu ungewöhnlich"),
   weitDraussen: (m: string, toleranz: string) =>
-    `Umwandlung: eine Fläche fällt zu einer Linie zusammen – wahrscheinlich, weil das Netz weit draußen liegt: es liegt etwa ${m} m vom Ursprung seiner Datei – so weit draußen sind die Punkte zu grob gerastert für Facetten, die schmaler sind als die Toleranz (${toleranz} mm). Kleinere Toleranz versuchen oder in der Quelle an den Ursprung legen und neu importieren (Verschieben in Formwerk ändert die gespeicherten Punkte nicht)`,
-  innen: "Das Netz ist nach innen gewendet (negatives Volumen) – erst „Netz reparieren“",
-  innenAllein: "Ein nach innen gewendetes Teil liegt in keinem anderen – erst „Netz reparieren“",
+    tr`Umwandlung: eine Fläche fällt zu einer Linie zusammen – wahrscheinlich, weil das Netz weit draußen liegt: es liegt etwa ${m} m vom Ursprung seiner Datei – so weit draußen sind die Punkte zu grob gerastert für Facetten, die schmaler sind als die Toleranz (${toleranz} mm). Kleinere Toleranz versuchen oder in der Quelle an den Ursprung legen und neu importieren (Verschieben in Formwerk ändert die gespeicherten Punkte nicht)`,
+  innen: tr("Das Netz ist nach innen gewendet (negatives Volumen) – erst „Netz reparieren“"),
+  innenAllein: tr("Ein nach innen gewendetes Teil liegt in keinem anderen – erst „Netz reparieren“"),
 } as const;
 
 export interface BrepErgebnis {
@@ -103,7 +104,7 @@ interface Kante {
 }
 
 const f = (x: number): string => {
-  if (!Number.isFinite(x)) throw new NetzFehler("unbekannt", inGefuehrt() ? "Umwandlung: Zahl nicht endlich – das STL-Teil ist zu ungewöhnlich" : WERKSTATT_TEXTE.unendlich, { reparierbar: false });
+  if (!Number.isFinite(x)) throw new NetzFehler("unbekannt", inGefuehrt() ? tr("Umwandlung: Zahl nicht endlich – das STL-Teil ist zu ungewöhnlich") : WERKSTATT_TEXTE.unendlich, { reparierbar: false });
   return Object.is(x, -0) || x === 0 ? "0" : String(x);
 };
 
@@ -163,7 +164,7 @@ export function brepBauen(an: UmwandelnAnalyse, o: { vorschau?: boolean } = {}):
       const t = rg.dreiecke[0];
       const a = q(T[3 * t]), b = q(T[3 * t + 1]), c = q(T[3 * t + 2]);
       const nn = cross(sub(b, a), sub(c, a));
-      if (len(nn) === 0) throw new NetzFehler("unbekannt", "Umwandlung: ein Dreieck fällt beim Einrasten zusammen", { reparierbar: false });
+      if (len(nn) === 0) throw new NetzFehler("unbekannt", tr("Umwandlung: ein Dreieck fällt beim Einrasten zusammen"), { reparierbar: false });
       n = norm(nn);
       d = dot(n, mul(add(add(a, b), c), 1 / 3));
     }
@@ -273,7 +274,7 @@ export function brepBauen(an: UmwandelnAnalyse, o: { vorschau?: boolean } = {}):
           }
           if (gefunden) break;
         }
-        if (!gefunden) throw new NetzFehler("unbekannt", "Umwandlung: Naht der Rundung nicht setzbar", { reparierbar: false });
+        if (!gefunden) throw new NetzFehler("unbekannt", tr("Umwandlung: Naht der Rundung nicht setzbar"), { reparierbar: false });
       }
       zwang.add(s2);
       naht.set(r, { unten: s1, oben: s2 });
@@ -438,15 +439,15 @@ export function brepBauen(an: UmwandelnAnalyse, o: { vorschau?: boolean } = {}):
           throw new NetzFehler(
             "unbekannt",
             inGefuehrt()
-              ? `Umwandlung: eine Fläche fällt zu einer Linie zusammen – wahrscheinlich, weil das STL-Teil weit draußen liegt: es liegt etwa ${m} m vom Ursprung seiner Datei – so weit draußen sind die Punkte zu grob gerastert für Facetten, die schmaler sind als die Toleranz (${toleranz.toLocaleString("de-DE")} mm). Kleinere Toleranz versuchen oder in der Quelle an den Ursprung legen und neu importieren (Verschieben in Formwerk ändert die gespeicherten Punkte nicht)`
-              : WERKSTATT_TEXTE.weitDraussen(String(m), toleranz.toLocaleString("de-DE")),
+              ? tr`Umwandlung: eine Fläche fällt zu einer Linie zusammen – wahrscheinlich, weil das STL-Teil weit draußen liegt: es liegt etwa ${m} m vom Ursprung seiner Datei – so weit draußen sind die Punkte zu grob gerastert für Facetten, die schmaler sind als die Toleranz (${toleranz.toLocaleString(gebiet())} mm). Kleinere Toleranz versuchen oder in der Quelle an den Ursprung legen und neu importieren (Verschieben in Formwerk ändert die gespeicherten Punkte nicht)`
+              : WERKSTATT_TEXTE.weitDraussen(String(m), toleranz.toLocaleString(gebiet())),
             { reparierbar: false },
           );
         }
-        throw new NetzFehler("unbekannt", "Umwandlung: eine Fläche fällt zu einer Linie zusammen", { reparierbar: false });
+        throw new NetzFehler("unbekannt", tr("Umwandlung: eine Fläche fällt zu einer Linie zusammen"), { reparierbar: false });
       }
   if (toleranzMax > Math.max(4 * toleranz, 1e-3))
-    throw new NetzFehler("unbekannt", `Umwandlung: Kanten passen nur auf ${toleranzMax.toPrecision(2)} mm zusammen (Toleranz ${toleranz} mm)`, { reparierbar: false });
+    throw new NetzFehler("unbekannt", tr`Umwandlung: Kanten passen nur auf ${toleranzMax.toPrecision(2)} mm zusammen (Toleranz ${toleranz} mm)`, { reparierbar: false });
 
   function aufbauen() {
     const kanten: Kante[] = [];
@@ -605,16 +606,16 @@ export function brepBauen(an: UmwandelnAnalyse, o: { vorschau?: boolean } = {}):
           return s;
         };
         const [u, o2] = lauf(ds[0]) > 0 ? [ds[0], ds[1]] : [ds[1], ds[0]];
-        if (!(lauf(u) > 0 && lauf(o2) < 0)) throw new NetzFehler("unbekannt", "Umwandlung: Ränder der Rundung laufen nicht gegensinnig", { reparierbar: false });
+        if (!(lauf(u) > 0 && lauf(o2) < 0)) throw new NetzFehler("unbekannt", tr("Umwandlung: Ränder der Rundung laufen nicht gegensinnig"), { reparierbar: false });
         const start = (d: Draht, v: number) => {
           const i = d.kanten.findIndex(([id, vw]) => (vw ? kanten[id].v1 : kanten[id].v2) === v);
-          if (i < 0) throw new NetzFehler("unbekannt", "Umwandlung: Nahtpunkt fehlt im Rand", { reparierbar: false });
+          if (i < 0) throw new NetzFehler("unbekannt", tr("Umwandlung: Nahtpunkt fehlt im Rand"), { reparierbar: false });
           return [...d.kanten.slice(i), ...d.kanten.slice(0, i)];
         };
         const vu = u.kanten.some(([id]) => kanten[id].v1 === nt.unten || kanten[id].v2 === nt.unten) ? nt.unten : nt.oben;
         const vo = vu === nt.unten ? nt.oben : nt.unten;
         const v0 = vVon(fl, q(vu)), v1 = vVon(fl, q(vo));
-        if (!(v1 > v0)) throw new NetzFehler("unbekannt", "Umwandlung: Naht verkehrt", { reparierbar: false });
+        if (!(v1 > v0)) throw new NetzFehler("unbekannt", tr("Umwandlung: Naht verkehrt"), { reparierbar: false });
         const id = kanten.length;
         if (fl.form === "torus")
           // Naht = Meridiankreis bei u = 0 um den Rohr-Mittelpunkt, v als Kurvenparameter
@@ -629,7 +630,7 @@ export function brepBauen(an: UmwandelnAnalyse, o: { vorschau?: boolean } = {}):
       } else draehte[r] = ds;
     });
     function fehlt(a: number, b: number): never {
-      throw new NetzFehler("unbekannt", `Umwandlung: Randstück ${a}–${b} ohne Kante`, { reparierbar: false });
+      throw new NetzFehler("unbekannt", tr`Umwandlung: Randstück ${a}–${b} ohne Kante`, { reparierbar: false });
     }
 
     // ── Parameterkurven ──
@@ -746,7 +747,7 @@ export function brepBauen(an: UmwandelnAnalyse, o: { vorschau?: boolean } = {}):
     for (const p of [a, b, c]) for (let x = 0; x < 3; x++) (teilMin[i][x] = Math.min(teilMin[i][x], p[x])), (teilMax[i][x] = Math.max(teilMax[i][x], p[x]));
   }
   const aussen = [...teilVol.keys()].filter((i) => teilVol[i] > 0);
-  if (!aussen.length) throw new NetzFehler("nicht-manifold", inGefuehrt() ? "Das STL-Teil ist nach innen gewendet (negatives Volumen) – erst das STL-Teil reparieren" : WERKSTATT_TEXTE.innen, { reparierbar: true });
+  if (!aussen.length) throw new NetzFehler("nicht-manifold", inGefuehrt() ? tr("Das STL-Teil ist nach innen gewendet (negatives Volumen) – erst das STL-Teil reparieren") : WERKSTATT_TEXTE.innen, { reparierbar: true });
   const solids = new Map<number, number[]>(aussen.map((i) => [i, [i]]));
   // Dreiecke je Komponente (für die Einschließungsprüfung)
   const teilDreiecke: number[][] = Array.from({ length: topo.teile }, () => []);
@@ -760,7 +761,7 @@ export function brepBauen(an: UmwandelnAnalyse, o: { vorschau?: boolean } = {}):
       .filter((j) => [0, 1, 2].every((x) => teilMin[j][x] <= teilMin[i][x] && teilMax[j][x] >= teilMax[i][x]))
       .filter((j) => windungszahl(P, T, teilDreiecke[j], p) > 0.5)
       .sort((a, b) => teilVol[a] - teilVol[b])[0];
-    if (um === undefined) throw new NetzFehler("nicht-manifold", inGefuehrt() ? "Ein nach innen gewendetes Teil liegt in keinem anderen – erst das STL-Teil reparieren" : WERKSTATT_TEXTE.innenAllein, { reparierbar: true });
+    if (um === undefined) throw new NetzFehler("nicht-manifold", inGefuehrt() ? tr("Ein nach innen gewendetes Teil liegt in keinem anderen – erst das STL-Teil reparieren") : WERKSTATT_TEXTE.innenAllein, { reparierbar: true });
     solids.get(um)!.push(i);
   }
 
@@ -842,9 +843,9 @@ export function brepBauen(an: UmwandelnAnalyse, o: { vorschau?: boolean } = {}):
       const ws: [number, string][] = [];
       for (const d of draehte[r]) {
         const ks: [number, string][] = d.kanten.map(([id, vw]) => [kante(id), vw ? "+" : "-"]);
-        ws.push([neu("Wi\n", "0101100", ks), "+"]);
+        ws.push([neu("Wi\n", "0101100", ks), "+"]); // sprache: fest
       }
-      p = neu(`Fa\n0  1e-07 ${flaecheGeo(r)} 0\n`, "0101000", ws);
+      p = neu(`Fa\n0  1e-07 ${flaecheGeo(r)} 0\n`, "0101000", ws); // sprache: fest
       fPos.set(r, p);
       return p;
     };
@@ -859,22 +860,22 @@ export function brepBauen(an: UmwandelnAnalyse, o: { vorschau?: boolean } = {}):
         const shs: [number, string][] = [];
         for (const tl of teile) {
           const fs: [number, string][] = rs.filter((r) => regionen[r].teil === tl).map((r) => [flaeche(r), richtung(r)]);
-          shs.push([neu("Sh\n", "0101100", fs), "+"]);
+          shs.push([neu("Sh\n", "0101100", fs), "+"]); // sprache: fest (BREP-Format)
         }
-        sos.push([neu("So\n", "0100000", shs), "+"]);
+        sos.push([neu("So\n", "0100000", shs), "+"]); // sprache: fest
       }
-      wurzel = neu("Co\n", "1100000", sos);
-    } else wurzel = neu("Co\n", "1100000", rs.map((r) => [flaeche(r), richtung(r)]));
+      wurzel = neu("Co\n", "1100000", sos); // sprache: fest
+    } else wurzel = neu("Co\n", "1100000", rs.map((r) => [flaeche(r), richtung(r)])); // sprache: fest
     const N = formen.length;
     const ref = (pos: number) => N - pos + 1;
     const teile: string[] = [
-      "CASCADE Topology V3, (c) Open Cascade",
+      "CASCADE Topology V3, (c) Open Cascade", // sprache: fest
       "Locations 0",
       `Curve2ds ${c2.length}`, ...c2,
-      `Curves ${c3.length}`, ...c3,
+      tr`Curves ${c3.length}`, ...c3,
       "Polygon3D 0",
       "PolygonOnTriangulations 0",
-      `Surfaces ${su.length}`, ...su,
+      tr`Surfaces ${su.length}`, ...su,
       BREP_OHNE_DREIECKE,
       "",
       `TShapes ${N}`,

@@ -57,6 +57,13 @@ test('classifyIssue: Fehler-Formular und Bereich aus dem Titel', () => {
   assert.deepEqual(triage.classifyIssue('Tooltip bleibt hängen', ''), ['bereich:ui']);
 });
 
+test('classifyIssue: englisches Fehler-Formular (Titel „Bug:“, Abschnitt „What happened“)', () => {
+  assert.deepEqual(triage.classifyIssue('Bug: Fillet on the hole fails', ''), ['fehler', 'bereich:kern']);
+  assert.deepEqual(triage.classifyIssue('[Bug] Fillet on the hole fails', ''), ['fehler', 'bereich:kern']);
+  assert.deepEqual(triage.classifyIssue('Sketch loses constraint', '### What happened\ngone'), ['fehler', 'bereich:skizze']);
+  assert.deepEqual(triage.classifyIssue('Bugfix ideas', ''), []);
+});
+
 test('classifyIssue: der Drehknopf ist ein Erzeuger, kein Knopf der Oberfläche', () => {
   assert.deepEqual(triage.classifyIssue('Drehknopf: Rillen zu flach', ''), ['bereich:erzeuger']);
 });
@@ -64,15 +71,29 @@ test('classifyIssue: der Drehknopf ist ein Erzeuger, kein Knopf der Oberfläche'
 test('classifyIssue: Abstürze sind P1-Fehler', () => {
   assert.deepEqual(triage.classifyIssue('Absturz beim Öffnen einer 3MF', ''), ['fehler', 'prio:P1', 'bereich:datei']);
   assert.deepEqual(triage.classifyIssue('Formwerk ist beim Schalen abgestürzt', ''), ['fehler', 'prio:P1', 'bereich:kern']);
+  assert.deepEqual(triage.classifyIssue('Crash when opening a 3MF', ''), ['fehler', 'prio:P1', 'bereich:datei']);
+  assert.deepEqual(triage.classifyIssue('Formwerk crashed while exporting STL', ''), ['fehler', 'prio:P1', 'bereich:datei']);
+  assert.deepEqual(triage.classifyIssue('Bug: app freezes on a large fillet', ''), ['fehler', 'prio:P1', 'bereich:kern']);
+  assert.deepEqual(triage.classifyIssue('Data loss after a power failure', ''), ['fehler', 'prio:P1']);
 });
 
 test('classifyIssue: der Befehl aus den Schritten ist die Rückfallebene', () => {
   const body = '### Schritte zum Nachstellen\n1. `koerper.verrunden` mit 3 mm\n### Version\n1.0.0';
   assert.deepEqual(triage.classifyIssue('Fehler: falsches Ergebnis', body), ['fehler', 'bereich:werkzeuge']);
+  const en = '### Steps to reproduce\n1. `koerper.verrunden` with 3 mm\n### Formwerk version and operating system\n1.2.0';
+  assert.deepEqual(triage.classifyIssue('Bug: wrong result', en), ['fehler', 'bereich:werkzeuge']);
+});
+
+test('section versteht eine Liste gleichwertiger Überschriften', () => {
+  const body = '### What happened\nweg\n### Steps to reproduce\n1. x\n### Bilder\nnichts';
+  assert.equal(triage.section(body, ['Was ist passiert', 'What happened']).trim(), 'weg');
+  assert.equal(triage.section(body, 'Steps to reproduce').trim(), '1. x');
+  assert.equal(triage.section(body, ['Schritte zum Nachstellen']), '');
 });
 
 test('classifyIssue: Wünsche und Unpassendes', () => {
   assert.deepEqual(triage.classifyIssue('Wunsch: Gewinde als Vorlage', ''), ['wunsch', 'bereich:erzeuger']);
+  assert.deepEqual(triage.classifyIssue('Feature request: dark grid', ''), ['wunsch']);
   assert.deepEqual(triage.classifyIssue('Wunschliste', ''), []);
   assert.deepEqual(triage.classifyIssue('Aufräumen mit Typen', 'Worte'), []);
   assert.deepEqual(triage.classifyIssue(undefined, undefined), []);
@@ -170,7 +191,10 @@ test('/triage von Fremden oder mit unbekanntem Label ändert nichts', async () =
   w = fake({ perms: { carol: 'admin' } });
   assert.equal(await triage.handleComment({ github: w.github, context: comment('/triage bereich:nix') }), 'unknown');
   assert.equal(find(w.calls, 'addLabels'), undefined);
-  assert.match(find(w.calls, 'comment')[1].body, /bereich:nix/);
+  assert.equal(find(w.calls, 'comment')[1].body, 'Unknown label: `bereich:nix`. Nothing changed.');
+  w = fake({ perms: { carol: 'admin' } });
+  assert.equal(await triage.handleComment({ github: w.github, context: comment('/triage bereich:nix -foo') }), 'unknown');
+  assert.equal(find(w.calls, 'comment')[1].body, 'Unknown labels: `bereich:nix`, `foo`. Nothing changed.');
 });
 
 test('der Besitzer des Repos darf immer /triage', async () => {

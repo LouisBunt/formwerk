@@ -7,6 +7,8 @@
 // gleich (scripts/updater-test.ts prüft das); Vorabversionen und Build-Angaben kennt nur diese Seite – der Updater
 // nimmt nur Zahlenversionen an.
 
+import { tr } from "../sprache/sprache.ts";
+
 const TEIL = /^(0|[1-9]\d{0,5})$/;
 // Ein Teil der Vorabversion: Zahl ohne führende Null oder Buchstaben, Ziffern, Bindestrich (semver §9)
 const VORAB_TEIL = /^(0|[1-9]\d*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)$/;
@@ -58,7 +60,7 @@ function appVersion(roh: unknown): string | null {
   const m = /^Formwerk (\S{1,24})$/.exec(roh.manifest.app.trim());
   return m && versionLesen(m[1]) ? m[1] : null;
 }
-const dieseVersion = (v: string) => (versionLesen(v) ? `Formwerk ${v}` : "diese Formwerk-Version");
+const dieseVersion = (v: string) => (versionLesen(v) ? `Formwerk ${v}` : tr("diese Formwerk-Version"));
 
 // Meldung, wenn die Datei ein neueres Projektformat hat als `lesbar`; sonst null
 export function formatZuNeuText(roh: unknown, lesbar: number, app: string): string | null {
@@ -67,8 +69,8 @@ export function formatZuNeuText(roh: unknown, lesbar: number, app: string): stri
   if (typeof v !== "number" || !Number.isInteger(v) || v <= lesbar) return null;
   const von = appVersion(roh);
   return (
-    `Dieses Projekt ist zu neu: Projektformat ${v}${von ? ` aus Formwerk ${von}` : ""}, ${dieseVersion(app)} liest Projekte bis Format ${lesbar}. ` +
-    `Bitte Formwerk aktualisieren (Hilfe → Nach Updates suchen) – die Datei bleibt unverändert.\n(manifest.version ${v} > ${lesbar})`
+    tr`Dieses Projekt ist zu neu: Projektformat ${v}${von ? tr` aus Formwerk ${von}` : ""}, ${dieseVersion(app)} liest Projekte bis Format ${lesbar}. ` +
+    tr`Bitte Formwerk aktualisieren (Hilfe → Nach Updates suchen) – die Datei bleibt unverändert.\n(manifest.version ${v} > ${lesbar})`
   );
 }
 
@@ -76,7 +78,7 @@ export function formatZuNeuText(roh: unknown, lesbar: number, app: string): stri
 export function neuereAppText(roh: unknown, app: string): string | null {
   const von = appVersion(roh);
   if (!von || (versionVergleichen(von, app) ?? 0) <= 0) return null;
-  return `Die Datei stammt aus Formwerk ${von}, neuer als ${app} – vermutlich nutzt sie etwas, das diese Version noch nicht kennt. Bitte Formwerk aktualisieren.`;
+  return tr`Die Datei stammt aus Formwerk ${von}, neuer als ${app} – vermutlich nutzt sie etwas, das diese Version noch nicht kennt. Bitte Formwerk aktualisieren.`;
 }
 
 // ── Projekt mit Angaben, die diese Version nicht kennt (gleiches Projektformat) ────────────────────────────────────
@@ -96,14 +98,14 @@ export function neuerHinweis(roh: unknown, o: { app: string; felder?: readonly s
   const von = version && (versionVergleichen(version, o.app) ?? 0) > 0 ? version : null;
   const unbekannt = [...(o.felder ?? []), ...(o.dateien ?? [])];
   if (!von && !unbekannt.length) return null;
-  const herkunft = von ? `Dieses Projekt stammt aus Formwerk ${von}, neuer als ${dieseVersion(o.app)}` : null;
-  const sicher = "„Speichern unter …“ lässt das Original unverändert.";
-  if (!unbekannt.length) return { von, unbekannt, text: `${herkunft}. Beim Speichern über die Datei kann verloren gehen, was diese Version noch nicht kennt. ${sicher}` };
+  const herkunft = von ? tr`Dieses Projekt stammt aus Formwerk ${von}, neuer als ${dieseVersion(o.app)}` : null;
+  const sicher = tr("„Speichern unter …“ lässt das Original unverändert.");
+  if (!unbekannt.length) return { von, unbekannt, text: tr`${herkunft}. Beim Speichern über die Datei kann verloren gehen, was diese Version noch nicht kennt. ${sicher}` };
   const kurz = (t: string) => (t.length > 60 ? `${t.slice(0, 59)}…` : t);
   const rest = unbekannt.length - 3;
-  const liste = `${unbekannt.slice(0, 3).map(kurz).join(", ")}${rest > 0 ? ` und ${o.mehr ? "mindestens " : ""}${rest} weitere` : ""}`;
+  const liste = `${unbekannt.slice(0, 3).map(kurz).join(", ")}${rest > 0 ? tr` und ${o.mehr ? "mindestens " : ""}${rest} weitere` : ""}`;
   const eine = unbekannt.length === 1;
-  const zahl = eine ? "1 Angabe" : `${o.mehr ? "mindestens " : ""}${unbekannt.length} Angaben`;
-  const kopf = herkunft ? `${herkunft}: ${zahl} darin kennt diese Version nicht (${liste})` : `Dieses Projekt enthält ${zahl}, die ${dieseVersion(o.app)} nicht kennt (${liste})`;
-  return { von, unbekannt, text: `${kopf}. Beim Speichern über die Datei ${eine ? "ginge sie" : "gingen sie"} verloren. ${sicher}` };
+  const zahl = eine ? "1 Angabe" : tr`${o.mehr ? "mindestens " : ""}${unbekannt.length} Angaben`;
+  const kopf = herkunft ? tr`${herkunft}: ${zahl} darin kennt diese Version nicht (${liste})` : tr`Dieses Projekt enthält ${zahl}, die ${dieseVersion(o.app)} nicht kennt (${liste})`;
+  return { von, unbekannt, text: tr`${kopf}. Beim Speichern über die Datei ${eine ? tr("ginge sie") : tr("gingen sie")} verloren. ${sicher}` };
 }

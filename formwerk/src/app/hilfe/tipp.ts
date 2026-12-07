@@ -28,7 +28,7 @@ export interface TippInhalt {
 
 // Tasten, die am Ende eines Titels in Klammern stehen dürfen: „Alles zeigen (Pos1)“, „Nicht gespeichert (Strg+S)“,
 // „Körper wählen (1)“, „Hochziehen (⇧+E)“ – aber nicht „Exportieren (STL, 3MF, STEP …)“
-const TASTE = /^(?:(?:Strg|Umschalt|Alt|⇧|Ctrl|Shift)\+)*(?:F\d{1,2}|Pos1|Ende|Entf|Leertaste|Esc|Escape|Enter|Tab|Rücktaste|[A-Za-zÄÖÜäöü0-9,.]|⇧[A-Za-z0-9])$/;
+const TASTE = /^(?:(?:Strg|Umschalt|Alt|⇧|Ctrl|Shift)\+)*(?:F\d{1,2}|Pos1|Ende|Entf|Leertaste|Esc|Escape|Enter|Tab|Rücktaste|Home|End|Del|Space|Backspace|[A-Za-zÄÖÜäöü0-9,.]|⇧[A-Za-z0-9])$/;
 
 export function titelTeilen(t: string): { name: string; taste?: string } {
   const m = /^(.*\S)\s+\(([^()]{1,24})\)$/.exec(t);

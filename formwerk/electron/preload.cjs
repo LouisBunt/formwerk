@@ -33,6 +33,10 @@ contextBridge.exposeInMainWorld("formwerk", {
   },
   speichernMitSicherung: (vorschlag, daten, pfad, sicherungen) => ipcRenderer.invoke("speichern", vorschlag, daten, pfad, sicherungen),
   protokollOeffnen: () => ipcRenderer.invoke("protokoll-oeffnen"),
+  // Sprache (1.3): Stand { wahl, aktiv, system }, Wahl speichern (wirkt nach dem Neustart), App neu starten
+  spracheStand: () => ipcRenderer.invoke("sprache-stand"),
+  spracheWaehlen: (wahl) => ipcRenderer.invoke("sprache-waehlen", wahl),
+  neuStarten: () => ipcRenderer.invoke("app-neustart"),
   vollbild: () => ipcRenderer.send("fenster", "vollbild"),
   ungespeichertMelden: (ja) => ipcRenderer.send("ungespeichert", !!ja),
   beiSchliessenAnfrage: (f) => {
@@ -43,6 +47,8 @@ contextBridge.exposeInMainWorld("formwerk", {
     });
   },
   schliessenBestaetigt: () => ipcRenderer.send("schliessen-bestaetigt"),
+  // Nachfrage beim Schließen abgebrochen: ein geplanter Neustart (Sprache) entfällt
+  schliessenAbgebrochen: () => ipcRenderer.send("schliessen-abgebrochen"),
   // Import aller Formate: Dateiwahl mit Filtern (mehrere Dateien), Pfad einer abgelegten Datei, OpenSCAD
   importWaehlen: (filter) => ipcRenderer.invoke("import-waehlen", filter),
   pfadVonDatei: (datei) => {
@@ -112,6 +118,9 @@ contextBridge.exposeInMainWorld("formwerk", {
 });
 
 // Testmodus (E2E): nur ein Merker; die Test-Schnittstelle selbst baut die Oberfläche (src/diagnose/)
+// Sprache der Sitzung (electron/sprache.cjs) – src/sprache/sprache.ts liest sie, bevor ein Text entsteht
+const spracheArgument = process.argv.find((a) => a.startsWith("--formwerk-sprache="));
+if (spracheArgument) contextBridge.exposeInMainWorld("formwerkSprache", spracheArgument.slice("--formwerk-sprache=".length));
 if (process.argv.includes("--formwerk-test")) contextBridge.exposeInMainWorld("formwerkTest", true);
 if (process.argv.includes("--formwerk-willkommen")) contextBridge.exposeInMainWorld("formwerkWillkommen", true); // E2E: Willkommensschritt trotz Testmodus (FORMWERK_WILLKOMMEN=1)
 // Unsichtbare Fern-Instanz: niemand sieht den Zeiger – der Live-Modus bleibt aus

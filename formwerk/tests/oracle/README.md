@@ -1,47 +1,47 @@
-# Referenzteile-Prüfung (Oracle)
+# Reference-part check (oracle)
 
-Jeder Ordner `nn-name/` ist ein Fall: ein Teil, in Formwerks eigenem Ablauf beschrieben, und was es messen muss.
-`npm run test:oracle` (bzw. `node scripts/oracle.ts`) spielt jeden Fall headless in beiden Kernen ab (WASM und
-fwkern, je Kern ein eigener Prozess) – über die echte Fern-Schicht, wie `formwerk_stapel` aus dem MCP – und schreibt
-einen Bericht ([BERICHT.md](BERICHT.md) ist der Stand des letzten vollen Laufs). Vorbild ist die gleichnamige Prüfung in
-SolidCraft (`tests/oracle`, MIT OR Apache-2.0, siehe `formwerk/NOTICE`).
+Each folder `nn-name/` is a case: a part, described in Formwerk's own workflow, and what it has to measure.
+`npm run test:oracle` (or `node scripts/oracle.ts`) replays every case headless in both kernels (WASM and
+fwkern, each kernel in its own process) – through the real remote layer, like `formwerk_stapel` from the MCP – and writes
+a report ([BERICHT.md](BERICHT.md) is the state of the last full run). The model is the check of the same name in
+SolidCraft (`tests/oracle`, MIT OR Apache-2.0, see `formwerk/NOTICE`).
 
-Je Fall und Kern wird geprüft:
+For each case and kernel, the following is checked:
 
-- **Messung gegen die Sollwerte:** Körperzahl, Volumen und Fläche (relativ, Standard ± 1e-6), Schwerpunkt und Hülle
-  (absolut je Koordinate, Standard ± 0,01 mm), die Flächenzahl, wo die Geometrie sie festlegt, und dass jeder Körper
-  gültig ist (BRepCheck). Der Kern rechnet Volumen und Fläche auf ≤ 1e-8 genau, den Schwerpunkt am feinen Netz auf
-  ≤ 0,003 mm – 0,1 mm an einer Schlüsselweite oder eine fehlende Opferschicht fallen so auf.
-- **Kerne untereinander:** WASM und fwkern müssen gleich rechnen (Kern-Vertrag) – über alle gemessenen Größen, auch
-  wo der Fall keinen Sollwert hat: Körper- und Flächenzahl genau, Volumen und Fläche relativ ± 1e-6, Schwerpunkt
-  ± `toleranz.abs`, Hülle ± 0,0001 mm.
-- **Form gegen Formeln** (Fälle mit `form`): das Referenznetz aus manifold-3d muss das Sollvolumen bis auf seine
-  Fehlerschranke treffen – je gekrümmtem Grundkörper größter Spalt zwischen Vieleck und Fläche × gekrümmte Fläche
-  (Kopien einzeln, eine Hülle über ihre Fläche), nur Ebenen: genau. Sonst ist der Fall selbst falsch, nicht Formwerk.
-- **Formabgleich** (Fälle mit `form`): Formwerks Export-Netz (STL, Feinheit „fein“) gegen das Referenznetz (Pfeilhöhe
-  ≤ 0,002 mm) und, wenn OpenSCAD da ist, gegen dessen Netz – beidseitiger Oberflächenabstand (Hausdorff, abgetastet
-  mit three-mesh-bvh). Toleranz: 2 × Sehnenfehler des Exports + Pfeilhöhe der Referenz + 0,001 mm.
-- **Export-Roundtrip:** STEP, BREP, STL und 3MF-Projekt schreiben (wie `export.datei` bzw. `projekt.speichern`), in
-  eine leere Szene laden (`datei.importieren` mit Lage aus der Datei bzw. `projekt.oeffnen`) und vergleichen:
-  Körperzahl, Volumen, Hülle, Flächenzahl (B-Rep-Formate genau, STL mit Sehnen-Toleranz).
-- **OpenSCAD** (2021.01, CGAL) als zweiter, unabhängiger Kern (Fälle mit `form`): `teil.scad` wird gerendert
-  (Zwischenspeicher im Temp-Ordner) und sein Netz gegen die Sollwerte geprüft – Volumen mit derselben Fehlerschranke
-  für `$fn = 96` plus 1e-5 (OpenSCAD schreibt sechs Stellen ins STL), Hülle mit der Pfeilhöhe. Ohne OpenSCAD (CI)
-  wird das übersprungen.
+- **Measurement against the target values:** body count, volume, and area (relative, default ± 1e-6), centroid and bounding box
+  (absolute per coordinate, default ± 0.01 mm), the face count where the geometry determines it, and that every body is
+  valid (BRepCheck). The kernel computes volume and area to ≤ 1e-8, the centroid on the fine mesh to
+  ≤ 0.003 mm – 0.1 mm on a wrench size or a missing sacrificial layer are caught this way.
+- **Kernels against each other:** WASM and fwkern must compute the same (kernel contract) – across all measured quantities, even
+  where the case has no target value: body and face count exactly, volume and area relative ± 1e-6, centroid
+  ± `toleranz.abs`, bounding box ± 0.0001 mm.
+- **Shape against formulas** (cases with `form`): the reference mesh from manifold-3d must hit the target volume to within its
+  error bound – for each curved primitive the largest gap between polygon and surface × curved surface
+  (copies individually, a hull via its surface), planes only: exact. Otherwise the case itself is wrong, not Formwerk.
+- **Shape comparison** (cases with `form`): Formwerk's export mesh (STL, "fine" resolution) against the reference mesh (sagitta
+  ≤ 0.002 mm) and, if OpenSCAD is present, against its mesh – two-sided surface distance (Hausdorff, sampled
+  with three-mesh-bvh). Tolerance: 2 × chord error of the export + sagitta of the reference + 0.001 mm.
+- **Export round trip:** write STEP, BREP, STL, and a 3MF project (like `export.datei` and `projekt.speichern`), load them into
+  an empty scene (`datei.importieren` with the position from the file, or `projekt.oeffnen`) and compare:
+  body count, volume, bounding box, face count (B-rep formats exactly, STL with chord tolerance).
+- **OpenSCAD** (2021.01, CGAL) as a second, independent kernel (cases with `form`): `teil.scad` is rendered
+  (cache in the temp folder) and its mesh is checked against the target values – volume with the same error bound
+  for `$fn = 96` plus 1e-5 (OpenSCAD writes six digits into the STL), bounding box with the sagitta. Without OpenSCAD (CI)
+  this is skipped.
 
-Je Kern rechnet ein eigener Arbeiter-Prozess. Stürzt er ab, hängt er (Frist je Fall 3 min × `FORMWERK_ZEITFAKTOR`)
-oder endet er mitten im Fall, ist genau dieser Fall rot und ein neuer Arbeiter macht mit dem Rest weiter.
+Each kernel computes in its own worker process. If it crashes, hangs (deadline per case 3 min × `FORMWERK_ZEITFAKTOR`),
+or ends in the middle of a case, exactly that case is red and a new worker continues with the rest.
 
-## Dateien eines Falls
+## Files of a case
 
 ### rezept.json
 
-Die Schritte wie in `formwerk_stapel` / `stapel.ausfuehren` – Befehle mit `parameter` (Weltparameter) oder
-`antworten` (Skript-Hilfe der Befehle: `formwerk_befehle {ids}`), `auswahl`, `als` für Aliase, dazu `pruefe`:
+The steps as in `formwerk_stapel` / `stapel.ausfuehren` – commands with `parameter` (world parameters) or
+`antworten` (script help of the commands: `formwerk_befehle {ids}`), `auswahl`, `als` for aliases, plus `pruefe`:
 
 ```json
 {
-  "notiz": "Quader 60 × 40 × 20 minus Zylinder r = 6 mittig durch",
+  "notiz": "Box 60 × 40 × 20 minus cylinder r = 6 through the center",
   "schritte": [
     { "befehl": "koerper.quader", "parameter": { "ecke": [0, 0, 0], "groesse": [60, 40, 20] }, "als": "$q" },
     { "befehl": "koerper.zylinder", "parameter": { "mitte": [30, 20, -1], "radius": 6, "hoehe": 22 }, "als": "$z" },
@@ -50,69 +50,69 @@ Die Schritte wie in `formwerk_stapel` / `stapel.ausfuehren` – Befehle mit `par
 }
 ```
 
-Gemessen werden danach alle Körper und Netzkörper der Szene (Kurven, Ebenen und Maße nicht). Mit `name`,
-`parameter` und `ergebnis` ist es ein **Rezept** und läuft über `rezept.anlegen` (Ausdrücke `${…}`, siehe Fall 36);
-`danach` sind Stapel-Schritte hinterher, etwa `{"setzen": {"id": "<Rezeptname>", "parameter": {…}}}` – das Rezept
-spielt mit den neuen Werten neu ab, gemessen wird erst danach (Fall 69).
-`eingabe: {form, segmente?, werte?}` erzeugt vorher ein STL aus einem Formbaum (unten) und importiert es (Lage aus der
-Datei) – der Netzkörper heißt in den Schritten `$eingabe` (Fälle 33, 34).
+Afterwards, all bodies and mesh bodies of the scene are measured (not curves, planes, and dimensions). With `name`,
+`parameter`, and `ergebnis` it is a **recipe** and runs via `rezept.anlegen` (expressions `${…}`, see case 36);
+`danach` (afterwards) holds batch steps that follow, for example `{"setzen": {"id": "<recipe name>", "parameter": {…}}}` – the recipe
+replays with the new values, and measuring happens only afterwards (case 69).
+`eingabe: {form, segmente?, werte?}` first generates an STL from a form tree (below) and imports it (position from the
+file) – the mesh body is called `$eingabe` in the steps (cases 33, 34).
 
 ### erwartet.json
 
-| Feld | Bedeutung |
+| Field | Meaning |
 |---|---|
-| `quelle` | `"analytisch"` – Sollwerte von Hand aus geschlossenen Formeln |
-| `methode` | Die Formeln in Worten (Pflicht; landet im Bericht) |
-| `werte` | Benannte Zahlen oder Formeln, der Reihe nach ausgerechnet (`"V1": "a*b*c"`) |
-| `koerper` | Anzahl Volumenkörper (Solids; ein Netzkörper zählt seine geschlossenen Schalen) |
-| `volumen`, `flaeche` | mm³ und mm², Summe über alle Körper |
-| `schwerpunkt` | Volumen-Schwerpunkt aller Körper `[x, y, z]` – Pflicht, wenn verglichen; sonst weglassen (ein Sollwert ohne Vergleich wird abgelehnt, kein Platzhalter) |
-| `huelle` | `{min, max}` – achsparallele Hülle aller Körper; Pflicht wie `schwerpunkt` |
-| `flaechen` | Optional: B-Rep-Flächen, nur wo die Geometrie sie festlegt |
-| `vergleich` | Optional: nur diese Größen mit Sollwert vergleichen (`koerper`, `volumen`, `flaeche`, `schwerpunkt`, `huelle`, `flaechen`); die Kerne vergleichen sich trotzdem über alle |
-| `toleranz` | Optional: `rel` (Volumen, Fläche; Standard 1e-6), `abs` (mm, Schwerpunkt und Hülle; Standard 0,01), `oberflaeche` (mm, Formabgleich), `kerne` (WASM gegen nativ, Volumen und Fläche relativ; Standard 1e-6 wie im Kern-Vertrag). Eine eigene Toleranz begründet die Methode, am besten als Formel (Netzkörper mit Vieleck-Loch: 2 × Sehne × Mantel / V, Fälle 71, 72) |
-| `kerne` | Optional, für legitime Kernunterschiede: `{"wasm": {"vergleich": [...], "notiz": "Begründung"}}` (nur Größen aus `vergleich`) – oder der Kern kann es nach Vertrag nicht: `{"wasm": {"fehler": "Desktop-Kern", "notiz": "…"}}` erwartet einen Fehler mit diesem Teiltext (gelingt es, ist der Fall rot; Fall 59) |
-| `bekannt` | Optional: ein echter Formwerk-Fehler, der hier nicht behoben werden kann – `{"befund": "… mit Plan", "betrifft": ["volumen", "form"]}` für beide Kerne oder `{"nativ": {"befund", "betrifft"}}`. Nur was `betrifft` nennt (Größen, `gueltig`, `form`, `roundtrip`, `fehler`), zählt getrennt und bricht nicht ab; jede andere Abweichung und jeder Absturz bleibt rot |
-| `roundtrip` | Optional: welche Formate (`step`, `brep`, `stl`, `3mf`; Standard alle, `[]` keiner) |
-| `form` | Optional: derselbe Teil als Formbaum – Referenznetz und `teil.scad` |
+| `quelle` | `"analytisch"` – target values by hand from closed-form formulas |
+| `methode` | The formulas in words (required; ends up in the report) |
+| `werte` | Named numbers or formulas, computed in order (`"V1": "a*b*c"`) |
+| `koerper` | Number of solids (volume bodies; a mesh body counts its closed shells) |
+| `volumen`, `flaeche` | mm³ and mm², sum over all bodies |
+| `schwerpunkt` | Volume centroid of all bodies `[x, y, z]` – required if compared; otherwise omit it (a target value without comparison is rejected, no placeholder) |
+| `huelle` | `{min, max}` – axis-aligned bounding box of all bodies; required like `schwerpunkt` |
+| `flaechen` | Optional: B-rep faces, only where the geometry determines them |
+| `vergleich` | Optional: compare only these quantities with a target value (`koerper`, `volumen`, `flaeche`, `schwerpunkt`, `huelle`, `flaechen`); the kernels still compare against each other across all |
+| `toleranz` | Optional: `rel` (volume, area; default 1e-6), `abs` (mm, centroid and bounding box; default 0.01), `oberflaeche` (mm, shape comparison), `kerne` (WASM against native, volume and area relative; default 1e-6 as in the kernel contract). A custom tolerance is justified by the method, ideally as a formula (mesh body with polygon hole: 2 × chord × lateral surface / V, cases 71, 72) |
+| `kerne` | Optional, for legitimate kernel differences: `{"wasm": {"vergleich": [...], "notiz": "reason"}}` (only quantities from `vergleich`) – or the kernel cannot do it by contract: `{"wasm": {"fehler": "Desktop-Kern", "notiz": "…"}}` expects an error containing this substring (if it succeeds, the case is red; case 59) |
+| `bekannt` | Optional: a real Formwerk bug that cannot be fixed here – `{"befund": "… with plan", "betrifft": ["volumen", "form"]}` for both kernels or `{"nativ": {"befund", "betrifft"}}`. Only what `betrifft` names (quantities, `gueltig`, `form`, `roundtrip`, `fehler`) is counted separately and does not abort; every other deviation and every crash stays red |
+| `roundtrip` | Optional: which formats (`step`, `brep`, `stl`, `3mf`; default all, `[]` none) |
+| `form` | Optional: the same part as a form tree – reference mesh and `teil.scad` |
 | `notiz` | Optional |
 
-Jede Zahl darf eine Formel sein: `+ − * / ^ ( )`, `pi`, `e`, die `werte` und `sqrt cbrt abs min max sin cos tan asin
-acos atan atan2 rad` (Winkel in Grad). Sollwerte kommen **nie** aus einem Ergebnis von Formwerk.
+Every number may be a formula: `+ − * / ^ ( )`, `pi`, `e`, the `werte`, and `sqrt cbrt abs min max sin cos tan asin
+acos atan atan2 rad` (angles in degrees). Target values **never** come from a result of Formwerk.
 
-### Formbaum (`form`) und teil.scad
+### Form tree (`form`) and teil.scad
 
-CSG aus Grundkörpern, unabhängig von Formwerks Befehlen beschrieben (Zahlen dürfen Formeln sein):
-`{"quader": [x, y, z]}` (ab dem Ursprung), `{"zylinder": {"r", "h", "r2"?}}` (längs +Z, `r2` oben),
-`{"kugel": r}`, `{"torus": {"R", "r"}}`, `{"prisma": {"punkte": [[x, y], …], "h"}}` (gegen den Uhrzeigersinn),
+CSG from primitives, described independently of Formwerk's commands (numbers may be formulas):
+`{"quader": [x, y, z]}` (from the origin), `{"zylinder": {"r", "h", "r2"?}}` (along +Z, `r2` at the top),
+`{"kugel": r}`, `{"torus": {"R", "r"}}`, `{"prisma": {"punkte": [[x, y], …], "h"}}` (counterclockwise),
 `{"drehteil": {"punkte": [[r, z], …], "winkel"?}}`, `{"vereinen": […]}`, `{"abziehen": [a, b, …]}`,
 `{"schneiden": […]}`, `{"huelle": […]}`, `{"reihe": {"n", "schritt", "teil"}}`, `{"kreismuster": {"n", "teil"}}` –
-an jedem Knoten optional `spiegeln`, `drehen` (Grad, wie OpenSCAD `rotate`) und `um` (verschieben), in dieser
-Reihenfolge. Der Läufer prüft, dass das Referenznetz das Sollvolumen trifft (Form und Formeln müssen zusammenpassen).
-`teil.scad` wird daraus erzeugt und eingecheckt: `node scripts/oracle.ts --scad-schreiben` (passt es nicht mehr zur
-Form, ist der Fall rot).
+on every node optionally `spiegeln` (mirror), `drehen` (rotate; degrees, like OpenSCAD `rotate`), and `um` (translate), in this
+order. The runner checks that the reference mesh hits the target volume (form and formulas must match).
+`teil.scad` is generated from it and checked in: `node scripts/oracle.ts --scad-schreiben` (if it no longer matches the
+form, the case is red).
 
-## Einen Fall anlegen
+## Creating a case
 
-1. Ordner `tests/oracle/nn-name/` (nächste freie Nummer, Kleinbuchstaben und Bindestriche).
-2. `rezept.json`: die Schritte erst per `formwerk_stapel` ausprobieren (headless oder `formwerk-cli`), dann hier ablegen.
-3. `erwartet.json`: Sollwerte als Formeln aus der Geometrie herleiten, `methode` erklärt sie; wo es geht `form` dazu.
-4. `node scripts/oracle.ts --scad-schreiben --nur=nn` und `node scripts/oracle.ts --nur=nn` – beide Kerne grün.
-5. Findet der Fall einen echten Fehler: Sollwerte **nicht** aufweichen. Kleines selbst beheben (mit Regressionstest),
-   sonst `bekannt` mit Befund, Plan und `betrifft` (nur die Größen, die der Fehler wirklich verschiebt) eintragen.
+1. Folder `tests/oracle/nn-name/` (next free number, lowercase letters and hyphens).
+2. `rezept.json`: first try the steps via `formwerk_stapel` (headless or `formwerk-cli`), then put them here.
+3. `erwartet.json`: derive the target values as formulas from the geometry, `methode` explains them; where possible add `form`.
+4. `node scripts/oracle.ts --scad-schreiben --nur=nn` and `node scripts/oracle.ts --nur=nn` – both kernels green.
+5. If the case finds a real bug: do **not** soften the target values. Fix small things yourself (with a regression test),
+   otherwise enter `bekannt` with finding, plan, and `betrifft` (only the quantities the bug actually shifts).
 
-## Aufruf
+## Invocation
 
 ```
 node scripts/oracle.ts [--nur=04,quader] [--kern=wasm|nativ] [--ohne-openscad] [--ohne-roundtrip]
                        [--bericht[=pfad]] [--json=pfad] [--scad-schreiben]
-npm run test:oracle      # Selbsttest der Bausteine (scripts/oracle-test.ts) und alle Fälle
-npm run oracle:bericht   # alle Fälle, Bericht nach tests/oracle/BERICHT.md
+npm run test:oracle      # self-test of the building blocks (scripts/oracle-test.ts) and all cases
+npm run oracle:bericht   # all cases, report to tests/oracle/BERICHT.md
 ```
 
-Ohne `--bericht` landet der Bericht im Temp-Ordner, je Worktree ein eigener Ordner
-(`formwerk-oracle/<Worktree>-<Kurzschlüssel>/BERICHT.md`). `test:ci` ruft die Prüfung mit
-`--ohne-openscad` (mit `FORMWERK_OHNE_NATIV=1` nur WASM), `npm run release` als Prüfschritt vor dem Bauen
-(Bericht in `release/oracle-bericht.md`; `--ohne-oracle` lässt ihn aus). OpenSCAD sucht der Läufer als
-`openscad` im PATH oder unter `FORMWERK_OPENSCAD`; der Zwischenspeicher liegt unter `FORMWERK_ORACLE_CACHE` bzw.
+Without `--bericht`, the report goes to the temp folder, with a separate folder per worktree
+(`formwerk-oracle/<worktree>-<short key>/BERICHT.md`). `test:ci` calls the check with
+`--ohne-openscad` (with `FORMWERK_OHNE_NATIV=1` only WASM), `npm run release` runs it as a check step before building
+(report in `release/oracle-bericht.md`; `--ohne-oracle` skips it). The runner looks for OpenSCAD as
+`openscad` in PATH or under `FORMWERK_OPENSCAD`; the cache is located under `FORMWERK_ORACLE_CACHE` or
 `<tmp>/formwerk-oracle-openscad`.

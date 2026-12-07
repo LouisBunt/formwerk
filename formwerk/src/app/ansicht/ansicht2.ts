@@ -47,6 +47,7 @@ import type { VerbundKarte, ZeigerMod } from "../../befehle/rahmen.ts";
 import type { Ebene, Matrix4, Netz, Tag, Vec3 } from "../../kern2/protokoll.ts";
 import type { HilfsLinie, VorschauStil } from "../hilfen.ts";
 import type { AuswahlModus } from "../zustand.ts";
+import { tr } from "../../sprache/sprache.ts";
 
 CameraControls.install({ THREE });
 THREE.BufferGeometry.prototype.computeBoundsTree = computeBoundsTree;
@@ -110,7 +111,7 @@ export type Voreinstellung = "iso" | "vorne" | "hinten" | "links" | "rechts" | "
 // Von der Mitte zur Kamera; oben/unten minimal schräg, damit Z oben bleibt und die Ansicht nicht kippt
 const RICHTUNG: Readonly<Record<Voreinstellung, Vec3>> = { iso: [1, -1.3, 1], vorne: [0, -1, 0], hinten: [0, 1, 0], links: [-1, 0, 0], rechts: [1, 0, 0], oben: [0, -0.0001, 1], unten: [0, -0.0001, -1] };
 const VOREINSTELLUNGEN = Object.keys(RICHTUNG) as Voreinstellung[];
-const RASTER: readonly [Voreinstellung, string][] = [["iso", "Iso"], ["vorne", "Vorne"], ["oben", "Oben"], ["rechts", "Rechts"]];
+const RASTER: readonly [Voreinstellung, string][] = [["iso", tr("Iso")], ["vorne", tr("Vorne")], ["oben", tr("Oben")], ["rechts", tr("Rechts")]];
 
 export interface KameraStand {
   position: Vec3;
@@ -250,7 +251,7 @@ const OBEN_FREI = 48; // px oben in der Ansicht: Leisten für Auswahl-Modus und 
 async function pngKodieren(rgba: Uint8ClampedArray<ArrayBuffer>, b: number, h: number, beschriftung: readonly { name: string; x: number; y: number; w: number; h: number }[]): Promise<Uint8Array> {
   const leinwand = typeof OffscreenCanvas !== "undefined" ? new OffscreenCanvas(b, h) : Object.assign(document.createElement("canvas"), { width: b, height: h });
   const ctx = leinwand.getContext("2d") as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
-  if (!ctx) throw new Error("Kein 2D-Kontext für das PNG");
+  if (!ctx) throw new Error(tr("Kein 2D-Kontext für das PNG"));
   ctx.putImageData(new ImageData(rgba, b, h), 0, 0);
   if (beschriftung.length) {
     ctx.fillStyle = "#3a434f"; // Trennlinien wie der Bettrand
@@ -264,7 +265,7 @@ async function pngKodieren(rgba: Uint8ClampedArray<ArrayBuffer>, b: number, h: n
   }
   const blob =
     leinwand instanceof HTMLCanvasElement
-      ? await new Promise<Blob>((ok, nein) => leinwand.toBlob((x) => (x ? ok(x) : nein(new Error("PNG ließ sich nicht erzeugen"))), "image/png"))
+      ? await new Promise<Blob>((ok, nein) => leinwand.toBlob((x) => (x ? ok(x) : nein(new Error(tr("PNG ließ sich nicht erzeugen")))), "image/png"))
       : await leinwand.convertToBlob({ type: "image/png" });
   return new Uint8Array(await blob.arrayBuffer());
 }
@@ -1398,7 +1399,7 @@ export class Ansicht2 {
     const alt = this.objekte.get(id);
     if (alt?.art === "ebene" && alt.schluessel === schluessel) {
       alt.name.textContent = b.name;
-      alt.name.title = b.verwaist ? `verwaist – ${b.verwaist}` : "";
+      alt.name.title = b.verwaist ? tr`verwaist – ${b.verwaist}` : "";
       return;
     }
     this.entfernenIntern(id);
@@ -1434,7 +1435,7 @@ export class Ansicht2 {
     const name = document.createElement("div");
     name.className = `ebene-name${b.verwaist ? " verwaist" : ""}`;
     name.textContent = b.name;
-    name.title = b.verwaist ? `verwaist – ${b.verwaist}` : "";
+    name.title = b.verwaist ? tr`verwaist – ${b.verwaist}` : "";
     name.dataset.testid = `ebene-name-${id}`;
     this.container.appendChild(name);
     this.objekte.set(id, { art: "ebene", gruppe, ebenenFlaeche: flaeche, rahmen, ecken, ebene: b.ebene, name, schluessel });
@@ -1839,8 +1840,12 @@ export class Ansicht2 {
       const w0 = ray.origin.clone().sub(a);
       const b = ray.direction.dot(d), dd = ray.direction.dot(w0), ee = d.dot(w0);
       const nenner = 1 - b * b;
-      const s = Math.abs(nenner) < 1e-9 ? 0 : (ee - b * dd) / nenner;
-      t.p = v3(a.addScaledVector(d, s));
+      if (Math.abs(b) >= GRENZE_ACHSE || Math.abs(nenner) < 1e-9) return t;
+      const s = (ee - b * dd) / nenner;
+      if (!Number.isFinite(s)) return t;
+      const begrenzt = Math.max(-MAX_ABSTAND, Math.min(MAX_ABSTAND, s));
+      t.art = "bett";
+      t.p = v3(a.addScaledVector(d, begrenzt));
       return t;
     }
     // 1. Kanten/Kurven per Bildschirmabstand (Kanten-Modus: Kanten bevorzugen, sonst nur bei sehr knappen Treffern)
@@ -1917,9 +1922,14 @@ export class Ansicht2 {
     const ebene = new THREE.Plane().setFromNormalAndCoplanarPoint(n, new THREE.Vector3(...this.ebene.ursprung));
     const p = ray.intersectPlane(ebene, new THREE.Vector3());
     if (p) {
-      t.art = "bett";
-      t.p = v3(p);
-      t.ebene = this.ebene;
+      const abstand = p.distanceTo(ray.origin);
+      const steilheit = Math.abs(ray.direction.dot(n));
+      const basisAbstand = Math.max(2500, this.steuerung.getPosition(new THREE.Vector3()).distanceTo(this.steuerung.getTarget(new THREE.Vector3())) * 8);
+      if (abstand <= MAX_ABSTAND && (steilheit >= 0.03 || abstand <= basisAbstand)) {
+        t.art = "bett";
+        t.p = v3(p);
+        t.ebene = this.ebene;
+      }
     }
     return t;
   }

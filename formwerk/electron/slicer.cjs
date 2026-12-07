@@ -6,6 +6,7 @@
 // Gestartet wird ohne Shell (spawn, detached), die Datei ist das einzige Argument. PATH wird ohne Kindprozess durchsucht,
 // `flatpak info` läuft mit Zeitlimit, damit ein hängendes flatpak den Hauptprozess nicht blockiert.
 "use strict";
+const { tr } = require("./sprache.cjs");
 
 const fs = require("node:fs");
 const os = require("node:os");
@@ -16,8 +17,8 @@ const { execFileSync, spawn } = require("node:child_process");
 const SLICER = {
   orca: ["OrcaSlicer", ["orca-slicer", "OrcaSlicer", "orcaslicer"], /^orca[-_ ]?slicer.*\.appimage$/i, ["io.github.softfever.OrcaSlicer", "com.orcaslicer.OrcaSlicer"]],
   prusa: ["PrusaSlicer", ["prusa-slicer", "PrusaSlicer"], /^prusa[-_ ]?slicer.*\.appimage$/i, ["com.prusa3d.PrusaSlicer"]],
-  bambu: ["Bambu Studio", ["bambu-studio", "BambuStudio"], /^bambu[-_ ]?studio.*\.appimage$/i, ["com.bambulab.BambuStudio"]],
-  cura: ["Cura", ["cura", "UltiMaker-Cura"], /^ultimaker[-_ ]?cura.*\.appimage$/i, ["com.ultimaker.cura"]],
+  bambu: [tr("Bambu Studio"), ["bambu-studio", "BambuStudio"], /^bambu[-_ ]?studio.*\.appimage$/i, ["com.bambulab.BambuStudio"]],
+  cura: [tr("Cura"), ["cura", "UltiMaker-Cura"], /^ultimaker[-_ ]?cura.*\.appimage$/i, ["com.ultimaker.cura"]],
 };
 const REIHE = ["orca", "prusa", "bambu", "cura"];
 const WAHL = new Set([...REIHE, "eigen", "system"]);
@@ -91,7 +92,7 @@ function finden(wahl, o = {}) {
     if (p) return { name, befehl: p, args: [], wo: p };
   }
   // Flatpak vor losen AppImages: installiert und von flatpak verwaltet
-  for (const id of flatpaks) if ((o.flatpakDa ?? flatpakDa)(id)) return { name, befehl: "flatpak", args: ["run", id], wo: `Flatpak ${id}` };
+  for (const id of flatpaks) if ((o.flatpakDa ?? flatpakDa)(id)) return { name, befehl: "flatpak", args: ["run", id], wo: tr`Flatpak ${id}` };
   const bild = (o.appImageSuchen ?? appImageSuchen)(muster);
   if (bild) return { name, befehl: bild, args: [], wo: bild };
   return null;
@@ -100,7 +101,7 @@ function finden(wahl, o = {}) {
 // Für die Einstellungen: was „Im Slicer öffnen“ mit dieser Wahl starten würde
 function slicerFinden(wahl, pfad) {
   if (!WAHL.has(wahl)) wahl = "orca";
-  if (wahl === "system") return { name: "Standardprogramm", wo: "Standardprogramm für .3mf" };
+  if (wahl === "system") return { name: tr("Standardprogramm"), wo: tr("Standardprogramm für .3mf") };
   if (wahl === "eigen") return pfadGueltig(pfad) ? { name: path.basename(pfad), wo: pfad } : null;
   return finden(wahl);
 }
@@ -140,9 +141,9 @@ async function slicerStarten(datei, einstellung, { protokoll = () => {}, oeffnen
       protokoll("[slicer]", v.name, "ließ sich nicht starten:", e.message);
     }
   }
-  const fehler = oeffnen ? await oeffnen(datei) : "kein Standardprogramm";
-  if (fehler) throw new Error(`Kein Slicer gefunden (${fehler}). Die Datei liegt unter ${datei}`);
-  return "Standardprogramm";
+  const fehler = oeffnen ? await oeffnen(datei) : tr("kein Standardprogramm");
+  if (fehler) throw new Error(tr`Kein Slicer gefunden (${fehler}). Die Datei liegt unter ${datei}`);
+  return tr("Standardprogramm");
 }
 
 module.exports = { REIHE, SLICER, ZEITLIMIT_MS, APPIMAGE_ORDNER, appImageSuchen, befehlDa, flatpakDa, finden, pfadGueltig, slicerFinden, slicerStarten };

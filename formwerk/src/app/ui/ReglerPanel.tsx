@@ -40,25 +40,27 @@ import {
   zahlLesen,
 } from "../../befehle/rahmen.ts";
 import { befehl, befehlAnmelden, type Befehl } from "../../befehle/register.ts";
-import { normieren, tastenFuer } from "../../befehle/tasten.ts";
+import { normieren, tasteName, tastenFuer } from "../../befehle/tasten.ts";
 import { EINKLAPPBAR } from "../../befehle/zugaben.ts";
 import { belegung, einstellen, einstellungen } from "../../zustand/einstellungen.ts";
 import { testmodus } from "../../diagnose/testschnittstelle.ts";
 import { plattform } from "../../plattform.ts";
 import { bestaetigen, offeneListe } from "../tastatur.ts";
 import { anordnungAktiv } from "./anordnung.ts";
+import { formelTextFuerBindung } from "../../parameter/parameter.ts";
+import { komma, tr } from "../../sprache/sprache.ts";
 
 // ── Anzeige ────────────────────────────────────────────────────────────────────────────────────────────
 
 // Zahl wie getippt: deutsches Komma, höchstens 6 Nachkommastellen (keine 0,30000000000000004)
-export const zahlText = (v: number) => String(Math.round(v * 1e6) / 1e6).replace(".", ",");
+export const zahlText = (v: number) => komma(String(Math.round(v * 1e6) / 1e6));
 const wertText = (w: FeldWert) => (typeof w === "number" ? zahlText(w) : String(w));
 
 // Was ein Feld ohne Eingabe zeigt
 export function feldAnzeige(x: Feld): string {
   const art = feldArt(x);
   if (art === "zahl" || art === "regler") return x.wert !== undefined ? zahlText(x.wert) : "";
-  if (art === "schalter") return x.an ? "an" : "aus";
+  if (art === "schalter") return x.an ? tr("an") : tr("aus");
   return x.text ?? "";
 }
 
@@ -66,12 +68,12 @@ export function feldAnzeige(x: Feld): string {
 export function bereichText(x: Feld): string | undefined {
   const e = x.einheit ? ` ${x.einheit}` : "";
   const teile: string[] = [];
-  if (x.min !== undefined && x.max !== undefined) teile.push(`${zahlText(x.min)} bis ${zahlText(x.max)}${e}`);
+  if (x.min !== undefined && x.max !== undefined) teile.push(tr`${zahlText(x.min)} bis ${zahlText(x.max)}${e}`);
   else if (x.min !== undefined) teile.push(`ab ${zahlText(x.min)}${e}`);
-  else if (x.max !== undefined) teile.push(`bis ${zahlText(x.max)}${e}`);
-  if (x.schritt) teile.push(`Schritt ${zahlText(x.schritt)} (↑/↓, ⇧ ×10)`);
+  else if (x.max !== undefined) teile.push(tr`bis ${zahlText(x.max)}${e}`);
+  if (x.schritt) teile.push(tr`Schritt ${zahlText(x.schritt)} (↑/↓, ⇧ ×10)`);
   if (x.endungen?.length) teile.push(x.endungen.join(", "));
-  if (x.startwert !== undefined) teile.push(`Startwert ${zahlText(x.startwert)}${e}`);
+  if (x.startwert !== undefined) teile.push(tr`Startwert ${zahlText(x.startwert)}${e}`);
   return teile.length ? teile.join(" · ") : undefined;
 }
 
@@ -87,8 +89,8 @@ export function tasteAnzeige(taste: string): string {
   }
   const teile = norm.split("+");
   const haupt = teile.pop()!;
-  const name = haupt === "Escape" ? "Esc" : haupt.length === 1 ? haupt.toUpperCase() : haupt;
-  return [...teile.map((m) => (m === "Umschalt" ? "⇧" : `${m}+`)), name].join("");
+  const name = haupt === "Escape" ? tr("Esc") : haupt.length === 1 ? haupt.toUpperCase() : tasteName(haupt);
+  return [...teile.map((m) => (m === "Umschalt" ? "⇧" : `${tasteName(m)}+`)), name].join("");
 }
 
 // Alle Tasten der Befehlssuche aus der wirksamen Belegung, schon für die Anzeige – so liest sie auch der Tooltip der
@@ -137,7 +139,7 @@ export const hatPanel = (f: Pick<Anforderung, "felder" | "gruppen"> | null) => !
 // ── Antworten ohne Enter: Stand je Befehlslauf ──────────────────────────────────────────────────────────────
 
 export type Ziel =
-  | { art: "feld"; feld: string; wert: FeldWert }
+  | { art: "feld"; feld: string; wert: FeldWert; formel?: string }
   // Erstes Textfeld der Leiste: Enter (geht immer hinaus – unverändert macht der Rahmen „fertig“ daraus) bzw. Übernehmen
   // beim Verlassen (nur geändert)
   | { art: "text"; feld: string; text: string; enter: boolean }
@@ -167,7 +169,7 @@ let optionNr = 0;
 const zielSchluessel = (z: Ziel) => (z.art === "feld" || z.art === "text" ? `${z.art}:${z.feld}` : z.art === "wahl" ? `wahl:${z.gruppe}` : `option:${z.nr}`);
 const zielAntwort = (z: Ziel): Antwort =>
   z.art === "feld"
-    ? { art: "feld", feld: z.feld, wert: z.wert }
+    ? { art: "feld", feld: z.feld, wert: z.wert, ...(z.formel && { formel: z.formel }) }
     : z.art === "text"
       ? { art: "text", text: z.text }
       : z.art === "wahl"
@@ -191,7 +193,7 @@ function feldHat(x: Feld, wert: FeldWert): boolean {
 function zielPruefen(f: Anforderung, z: Ziel): "senden" | "gleich" | "weg" {
   if (z.art === "feld") {
     const x = f.felder.find((y) => feldId(y) === z.feld);
-    return !x ? "weg" : feldHat(x, z.wert) ? "gleich" : "senden";
+    return !x ? "weg" : feldHat(x, z.wert) && (x.formel ?? undefined) === (z.formel ?? undefined) ? "gleich" : "senden";
   }
   if (z.art === "text") {
     const t = leistenText(f);
@@ -223,7 +225,7 @@ function jetztSenden(z: Ziel): boolean {
     aendern((s) => {
       s.gesendet.delete(fw[0]);
       s.entwuerfe.set(fw[0], wertText(fw[1]));
-      s.falsch.set(fw[0], anforderung.peek()?.abgelehnt?.grund ?? "passt nicht");
+      s.falsch.set(fw[0], anforderung.peek()?.abgelehnt?.grund ?? tr("passt nicht"));
     });
   return false;
 }
@@ -260,7 +262,7 @@ export function zielSenden(z: Ziel): "gesendet" | "wartet" | "gleich" | "abgewie
   return jetztSenden(z) ? "gesendet" : "abgewiesen";
 }
 
-export const feldSenden = (x: Feld, wert: FeldWert) => zielSenden({ art: "feld", feld: feldId(x), wert });
+export const feldSenden = (x: Feld, wert: FeldWert, formel?: string) => zielSenden({ art: "feld", feld: feldId(x), wert, ...(formel && { formel }) });
 export const wahlSenden = (wert: string, gruppe?: string) => zielSenden(gruppe !== undefined ? { art: "wahl", gruppe, wert } : { art: "option", wert, nr: ++optionNr });
 
 // Ein Feld der Frage ist rot (keine Zahl, vom Rahmen abgewiesen)? Dann wartet OK, bis es geändert oder mit Esc
@@ -309,6 +311,7 @@ export function uebernehmen(x: Feld): "gesendet" | "wartet" | "gleich" | "abgewi
   if (text === undefined) return "gleich";
   const art = feldArt(x);
   let wert: FeldWert;
+  let formel: string | undefined;
   if (art === "zahl" || art === "regler") {
     if (!text.trim()) {
       if (x.leer === undefined) {
@@ -319,14 +322,15 @@ export function uebernehmen(x: Feld): "gesendet" | "wartet" | "gleich" | "abgewi
     } else {
       const v = zahlLesen(text);
       if (v === null) {
-        aendern((s) => void s.falsch.set(id, `„${text.trim()}“ ist keine Zahl`));
+        aendern((s) => void s.falsch.set(id, tr`„${text.trim()}“ ist keine Zahl`));
         return "falsch";
       }
       wert = v;
+      formel = formelTextFuerBindung(text);
     }
   } else if (art === "schalter") return "gleich"; // Schalter tippt man nicht
   else wert = text;
-  return feldSenden(x, wert);
+  return feldSenden(x, wert, formel);
 }
 
 // Erstes Textfeld der Leiste: Enter schickt den Text immer als „text“ (unverändert macht der Rahmen „fertig“ daraus,
@@ -508,7 +512,7 @@ function steuerTaste(e: KeyboardEvent, fern: boolean) {
 
 function platzhalter(x: Feld): string | undefined {
   if (x.platzhalter) return x.platzhalter;
-  return feldArt(x) === "datei" ? (x.endungen?.length ? `Pfad (${x.endungen.join(", ")})` : "Pfad") : undefined;
+  return feldArt(x) === "datei" ? (x.endungen?.length ? tr`Pfad (${x.endungen.join(", ")})` : tr("Pfad")) : undefined;
 }
 
 function Eingabe({ x, fern, testid }: { x: Feld; fern: boolean; testid?: string }) {
@@ -520,23 +524,33 @@ function Eingabe({ x, fern, testid }: { x: Feld; fern: boolean; testid?: string 
   const text = entwurf ?? (steht === undefined ? "" : wertText(steht));
   const wartet = entwurf === undefined && s.ausstehend.has(`feld:${id}`);
   return (
-    <input
-      class={`p-eingabe${s.falsch.has(id) ? " falsch" : ""}${wartet ? " wartet" : ""}`}
-      data-testid={testid ?? `feld-${id}`}
-      data-eingabe=""
-      aria-label={x.name}
-      aria-invalid={s.falsch.has(id) ? "true" : undefined}
-      value={text}
-      readOnly={fern}
-      spellcheck={false}
-      autocomplete="off"
-      inputMode={art === "zahl" || art === "regler" ? "decimal" : undefined}
-      placeholder={platzhalter(x)}
-      title={s.falsch.get(id) ?? (art === "datei" && text ? text : undefined)}
-      onInput={(e) => entwurfSetzen(id, (e.target as HTMLInputElement).value)}
-      onKeyDown={(e) => eingabeTaste(e, x, fern)}
-      onBlur={() => void (!fern && uebernehmen(x))}
-    />
+    <>
+      {x.formel && (
+        <span class="p-fx" title={`= ${x.formel}`} data-testid={`feld-fx-${id}`}>
+          fx
+        </span>
+      )}
+      <input
+        class={`p-eingabe${s.falsch.has(id) ? " falsch" : ""}${wartet ? " wartet" : ""}`}
+        data-testid={testid ?? `feld-${id}`}
+        data-eingabe=""
+        aria-label={x.name}
+        aria-invalid={s.falsch.has(id) ? "true" : undefined}
+        value={text}
+        readOnly={fern}
+        spellcheck={false}
+        autocomplete="off"
+        inputMode={art === "zahl" || art === "regler" ? "decimal" : undefined}
+        placeholder={platzhalter(x)}
+        title={s.falsch.get(id) ?? (x.formel ? `= ${x.formel}` : art === "datei" && text ? text : undefined)}
+        onFocus={() => {
+          if (!fern && x.formel && entwurf === undefined) entwurfSetzen(id, x.formel);
+        }}
+        onInput={(e) => entwurfSetzen(id, (e.target as HTMLInputElement).value)}
+        onKeyDown={(e) => eingabeTaste(e, x, fern)}
+        onBlur={() => void (!fern && uebernehmen(x))}
+      />
+    </>
   );
 }
 
@@ -586,7 +600,7 @@ function Schalter({ x, fern }: { x: Feld; fern: boolean }) {
         onKeyDown={(e) => steuerTaste(e, fern)}
       />
       <span class="p-bahn" aria-hidden="true" />
-      <span class="p-schalter-text">{an ? "an" : "aus"}</span>
+      <span class="p-schalter-text">{an ? tr("an") : tr("aus")}</span>
     </label>
   );
 }
@@ -642,17 +656,17 @@ function DateiWahl({ x, fern }: { x: Feld; fern: boolean }) {
     <span class="p-datei">
       <Eingabe x={x} fern={fern} />
       <button class="chip" data-testid={`waehlen-${feldId(x)}`} disabled={fern} title={x.dialog?.titel} onClick={() => void waehlen()}>
-        Wählen …
+        {tr("Wählen …")}
       </button>
     </span>
   );
 }
 
 // Tooltip einer Option: Erklärung des Befehls, bei gesperrten zuerst der Hinweis, dass sie nicht geht
-const optionTitel = (o: WahlOption) => (o.gesperrt ? `Nicht wählbar${o.hinweis ? `: ${o.hinweis}` : ""}` : o.hinweis);
+const optionTitel = (o: WahlOption) => (o.gesperrt ? tr`Nicht wählbar${o.hinweis ? `: ${o.hinweis}` : ""}` : o.hinweis);
 
 // Tooltip des Tasten-Kennzeichens einer Option: sagt in Worten, was die Taste tut (ein einzelner Buchstabe allein erklärt nichts)
-const tasteTitel = (o: WahlOption, taste: string) => `Taste ${taste} wählt „${o.name}“${o.gesperrt ? " – geht gerade nicht" : ""}`;
+const tasteTitel = (o: WahlOption, taste: string) => tr`Taste ${taste} wählt „${o.name}“${o.gesperrt ? tr(" – geht gerade nicht") : ""}`;
 
 // Option als Chip. Gesperrte bleiben anklickbar: der Befehl erfährt so, was gewollt war, und sagt, warum es nicht
 // geht. `an`: Anzeige (auch vorgemerkt, während der Befehl rechnet).
@@ -749,7 +763,7 @@ export function GruppeAuswahl({ g, fern = false }: { g: WahlGruppe; fern?: boole
         </span>
       )}
       {t && (
-        <kbd class="g-taste" title={`${t}: nächste Option · ⇧${t}: vorige`}>
+        <kbd class="g-taste" title={tr`${t}: nächste Option · ⇧${t}: vorige`}>
           {t}
         </kbd>
       )}
@@ -762,9 +776,9 @@ export function GruppeAuswahl({ g, fern = false }: { g: WahlGruppe; fern?: boole
 // „◇ Startwert 0,2“ – ein Klick setzt das Feld auf seinen Startwert zurück; Leiste und Panel
 export function StartwertKnopf({ x, fern, testid, klasse, kurz = false }: { x: Feld; fern: boolean; testid: string; klasse: string; kurz?: boolean }) {
   const s = x.startwert!;
-  const text = `Startwert ${zahlText(s)}${x.einheit ? ` ${x.einheit}` : ""}`;
+  const text = tr`Startwert ${zahlText(s)}${x.einheit ? ` ${x.einheit}` : ""}`;
   return (
-    <button type="button" class={klasse} data-testid={testid} disabled={fern} title={`${text} – Klick setzt zurück`} onClick={() => feldSenden(x, s)}>
+    <button type="button" class={klasse} data-testid={testid} disabled={fern} title={tr`${text} – Klick setzt zurück`} onClick={() => feldSenden(x, s)}>
       ◇{kurz ? "" : ` ${text}`}
     </button>
   );
@@ -847,14 +861,14 @@ export function ReglerPanel({ f }: { f: Anforderung }) {
   return (
     <section class={`befehl-panel${wartet ? " wartet" : ""}${fern ? " fern" : ""}`} data-testid="befehl-panel">
       <div class="w-titel">
-        {(a?.name ?? "Befehl").toUpperCase()}
+        {(a?.name ?? tr("Befehl")).toUpperCase()}
         {fern && <span class="zahl">· ferngesteuert</span>}
         {wartet && <span class="zahl">· rechnet …</span>}
       </div>
       {teile.map((t) => abschnittZeigen(t, false))}
       {mehrDa && (
         <button type="button" class="mehr-knopf" data-testid="mehr" aria-expanded={mehrAuf} onClick={() => (mehrOffen.value = !mehrAuf)}>
-          {mehrAuf ? "Weniger ▴" : "Mehr ▾"}
+          {mehrAuf ? tr("Weniger ▴") : tr("Mehr ▾")}
         </button>
       )}
       {mehrTeile.map((t) => abschnittZeigen(t, true))}

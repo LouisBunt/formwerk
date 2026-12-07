@@ -13,9 +13,11 @@
 // (ueberschreibenKlaeren; „Speichern unter …“ lässt das Original stehen). Still verworfen wird nichts.
 
 import { signal } from "@preact/signals";
-import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
+import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from "fflate";
 import { migrationsText, projektMigrieren } from "../daten/migration.ts";
 import { neuerHinweis } from "../daten/projektformat.ts";
+import { HAUT_FORMAT, HAUT_FORMAT_GETEILT, hautDekodieren, hautKodieren, hautKodierenGeteilt, hautSkelettVerweise, skelettDekodieren, skelettKodieren } from "../netz/haut-format.ts";
+import { hautPruefen, hautSetzen, hautVon, type Knochen, skelettPruefen } from "../netz/haut.ts";
 import { masseOhneBezug, type NetzRef, Objekt, ohneAltlasten, type Projekt, PROJEKT_VERSION, projektPruefen, type ShapeRef, VERWORFEN_GRENZE, verworfeneFelder } from "../daten/schema.ts";
 import { erzeugerDef } from "../erzeuger/registry.ts";
 import { type ZipArchiv, ZipFehler, zipOeffnen } from "../import/zip.ts";
@@ -36,14 +38,16 @@ import { fernBelegt } from "../fern/verteiler.ts";
 import { projektDaten, rahmenPlattform, type SitzungDatei, type SitzungStand, speicherOptionen } from "../plattform.ts";
 import { einstellen, einstellungen } from "../zustand/einstellungen.ts";
 import { kernBereit, laden, stand, verlaufEintraege } from "./zustand.ts";
+import { gebiet, tr } from "../sprache/sprache.ts";
 
-export const projektName = signal("Neues Projekt");
+export const projektName = signal(tr("Neues Projekt"));
 export const projektPfad = signal<string | null>(null);
 export const gespeicherterZustand = signal<Zustand | null>(null); // für „ungespeichert“-Anzeige
 
 const APP = `Formwerk ${VERSION}`;
-const SHAPES = "Formwerk/shapes/";
-const NETZE = "Formwerk/netze/"; // Netzkörper (Schema 2.1), inhaltsadressiert wie die Shapes
+const SHAPES = "Formwerk/shapes/"; // sprache: fest
+const NETZE = "Formwerk/netze/"; // Netzkörper (Schema 2.1), inhaltsadressiert wie die Shapes · sprache: fest
+const HAEUTE = "Formwerk/haut/"; // Skelett und Hautgewichte eines Netzes (NetzRef.haut), ebenso inhaltsadressiert · sprache: fest
 
 async function sha256(d: Uint8Array): Promise<string> {
   const h = await crypto.subtle.digest("SHA-256", d as BufferSource);
@@ -59,16 +63,16 @@ const LITTLE_ENDIAN = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
 
 function netzPruefen(positionen: ArrayLike<number>, indizes: ArrayLike<number>): string | null {
   const punkte = positionen.length / 3;
-  if (!Number.isInteger(punkte) || punkte < 1) return "Punktzahl";
-  if (indizes.length % 3 !== 0 || indizes.length < 3) return "Dreieckszahl";
-  for (let i = 0; i < positionen.length; i++) if (!Number.isFinite(positionen[i])) return "Punkt ist keine endliche Zahl";
-  for (let i = 0; i < indizes.length; i++) if (!(indizes[i] < punkte)) return "Index außerhalb";
+  if (!Number.isInteger(punkte) || punkte < 1) return tr("Punktzahl");
+  if (indizes.length % 3 !== 0 || indizes.length < 3) return tr("Dreieckszahl");
+  for (let i = 0; i < positionen.length; i++) if (!Number.isFinite(positionen[i])) return tr("Punkt ist keine endliche Zahl");
+  for (let i = 0; i < indizes.length; i++) if (!(indizes[i] < punkte)) return tr("Index außerhalb");
   return null;
 }
 
 export function netzKodieren(n: NetzDaten): Uint8Array {
   const fehler = netzPruefen(n.positionen, n.indizes);
-  if (fehler) throw new Error(`Netz ungültig: ${fehler}`);
+  if (fehler) throw new Error(tr`Netz ungültig: ${fehler}`);
   const aus = new Uint8Array(KOPF + n.positionen.byteLength + n.indizes.byteLength);
   const dv = new DataView(aus.buffer);
   dv.setUint32(0, NETZ_KENNUNG, true);
@@ -86,13 +90,13 @@ export function netzKodieren(n: NetzDaten): Uint8Array {
 }
 
 export function netzDekodieren(d: Uint8Array): NetzDaten {
-  const kaputt = (was: string) => new Error(`Netz ist beschädigt (${was})`);
-  if (d.byteLength < KOPF) throw kaputt("zu kurz");
+  const kaputt = (was: string) => new Error(tr`Netz ist beschädigt (${was})`);
+  if (d.byteLength < KOPF) throw kaputt(tr("zu kurz"));
   const dv = new DataView(d.buffer, d.byteOffset, d.byteLength);
-  if (dv.getUint32(0, true) !== NETZ_KENNUNG) throw kaputt("Kennung");
+  if (dv.getUint32(0, true) !== NETZ_KENNUNG) throw kaputt(tr("Kennung"));
   const punkte = dv.getUint32(4, true);
   const dreiecke = dv.getUint32(8, true);
-  if (d.byteLength !== KOPF + 12 * punkte + 12 * dreiecke) throw kaputt("Länge");
+  if (d.byteLength !== KOPF + 12 * punkte + 12 * dreiecke) throw kaputt(tr("Länge"));
   const positionen = new Float32Array(3 * punkte);
   const indizes = new Uint32Array(3 * dreiecke);
   if (LITTLE_ENDIAN) {
@@ -117,7 +121,7 @@ export function ohneBezugText(daten: Uint8Array): string | null {
   const kurz = (t: string) => (t.length > 40 ? `${t.slice(0, 39)}…` : t);
   const namen = liste.slice(0, 3).map((m) => `„${kurz(m.name.trim() || m.id)}“`).join(", ");
   const rest = liste.length - 3;
-  return `${liste.length === 1 ? "1 Maß ohne Bezug wurde" : `${liste.length} Maße ohne Bezug wurden`} nicht gespeichert: ${namen}${rest > 0 ? ` und ${rest} ${rest === 1 ? "weiteres" : "weitere"}` : ""}`;
+  return tr`${liste.length === 1 ? tr("1 Maß ohne Bezug wurde") : tr`${liste.length} Maße ohne Bezug wurden`} nicht gespeichert: ${namen}${rest > 0 ? tr` und ${rest} ${rest === 1 ? "weiteres" : "weitere"}` : ""}`;
 }
 
 // Speichern von Hand (werkzeuge/datei.ts) hinterlegt hier, was es als Warnung gemeldet hat – Maße ohne Bezug stehen
@@ -148,6 +152,32 @@ export async function projektSchreiben(z: Zustand = zustand.peek(), erstellt?: s
     }
     return ref;
   };
+  // Skelette (netz/haut-format.ts): eines, das mehrere Netze der Szene tragen (die Teile einer FBX), steht nur einmal
+  // im Projekt („haut-fwh2“ mit eigener Skelett-Datei) – sonst wüchse jede Datei und jeder Autosave mit Teile × Knochen.
+  // Das Skelett eines einzelnen Netzes bleibt in dessen Haut-Datei („haut-fwh1“, wie bisher). Gezählt werden die Netze
+  // der Szene und aller Verlaufsschritte – netzRef schreibt auch diese, sonst stünde ein Skelett, das nur noch im Verlauf
+  // mehrere Teile trägt, dort wieder in jeder Haut-Datei.
+  const skelette = new Map<readonly Knochen[], { hash: string; daten: Uint8Array }>();
+  const skelett = async (ks: readonly Knochen[]) => {
+    let s = skelette.get(ks);
+    if (!s) {
+      const daten = skelettKodieren(ks);
+      skelette.set(ks, (s = { hash: await sha256(daten), daten }));
+    }
+    return s;
+  };
+  const skelettNutzer = new Map<string, number>();
+  const gezaehlt = new Set<NetzDaten>();
+  const szenen = [z.szene, ...(verlauf?.eintraege.map((e) => e.zustand.szene) ?? [])];
+  for (const sz of szenen)
+    for (const o of sz.objekte.values()) {
+      if (o.art !== "netz" || gezaehlt.has(o.netz)) continue;
+      gezaehlt.add(o.netz);
+      const h = hautVon(o.netz);
+      if (!h || hautPruefen(h, o.netz.positionen.length / 3)) continue;
+      const { hash } = await skelett(h.knochen);
+      skelettNutzer.set(hash, (skelettNutzer.get(hash) ?? 0) + 1);
+    }
   const netzRefs = new Map<NetzDaten, NetzRef>();
   const netzRef = async (n: NetzDaten): Promise<NetzRef> => {
     let ref = netzRefs.get(n);
@@ -156,6 +186,22 @@ export async function projektSchreiben(z: Zustand = zustand.peek(), erstellt?: s
       const hash = await sha256(d);
       dateien[`${NETZE}${hash}.bin`] = d;
       ref = { hash, format: "netz-f32", punkte: n.positionen.length / 3, dreiecke: n.indizes.length / 3 };
+      // Haut (netz/haut.ts): hautSetzen lässt nur Stimmiges zu; sonst bliebe sie weg, statt das Speichern scheitern zu lassen
+      const h = hautVon(n);
+      if (h && !hautPruefen(h, ref.punkte)) {
+        const s = await skelett(h.knochen);
+        const geteilt = (skelettNutzer.get(s.hash) ?? 0) >= 2 && (!h.ursprung || !skelettPruefen(h.ursprung.knochen));
+        let hd: Uint8Array;
+        if (geteilt) {
+          dateien[`${HAEUTE}${s.hash}.bin`] = s.daten;
+          const u = h.ursprung && (await skelett(h.ursprung.knochen));
+          if (u) dateien[`${HAEUTE}${u.hash}.bin`] = u.daten;
+          hd = hautKodierenGeteilt(h, s.hash, u?.hash);
+        } else hd = hautKodieren(h);
+        const hh = await sha256(hd);
+        dateien[`${HAEUTE}${hh}.bin`] = hd;
+        ref = { ...ref, haut: { hash: hh, format: geteilt ? HAUT_FORMAT_GETEILT : HAUT_FORMAT, knochen: h.knochen.length, punkte: ref.punkte } };
+      }
       netzRefs.set(n, ref);
     }
     return ref;
@@ -208,6 +254,8 @@ export async function projektSchreiben(z: Zustand = zustand.peek(), erstellt?: s
     komponenten: [...komponenten],
     variablen: [...z.szene.variablen],
     ...(z.szene.rezepte?.length && { rezepte: [...z.szene.rezepte] }),
+    ...(z.szene.gelenke?.length && { gelenke: [...z.szene.gelenke] }),
+    ...(z.szene.explosion && { explosion: z.szene.explosion }),
   };
   projektPruefen(projekt); // nie etwas schreiben, das wir selbst nicht wieder lesen könnten
   // Verlauf im Projekt (szene/verlauf-datei.ts) – Shapes und Netze inhaltsadressiert bei denen der Szene
@@ -224,7 +272,11 @@ export async function projektSchreiben(z: Zustand = zustand.peek(), erstellt?: s
   // Vorschaubild (Metadata/thumbnail.png wie bei den Slicern – Startfenster, Slicer und Dateimanager zeigen es)
   const bild = await vorschaubildHolen();
   if (bild) vorschaubildEintragen(basis, bild);
-  const aus = zipSync({ ...basis, ...dateien, "Metadata/formwerk.json": strToU8(JSON.stringify(projekt, null, 1)) });
+  // Häute ungepackt: Gewichte sind so gleichförmig (meist 1 und 0), dass sie gepackt über die Aufblähgrenze beim Lesen
+  // (import/zip.ts, 100-fach) kämen – die Haut ginge dann beim Öffnen verloren
+  const eintraege: Zippable = { ...basis, ...dateien, "Metadata/formwerk.json": strToU8(JSON.stringify(projekt, null, 1)) };
+  for (const name of Object.keys(dateien)) if (name.startsWith(HAEUTE)) eintraege[name] = [dateien[name], { level: 0 }];
+  const aus = zipSync(eintraege);
   projektDaten.add(aus); // plattform.speichern legt dafür Sicherungskopien an
   if (ohne.length) weggelassen.set(aus, ohne.map((o) => ({ id: o.id, name: o.name })));
   return aus;
@@ -254,9 +306,9 @@ beiSchritt((e) => {
   neuereVersion.value = text ? { text } : null;
 });
 // Container-Einträge, die projektSchreiben selbst (neu) schreibt: Slicer-Netz (daten/dreimf.ts), Vorschaubild, Projekt,
-// Shapes, Netze und Verlauf – ihr Inhalt kommt beim Speichern aus der Szene, das ist kein Verlust. Alles andere im
+// Shapes, Netze, Häute und Verlauf – ihr Inhalt kommt beim Speichern aus der Szene, das ist kein Verlust. Alles andere im
 // Container (auch außerhalb von Formwerk/, etwa Metadata/zusatz.json) schriebe Speichern nicht zurück.
-const SELBST_GESCHRIEBEN = /^(\[Content_Types\]\.xml|_rels\/\.rels|3D\/3dmodel\.model|Metadata\/(formwerk\.json|thumbnail\.png)|Formwerk\/(verlauf\.json|shapes\/[0-9a-f]{64}\.brep|netze\/[0-9a-f]{64}\.bin))$/;
+const SELBST_GESCHRIEBEN = /^(\[Content_Types\]\.xml|_rels\/\.rels|3D\/3dmodel\.model|Metadata\/(formwerk\.json|thumbnail\.png)|Formwerk\/(verlauf\.json|shapes\/[0-9a-f]{64}\.brep|netze\/[0-9a-f]{64}\.bin|haut\/[0-9a-f]{64}\.bin))$/;
 // Namen aus dem Inhaltsverzeichnis – dafür wird nichts entpackt
 const fremdeDateien = (namen: readonly string[]): string[] => [...new Set(namen.filter((n) => !n.endsWith("/") && !SELBST_GESCHRIEBEN.test(n)))].sort();
 // Was am Verlauf der Datei (Formwerk/verlauf.json, szene/verlauf-datei.ts) beim Speichern verloren ginge: was sein
@@ -282,7 +334,7 @@ function verlaufVerluste(roh: Uint8Array | undefined, grenze = VERWORFEN_GRENZE)
       const r = aus.length < grenze ? Objekt.safeParse(o) : null;
       if (!r?.success) return; // unlesbar: der Schritt fällt beim Öffnen weg, das meldet der Verlauf selbst
       const ohne = (ohneAltlasten({ objekte: [o] }) as { objekte: unknown[] }).objekte[0];
-      for (const f of verworfeneFelder(ohne, r.data, grenze - aus.length)) aus.push(`verlauf.schritte[${i}].objekte[${j}].${f}`);
+      for (const f of verworfeneFelder(ohne, r.data, grenze - aus.length)) aus.push(tr`verlauf.schritte[${i}].objekte[${j}].${f}`);
     }),
   );
   return aus;
@@ -322,14 +374,14 @@ export async function projektLesen(daten: Uint8Array, o: { verlauf?: boolean } =
   // etwas entpackt wird (Zip-Bomben enden mit einer Meldung, statt die Oberfläche einzufrieren).
   let zip: ZipArchiv;
   try {
-    zip = zipOeffnen(daten, "Die Datei");
+    zip = zipOeffnen(daten, tr("Die Datei"));
   } catch (f) {
     if (f instanceof ZipFehler && f.art === "grenze") throw f;
-    throw new Error("Die Datei ist kein 3MF/Zip-Archiv");
+    throw new Error(tr("Die Datei ist kein 3MF/Zip-Archiv"));
   }
   const teil = (name: string) => zip.lesen(name);
   const json = teil("Metadata/formwerk.json");
-  if (!json) throw new Error("Diese 3MF-Datei enthält kein Formwerk-Projekt (nur ein Netz) – Datei → Importieren liest sie als Netz.");
+  if (!json) throw new Error(tr("Diese 3MF-Datei enthält kein Formwerk-Projekt (nur ein Netz) – Datei → Importieren liest sie als Netz."));
   const m = projektMigrieren(JSON.parse(strFromU8(json)), erzeugerDef, merkmalArt);
   const p = projektPruefen(m.roh);
   // Vorschaubild fürs Startfenster (Zuletzt geöffnet): erst, wenn feststeht, dass es ein Projekt ist, und vor dem Kern
@@ -339,18 +391,88 @@ export async function projektLesen(daten: Uint8Array, o: { verlauf?: boolean } =
   // bekannten Altlasten, die sie bewusst verwirft
   const unbekannt = verworfeneFelder(ohneAltlasten(m.roh), p);
   // Netze zuerst (ohne Kern): Prüfsumme, Format, Zahlen wie im NetzRef. Gleicher Hash → dieselben Netzdaten.
-  const netze = new Map<string, NetzDaten>();
+  // Die Haut (NetzRef.haut) ist ein Zusatz: ist ihre Datei kaputt, zu kurz, zu groß, von einem unbekannten Format oder
+  // passt nicht zum Netz, lädt das Netz trotzdem – ohne Haut und mit einer Meldung (hautMeldungen), nie mit einer Ausnahme.
+  const hautMeldungen: string[] = [];
+  const netzRoh = new Map<string, NetzDaten>(); // Netz-Hash → Punkte und Dreiecke
+  const netze = new Map<string, NetzDaten>(); // Netz-Hash + Haut-Hash → Netzdaten (gleiche Haut ⇒ dieselben Netzdaten)
+  const netzHolen = async (r: NetzRef, name?: string): Promise<NetzDaten> => {
+    let roh = netzRoh.get(r.hash);
+    if (!roh) {
+      const d = teil(`${NETZE}${r.hash}.bin`);
+      if (!d) throw new Error(tr`Netz ${r.hash.slice(0, 8)} fehlt im Projekt`);
+      if ((await sha256(d)) !== r.hash) throw new Error(tr`Netz ${r.hash.slice(0, 8)} ist beschädigt (Prüfsumme)`);
+      roh = netzDekodieren(d);
+      netzRoh.set(r.hash, roh);
+    }
+    const schluessel = `${r.hash}|${r.haut?.hash ?? ""}`;
+    let n = netze.get(schluessel);
+    if (!n) {
+      // eigene Netzdaten je Haut: die Haut hängt an ihrer Identität (netz/haut.ts), ein Netz ohne Haut darf keine erben
+      n = { positionen: roh.positionen, indizes: roh.indizes };
+      if (r.haut) {
+        const grund = await hautLesen(r.haut, n);
+        if (grund && name !== undefined) hautMeldungen.push(tr`Skelett und Hautgewichte von „${name}“ fehlen: ${grund} – das Netz ist unverändert da`);
+      }
+      netze.set(schluessel, n);
+    }
+    return n;
+  };
+  // Skelette nach dem Hash ihrer Skelett-Datei, je Projekt einmal gelesen: Häute mit gleichem Skelett teilen danach eine
+  // Knochenliste – auch die aus „haut-fwh1“, die es je Netz einzeln mitbringen (Projekte vor dem geteilten Skelett)
+  const skelette = new Map<string, Promise<readonly Knochen[] | string>>();
+  const skelettHolen = (hash: string) => {
+    let s = skelette.get(hash);
+    if (!s) {
+      s = (async () => {
+        const d = teil(`${HAEUTE}${hash}.bin`);
+        if (!d) return tr("Skelett fehlt im Projekt");
+        if ((await sha256(d)) !== hash) return tr("Prüfsumme des Skeletts stimmt nicht (Datei beschädigt)");
+        const r = skelettDekodieren(d);
+        return "fehler" in r ? tr`Skelett beschädigt (${r.fehler})` : r.knochen;
+      })();
+      skelette.set(hash, s);
+    }
+    return s;
+  };
+  // Haut aus der Datei an die Netzdaten hängen; Rückgabe: der Grund, falls sie fehlt (nie eine Ausnahme)
+  const hautLesen = async (r: NonNullable<NetzRef["haut"]>, n: NetzDaten): Promise<string | null> => {
+    try {
+      if (r.format !== HAUT_FORMAT && r.format !== HAUT_FORMAT_GETEILT) return tr`Format „${r.format.slice(0, 32)}“ kennt diese Version nicht`;
+      const d = teil(`${HAEUTE}${r.hash}.bin`);
+      if (!d) return tr("Datei fehlt im Projekt");
+      if ((await sha256(d)) !== r.hash) return tr("Prüfsumme stimmt nicht (Datei beschädigt)");
+      const verweise = hautSkelettVerweise(d);
+      if ((r.format === HAUT_FORMAT_GETEILT) !== verweise.length > 0) return tr("Angaben im Projekt passen nicht zur Datei");
+      const geladen = new Map<string, readonly Knochen[]>();
+      for (const v of verweise) {
+        const k = await skelettHolen(v);
+        if (typeof k === "string") return k;
+        geladen.set(v, k);
+      }
+      const h = hautDekodieren(d, n.positionen.length / 3, (x) => geladen.get(x));
+      if ("fehler" in h) return tr`Datei beschädigt (${h.fehler})`;
+      if (h.haut.knochen.length !== r.knochen || r.punkte !== n.positionen.length / 3) return tr("Angaben im Projekt passen nicht zur Datei");
+      let haut = h.haut;
+      if (!verweise.length) {
+        // „haut-fwh1“: gleiches Skelett wie ein schon gelesenes ⇒ dessen Knochenliste
+        const hash = await sha256(skelettKodieren(haut.knochen));
+        const da = skelette.get(hash);
+        if (da) {
+          const k = await da;
+          if (typeof k !== "string") haut = { ...haut, knochen: k };
+        } else skelette.set(hash, Promise.resolve(haut.knochen));
+      }
+      hautSetzen(n, haut);
+      return null;
+    } catch (e) {
+      return e instanceof Error ? e.message : tr("nicht lesbar");
+    }
+  };
   for (const o of p.objekte) {
     if (o.art !== "netz") continue;
-    let n = netze.get(o.netz.hash);
-    if (!n) {
-      const d = teil(`${NETZE}${o.netz.hash}.bin`);
-      if (!d) throw new Error(`Netz ${o.netz.hash.slice(0, 8)} fehlt im Projekt`);
-      if ((await sha256(d)) !== o.netz.hash) throw new Error(`Netz ${o.netz.hash.slice(0, 8)} ist beschädigt (Prüfsumme)`);
-      n = netzDekodieren(d);
-      netze.set(o.netz.hash, n);
-    }
-    if (n.positionen.length !== 3 * o.netz.punkte || n.indizes.length !== 3 * o.netz.dreiecke) throw new Error(`Netz ${o.netz.hash.slice(0, 8)} passt nicht zu ${o.id} (Punkt- oder Dreieckszahl)`);
+    const n = await netzHolen(o.netz, o.name);
+    if (n.positionen.length !== 3 * o.netz.punkte || n.indizes.length !== 3 * o.netz.dreiecke) throw new Error(tr`Netz ${o.netz.hash.slice(0, 8)} passt nicht zu ${o.id} (Punkt- oder Dreieckszahl)`);
   }
   // Erst jedes Shape prüfen, dann alle auf einmal an den Kern: zwischen zwei „lesen“ darf keine Lücke ohne offene
   // Anfrage entstehen (früher: sha256 dazwischen) – sonst gibt das Kern-Aufräumen (zustand.ts, aufraeumenPlanen)
@@ -362,9 +484,9 @@ export async function projektLesen(daten: Uint8Array, o: { verlauf?: boolean } =
     const schluessel = shapeSchluessel(r);
     if (shapes.has(schluessel)) return;
     const d = teil(`${SHAPES}${r.hash}.brep`);
-    if (!d) throw new Error(`Shape ${r.hash.slice(0, 8)} fehlt im Projekt`);
+    if (!d) throw new Error(tr`Shape ${r.hash.slice(0, 8)} fehlt im Projekt`);
     if (!gepruefte.has(r.hash)) {
-      if ((await sha256(d)) !== r.hash) throw new Error(`Shape ${r.hash.slice(0, 8)} ist beschädigt (Prüfsumme)`);
+      if ((await sha256(d)) !== r.hash) throw new Error(tr`Shape ${r.hash.slice(0, 8)} ist beschädigt (Prüfsumme)`);
       gepruefte.add(r.hash);
     }
     shapes.set(schluessel, { ...r, daten: d });
@@ -381,10 +503,8 @@ export async function projektLesen(daten: Uint8Array, o: { verlauf?: boolean } =
       : await verlaufVormerken(teil(VERLAUF_DATEI), {
           vormerken: (r) => vormerken(r).then(() => true, () => false),
           netz: async (r) => {
-            const d = teil(`${NETZE}${r.hash}.bin`);
-            if (!d || (await sha256(d)) !== r.hash) return null;
             try {
-              return netze.get(r.hash) ?? netzDekodieren(d);
+              return await netzHolen(r); // Netz kaputt: der Schritt fällt weg; Haut kaputt: der Schritt bleibt ohne Haut
             } catch {
               return null;
             }
@@ -412,14 +532,14 @@ export async function projektLesen(daten: Uint8Array, o: { verlauf?: boolean } =
     const anderes = gelesen.find((r) => r.status === "rejected" && !anDaten(r.reason)) as PromiseRejectedResult | undefined;
     if (anderes) throw anderes.reason;
     const grund = (gelesen[kaputt] as PromiseRejectedResult).reason;
-    throw new Error(`Shape ${[...shapes.values()][kaputt].hash.slice(0, 8)} lässt sich nicht lesen (beschädigt)`, { cause: grund });
+    throw new Error(tr`Shape ${[...shapes.values()][kaputt].hash.slice(0, 8)} lässt sich nicht lesen (beschädigt)`, { cause: grund });
   }
   const handles = new Map<string, Handle>(gelesen.map((r) => (r as PromiseFulfilledResult<readonly [string, Handle]>).value)); // shapeSchluessel → Handle
   const handle = (r: ShapeRef) => handles.get(shapeSchluessel(r))!;
   const objekte = new Map<string, SzObjekt>();
   for (const o of p.objekte) {
     if (o.art === "netz") {
-      objekte.set(o.id, { ...o, netz: netze.get(o.netz.hash)! });
+      objekte.set(o.id, { ...o, netz: netze.get(`${o.netz.hash}|${o.netz.haut?.hash ?? ""}`)! });
     } else if (o.art === "koerper") {
       const { shape, basis, ...rest } = o;
       objekte.set(o.id, { ...rest, handle: handle(shape), ...(basis && { basisHandle: handle(basis) }) });
@@ -428,9 +548,9 @@ export async function projektLesen(daten: Uint8Array, o: { verlauf?: boolean } =
       objekte.set(o.id, { ...rest, handle: handle(shape) } as SzObjekt);
     } else objekte.set(o.id, o as SzObjekt);
   }
-  const szene: Szene = { ...leereSzene(), objekte, gruppen: p.gruppen, komponenten: p.komponenten, variablen: p.variablen, ...(p.rezepte?.length && { rezepte: p.rezepte }) };
+  const szene: Szene = { ...leereSzene(), objekte, gruppen: p.gruppen, komponenten: p.komponenten, variablen: p.variablen, ...(p.rezepte?.length && { rezepte: p.rezepte }), ...(p.gelenke?.length && { gelenke: p.gelenke }), ...(p.explosion && { explosion: p.explosion }) };
   if (verlaufPlan) verlaufVermerken(szene, verlaufPlan.bauen(szene, handle)); // laden() übernimmt ihn
-  const text = migrationsText(m.bericht);
+  const text = [migrationsText(m.bericht), ...hautMeldungen].filter(Boolean).join(" · ");
   if (text) dateiMeldung.set(szene, text);
   if (neuer) dateiNeuer.set(szene, neuer.text);
   letztesBild = bild;
@@ -582,7 +702,7 @@ export async function projektOeffnenAus(d: { name: string; pfad: string; daten: 
   // verworfenen Lesens räumt das nächste Aufräumen weg.
   for (let stand = o.vorher; stand && zustand.peek() !== stand; ) {
     const gefragt = ungespeichert.peek();
-    if (!(await ungespeichertKlaeren("Öffnen"))) throw new OeffnenAbgebrochen("Öffnen abgebrochen");
+    if (!(await ungespeichertKlaeren(tr("Öffnen")))) throw new OeffnenAbgebrochen(tr("Öffnen abgebrochen"));
     if (!gefragt) break; // nichts zu verlieren: keine Nachfrage, kein Warten
     stand = zustand.peek();
     szene = await projektLesen(d.daten);
@@ -614,7 +734,7 @@ export async function ungespeichertKlaeren(was: string): Promise<boolean> {
   });
   if (w === "abbrechen") {
     // Eine neue Nachfrage löst die offene ab (oben): das ist kein Abbruch des Nutzers, die neue steht ja noch da
-    if (!nachfrage.peek()) meldung.value = { text: "Abgebrochen – dein Teil ist noch da.", art: "info" };
+    if (!nachfrage.peek()) meldung.value = { text: tr("Abgebrochen – dein Teil ist noch da."), art: "info" };
     return false;
   }
   if (w === "verwerfen") return true;
@@ -626,7 +746,7 @@ export async function ungespeichertKlaeren(was: string): Promise<boolean> {
   // lesen ist – die Maße gingen still verloren. Der Stand gilt als gespeichert; dasselbe noch einmal macht ohne
   // Nachfrage weiter.
   const ohne = vonHandOhneBezug;
-  if (ohne) meldung.value = { text: `${ohne} – „${was}“ angehalten, noch einmal wählen macht weiter`, art: "warnung" };
+  if (ohne) meldung.value = { text: tr`${ohne} – „${was}“ angehalten, noch einmal wählen macht weiter`, art: "warnung" };
   return !ohne;
 }
 
@@ -669,13 +789,13 @@ export function sitzungInfoLesen(json: string): SitzungInfo | null {
 export function sitzungInfoAusDatei(d: { daten: Uint8Array; datei?: string; zeit?: string }): SitzungInfo {
   let objekte = 0;
   try {
-    const json = zipOeffnen(d.daten, "Die Sicherung").lesen("Metadata/formwerk.json");
+    const json = zipOeffnen(d.daten, tr("Die Sicherung")).lesen("Metadata/formwerk.json");
     const liste: unknown = json && (JSON.parse(strFromU8(json)) as { objekte?: unknown }).objekte;
     if (Array.isArray(liste)) objekte = liste.length;
   } catch {
     /* kein lesbares Projekt: das zeigt sich beim Wiederherstellen */
   }
-  return { name: (d.datei ?? "Sicherung").replace(/\.3mf$/i, "") || "Sicherung", pfad: null, zeit: d.zeit ?? "", objekte, unvollstaendig: true };
+  return { name: (d.datei ?? tr("Sicherung")).replace(/\.3mf$/i, "") || tr("Sicherung"), pfad: null, zeit: d.zeit ?? "", objekte, unvollstaendig: true };
 }
 // beiseite und dateiZeit liefert die Sitzungsablage (electron/sitzung.cjs) zusätzlich zum Angebot
 function angebotAus(s: SitzungDatei & { beiseite?: unknown; dateiZeit?: unknown }): Wiederherstellung {
@@ -696,7 +816,7 @@ function angebotAus(s: SitzungDatei & { beiseite?: unknown; dateiZeit?: unknown 
 export function dateiNeuerText(w: Wiederherstellung): string | null {
   if (!w.dateiNeuer || !w.info.pfad) return null;
   const name = w.info.pfad.split(/[\\/]/).pop();
-  return `Die Datei „${name}“ wurde nach dieser Sicherung noch einmal gespeichert (${new Date(w.dateiNeuer).toLocaleString("de-DE")}). Speichern über die Datei ersetzt diesen neueren Stand. „Speichern unter …“ lässt sie unverändert.`;
+  return tr`Die Datei „${name}“ wurde nach dieser Sicherung noch einmal gespeichert (${new Date(w.dateiNeuer).toLocaleString(gebiet())}). Speichern über die Datei ersetzt diesen neueren Stand. „Speichern unter …“ lässt sie unverändert.`;
 }
 function wiederherstellenHinweis(w: Wiederherstellung): string | undefined {
   const datei = dateiNeuerText(w);
@@ -744,7 +864,7 @@ export function sitzungPruefen(): Promise<void> {
       console.warn(`Sitzung nicht gelesen – keine automatische Sicherung: ${grund}`);
       if (!sitzungAusGemeldet) {
         sitzungAusGemeldet = true;
-        meldung.value = { text: "Die automatische Sicherung ist aus: die letzte Sitzung ließ sich nicht prüfen – bitte von Hand speichern.", art: "warnung" };
+        meldung.value = { text: tr("Die automatische Sicherung ist aus: die letzte Sitzung ließ sich nicht prüfen – bitte von Hand speichern."), art: "warnung" };
       }
       return false;
     },
@@ -800,7 +920,7 @@ function mitFrist<T>(p: Promise<T>, spaet?: (wert: T) => void): Promise<T> {
   const ablauf = new Promise<never>((_, nein) => {
     uhr = setTimeout(() => {
       abgelaufen = true;
-      nein(new KeineAntwort(`keine Antwort binnen ${ms >= 1000 ? `${Math.round(ms / 1000)} s` : `${ms} ms`}`));
+      nein(new KeineAntwort(tr`keine Antwort binnen ${ms >= 1000 ? `${Math.round(ms / 1000)} s` : `${ms} ms`}`));
     }, ms);
   });
   if (spaet) void p.then((w) => void (abgelaufen && spaet(w)), () => {});
@@ -815,8 +935,8 @@ function spaetBeantwortet(w: Wiederherstellung, wahl: "wiederherstellen" | "verw
   markeMerken(s);
   const text =
     wahl === "verwerfen"
-      ? `Die Sicherung „${w.info.name}“ wurde doch noch verworfen – die Antwort kam erst nach der Frist`
-      : `Die Sicherung „${w.info.name}“ wurde doch noch übernommen – die Antwort kam erst nach der Frist; sie ist jetzt die automatische Sicherung dieser Sitzung${s.warnung ? `. ${s.warnung}` : ""}`;
+      ? tr`Die Sicherung „${w.info.name}“ wurde doch noch verworfen – die Antwort kam erst nach der Frist`
+      : tr`Die Sicherung „${w.info.name}“ wurde doch noch übernommen – die Antwort kam erst nach der Frist; sie ist jetzt die automatische Sicherung dieser Sitzung${s.warnung ? `. ${s.warnung}` : ""}`;
   meldung.value = { text, art: s.warnung ? "warnung" : "info" };
   if (sitzungMarke !== vorher && ungespeichert.peek()) void autosaveAnstossen();
 }
@@ -835,7 +955,7 @@ export function nachEntscheidungen<T>(f: () => Promise<T> | T): Promise<T> {
 }
 // Über diese Sicherung ist schon entschieden (hier oder – sagt der Hauptprozess – anderswo)
 class SicherungWeg extends Error {}
-const wegText = (w: Wiederherstellung) => `Die Sicherung „${w.info.name}“ ist nicht mehr vorhanden – über sie ist inzwischen entschieden`;
+const wegText = (w: Wiederherstellung) => tr`Die Sicherung „${w.info.name}“ ist nicht mehr vorhanden – über sie ist inzwischen entschieden`;
 function angebotGilt(w: Wiederherstellung): void {
   if (wiederherstellung.peek() !== w) throw new SicherungWeg(wegText(w));
 }
@@ -865,11 +985,11 @@ export async function wiederherstellungErledigen(w: Wiederherstellung, wahl: "wi
     const grund = f instanceof Error ? f.message : String(f);
     if (/nicht mehr vorhanden/.test(grund)) {
       if (wiederherstellung.peek() === w) wiederherstellung.value = null;
-      const text = `${wegText(w)}${wahl === "wiederherstellen" ? " – der Stand ist geladen und wird neu gesichert" : ""}`;
+      const text = `${wegText(w)}${wahl === "wiederherstellen" ? tr(" – der Stand ist geladen und wird neu gesichert") : ""}`;
       meldung.value = { text, art: "fehler" };
       throw new SicherungWeg(text);
     }
-    const text = `Die Sicherung „${w.info.name}“ ließ sich nicht ${wahl === "verwerfen" ? "verwerfen" : "übernehmen"}: ${grund} – sie bleibt und wird weiter angeboten`;
+    const text = tr`Die Sicherung „${w.info.name}“ ließ sich nicht ${wahl === "verwerfen" ? tr("verwerfen") : tr("übernehmen")}: ${grund} – sie bleibt und wird weiter angeboten`;
     meldung.value = { text, art: "fehler" };
     throw f instanceof KeineAntwort ? new KeineAntwort(text) : new Error(text);
   }
@@ -918,18 +1038,18 @@ export async function wiederhergestelltSichern(w: Wiederherstellung): Promise<vo
 export async function wiederherstellen(): Promise<boolean> {
   const w = wiederherstellung.peek();
   if (!w) return false;
-  if (!(await ungespeichertKlaeren("Wiederherstellen"))) return false;
+  if (!(await ungespeichertKlaeren(tr("Wiederherstellen")))) return false;
   // der Stand, für den gefragt wurde: ändert der Nutzer danach etwas (auch während die Kette wartet), fragt
   // projektOeffnenAus noch einmal
   const vorher = zustand.peek();
   return nachEntscheidungen(async () => {
     angebotGilt(w);
-    const stand = Number.isNaN(new Date(w.info.zeit).getTime()) ? "" : ` (Stand ${new Date(w.info.zeit).toLocaleString("de-DE")})`;
+    const stand = Number.isNaN(new Date(w.info.zeit).getTime()) ? "" : tr` (Stand ${new Date(w.info.zeit).toLocaleString(gebiet())})`;
     const hinweis = wiederherstellenHinweis(w);
     try {
       await projektOeffnenAus(
         { name: w.info.name, pfad: w.info.pfad ?? "", daten: w.daten },
-        { gespeichert: false, vorher, text: (n) => `Wiederhergestellt: ${w.info.name} – ${n} Objekte${stand}. Noch nicht gespeichert.`, ...(hinweis && { neuer: hinweis }) },
+        { gespeichert: false, vorher, text: (n) => tr`Wiederhergestellt: ${w.info.name} – ${n} Objekte${stand}. Noch nicht gespeichert.`, ...(hinweis && { neuer: hinweis }) },
       );
     } catch (f) {
       if (f instanceof OeffnenAbgebrochen) return false;
@@ -1180,7 +1300,7 @@ async function autosaveSchreiben(notfall: boolean): Promise<boolean> {
     const ohne = ohneBezugText(daten);
     if (ohne && autosaveOhneBezug !== z.szene) {
       autosaveOhneBezug = z.szene;
-      meldung.value = { text: `Automatische Sicherung: ${ohne}`, art: "warnung" };
+      meldung.value = { text: tr`Automatische Sicherung: ${ohne}`, art: "warnung" };
     }
     // Inzwischen gespeichert oder ein anderes Projekt sauber geöffnet: dieser Autosave ist überholt
     if (!ungespeichert.peek() && autosaveDarfWeg()) await autosaveWegraeumen();
@@ -1197,7 +1317,7 @@ async function autosaveSchreiben(notfall: boolean): Promise<boolean> {
     // Sichtbar melden, je Stand einmal: sonst gäbe es ab hier still keine Sicherung mehr (Abbruch ist kein Fehlschlag)
     if (autosaveFehler !== z.szene && !(f instanceof Error && f.name === "AbortError")) {
       autosaveFehler = z.szene;
-      meldung.value = { text: `Automatische Sicherung fehlgeschlagen – dieser Stand ist nicht gesichert: ${text.split("\n").slice(0, 2).join(" ")}`, art: "warnung" };
+      meldung.value = { text: tr`Automatische Sicherung fehlgeschlagen – dieser Stand ist nicht gesichert: ${text.split("\n").slice(0, 2).join(" ")}`, art: "warnung" };
     }
     return false;
   } finally {
@@ -1217,13 +1337,13 @@ async function autosaveSchreiben(notfall: boolean): Promise<boolean> {
 export async function autosaveOeffnen(): Promise<boolean> {
   const a = autosaveStand.peek();
   if (!a || a.generation !== generation) return false;
-  if (!(await ungespeichertKlaeren("Öffnen"))) return false;
+  if (!(await ungespeichertKlaeren(tr("Öffnen")))) return false;
   const vorher = zustand.peek();
-  const stand = Number.isNaN(new Date(a.info.zeit).getTime()) ? "" : ` (Stand ${new Date(a.info.zeit).toLocaleString("de-DE")})`;
+  const stand = Number.isNaN(new Date(a.info.zeit).getTime()) ? "" : tr` (Stand ${new Date(a.info.zeit).toLocaleString(gebiet())})`;
   try {
     await projektOeffnenAus(
       { name: a.info.name, pfad: a.info.pfad ?? "", daten: a.daten },
-      { gespeichert: false, vorher, text: (n) => `Automatisch gesicherter Stand geöffnet: ${a.info.name} – ${n} Objekte${stand}. Noch nicht gespeichert.`, ...(a.info.neuer && { neuer: a.info.neuer }) },
+      { gespeichert: false, vorher, text: (n) => tr`Automatisch gesicherter Stand geöffnet: ${a.info.name} – ${n} Objekte${stand}. Noch nicht gespeichert.`, ...(a.info.neuer && { neuer: a.info.neuer }) },
     );
   } catch (f) {
     if (f instanceof OeffnenAbgebrochen) return false;
@@ -1300,8 +1420,8 @@ function rahmenEinrichten(): () => void {
   rahmenPlattform.beiSchliessenAnfrage(() => {
     // die Szene, über die gefragt wird (eine andere Auswahl zählt nicht)
     const szene = zustand.peek().szene;
-    void ungespeichertKlaeren("Beenden").then(async (weiter) => {
-      if (!weiter) return;
+    void ungespeichertKlaeren(tr("Beenden")).then(async (weiter) => {
+      if (!weiter) return rahmenPlattform.schliessenAbgebrochen();
       // Bewusst beendet: der Autosave dieser Sitzung weg – eine wartende Wiederherstellung bleibt fürs nächste Mal.
       // Erst nach einer laufenden Entscheidung (höchstens fristen.schliessenWarten): ein Wiederherstellen gibt eine
       // neue Marke, und mit der alten würde das Löschen abgewiesen – dann erschiene der Stand beim nächsten Start wieder.
@@ -1318,7 +1438,8 @@ function rahmenEinrichten(): () => void {
       clearTimeout(uhr);
       if (geaendert()) {
         abgebrochen = true; // das Aufräumen, falls es noch aussteht, lässt den Autosave stehen
-        meldung.value = { text: "Nicht beendet: inzwischen hat sich etwas geändert – bitte noch einmal beenden", art: "warnung" };
+        meldung.value = { text: tr("Nicht beendet: inzwischen hat sich etwas geändert – bitte noch einmal beenden"), art: "warnung" };
+        rahmenPlattform.schliessenAbgebrochen();
         return;
       }
       rahmenPlattform.schliessenBestaetigt();

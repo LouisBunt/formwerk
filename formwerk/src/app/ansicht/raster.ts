@@ -12,6 +12,7 @@
 // Rein (ohne three.js) sind rasterStufe, linienStaerke und rasterText – Statusleiste und raster-test.ts nutzen sie.
 
 import * as THREE from "three";
+import { gebiet } from "../../sprache/sprache.ts";
 
 export const RASTER_FEIN = 10; // mm – 1 Kästchen = 1 cm
 export const RASTER_MIN_PX = 8; // darunter steigt das Raster um Faktor 10
@@ -44,7 +45,7 @@ export function linienStaerke(pxJeMm: number, abstand: number): number {
 
 // „Raster 1 cm“, „10 cm“, „1 m“, „10 m“ – für die Statusleiste
 export function rasterText(schritt: number): string {
-  return schritt >= 1000 ? `${(schritt / 1000).toLocaleString("de-DE")} m` : `${(schritt / 10).toLocaleString("de-DE")} cm`;
+  return schritt >= 1000 ? `${(schritt / 1000).toLocaleString(gebiet())} m` : `${(schritt / 10).toLocaleString(gebiet())} cm`;
 }
 
 const VERTEX = /* glsl */ `

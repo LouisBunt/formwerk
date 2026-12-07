@@ -41,6 +41,7 @@ import { type BauHilfe, type Gebaut, verdraengtFreigeben } from "../werkzeuge/we
 import { vorgabenMerken } from "../zustand/einstellungen.ts";
 import { farbEbenen, normal, type SchriftAchse, schriftAufloesen, schriftDatei, type SchriftEintrag, SchriftFehler, schriftenBericht, schriftenEinlesen, schriftListe, schriftOeffnen, schriftSofort, schriftSuchen } from "./schriften.ts";
 import { AUSRICHTUNGEN, MAX_ZEICHEN, textKontur, TextFehler, type TextErgebnis, verschieben, zeilenTeilen } from "./textkontur.ts";
+import { gebiet, tr } from "../sprache/sprache.ts";
 
 export const TEXT_ART = "text";
 export const TEXT_BEFEHL = "erzeuger.text";
@@ -58,11 +59,11 @@ export const TEXT_KATALOG: Befehl = {
   typ: "baustein",
   kategorie: "vorlagen",
   id: TEXT_BEFEHL,
-  name: "Text",
+  name: tr("Text"),
   suchbegriffe: ["text", "schrift", "beschriftung", "schild", "gravur", "gravieren", "erhaben", "font", "lettering", "emboss", "engrave", "buchstaben", "name", "label"],
   gruppe: "erzeuger",
   symbol: "T",
-  beschreibung: "Text als Körper mit jeder installierten Schrift (TTF, OTF, TTC, WOFF, variabel) – erhaben oder graviert, frei mit Sockel oder auf eine gewählte ebene Fläche",
+  beschreibung: tr("Text als Körper mit jeder installierten Schrift (TTF, OTF, TTC, WOFF, variabel) – erhaben oder graviert, frei mit Sockel oder auf eine gewählte ebene Fläche"),
 };
 
 export const TextSchema = z.object({
@@ -92,7 +93,7 @@ export const TextSchema = z.object({
 export type TextParameter = z.infer<typeof TextSchema>;
 
 // Bevorzugte Standardschrift (fett druckt sich besser), sonst die erste der Liste
-const BEVORZUGT = ["DejaVu Sans Bold", "Liberation Sans Bold", "Noto Sans Bold", "Arial Bold", "Arial Fett", "Segoe UI Bold", "Adwaita Sans Bold", "Cantarell Bold", "DejaVu Sans", "Liberation Sans Regular", "Arial", "Noto Sans Regular"];
+const BEVORZUGT = ["DejaVu Sans Bold", "Liberation Sans Bold", "Noto Sans Bold", "Arial Bold", "Arial Fett", "Segoe UI Bold", "Adwaita Sans Bold", "Cantarell Bold", "DejaVu Sans", "Liberation Sans Regular", "Arial", "Noto Sans Regular"]; // sprache: fest
 export function standardSchrift(liste: readonly SchriftEintrag[] = schriftListe()): string {
   for (const n of BEVORZUGT) {
     const e = liste.find((x) => normal(x.name) === normal(n));
@@ -114,7 +115,7 @@ export function achsenLesen(text: string): Record<string, number> {
   // Trenner: Semikolon, Leerraum oder ein Komma vor dem nächsten Tag (sonst ist das Komma Dezimalzeichen: 400,5)
   for (const teil of text.split(/[;\s]+|,(?=\s*[A-Za-z])/).filter(Boolean)) {
     const m = /^([A-Za-z0-9 ]{1,4})=(-?\d+(?:[.,]\d+)?)$/.exec(teil);
-    if (!m) throw new TextFehler(`Achse „${teil}“: Form TAG=Zahl, z. B. GRAD=50`);
+    if (!m) throw new TextFehler(tr`Achse „${teil}“: Form TAG=Zahl, z. B. GRAD=50`);
     r[m[1]] = Number(m[2].replace(",", "."));
   }
   return r;
@@ -134,16 +135,16 @@ export interface TextPlan {
   vorab: "nichts" | "satz" | "alles"; // was der Plan schon in seiner Info zeigt (der Bau ergänzt nur den Rest)
 }
 
-const mm = (x: number) => Number(x.toFixed(3)).toLocaleString("de-DE");
+const mm = (x: number) => Number(x.toFixed(3)).toLocaleString(gebiet());
 const kurz = (t: string, n = 24) => {
   const z = zeilenTeilen(t).filter((x) => x.trim()).join(" ");
   return [...z].length > n ? `${[...z].slice(0, n - 1).join("")}…` : z;
 };
 
 export function textPlan(p: TextParameter, o: { flaeche?: boolean } = {}): PlanErgebnis<TextPlan> {
-  if (!zeilenTeilen(p.text).some((z) => z.trim())) return { ok: false, fehler: "Text eingeben", feld: "text" };
-  if ([...p.text].length > MAX_ZEICHEN) return { ok: false, fehler: `Höchstens ${MAX_ZEICHEN} Zeichen`, feld: "text" };
-  if (!p.datei.trim() && !p.schrift.trim()) return { ok: false, fehler: "Schrift wählen (Suche) oder eigene Schriftdatei angeben", feld: "schrift" };
+  if (!zeilenTeilen(p.text).some((z) => z.trim())) return { ok: false, fehler: tr("Text eingeben"), feld: "text" };
+  if ([...p.text].length > MAX_ZEICHEN) return { ok: false, fehler: tr`Höchstens ${MAX_ZEICHEN} Zeichen`, feld: "text" };
+  if (!p.datei.trim() && !p.schrift.trim()) return { ok: false, fehler: tr("Schrift wählen (Suche) oder eigene Schriftdatei angeben"), feld: "schrift" };
   let achsen: Record<string, number>;
   try {
     achsen = achsenWerte(p);
@@ -151,16 +152,16 @@ export function textPlan(p: TextParameter, o: { flaeche?: boolean } = {}): PlanE
     return { ok: false, fehler: e instanceof Error ? e.message : String(e), feld: "achsen" };
   }
   const sockel = o.flaeche ? 0 : p.art === "graviert" && p.sockel === 0 ? Math.round((p.tiefe + SOCKEL_AUTO) * 1000) / 1000 : p.sockel;
-  if (!o.flaeche && p.art === "graviert" && !(sockel > p.tiefe)) return { ok: false, fehler: `Die Gravur (${mm(p.tiefe)} mm) braucht einen dickeren Sockel – mehr als ${mm(p.tiefe)} mm oder 0 = automatisch`, feld: "sockel" };
+  if (!o.flaeche && p.art === "graviert" && !(sockel > p.tiefe)) return { ok: false, fehler: tr`Die Gravur (${mm(p.tiefe)} mm) braucht einen dickeren Sockel – mehr als ${mm(p.tiefe)} mm oder 0 = automatisch`, feld: "sockel" };
   if (p.fase > 0 && !faseErlaubt(p.tiefe, p.fase))
-    return { ok: false, fehler: `Fase höchstens ${mm(Math.max(0, p.tiefe - UEBERSTANDSREGEL))} mm (Tiefe − ${mm(UEBERSTANDSREGEL)} mm, Überstandsregel)`, feld: "fase" };
+    return { ok: false, fehler: tr`Fase höchstens ${mm(Math.max(0, p.tiefe - UEBERSTANDSREGEL))} mm (Tiefe − ${mm(UEBERSTANDSREGEL)} mm, Überstandsregel)`, feld: "fase" };
   const info: InfoZeile[] = [];
-  if (!o.flaeche && sockel > 0) info.push({ name: "Sockel", wert: `${mm(sockel)} mm${p.art === "graviert" && p.sockel === 0 ? " (automatisch: Tiefe + 2 mm)" : ""}, Rand ${mm(p.rand)} mm` });
+  if (!o.flaeche && sockel > 0) info.push({ name: tr("Sockel"), wert: tr`${mm(sockel)} mm${p.art === "graviert" && p.sockel === 0 ? tr(" (automatisch: Tiefe + 2 mm)") : ""}, Rand ${mm(p.rand)} mm` });
   const plan: TextPlan = { p, sockel, achsen, profil: FESTE_GRENZEN, vorab: "nichts" };
   // Liste eingelesen und Name unbekannt: gleich melden (der Bau würde es auch)
   if (!p.datei.trim() && schriftenBericht() && !schriftAufloesen(p.schrift)) {
     void schriftenEinlesen(); // vielleicht gerade installiert: beim nächsten Plan bekannt
-    return { ok: false, fehler: `Schrift „${p.schrift}“ ist hier nicht installiert – eine andere wählen (Suche) oder die Schriftdatei angeben`, feld: "schrift" };
+    return { ok: false, fehler: tr`Schrift „${p.schrift}“ ist hier nicht installiert – eine andere wählen (Suche) oder die Schriftdatei angeben`, feld: "schrift" };
   }
   // Schrift schon geöffnet: Satz und Machbarkeit sofort in der Info (sonst nach dem ersten Bau)
   if (!o.flaeche) {
@@ -186,7 +187,7 @@ export async function schriftFinden(p: Pick<TextParameter, "datei" | "index" | "
   if (pfad) {
     const schnitte = await schriftDatei(pfad);
     const e = schnitte[p.index];
-    if (!e) throw new SchriftFehler(`${pfad} enthält ${schnitte.length} Schnitt${schnitte.length === 1 ? "" : "e"} – Index ${p.index} gibt es nicht`);
+    if (!e) throw new SchriftFehler(tr`${pfad} enthält ${schnitte.length} Schnitt${schnitte.length === 1 ? "" : "e"} – Index ${p.index} gibt es nicht`);
     return e;
   }
   if (!schriftenBericht()) await schriftenEinlesen();
@@ -197,7 +198,7 @@ export async function schriftFinden(p: Pick<TextParameter, "datei" | "index" | "
   }
   if (!e) {
     const b = schriftenBericht();
-    throw new SchriftFehler(`Schrift „${p.schrift}“ ist hier nicht installiert – eine andere wählen (Suche) oder die Schriftdatei angeben${b?.meldung ? ` (${b.meldung})` : ""}`);
+    throw new SchriftFehler(tr`Schrift „${p.schrift}“ ist hier nicht installiert – eine andere wählen (Suche) oder die Schriftdatei angeben${b?.meldung ? ` (${b.meldung})` : ""}`);
   }
   return e;
 }
@@ -227,27 +228,27 @@ const skaliert = (k: Kontur2D, f: number): Kontur2D => {
 
 /** Machbarkeit der Schrift: erhaben = Stege (hart), graviert = Spalte (Warnung). */
 export function textMachbarkeit(kontur: Kontur2D, art: TextParameter["art"], profil: Readonly<MachbarkeitGrenzen> = FESTE_GRENZEN, o: { kleinteile?: boolean; hoehe?: number } = {}): { info: InfoZeile[]; hinweise: string[]; machbar: boolean } {
-  if (punkte(kontur) > MACHBARKEIT_PUNKTE) return { info: [{ name: "Machbarkeit", wert: "übersprungen (sehr langer Text)" }], hinweise: [], machbar: true };
+  if (punkte(kontur) > MACHBARKEIT_PUNKTE) return { info: [{ name: tr("Machbarkeit"), wert: tr("übersprungen (sehr langer Text)") }], hinweise: [], machbar: true };
   const opt = { ecken: false, kleinteil: o.kleinteile ? undefined : (false as const) };
   const r = machbarkeit(art === "erhaben" ? { steg: kontur } : { spalt: kontur }, profil, opt);
   const info: InfoZeile[] = [];
   const hinweise: string[] = [];
   if (r.stufe === "ok") {
-    info.push({ name: "Machbarkeit", wert: art === "erhaben" ? `Stege ≥ ${mm(r.grenzen.steg)} mm – druckbar` : `Spalte ≥ ${mm(r.grenzen.spalt)} mm – bleiben offen` });
+    info.push({ name: tr("Machbarkeit"), wert: art === "erhaben" ? tr`Stege ≥ ${mm(r.grenzen.steg)} mm – druckbar` : tr`Spalte ≥ ${mm(r.grenzen.spalt)} mm – bleiben offen` });
     return { info, hinweise, machbar: true };
   }
   const texte = [...new Set(r.befunde.map((b) => b.text))];
-  for (const t of texte.slice(0, 3)) info.push({ name: "Machbarkeit", wert: t });
-  if (texte.length > 3) info.push({ name: "Machbarkeit", wert: `… ${texte.length - 3} weitere Stellen` });
+  for (const t of texte.slice(0, 3)) info.push({ name: tr("Machbarkeit"), wert: t });
+  if (texte.length > 3) info.push({ name: tr("Machbarkeit"), wert: tr`… ${texte.length - 3} weitere Stellen` });
   if (!r.machbar) {
     let mindest = "";
     if (o.hoehe && punkte(kontur) * 10 <= MACHBARKEIT_PUNKTE) {
       const f = mindestFaktor((x) => machbarkeit({ steg: skaliert(kontur, x) }, profil, { ...opt, kleinteil: false, bahnen: false }).machbar, { von: 1, bis: 8, genauigkeit: 0.02 });
-      if (f !== null) mindest = ` – ab etwa ${mm(Math.ceil(o.hoehe * f * 10) / 10)} mm Höhe druckbar`;
+      if (f !== null) mindest = tr` – ab etwa ${mm(Math.ceil(o.hoehe * f * 10) / 10)} mm Höhe druckbar`;
     }
-    info.push({ name: "Machbarkeit", wert: `nicht machbar: Stege unter ${mm(r.grenzen.steg)} mm fallen im Druck weg${mindest}` });
-    hinweise.push(`Text: Stege unter ${mm(r.grenzen.steg)} mm fallen im Druck weg${mindest || " – größer oder eine fettere Schrift wählen"}`);
-  } else if (r.befunde.some((b) => b.art === "spalt")) hinweise.push(`Text: Gravur stellenweise schmaler als ${mm(r.grenzen.spalt)} mm – schließt sich im Druck vermutlich`);
+    info.push({ name: tr("Machbarkeit"), wert: tr`nicht machbar: Stege unter ${mm(r.grenzen.steg)} mm fallen im Druck weg${mindest}` });
+    hinweise.push(tr`Text: Stege unter ${mm(r.grenzen.steg)} mm fallen im Druck weg${mindest || tr(" – größer oder eine fettere Schrift wählen")}`);
+  } else if (r.befunde.some((b) => b.art === "spalt")) hinweise.push(tr`Text: Gravur stellenweise schmaler als ${mm(r.grenzen.spalt)} mm – schließt sich im Druck vermutlich`);
   return { info, hinweise, machbar: r.machbar };
 }
 
@@ -270,20 +271,20 @@ export function geometrieRechnen(eintrag: SchriftEintrag, font: Font, plan: Text
   if (alt) return alt;
   const satz = textKontur(font, p.text, { hoehe: p.hoehe / s, laufweite: p.laufweite / s, zeilenabstand: p.zeilenabstand, kursiv: p.kursiv, ausrichtung: p.ausrichtung, ebenen: farbEbenen(font) });
   if (!satz.kontur.length || !satz.grenzen) {
-    throw new TextFehler(satz.fehlend.length ? `Die Schrift „${eintrag.name}“ hat keines dieser Zeichen: ${satz.fehlend.join(" ")}` : "Der Text hat keine sichtbaren Zeichen");
+    throw new TextFehler(satz.fehlend.length ? tr`Die Schrift „${eintrag.name}“ hat keines dieser Zeichen: ${satz.fehlend.join(" ")}` : tr("Der Text hat keine sichtbaren Zeichen"));
   }
   const g = satz.grenzen;
   const kontur = verschieben(satz.kontur, -(g.min[0] + g.max[0]) / 2, -(g.min[1] + g.max[1]) / 2);
   const breite = (g.max[0] - g.min[0]) * s, hoehe = (g.max[1] - g.min[1]) * s;
   const info: InfoZeile[] = [
-    { name: "Schrift", wert: `${eintrag.name} · ${eintrag.format.toUpperCase()}${eintrag.achsen.length ? " · variabel" : ""}${eintrag.quelle === "datei" ? " · eigene Datei" : ""}${normal(eintrag.name) !== normal(p.schrift) && !p.datei.trim() ? ` (für „${p.schrift}“)` : ""}` },
-    { name: "Größe", wert: `Versalhöhe ${mm(p.hoehe)} mm · Schriftgröße ${mm(satz.groesse * s)} mm · Text ${mm(breite)} × ${mm(hoehe)} mm` },
+    { name: tr("Schrift"), wert: `${eintrag.name} · ${eintrag.format.toUpperCase()}${eintrag.achsen.length ? " · variabel" : ""}${eintrag.quelle === "datei" ? tr(" · eigene Datei") : ""}${normal(eintrag.name) !== normal(p.schrift) && !p.datei.trim() ? tr` (für „${p.schrift}“)` : ""}` },
+    { name: tr("Größe"), wert: tr`Versalhöhe ${mm(p.hoehe)} mm · Schriftgröße ${mm(satz.groesse * s)} mm · Text ${mm(breite)} × ${mm(hoehe)} mm` },
   ];
   const hinweise: string[] = [];
-  if (satz.ohneSatz) info.push({ name: "Satz", wert: `ohne Kerning und Ligaturen – die OpenType-Tabellen dieser Schrift sind fehlerhaft (${satz.ohneSatz})` });
+  if (satz.ohneSatz) info.push({ name: tr("Satz"), wert: tr`ohne Kerning und Ligaturen – die OpenType-Tabellen dieser Schrift sind fehlerhaft (${satz.ohneSatz})` });
   if (satz.fehlend.length) {
-    info.push({ name: "Fehlt", wert: `Zeichen ohne Glyph in dieser Schrift: ${satz.fehlend.join(" ")}` });
-    hinweise.push(`Text: „${eintrag.name}“ hat keine Glyphen für ${satz.fehlend.join(" ")} – ausgelassen`);
+    info.push({ name: tr("Fehlt"), wert: tr`Zeichen ohne Glyph in dieser Schrift: ${satz.fehlend.join(" ")}` });
+    hinweise.push(tr`Text: „${eintrag.name}“ hat keine Glyphen für ${satz.fehlend.join(" ")} – ausgelassen`);
   }
   let pruefung: TextGeometrie["pruefung"] = null;
   if (pruefen) {
@@ -352,7 +353,7 @@ export async function textKoerperBauen(kern: KernV2, a: KoerperAuftrag, h: BauHi
     ziel = sq.handle;
     basis = a.sockel.hoehe;
   }
-  if (a.art === "graviert" && !ziel) throw new TextFehler("Gravur ohne Sockel oder Fläche");
+  if (a.art === "graviert" && !ziel) throw new TextFehler(tr("Gravur ohne Sockel oder Fläche"));
   const opt = { signal, belegen: h.belegen };
   const r = a.art === "erhaben"
     ? ziel
@@ -370,7 +371,7 @@ export async function textKoerperBauen(kern: KernV2, a: KoerperAuftrag, h: BauHi
       const k = info.kanten.find((x) => x.tag === t)!;
       return enthaelt(bereich, aufEbene(a.ebene, k.mitte)) !== "aussen";
     });
-    if (!kanten.length) throw new TextFehler("Keine Kanten für die Fase gefunden");
+    if (!kanten.length) throw new TextFehler(tr("Keine Kanten für die Fase gefunden"));
     try {
       const f = await kern.anfrage("fase", { koerper: handle, kanten, breite: a.fase }, { signal });
       zwischen.push(handle);
@@ -378,7 +379,7 @@ export async function textKoerperBauen(kern: KernV2, a: KoerperAuftrag, h: BauHi
       historien.push(f.historie);
     } catch (e) {
       if (signal?.aborted || (e as { code?: string } | null)?.code === "abgebrochen") throw e;
-      throw new TextFehler(`Die Fase ${mm(a.fase)} mm passt nicht an diese Schrift (zu schmale Stellen) – kleiner wählen oder 0`);
+      throw new TextFehler(tr`Die Fase ${mm(a.fase)} mm passt nicht an diese Schrift (zu schmale Stellen) – kleiner wählen oder 0`);
     }
   }
   return { handle, zwischen, historien };
@@ -386,7 +387,7 @@ export async function textKoerperBauen(kern: KernV2, a: KoerperAuftrag, h: BauHi
 
 // ── Erzeuger ────────────────────────────────────────────────────────────────────────────────────────────
 
-const teilName = (p: TextParameter) => `Text „${kurz(p.text)}“`;
+const teilName = (p: TextParameter) => tr`Text „${kurz(p.text)}“`;
 
 export async function textBauen(kern: KernV2, plan: TextPlan, o: BauOptionen): Promise<BauErgebnis> {
   const p = plan.p;
@@ -399,12 +400,12 @@ export async function textBauen(kern: KernV2, plan: TextPlan, o: BauOptionen): P
   return { daten:{breite:box ? box.max[0]-box.min[0] : 0,hoehe:box ? box.max[1]-box.min[1] : 0,tiefe:p.tiefe}, teile: [{ rolle: "text", name: teilName(p), handle, anordnung: EINS, druckOben: [0, 0, 1], druckbar: true }], info: plan.vorab === "alles" ? [] : plan.vorab === "satz" ? (g.pruefung?.info ?? []) : geometrieInfo(g), hinweise: g.hinweise };
 }
 
-const SCHRIFT = "Schrift";
-const SATZ = "Satz";
-const SOCKEL = "Sockel und Kante";
-const LAGE = "Lage";
+const SCHRIFT = tr("Schrift");
+const SATZ = tr("Satz");
+const SOCKEL = tr("Sockel und Kante");
+const LAGE = tr("Lage");
 const seite = (abschnitt: string, f: Feld): Feld => ({ ort: "seite", abschnitt, ...f });
-const ACHS_NAMEN: Record<string, string> = { wght: "Gewicht", wdth: "Breite", opsz: "Optische Größe", slnt: "Neigung", ital: "Kursiv" };
+const ACHS_NAMEN: Record<string, string> = { wght: tr("Gewicht"), wdth: tr("Breite"), opsz: tr("Optische Größe"), slnt: tr("Neigung"), ital: tr("Kursiv") };
 const dateiname = (p: string) => p.split(/[\\/]/).pop() ?? p;
 
 export function trefferOptionen(p: TextParameter): WahlOption[] {
@@ -413,23 +414,23 @@ export function trefferOptionen(p: TextParameter): WahlOption[] {
   const alle = jetzt && !liste.includes(jetzt) ? [jetzt, ...liste] : liste;
   const opt = alle.map((e): WahlOption => ({ wert: e.name, name: e.name, hinweis: `${e.format.toUpperCase()}${e.achsen.length ? " · variabel" : ""} · ${dateiname(e.pfad)}${e.format === "ttc" ? ` #${e.index}` : ""}` }));
   // Der gespeicherte Name bleibt wählbar, auch wenn er (noch) nicht aufgelöst ist
-  if (p.schrift && !opt.some((o) => o.wert === p.schrift)) opt.unshift({ wert: p.schrift, name: p.schrift, hinweis: jetzt ? `→ ${jetzt.name}` : "nicht installiert", gesperrt: !jetzt });
+  if (p.schrift && !opt.some((o) => o.wert === p.schrift)) opt.unshift({ wert: p.schrift, name: p.schrift, hinweis: jetzt ? `→ ${jetzt.name}` : tr("nicht installiert"), gesperrt: !jetzt });
   return opt;
 }
 
 export function textFragen(p: TextParameter, o: { flaeche?: boolean } = {}): Fragen {
   const e = eintragJetzt(p);
   const felder: Feld[] = [
-    { id: "text", name: "Text", art: "text", platzhalter: "Text – neue Zeile mit \\n" },
-    { id: "hoehe", name: "Höhe", einheit: "mm", min: 0.5, max: 1000 },
-    { id: "tiefe", name: p.art === "graviert" ? "Tiefe" : "Höhe erhaben", einheit: "mm", min: 0.1, max: 200 },
-    seite(SCHRIFT, { id: "suche", name: "Suche", art: "text", platzhalter: "Name, z. B. dejavu bold" }),
-    seite(SCHRIFT, { id: "datei", name: "Eigene Datei", art: "datei", endungen: [...SCHRIFT_ENDUNGEN], platzhalter: "Pfad – leer: Liste" }),
+    { id: "text", name: tr("Text"), art: "text", platzhalter: tr("Text – neue Zeile mit \\n") },
+    { id: "hoehe", name: tr("Höhe"), einheit: "mm", min: 0.5, max: 1000 },
+    { id: "tiefe", name: p.art === "graviert" ? tr("Tiefe") : tr("Höhe erhaben"), einheit: "mm", min: 0.1, max: 200 },
+    seite(SCHRIFT, { id: "suche", name: tr("Suche"), art: "text", platzhalter: tr("Name, z. B. dejavu bold") }),
+    seite(SCHRIFT, { id: "datei", name: tr("Eigene Datei"), art: "datei", endungen: [...SCHRIFT_ENDUNGEN], platzhalter: tr("Pfad – leer: Liste") }),
   ];
   const datei = p.datei.trim();
   if (datei) {
     const n = schriftListe().filter((x) => x.pfad === datei).length; // 0: noch nicht geladen
-    if (n !== 1) felder.push(seite(SCHRIFT, { id: "index", name: "Schnitt (Sammlung)", min: 0, max: n > 1 ? n - 1 : 255, schritt: 1 }));
+    if (n !== 1) felder.push(seite(SCHRIFT, { id: "index", name: tr("Schnitt (Sammlung)"), min: 0, max: n > 1 ? n - 1 : 255, schritt: 1 }));
   }
   const achsen: SchriftAchse[] = e?.achsen.filter((a) => !a.versteckt) ?? [];
   for (const a of achsen) {
@@ -437,51 +438,51 @@ export function textFragen(p: TextParameter, o: { flaeche?: boolean } = {}): Fra
     felder.push(seite(SCHRIFT, { id: a.tag, name: `${ACHS_NAMEN[a.tag] ?? a.name} (${a.tag}, 0 = ${mm(a.standard)})`, art: "regler", min: Math.min(0, a.min), max: a.max, schritt: a.max - a.min > 20 ? 1 : 0.05 }));
   }
   if (achsen.some((a) => !(REGLER_ACHSEN as readonly string[]).includes(a.tag)) || p.achsen)
-    felder.push(seite(SCHRIFT, { id: "achsen", name: `Weitere Achsen (${achsen.filter((a) => !(REGLER_ACHSEN as readonly string[]).includes(a.tag)).map((a) => a.tag).join(", ") || "TAG=Wert"})`, art: "text", platzhalter: "z. B. GRAD=50" }));
+    felder.push(seite(SCHRIFT, { id: "achsen", name: tr`Weitere Achsen (${achsen.filter((a) => !(REGLER_ACHSEN as readonly string[]).includes(a.tag)).map((a) => a.tag).join(", ") || "TAG=Wert"})`, art: "text", platzhalter: tr("z. B. GRAD=50") }));
   felder.push(
-    seite(SATZ, { id: "kursiv", name: "Kursiv-Neigung", art: "regler", einheit: "°", min: -30, max: 30, schritt: 1 }),
-    seite(SATZ, { id: "laufweite", name: "Laufweite", art: "regler", einheit: "mm", min: -2, max: 10, schritt: 0.05 }),
-    seite(SATZ, { id: "zeilenabstand", name: "Zeilenabstand", art: "regler", einheit: "×", min: 0.5, max: 3, schritt: 0.05 }),
+    seite(SATZ, { id: "kursiv", name: tr("Kursiv-Neigung"), art: "regler", einheit: "°", min: -30, max: 30, schritt: 1 }),
+    seite(SATZ, { id: "laufweite", name: tr("Laufweite"), art: "regler", einheit: "mm", min: -2, max: 10, schritt: 0.05 }),
+    seite(SATZ, { id: "zeilenabstand", name: tr("Zeilenabstand"), art: "regler", einheit: "×", min: 0.5, max: 3, schritt: 0.05 }),
   );
   if (!o.flaeche) {
     felder.push(
-      seite(SOCKEL, { id: "sockel", name: p.art === "graviert" ? "Sockel (0 = Tiefe + 2)" : "Sockel (0 = ohne)", einheit: "mm", min: 0, max: 100, schritt: 0.2 }),
-      seite(SOCKEL, { id: "rand", name: "Rand um den Text", einheit: "mm", min: 0, max: 100, schritt: 0.5 }),
+      seite(SOCKEL, { id: "sockel", name: p.art === "graviert" ? tr("Sockel (0 = Tiefe + 2)") : tr("Sockel (0 = ohne)"), einheit: "mm", min: 0, max: 100, schritt: 0.2 }),
+      seite(SOCKEL, { id: "rand", name: tr("Rand um den Text"), einheit: "mm", min: 0, max: 100, schritt: 0.5 }),
     );
-  } else felder.push(seite(LAGE, { id: "drehung", name: "Drehung", art: "regler", einheit: "°", min: -180, max: 180, schritt: 1 }));
-  felder.push(seite(SOCKEL, { id: "fase", name: "Fase (0 = ohne)", einheit: "mm", min: 0, max: Math.max(0, p.tiefe - UEBERSTANDSREGEL), schritt: 0.1 }));
+  } else felder.push(seite(LAGE, { id: "drehung", name: tr("Drehung"), art: "regler", einheit: "°", min: -180, max: 180, schritt: 1 }));
+  felder.push(seite(SOCKEL, { id: "fase", name: tr("Fase (0 = ohne)"), einheit: "mm", min: 0, max: Math.max(0, p.tiefe - UEBERSTANDSREGEL), schritt: 0.1 }));
   const gruppen: WahlGruppe[] = [
-    { id: "art", name: "Art", taste: "a", optionen: [{ wert: "erhaben", name: "erhaben", hinweis: o.flaeche ? "auf die Fläche gesetzt" : "Buchstaben stehen auf dem Boden bzw. Sockel" }, { wert: "graviert", name: "graviert", hinweis: o.flaeche ? "in die Fläche vertieft" : "in eine Sockel-Platte vertieft" }] },
-    { id: "ausrichtung", name: "Ausrichtung", taste: "r", ort: "seite", abschnitt: SATZ, optionen: AUSRICHTUNGEN.map((w) => ({ wert: w, name: w })) },
+    { id: "art", name: tr("Art"), taste: "a", optionen: [{ wert: "erhaben", name: tr("erhaben"), hinweis: o.flaeche ? tr("auf die Fläche gesetzt") : tr("Buchstaben stehen auf dem Boden bzw. Sockel") }, { wert: "graviert", name: tr("graviert"), hinweis: o.flaeche ? tr("in die Fläche vertieft") : tr("in eine Sockel-Platte vertieft") }] },
+    { id: "ausrichtung", name: tr("Ausrichtung"), taste: "r", ort: "seite", abschnitt: SATZ, optionen: AUSRICHTUNGEN.map((w) => ({ wert: w, name: w })) },
   ];
-  if (!datei) gruppen.push({ id: "schrift", name: "Schrift", ort: "seite", abschnitt: SCHRIFT, kompakt: true, optionen: trefferOptionen(p) });
+  if (!datei) gruppen.push({ id: "schrift", name: tr("Schrift"), ort: "seite", abschnitt: SCHRIFT, kompakt: true, optionen: trefferOptionen(p) });
   const b = schriftenBericht();
   const info: InfoZeile[] = [];
-  if (b) info.push({ name: "Schriften", wert: b.meldung ?? `${b.anzahl} installiert${b.ohneUmrisse ? ` (+${b.ohneUmrisse} ohne Umrisse)` : ""} · eingelesen in ${mm(b.dauerMs / 1000)} s` });
-  if (o.flaeche) info.push({ name: "Fläche", wert: "Der Körper wird flach – Parameter ändern geht danach nicht mehr" });
-  return { felder, gruppen, info, hinweis: o.flaeche ? "Text auf Fläche – Text tippen, Enter übernimmt" : undefined };
+  if (b) info.push({ name: tr("Schriften"), wert: b.meldung ?? tr`${b.anzahl} installiert${b.ohneUmrisse ? tr` (+${b.ohneUmrisse} ohne Umrisse)` : ""} · eingelesen in ${mm(b.dauerMs / 1000)} s` });
+  if (o.flaeche) info.push({ name: tr("Fläche"), wert: tr("Der Körper wird flach – Parameter ändern geht danach nicht mehr") });
+  return { felder, gruppen, info, hinweis: o.flaeche ? tr("Text auf Fläche – Text tippen, Enter übernimmt") : undefined };
 }
 
 export const TEXT_SKRIPT: SkriptHilfe = {
   ablauf: [
-    "Eine Frage in Schleife: Text mit „text=…“ (Zeilen mit \\n trennen), Höhe und Tiefe als Zahlen „H T“ (mm, Versalhöhe); „fertig“ legt den Text an",
+    tr("Eine Frage in Schleife: Text mit „text=…“ (Zeilen mit \\n trennen), Höhe und Tiefe als Zahlen „H T“ (mm, Versalhöhe); „fertig“ legt den Text an"),
     "Schrift: „suche=dejavu bold“ füllt die Trefferliste, „schrift=<voller Name>“ wählt – oder gleich erzeuger.setzen {parameter: {schrift}}; eigene Datei mit „datei=/pfad/zur/schrift.ttf“ (+ „index=n“ in Sammlungen)",
   ],
   hinweise: [
     "Gruppen: art=erhaben|graviert, ausrichtung=links|mitte|rechts, schrift=<Name aus der Trefferliste>",
-    "Felder: kursiv (°), laufweite (mm), zeilenabstand (×), sockel (mm, 0 = ohne; graviert: 0 = Tiefe + 2), rand (mm), fase (mm, 0 = ohne); variable Schriften: wght, wdth, opsz, slnt, ital (0 = Standard der Schrift), achsen=„GRAD=50“",
-    "Mit genau einer gewählten ebenen Fläche (auswahl {teile: [{objekt, art: \"flaeche\", filter}]}) wird der Text auf diese Fläche gesetzt (erhaben) bzw. hineingraviert – der Körper wird flach; dazu drehung (°)",
-    "Ergebnis frei: ein Körper „Text „…““ mittig auf dem Boden (z = 0); später ändern mit erzeuger.setzen {id, parameter}",
-    "Fehlt die Schrift, scheitert „fertig“ mit „Schrift … ist hier nicht installiert“ – Schriftnamen sind je Rechner verschieden",
+    tr("Felder: kursiv (°), laufweite (mm), zeilenabstand (×), sockel (mm, 0 = ohne; graviert: 0 = Tiefe + 2), rand (mm), fase (mm, 0 = ohne); variable Schriften: wght, wdth, opsz, slnt, ital (0 = Standard der Schrift), achsen=„GRAD=50“"),
+    tr("Mit genau einer gewählten ebenen Fläche (auswahl {teile: [{objekt, art: \"flaeche\", filter}]}) wird der Text auf diese Fläche gesetzt (erhaben) bzw. hineingraviert – der Körper wird flach; dazu drehung (°)"),
+    tr("Ergebnis frei: ein Körper „Text „…““ mittig auf dem Boden (z = 0); später ändern mit erzeuger.setzen {id, parameter}"),
+    tr("Fehlt die Schrift, scheitert „fertig“ mit „Schrift … ist hier nicht installiert“ – Schriftnamen sind je Rechner verschieden"),
   ],
   beispiele: [
-    { antworten: ["text=FORMWERK", "10 2", "fertig"], ergebnis: "Schild „FORMWERK“, Versalhöhe 10 mm, 2 mm erhaben, Standardschrift", erwartet: { neu: 1 } },
-    { antworten: ["text=Hallo\\nWelt", "art=graviert", "8 1", "rand=4", "fertig"], ergebnis: "Platte mit zweizeiliger Gravur 1 mm tief, Sockel automatisch 3 mm", erwartet: { neu: 1 } },
+    { antworten: ["text=FORMWERK", "10 2", "fertig"], ergebnis: tr("Schild „FORMWERK“, Versalhöhe 10 mm, 2 mm erhaben, Standardschrift"), erwartet: { neu: 1 } },
+    { antworten: ["text=Hallo\\nWelt", "art=graviert", "8 1", "rand=4", "fertig"], ergebnis: tr("Platte mit zweizeiliger Gravur 1 mm tief, Sockel automatisch 3 mm"), erwartet: { neu: 1 } },
     {
       aufbau: [{ id: "koerper.quader", antworten: ["@0,0,0", "60 30", "6"], auswaehlen: true }],
       teile: { art: "flaeche", filter: { extrem: "oben" } },
       antworten: ["text=OK", "art=graviert", "12 1", "fertig"],
-      ergebnis: "„OK“ 1 mm tief in die Oberseite eines Quaders 60 × 30 × 6 graviert (Quader wird flach)",
+      ergebnis: tr("„OK“ 1 mm tief in die Oberseite eines Quaders 60 × 30 × 6 graviert (Quader wird flach)"),
       erwartet: { geaendert: 1 },
     },
   ],
@@ -491,7 +492,7 @@ export const TEXT: ErzeugerDef<TextParameter, TextPlan> = {
   art: TEXT_ART,
   version: 1,
   befehl: TEXT_BEFEHL,
-  name: "Text",
+  name: tr("Text"),
   schema: TextSchema,
   vorgaben: textVorgaben,
   plan: (p) => textPlan(p),
@@ -505,7 +506,7 @@ type Koerper = Extract<SzObjekt, { art: "koerper" }>;
 
 /** Bezugsebene auf einer ebenen Fläche (körperlokal): Ursprung im Flächenschwerpunkt, x = Welt-oben × Normale (Welt). */
 export function flaechenEbene(f: Pick<FlaechenInfo, "mitte" | "ebene">, platzierung: Matrix4, drehung = 0): Ebene {
-  if (!f.ebene) throw new TextFehler("Text geht nur auf ebene Flächen");
+  if (!f.ebene) throw new TextFehler(tr("Text geht nur auf ebene Flächen"));
   const n = einheit(f.ebene.normale);
   const nW = einheit(richtungAnwenden(platzierung, n));
   let xW = kreuz([0, 0, 1], nW);
@@ -551,19 +552,19 @@ export async function textAufFlaeche(k: Kontext, wahl: { objekt: string; tag: Ta
   const z0 = k.zustand();
   const o = z0.szene.objekte.get(wahl.objekt);
   if (o?.art !== "koerper") {
-    meldung.value = { text: "Text auf Fläche: die gewählte Fläche gehört zu keinem Körper", art: "info" };
+    meldung.value = { text: tr("Text auf Fläche: die gewählte Fläche gehört zu keinem Körper"), art: "info" };
     return;
   }
   const ziel: Koerper = o;
   const ae = aehnlichkeit(ziel.platzierung);
   if (!ae || ae.gespiegelt) {
-    meldung.value = { text: `„${ziel.name}“ ist gespiegelt oder verzerrt platziert – erst einbacken, dann Text`, art: "info" };
+    meldung.value = { text: tr`„${ziel.name}“ ist gespiegelt oder verzerrt platziert – erst einbacken, dann Text`, art: "info" };
     return;
   }
   const info = await k.kern.anfrage("info", { handle: ziel.handle }, { signal: k.signal });
   const fl = info.flaechen.find((f) => f.tag === wahl.tag);
   if (!fl?.ebene) {
-    meldung.value = { text: "Text geht nur auf ebene Flächen – eine ebene Fläche wählen", art: "info" };
+    meldung.value = { text: tr("Text geht nur auf ebene Flächen – eine ebene Fläche wählen"), art: "info" };
     return;
   }
   let p = startParameter(TEXT as unknown as BeliebigerErzeuger) as TextParameter;
@@ -587,8 +588,8 @@ export async function textAufFlaeche(k: Kontext, wahl: { objekt: string; tag: Ta
       const hinweise = [...g.hinweise]; // g liegt im Zwischenspeicher – nicht verändern
       const zeilen = geometrieInfo(g);
       if (ueberstehend(g.kontur, ebene, info)) {
-        hinweise.push("Text ragt über den Körper hinaus – kleiner wählen oder drehen");
-        zeilen.push({ name: "Lage", wert: "Text ragt über den Körper hinaus" });
+        hinweise.push(tr("Text ragt über den Körper hinaus – kleiner wählen oder drehen"));
+        zeilen.push({ name: tr("Lage"), wert: tr("Text ragt über den Körper hinaus") });
       }
       const b = await textKoerperBauen(k.kern, { kontur: g.kontur, ebene, art: s.p.art, tiefe: s.p.tiefe / ae.s, fase: s.p.fase / ae.s, ziel: ziel.handle }, { signal: k.signal, belegen });
       void verdraengtFreigeben(k, b.zwischen);
@@ -627,16 +628,16 @@ export async function textAufFlaeche(k: Kontext, wahl: { objekt: string; tag: Ta
         const g = textGeometrieSofort(st.plan, { flaeche: true, massstab: ae.s });
         vorab = g ? geometrieInfo(g) : null;
       } catch (e) {
-        vorab = [{ name: "Text", wert: fehlerText(e) }];
+        vorab = [{ name: tr("Text"), wert: fehlerText(e) }];
       }
     }
-    const zeilen: InfoZeile[] = [{ name: "Ziel", wert: `„${ziel.name}“, ebene Fläche ${mm(fl.flaeche)} mm²` }, ...(f.info ?? []), ...(vorab ?? bauInfo)];
-    if (bauFehler) zeilen.push({ name: "Vorschau", wert: bauFehler });
-    const a = await k.frage({ hinweis: f.hinweis ?? "Text auf Fläche – Enter übernimmt", punkt: false, felder: f.felder, ...(f.gruppen && { gruppen: f.gruppen }), fertigErlaubt: true, info: zeilen, ...(grund && { abgelehnt: { grund } }) });
+    const zeilen: InfoZeile[] = [{ name: tr("Ziel"), wert: tr`„${ziel.name}“, ebene Fläche ${mm(fl.flaeche)} mm²` }, ...(f.info ?? []), ...(vorab ?? bauInfo)];
+    if (bauFehler) zeilen.push({ name: tr("Vorschau"), wert: bauFehler });
+    const a = await k.frage({ hinweis: f.hinweis ?? tr("Text auf Fläche – Enter übernimmt"), punkt: false, felder: f.felder, ...(f.gruppen && { gruppen: f.gruppen }), fertigErlaubt: true, info: zeilen, ...(grund && { abgelehnt: { grund } }) });
     grund = null;
     if (a.art === "fertig") {
       if (!st) {
-        k.ablehnen("Mit diesen Werten geht es nicht – erst ein Feld ändern");
+        k.ablehnen(tr("Mit diesen Werten geht es nicht – erst ein Feld ändern"));
         continue;
       }
       let b: FlaechenBau;
@@ -645,19 +646,19 @@ export async function textAufFlaeche(k: Kontext, wahl: { objekt: string; tag: Ta
         b = v.passtZu(st) ? v.uebernehmen()! : await bauen(st);
       } catch (e) {
         if (istAbbruch(e, k)) throw e;
-        k.ablehnen(`Text ging nicht: ${fehlerText(e)}`);
+        k.ablehnen(tr`Text ging nicht: ${fehlerText(e)}`);
         continue;
       }
       const z = k.zustand();
       if (z.szene.objekte.get(ziel.id) !== ziel) {
         void verdraengtFreigeben(k, [b.handle]);
-        k.ablehnen("Der Körper wurde inzwischen geändert – Text neu starten");
+        k.ablehnen(tr("Der Körper wurde inzwischen geändert – Text neu starten"));
         return;
       }
       const ersetzt = geometrieErsetzen(z.szene, ziel.id, { handle: b.handle, historien: b.historien });
       const hinweise = [...b.hinweise, ...ersetzt.hinweise];
-      if (ziel.erzeuger || ziel.merkmale?.length) hinweise.push(`„${ziel.name}“ ist jetzt flach – seine Parameter entfallen`);
-      uebernehmenMitHinweisen(k, `Text ${st.p.art}`, { szene: ersetzt.szene, auswahl: { objekte: [ziel.id], teile: [] } }, hinweise);
+      if (ziel.erzeuger || ziel.merkmale?.length) hinweise.push(tr`„${ziel.name}“ ist jetzt flach – seine Parameter entfallen`);
+      uebernehmenMitHinweisen(k, tr`Text ${st.p.art}`, { szene: ersetzt.szene, auswahl: { objekte: [ziel.id], teile: [] } }, hinweise);
       if (k.quelle === "nutzer") {
         try {
           vorgabenMerken(TEXT_BEFEHL, st.p);
@@ -728,7 +729,7 @@ let angemeldet = false;
 // Ausführung und Skript-Hilfe an den Befehl
 export function textAnmelden(): void {
   if (angemeldet) return;
-  if (!befehl(TEXT_BEFEHL)) throw new Error(`Befehl ${TEXT_BEFEHL} fehlt im Katalog (befehle/katalog.ts)`);
+  if (!befehl(TEXT_BEFEHL)) throw new Error(tr`Befehl ${TEXT_BEFEHL} fehlt im Katalog (befehle/katalog.ts)`);
   angemeldet = true;
   if (!erzeugerDef(TEXT_ART)) erzeugerAnmelden(TEXT);
   ausfuehrungSetzen(TEXT_BEFEHL, textAusfuehrung());

@@ -10,10 +10,11 @@ import { KOPF_TYPEN, type LochMasse, type LochTyp, zahl as mm } from "../daten/n
 import type { Ebene, Matrix4, Vec3 } from "../kern2/protokoll.ts";
 import { anwenden, einheit, kreuz, laenge, mal, minus, plus, punkt } from "./mathe.ts";
 import { inGefuehrt } from "../befehle/fassung.ts";
+import { tr } from "../sprache/sprache.ts";
 
 // Die Werkstatt behält ihr Wort („Flächennormale“), „Geführt“ sagt es in Alltagssprache (befehle/fassung.ts) – der
 // Wächter für die Alltagssprache liest diese Konstante nicht
-const WERKSTATT_TEXTE = { ohneRichtung: "Die Flächennormale ist 0" } as const;
+const WERKSTATT_TEXTE = { ohneRichtung: tr("Die Flächennormale ist 0") } as const;
 
 export const UEBERSTAND = 0.5; // mm vor der Fläche bzw. hinter dem Austritt
 export const NEIGUNG_TROPFEN = Math.SQRT1_2; // |a·Z| < 0,707: Achse flacher als 45° → Decke hängt über → Tropfen
@@ -121,7 +122,7 @@ interface Tasche {
 
 const istKopf = (t: LochTyp) => (KOPF_TYPEN as readonly LochTyp[]).includes(t);
 const mutterTasche = (sw: number, tm: number): Tasche => ({
-  name: "Mutterfalle", tiefe: tm, flach: true, schaftDanach: true,
+  name: tr("Mutterfalle"), tiefe: tm, flach: true, schaftDanach: true,
   segmente: (u) => [{ form: "sechskant", sw, von: -u, bis: tm, drehung: 0, rolle: "mutter" }], // Ecke oben: stützfrei bei waagrechter Achse
 });
 
@@ -129,11 +130,11 @@ const mutterTasche = (sw: number, tm: number): Tasche => ({
 // nicht in die Wand passt (Tasche tiefer als die Wand, Gegenseite ohne Durchgang …).
 export function lochAufbau(m: LochMasse, o: LochOptionen): LochAufbau {
   const { T, durch } = o;
-  if (!(Number.isFinite(T) && T > 0)) throw new BohrFehler("Die Lochtiefe muss größer als 0 sein");
-  if (!Number.isFinite(o.aZ)) throw new BohrFehler("Die Lochachse fehlt");
+  if (!(Number.isFinite(T) && T > 0)) throw new BohrFehler(tr("Die Lochtiefe muss größer als 0 sein"));
+  if (!Number.isFinite(o.aZ)) throw new BohrFehler(tr("Die Lochachse fehlt"));
   const ue = o.ueberstand ?? UEBERSTAND;
   const ueA = durch ? (o.ueberstandAustritt ?? UEBERSTAND) : 0;
-  if (!(ue > 0) || (durch && !(ueA > 0))) throw new BohrFehler("Der Überstand muss größer als 0 sein");
+  if (!(ue > 0) || (durch && !(ueA > 0))) throw new BohrFehler(tr("Der Überstand muss größer als 0 sein"));
   const E = T + ueA; // Ende des Werkzeugs (bei Sackloch genau der flache Grund)
   const seite = o.seite ?? "hier";
   const tropfen = m.typ !== "gewinde" && (o.tropfen === "an" || ((o.tropfen ?? "auto") === "auto" && Math.abs(o.aZ) < NEIGUNG_TROPFEN));
@@ -154,28 +155,28 @@ export function lochAufbau(m: LochMasse, o: LochOptionen): LochAufbau {
     const rk = m.kopf.d / 2;
     if (m.kopf.form === "kegel") {
       const h = rk - rs; // 90°: Radius nimmt um die Tiefe ab
-      taschen.push([{ name: "Kegelsenkung", tiefe: h, flach: false, schaftDanach: true, segmente: (u) => [{ form: "kegel", r1: rk + u, r2: rs, von: -u, bis: h, rolle: "kopf" }] }, gegen]);
+      taschen.push([{ name: tr("Kegelsenkung"), tiefe: h, flach: false, schaftDanach: true, segmente: (u) => [{ form: "kegel", r1: rk + u, r2: rs, von: -u, bis: h, rolle: "kopf" }] }, gegen]);
     } else {
       const tk = m.kopf.tiefe;
-      taschen.push([{ name: "Kopfsenkung", tiefe: tk, flach: true, schaftDanach: true, segmente: (u) => [rund(rk, -u, tk, "kopf")] }, gegen]);
+      taschen.push([{ name: tr("Kopfsenkung"), tiefe: tk, flach: true, schaftDanach: true, segmente: (u) => [rund(rk, -u, tk, "kopf")] }, gegen]);
     }
     if (m.mutter) taschen.push([mutterTasche(m.mutter.sw, m.mutter.tiefe), !gegen]); // Mutter auf der anderen Seite als der Kopf
   } else if (m.typ === "mutter" && m.mutter) {
     taschen.push([mutterTasche(m.mutter.sw, m.mutter.tiefe), gegen]);
   } else if (m.typ === "einschmelz" && m.einsatz) {
     const { d, tiefe: te, laenge } = m.einsatz;
-    if (T < laenge - 1e-9) throw new BohrFehler(`Die Wand (${mm(T)} mm) ist kürzer als der Einsatz (${mm(laenge)} mm)`);
+    if (T < laenge - 1e-9) throw new BohrFehler(tr`Die Wand (${mm(T)} mm) ist kürzer als der Einsatz (${mm(laenge)} mm)`);
     const durchgehend = T <= te + 1e-9; // Wand nur knapp so dick wie die Tasche: Einsatzloch über die ganze Tiefe
     const re = d / 2;
     taschen.push([
       {
-        name: "Einsatz", tiefe: durchgehend ? T : te, flach: true, schaftDanach: !durchgehend, schaftAb: te - SCHAFT_IN_TASCHE,
+        name: tr("Einsatz"), tiefe: durchgehend ? T : te, flach: true, schaftDanach: !durchgehend, schaftAb: te - SCHAFT_IN_TASCHE,
         segmente: (u, uFern) => [...fase(re, u), rund(re, -u, durchgehend ? T + uFern : te, "einsatz")],
       },
       gegen,
     ]);
   }
-  if (taschen.some(([, g]) => g) && !durch) throw new BohrFehler("Taschen auf der Gegenseite gehen nur bei einer durchgehenden Bohrung");
+  if (taschen.some(([, g]) => g) && !durch) throw new BohrFehler(tr("Taschen auf der Gegenseite gehen nur bei einer durchgehenden Bohrung"));
 
   let von = -ue; // Schaft
   let bis = E;
@@ -188,7 +189,7 @@ export function lochAufbau(m: LochMasse, o: LochOptionen): LochAufbau {
   let hinten = 0;
   const segmente: Segment[] = [];
   for (const [t, amAustritt] of taschen) {
-    if (t.schaftDanach && t.tiefe >= T - 1e-9) throw new BohrFehler(`${t.name} (${mm(t.tiefe)} mm) ist so tief wie die Bohrung (${mm(T)} mm) oder tiefer`);
+    if (t.schaftDanach && t.tiefe >= T - 1e-9) throw new BohrFehler(tr`${t.name} (${mm(t.tiefe)} mm) ist so tief wie die Bohrung (${mm(T)} mm) oder tiefer`);
     tiefenSumme += t.tiefe;
     if (amAustritt) hinten = Math.max(hinten, t.tiefe);
     else vorne = Math.max(vorne, t.tiefe);
@@ -207,7 +208,7 @@ export function lochAufbau(m: LochMasse, o: LochOptionen): LochAufbau {
       else opferVon = Math.max(opferVon, t.tiefe + schicht);
     }
   }
-  if (taschen.length > 1 && tiefenSumme >= T - 1e-9) throw new BohrFehler(`Kopf und Mutter brauchen zusammen mehr als die Wand (${mm(T)} mm)`);
+  if (taschen.length > 1 && tiefenSumme >= T - 1e-9) throw new BohrFehler(tr`Kopf und Mutter brauchen zusammen mehr als die Wand (${mm(T)} mm)`);
   if (opfer) {
     // Zwischen Opferschicht und Gegenseite (Wand bzw. Grund der anderen Tasche) muss noch Schaft bleiben,
     // sonst ist die Restwand selbst dünner als eine Schicht
@@ -215,16 +216,16 @@ export function lochAufbau(m: LochMasse, o: LochOptionen): LochAufbau {
     if (Math.min(ob, T - hinten) - Math.max(ov, vorne) > 1e-6) [von, bis] = [ov, ob];
     else {
       opfer = false;
-      hinweise.push("Opferschicht weggelassen – die Wand unter der Tasche ist dünner als eine Schicht");
+      hinweise.push(tr("Opferschicht weggelassen – die Wand unter der Tasche ist dünner als eine Schicht"));
     }
   }
-  if (opfer) hinweise.push(`Opferschicht ${mm(schicht)} mm über der Tasche – nach dem Druck durchstechen`);
+  if (opfer) hinweise.push(tr`Opferschicht ${mm(schicht)} mm über der Tasche – nach dem Druck durchstechen`);
   if (schaft) {
     // Gewinde- und Kernlöcher bekommen die Einführfase am Eintritt, Taschen bringen ihre eigene mit
     if (taschen.length === 0) segmente.unshift(...fase(rs, ue));
     segmente.push(rund(rs, von, bis, "schaft"));
   }
-  if (tropfen) hinweise.push("Tropfenform, Spitze nach oben (Szenen-Z) – druckt ohne Stützen");
+  if (tropfen) hinweise.push(tr("Tropfenform, Spitze nach oben (Szenen-Z) – druckt ohne Stützen"));
   return { segmente, tropfen, opferschicht: opfer, hinweise };
 }
 
@@ -244,7 +245,7 @@ export interface LochSystem {
 // `x` = Vorgabe für u bei senkrechter Achse (z. B. xRichtung der Kern-Ebene), sonst Welt-X bzw. -Y.
 export function lochSystem(p: Vec3, normale: Vec3, optionen: { oben?: Vec3; x?: Vec3 } = {}): LochSystem {
   const achse = einheit(mal(normale, -1));
-  if (laenge(achse) === 0) throw new BohrFehler(inGefuehrt() ? "Die Fläche hat hier keine Richtung – eine andere Stelle anklicken" : WERKSTATT_TEXTE.ohneRichtung);
+  if (laenge(achse) === 0) throw new BohrFehler(inGefuehrt() ? tr("Die Fläche hat hier keine Richtung – eine andere Stelle anklicken") : WERKSTATT_TEXTE.ohneRichtung);
   const oben = einheit(optionen.oben ?? [0, 0, 1]);
   const aZ = punkt(achse, oben);
   const senkrecht = (w: Vec3) => einheit(minus(w, mal(achse, punkt(w, achse))));
@@ -300,7 +301,7 @@ export function starrInvers(m: Matrix4): Matrix4 | null {
 // Richtungen werden normiert, Längen in Lochmaßen (mm) bleiben; der Maßstab übernimmt die Skalierung.
 export function systemAbbilden(sys: LochSystem, m: Matrix4): LochSystem {
   const a = aehnlichkeit(m);
-  if (!a) throw new BohrFehler("Der Körper ist ungleichmäßig skaliert oder geschert – dort kann nicht gebohrt werden");
+  if (!a) throw new BohrFehler(tr("Der Körper ist ungleichmäßig skaliert oder geschert – dort kann nicht gebohrt werden"));
   const r = (d: Vec3) => mal(richtungAnwenden(m, d), 1 / a.s);
   return { ursprung: anwenden(m, sys.ursprung), achse: r(sys.achse), u: r(sys.u), v: r(sys.v), massstab: sys.massstab * a.s, aZ: sys.aZ };
 }
@@ -318,7 +319,7 @@ export type Werkzeug =
 export function werkzeug(s: Segment, sys: LochSystem): Werkzeug {
   const k = sys.massstab;
   const hoehe = (s.bis - s.von) * k;
-  if (!(hoehe > 0)) throw new BohrFehler("Segment ohne Länge");
+  if (!(hoehe > 0)) throw new BohrFehler(tr("Segment ohne Länge"));
   const basis = lochPunkt(sys, 0, 0, s.von);
   const auf = ([u, v]: Punkt2) => lochPunkt(sys, u, v, s.von);
   switch (s.form) {

@@ -6,11 +6,12 @@ import type { RefObject } from "preact";
 import { ACHSEN_NAMEN, LINEAL_LINKS, LINEAL_OBEN, type LinealSeite } from "../ansicht/lineal.ts";
 import { zeiger } from "../ansicht/bindung2.ts";
 import { lineal } from "../hilfen.ts";
+import { tr } from "../../sprache/sprache.ts";
 
 function Seite({ s, art, zeigerPos }: { s: LinealSeite; art: "oben" | "links"; zeigerPos: number | null }) {
   const lage = (pos: number) => (art === "oben" ? { left: `${pos}px` } : { top: `${pos}px` });
   return (
-    <div class={`lineal-${art}`} data-testid={`lineal-${art}`} data-achse={ACHSEN_NAMEN[s.achse]} title={`${ACHSEN_NAMEN[s.achse]} in cm`}>
+    <div class={`lineal-${art}`} data-testid={`lineal-${art}`} data-achse={ACHSEN_NAMEN[s.achse]} title={tr`${ACHSEN_NAMEN[s.achse]} in cm`}>
       {s.marken.map((m) => (
         <span key={m.v} class={`l-marke${m.text !== undefined ? " zahl" : ""}`} style={lage(m.pos)} data-v={m.v} data-pos={m.pos.toFixed(2)}>
           {m.text !== undefined && <span class="l-text">{m.text}</span>}

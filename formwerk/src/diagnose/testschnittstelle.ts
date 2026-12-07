@@ -6,6 +6,7 @@
 
 import type { KernV2 } from "../kern2/protokoll.ts";
 import { leistung, type Leistungsdaten } from "./leistung.ts";
+import { tr } from "../sprache/sprache.ts";
 
 export type Punkt3 = [number, number, number];
 
@@ -83,7 +84,7 @@ export function testSchnittstelleEinrichten(a: TestAnbieter) {
           ruhig = beschaeftigt ? 0 : ruhig + 1;
           const bilder = nun && ab ? nun.bild - ab.bild : null;
           if (ruhig >= 3 && (bilder === null || bilder >= 2 || jetzt - seit > ohneBild)) return erfuellen();
-          if (jetzt > ende) return ablehnen(new Error(ruhig < 3 ? `Kern nach ${zeitlimitMs} ms noch beschäftigt` : `Ansicht hat nach ${zeitlimitMs} ms noch kein Bild gezeichnet`));
+          if (jetzt > ende) return ablehnen(new Error(ruhig < 3 ? tr`Kern nach ${zeitlimitMs} ms noch beschäftigt` : tr`Ansicht hat nach ${zeitlimitMs} ms noch kein Bild gezeichnet`));
           setTimeout(pruefen, 16);
         };
         pruefen();

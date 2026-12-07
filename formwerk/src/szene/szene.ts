@@ -6,8 +6,9 @@
 
 import type { z } from "zod";
 import type { Handle, Matrix4, Tag } from "../kern2/protokoll.ts";
-import type { Gruppe, Komponente, NetzRef, Objekt, ShapeRef, Variable } from "../daten/schema.ts";
+import type { Explosion, Gelenk, Gruppe, Komponente, NetzRef, Objekt, ShapeRef, Variable } from "../daten/schema.ts";
 import type { Rezept } from "../daten/rezept.ts";
+import { tr } from "../sprache/sprache.ts";
 
 // Netz eines Netzkörpers (Objektart „netz“) im Speicher: Punkte (x, y, z je Punkt, körperlokal) und Dreiecke
 // (3 Indizes je Dreieck). Unveränderlich wie alles in der Szene – neue Daten heißen neues Objekt; die Arrays
@@ -36,6 +37,10 @@ export interface Szene {
   readonly variablen: readonly z.infer<typeof Variable>[];
   // Rezepte des Projekts (additiv; fehlt bei Szenen ohne Rezept – ein Rezept ändern ersetzt die ganze Liste)
   readonly rezepte?: readonly Rezept[];
+  // Baugruppen-Gelenke (additiv; fehlt bei Szenen ohne Gelenke)
+  readonly gelenke?: readonly Gelenk[];
+  // Aktive Explosionsansicht (additiv; fehlt im zusammengebauten Zustand)
+  readonly explosion?: Explosion;
 }
 
 // Auswahl gehört zum Zustand (Plasticity: Auswahl ist rückgängig machbar)
@@ -78,7 +83,17 @@ export function ohneObjekte(s: Szene, ids: Iterable<string>): Szene {
   // Maße, die auf gelöschte Objekte zeigen, fallen mit weg; Komponenten verlieren die Verweise
   for (const [id, o] of objekte) if (o.art === "mass" && o.ziele.some((z) => weg.has(z.objekt))) objekte.delete(id);
   const komponenten = s.komponenten.map((k) => (k.objekte.some((x) => weg.has(x)) ? { ...k, objekte: k.objekte.filter((x) => !weg.has(x)) } : k));
-  return { ...s, objekte, komponenten, gruppen: leerGewordeneOhne(s.gruppen, s.objekte.values(), objekte.values()) };
+  const gelenke = s.gelenke?.filter((g) => !weg.has(g.a) && !weg.has(g.b));
+  const expEintraege = s.explosion?.eintraege.filter((e) => !weg.has(e.id));
+  const explosion = s.explosion && expEintraege?.length ? { ...s.explosion, eintraege: expEintraege } : undefined;
+  return {
+    ...s,
+    objekte,
+    komponenten,
+    gruppen: leerGewordeneOhne(s.gruppen, s.objekte.values(), objekte.values()),
+    ...(gelenke?.length ? { gelenke } : { gelenke: undefined }),
+    ...(explosion ? { explosion } : { explosion: undefined }),
+  };
 }
 
 // ── Gruppen (minimal für Sätze; Gruppen als Einheit kommen später) ──────────
@@ -135,7 +150,7 @@ export const verbundKarte = (_s: Szene): Map<string, string[]> => new Map();
 
 export function aendern<T extends SzObjekt>(s: Szene, id: string, f: (o: T) => T): Szene {
   const o = s.objekte.get(id) as T | undefined;
-  if (!o) throw new Error(`Objekt ${id} gibt es nicht`);
+  if (!o) throw new Error(tr`Objekt ${id} gibt es nicht`);
   return mitObjekt(s, f(o));
 }
 

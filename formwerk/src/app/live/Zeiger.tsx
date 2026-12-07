@@ -3,12 +3,13 @@
 // Farben nur aus Tokens (--agent*, tokens.css), damit sie in jeder Farbwelt stimmen; Bildschirmaufnahmen zeigen ihn mit.
 import { liveLaeuft } from "../../fern/live.ts";
 import { zeigerLeuchten, zeigerPos, zeigerTippen, zeigerTreffer, zeigerWellen } from "./buehne.ts";
+import { tr } from "../../sprache/sprache.ts";
 
 export function AgentZeiger() {
   const z = zeigerPos.value;
   const tippen = Object.entries(zeigerTippen.value);
   const treffer = zeigerTreffer.value;
-  const name = liveLaeuft.value?.client ?? "Claude";
+  const name = liveLaeuft.value?.client ?? tr("Claude");
   return (
     <svg class="agent-ebene" aria-hidden="true" data-testid="agent-ebene" data-getippt={tippen.filter(([, t]) => !t.suche).map(([, t]) => t.text).join(" ")}>
       {zeigerLeuchten.value.map((r, i) => (
@@ -34,7 +35,7 @@ export function AgentZeiger() {
       {zeigerWellen.value.map((w) => (
         <circle key={w.nr} class="agent-welle" cx={w.x} cy={w.y} r="6" />
       ))}
-      <g class={`agent-zeiger${z.sichtbar ? " sichtbar" : ""}`} data-testid="agent-zeiger" data-x={Math.round(z.x)} data-y={Math.round(z.y)} style={{ transform: `translate(${z.x}px, ${z.y}px)`, transition: z.ms > 0 ? `transform ${z.ms}ms cubic-bezier(.4,0,.2,1), opacity .2s` : "opacity .2s" }}>
+      <g class={`agent-zeiger${z.sichtbar ? " sichtbar" : ""}`} data-testid="agent-zeiger" data-x={Math.round(z.x)} data-y={Math.round(z.y)} style={{ transform: `translate(${z.x}px, ${z.y}px)`, transition: z.ms > 0 ? `transform ${z.ms}ms cubic-bezier(.4,0,.2,1), opacity .2s` : tr("opacity .2s") }}>
         <path class="agent-pfeil" d="M0 0 L0 17 L4.6 13 L7.6 20 L10.4 18.8 L7.4 12 L13 12 Z" />
         <g transform="translate(13 19)">
           <rect class="agent-schild" width={Math.max(46, name.length * 7 + 16)} height="18" rx="9" />

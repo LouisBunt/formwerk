@@ -1,5 +1,6 @@
 import { type AusfallOptionen, K6_ZUWACHS, type KernEndpunkt, PortKern } from "./client.ts";
 import { KernFehler } from "./protokoll.ts";
+import { tr, workerName } from "../sprache/sprache.ts";
 
 let start: Promise<PortKern> | undefined;
 
@@ -15,7 +16,7 @@ async function starten(): Promise<PortKern> {
       let client: PortKern | undefined;
       const timer = setTimeout(() => {
         window.removeEventListener("message", empfangen);
-        reject(new KernFehler({ code: "kern_abgestuerzt", text: "Der native Kern startet nicht. WASM-Rückfall: wasmKernStarten()." }));
+        reject(new KernFehler({ code: "kern_abgestuerzt", text: tr("Der native Kern startet nicht. WASM-Rückfall: wasmKernStarten().") }));
       }, 8000);
       const empfangen = (e: MessageEvent) => {
         if (e.source !== window || e.origin !== window.location.origin) return;
@@ -47,7 +48,7 @@ export async function wasmKernStarten(test: { erzeugen?: () => KernEndpunkt; aus
   // beim Laden (client.ts). Gewartet wird nur auf diese überwachte Probe samt Ersatz bis zur Startgrenze (startbereit),
   // nie auf eine eigene Anfrage: die hätte keine Frist – stürbe der Worker still nach der Probe, hinge der Start, und die
   // Oberfläche bekäme den Kern samt seinem Ausweg (Neustart von Hand) nie.
-  const worker = test.erzeugen ?? (() => new Worker(new URL("./wasm/wasm.worker.ts", import.meta.url), { type: "module" }));
+  const worker = test.erzeugen ?? (() => new Worker(new URL("./wasm/wasm.worker.ts", import.meta.url), { type: "module", name: workerName("kern") }));
   const kern = new PortKern(worker(), { neustart: { erzeugen: worker, zuwachs: K6_ZUWACHS }, ausfall: test.ausfall ?? {} });
   try { await kern.startbereit(); }
   catch (e) {

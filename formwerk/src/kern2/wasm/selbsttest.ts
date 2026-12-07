@@ -6,8 +6,9 @@
 // Wiederherstellung legen Shapes unter ihren alten Nummern ab, die nur ab dem Zähler frei sind).
 
 import { type KernV2, KernFehler, type Vec3 } from "../protokoll.ts";
+import { tr } from "../../sprache/sprache.ts";
 
-export const SELBSTTEST_TEXT = "Der Rechenkern hat seinen Selbsttest nicht bestanden";
+export const SELBSTTEST_TEXT = tr("Der Rechenkern hat seinen Selbsttest nicht bestanden");
 
 export async function selbsttest(kern: KernV2): Promise<{ ms: number }> {
   const t0 = performance.now();
@@ -18,17 +19,17 @@ export async function selbsttest(kern: KernV2): Promise<{ ms: number }> {
   try {
     const q = (await kern.anfrage("primitiv", { def: { art: "quader", ecke: [1, 2, 3], groesse: [10, 20, 30] } })).koerper;
     const i = await kern.anfrage("info", { handle: q });
-    pruefen(Math.abs(i.volumen - 6000) < 1e-6, `Volumen ${i.volumen} statt 6000`);
-    pruefen(i.gueltig && i.flaechen.length === 6 && i.kanten.length === 12, `${i.flaechen.length} Flächen und ${i.kanten.length} Kanten statt 6 und 12`);
+    pruefen(Math.abs(i.volumen - 6000) < 1e-6, tr`Volumen ${i.volumen} statt 6000`);
+    pruefen(i.gueltig && i.flaechen.length === 6 && i.kanten.length === 12, tr`${i.flaechen.length} Flächen und ${i.kanten.length} Kanten statt 6 und 12`);
     const h = await kern.anfrage("huelle", { handle: q });
-    pruefen(nahe(h.min, [1, 2, 3]) && nahe(h.max, [11, 22, 33]), `Hülle ${JSON.stringify(h)}`);
+    pruefen(nahe(h.min, [1, 2, 3]) && nahe(h.max, [11, 22, 33]), tr`Hülle ${JSON.stringify(h)}`);
     const tags = (x: { flaechen: { tag: number }[]; kanten: { tag: number }[] }) => JSON.stringify([x.flaechen.map((f) => f.tag), x.kanten.map((k) => k.tag)]);
     for (const format of ["brep-bin", "brep-text"] as const) {
       const s = await kern.anfrage("schreiben", { handle: q, format });
-      pruefen(s.format === format && s.daten.byteLength > 0, `${format}: nichts geschrieben`);
+      pruefen(s.format === format && s.daten.byteLength > 0, tr`${format}: nichts geschrieben`);
       const l = (await kern.anfrage("lesen", { daten: s.daten, format: s.format, flaechenTags: s.flaechenTags, kantenTags: s.kantenTags })).handle;
       const j = await kern.anfrage("info", { handle: l });
-      pruefen(Math.abs(j.volumen - 6000) < 1e-6 && tags(j) === tags(i), `${format}: gelesen Volumen ${j.volumen}, Tags ${tags(j) === tags(i) ? "gleich" : "anders"}`);
+      pruefen(Math.abs(j.volumen - 6000) < 1e-6 && tags(j) === tags(i), tr`${format}: gelesen Volumen ${j.volumen}, Tags ${tags(j) === tags(i) ? "gleich" : "anders"}`);
     }
     await kern.anfrage("aufraeumen", { lebend: [] });
   } catch (e) {

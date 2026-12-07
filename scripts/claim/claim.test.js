@@ -101,7 +101,7 @@ test('claim on a free issue assigns, labels, reacts and replies', async () => {
   assert.deepEqual(find(calls, 'addLabels')[1].labels, ['in Arbeit']);
   assert.equal(find(calls, 'createLabel')[1].color, 'fbca04');
   assert.equal(find(calls, 'react')[1].content, '+1');
-  assert.match(find(calls, 'comment')[1].body, /^Beansprucht von @alice\. .*Entwurfs-PR mit Bezug auf #7 öffnen/);
+  assert.match(find(calls, 'comment')[1].body, /^Claimed by @alice\. Please open a draft PR referencing #7 within 72 h/);
 });
 
 test('claim still labels and replies when assignment is refused', async () => {
@@ -160,7 +160,7 @@ test('a body cross-reference does not block a comment claim', async () => {
   });
   await claim.handleComment({ github, context: ctx('/claim'), now: NOW });
   assert.deepEqual(find(calls, 'addAssignees')?.[1].assignees, ['alice']);
-  assert.match(find(calls, 'comment')[1].body, /^Beansprucht von @alice/);
+  assert.match(find(calls, 'comment')[1].body, /^Claimed by @alice/);
 });
 
 test('bots, locked issues, closed issues, PRs and other comments are ignored', async () => {
@@ -193,7 +193,7 @@ test('unclaim by a maintainer releases, by a stranger does not', async () => {
 });
 
 test('unclaim by a claimant the bot could not assign releases, by a stranger does not', async () => {
-  const timeline = [labeled(ago(5 * H)), said('Beansprucht von @alice über #50. Der Anspruch verfällt nach 14 Tagen ohne Push.')];
+  const timeline = [labeled(ago(5 * H)), said('Claimed by @alice through #50. The claim expires after 14 days without a push.')];
   let w = fake({ timeline });
   await claim.handleComment({ github: w.github, context: ctx('/unclaim', { labels: ['in Arbeit'] }), now: NOW });
   assert.equal(find(w.calls, 'removeLabel')[1].name, 'in Arbeit');
@@ -202,7 +202,7 @@ test('unclaim by a claimant the bot could not assign releases, by a stranger doe
   w = fake({ timeline });
   await claim.handleComment({ github: w.github, context: ctx('/unclaim', { user: 'mallory', labels: ['in Arbeit'] }), now: NOW });
   assert.equal(find(w.calls, 'removeLabel'), undefined);
-  assert.match(find(w.calls, 'comment')[1].body, /Nur wer das beansprucht hat/);
+  assert.match(find(w.calls, 'comment')[1].body, /Only the person who claimed this or a maintainer can release it/);
   w = fake({ timeline, perms: { carol: 'write' } });
   await claim.handleComment({ github: w.github, context: ctx('/unclaim', { user: 'carol', labels: ['in Arbeit'] }), now: NOW });
   assert.ok(find(w.calls, 'removeLabel'));
@@ -210,16 +210,17 @@ test('unclaim by a claimant the bot could not assign releases, by a stranger doe
 
 test('only the bot\'s latest claim reply, before any release or assignment, names the claimant', async () => {
   const cases = [
-    [said('Beansprucht von @mallory.', 'mallory')], // not the bot
-    [said('Beansprucht von @mallory.'), { event: 'unlabeled', label: { name: 'in Arbeit' } }, labeled(ago(H))], // released since
-    [said('Beansprucht von @mallory.'), said('Beansprucht von @bob.')], // taken over
+    [said('Claimed by @mallory.', 'mallory')], // not the bot
+    [said('Claimed by @mallory.'), { event: 'unlabeled', label: { name: 'in Arbeit' } }, labeled(ago(H))], // released since
+    [said('Claimed by @mallory.'), said('Claimed by @bob.')], // taken over
+    [said('Beansprucht von @mallory.'), said('Claimed by @bob.')], // taken over (older German reply first)
   ];
   for (const timeline of cases) {
     const w = fake({ timeline });
     await claim.handleComment({ github: w.github, context: ctx('/unclaim', { user: 'mallory', labels: ['in Arbeit'] }), now: NOW });
     assert.equal(find(w.calls, 'removeLabel'), undefined);
   }
-  const w = fake({ timeline: [said('Beansprucht von @mallory.')] }); // someone is assigned since
+  const w = fake({ timeline: [said('Claimed by @mallory.')] }); // someone is assigned since
   await claim.handleComment({ github: w.github, context: ctx('/unclaim', { user: 'mallory', assignees: ['bob'], labels: ['in Arbeit'] }), now: NOW });
   assert.equal(find(w.calls, 'removeLabel'), undefined);
 });
@@ -248,7 +249,7 @@ test('sweep releases a claim older than 72 h with no PR', async () => {
   assert.deepEqual(await claim.sweep({ github, context: { repo }, now: NOW }), [7]);
   assert.ok(find(calls, 'removeLabel'));
   assert.deepEqual(find(calls, 'removeAssignees')[1].assignees, ['bob']);
-  assert.match(find(calls, 'comment')[1].body, /wieder frei/);
+  assert.match(find(calls, 'comment')[1].body, /free again/);
 });
 
 test('sweep keeps a young claim and a claim with a fresh PR, using the latest label time', async () => {
@@ -261,7 +262,7 @@ test('sweep keeps a young claim and a claim with a fresh PR, using the latest la
 test('sweep releases a claim whose PR has been idle for 14 days', async () => {
   const w = fake({ issues: [issue(7)], timeline: [labeled(ago(500 * H)), pr(9)], pushed: ago(15 * 24 * H) });
   assert.deepEqual(await claim.sweep({ github: w.github, context: { repo }, now: NOW }), [7]);
-  assert.match(find(w.calls, 'comment')[1].body, /14 Tagen/);
+  assert.match(find(w.calls, 'comment')[1].body, /Nothing has been pushed for 14 days/);
 });
 
 test('a commit dated into the future does not extend a claim: the PR\'s last recorded change counts', async () => {
@@ -281,7 +282,7 @@ test('two /claim in a row: the second run sees the fresh issue, not the stale ev
   await claim.handleComment({ github, context: ctx('/claim'), now: NOW });
   assert.equal(find(calls, 'addAssignees'), undefined, 'alice bekommt das vergebene Issue nicht');
   assert.equal(find(calls, 'react')[1].content, 'eyes');
-  assert.match(find(calls, 'comment')[1].body, /@bob hat das schon beansprucht/);
+  assert.match(find(calls, 'comment')[1].body, /^@bob already claimed this\./);
   // und umgekehrt: laut Ereignis vergeben, inzwischen frei → der Anspruch geht durch
   const frei = fake({ byNumber: { 7: { number: 7, state: 'open', locked: false, assignees: [], labels: [] } } });
   await claim.handleComment({ github: frei.github, context: ctx('/claim', { assignees: ['bob'], labels: ['in Arbeit'] }), now: NOW });
@@ -309,7 +310,7 @@ test('an incidental PR mention does not extend a claim past 72 hours', async () 
     pushed: ago(H),
   });
   assert.deepEqual(await claim.sweep({ github: w.github, context: { repo }, now: NOW }), [7]);
-  assert.match(find(w.calls, 'comment')[1].body, /Innerhalb von 72 h kam kein Entwurfs-PR/);
+  assert.match(find(w.calls, 'comment')[1].body, /No draft PR arrived within 72 h/);
 });
 
 test('sweep never touches owner- or maintainer-claimed issues', async () => {
@@ -354,7 +355,7 @@ test('a PR referencing a free issue claims it for the author', async () => {
   assert.deepEqual(await claim.handlePull({ github, context: pullCtx(50, 'Thing (#7)') }), [7]);
   assert.deepEqual(find(calls, 'addAssignees')[1], { ...repo, issue_number: 7, assignees: ['alice'] });
   assert.deepEqual(find(calls, 'addLabels')[1].labels, ['in Arbeit']);
-  assert.match(find(calls, 'comment')[1].body, /^Beansprucht von @alice über #50/);
+  assert.match(find(calls, 'comment')[1].body, /^Claimed by @alice through #50\. The claim expires after 14 days without a push\.$/);
 });
 
 test('a PR on an issue someone else holds comments on the PR and changes nothing', async () => {
@@ -372,7 +373,7 @@ test('the lowest-numbered open PR wins an unrecorded claim', async () => {
     timeline: [pr(45, 'carol'), pr(42, 'bob')],
   });
   assert.deepEqual(await claim.handlePull({ github, context: pullCtx(50, 'Thing (#7)') }), []);
-  assert.match(find(calls, 'comment')[1].body, /#42 hat #7 zuerst beansprucht/);
+  assert.match(find(calls, 'comment')[1].body, /^#42 claimed #7 first \(the open PR with the lowest number wins\)/);
 });
 
 test('a PR mentioning an issue outside its claim does not block the actual fix', async () => {
@@ -394,7 +395,7 @@ test('a closing keyword in the older PR body still reserves the issue', async ()
     timeline: [pr(42, 'bob', 'open', { title: 'Earlier fix', body: 'Resolves #7.' })],
   });
   assert.deepEqual(await claim.handlePull({ github, context: pullCtx(50, 'Thing (#7)') }), []);
-  assert.match(find(calls, 'comment')[1].body, /#42 hat #7 zuerst beansprucht/);
+  assert.match(find(calls, 'comment')[1].body, /^#42 claimed #7 first \(the open PR with the lowest number wins\)/);
   assert.equal(find(calls, 'addAssignees'), undefined);
 });
 
@@ -433,8 +434,13 @@ test('referencedIssues versteht auch deutsche Schließwörter', () => {
 });
 
 test('recordedClaimant liest nur die eigene Antwort des Bots', () => {
+  assert.equal(claim.recordedClaimant([said('Claimed by @alice. Please …')]), 'alice');
+  assert.equal(claim.recordedClaimant([said('Claimed by @alice.', 'alice')]), null);
+  // Antworten aus der Zeit vor der Umstellung auf Englisch gelten weiter
   assert.equal(claim.recordedClaimant([said('Beansprucht von @alice. Bitte …')]), 'alice');
   assert.equal(claim.recordedClaimant([said('Beansprucht von @alice.', 'alice')]), null);
+  assert.equal(claim.recordedClaimant([said('Beansprucht von @alice.'), said('Claimed by @bob through #9.')]), 'bob');
+  assert.equal(claim.recordedClaimant([said('Thanks! Claimed by @alice.')]), null);
 });
 
 test('referencedIssues versteht alle englischen Schließwörter, wie GitHub sie kennt', () => {
@@ -517,7 +523,7 @@ test('ein nachträglich ergänzter Bezug beansprucht das Issue, eine weitere Bea
   const edited = pullEvent('edited', { number: 50, title: 'Ding (#7)', body: '', user: alice }, { changes: { title: { from: 'Ding' } } });
   assert.deepEqual(await claim.handlePull({ github: w.github, context: edited }), [7]);
   assert.deepEqual(find(w.calls, 'addAssignees')[1].assignees, ['alice']);
-  assert.match(find(w.calls, 'comment')[1].body, /^Beansprucht von @alice über #50/);
+  assert.match(find(w.calls, 'comment')[1].body, /^Claimed by @alice through #50/);
   // dieselbe Bearbeitung noch einmal (Titel unverändert, nur Text): kein Aufruf
   const again = fake({ byNumber: { 7: openIssue(7, ['bob'], ['in Arbeit']) } });
   const textOnly = pullEvent('edited', { number: 50, title: 'Ding (#7)', body: 'mehr Text', user: alice }, { changes: { body: { from: '' } } });
@@ -534,26 +540,32 @@ test('handlePull mit only bearbeitet nur das eine Issue (ein Lauf je Issue)', as
 });
 
 test('ein Anspruch nur über Label und Bot-Antwort gehört dem Genannten – auch ohne Zuweisung', async () => {
-  const timeline = [labeled(ago(5 * H)), said('Beansprucht von @alice über #50. Der Anspruch verfällt nach 14 Tagen ohne Push.')];
-  // ein zweiter PR von alice (oder derselbe, wieder geöffnet): kein „schon vergeben“ an ihren eigenen PR
-  let w = fake({ byNumber: { 7: openIssue(7, [], ['in Arbeit']) }, timeline });
-  assert.deepEqual(await claim.handlePull({ github: w.github, context: pullEvent('reopened', { number: 50, title: 'Ding (#7)', body: '', user: alice }) }), []);
-  assert.deepEqual(w.calls, []);
-  // ein PR von bob: der Hinweis nennt alice
-  w = fake({ byNumber: { 7: openIssue(7, [], ['in Arbeit']) }, timeline });
-  await claim.handlePull({ github: w.github, context: pullEvent('opened', { number: 51, title: 'Auch (#7)', body: '', user: { login: 'bob', type: 'User' } }) });
-  assert.match(find(w.calls, 'comment')[1].body, /^#7 hat schon @alice beansprucht/);
-  // /claim von alice: Daumen hoch, keine Antwort
-  w = fake({ timeline });
-  await claim.handleComment({ github: w.github, context: ctx('/claim', { labels: ['in Arbeit'] }), now: NOW });
-  assert.deepEqual(names(w.calls), ['react']);
-  assert.equal(find(w.calls, 'react')[1].content, '+1');
-  // /claim von carol: „@alice hat das schon beansprucht“, mit Ablauf
-  w = fake({ timeline });
-  await claim.handleComment({ github: w.github, context: ctx('/claim', { user: 'carol', labels: ['in Arbeit'] }), now: NOW });
-  assert.equal(find(w.calls, 'react')[1].content, 'eyes');
-  assert.match(find(w.calls, 'comment')[1].body, /^@alice hat das schon beansprucht \(already claimed\)\. Der Anspruch verfällt am/);
-  assert.equal(find(w.calls, 'addAssignees'), undefined);
+  // die heutige Antwort und eine aus der Zeit vor der Umstellung auf Englisch
+  for (const antwort of [
+    'Claimed by @alice through #50. The claim expires after 14 days without a push.',
+    'Beansprucht von @alice über #50. Der Anspruch verfällt nach 14 Tagen ohne Push.',
+  ]) {
+    const timeline = [labeled(ago(5 * H)), said(antwort)];
+    // ein zweiter PR von alice (oder derselbe, wieder geöffnet): kein „schon vergeben“ an ihren eigenen PR
+    let w = fake({ byNumber: { 7: openIssue(7, [], ['in Arbeit']) }, timeline });
+    assert.deepEqual(await claim.handlePull({ github: w.github, context: pullEvent('reopened', { number: 50, title: 'Ding (#7)', body: '', user: alice }) }), []);
+    assert.deepEqual(w.calls, []);
+    // ein PR von bob: der Hinweis nennt alice
+    w = fake({ byNumber: { 7: openIssue(7, [], ['in Arbeit']) }, timeline });
+    await claim.handlePull({ github: w.github, context: pullEvent('opened', { number: 51, title: 'Auch (#7)', body: '', user: { login: 'bob', type: 'User' } }) });
+    assert.match(find(w.calls, 'comment')[1].body, /^#7 is already claimed by @alice\. If this PR does the same work/);
+    // /claim von alice: Daumen hoch, keine Antwort
+    w = fake({ timeline });
+    await claim.handleComment({ github: w.github, context: ctx('/claim', { labels: ['in Arbeit'] }), now: NOW });
+    assert.deepEqual(names(w.calls), ['react']);
+    assert.equal(find(w.calls, 'react')[1].content, '+1');
+    // /claim von carol: „@alice already claimed this“, mit Ablauf
+    w = fake({ timeline });
+    await claim.handleComment({ github: w.github, context: ctx('/claim', { user: 'carol', labels: ['in Arbeit'] }), now: NOW });
+    assert.equal(find(w.calls, 'react')[1].content, 'eyes');
+    assert.match(find(w.calls, 'comment')[1].body, /^@alice already claimed this\. The claim expires on 2026-10-19 07:00 UTC if nothing happens\.$/);
+    assert.equal(find(w.calls, 'addAssignees'), undefined);
+  }
 });
 
 test('sweepIssue lädt das Issue frisch: inzwischen freigegeben, geschlossen oder neu vergeben heißt nichts tun', async () => {

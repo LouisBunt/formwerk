@@ -375,7 +375,7 @@ try {
 
   // ── regalAnmelden mit nachgebautem Electron ──
   type Antwort = { ok: boolean; wert?: unknown; code?: string; text?: string };
-  const anmelden = (o: { mitgeliefert?: string; nutzerdaten?: string; laedt?: boolean; umgebung?: Record<string, string>; unsichtbar?: boolean; test?: boolean; heim?: string } = {}) => {
+  const anmelden = (o: { mitgeliefert?: string; nutzerdaten?: string; laedt?: boolean; umgebung?: Record<string, string>; unsichtbar?: boolean; test?: boolean; heim?: string; ohneSandbox?: boolean } = {}) => {
     const handler = new Map<string, (e: unknown, ...a: unknown[]) => Promise<Antwort>>();
     const gesendet: unknown[][] = [];
     const protokoll: string[] = [];
@@ -400,8 +400,9 @@ try {
       umgebung: o.umgebung ?? {},
       mitgeliefertOrdner: o.mitgeliefert ?? mit,
       beobachten: false, // eigener Test unten
+      ohneSandbox: o.ohneSandbox ?? false,
     });
-    const haken = app.formwerkPlugins as { dialoge: { message: string; detail: string }[]; bestaetigung: boolean; ordner: string };
+    const haken = app.formwerkPlugins as { dialoge: { message: string; detail: string }[]; bestaetigung: boolean; ordner: string; sandboxDialoge: { message: string; detail: string }[]; sandboxBestaetigung: boolean };
     const rufen = (k: string, ...a: unknown[]) => handler.get(k)!({ eigen: true }, ...a);
     return { handler, gesendet, protokoll, wc, fenster, regal, haken, nd, rufen };
   };
@@ -432,6 +433,29 @@ try {
     assert.deepEqual(await a.rufen("plugins-erstwahl-setzen", ["vase"], []), { ok: true, wert: { aus: ["vase"], gesehen: ["vase"] } });
     assert.deepEqual(await a.rufen("plugins-erstwahl"), { ok: true, wert: [] }, "gesehen: nicht noch einmal");
     assert.deepEqual(await a.rufen("plugins-aus"), { ok: true, wert: ["vase"] });
+  });
+
+  await test("Ohne Sandbox (--no-sandbox): die Rückfrage sagt ehrlich, dass das Betriebssystem nicht abschottet, und ein selbst geholtes Plugin braucht eine zweite Bestätigung", async () => {
+    const a = anmelden({ ohneSandbox: true });
+    a.haken.sandboxBestaetigung = false;
+    assert.deepEqual(await a.rufen("plugin-installieren", join(d, "a.fwplugin")), { ok: true, wert: { abgebrochen: true } }, "zweite Rückfrage abgelehnt: nichts installiert");
+    assert.match(a.haken.dialoge[0].detail, /ohne Sandbox des Betriebssystems/);
+    assert.doesNotMatch(a.haken.dialoge[0].detail, /an deinem PC nichts/, "kein Versprechen, das ohne Sandbox nicht gilt");
+    assert.equal(a.haken.sandboxDialoge.length, 1);
+    assert.match(a.haken.sandboxDialoge[0].message, /ohne Abschottung durch das Betriebssystem/);
+    assert.match(a.haken.sandboxDialoge[0].detail, /pacman[\s\S]*Nutzer-Namensräume/);
+    assert.ok(!existsSync(join(a.nd, "Plugins", "neu")), "nichts abgelegt");
+    a.haken.sandboxBestaetigung = true;
+    assert.deepEqual(await a.rufen("plugin-installieren", join(d, "a.fwplugin")), { ok: true, wert: { id: "neu", ersetzt: false, name: "Neu", version: "1.2.0" } });
+    // Wer schon die erste Frage verneint, sieht die zweite nicht; mit Sandbox gibt es nur die eine
+    const b = anmelden({ ohneSandbox: true });
+    b.haken.bestaetigung = false;
+    await b.rufen("plugin-installieren", join(d, "a.fwplugin"));
+    assert.equal(b.haken.sandboxDialoge.length, 0);
+    const c = anmelden();
+    await c.rufen("plugin-installieren", join(d, "a.fwplugin"));
+    assert.equal(c.haken.sandboxDialoge.length, 0, "mit Sandbox keine zweite Rückfrage");
+    assert.match(c.haken.dialoge[0].detail, /an deinem PC nichts/);
   });
 
   await test("Hauptprozess: IPC nur von der eigenen Seite, Rückfrage (Testhaken), Doppelklick meldet an die Oberfläche", async () => {

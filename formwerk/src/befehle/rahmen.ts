@@ -25,9 +25,10 @@ import { signal } from "@preact/signals";
 import type { Ebene, Handle, KernV2, Vec3 } from "../kern2/protokoll.ts";
 import type { Auswahl, Zustand } from "../szene/szene.ts";
 import { sperrePruefen } from "../szene/sperre.ts";
-import { FUNKTIONEN } from "../rezepte/ausdruck.ts";
+import { formelAuswerten } from "../parameter/parameter.ts";
 import { befehl, normal } from "./register.ts";
 import { normieren, STANDARD } from "./tasten.ts";
+import { deutsch, komma, tr } from "../sprache/sprache.ts";
 
 // Wer einen Befehl bedient: die Oberfläche oder die Fernsteuerung (Terminal/MCP)
 export type Quelle = "nutzer" | "fern";
@@ -46,7 +47,7 @@ export class Abbruch extends Error {
 export class Zeitlimit extends Error {
   readonly code = "zeitlimit";
   constructor(ms: number) {
-    super(`Keine neue Anforderung nach ${ms} ms`);
+    super(tr`Keine neue Anforderung nach ${ms} ms`);
   }
 }
 
@@ -91,6 +92,8 @@ export interface Feld {
   // der rechten Spalte (ort: "seite") – Zahlenfelder der Leiste klappt die Befehlsleiste nicht ein, weil tastatur.ts
   // die getippten Werte der Reihe nach aus den sichtbaren Feldern der Leiste liest.
   erweitert?: true;
+  // 1.4 (additiv): gebundene Parameter-Formel am Feld (z. B. „innen + 2 * wand“)
+  formel?: string;
 }
 
 export interface Punkt {
@@ -158,13 +161,13 @@ export interface InfoZeile {
 
 export type Antwort =
   | { art: "punkt"; punkt: Punkt }
-  | { art: "werte"; werte: number[] } // Zahlenfelder der Leiste, getippt und mit Enter bestätigt
+  | { art: "werte"; werte: number[]; formeln?: (string | undefined)[] } // Zahlenfelder der Leiste, getippt und mit Enter bestätigt
   | { art: "fertig" } // Enter ohne Eingabe (z. B. Polylinie beenden)
   | { art: "achse"; achse: "x" | "y" | "z" } // x/y/z gedrückt (nur wenn `achsen`)
   | { art: "wahl"; wert: string; gruppe?: string } // Option aus `wahl` (ohne gruppe) oder aus einer Gruppe
   // ein Feld geändert, ohne Enter (Regler, Schalter, Datei, Felder der Seite). `feld` = Feld.id ?? Feld.name;
   // der Wert passt zur Art (Zahl, Text/Pfad, true/false). Die Frage endet damit, der Befehl fragt neu.
-  | { art: "feld"; feld: string; wert: FeldWert }
+  | { art: "feld"; feld: string; wert: FeldWert; formel?: string }
   | { art: "text"; text: string } // Enter im Textfeld der Leiste (Text-Antwort)
   // Trimmen per Ziehen: ein Strich mit gedrückter Maus – die Zeigerpunkte des Zugs in ihrer Reihenfolge
   // `klicks` setzt der Befehl: dieselbe Wirkung als Klicks nacheinander (Rezepte schreiben den Strich so auf)
@@ -462,11 +465,11 @@ async function laufen(id: string, lauf: Lauf, parameter: unknown, name?: string,
     }
   }
   if (!b?.ausfuehren) {
-    const text = `„${b?.name ?? id}“ kommt in einem späteren Schritt`;
+    const text = tr`„${b?.name ?? id}“ kommt in einem späteren Schritt`;
     meldung.value = { text, art: "info" };
     return { status: "fehler", meldung: text, code: b ? "nicht_gebaut" : "unbekannt" };
   }
-  if (!umgebung) throw new Error("Befehls-Rahmen nicht eingerichtet");
+  if (!umgebung) throw new Error(tr("Befehls-Rahmen nicht eingerichtet"));
   const u = umgebung;
   const steuerung = new AbortController();
   const aufraeumen: (() => void)[] = [];
@@ -697,7 +700,7 @@ export function naechsteOption(g: WahlGruppe, rueckwaerts = false): string {
     const j = start < 0 ? (rueckwaerts ? n - i : i - 1) : (((start + (rueckwaerts ? -i : i)) % n) + n) % n;
     if (!g.optionen[j].gesperrt) return g.optionen[j].wert;
   }
-  throw new Error(`Gruppe „${g.name}“ hat keine wählbare Option`);
+  throw new Error(tr`Gruppe „${g.name}“ hat keine wählbare Option`);
 }
 
 // Was eine Options-Taste auslöst: antworten({ art: "wahl", ...ziel })
@@ -729,19 +732,19 @@ export function anforderungsTasten(a: Partial<Pick<Anforderung, "wahl" | "gruppe
   const woher = new Map<string, string>(); // Taste → wer sie belegt (für die Fehlermeldung)
   const belegen = (taste: string, ziel: TastenWahl | null, wer: string) => {
     const t = normieren(taste);
-    if (RESERVIERT.has(t)) throw new Error(`Taste „${t}“ (${wer}) ist während eines Befehls reserviert`);
-    if (a.felder?.length && /^[\d.,-]$/.test(t)) throw new Error(`Taste „${t}“ (${wer}) gehört der Zahleneingabe`);
+    if (RESERVIERT.has(t)) throw new Error(tr`Taste „${t}“ (${wer}) ist während eines Befehls reserviert`);
+    if (a.felder?.length && /^[\d.,-]$/.test(t)) throw new Error(tr`Taste „${t}“ (${wer}) gehört der Zahleneingabe`);
     const alt = woher.get(t);
-    if (alt) throw new Error(`Taste „${t}“ doppelt belegt: ${alt} und ${wer}`);
+    if (alt) throw new Error(tr`Taste „${t}“ doppelt belegt: ${alt} und ${wer}`);
     woher.set(t, wer);
     if (ziel) tasten.set(t, ziel);
   };
-  for (const w of a.wahl ?? []) if (w.taste) belegen(w.taste, { wert: w.wert }, `Option „${w.name}“`);
+  for (const w of a.wahl ?? []) if (w.taste) belegen(w.taste, { wert: w.wert }, tr`Option „${w.name}“`);
   for (const g of a.gruppen ?? []) {
-    for (const o of g.optionen) if (o.taste) belegen(o.taste, { gruppe: g.id, wert: o.wert }, `Option „${o.name}“ (${g.name})`);
+    for (const o of g.optionen) if (o.taste) belegen(o.taste, { gruppe: g.id, wert: o.wert }, tr`Option „${o.name}“ (${g.name})`);
     if (g.taste) {
-      belegen(g.taste, gruppenZiel(g, false), `Gruppe „${g.name}“`);
-      belegen(`Umschalt+${g.taste}`, gruppenZiel(g, true), `Gruppe „${g.name}“ rückwärts`);
+      belegen(g.taste, gruppenZiel(g, false), tr`Gruppe „${g.name}“`);
+      belegen(`Umschalt+${g.taste}`, gruppenZiel(g, true), tr`Gruppe „${g.name}“ rückwärts`); // sprache: fest
     }
   }
   return tasten;
@@ -757,7 +760,8 @@ export function infoZeilen(info: Anforderung["info"]): InfoZeile[] {
 
 type MitFeldern = Pick<Anforderung, "felder">;
 
-export const feldId = (f: Feld): string => f.id ?? f.name;
+// Ohne id gilt der Name – deutsch, auch wenn die Oberfläche englisch ist (Fern „feld=wert“, Antworten der Befehle)
+export const feldId = (f: Feld): string => f.id ?? deutsch(f.name);
 export const feldArt = (f: Feld): FeldArt => f.art ?? "zahl";
 const inLeiste = (f: Feld) => f.ort !== "seite";
 
@@ -783,22 +787,22 @@ export function feldSuchen(a: MitFeldern, schluessel: string): Feld | undefined 
   return normiert.length === 1 ? normiert[0] : undefined;
 }
 
-const zahlText = (v: number) => String(v).replace(".", ",");
+const zahlText = (v: number) => komma(String(v));
 
 // Passt ein Wert zur Art des Feldes (und in min/max)? Zahl für zahl/regler, Text für text/datei, true/false für
 // schalter – ohne Umdeuten: das macht die Fern-Auslegung vorher (Kurzschrift).
 export function feldWertPruefen(f: Feld, wert: FeldWert): { ok: true; wert: FeldWert } | { ok: false; grund: string } {
   const art = feldArt(f);
   if (art === "zahl" || art === "regler") {
-    if (typeof wert !== "number" || !Number.isFinite(wert)) return { ok: false, grund: `Feld „${f.name}“ nimmt eine Zahl` };
-    if (f.min !== undefined && wert < f.min) return { ok: false, grund: `Feld „${f.name}“: ${zahlText(wert)} liegt unter dem kleinsten Wert ${zahlText(f.min)}` };
-    if (f.max !== undefined && wert > f.max) return { ok: false, grund: `Feld „${f.name}“: ${zahlText(wert)} liegt über dem größten Wert ${zahlText(f.max)}` };
+    if (typeof wert !== "number" || !Number.isFinite(wert)) return { ok: false, grund: tr`Feld „${f.name}“ nimmt eine Zahl` };
+    if (f.min !== undefined && wert < f.min) return { ok: false, grund: tr`Feld „${f.name}“: ${zahlText(wert)} liegt unter dem kleinsten Wert ${zahlText(f.min)}` };
+    if (f.max !== undefined && wert > f.max) return { ok: false, grund: tr`Feld „${f.name}“: ${zahlText(wert)} liegt über dem größten Wert ${zahlText(f.max)}` };
     return { ok: true, wert };
   }
-  if (art === "schalter") return typeof wert === "boolean" ? { ok: true, wert } : { ok: false, grund: `Feld „${f.name}“ ist ein Schalter (an/aus)` };
-  if (typeof wert !== "string") return { ok: false, grund: `Feld „${f.name}“ nimmt ${art === "datei" ? "einen Dateipfad" : "einen Text"}` };
+  if (art === "schalter") return typeof wert === "boolean" ? { ok: true, wert } : { ok: false, grund: tr`Feld „${f.name}“ ist ein Schalter (an/aus)` };
+  if (typeof wert !== "string") return { ok: false, grund: tr`Feld „${f.name}“ nimmt ${art === "datei" ? tr("einen Dateipfad") : tr("einen Text")}` };
   if (art === "datei" && f.endungen?.length && !f.endungen.some((e) => wert.toLowerCase().endsWith(e.toLowerCase())))
-    return { ok: false, grund: `Feld „${f.name}“: erlaubt sind ${f.endungen.join(", ")}` };
+    return { ok: false, grund: tr`Feld „${f.name}“: erlaubt sind ${f.endungen.join(", ")}` };
   return { ok: true, wert };
 }
 
@@ -809,14 +813,14 @@ export type Pruefung<T> = { ok: true; antwort: T } | { ok: false; grund: string 
 // der Aufrufer für das, was wirklich getippt bzw. gesetzt wurde (feldWertPruefen).
 export function werteFuerFelder(felder: readonly Feld[], werte: readonly (number | null)[]): Pruefung<number[]> {
   if (werte.length > felder.length)
-    return { ok: false, grund: `${werte.length} Zahlen, aber nur ${felder.length} Feld${felder.length === 1 ? "" : "er"} (${felder.map((x) => x.name).join(", ")})` };
+    return { ok: false, grund: tr`${werte.length} Zahlen, aber nur ${felder.length} Feld${felder.length === 1 ? "" : "er"} (${felder.map((x) => x.name).join(", ")})` };
   const letzte = werte.findLastIndex((v) => v !== null);
-  if (letzte < 0) return { ok: false, grund: "Mindestens eine Zahl angeben („_“ heißt Feld leer)" };
+  if (letzte < 0) return { ok: false, grund: tr("Mindestens eine Zahl angeben („_“ heißt Feld leer)") };
   const aus: number[] = [];
   for (let i = 0; i <= letzte; i++) {
     const v = werte[i] ?? felder[i].leer ?? null;
-    if (v === null) return { ok: false, grund: `Feld „${felder[i].name}“ darf nicht leer bleiben` };
-    if (!Number.isFinite(v)) return { ok: false, grund: `Feld „${felder[i].name}“: keine gültige Zahl` };
+    if (v === null) return { ok: false, grund: tr`Feld „${felder[i].name}“ darf nicht leer bleiben` };
+    if (!Number.isFinite(v)) return { ok: false, grund: tr`Feld „${felder[i].name}“: keine gültige Zahl` };
     aus.push(v);
   }
   return { ok: true, antwort: aus };
@@ -830,7 +834,7 @@ export function feldAntwort(a: MitFeldern, schluessel: string, wert: FeldWert | 
   const f = feldSuchen(a, schluessel);
   if (!f) {
     const ids = a.felder.map(feldId);
-    return { ok: false, grund: `Feld „${schluessel}“ gibt es hier nicht${ids.length ? ` (Felder: ${ids.join(", ")})` : ""}` };
+    return { ok: false, grund: tr`Feld „${schluessel}“ gibt es hier nicht${ids.length ? tr` (Felder: ${ids.join(", ")})` : ""}` };
   }
   const art = feldArt(f);
   if (art === "zahl" && inLeiste(f)) {
@@ -845,7 +849,7 @@ export function feldAntwort(a: MitFeldern, schluessel: string, wert: FeldWert | 
   let w = wert;
   if (w === null) {
     if ((art === "zahl" || art === "regler") && f.leer !== undefined) w = f.leer;
-    else return { ok: false, grund: `Feld „${f.name}“ braucht einen Wert` };
+    else return { ok: false, grund: tr`Feld „${f.name}“ braucht einen Wert` };
   }
   const p = feldWertPruefen(f, w);
   if (!p.ok) return p;
@@ -858,7 +862,7 @@ export function feldAntwort(a: MitFeldern, schluessel: string, wert: FeldWert | 
 // fertig gehen unverändert durch – die prüft der Befehl (k.ablehnen).
 export function antwortPruefen(a: MitFeldern, antwort: Antwort): Pruefung<Antwort> {
   if (antwort.art === "feld") return feldAntwort(a, antwort.feld, antwort.wert);
-  if (antwort.art === "text") return leistenText(a) ? { ok: true, antwort } : { ok: false, grund: "Diese Frage hat kein Textfeld" };
+  if (antwort.art === "text") return leistenText(a) ? { ok: true, antwort } : { ok: false, grund: tr("Diese Frage hat kein Textfeld") };
   if (antwort.art === "werte") {
     const felder = leistenZahlen(a);
     for (let i = 0; i < Math.min(felder.length, antwort.werte.length); i++) {
@@ -937,87 +941,16 @@ export type KontextHook<T> = (t: T, x: number, y: number) => void; // Rechtsklic
 export type DoppelklickHook<T> = (t: T, mod: ZeigerMod) => void; // Doppelklick: eine Ebene tiefer (Gruppe → Mitglied)
 export type VerbundKarte = ReadonlyMap<string, readonly string[]>; // Objekt → alle Mitglieder seiner Gruppe
 
-// Zahleneingabe: deutsches Komma, einfache Ausdrücke (+ − × ÷ Klammern), Einheiten mm/cm/m/° werden verstanden, „%“
-// teilt durch 100 (Skalieren: „150%“ = Faktor 1,5). Seit 1.0 auch die Funktionen der Rezept-Ausdrücke (min max abs
-// round sqrt, pi – rezepte/ausdruck.ts): in einem Funktionsaufruf trennt das Komma die Argumente wie dort („max(1,5)“ =
-// max(1; 5)); steht in der Klammer ein „;“, trennt das Semikolon und das Komma ist wieder Dezimalkomma („max(1,5; 2)“ = 2).
-// Außerhalb von Funktionen bleibt das Komma Dezimalkomma. kommaHinweis nennt den Fall für das Eingabefeld.
-export function zahlLesen(text: string): number | null {
-  let t = text.trim().toLowerCase().replaceAll("×", "*").replaceAll("÷", "/").replaceAll("−", "-");
-  let faktor = 1;
-  const einheit = t.match(/(mm|cm|m|°|grad|%)$/);
-  if (einheit) {
-    faktor = einheit[1] === "cm" ? 10 : einheit[1] === "m" ? 1000 : einheit[1] === "%" ? 0.01 : 1;
-    t = t.slice(0, -einheit[1].length).trim();
-  }
-  if (!/^[\d.,;+\-*/() a-z]+$/.test(t) || !t || t.length > 500) return null;
-  // Kleiner Rechner ohne eval: rekursiver Abstieg; dez = Komma ist Dezimalkomma
-  let i = 0;
-  let tiefe = 0;
-  const leer = () => {
-    while (t[i] === " ") i++;
-  };
-  const zahl = (dez: boolean): number => {
-    leer();
-    if (++tiefe > 40) throw new Error();
-    try {
-      if (t[i] === "(") {
-        i++;
-        const v = summe(dez);
-        leer();
-        if (t[i++] !== ")") throw new Error();
-        return v;
-      }
-      if (t[i] === "-") {
-        i++;
-        return -zahl(dez);
-      }
-      const name = /^[a-z]+/.exec(t.slice(i));
-      if (name) {
-        i += name[0].length;
-        if (name[0] === "pi") return Math.PI;
-        if (!Object.hasOwn(FUNKTIONEN, name[0])) throw new Error();
-        const f = FUNKTIONEN[name[0]]!;
-        leer();
-        if (t[i++] !== "(") throw new Error();
-        const trenner = semikolonInKlammer(t, i) ? ";" : ",";
-        const args: number[] = [];
-        leer();
-        if (t[i] !== ")")
-          for (;;) {
-            args.push(summe(trenner === ";"));
-            leer();
-            if (t[i] !== trenner) break;
-            i++;
-          }
-        if (t[i++] !== ")" || args.length < f.min || args.length > f.max) throw new Error();
-        return f.f(args);
-      }
-      const m = (dez ? /^\d*[.,]?\d+|^\d+[.,]/ : /^\d*\.?\d+|^\d+\./).exec(t.slice(i));
-      if (!m) throw new Error();
-      i += m[0].length;
-      return Number.parseFloat(m[0].replace(",", "."));
-    } finally {
-      tiefe--;
-    }
-  };
-  const produkt = (dez: boolean): number => {
-    let v = zahl(dez);
-    for (leer(); t[i] === "*" || t[i] === "/"; leer()) v = t[i++] === "*" ? v * zahl(dez) : v / zahl(dez);
-    return v;
-  };
-  const summe = (dez: boolean): number => {
-    let v = produkt(dez);
-    for (leer(); t[i] === "+" || t[i] === "-"; leer()) v = t[i++] === "+" ? v + produkt(dez) : v - produkt(dez);
-    return v;
-  };
-  try {
-    const v = summe(true);
-    leer();
-    return i === t.length && Number.isFinite(v) ? v * faktor : null;
-  } catch {
-    return null;
-  }
+// Quelle der aktuellen aufgelösten Projekt-Parameter (gesetzt von app/zustand.ts; Tests ohne Szene lassen sie leer)
+let variablenQuelle: (() => Readonly<Record<string, number>>) | null = null;
+export const variablenQuelleSetzen = (f: (() => Readonly<Record<string, number>>) | null) => void (variablenQuelle = f);
+
+// Zahleneingabe: deutsches Komma, einfache Ausdrücke (+ − × ÷ Klammern), Einheiten mm/cm/m/in/zoll/°/% werden verstanden,
+// Funktionen der Rezept-Ausdrücke (min max abs round sqrt, pi) sowie Projekt-Parameter aus `szene.variablen`.
+export function zahlLesen(text: string, variablen?: Readonly<Record<string, number>>): number | null {
+  const werte = variablen ?? variablenQuelle?.() ?? {};
+  const erg = formelAuswerten(text, werte);
+  return erg.ok ? erg.wert : null;
 }
 
 // Mehrere Maße in einem Feld trennen: Leerraum, „;“ oder der Buchstabe „x“ zwischen zwei Maßen – außerhalb von Klammern
@@ -1075,7 +1008,7 @@ export function zahlenVerteilen(texte: readonly string[], o: { danach?: number }
 }
 
 // Namen als Aufzählung: „Breite“, „Breite und Tiefe“, „Breite, Tiefe und Höhe“
-const aufzaehlen = (namen: readonly string[]) => (namen.length < 2 ? (namen[0] ?? "") : `${namen.slice(0, -1).join(", ")} und ${namen.at(-1)}`);
+const aufzaehlen = (namen: readonly string[]) => (namen.length < 2 ? (namen[0] ?? "") : tr`${namen.slice(0, -1).join(", ")} und ${namen.at(-1)}`);
 
 // Der Satz an der Leiste, wenn die Oberfläche eine Eingabe in den Zahlenfeldern abweist – was nicht geht und was
 // stattdessen zu tippen ist. `namen`: die Zahlenfelder der Leiste, `danach`: folgeFelder der Frage.
@@ -1083,30 +1016,16 @@ export type EingabeFehler = { warum: "keine_zahl" | "zu_viele"; feld: number; te
 export function eingabeSatz(e: EingabeFehler, namen: readonly string[], danach: readonly string[] = []): string {
   switch (e.warum) {
     case "keine_zahl":
-      return `„${e.text}“ ist keine Zahl – tipp nur Ziffern, zum Beispiel 15`;
+      return tr`„${e.text}“ ist keine Zahl – tipp nur Ziffern, zum Beispiel 15`;
     case "zu_viele": {
       const frei = [...namen.slice(e.feld), ...danach];
-      return `Zu viele Zahlen – hier ${frei.length === 1 ? "gehört" : "gehören"} nur ${aufzaehlen(frei)} hinein`;
+      return tr`Zu viele Zahlen – hier ${frei.length === 1 ? tr("gehört") : tr("gehören")} nur ${aufzaehlen(frei)} hinein`;
     }
     case "fehlt":
-      return `${namen[e.feld] ?? "Ein Feld"} fehlt – tipp dort eine Zahl`;
+      return tr`${namen[e.feld] ?? tr("Ein Feld")} fehlt – tipp dort eine Zahl`;
     case "leer":
-      return `Noch keine Zahl getippt – tipp ${aufzaehlen(namen)}${e.punkt ? " oder klick in die Ansicht" : ""}`;
+      return tr`Noch keine Zahl getippt – tipp ${aufzaehlen(namen)}${e.punkt ? tr(" oder klick in die Ansicht") : ""}`;
   }
-}
-
-// Steht ab `von` bis zur schließenden Klammer (gleiche Tiefe) ein „;“?
-function semikolonInKlammer(t: string, von: number): boolean {
-  let tiefe = 0;
-  for (let j = von; j < t.length; j++) {
-    const c = t[j];
-    if (c === "(") tiefe++;
-    else if (c === ")") {
-      if (tiefe === 0) return false;
-      tiefe--;
-    } else if (c === ";" && tiefe === 0) return true;
-  }
-  return false;
 }
 
 // Hinweis fürs Eingabefeld (1.0; das Komma bleibt Argument-Trenner, der Hinweis sagt es): ein Funktionsaufruf ohne „;“, in dem
@@ -1135,7 +1054,7 @@ export function kommaHinweis(text: string): string | null {
     const getrennt = innen.replace(/\s*,\s*/g, (x, off: number) => (kommas.includes(start + off + x.indexOf(",")) ? "; " : x));
     const vor = /\d+$/.exec(t.slice(start, zweifel))![0];
     const nach = /^\d+/.exec(t.slice(zweifel + 1))![0];
-    return `${m[1]}(${innen}) = ${m[1]}(${getrennt}) – für ${vor},${nach} schreibe ${vor}.${nach}`;
+    return tr`${m[1]}(${innen}) = ${m[1]}(${getrennt}) – für ${vor},${nach} schreibe ${vor}.${nach}`;
   }
   return null;
 }

@@ -18,6 +18,7 @@ import { normieren } from "../befehle/tasten.ts";
 import { VERSION } from "../version.ts";
 import { ANKER_KANTEN_MAX } from "../werkzeuge/punktanker.ts";
 import { formatZuNeuText, neuereAppText } from "./projektformat.ts";
+import { tr } from "../sprache/sprache.ts";
 
 const zahl = z.number().finite();
 export const Vec3 = z.tuple([zahl, zahl, zahl]);
@@ -26,8 +27,8 @@ export const Vec3 = z.tuple([zahl, zahl, zahl]);
 export const Matrix4 = z
   .array(zahl)
   .length(16)
-  .refine((m) => Math.abs(m[3]) < 1e-9 && Math.abs(m[7]) < 1e-9 && Math.abs(m[11]) < 1e-9 && Math.abs(m[15] - 1) < 1e-9, "Matrix ist nicht affin")
-  .refine((m) => Math.abs(m[0] * (m[5] * m[10] - m[9] * m[6]) - m[4] * (m[1] * m[10] - m[9] * m[2]) + m[8] * (m[1] * m[6] - m[5] * m[2])) > 1e-12, "Matrix ist nicht umkehrbar");
+  .refine((m) => Math.abs(m[3]) < 1e-9 && Math.abs(m[7]) < 1e-9 && Math.abs(m[11]) < 1e-9 && Math.abs(m[15] - 1) < 1e-9, tr("Matrix ist nicht affin"))
+  .refine((m) => Math.abs(m[0] * (m[5] * m[10] - m[9] * m[6]) - m[4] * (m[1] * m[10] - m[9] * m[2]) + m[8] * (m[1] * m[6] - m[5] * m[2])) > 1e-12, tr("Matrix ist nicht umkehrbar"));
 export const EINHEIT: z.infer<typeof Matrix4> = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 const Id = z.string().min(1).max(64);
 const Tag = z.number().int().positive();
@@ -37,8 +38,8 @@ const Hash = z.string().regex(/^[0-9a-f]{64}$/); // SHA-256 des Shape-Inhalts
 const laenge = (v: number[]) => Math.hypot(v[0], v[1], v[2]);
 export const EbeneSchema = z
   .object({ ursprung: Vec3, normale: Vec3, xRichtung: Vec3 })
-  .refine((e) => Math.abs(laenge(e.normale) - 1) < 1e-6 && Math.abs(laenge(e.xRichtung) - 1) < 1e-6, "Ebenen-Achsen müssen Einheitsvektoren sein")
-  .refine((e) => Math.abs(e.normale[0] * e.xRichtung[0] + e.normale[1] * e.xRichtung[1] + e.normale[2] * e.xRichtung[2]) < 1e-6, "xRichtung muss senkrecht zur Normale stehen");
+  .refine((e) => Math.abs(laenge(e.normale) - 1) < 1e-6 && Math.abs(laenge(e.xRichtung) - 1) < 1e-6, tr("Ebenen-Achsen müssen Einheitsvektoren sein"))
+  .refine((e) => Math.abs(e.normale[0] * e.xRichtung[0] + e.normale[1] * e.xRichtung[1] + e.normale[2] * e.xRichtung[2]) < 1e-6, tr("xRichtung muss senkrecht zur Normale stehen"));
 
 // ── Einstellungen (pro Nutzer, nicht im Projekt) ───────────────────────────────
 // Zugaben (normteile.ts Zugabe): mm auf Ø bzw. Tiefe, Startwerte aus daten/startwerte.ts
@@ -80,7 +81,7 @@ export const LISTEN_JSON_GRENZE = 64 * 1024;
 const utf8 = new TextEncoder();
 export const textBytes = (t: string) => utf8.encode(t).length;
 const unterGrenze = (t: string) => t.length * 3 <= LISTEN_JSON_GRENZE || textBytes(t) <= LISTEN_JSON_GRENZE; // kurz: sicher, ohne Kodieren
-const ParamText = z.string().refine(unterGrenze, `Text über ${LISTEN_JSON_GRENZE / 1024} KB`);
+const ParamText = z.string().refine(unterGrenze, tr`Text über ${LISTEN_JSON_GRENZE / 1024} KB`);
 export const ParamWert = z.union([zahl, ParamText, z.boolean(), Vec3]);
 export type ParamWert = z.infer<typeof ParamWert>;
 
@@ -122,7 +123,7 @@ function robusteListe<T>(eintrag: z.ZodType<T>, max: number, schluessel: (e: T) 
 }
 // `ersatz`: kein Objekt → {} (als Feld der Einstellungen); ohne: kein Objekt ist ungültig (als Wert in einem Record)
 function robusterRecord<K extends string, V>(schluessel: z.ZodType<K>, wert: z.ZodType<V>, max: number, passt: (k: K, v: V) => boolean = () => true, ersatz = true) {
-  const objekt = z.custom<Record<string, unknown>>(schlichtesObjekt, "kein Objekt");
+  const objekt = z.custom<Record<string, unknown>>(schlichtesObjekt, tr("kein Objekt"));
   return (ersatz ? objekt.catch({}) : objekt).transform((roh): Partial<Record<K, V>> => {
     const aus: [K, V][] = [];
     for (const [k, v] of Object.entries(roh)) {
@@ -150,8 +151,8 @@ export type BefehlsVorgaben = z.infer<typeof BefehlsVorgabenSchema>;
 // Versionierter JSON-Speicher der anpassbaren Oberfläche: `thema` und `layout`
 // lesen ihren Inhalt mit eigenen Schemas und prüfen `v` selbst – hier nur Form und Größe (≤ 64 KB je Fach).
 export const OberflaechenFachSchema = z
-  .object({ v: z.number().int().positive(), daten: z.custom<JsonWert>((x) => istJsonWert(x), "kein JSON-Wert") })
-  .refine((f) => jsonUnterGrenze(f), `Fach über ${LISTEN_JSON_GRENZE / 1024} KB`);
+  .object({ v: z.number().int().positive(), daten: z.custom<JsonWert>((x) => istJsonWert(x), tr("kein JSON-Wert")) })
+  .refine((f) => jsonUnterGrenze(f), tr`Fach über ${LISTEN_JSON_GRENZE / 1024} KB`);
 export type OberflaechenFach = z.infer<typeof OberflaechenFachSchema>;
 export const OberflaecheSchema = z.object({ thema: OberflaechenFachSchema.optional(), layout: OberflaechenFachSchema.optional() });
 
@@ -180,7 +181,7 @@ const NormierteTaste = z.string().max(40).refine((t) => {
   } catch {
     return false;
   }
-}, "Taste nicht normiert");
+}, tr("Taste nicht normiert"));
 export const EigeneTasteSchema = z.object({
   taste: NormierteTaste,
   befehl: z.string().min(1).max(64).regex(/^[a-z_][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)*$/),
@@ -282,7 +283,7 @@ function eigeneWeltenLesen(x: unknown): EigeneWelt[] {
     const grundton = farbeOder(e.grundton);
     const akzent = farbeOder(e.akzent);
     if (!grundton || !akzent) continue;
-    const name = typeof e.name === "string" && e.name.trim() ? e.name.trim().slice(0, 40) : "Eigene Welt";
+    const name = typeof e.name === "string" && e.name.trim() ? e.name.trim().slice(0, 40) : tr("Eigene Welt");
     const hintergrund = farbeOder(e.hintergrund);
     aus.push({ id: e.id, name, grundton, akzent, ...(hintergrund && { hintergrund }) });
   }
@@ -347,7 +348,7 @@ export const EinstellungenSchema = z.object({
   fangen: z.boolean().default(true),
   // Schema bleibt 2, nur Felder mit Vorgabe: Fangarten einzeln (Art → an/aus, fehlt = an; Namen wie
   // Punkt.fang), Fangradius in px, Anzeige von Konstruktionsebenen, Maßen und Skizzen-Bedingungen (Ansicht-Menü)
-  fangArten: z.record(z.string().min(1).max(20), z.boolean()).refine((r) => Object.keys(r).length <= 20, "zu viele Fangarten").default({}),
+  fangArten: z.record(z.string().min(1).max(20), z.boolean()).refine((r) => Object.keys(r).length <= 20, tr("zu viele Fangarten")).default({}),
   fangRadius: z.number().min(6).max(30).default(12),
   ebenenZeigen: z.boolean().default(true),
   masseZeigen: z.boolean().default(true),
@@ -428,21 +429,35 @@ export const ShapeRef = z
     flaechenTags: z.array(Tag),
     kantenTags: z.array(Tag),
   })
-  .refine((r) => new Set([...r.flaechenTags, ...r.kantenTags]).size === r.flaechenTags.length + r.kantenTags.length, "Tags eines Shapes müssen eindeutig sein (Flächen und Kanten zusammen)");
+  .refine((r) => new Set([...r.flaechenTags, ...r.kantenTags]).size === r.flaechenTags.length + r.kantenTags.length, tr("Tags eines Shapes müssen eindeutig sein (Flächen und Kanten zusammen)"));
 export type ShapeRef = z.infer<typeof ShapeRef>;
 
 // Netz eines Netzkörpers (Objektart „netz“), inhaltsadressiert wie die Shapes: Formwerk/netze/<hash>.bin,
 // Format „netz-f32“ (projekt.ts: Kopf „FWN1“, Punkt- und Dreieckszahl, dann Float32-Punkte und Uint32-Indizes,
 // little-endian). Die Zahlen stehen hier, damit Prüfung und Anzeige ohne die Netzdaten auskommen.
+// Haut (Skelett und Gewichte, netz/haut.ts) eines Netzes: eigene Datei Formwerk/haut/<hash>.bin, Format „haut-fwh1“
+// (netz/haut-format.ts: Kopf „FWH1“, Knochen mit Name/Eltern/Bindepose, je Punkt 4 Knochennummern und Gewichte). Additiv und
+// optional: ohne Haut bleibt NetzRef – und damit die Datei – byte-gleich. Ältere Versionen streifen das Feld ab (z.object
+// ist nicht strikt) und warnen beim Speichern wie bei jedem unbekannten Feld; ihr Netz laden sie unverändert. Das Format
+// ist hier bewusst nur ein Text: eine künftige Version darf ein anderes nennen, diese liest das Netz und lässt die Haut weg.
+export const HautRef = z.object({
+  hash: Hash,
+  format: z.string().min(1).max(32),
+  knochen: z.number().int().min(0).max(65_535),
+  punkte: z.number().int().min(0),
+});
+export type HautRef = z.infer<typeof HautRef>;
 export const NetzRef = z.object({
   hash: Hash,
   format: z.literal("netz-f32"),
   punkte: z.number().int().positive(),
   dreiecke: z.number().int().positive(),
+  // unlesbarer Verweis (etwa einer künftigen Version) ⇒ nur die Haut fällt weg, nicht das Projekt
+  haut: HautRef.optional().catch(undefined),
 });
 export type NetzRef = z.infer<typeof NetzRef>;
 
-const Einheitsvektor = Vec3.refine((v) => Math.abs(laenge(v) - 1) <= 1e-5, "Einheitsvektor erwartet");
+const Einheitsvektor = Vec3.refine((v) => Math.abs(laenge(v) - 1) <= 1e-5, tr("Einheitsvektor erwartet"));
 const Rolle = z.string().min(1).max(64);
 
 // ── Erzeuger (Persistenzvertrag) ──
@@ -464,6 +479,8 @@ export const Erzeuger = z.looseObject({
   art: z.string().min(1), // „quader“, „zylinder“, „gehaeuse“, „brimOhren“ …
   version: z.number().int().positive().default(1),
   parameter: z.record(z.string(), ParamWert),
+  // 1.4 (additiv): Parameter-Formeln (Parametername → Ausdruck mit Projekt-Variablen, z. B. „innen + 2 * wand“)
+  formeln: z.record(z.string(), z.string().max(500)).optional(),
   satz: ErzeugerSatz.optional(),
   // Den Profil-Schnappschuss „wie gebaut“ (bis 0.8.x `profil`) liest nur noch die Migration (daten/migration.ts)
   bezugsFlaechen: z.array(BezugsFlaeche).max(10000).optional(),
@@ -526,7 +543,7 @@ export const Einlage = z
     druckOben: Einheitsvektor.optional(), // Richtung „oben“ fürs Flachlegen (fehlt: die des Körpers)
     parameter: z.record(z.string(), ParamWert).default({}),
   })
-  .refine((e) => e.unten <= e.oben, "Einlage: unten liegt über oben");
+  .refine((e) => e.unten <= e.oben, tr("Einlage: unten liegt über oben"));
 export type Einlage = z.infer<typeof Einlage>;
 
 const gemeinsam = {
@@ -540,11 +557,20 @@ const gemeinsam = {
 };
 // Export-Felder von Körpern und Netzkörpern (seit 0.8.6 ohne Drucker, Material und Druckhilfen – die Migration nimmt sie aus
 // 0.8-Projekten heraus, bevor geprüft wird)
+// 1.4 (additiv): Ingenieur-Werkstoff für Masse- und Schwerpunktberechnung (Stückliste, Eigenschaften, Zeichnung)
+export const Werkstoff = z.object({
+  id: z.string().min(1).max(64),
+  name: z.string().max(120).optional(),
+  dichte: zahl.positive(), // g/cm³
+});
+export type Werkstoff = z.infer<typeof Werkstoff>;
+
 const druckFelder = {
   druckbar: z.boolean().default(true), // „Im Export“ (Eigenschaften)
   druckOben: Einheitsvektor.optional(), // Richtung „oben“ beim Flachlegen, lokal
   einheit: Id.optional(), // starre Exporteinheit (Print-in-Place-Paar), gemeinsame Transformation
   einlagen: z.array(Einlage).max(1000).optional(),
+  werkstoff: Werkstoff.optional(),
 };
 
 // Bezug einer Konstruktionsebene – Ziele je Art: flaeche 1 (Fläche), bett 0, ebene 1 (Ebene), mitte 2
@@ -591,6 +617,7 @@ export const SkizzenModell = z.looseObject({
         ziele: z.array(Nr).min(1).max(2000).optional(),
         seite: z.union([z.literal(1), z.literal(-1)]).optional(),
         gegenrichtung: z.literal(true).optional(), // winkel: von der Gegenrichtung der ersten Linie gemessen (+180°)
+        formel: z.string().max(500).optional(), // 1.4 (additiv): gebundener Ausdruck mit Projekt-Variablen
       }),
     )
     .max(SKIZZEN_GRENZEN.masse),
@@ -626,7 +653,7 @@ export const SKIZZEN_REFS: Readonly<Record<(typeof SKIZZEN_BEDINGUNGEN)[number] 
   versatz: ["kk"],
 };
 
-const REF_NAMEN: Readonly<Record<string, string>> = { p: "Punkt", l: "Linie", r: "Kreis/Bogen", k: "Element" };
+const REF_NAMEN: Readonly<Record<string, string>> = { p: tr("Punkt"), l: tr("Linie"), r: tr("Kreis/Bogen"), k: tr("Element") };
 
 // Passen die Bezüge zur Art (SKIZZEN_REFS, verschieden)? null = ja, sonst der Grund – auch beim Anlegen geprüft
 // (skizze/bedingungen.ts), damit Formwerk nie eine Skizze baut, die es danach nicht mehr laden würde
@@ -640,14 +667,14 @@ export function skizzenIndex(m: Pick<SkizzenModell, "punkte" | "elemente">): Ski
   return x;
 }
 export function skizzenRefsFehler(m: Pick<SkizzenModell, "punkte" | "elemente">, art: keyof typeof SKIZZEN_REFS, refs: readonly number[], index: SkizzenIndex = skizzenIndex(m)): string | null {
-  if (new Set(refs).size !== refs.length) return "Bezug doppelt";
+  if (new Set(refs).size !== refs.length) return tr("Bezug doppelt");
   const passt = (r: number, c: string) => {
     const a = index.get(r);
     return c === "p" ? a === "punkt" : c === "k" ? a !== undefined && a !== "punkt" : c === "l" ? a === "linie" : a === "kreis" || a === "bogen";
   };
   const muster = SKIZZEN_REFS[art];
   if (muster.some((t) => t.length === refs.length && [...t].every((c, i) => passt(refs[i], c)))) return null;
-  return `Bezüge passen nicht (${muster.map((t) => [...t].map((c) => REF_NAMEN[c]).join(" + ")).join(" oder ")})`;
+  return tr`Bezüge passen nicht (${muster.map((t) => [...t].map((c) => REF_NAMEN[c]).join(" + ")).join(" oder ")})`;
 }
 
 // Bezüge eines Skizzenmodells: Nummern eindeutig und < naechste, Elemente mit passender Punktzahl (Linie 2, Kreis 1 + r,
@@ -659,26 +686,26 @@ export function skizzenModellFehler(m: SkizzenModell): string[] {
   const punkte = new Set(m.punkte.map((p) => p.n));
   const elemente = new Set(m.elemente.map((e) => e.n));
   for (const x of [...m.punkte, ...m.elemente, ...m.bedingungen, ...m.masse]) {
-    if (nummern.has(x.n)) aus.push(`Nummer ${x.n} doppelt`);
-    if (x.n >= m.naechste) aus.push(`Nummer ${x.n} ≥ naechste ${m.naechste}`);
+    if (nummern.has(x.n)) aus.push(tr`Nummer ${x.n} doppelt`);
+    if (x.n >= m.naechste) aus.push(tr`Nummer ${x.n} ≥ naechste ${m.naechste}`);
     nummern.add(x.n);
   }
   const anzahl = { linie: 2, kreis: 1, bogen: 3 } as const;
   for (const e of m.elemente) {
-    if (e.p.length !== anzahl[e.art]) aus.push(`${e.art} ${e.n} braucht ${anzahl[e.art]} Punkte`);
-    if ((e.art === "kreis") !== (e.r !== undefined)) aus.push(`${e.art} ${e.n}: Radius ${e.art === "kreis" ? "fehlt" : "nur am Kreis"}`);
-    for (const p of e.p) if (!punkte.has(p)) aus.push(`${e.art} ${e.n}: Punkt ${p} fehlt`);
+    if (e.p.length !== anzahl[e.art]) aus.push(tr`${e.art} ${e.n} braucht ${anzahl[e.art]} Punkte`);
+    if ((e.art === "kreis") !== (e.r !== undefined)) aus.push(tr`${e.art} ${e.n}: Radius ${e.art === "kreis" ? "fehlt" : tr("nur am Kreis")}`);
+    for (const p of e.p) if (!punkte.has(p)) aus.push(tr`${e.art} ${e.n}: Punkt ${p} fehlt`);
   }
-  for (const e of m.elemente) if (new Set(e.p).size !== e.p.length) aus.push(`${e.art} ${e.n}: Punkt doppelt`);
+  for (const e of m.elemente) if (new Set(e.p).size !== e.p.length) aus.push(tr`${e.art} ${e.n}: Punkt doppelt`);
   const index = skizzenIndex(m);
   for (const b of [...m.bedingungen, ...m.masse]) {
     const fehlt = b.refs.filter((r) => !punkte.has(r) && !elemente.has(r));
-    for (const r of fehlt) aus.push(`${b.art} ${b.n}: Bezug ${r} fehlt`);
+    for (const r of fehlt) aus.push(tr`${b.art} ${b.n}: Bezug ${r} fehlt`);
     if (fehlt.length) continue;
     const f = skizzenRefsFehler(m, b.art, b.refs, index);
     if (f) aus.push(`${b.art} ${b.n}: ${f}`);
   }
-  for (const x of m.masse) for (const r of [...(x.quellen ?? []), ...(x.ziele ?? [])]) if (!elemente.has(r)) aus.push(`${x.art} ${x.n}: Element ${r} fehlt`);
+  for (const x of m.masse) for (const r of [...(x.quellen ?? []), ...(x.ziele ?? [])]) if (!elemente.has(r)) aus.push(tr`${x.art} ${x.n}: Element ${r} fehlt`);
   aus.push(...versatzFehler(m.masse));
   return aus;
 }
@@ -692,12 +719,12 @@ function versatzFehler(masse: SkizzenModell["masse"]): string[] {
   const zielVon = new Map<number, number>(); // Element → Index in vs
   vs.forEach((x, i) => {
     const q = x.quellen!, z = x.ziele!;
-    if (new Set(q).size !== q.length || new Set(z).size !== z.length) aus.push(`versatz ${x.n}: Element doppelt in der Kette`);
+    if (new Set(q).size !== q.length || new Set(z).size !== z.length) aus.push(tr`versatz ${x.n}: Element doppelt in der Kette`);
     const qs = new Set(q);
-    if (z.some((e) => qs.has(e))) aus.push(`versatz ${x.n}: ein Ziel ist zugleich Quelle`);
+    if (z.some((e) => qs.has(e))) aus.push(tr`versatz ${x.n}: ein Ziel ist zugleich Quelle`);
     for (const e of z) {
       const j = zielVon.get(e);
-      if (j !== undefined && j !== i) aus.push(`versatz ${x.n}: Element ${e} ist schon Ziel von versatz ${vs[j].n}`);
+      if (j !== undefined && j !== i) aus.push(tr`versatz ${x.n}: Element ${e} ist schon Ziel von versatz ${vs[j].n}`);
       else zielVon.set(e, i);
     }
   });
@@ -714,7 +741,7 @@ function versatzFehler(masse: SkizzenModell["masse"]): string[] {
     fertig++;
     for (const k of nach[i]) if (--grad[k] === 0) offen.push(k);
   }
-  if (fertig < vs.length) aus.push(`versatz ${vs[grad.findIndex((g) => g > 0)].n}: Versatz im Kreis (versetzt sich über andere selbst)`);
+  if (fertig < vs.length) aus.push(tr`versatz ${vs[grad.findIndex((g) => g > 0)].n}: Versatz im Kreis (versetzt sich über andere selbst)`);
   return aus;
 }
 
@@ -772,6 +799,7 @@ export const Objekt = z.discriminatedUnion("art", [
     wert: zahl.nonnegative(), // mm bzw. Grad
     position: Vec3, // wo die Beschriftung sitzt
     bewegt: z.enum(["a", "b", "beide"]).optional(), // Abstand zweier Flächen – welche beim Ändern wandert (fehlt: b)
+    formel: z.string().max(500).optional(), // 1.4 (additiv): gebundene Parameter-Formel am Körpermaß
   }),
   // Netzkörper: Dreiecksnetz statt B-Rep – STL/3MF-Import, Bild-Relief, STL-Zerleger
   z.object({ ...gemeinsam, art: z.literal("netz"), netz: NetzRef, erzeuger: Erzeuger.optional(), ...druckFelder, darstellung: Darstellung.optional() }),
@@ -782,15 +810,53 @@ export const Gruppe = z.object({ id: Id, name: z.string().max(200), eltern: Id.o
 export const Komponente = z.object({ id: Id, name: z.string().max(200), objekte: z.array(Id) });
 export const Variable = z.object({ name: z.string().regex(/^[A-Za-zÄÖÜäöüß_][\wÄÖÜäöüß]*$/), ausdruck: z.string().max(500) });
 
+// 1.4 (additiv): Baugruppen-Gelenke (Starr, Dreh-, Schiebe-, Zylindrisch) für Kinematik & Bewegungstests
+export const GELENK_ARTEN = ["starr", "dreh", "schiebe", "zylindrisch"] as const;
+export const GelenkArt = z.enum(GELENK_ARTEN);
+export const Gelenk = z.object({
+  id: Id,
+  name: z.string().max(200),
+  art: GelenkArt,
+  a: Id,
+  b: Id,
+  ursprungA: Vec3,
+  achseA: Vec3,
+  ursprungB: Vec3,
+  achseB: Vec3,
+  wert: zahl.default(0),
+  versatz: zahl.default(0),
+  min: zahl.optional(),
+  max: zahl.optional(),
+});
+export type Gelenk = z.infer<typeof Gelenk>;
+
+// 1.4 (additiv): Verlustfreie Explosionsansicht (Basis-Platzierungen, Ursprünge & Versatzvektoren je Objekt)
+export const EXPLOSION_ARTEN = ["radial", "x", "y", "z", "stapel"] as const;
+export const ExplosionArt = z.enum(EXPLOSION_ARTEN);
+export const ExplosionEintrag = z.object({
+  id: Id,
+  basis: Matrix4,
+  ursprung: Vec3,
+  versatz: Vec3,
+});
+export type ExplosionEintrag = z.infer<typeof ExplosionEintrag>;
+export const Explosion = z.object({
+  art: ExplosionArt,
+  faktor: zahl.min(0).max(10),
+  mitte: Vec3,
+  eintraege: z.array(ExplosionEintrag).max(10_000),
+});
+export type Explosion = z.infer<typeof Explosion>;
+
 // Maß-Ziel ohne Bezug: das Zielobjekt fehlt, oder es trägt den Flächen-/Kanten-Tag nicht (mehr) – auch, weil es kein
 // Körper mehr ist (Netz, Ebene …). null: der Bezug ist da; sonst der Text der Prüfung. Die EINE Stelle für diese
 // Bedingung: ProjektSchema lehnt damit ab, masseOhneBezug sucht damit, was Speichern weglassen darf.
 function massZielOhneBezug(z: { objekt: string; tag?: number }, objekte: ReadonlyMap<string, Objekt>): string | null {
   const x = objekte.get(z.objekt);
-  if (!x) return `Maß-Ziel ${z.objekt} fehlt`;
+  if (!x) return tr`Maß-Ziel ${z.objekt} fehlt`;
   if (z.tag === undefined) return null;
   const da = "shape" in x && (x.shape.flaechenTags.includes(z.tag) || x.shape.kantenTags.includes(z.tag));
-  return da ? null : `Tag ${z.tag} gibt es an ${z.objekt} nicht`;
+  return da ? null : tr`Tag ${z.tag} gibt es an ${z.objekt} nicht`;
 }
 // Die Maße einer Objektliste, die ProjektSchema NUR wegen eines verlorenen Bezugs ablehnt (massZielOhneBezug) – genau
 // sie schreibt projektSchreiben (app/projekt.ts) nicht mit, damit Speichern immer geht. Wiederholt, bis nichts mehr
@@ -833,6 +899,10 @@ export const ProjektSchema = z
     variablen: z.array(Variable).default([]),
     // additiv, Format bleibt 3: fehlt bei älteren Projekten; geschrieben nur, wenn es Rezepte gibt
     rezepte: z.array(Rezept).max(REZEPT_GRENZEN.rezepte).optional(),
+    // 1.4 (additiv): Baugruppen-Gelenke – geschrieben nur, wenn es Gelenke gibt
+    gelenke: z.array(Gelenk).max(500).optional(),
+    // 1.4 (additiv): Aktive Explosionsansicht – geschrieben nur, wenn explodiert
+    explosion: Explosion.optional(),
   })
   .superRefine((p, ctx) => {
     const fehler = (message: string) => ctx.addIssue({ code: "custom", message });
@@ -840,37 +910,43 @@ export const ProjektSchema = z
     const eindeutig = (liste: { id: string }[], was: string) => {
       const ids = new Set<string>();
       for (const x of liste) {
-        if (ids.has(x.id)) fehler(`${was}-Id doppelt: ${x.id}`);
+        if (ids.has(x.id)) fehler(tr`${was}-Id doppelt: ${x.id}`);
         ids.add(x.id);
       }
     };
-    eindeutig(p.objekte, "Objekt");
-    eindeutig(p.gruppen, "Gruppen");
-    eindeutig(p.komponenten, "Komponenten");
-    eindeutig(p.rezepte ?? [], "Rezept");
+    eindeutig(p.objekte, tr("Objekt"));
+    eindeutig(p.gruppen, tr("Gruppen"));
+    eindeutig(p.komponenten, tr("Komponenten"));
+    eindeutig(p.rezepte ?? [], tr("Rezept"));
+    eindeutig(p.gelenke ?? [], tr("Gelenk"));
     const objekte = new Map(p.objekte.map((o) => [o.id, o]));
+    for (const g of p.gelenke ?? []) {
+      if (g.a === g.b) fehler(tr`Gelenk ${g.id}: Objekt darf nicht mit sich selbst verbunden werden`);
+      if (!objekte.has(g.a)) fehler(tr`Gelenk ${g.id}: Bezugsobjekt ${g.a} fehlt`);
+      if (!objekte.has(g.b)) fehler(tr`Gelenk ${g.id}: Kindobjekt ${g.b} fehlt`);
+    }
     const gruppen = new Map(p.gruppen.map((g) => [g.id, g]));
     const komponenten = new Map(p.komponenten.map((k) => [k.id, k]));
     for (const o of p.objekte) {
-      if (o.gruppe && !gruppen.has(o.gruppe)) fehler(`${o.id}: Gruppe ${o.gruppe} fehlt`);
-      if (o.art === "instanz" && !komponenten.has(o.komponente)) fehler(`${o.id}: Komponente ${o.komponente} fehlt`);
+      if (o.gruppe && !gruppen.has(o.gruppe)) fehler(tr`${o.id}: Gruppe ${o.gruppe} fehlt`);
+      if (o.art === "instanz" && !komponenten.has(o.komponente)) fehler(tr`${o.id}: Komponente ${o.komponente} fehlt`);
       if (o.art === "koerper") {
         const flaechen = new Set(o.shape.flaechenTags);
-        for (const [t] of o.flaechenFarben) if (!flaechen.has(t)) fehler(`${o.id}: Flächenfarbe für unbekannte Fläche ${t}`);
+        for (const [t] of o.flaechenFarben) if (!flaechen.has(t)) fehler(tr`${o.id}: Flächenfarbe für unbekannte Fläche ${t}`);
         // Merkmal-Ids je Körper eindeutig; Flächen aktiver Merkmale ⊂ Tags (ein verwaistes ist nicht
         // abgezogen, seine Flächen gibt es gerade nicht); basis nur zusammen mit Merkmalen oder Magnettaschen
         const merkmalIds = new Set<string>();
         for (const m of o.merkmale ?? []) {
-          if (merkmalIds.has(m.id)) fehler(`${o.id}: Merkmal-Id doppelt: ${m.id}`);
+          if (merkmalIds.has(m.id)) fehler(tr`${o.id}: Merkmal-Id doppelt: ${m.id}`);
           merkmalIds.add(m.id);
-          if (!m.verwaist) for (const t of m.flaechen) if (!flaechen.has(t)) fehler(`${o.id}: Merkmal ${m.id} nennt unbekannte Fläche ${t}`);
+          if (!m.verwaist) for (const t of m.flaechen) if (!flaechen.has(t)) fehler(tr`${o.id}: Merkmal ${m.id} nennt unbekannte Fläche ${t}`);
         }
-        if (o.basis && !o.merkmale?.length && o.erzeuger?.art !== "magnet") fehler(`${o.id}: basis ohne Merkmale`); // Magnettaschen rechnen aus ihr neu
+        if (o.basis && !o.merkmale?.length && o.erzeuger?.art !== "magnet") fehler(tr`${o.id}: basis ohne Merkmale`); // Magnettaschen rechnen aus ihr neu
       }
       if (o.art === "koerper" || o.art === "netz") {
         const einlagenIds = new Set<string>();
         for (const e of o.einlagen ?? []) {
-          if (einlagenIds.has(e.id)) fehler(`${o.id}: Einlage-Id doppelt: ${e.id}`);
+          if (einlagenIds.has(e.id)) fehler(tr`${o.id}: Einlage-Id doppelt: ${e.id}`);
           einlagenIds.add(e.id);
         }
       }
@@ -878,35 +954,35 @@ export const ProjektSchema = z
       if ((o.art === "ebene" || o.art === "skizze") && o.bezug) {
         // Anzahl der Ziele je Art; ohne `verwaist` existieren die Ziele und tragen ihren Tag (Kante bei winkel)
         const b = o.bezug;
-        if (b.ziele.length !== EBENEN_BEZUG_ZIELE[b.art]) fehler(`${o.id}: Ebenen-Bezug „${b.art}“ braucht ${EBENEN_BEZUG_ZIELE[b.art]} Ziel(e)`);
+        if (b.ziele.length !== EBENEN_BEZUG_ZIELE[b.art]) fehler(tr`${o.id}: Ebenen-Bezug „${b.art}“ braucht ${EBENEN_BEZUG_ZIELE[b.art]} Ziel(e)`);
         if (!o.verwaist)
           b.ziele.forEach((z, i) => {
             const x = objekte.get(z.objekt);
-            if (z.objekt === o.id) return fehler(`${o.id}: Ebene folgt sich selbst`);
-            if (!x) return fehler(`${o.id}: Ebenen-Ziel ${z.objekt} fehlt`);
-            if (b.art === "ebene") return x.art !== "ebene" ? fehler(`${o.id}: Ebenen-Ziel ${z.objekt} ist keine Ebene`) : undefined;
+            if (z.objekt === o.id) return fehler(tr`${o.id}: Ebene folgt sich selbst`);
+            if (!x) return fehler(tr`${o.id}: Ebenen-Ziel ${z.objekt} fehlt`);
+            if (b.art === "ebene") return x.art !== "ebene" ? fehler(tr`${o.id}: Ebenen-Ziel ${z.objekt} ist keine Ebene`) : undefined;
             const kante = b.art === "winkel" && i === 0;
             const tags = x.art === "koerper" ? new Set(kante ? x.shape.kantenTags : x.shape.flaechenTags) : null;
-            if (!tags) fehler(`${o.id}: Ebenen-Ziel ${z.objekt} ist kein Körper`);
-            else if (z.tag === undefined || !tags.has(z.tag)) fehler(`${o.id}: ${kante ? "Kante" : "Fläche"} ${z.tag ?? "–"} gibt es an ${z.objekt} nicht`);
+            if (!tags) fehler(tr`${o.id}: Ebenen-Ziel ${z.objekt} ist kein Körper`);
+            else if (z.tag === undefined || !tags.has(z.tag)) fehler(tr`${o.id}: ${kante ? tr("Kante") : tr("Fläche")} ${z.tag ?? "–"} gibt es an ${z.objekt} nicht`);
           });
       }
       if (o.art === "mass") {
         const n = o.ziele.length;
-        if ((o.massArt === "radius" || o.massArt === "durchmesser" || o.massArt === "laenge") && (n !== 1 || o.ziele[0].tag === undefined)) fehler(`${o.id}: ${o.massArt} braucht genau eine Fläche oder Kante`);
-        if (o.massArt === "winkel" && (n !== 2 || o.ziele.some((z) => z.tag === undefined))) fehler(`${o.id}: Winkel braucht zwei Flächen oder Kanten`);
-        if (o.massArt === "winkel" && o.wert > 360) fehler(`${o.id}: Winkel über 360°`);
+        if ((o.massArt === "radius" || o.massArt === "durchmesser" || o.massArt === "laenge") && (n !== 1 || o.ziele[0].tag === undefined)) fehler(tr`${o.id}: ${o.massArt} braucht genau eine Fläche oder Kante`);
+        if (o.massArt === "winkel" && (n !== 2 || o.ziele.some((z) => z.tag === undefined))) fehler(tr`${o.id}: Winkel braucht zwei Flächen oder Kanten`);
+        if (o.massArt === "winkel" && o.wert > 360) fehler(tr`${o.id}: Winkel über 360°`);
         for (const z of o.ziele) {
-          if (z.objekt === o.id) fehler(`${o.id}: Maß zeigt auf sich selbst`);
+          if (z.objekt === o.id) fehler(tr`${o.id}: Maß zeigt auf sich selbst`);
           else {
             const ohne = massZielOhneBezug(z, objekte);
             if (ohne) fehler(`${o.id}: ${ohne}`);
           }
-          if (z.tag === undefined && z.punkt === undefined && o.massArt === "abstand" && n === 1) fehler(`${o.id}: Abstand ohne Bezug`);
+          if (z.tag === undefined && z.punkt === undefined && o.massArt === "abstand" && n === 1) fehler(tr`${o.id}: Abstand ohne Bezug`);
         }
       }
     }
-    for (const k of p.komponenten) for (const o of k.objekte) if (!objekte.has(o)) fehler(`Komponente ${k.id}: Objekt ${o} fehlt`);
+    for (const k of p.komponenten) for (const o of k.objekte) if (!objekte.has(o)) fehler(tr`Komponente ${k.id}: Objekt ${o} fehlt`);
     // Ebenen-Ketten ohne Kreis
     for (const o of p.objekte) {
       if (o.art !== "ebene") continue;
@@ -914,7 +990,7 @@ export const ProjektSchema = z
       for (let x = o; x?.art === "ebene" && x.bezug?.art === "ebene" && x.bezug.ziele[0]; ) {
         const n = x.bezug.ziele[0].objekt;
         if (gesehen.has(n)) {
-          fehler(`Ebenen im Kreis: ${o.id}`);
+          fehler(tr`Ebenen im Kreis: ${o.id}`);
           break;
         }
         gesehen.add(n);
@@ -935,7 +1011,7 @@ export const ProjektSchema = z
       while (offen.length) {
         const x = offen.pop()!;
         if (x === k.id) {
-          fehler(`Komponente ${k.id} enthält sich selbst`);
+          fehler(tr`Komponente ${k.id} enthält sich selbst`);
           break;
         }
         if (gesehen.has(x)) continue;
@@ -943,19 +1019,19 @@ export const ProjektSchema = z
         offen.push(...enthaelt(x));
       }
     }
-    for (const g of p.gruppen) if (g.eltern && !gruppen.has(g.eltern)) fehler(`Gruppe ${g.id}: Eltern ${g.eltern} fehlen`);
+    for (const g of p.gruppen) if (g.eltern && !gruppen.has(g.eltern)) fehler(tr`Gruppe ${g.id}: Eltern ${g.eltern} fehlen`);
     for (const g of p.gruppen) {
       const gesehen = new Set<string>();
       for (let x: z.infer<typeof Gruppe> | undefined = g; x?.eltern; x = gruppen.get(x.eltern)) {
         if (gesehen.has(x.id)) {
-          fehler(`Gruppen im Kreis: ${g.id}`);
+          fehler(tr`Gruppen im Kreis: ${g.id}`);
           break;
         }
         gesehen.add(x.id);
       }
     }
     const namen = p.variablen.map((v) => v.name);
-    if (new Set(namen).size !== namen.length) fehler("Variablenname doppelt");
+    if (new Set(namen).size !== namen.length) fehler(tr("Variablenname doppelt"));
   });
 export type Projekt = z.infer<typeof ProjektSchema>;
 
@@ -1028,9 +1104,9 @@ export function projektPruefen(roh: unknown): Projekt {
   if (zuNeu) throw new ProjektFehler(zuNeu);
   const r = ProjektSchema.safeParse(roh);
   if (r.success) return reihenfolgeWie(roh, r.data);
-  const erste = r.error.issues.slice(0, 5).map((i) => `${i.path.join(".") || "Projekt"}: ${i.message}`);
+  const erste = r.error.issues.slice(0, 5).map((i) => `${i.path.join(".") || tr("Projekt")}: ${i.message}`);
   const neuer = neuereAppText(roh, VERSION);
-  throw new ProjektFehler(`Projektdatei ist beschädigt oder zu neu:\n${erste.join("\n")}${neuer ? `\n${neuer}` : ""}`);
+  throw new ProjektFehler(tr`Projektdatei ist beschädigt oder zu neu:\n${erste.join("\n")}${neuer ? `\n${neuer}` : ""}`);
 }
 
 // ── Listen-Parameter als JSON-Text (Helfer für erzeuger/param.ts) ──
@@ -1040,16 +1116,16 @@ export function projektPruefen(roh: unknown): Projekt {
 export function kanonischesJson(wert: unknown): string {
   const norm = (x: unknown, tiefe: number): unknown => {
     if (typeof x === "number") {
-      if (!Number.isFinite(x)) throw new Error("Liste: Zahl ist nicht endlich");
+      if (!Number.isFinite(x)) throw new Error(tr("Liste: Zahl ist nicht endlich"));
       // Über den Dezimaltext runden, nicht x·1e6: das liefe bei großen Zahlen über (1e303 → null)
       // und wäre nahe 2^52 nicht mehr idempotent. toFixed rundet exakt; ab 1e21 bleibt die Zahl, wie sie ist.
       const r = Number(x.toFixed(6));
       return r === 0 ? 0 : r; // auch −0
     }
     if (x === null || typeof x === "string" || typeof x === "boolean") return x;
-    if (tiefe >= JSON_TIEFE) throw new Error("Liste: zu tief verschachtelt");
+    if (tiefe >= JSON_TIEFE) throw new Error(tr("Liste: zu tief verschachtelt"));
     if (Array.isArray(x)) return x.map((y) => (y === undefined ? null : norm(y, tiefe + 1))); // wie JSON.stringify
-    if (!schlichtesObjekt(x) || ![Object.prototype, null].includes(Object.getPrototypeOf(x))) throw new Error("Liste: kein JSON-Wert");
+    if (!schlichtesObjekt(x) || ![Object.prototype, null].includes(Object.getPrototypeOf(x))) throw new Error(tr("Liste: kein JSON-Wert"));
     return Object.fromEntries(
       Object.keys(x)
         .sort()
@@ -1060,9 +1136,9 @@ export function kanonischesJson(wert: unknown): string {
   return JSON.stringify(norm(wert, 0));
 }
 export function listenJson(wert: { v: number } & Record<string, unknown>): string {
-  if (!schlichtesObjekt(wert) || !Number.isInteger(wert.v) || wert.v < 1) throw new Error("Liste: Version v (ganze Zahl ≥ 1) fehlt");
+  if (!schlichtesObjekt(wert) || !Number.isInteger(wert.v) || wert.v < 1) throw new Error(tr("Liste: Version v (ganze Zahl ≥ 1) fehlt"));
   const t = kanonischesJson(wert);
-  if (!unterGrenze(t)) throw new Error(`Liste: über ${LISTEN_JSON_GRENZE / 1024} KB`);
+  if (!unterGrenze(t)) throw new Error(tr`Liste: über ${LISTEN_JSON_GRENZE / 1024} KB`);
   return t;
 }
 // Ist der Text eine Liste in kanonischer Form? (Prüfung beim Lesen; eine fremde Form lässt sich so erkennen)

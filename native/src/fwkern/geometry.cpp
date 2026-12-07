@@ -26,12 +26,19 @@
 #include <BRep_Builder.hxx>
 #include <TopoDS_Compound.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
+#include "loft.hpp"
 #include <BRepCheck_Analyzer.hxx>
 #include <Standard_Failure.hxx>
 #include <BRepFilletAPI_MakeChamfer.hxx>
 #include <BRepFilletAPI_MakeFillet.hxx>
+#include <BRepOffsetAPI_DraftAngle.hxx>
 #include <BRepOffsetAPI_MakeOffsetShape.hxx>
+#include <BRepOffsetAPI_MakePipeShell.hxx>
 #include <BRepOffsetAPI_MakeThickSolid.hxx>
+#include <HLRAlgo_Projector.hxx>
+#include <HLRBRep_Algo.hxx>
+#include <HLRBRep_HLRToShape.hxx>
+#include <BRepBuilderAPI_TransitionMode.hxx>
 #include <BRepOffset_MakeOffset.hxx>
 #include <BRepBuilderAPI_MakeSolid.hxx>
 #include <BRepLib.hxx>
@@ -54,6 +61,10 @@
 #include <GeomAPI_Interpolate.hxx>
 #include <Geom_BSplineCurve.hxx>
 #include <Geom_BezierCurve.hxx>
+#include <Geom_CylindricalSurface.hxx>
+#include <Geom2d_Line.hxx>
+#include <gp_Dir2d.hxx>
+#include <gp_Pnt2d.hxx>
 #include <TColgp_HArray1OfPnt.hxx>
 #include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
@@ -798,6 +809,163 @@ private:
 
 constexpr double offsetPerpendicular = 1e-9; // VERSATZ_SENKRECHT (protokoll.ts)
 constexpr double offsetInPlane = 1e-6;       // VERSATZ_LAGE (wasmkern.ts)
+
+// Liegt alles der Form in Solids (keine freie Fläche/Kante/Ecke außerhalb eines Solids)? Wie allesInSolids in wasmkern.ts.
+bool allInSolids(const TopoDS_Shape &shape) {
+  for (const auto &[art, ausser] : {std::pair{TopAbs_FACE, TopAbs_SOLID},
+                                    std::pair{TopAbs_EDGE, TopAbs_FACE},
+                                    std::pair{TopAbs_VERTEX, TopAbs_EDGE}}) {
+    TopExp_Explorer ex(shape, art, ausser);
+    if (ex.More())
+      return false;
+  }
+  return true;
+}
+
+// Rotationsminimierender Transport eines Vektors v von Einheits-Tangente tFrom nach tTo (Rodrigues, wie wasmkern.ts)
+gp_Vec transportVector(const gp_Vec &v, const gp_Vec &tFrom, const gp_Vec &tTo) {
+  const gp_Vec ax = tFrom.Crossed(tTo);
+  const double s = ax.Magnitude();
+  if (s < 1e-12)
+    return v;
+  const double c = tFrom.Dot(tTo);
+  const gp_Vec k = ax / s;
+  return v * c + k.Crossed(v) * s + k * (k.Dot(v) * (1.0 - c));
+}
+
+// Krümmungs-Faltungsprüfung für sweep (Zwilling von sweepKruemmungPruefen in wasmkern.ts)
+void checkSweepCurvature(const TopoDS_Wire &pathWire, const TopoDS_Wire &profileWire) {
+  std::vector<gp_Pnt> profPts;
+  for (TopExp_Explorer exP(profileWire, TopAbs_EDGE); exP.More(); exP.Next()) {
+    const TopoDS_Edge edge = TopoDS::Edge(exP.Current());
+    if (BRep_Tool::Degenerated(edge))
+      continue;
+    BRepAdaptor_Curve ad(edge);
+    const double u0 = ad.FirstParameter(), u1 = ad.LastParameter();
+    const int steps = ad.GetType() == GeomAbs_Line ? 4 : 32;
+    for (int j = 0; j < steps; ++j)
+      profPts.push_back(ad.Value(u0 + (u1 - u0) * j / steps));
+  }
+  if (profPts.empty())
+    return;
+  gp_XYZ cProf(0, 0, 0);
+  for (const auto &q : profPts)
+    cProf += q.XYZ();
+  cProf /= double(profPts.size());
+
+  struct Sample {
+    gp_Pnt pos;
+    gp_Vec tan, kVec;
+    bool curved;
+  };
+  std::vector<Sample> samples;
+  bool hasCurved = false;
+  for (TopExp_Explorer exW(pathWire, TopAbs_EDGE); exW.More(); exW.Next()) {
+    const TopoDS_Shape &raw = exW.Current();
+    const TopoDS_Edge edge = TopoDS::Edge(raw);
+    if (BRep_Tool::Degenerated(edge))
+      continue;
+    const double sign = raw.Orientation() == TopAbs_REVERSED ? -1.0 : 1.0;
+    BRepAdaptor_Curve ad(edge);
+    const double u0 = ad.FirstParameter(), u1 = ad.LastParameter();
+    const bool isLine = ad.GetType() == GeomAbs_Line;
+    const int n = isLine ? 1 : 16;
+    for (int j = 0; j <= n; ++j) {
+      const double frac = sign > 0 ? double(j) / n : 1.0 - double(j) / n;
+      gp_Pnt p;
+      gp_Vec d1, d2;
+      ad.D2(u0 + (u1 - u0) * frac, p, d1, d2);
+      const double l1 = d1.Magnitude();
+      if (l1 < 1e-12)
+        continue;
+      const gp_Vec tan = (d1 * sign) / l1;
+      const gp_Vec kVec = (d2 - tan * d2.Dot(tan)) / (l1 * l1);
+      const bool curved = !isLine && kVec.Magnitude() > 1e-9;
+      if (curved)
+        hasCurved = true;
+      samples.push_back({p, tan, kVec, curved});
+    }
+  }
+  if (!hasCurved || samples.empty())
+    return;
+
+  size_t ref = 0;
+  double bestD = std::numeric_limits<double>::infinity();
+  for (size_t i = 0; i < samples.size(); ++i) {
+    const double d = samples[i].pos.Distance(gp_Pnt(cProf));
+    if (d < bestD) {
+      bestD = d;
+      ref = i;
+    }
+  }
+  const gp_Pnt cRef = samples[ref].pos;
+  std::vector<gp_Vec> baseOffsets;
+  baseOffsets.reserve(profPts.size());
+  for (const auto &q : profPts)
+    baseOffsets.emplace_back(cRef, q);
+
+  auto checkDir = [&](int step) {
+    std::vector<gp_Vec> offsets = baseOffsets;
+    gp_Vec prevTan = samples[ref].tan;
+    for (int i = int(ref); i >= 0 && i < int(samples.size()); i += step) {
+      const auto &s = samples[size_t(i)];
+      if (size_t(i) != ref) {
+        for (auto &v : offsets)
+          v = transportVector(v, prevTan, s.tan);
+        prevTan = s.tan;
+      }
+      if (!s.curved)
+        continue;
+      for (const auto &dP : offsets) {
+        if (s.kVec.Dot(dP) >= 1.0 - 1e-4)
+          throw Error("geometrie_fehlgeschlagen",
+                      "Der Pfad ist für dieses Profil zu eng gekrümmt (Selbstüberschneidung).");
+      }
+    }
+  };
+  checkDir(1);
+  checkDir(-1);
+}
+
+// Historie für sweep: führt Profil-Teilformen über die Kopie zu MakePipeShell (Generated + Startkappe via FirstShape).
+class SweepHistorie : public BRepBuilderAPI_MakeShape {
+  BRepBuilderAPI_Copy &copy_;
+  BRepOffsetAPI_MakePipeShell &op_;
+  TopoDS_Shape profileFaceCopy_;
+  TopoDS_Shape firstFace_;
+  TopTools_ListOfShape firstList_, none_;
+  TopoDS_Shape image(const TopoDS_Shape &s) {
+    try {
+      return copy_.ModifiedShape(s);
+    } catch (const Standard_Failure &) {
+      return {};
+    }
+  }
+
+public:
+  SweepHistorie(BRepBuilderAPI_Copy &copy, BRepOffsetAPI_MakePipeShell &op,
+                const TopoDS_Shape &profileFaceCopy, const TopoDS_Shape &firstFace)
+      : copy_(copy), op_(op), profileFaceCopy_(profileFaceCopy), firstFace_(firstFace) {
+    if (!firstFace_.IsNull())
+      firstList_.Append(firstFace_);
+  }
+  const TopTools_ListOfShape &Generated(const TopoDS_Shape &s) override {
+    const auto img = image(s);
+    return img.IsNull() ? none_ : op_.Generated(img);
+  }
+  const TopTools_ListOfShape &Modified(const TopoDS_Shape &s) override {
+    if (!firstFace_.IsNull() && !profileFaceCopy_.IsNull()) {
+      const auto img = image(s);
+      if (!img.IsNull() && img.IsSame(profileFaceCopy_))
+        return firstList_;
+    }
+    return none_;
+  }
+  Standard_Boolean IsDeleted(const TopoDS_Shape &s) override {
+    const auto img = image(s);
+    return img.IsNull() || op_.IsDeleted(img);
+  }
+};
 } // namespace
 
 Json Kernel::geometry(const std::string &art, const Json &data) {
@@ -1072,6 +1240,59 @@ Json Kernel::geometry(const std::string &art, const Json &data) {
     return {{"koerper", result}, {"historie", history}};
   }
 
+  if (art == "loft") {
+    // Zwilling von op_loft (WASM, loft-oc.js): gleiche Prüfungen und Meldungen, Ergebnis ohne Historie.
+    const Json solidValue = data.value("solid", Json(true));
+    const Json ruledValue = data.value("ruled", Json(false));
+    const Json glaettenValue = data.value("glaetten", Json(false));
+    if (!solidValue.is_boolean() || !ruledValue.is_boolean() || !glaettenValue.is_boolean())
+      throw Error("ungueltige_eingabe", "solid, ruled und glaetten müssen true oder false sein.");
+    const auto vec3 = [](const Json &v) {
+      std::array<double, 3> r{std::nan(""), std::nan(""), std::nan("")};
+      if (v.is_array() && v.size() == 3)
+        for (int i = 0; i < 3; ++i)
+          if (v[i].is_number()) r[i] = v[i].get<double>();
+      return r;
+    };
+    std::vector<Querschnitt> schnitte;
+    const Json &liste = data.value("querschnitte", Json());
+    if (!liste.is_array()) throw Error("ungueltige_eingabe", "'querschnitte' muss ein Array sein.");
+    for (const Json &q : liste) {
+      Querschnitt s;
+      const std::string qArt = q.is_object() && q.value("art", Json()).is_string() ? q.at("art").get<std::string>() : "";
+      if (qArt == "spline") {
+        s.art = Querschnitt::Spline;
+        if (q.value("punkte", Json()).is_array())
+          for (const Json &p : q.at("punkte")) s.punkte.push_back(vec3(p));
+      } else {
+        s.art = Querschnitt::Ellipse;
+        s.mitte = vec3(q.value("mitte", Json()));
+        s.normale = vec3(q.value("normale", Json()));
+        s.xAchse = vec3(q.value("xAchse", Json()));
+        s.a = q.value("a", Json()).is_number() ? q.at("a").get<double>() : std::nan("");
+        s.b = q.value("b", Json()).is_number() ? q.at("b").get<double>() : std::nan("");
+        if (qArt != "ellipse") s.art = static_cast<Querschnitt::Art>(-1); // unbekannte Art → Meldung aus loftBauenEx
+      }
+      schnitte.push_back(std::move(s));
+    }
+    LoftOptionen opt;
+    opt.solid = solidValue.get<bool>();
+    opt.ruled = ruledValue.get<bool>();
+    opt.glatt = glaettenValue.get<bool>();
+    std::string fehlerText;
+    LoftInfo info;
+    TopoDS_Shape form = loftBauenEx(schnitte, opt, fehlerText, &info);
+    if (!fehlerText.empty() || form.IsNull())
+      throw Error("ungueltige_eingabe", fehlerText.empty() ? "Loft fehlgeschlagen." : fehlerText);
+    if (!info.gueltig) {
+      std::string text;
+      for (const auto &h : info.hinweise) text += (text.empty() ? "" : " ") + h;
+      throw Error("geometrie_fehlgeschlagen", text.empty() ? "Der Loft ist ungültig." : text);
+    }
+    Json hinweise = Json::array();
+    for (const auto &h : info.hinweise) hinweise.push_back(h);
+    return {{"koerper", add(form)}, {"volumen", info.hatVolumen ? Json(info.volumen) : Json()}, {"hinweise", hinweise}};
+  }
   if (art == "drehen") {
     const Json angleValue = data.value("winkel", Json(360));
     const Json startValue = data.value("start", Json(0));
@@ -1318,7 +1539,8 @@ Json Kernel::geometry(const std::string &art, const Json &data) {
 
   if (art == "rundung" || art == "fase") {
     const Id handle = handleId(data.at("koerper"));
-    const auto &shape = get(handle).shape;
+    const auto &entry = get(handle);
+    const auto &shape = entry.shape;
     const auto tags = tagIds(data.at("kanten"));
     if (tags.empty())
       throw Error("ungueltige_eingabe", "Es wurden keine Kanten ausgewählt.");
@@ -1331,6 +1553,88 @@ Json Kernel::geometry(const std::string &art, const Json &data) {
           throw Error("nicht_gefunden", "Der Kantentag wurde nicht gefunden.");
         edges.push_back(TopoDS::Edge(edge));
       }
+    // Parameter vorab prüfen (identisch zu WASM wasmkern.ts)
+    double r = 0, r2 = 0;
+    bool hatR2 = false;
+    double width = 0, width2 = 0, angleDeg = 0;
+    bool hatWidth2 = false, hatAngle = false, hatFlaeche = false;
+    Id flaecheTag = 0;
+    TopoDS_Face refFace;
+    if (art == "rundung") {
+      r = number(data, "radius", true);
+      if (data.contains("radius2") && !data.at("radius2").is_null()) {
+        if (!data.at("radius2").is_number())
+          throw Error("ungueltige_eingabe", "Der Endradius muss größer als 0 sein");
+        r2 = data.at("radius2").get<double>();
+        if (!std::isfinite(r2) || !(r2 > 0))
+          throw Error("ungueltige_eingabe", "Der Endradius muss größer als 0 sein");
+        hatR2 = std::abs(r2 - r) > 1e-12;
+      }
+    } else {
+      width = number(data, "breite", true);
+      if (data.contains("breite2") && !data.at("breite2").is_null()) {
+        if (!data.at("breite2").is_number())
+          throw Error("ungueltige_eingabe", "Die zweite Breite muss größer als 0 sein");
+        width2 = data.at("breite2").get<double>();
+        if (!std::isfinite(width2) || !(width2 > 0))
+          throw Error("ungueltige_eingabe", "Die zweite Breite muss größer als 0 sein");
+        hatWidth2 = true;
+      }
+      if (data.contains("winkel") && !data.at("winkel").is_null()) {
+        if (!data.at("winkel").is_number())
+          throw Error("ungueltige_eingabe", "Der Fasenwinkel muss zwischen 0° und 90° liegen");
+        angleDeg = data.at("winkel").get<double>();
+        if (!std::isfinite(angleDeg) || !(angleDeg > 0 && angleDeg < 90))
+          throw Error("ungueltige_eingabe", "Der Fasenwinkel muss zwischen 0° und 90° liegen");
+        hatAngle = true;
+      }
+      if (hatWidth2 && hatAngle)
+        throw Error("ungueltige_eingabe", "Entweder zweite Breite oder Winkel angeben, nicht beides");
+      if (data.contains("flaeche") && !data.at("flaeche").is_null()) {
+        flaecheTag = tagId(data.at("flaeche"));
+        auto f = tagged(handle, flaecheTag);
+        if (f.ShapeType() != TopAbs_FACE)
+          throw Error("ungueltige_eingabe", "Der Bezugs-Tag ist keine Fläche");
+        refFace = TopoDS::Face(f);
+        hatFlaeche = true;
+      }
+    }
+    const bool asymFase = art == "fase" && (hatAngle || (hatWidth2 && (std::abs(width2 - width) > 1e-12 || hatFlaeche)));
+    std::vector<TopoDS_Face> edgeFaces;
+    if (asymFase) {
+      edgeFaces.reserve(edges.size());
+      for (const auto &edge : edges) {
+        bool gefunden = false;
+        Id bestTag = 0;
+        TopoDS_Face bestFace;
+        for (int i = 1; i <= entry.faces.Extent(); ++i) {
+          const TopoDS_Shape &fs = entry.faces.FindKey(i);
+          bool grenzt = false;
+          for (TopExp_Explorer ex(fs, TopAbs_EDGE); ex.More(); ex.Next()) {
+            if (ex.Current().IsSame(edge)) {
+              grenzt = true;
+              break;
+            }
+          }
+          if (!grenzt) continue;
+          const Id fTag = entry.faceTags[static_cast<size_t>(i - 1)];
+          if (hatFlaeche) {
+            if (fTag == flaecheTag) {
+              bestFace = TopoDS::Face(fs);
+              gefunden = true;
+              break;
+            }
+          } else if (!gefunden || fTag < bestTag) {
+            bestTag = fTag;
+            bestFace = TopoDS::Face(fs);
+            gefunden = true;
+          }
+        }
+        if (!gefunden)
+          throw Error("ungueltige_eingabe", hatFlaeche ? "Die Bezugsfläche grenzt nicht an jede gewählte Kante" : "Zu einer gewählten Kante wurde keine angrenzende Fläche gefunden");
+        edgeFaces.push_back(bestFace);
+      }
+    }
     // Gerechnet wird auf einer Kopie (mit Geometrie): OpenCascade schreibt beim Runden und Fasen in Teilformen der
     // Eingabe (Kurven auf der Fläche an einer Naht) – auch wenn das Ergebnis danach verworfen wird. Der Ausgangskörper
     // wäre sonst still verändert (gemessen: Volumen 465,8 → 331,7 nach einer abgelehnten Fase; wie WASM).
@@ -1339,15 +1643,28 @@ Json Kernel::geometry(const std::string &art, const Json &data) {
     std::unique_ptr<BRepBuilderAPI_MakeShape> op;
     if (art == "rundung") {
       auto fillet = std::make_unique<BRepFilletAPI_MakeFillet>(work);
-      double r = number(data, "radius", true);
-      for (const auto &edge : edges)
-        fillet->Add(r, TopoDS::Edge(copy.ModifiedShape(edge)));
+      for (const auto &edge : edges) {
+        const auto workEdge = TopoDS::Edge(copy.ModifiedShape(edge));
+        if (hatR2)
+          fillet->Add(r, r2, workEdge);
+        else
+          fillet->Add(r, workEdge);
+      }
       op = std::move(fillet);
     } else {
       auto chamfer = std::make_unique<BRepFilletAPI_MakeChamfer>(work);
-      double width = number(data, "breite", true);
-      for (const auto &edge : edges)
-        chamfer->Add(width, TopoDS::Edge(copy.ModifiedShape(edge)));
+      for (size_t i = 0; i < edges.size(); ++i) {
+        const auto workEdge = TopoDS::Edge(copy.ModifiedShape(edges[i]));
+        if (asymFase) {
+          const auto workFace = TopoDS::Face(copy.ModifiedShape(edgeFaces[i]));
+          if (hatAngle)
+            chamfer->AddDA(width, angleDeg * (M_PI / 180.0), workEdge, workFace);
+          else
+            chamfer->Add(width, width2, workEdge, workFace);
+        } else {
+          chamfer->Add(width, workEdge);
+        }
+      }
       op = std::move(chamfer);
     }
     op->Build(progress());
@@ -1741,6 +2058,540 @@ Json Kernel::geometry(const std::string &art, const Json &data) {
     Json history;
     Id result = add(op.Shape(), {{handle, &op}}, &history, false, true); // oben geprüft
     return {{"koerper", result}, {"historie", history}};
+  }
+
+  // Teilen (BRepAlgoAPI_Splitter an unendlicher Ebene) – Zwilling von op_teilen in wasmkern.ts
+  if (art == "teilen") {
+    if (!data.contains("ebene") || !data.at("ebene").is_object())
+      throw Error("ungueltige_eingabe",
+                  "Die Schnittebene braucht Punkt und Normale aus je drei endlichen Zahlen.");
+    const auto &ebene = data.at("ebene");
+    const gp_Pnt p0 = point(ebene.at("punkt"));
+    const gp_Dir nDir = direction(ebene.at("normale"));
+    const gp_Vec n(nDir);
+    const Id handle = handleId(data.at("koerper"));
+    const auto &origShape = get(handle).shape;
+    BRepBuilderAPI_Copy copy(origShape, false, false);
+    const TopoDS_Shape quelle = copy.Shape();
+
+    if (!TopExp_Explorer(quelle, TopAbs_SOLID).More())
+      throw Error("ungueltige_eingabe", "Teilen braucht einen Volumenkörper.");
+
+    Bnd_Box box;
+    BRepBndLib::Add(quelle, box, false);
+    if (box.IsVoid())
+      throw Error("ungueltige_eingabe", "Teilen braucht einen Volumenkörper.");
+    double x0, y0, z0, x1, y1, z1;
+    box.Get(x0, y0, z0, x1, y1, z1);
+    double eckeMin = std::numeric_limits<double>::infinity(), eckeMax = -eckeMin;
+    for (double x : {x0, x1})
+      for (double y : {y0, y1})
+        for (double z : {z0, z1}) {
+          const double d = gp_Vec(p0, gp_Pnt(x, y, z)).Dot(n);
+          eckeMin = std::min(eckeMin, d);
+          eckeMax = std::max(eckeMax, d);
+        }
+    if (eckeMax <= 1e-5 || eckeMin >= -1e-5)
+      throw Error("ungueltige_eingabe",
+                  "Die Schnittebene schneidet den Körper nicht in zwei Seiten.");
+
+    const gp_Pnt mitte((x0 + x1) * 0.5, (y0 + y1) * 0.5, (z0 + z1) * 0.5);
+    const double diag = std::hypot(x1 - x0, y1 - y0, z1 - z0);
+    const double halb = mitte.Distance(p0) + diag * 2.0 + 10.0;
+    BRepBuilderAPI_MakeFace werkzeug(gp_Pln(p0, nDir), -halb, halb, -halb, halb);
+    done(werkzeug);
+
+    TopTools_ListOfShape args, tools;
+    args.Append(quelle);
+    tools.Append(werkzeug.Face());
+    BRepAlgoAPI_Splitter teiler;
+    teiler.SetArguments(args);
+    teiler.SetTools(tools);
+    teiler.SetNonDestructive(true);
+    teiler.SetToFillHistory(true);
+    teiler.SetFuzzyValue(1e-6);
+    teiler.Build(progress());
+    checkCancelled();
+    if (teiler.HasErrors())
+      throw Error("geometrie_fehlgeschlagen",
+                  "Der Körper ließ sich an dieser Ebene nicht teilen.");
+
+    struct TeilSolid {
+      TopoDS_Shape shape;
+      std::string seite;
+      gp_Pnt schwerpunkt;
+    };
+    std::vector<TeilSolid> stuecke;
+    for (TopExp_Explorer exS(teiler.Shape(), TopAbs_SOLID); exS.More(); exS.Next()) {
+      const TopoDS_Shape s = TopoDS::Solid(exS.Current());
+      GProp_GProps props;
+      BRepGProp::VolumeProperties(s, props);
+      if (!(props.Mass() > 1e-9))
+        continue;
+      const gp_Pnt sp = props.CentreOfMass();
+      double dMin = std::numeric_limits<double>::infinity(), dMax = -dMin;
+      for (TopExp_Explorer exV(s, TopAbs_VERTEX); exV.More(); exV.Next()) {
+        const gp_Pnt p = BRep_Tool::Pnt(TopoDS::Vertex(exV.Current()));
+        const double d = gp_Vec(p0, p).Dot(n);
+        dMin = std::min(dMin, d);
+        dMax = std::max(dMax, d);
+      }
+      const double spD = gp_Vec(p0, sp).Dot(n);
+      const std::string seite = (dMax > 1e-5 && dMin >= -1e-4)
+                                    ? "oben"
+                                    : (dMin < -1e-5 && dMax <= 1e-4)
+                                          ? "unten"
+                                          : (spD >= 0 ? "oben" : "unten");
+      stuecke.push_back({s, seite, sp});
+    }
+    const bool hatUnten = std::any_of(stuecke.begin(), stuecke.end(),
+                                      [](const auto &x) { return x.seite == "unten"; });
+    const bool hatOben = std::any_of(stuecke.begin(), stuecke.end(),
+                                     [](const auto &x) { return x.seite == "oben"; });
+    if (!hatUnten || !hatOben)
+      throw Error("ungueltige_eingabe",
+                  "Die Schnittebene schneidet den Körper nicht in zwei Seiten.");
+
+    std::sort(stuecke.begin(), stuecke.end(), [](const TeilSolid &a, const TeilSolid &b) {
+      if (a.seite != b.seite)
+        return a.seite == "unten";
+      const double ax[3] = {a.schwerpunkt.X(), a.schwerpunkt.Y(), a.schwerpunkt.Z()};
+      const double bx[3] = {b.schwerpunkt.X(), b.schwerpunkt.Y(), b.schwerpunkt.Z()};
+      for (int i = 0; i < 3; ++i)
+        if (std::abs(ax[i] - bx[i]) > 1e-5)
+          return ax[i] < bx[i];
+      return false;
+    });
+
+    for (const auto &st : stuecke)
+      valid(st.shape);
+
+    KopieHistorie historie(copy, teiler);
+    std::set<Id> reserved;
+    Json koerperIds = Json::array(), seiten = Json::array(), historien = Json::array();
+    for (const auto &st : stuecke) {
+      Json h;
+      const Id id = add(st.shape, {{handle, &historie}}, &h, false, true, &reserved);
+      koerperIds.push_back(id);
+      seiten.push_back(st.seite);
+      historien.push_back(std::move(h));
+    }
+    return {{"koerper", koerperIds}, {"seiten", seiten}, {"historien", historien}};
+  }
+
+  // Sweep (BRepOffsetAPI_MakePipeShell, CorrectedFrenet) – Zwilling von op_sweep in wasmkern.ts
+  if (art == "sweep") {
+    const Json eckenVal = data.value("ecken", Json("eckig"));
+    if (!eckenVal.is_string() || (eckenVal != "eckig" && eckenVal != "rund"))
+      throw Error("ungueltige_eingabe", "ecken muss „eckig“ oder „rund“ sein.");
+    const bool rund = eckenVal == "rund";
+    std::vector<Id> pfadIds = {handleId(data.at("pfad"))};
+    if (data.contains("pfadKurven")) {
+      if (!data.at("pfadKurven").is_array())
+        throw Error("ungueltige_eingabe", "pfadKurven muss eine Liste von Handles sein.");
+      for (Id h : handleIds(data.at("pfadKurven")))
+        pfadIds.push_back(h);
+    }
+    const Id profilId = handleId(data.at("profil"));
+    const auto &profilEntry = get(profilId);
+    for (Id h : pfadIds)
+      get(h);
+
+    TopoDS_Compound alle;
+    BRep_Builder verbund;
+    verbund.MakeCompound(alle);
+    verbund.Add(alle, profilEntry.shape);
+    for (Id h : pfadIds)
+      verbund.Add(alle, get(h).shape);
+    BRepBuilderAPI_Copy copy(alle, false, false);
+
+    // 1. Pfad-Draht aus allen Pfad-Kanten zusammensetzen
+    TopTools_ListOfShape kanten;
+    for (Id h : pfadIds) {
+      const TopoDS_Shape sf = copy.ModifiedShape(get(h).shape);
+      if (sf.ShapeType() != TopAbs_WIRE && sf.ShapeType() != TopAbs_EDGE)
+        throw Error("ungueltige_eingabe",
+                    "Sweep braucht eine Kurve oder einen Linienzug als Pfad.");
+      for (TopExp_Explorer ex(sf, TopAbs_EDGE); ex.More(); ex.Next())
+        kanten.Append(ex.Current());
+    }
+    if (kanten.IsEmpty())
+      throw Error("ungueltige_eingabe", "Der Pfad enthält keine Kurve.");
+    BRepBuilderAPI_MakeWire drahtBau;
+    drahtBau.Add(kanten);
+    if (!drahtBau.IsDone())
+      throw Error("ungueltige_eingabe", "Der Pfad ist nicht zusammenhängend oder ungültig.");
+    const TopoDS_Wire pfadDraht = drahtBau.Wire();
+    GProp_GProps pfadProps;
+    BRepGProp::LinearProperties(pfadDraht, pfadProps);
+    if (!BRepCheck_Analyzer(pfadDraht).IsValid() || !(pfadProps.Mass() > 1e-6))
+      throw Error("ungueltige_eingabe", "Der Pfad ist nicht zusammenhängend oder ungültig.");
+
+    // 2. Profil-Fläche prüfen und Außen-/Innenringe extrahieren
+    const TopoDS_Shape pRoh = copy.ModifiedShape(profilEntry.shape);
+    const TopAbs_ShapeEnum pTyp = pRoh.ShapeType();
+    TopoDS_Face flaeche;
+    if (pTyp == TopAbs_FACE)
+      flaeche = TopoDS::Face(pRoh);
+    else if ((pTyp == TopAbs_WIRE || pTyp == TopAbs_EDGE) && BRep_Tool::IsClosed(pRoh)) {
+      TopoDS_Wire w;
+      if (pTyp == TopAbs_WIRE)
+        w = TopoDS::Wire(pRoh);
+      else {
+        BRepBuilderAPI_MakeWire mw(TopoDS::Edge(pRoh));
+        if (!mw.IsDone())
+          throw Error("ungueltige_eingabe",
+                      "Sweep braucht eine geschlossene ebene Fläche oder Kurve als Profil.");
+        w = mw.Wire();
+      }
+      BRepBuilderAPI_MakeFace fb(w, true);
+      if (!fb.IsDone())
+        throw Error("ungueltige_eingabe", "Das Profil liegt nicht in einer Ebene.");
+      flaeche = fb.Face();
+    } else
+      throw Error("ungueltige_eingabe",
+                  "Sweep braucht eine geschlossene ebene Fläche oder Kurve als Profil.");
+
+    BRepAdaptor_Surface surface(flaeche, true);
+    if (surface.GetType() != GeomAbs_Plane)
+      throw Error("ungueltige_eingabe", "Das Profil muss eben sein.");
+    if (!BRepCheck_Analyzer(flaeche).IsValid())
+      throw Error("ungueltige_eingabe",
+                  "Das Profil überschneidet sich selbst oder ist keine gültige ebene Fläche.");
+
+    const TopoDS_Wire aussen = BRepTools::OuterWire(flaeche);
+    std::vector<TopoDS_Wire> innen;
+    for (TopExp_Explorer exW(flaeche, TopAbs_WIRE); exW.More(); exW.Next()) {
+      const TopoDS_Wire w = TopoDS::Wire(exW.Current());
+      if (!w.IsSame(aussen))
+        innen.push_back(w);
+    }
+
+    // 3. Krümmungs-Faltungsprüfung am Außenring
+    checkSweepCurvature(pfadDraht, aussen);
+
+    const bool pfadGeschlossen = BRep_Tool::IsClosed(pfadDraht);
+    const BRepBuilderAPI_TransitionMode uebergang =
+        rund ? BRepBuilderAPI_RoundCorner : BRepBuilderAPI_RightCorner;
+
+    auto einzelSweep = [&](const TopoDS_Wire &draht, bool mitHistorie, Json *outHist) -> Id {
+      BRepOffsetAPI_MakePipeShell ps(pfadDraht);
+      ps.SetMode(Standard_True);
+      ps.SetTransitionMode(uebergang);
+      ps.Add(draht, Standard_False, Standard_False);
+      ps.Build(progress());
+      checkCancelled();
+      if (!ps.IsDone() || !ps.MakeSolid())
+        throw Error("geometrie_fehlgeschlagen",
+                    "Sweep konnte keinen geschlossenen Körper bilden.");
+      const TopoDS_Shape roh = ps.Shape();
+      GProp_GProps props;
+      BRepGProp::VolumeProperties(roh, props);
+      if (!TopExp_Explorer(roh, TopAbs_SOLID).More() || !allInSolids(roh) ||
+          !BRepCheck_Analyzer(roh).IsValid() || !(props.Mass() > 1e-9))
+        throw Error("geometrie_fehlgeschlagen",
+                    "Sweep hat keinen gültigen Körper erzeugt.");
+      if (!mitHistorie)
+        return add(roh, {}, nullptr, false, true);
+      TopoDS_Shape firstFace;
+      if (pTyp == TopAbs_FACE && !pfadGeschlossen) {
+        const TopoDS_Shape fs = ps.FirstShape();
+        if (!fs.IsNull() && fs.ShapeType() == TopAbs_FACE)
+          firstFace = fs;
+      }
+      SweepHistorie swHist(copy, ps, pTyp == TopAbs_FACE ? TopoDS_Shape(flaeche) : TopoDS_Shape(),
+                           firstFace);
+      return add(roh, {{profilId, &swHist}}, outHist, false, true);
+    };
+
+    Json aussenHist;
+    const Id aussenId = einzelSweep(aussen, true, &aussenHist);
+    if (innen.empty())
+      return {{"koerper", aussenId}, {"historie", aussenHist}};
+
+    std::vector<Id> innenIds;
+    std::set<Id> innenTags;
+    try {
+      for (const auto &w : innen) {
+        const Id hid = einzelSweep(w, false, nullptr);
+        innenIds.push_back(hid);
+        const auto &ei = get(hid);
+        innenTags.insert(ei.faceTags.begin(), ei.faceTags.end());
+        innenTags.insert(ei.edgeTags.begin(), ei.edgeTags.end());
+      }
+      std::vector<Id> aussenTags = get(aussenId).faceTags;
+      const auto &aussenEdges = get(aussenId).edgeTags;
+      aussenTags.insert(aussenTags.end(), aussenEdges.begin(), aussenEdges.end());
+      Json out = booleanOperation("abziehen", aussenId, innenIds);
+      out["historie"] = withoutIntermediate(
+          compose(aussenHist, out.at("historie"), aussenTags), innenTags);
+      entries.erase(aussenId);
+      for (Id hid : innenIds)
+        entries.erase(hid);
+      return out;
+    } catch (...) {
+      entries.erase(aussenId);
+      for (Id hid : innenIds)
+        entries.erase(hid);
+      throw;
+    }
+  }
+
+  // Entformungsschräge (BRepOffsetAPI_DraftAngle) – Zwilling von op_entformen in wasmkern.ts
+  if (art == "entformen") {
+    const Id handle = handleId(data.at("koerper"));
+    if (!data.contains("flaechen") || !data.at("flaechen").is_array() ||
+        data.at("flaechen").empty())
+      throw Error("ungueltige_eingabe",
+                  "Mindestens eine Fläche zum Neigen wählen");
+    const auto &wv = data.at("winkel");
+    if (!wv.is_number() || !std::isfinite(wv.get<double>()) ||
+        std::abs(wv.get<double>()) < 1e-3 || std::abs(wv.get<double>()) > 85.0)
+      throw Error("ungueltige_eingabe",
+                  "Der Winkel muss zwischen −85° und 85° liegen (nicht 0°)");
+    const double rad = wv.get<double>() * M_PI / 180.0;
+    const gp_Dir pull = direction(data.at("richtung"));
+    if (!data.contains("ebene") || !data.at("ebene").is_object())
+      throw Error("ungueltige_eingabe",
+                  "Die Neutralebene braucht Punkt und Normale.");
+    const gp_Pln pln(point(data.at("ebene").at("punkt")),
+                     direction(data.at("ebene").at("normale")));
+    const auto &origShape = get(handle).shape;
+    BRepBuilderAPI_Copy copy(origShape, false, false);
+    const TopoDS_Shape quelle = copy.Shape();
+    BRepOffsetAPI_DraftAngle op(quelle);
+    std::set<Id> gesehen;
+    for (Id tag : tagIds(data.at("flaechen"))) {
+      if (!gesehen.insert(tag).second)
+        continue;
+      auto fOrig = tagged(handle, tag);
+      if (fOrig.ShapeType() != TopAbs_FACE)
+        throw Error("ungueltige_eingabe",
+                    "Tag " + std::to_string(tag) + " ist keine Fläche");
+      const TopoDS_Shape fKopie = copy.ModifiedShape(fOrig);
+      op.Add(TopoDS::Face(fKopie), pull, rad, pln, Standard_True);
+      if (!op.AddDone())
+        throw Error("geometrie_fehlgeschlagen",
+                    "Diese Fläche lässt sich nicht in dieser Richtung neigen");
+    }
+    op.Build(progress());
+    checkCancelled();
+    if (!op.IsDone())
+      throw Error("geometrie_fehlgeschlagen",
+                  "Entformungsschräge ist fehlgeschlagen – Winkel kleiner wählen");
+    BRepCheck_Analyzer check(op.Shape());
+    GProp_GProps props;
+    BRepGProp::VolumeProperties(op.Shape(), props);
+    if (!check.IsValid() || !(props.Mass() > 1e-9))
+      throw Error("geometrie_fehlgeschlagen",
+                  "Entformungsschräge ergibt keinen gültigen Körper – Winkel kleiner wählen");
+    struct DraftHistory : BRepBuilderAPI_MakeShape {
+      BRepBuilderAPI_Copy *cp;
+      BRepOffsetAPI_DraftAngle *da;
+      DraftHistory(BRepBuilderAPI_Copy *c, BRepOffsetAPI_DraftAngle *d) : cp(c), da(d) {}
+      const TopTools_ListOfShape &Modified(const TopoDS_Shape &S) override {
+        return da->Modified(cp->ModifiedShape(S));
+      }
+      const TopTools_ListOfShape &Generated(const TopoDS_Shape &S) override {
+        return da->Generated(cp->ModifiedShape(S));
+      }
+      Standard_Boolean IsDeleted(const TopoDS_Shape &S) override {
+        return da->IsDeleted(cp->ModifiedShape(S));
+      }
+    };
+    DraftHistory hist(&copy, &op);
+    Json history;
+    Id result = add(op.Shape(), {{handle, &hist}}, &history, false, true);
+    return {{"koerper", result}, {"historie", history}};
+  }
+
+  // Technische 2D-Projektion mit HLR (HLRBRep_Algo) – Zwilling von op_projektion2d in wasmkern.ts
+  if (art == "projektion2d") {
+    if (!data.contains("handles") || !data.at("handles").is_array() ||
+        data.at("handles").empty())
+      throw Error("ungueltige_eingabe",
+                  "Mindestens ein Körper für die 2D-Projektion erforderlich");
+    const auto handles = handleIds(data.at("handles"));
+    const bool hatMat = data.contains("matrizen") && !data.at("matrizen").is_null();
+    if (hatMat && (!data.at("matrizen").is_array() ||
+                   data.at("matrizen").size() != handles.size()))
+      throw Error("ungueltige_eingabe",
+                  "Anzahl der Matrizen muss der Anzahl der Körper entsprechen");
+    const gp_Vec nVec(direction(data.at("richtung")));
+    const gp_Vec obenRoh = vector(data.at("oben"));
+    gp_Vec hoch = obenRoh - nVec * obenRoh.Dot(nVec);
+    if (hoch.Magnitude() <= 1e-9)
+      throw Error("ungueltige_eingabe", "Blickrichtung und Oben dürfen nicht parallel sein.");
+    hoch.Normalize();
+    const gp_Vec rechts = hoch.Crossed(nVec);
+    const bool mitVerdeckt = !data.contains("verdeckt") || data.at("verdeckt").get<bool>();
+
+    Handle(HLRBRep_Algo) hlr = new HLRBRep_Algo();
+    for (size_t i = 0; i < handles.size(); i++) {
+      BRepBuilderAPI_Copy copy(get(handles[i]).shape, false, false);
+      TopoDS_Shape s = copy.Shape();
+      if (hatMat) {
+        BRepBuilderAPI_Transform tr(s, transform(data.at("matrizen").at(i)), true);
+        done(tr);
+        s = tr.Shape();
+      }
+      hlr->Add(s, 0);
+    }
+    gp_Ax2 ax2(gp_Pnt(0, 0, 0), gp_Dir(nVec), gp_Dir(rechts));
+    hlr->Projector(HLRAlgo_Projector(ax2));
+    hlr->Update();
+    hlr->Hide();
+    checkCancelled();
+    HLRBRep_HLRToShape zuForm(hlr);
+    auto lesen = [](const TopoDS_Shape &comp, Json &ziel) {
+      if (comp.IsNull())
+        return;
+      for (TopExp_Explorer exp(comp, TopAbs_EDGE); exp.More(); exp.Next()) {
+        TopoDS_Edge edge = TopoDS::Edge(exp.Current());
+        try {
+          BRepLib::BuildCurve3d(edge, 1e-5, GeomAbs_C1, 14, 10000);
+          BRepAdaptor_Curve curve(edge);
+          const double u0 = curve.FirstParameter(), u1 = curve.LastParameter();
+          if (!std::isfinite(u0) || !std::isfinite(u1) || std::abs(u1 - u0) <= 1e-9)
+            continue;
+          const GeomAbs_CurveType typ = curve.GetType();
+          int schritte = 32;
+          if (typ == GeomAbs_Line)
+            schritte = 1;
+          else if (typ == GeomAbs_Circle)
+            schritte = std::max(16, std::min(96, static_cast<int>(std::ceil(std::abs(u1 - u0) / (M_PI / 24.0)))));
+          Json pts = Json::array();
+          for (int k = 0; k <= schritte; k++) {
+            const gp_Pnt p = curve.Value(u0 + ((u1 - u0) * k) / schritte);
+            pts.push_back(Json::array({p.X(), p.Y()}));
+          }
+          if (pts.size() >= 2) {
+            const double dx = pts.back()[0].get<double>() - pts.front()[0].get<double>();
+            const double dy = pts.back()[1].get<double>() - pts.front()[1].get<double>();
+            if (pts.size() > 2 || std::hypot(dx, dy) > 1e-5)
+              ziel.push_back(std::move(pts));
+          }
+        } catch (...) {
+          // entartete Projektionskante überspringen
+        }
+      }
+    };
+    Json sichtbar = Json::array();
+    Json verdeckt = Json::array();
+    lesen(zuForm.VCompound(), sichtbar);
+    lesen(zuForm.OutLineVCompound(), sichtbar);
+    lesen(zuForm.Rg1LineVCompound(), sichtbar);
+    if (mitVerdeckt) {
+      lesen(zuForm.HCompound(), verdeckt);
+      lesen(zuForm.OutLineHCompound(), verdeckt);
+    }
+    return {{"sichtbar", sichtbar}, {"verdeckt", verdeckt}};
+  }
+
+  // Echtes helikales 3D-ISO-60°-Gewinde – Zwilling von op_gewinde in wasmkern.ts
+  if (art == "gewinde") {
+    const std::string gArt = data.at("art").get<std::string>();
+    if (gArt != "aussen" && gArt != "innen")
+      throw Error("ungueltige_eingabe", "Gewindeart muss aussen oder innen sein.");
+    const gp_Pnt basisP = point(data.at("basis"));
+    const gp_Vec achseV = vector(data.at("achse"));
+    const std::array<double, 3> basis = {basisP.X(), basisP.Y(), basisP.Z()};
+    const std::array<double, 3> achseRoh = {achseV.X(), achseV.Y(), achseV.Z()};
+    const double durchmesser = number(data, "durchmesser", true);
+    const double steigung = number(data, "steigung", true);
+    const double laenge = number(data, "laenge", true);
+    const double spiel = data.contains("spiel") && !data.at("spiel").is_null() ? number(data, "spiel") : 0.0;
+    const bool links = data.value("links", false);
+    if (durchmesser < 1.0 || durchmesser > 100.0)
+      throw Error("ungueltige_eingabe", "Durchmesser muss zwischen 1 und 100 mm liegen.");
+    if (steigung < 0.2 || steigung > 10.0 || steigung >= durchmesser * 0.45)
+      throw Error("ungueltige_eingabe", "Steigung passt nicht zum Durchmesser.");
+    if (laenge < steigung || laenge > 500.0)
+      throw Error("ungueltige_eingabe", "Gewindelänge muss mindestens eine Steigung und höchstens 500 mm betragen.");
+    if (spiel < -0.5 || spiel > 1.5)
+      throw Error("ungueltige_eingabe", "Gewindespiel muss zwischen -0,5 und 1,5 mm liegen.");
+    const double alen = std::hypot(achseRoh[0], achseRoh[1], achseRoh[2]);
+    if (!(alen > 1e-6))
+      throw Error("ungueltige_eingabe", "Gewindeachse darf nicht 0 sein.");
+    const std::array<double, 3> ez = {achseRoh[0] / alen, achseRoh[1] / alen, achseRoh[2] / alen};
+    const std::array<double, 3> ref = std::abs(ez[2]) < 0.9 ? std::array<double, 3>{0.0, 0.0, 1.0} : std::array<double, 3>{1.0, 0.0, 0.0};
+    const double rx = ref[1] * ez[2] - ref[2] * ez[1];
+    const double ry = ref[2] * ez[0] - ref[0] * ez[2];
+    const double rz = ref[0] * ez[1] - ref[1] * ez[0];
+    const double rlen = std::hypot(rx, ry, rz);
+    const std::array<double, 3> e1 = {rx / rlen, ry / rlen, rz / rlen};
+
+    const double H = steigung * std::sqrt(3.0) / 2.0;
+    const double rMajor = durchmesser / 2.0;
+    const double rMinor = rMajor - (5.0 / 8.0) * H;
+    const double sgn = (gArt == "aussen") ? -1.0 : 1.0;
+    const double rMax = rMajor + sgn * spiel;
+    const double rKern = std::max(0.2, rMinor + sgn * spiel);
+    const double rIn = std::max(0.1, rKern - 0.12);
+    if (!(rMax > rKern + 0.05))
+      throw Error("ungueltige_eingabe", "Gewindetiefe zu klein für das gewählte Spiel.");
+
+    const bool hatZiel = data.contains("koerper") && !data.at("koerper").is_null();
+    const Id zielId = hatZiel ? handleId(data.at("koerper")) : 0;
+    if (hatZiel) (void)get(zielId); // früh prüfen
+
+    const double z0 = -steigung;
+    const double gesamtL = laenge + 2.0 * steigung;
+    const double turns = gesamtL / steigung;
+    const std::array<double, 3> p0 = {basis[0] + z0 * ez[0], basis[1] + z0 * ez[1], basis[2] + z0 * ez[2]};
+    gp_Ax3 ax3(gp_Pnt(p0[0], p0[1], p0[2]), gp_Dir(ez[0], ez[1], ez[2]), gp_Dir(e1[0], e1[1], e1[2]));
+    Handle(Geom_CylindricalSurface) cyl = new Geom_CylindricalSurface(ax3, rKern);
+    Handle(Geom2d_Line) line2d = new Geom2d_Line(gp_Pnt2d(0.0, 0.0), gp_Dir2d(links ? -2.0 * M_PI : 2.0 * M_PI, steigung));
+    const double segLen = std::hypot(2.0 * M_PI * turns, gesamtL);
+    TopoDS_Edge helixEdge = BRepBuilderAPI_MakeEdge(line2d, cyl, 0.0, segLen).Edge();
+    BRepLib::BuildCurve3d(helixEdge);
+    TopoDS_Wire spine = BRepBuilderAPI_MakeWire(helixEdge).Wire();
+
+    const double halfBase = steigung * 0.44;
+    const double halfCrest = steigung * 0.10;
+    auto pt = [&](double rad, double dz) {
+      return gp_Pnt(p0[0] + rad * e1[0] + dz * ez[0], p0[1] + rad * e1[1] + dz * ez[1], p0[2] + rad * e1[2] + dz * ez[2]);
+    };
+    const gp_Pnt pts[4] = {pt(rIn, -halfBase), pt(rMax, -halfCrest), pt(rMax, halfCrest), pt(rIn, halfBase)};
+    BRepBuilderAPI_MakeWire mw;
+    for (int i = 0; i < 4; ++i)
+      mw.Add(BRepBuilderAPI_MakeEdge(pts[i], pts[(i + 1) % 4]).Edge());
+    BRepOffsetAPI_MakePipeShell pipe(spine);
+    pipe.SetMode(gp_Dir(ez[0], ez[1], ez[2]));
+    pipe.Add(mw.Wire(), Standard_False, Standard_False);
+    pipe.Build();
+    if (!pipe.IsDone() || !pipe.MakeSolid())
+      throw Error("geometrie_fehlgeschlagen", "3D-Gewindegang konnte nicht erzeugt werden.");
+
+    gp_Ax2 ax2Start(gp_Pnt(p0[0], p0[1], p0[2]), gp_Dir(ez[0], ez[1], ez[2]), gp_Dir(e1[0], e1[1], e1[2]));
+    TopoDS_Shape kernCyl = BRepPrimAPI_MakeCylinder(ax2Start, rKern, gesamtL).Shape();
+    BRepAlgoAPI_Fuse fuseKern(kernCyl, pipe.Shape());
+    done(fuseKern);
+
+    gp_Ax2 ax2Clip(gp_Pnt(basis[0], basis[1], basis[2]), gp_Dir(ez[0], ez[1], ez[2]), gp_Dir(e1[0], e1[1], e1[2]));
+    TopoDS_Shape clipCyl = BRepPrimAPI_MakeCylinder(ax2Clip, rMax + 1.0, laenge).Shape();
+    BRepAlgoAPI_Common trimOp(fuseKern.Shape(), clipCyl);
+    done(trimOp);
+
+    if (!hatZiel) {
+      Json history = {{"abbildung", Json::array()}, {"erzeugtAus", Json::array()}};
+      Id result = add(trimOp.Shape());
+      return {{"koerper", result}, {"historie", history}};
+    }
+    const TopoDS_Shape &ziel = get(zielId).shape;
+    if (gArt == "aussen") {
+      BRepAlgoAPI_Fuse op(ziel, trimOp.Shape());
+      done(op);
+      Json history;
+      Id result = add(op.Shape(), {{zielId, &op}}, &history);
+      return {{"koerper", result}, {"historie", history}};
+    } else {
+      BRepAlgoAPI_Cut op(ziel, trimOp.Shape());
+      done(op);
+      Json history;
+      Id result = add(op.Shape(), {{zielId, &op}}, &history);
+      return {{"koerper", result}, {"historie", history}};
+    }
   }
 
   if (art == "einbacken") {

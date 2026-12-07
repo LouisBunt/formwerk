@@ -6,6 +6,7 @@
 // doppelt – Kopie ohne nachDuplizieren) bleiben unangetastet; die Hinweise nennen sie.
 
 import { neueId, type Szene, type SzObjekt } from "../szene/szene.ts";
+import { tr } from "../sprache/sprache.ts";
 
 export type SatzKoerper = Extract<SzObjekt, { art: "koerper" }>;
 
@@ -24,7 +25,7 @@ const satzVon = (o: SzObjekt | undefined) => (o?.art === "koerper" ? o.erzeuger?
 // Satz des Objekts `id` (ein Körper mit Erzeuger) in der Szene auflösen
 export function satzAufloesen(s: Szene, id: string): SatzAufloesung {
   const o = s.objekte.get(id);
-  if (o?.art !== "koerper" || !o.erzeuger) throw new Error(`Objekt ${id} ist kein Körper mit Erzeuger`);
+  if (o?.art !== "koerper" || !o.erzeuger) throw new Error(tr`Objekt ${id} ist kein Körper mit Erzeuger`);
   const satz = o.erzeuger.satz;
   const leer: SatzAufloesung = { objekt: o, satzId: null, mitglieder: [o], flach: [], fehlend: [], mehrdeutig: [], hinweise: [] };
   if (!satz) return leer;
@@ -50,9 +51,9 @@ export function satzAufloesen(s: Szene, id: string): SatzAufloesung {
   const mehrdeutig = [...jeRolle.values()].filter((l) => l.length > 1).flat().filter((x) => x.id !== o.id);
   const mitglieder = [o, ...kandidaten.filter(eindeutig)];
   const hinweise: string[] = [];
-  for (const p of flach) hinweise.push(`Partner „${p.name}“ ist flach (ohne Erzeuger) – bleibt unverändert`);
-  if (fehlend.length) hinweise.push(fehlend.length === 1 ? "Ein Partner wurde gelöscht – er wird nicht neu angelegt" : `${fehlend.length} Partner wurden gelöscht – sie werden nicht neu angelegt`);
-  for (const p of mehrdeutig) hinweise.push(`„${p.name}“ hat die Rolle „${satzVon(p)!.rolle}“ doppelt im Satz – mehrdeutig, bleibt unverändert`);
+  for (const p of flach) hinweise.push(tr`Partner „${p.name}“ ist flach (ohne Erzeuger) – bleibt unverändert`);
+  if (fehlend.length) hinweise.push(fehlend.length === 1 ? tr("Ein Partner wurde gelöscht – er wird nicht neu angelegt") : tr`${fehlend.length} Partner wurden gelöscht – sie werden nicht neu angelegt`);
+  for (const p of mehrdeutig) hinweise.push(tr`„${p.name}“ hat die Rolle „${satzVon(p)!.rolle}“ doppelt im Satz – mehrdeutig, bleibt unverändert`);
   return { objekt: o, satzId: satz.id, mitglieder, flach, fehlend, mehrdeutig, hinweise };
 }
 

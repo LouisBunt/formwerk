@@ -16,6 +16,7 @@
 
 import { z } from "zod";
 import { STARTWERTE } from "./startwerte.ts";
+import { tr } from "../sprache/sprache.ts";
 
 // Der alte Profil-Schnappschuss eines Erzeugers (bis 0.8.x `erzeuger.profil`): Drucker × Material × Preset, „Druckzugaben
 // aus“ und ALLE Zahlen des Profils flach unter ihren Pfaden wie im früheren PROFIL_FELDER – z. B. „zugabe.bohrung“,
@@ -143,12 +144,12 @@ const leer = (vonVersion: number): MigrationsBericht => ({ vonVersion, erzeuger:
 export function migrationsText(b: MigrationsBericht): string | null {
   if (b.vonVersion >= 3) return null;
   const teile = [
-    b.erzeuger && `${b.erzeuger} Erzeuger umgestellt`,
-    b.ohren && `${b.ohren} Brim-Ohren entfernt`,
-    b.proben && `${b.proben} ${b.proben === 1 ? "Probestück" : "Probestücke"} flach`,
-    b.fehler.length && `${b.fehler.length} Erzeuger nur lesbar`,
+    b.erzeuger && tr`${b.erzeuger} Erzeuger umgestellt`,
+    b.ohren && tr`${b.ohren} Brim-Ohren entfernt`,
+    b.proben && tr`${b.proben} ${b.proben === 1 ? tr("Probestück") : tr("Probestücke")} flach`,
+    b.fehler.length && tr`${b.fehler.length} Erzeuger nur lesbar`,
   ].filter(Boolean);
-  return teile.length ? `Aus 0.8 übernommen: ${teile.join(" · ")}` : null;
+  return teile.length ? tr`Aus 0.8 übernommen: ${teile.join(" · ")}` : null;
 }
 
 // Hebt ein rohes Projekt (geparstes formwerk.json) auf Format 3. Das Eingabeobjekt bleibt unverändert; Format 3 und

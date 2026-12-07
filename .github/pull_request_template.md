@@ -1,39 +1,39 @@
-<!-- Titel: welcher Teil von Formwerk sich ändert und was Nutzer jetzt sehen oder können – verständlich ohne Chat, Issue oder Code. -->
+<!-- Title: which part of Formwerk changes and what users can now see or do – understandable without the chat, the issue or the code. -->
 
-## Änderung
+## Change
 
-Worum geht es, in einfachen Worten: was es tut und für wen. Dann das Problem und das neue Verhalten.
+What is it about, in simple words: what it does and for whom. Then the problem and the new behavior.
 Issue: Fixes #
 
-<!-- „Fixes“ bleibt englisch, auch in einem deutschen Text: Nur so schließt GitHub das Issue beim Merge. -->
+<!-- Keep "Fixes" (or "Closes"/"Resolves"): only these keywords make GitHub close the issue on merge. -->
 
-Ändert eine Vorgabe: nein
+Changes a default: no
 
-<!-- Pflichtzeile. „nein“ ersetzen, wenn sich etwas ändert, das Nutzer ohne eigenes Zutun bekommen (Standardwert,
-Taste, Einstellung, was ein Befehl normalerweise tut, was ein gespeichertes Projekt ergibt):
-Ändert eine Vorgabe: ja – <was>, das alte Verhalten bleibt über <Einstellung> -->
+<!-- Required line. Replace "no" if something changes that users get without doing anything themselves (default value,
+key, setting, what a command normally does, what a saved project produces):
+Changes a default: yes – <what>, the old behavior stays available via <setting> -->
 
-## Geprüft
+## Checked
 
-Was hast du laufen lassen, mit welchem Ergebnis? Bei Geometrie Soll- und Istwerte (Volumen, Hülle).
+What did you run, and with what result? For geometry, expected and actual values (volume, bounding box).
 
 - [ ] `npm run typecheck`
-- [ ] `npm run test:ci`, der ganze Lauf – Schlusszeile: …
-- [ ] die betroffene E2E-Spec (`npm run e2e -- e2e/<x>.spec.ts`), wenn sich Oberfläche oder Abläufe ändern – die ganze Reihe läuft in der CI
-- [ ] mit nativem Kern (`npm run test:alle`) – falls gebaut
+- [ ] `npm run test:ci`, the full run – last line: …
+- [ ] the affected E2E spec (`npm run e2e -- e2e/<x>.spec.ts`) if the UI or workflows change – the whole suite runs in CI
+- [ ] with the native kernel (`npm run test:alle`) – if built
 
-Schon ohne diese Änderung rot: keine
+Already red without this change: none
 
-<!-- Pflichtzeile. Grün sein muss alles außer Stufen, die auch ohne diese Änderung rot sind. Dann „keine“ ersetzen,
-je Stufe mit Name und Gegenprobe auf main (Befehl, Ergebnis), zum Beispiel:
-Schon ohne diese Änderung rot: installer-test – auf main mit `npm run test:ci -- --nur=installer` ebenso rot -->
+<!-- Required line. Everything must be green except stages that are also red without this change. Then replace "none",
+for each stage with its name and the cross-check on main (command, result), for example:
+Already red without this change: installer-test – equally red on main with `npm run test:ci -- --nur=installer` -->
 
-## Screenshots oder Video (bei Sichtbarem)
+## Screenshots or video (for anything visible)
 
-Bild oder kurzes Video hier im PR-Text, selbst aufgenommen an einem kleinen Beispiel, möglichst vorher/nachher.
-Eine Datei im Diff zählt nicht. Ohne sichtbare Änderung: weglassen.
+Image or short video here in the PR description, recorded yourself on a small example, ideally before/after.
+A file in the diff doesn't count. No visible change: leave this out.
 
-## Hinweise
+## Notes
 
-- Geschützte Bereiche (`formwerk/src/loeser/`, `drittanbieter/skizzenloeser/`, `native/`, `formwerk/src/kern2/protokoll.ts`): abgesprochen in …
-- Mit KI-Agent erstellt? Was hast du selbst geprüft?
+- Protected areas (`formwerk/src/loeser/`, `drittanbieter/skizzenloeser/`, `native/`, `formwerk/src/kern2/protokoll.ts`): agreed in …
+- Made with an AI agent? What did you check yourself?

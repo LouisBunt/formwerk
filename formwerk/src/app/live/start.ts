@@ -9,7 +9,7 @@ import { domBuehne } from "./buehne.ts";
 import { uebergabeEinhaengen } from "./uebergabe.ts";
 
 const IM_SLOT = "[data-slot='agent']";
-const NUR_MODIFIKATOR = new Set(["Shift", "Control", "Alt", "Meta", "AltGraph", "CapsLock"]);
+const NUR_MODIFIKATOR = new Set(["Shift", "Control", "Alt", "Meta", "AltGraph", "CapsLock"]); // sprache: fest
 
 export function liveAppStarten(): () => void {
   if (typeof window === "undefined" || !window.formwerk || window.formwerkUnsichtbar) return () => {};

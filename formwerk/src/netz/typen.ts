@@ -84,7 +84,7 @@ export interface NetzBericht extends NetzPruefung {
 // Reparaturkette (Reihenfolge wie Blender „Make Manifold“): Zähler je Schritt, vorher/nachher
 export interface ReparaturBericht {
   vorher: NetzPruefung;
-  nachher: NetzPruefung;
+  nachher: NetzPruefung; // volumen: nur geschlossene Teile – eine offene Fläche umschließt nichts
   schritte: {
     aufbereitung: Aufbereitung;
     innenflaechen: number; // entfernte Dreiecke gegensinniger Paare
@@ -94,9 +94,14 @@ export interface ReparaturBericht {
     lochDreiecke: number;
     umgedreht: number; // Dreiecke mit angeglichener Windung
     teileGewendet: number; // Teile mit falschem Volumenvorzeichen (Hohlräume innen negativ), ganz umgedreht
+    aufgetrennt: number; // Kanten mit mehr als zwei Dreiecken, in Paare aufgetrennt (nur Punkte verdoppelt)
+    // Teile ohne Dicke (offene Platte, aufgetrennte Klinge): Füllen ergäbe ein Blech mit Volumen 0 – sie bleiben offen
+    // („Fläche ohne Dicke bleibt offen – Druckfertig verdickt sie“)
+    flaechenOhneDicke: number;
   };
   toleranz: number;
   durchlaeufe: number;
+  hautEntfernt?: boolean; // nur im Hauptprozess: Skelett und Hautgewichte fielen weg, weil sich Punkte änderten
 }
 
 export type BooleanNetzArt = "vereinen" | "abziehen" | "schneiden";

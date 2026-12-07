@@ -8,10 +8,11 @@ import { aktiv } from "../../befehle/rahmen.ts";
 import { fernBelegt } from "../../fern/verteiler.ts";
 import { kannVor, kannZurueck, rueckgaengig, schrittName, verlaufStand, wiederholen, zurueckspulen } from "../zustand.ts";
 import { type Chip, chipTitel, luecke, lueckeNachTaste, randScroll, zeitleiste, zielIndex } from "./verlauf-leiste.ts";
+import { tr } from "../../sprache/sprache.ts";
 
 // Bedient die Fernsteuerung einen Befehl oder ändert ein Client gerade etwas, ist die Leiste gesperrt – wie Strg+Z
 // (tastatur.ts): ein Sprung mittendrin verschränkte sich mit seinem Schritt
-export const FERN_SPERRE = "Gesperrt, solange ein Terminal-/MCP-Client einen Befehl bedient – erst Esc";
+export const FERN_SPERRE = tr("Gesperrt, solange ein Terminal-/MCP-Client einen Befehl bedient – erst Esc");
 
 function springenZu(l: number) {
   const z = zeitleiste(verlaufStand.peek());
@@ -100,14 +101,14 @@ export function Verlauf() {
       class={`v-marker${zug.current ? " zieht" : ""}`}
       role="slider"
       tabIndex={fern ? -1 : 0}
-      aria-label="Verlaufsmarker"
+      aria-label={tr("Verlaufsmarker")}
       aria-orientation="horizontal"
       aria-valuemin={0}
       aria-valuemax={z.chips.length}
       aria-valuenow={z.luecke}
-      aria-valuetext={z.luecke === 0 ? "am Anfang" : `nach Schritt ${z.chips[z.luecke - 1]?.nr}`}
+      aria-valuetext={z.luecke === 0 ? tr("am Anfang") : tr`nach Schritt ${z.chips[z.luecke - 1]?.nr}`}
       aria-disabled={fern}
-      title={fern ? FERN_SPERRE : "Ziehen: zurückspulen"}
+      title={fern ? FERN_SPERRE : tr("Ziehen: zurückspulen")}
       data-testid="verlauf-marker"
       onPointerDown={starten}
       onPointerMove={bewegen}
@@ -133,23 +134,23 @@ export function Verlauf() {
   );
 
   return (
-    <footer class="verlauf" data-testid="verlauf" aria-label="Verlauf">
-      <span class="v-titel">VERLAUF</span>
+    <footer class="verlauf" data-testid="verlauf" aria-label={tr("Verlauf")}>
+      <span class="v-titel">{tr("VERLAUF")}</span>
       <span class="v-schnell">
-        <button data-testid="rueckgaengig" data-befehl="bearbeiten.rueckgaengig" disabled={!kannZurueck.value || fern} onClick={rueckgaengig} aria-label="Rückgängig" title={fern ? FERN_SPERRE : schrittName.value.zurueck ? `Rückgängig: ${schrittName.value.zurueck}` : ""}>
+        <button data-testid="rueckgaengig" data-befehl="bearbeiten.rueckgaengig" disabled={!kannZurueck.value || fern} onClick={rueckgaengig} aria-label={tr("Rückgängig")} title={fern ? FERN_SPERRE : schrittName.value.zurueck ? tr`Rückgängig: ${schrittName.value.zurueck}` : ""}>
           ↶
         </button>
-        <button data-testid="wiederholen" data-befehl="bearbeiten.wiederholen" disabled={!kannVor.value || fern} onClick={wiederholen} aria-label="Wiederholen" title={fern ? FERN_SPERRE : schrittName.value.vor ? `Wiederholen: ${schrittName.value.vor}` : ""}>
+        <button data-testid="wiederholen" data-befehl="bearbeiten.wiederholen" disabled={!kannVor.value || fern} onClick={wiederholen} aria-label={tr("Wiederholen")} title={fern ? FERN_SPERRE : schrittName.value.vor ? tr`Wiederholen: ${schrittName.value.vor}` : ""}>
           ↷
         </button>
       </span>
       {z.aeltere > 0 && (
-        <span class="v-aeltere" data-testid="verlauf-aeltere" title="Ältere Schritte sind aus dem Speicher genommen">
-          … {z.aeltere} ältere
+        <span class="v-aeltere" data-testid="verlauf-aeltere" title={tr("Ältere Schritte sind aus dem Speicher genommen")}>
+          {tr`… ${z.aeltere} ältere`}
         </span>
       )}
-      <button class="v-anfang" data-testid="verlauf-anfang" disabled={fern || verlaufStand.value.jetzt === 0} title={fern ? FERN_SPERRE : "Zurück zum Anfang"} onClick={() => void zurueckspulen(0)}>
-        ◁ Anfang
+      <button class="v-anfang" data-testid="verlauf-anfang" disabled={fern || verlaufStand.value.jetzt === 0} title={fern ? FERN_SPERRE : tr("Zurück zum Anfang")} onClick={() => void zurueckspulen(0)}>
+        {tr("◁ Anfang")}
       </button>
       <div class="v-spur" ref={spur} data-testid="verlauf-spur" onWheel={rad}>
         {markerEl}
@@ -160,7 +161,7 @@ export function Verlauf() {
           </Fragment>
         ))}
       </div>
-      <span class="v-hinweis">Marker ziehen, um zu einem früheren Stand zurückzugehen</span>
+      <span class="v-hinweis">{tr("Marker ziehen, um zu einem früheren Stand zurückzugehen")}</span>
     </footer>
   );
 }

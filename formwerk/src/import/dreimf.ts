@@ -14,6 +14,7 @@ import { strFromU8 } from "fflate";
 import { type Affin, AFFIN_EINS, affinMal, dreieckAnzahl, type NetzTeil, netzUmfangPruefen, teilTransformieren, zusammenfassen } from "./netzteile.ts";
 import { entitaeten } from "./xml.ts";
 import { zipOeffnen } from "./zip.ts";
+import { tr } from "../sprache/sprache.ts";
 
 const fehler = (text: string) => Object.assign(new Error(text), { code: "ungueltige_eingabe" });
 
@@ -69,14 +70,14 @@ const erstes = (text: string, kopf: RegExp, ende: RegExp) => elemente(text, kopf
 
 function zahl(s: string | undefined, wo: string): number {
   const v = Number(s);
-  if (s === undefined || s.trim() === "" || !Number.isFinite(v)) throw fehler(`${wo}: ungültige Zahl „${s ?? ""}“`);
+  if (s === undefined || s.trim() === "" || !Number.isFinite(v)) throw fehler(tr`${wo}: ungültige Zahl „${s ?? ""}“`);
   return v;
 }
 
 function transform(s: string | undefined): Affin {
   if (!s) return AFFIN_EINS;
   const w = s.trim().split(/\s+/).map(Number);
-  if (w.length !== 12 || !w.every(Number.isFinite)) throw fehler(`3MF: ungültige Transformation „${s}“`);
+  if (w.length !== 12 || !w.every(Number.isFinite)) throw fehler(tr`3MF: ungültige Transformation „${s}“`);
   return w;
 }
 
@@ -99,14 +100,14 @@ function modellObjekte(text: string, pfad: string): Map<string, ObjektRoh> {
       const pos: number[] = [];
       for (const v of mesh.matchAll(/<(?:\w+:)?vertex\b([^<>]*)>/g)) {
         const va = attributeLesen(v[1]);
-        pos.push(zahl(va.x, "3MF-Punkt"), zahl(va.y, "3MF-Punkt"), zahl(va.z, "3MF-Punkt"));
+        pos.push(zahl(va.x, tr("3MF-Punkt")), zahl(va.y, tr("3MF-Punkt")), zahl(va.z, tr("3MF-Punkt")));
       }
       const ind: number[] = [];
       const n = pos.length / 3;
       for (const t of mesh.matchAll(/<(?:\w+:)?triangle\b([^<>]*)>/g)) {
         const ta = attributeLesen(t[1]);
         const v1 = Number(ta.v1), v2 = Number(ta.v2), v3 = Number(ta.v3);
-        if (![v1, v2, v3].every((x) => Number.isInteger(x) && x >= 0 && x < n)) throw fehler(`3MF: Dreieck mit ungültiger Punktnummer in Objekt ${id}`);
+        if (![v1, v2, v3].every((x) => Number.isInteger(x) && x >= 0 && x < n)) throw fehler(tr`3MF: Dreieck mit ungültiger Punktnummer in Objekt ${id}`);
         ind.push(v1, v2, v3);
       }
       roh.mesh = { name: roh.name, positionen: Float32Array.from(pos), indizes: Uint32Array.from(ind) };
@@ -134,13 +135,13 @@ export function dreimfLesen(d: Uint8Array, wo = "3MF"): MehrteilErgebnis {
   }
   if (!(MODELL.test(haupt) && zip.hat(haupt))) haupt = zip.namen.find((n) => MODELL.test(n) && /^3D\//i.test(n)) ?? haupt;
   const hauptDaten = datei(haupt);
-  if (!hauptDaten) throw fehler(`„${wo}“ ist keine 3MF-Datei – 3D/3dmodel.model fehlt`);
+  if (!hauptDaten) throw fehler(tr`„${wo}“ ist keine 3MF-Datei – 3D/3dmodel.model fehlt`);
   const text = strFromU8(hauptDaten);
   const modellTag = /<(?:\w+:)?model\b([^<>]*)>/.exec(text)?.[1] ?? "";
   const einheitText = attributeLesen(modellTag).unit ?? "millimeter"; // auch unit='inch' (einfache Anführungszeichen)
   const mm = XML_EINHEITEN[einheitText];
   const warnungen: string[] = [];
-  if (mm === undefined) throw fehler(`3MF: unbekannte Einheit „${einheitText}“`);
+  if (mm === undefined) throw fehler(tr`3MF: unbekannte Einheit „${einheitText}“`);
 
   // Je Modelldatei einmal entpackt und gelesen (die Hauptdatei ist schon Text)
   const modelle = new Map<string, Map<string, ObjektRoh>>([[haupt, modellObjekte(text, haupt)]]);
@@ -148,7 +149,7 @@ export function dreimfLesen(d: Uint8Array, wo = "3MF"): MehrteilErgebnis {
     let m = modelle.get(pfad);
     if (!m) {
       const roh = datei(pfad);
-      if (!roh) throw fehler(`3MF: Modelldatei ${pfad} fehlt`);
+      if (!roh) throw fehler(tr`3MF: Modelldatei ${pfad} fehlt`);
       m = modellObjekte(strFromU8(roh), pfad);
       modelle.set(pfad, m);
     }
@@ -164,10 +165,10 @@ export function dreimfLesen(d: Uint8Array, wo = "3MF"): MehrteilErgebnis {
   // und Id: beide stehen frei in der Datei (Zip-Namen, &#10; in Attributen), zwei Objekte teilten sich sonst einen Eintrag.
   type Umfang = { teile: number; dreiecke: number; punkte: number; hoehe: number; voll: ObjektRoh["komponenten"] };
   const TIEFE_MAX = 32;
-  const zuTief = () => fehler("3MF: Komponenten zu tief verschachtelt (Kreis?)");
+  const zuTief = () => fehler(tr("3MF: Komponenten zu tief verschachtelt (Kreis?)"));
   const objekt = (pfad: string, id: string): ObjektRoh => {
     const o = modell(pfad).get(id);
-    if (!o) throw fehler(`3MF: Objekt ${id} fehlt${pfad !== haupt ? ` in ${pfad}` : ""}`);
+    if (!o) throw fehler(tr`3MF: Objekt ${id} fehlt${pfad !== haupt ? ` in ${pfad}` : ""}`);
     return o;
   };
   const umfaenge = new Map<ObjektRoh, Umfang>();
@@ -230,7 +231,7 @@ export function dreimfLesen(d: Uint8Array, wo = "3MF"): MehrteilErgebnis {
     const name = modell(pfad).get(it.objectid)?.name ?? "";
     teile.push(netze.length === 1 ? { ...netze[0], name } : zusammenfassen(netze, name));
   }
-  if (!teile.length) throw fehler(`„${wo}“ enthält keine Dreiecke`);
+  if (!teile.length) throw fehler(tr`„${wo}“ enthält keine Dreiecke`);
   return { teile, mmJeEinheit: mm, einheit: einheitText, warnungen };
 }
 
@@ -242,14 +243,14 @@ export function amfLesen(d: Uint8Array, wo = "AMF"): MehrteilErgebnis {
     const zip = zipOeffnen(d, `„${wo}“`);
     const name = zip.namen.find((n) => /\.amf$/i.test(n)) ?? zip.namen.find((n) => !n.endsWith("/"));
     const roh = name === undefined ? undefined : zip.lesen(name);
-    if (!roh) throw fehler(`„${wo}“: leeres ZIP`);
+    if (!roh) throw fehler(tr`„${wo}“: leeres ZIP`);
     text = strFromU8(roh);
   } else text = strFromU8(d);
   const kopf = /<amf\b([^<>]*)>/i.exec(text);
   if (!kopf) throw fehler(`„${wo}“ ist keine AMF-Datei – <amf> fehlt`);
   const einheitText = attributeLesen(kopf[1]).unit ?? "millimeter";
   const mm = XML_EINHEITEN[einheitText.toLowerCase()];
-  if (mm === undefined) throw fehler(`AMF: unbekannte Einheit „${einheitText}“`);
+  if (mm === undefined) throw fehler(tr`AMF: unbekannte Einheit „${einheitText}“`);
   const warnungen: string[] = [];
   // Ohne „\s*“ vor dem Wert (es rechnete mit [^<]* um jedes Leerzeichen); Number() übergeht Leerraum ebenso
   const zahlIn = (s: string, tag: string) => {
@@ -269,7 +270,7 @@ export function amfLesen(d: Uint8Array, wo = "AMF"): MehrteilErgebnis {
     const ind: number[] = [];
     for (const { inhalt: t } of elemente(inhalt, /<triangle>/g, /<\/triangle>/g)) {
       const v = [zahlIn(t, "v1"), zahlIn(t, "v2"), zahlIn(t, "v3")];
-      if (!v.every((x) => Number.isInteger(x) && x >= 0 && x < n)) throw fehler(`AMF: Dreieck mit ungültiger Punktnummer in Objekt ${id}`);
+      if (!v.every((x) => Number.isInteger(x) && x >= 0 && x < n)) throw fehler(tr`AMF: Dreieck mit ungültiger Punktnummer in Objekt ${id}`);
       ind.push(...v);
     }
     if (ind.length) objekte.set(id, { name, positionen: Float32Array.from(pos), indizes: Uint32Array.from(ind) });
@@ -295,8 +296,8 @@ export function amfLesen(d: Uint8Array, wo = "AMF"): MehrteilErgebnis {
       const m: Affin = [1, 0, 0, 0, 1, 0, 0, 0, 1, zahlIn(i[2], "deltax"), zahlIn(i[2], "deltay"), zahlIn(i[2], "deltaz")];
       teile.push(teilTransformieren(o, m));
     }
-    if (gedreht) warnungen.push(`${gedreht} Instanzen mit Drehung – nur verschoben übernommen`);
+    if (gedreht) warnungen.push(tr`${gedreht} Instanzen mit Drehung – nur verschoben übernommen`);
   } else teile.push(...objekte.values());
-  if (!teile.length) throw fehler(`„${wo}“ enthält keine Dreiecke`);
+  if (!teile.length) throw fehler(tr`„${wo}“ enthält keine Dreiecke`);
   return { teile, mmJeEinheit: mm, einheit: einheitText, warnungen };
 }

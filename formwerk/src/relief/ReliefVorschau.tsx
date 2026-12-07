@@ -10,12 +10,13 @@ import * as THREE from "three";
 import { planen, type ReliefPlan } from "./plan.ts";
 import { FARBE_DUNKEL, FARBE_HELL, FARBE_LICHT, type Rgb, vorschauGeometrie } from "./simulation.ts";
 import { reliefVorschau, VORSCHAU_BUDGET, type VorschauStand } from "./stand.ts";
+import { gebiet, tr } from "../sprache/sprache.ts";
 
 export const RUHE_MS = 300; // Regler-Ruhe vor dem Neuberechnen (Zielbereich 250–350 ms)
 type Ansicht = "3d" | "oben";
 
 const css = (c: Rgb) => `rgb(${c.map((x) => Math.round(x * 255)).join(",")})`;
-const zahl = (v: number, s = 2) => v.toLocaleString("de-DE", { maximumFractionDigits: s });
+const zahl = (v: number, s = 2) => v.toLocaleString(gebiet(), { maximumFractionDigits: s });
 
 // three.js-Teil ohne Preact: Renderer, zwei Kameras, ein Netz, Drehen/Zoomen, Zeichnen nur bei Bedarf
 class Welt {
@@ -153,7 +154,7 @@ function Fenster() {
     try {
       welt.current = new Welt(leinwand.current);
     } catch (e) {
-      standSetzen({ rechnet: false, dreiecke: 0, fehler: `Keine 3D-Vorschau (${e instanceof Error ? e.message : e})` });
+      standSetzen({ rechnet: false, dreiecke: 0, fehler: tr`Keine 3D-Vorschau (${e instanceof Error ? e.message : e})` });
     }
     return () => {
       welt.current?.beenden();
@@ -207,7 +208,7 @@ function Fenster() {
     <section
       class="relief-vorschau"
       data-testid="relief-vorschau"
-      aria-label="Vorschau Bild-Relief"
+      aria-label={tr("Vorschau Bild-Relief")}
       style={{
         position: "absolute", left: "12px", bottom: "12px", width: "min(400px, 46%)", zIndex: 6, padding: "6px",
         background: "var(--surface-overlay)", border: "1px solid var(--border)", borderRadius: "9px", color: "var(--text-soft)",
@@ -215,12 +216,12 @@ function Fenster() {
       }}
     >
       <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-        <span style={{ color: "var(--text-quiet)", letterSpacing: "0.06em", fontWeight: 600 }}>VORSCHAU</span>
+        <span style={{ color: "var(--text-quiet)", letterSpacing: "0.06em", fontWeight: 600 }}>{tr("VORSCHAU")}</span>
         <span style={{ color: "var(--meta)", flex: 1 }} data-testid="relief-vorschau-stand">
-          {stand.fehler ?? (stand.rechnet ? "rechnet …" : `${stand.dreiecke.toLocaleString("de-DE")} Dreiecke`)}
+          {stand.fehler ?? (stand.rechnet ? "rechnet …" : tr`${stand.dreiecke.toLocaleString(gebiet())} Dreiecke`)}
         </span>
         {knopf("3d", "3D")}
-        {knopf("oben", "Draufsicht")}
+        {knopf("oben", tr("Draufsicht"))}
       </div>
       <canvas ref={leinwand} style={{ width: "100%", height: "250px", display: "block", borderRadius: "6px", cursor: ansicht === "3d" ? "grab" : "default", touchAction: "none" }} />
       <div style={{ color: "var(--meta)" }}>
@@ -228,13 +229,13 @@ function Fenster() {
           <>
             {feld(hellOben ? FARBE_DUNKEL : FARBE_HELL)}
             {hellOben ? "dunkel" : "hell"}
-            {w !== null ? ` bis Z ${zahl(w)}` : ""}
+            {w !== null ? tr` bis Z ${zahl(w)}` : ""}
             <span style={{ marginLeft: "10px" }}>{feld(hellOben ? FARBE_HELL : FARBE_DUNKEL)}</span>
-            {hellOben ? "hell" : "dunkel"} darüber · TD {zahl(hellOben ? s.parameter.tdHell : s.parameter.tdDunkel, 1)} mm
+            {hellOben ? tr("hell") : tr("dunkel")} {tr("darüber · TD")} {zahl(hellOben ? s.parameter.tdHell : s.parameter.tdDunkel, 1)} mm
           </>
         ) : (
           <>
-            {feld(FARBE_LICHT)}Gegenlicht (qualitativ) – dunkel = dick
+            {feld(FARBE_LICHT)}{tr("Gegenlicht (qualitativ) – dunkel = dick")}
           </>
         )}
       </div>

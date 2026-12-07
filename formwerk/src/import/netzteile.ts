@@ -3,11 +3,14 @@
 // mehreren Teilen einen.
 
 import type { Achse } from "./formate.ts";
+import { gebiet, tr } from "../sprache/sprache.ts";
+import { type Haut, hautTransformieren, hautZusammenfassen } from "../netz/haut.ts";
 
 export interface NetzTeil {
   name: string; // aus der Datei (OBJ „o“, 3MF name, glTF-Knoten …), "" = keiner
   positionen: Float32Array;
   indizes?: Uint32Array; // fehlt: Dreieckssuppe (drei Punkte je Dreieck)
+  haut?: Haut; // Skelett und Hautgewichte je Punkt (geskinnte FBX, netz/haut.ts)
 }
 
 export type Box3 = { min: [number, number, number]; max: [number, number, number] };
@@ -23,9 +26,13 @@ export function umrechnen(t: NetzTeil, faktor: number, achse: Achse): NetzTeil {
       aus[i + 2] = p[i + 1] * faktor;
     }
   } else for (let i = 0; i < p.length; i++) aus[i] = p[i] * faktor;
+  // Die Knochen gehen mit (spaltenweise: x → x, y → −z bzw. y, z → y bzw. z, alles × faktor)
+  const f = faktor;
+  const haut = t.haut && hautTransformieren(t.haut, achse === "y" ? [f, 0, 0, 0, 0, 0, f, 0, 0, -f, 0, 0, 0, 0, 0, 1] : [f, 0, 0, 0, 0, f, 0, 0, 0, 0, f, 0, 0, 0, 0, 1]);
+  const mitHaut = haut ? { haut } : {};
   // Negativer Faktor spiegelt – dann die Windung umdrehen (wie Blender); hier nie negativ, aber sicher
-  if (faktor < 0) return { ...t, positionen: aus, indizes: windungUmkehren(t) };
-  return { ...t, positionen: aus };
+  if (faktor < 0) return { ...t, positionen: aus, indizes: windungUmkehren(t), ...mitHaut };
+  return { ...t, positionen: aus, ...mitHaut };
 }
 
 function windungUmkehren(t: NetzTeil): Uint32Array {
@@ -87,7 +94,8 @@ export function zusammenfassen(teile: readonly NetzTeil[], name: string): NetzTe
     p += t.positionen.length / 3;
     q += n;
   }
-  return { name, positionen: pos, indizes: ind };
+  const haut = hautZusammenfassen(teile);
+  return { name, positionen: pos, indizes: ind, ...(haut && { haut }) };
 }
 
 export const dreieckAnzahl = (t: NetzTeil) => (t.indizes ? t.indizes.length : t.positionen.length / 3) / 3;
@@ -110,10 +118,10 @@ export const NETZ_PUNKTE_MAX = 3 * NETZ_DREIECKE_MAX;
 
 export function netzUmfangPruefen(wo: string, teile: number, dreiecke: number, punkte: number): void {
   if (teile <= NETZ_TEILE_MAX && dreiecke <= NETZ_DREIECKE_MAX && punkte <= NETZ_PUNKTE_MAX) return;
-  const z = (n: number) => n.toLocaleString("de-DE", { maximumFractionDigits: 0 });
+  const z = (n: number) => n.toLocaleString(gebiet(), { maximumFractionDigits: 0 });
   throw Object.assign(
     new Error(
-      `„${wo}“ ist zu groß: Die Teile darin ergäben zusammen ${z(teile)} Einzelteile mit ${z(dreiecke)} Dreiecken und ${z(punkte)} Punkten (ein Teil, das mehrfach eingesetzt ist, zählt jedes Mal). Formwerk liest höchstens ${z(NETZ_TEILE_MAX)} Einzelteile, ${z(NETZ_DREIECKE_MAX)} Dreiecke und ${z(NETZ_PUNKTE_MAX)} Punkte aus einer Datei.`,
+      tr`„${wo}“ ist zu groß: Die Teile darin ergäben zusammen ${z(teile)} Einzelteile mit ${z(dreiecke)} Dreiecken und ${z(punkte)} Punkten (ein Teil, das mehrfach eingesetzt ist, zählt jedes Mal). Formwerk liest höchstens ${z(NETZ_TEILE_MAX)} Einzelteile, ${z(NETZ_DREIECKE_MAX)} Dreiecke und ${z(NETZ_PUNKTE_MAX)} Punkte aus einer Datei.`,
     ),
     { code: "zu_gross" },
   );

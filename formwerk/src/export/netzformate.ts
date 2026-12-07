@@ -8,6 +8,7 @@
 
 import { strToU8 } from "fflate";
 import { verschweissen } from "../analyse/netz.ts";
+import { tr } from "../sprache/sprache.ts";
 
 export interface NetzTeil {
   name: string;
@@ -27,16 +28,17 @@ export function skaliert<T extends NetzTeil>(teile: readonly T[], faktor: number
 }
 
 // ── OBJ ─────────────────────────────────────────────────────────────────────
-// Je Teil ein „o“, Eckpunkte verschweißt (gemeinsame Ecken, damit Importe das Netz als dicht erkennen), Flächen mit
+// Je Teil ein „o“, Eckpunkte verschweißt (gemeinsame Ecken, damit Importe das Netz als dicht erkennen; aufgetrennte
+// Kanten eines reparierten Netzes bleiben getrennt, analyse/netz.ts verschweissen – STL kann das nicht darstellen), Flächen mit
 // 1-basierten globalen Indizes. Z oben wie in Formwerk und den Slicern (Blender fragt beim Import nach der Achse).
 // Verschweißt wird in mm (Raster 1e-5 mm wie überall), umgerechnet erst beim Schreiben (faktor mm → Einheit).
 export function objText(teile: readonly NetzTeil[], o: { einheit?: string; faktor?: number } = {}): Uint8Array {
   const s = o.faktor ?? 1;
-  const zeilen: string[] = [`# Formwerk – Wavefront OBJ, Einheit ${o.einheit ?? "mm"}, Z oben`];
+  const zeilen: string[] = [`# Formwerk – Wavefront OBJ, Einheit ${o.einheit ?? "mm"}, Z oben`]; // sprache: fest
   let basis = 1;
   for (const t of teile) {
     const { punkte, dreiecke } = verschweissen(t.positionen, t.indizes);
-    zeilen.push(`o ${t.name.replace(/\s+/g, "_") || "Teil"}`);
+    zeilen.push(`o ${t.name.replace(/\s+/g, "_") || tr("Teil")}`);
     for (let i = 0; i < punkte.length; i += 3) zeilen.push(`v ${zahl(punkte[i] * s)} ${zahl(punkte[i + 1] * s)} ${zahl(punkte[i + 2] * s)}`);
     for (let i = 0; i + 2 < dreiecke.length; i += 3) zeilen.push(`f ${dreiecke[i] + basis} ${dreiecke[i + 1] + basis} ${dreiecke[i + 2] + basis}`);
     basis += punkte.length / 3;
@@ -52,7 +54,7 @@ export function plyBinaer(teile: readonly NetzTeil[], o: { einheit?: string; fak
   const nV = stuecke.reduce((s, x) => s + x.punkte.length / 3, 0);
   const nF = stuecke.reduce((s, x) => s + Math.floor(x.dreiecke.length / 3), 0);
   const kopf = strToU8(
-    ["ply", "format binary_little_endian 1.0", `comment Formwerk, Einheit ${o.einheit ?? "mm"}, Z oben`, `element vertex ${nV}`, "property float x", "property float y", "property float z", `element face ${nF}`, "property list uchar int vertex_indices", "end_header", ""].join("\n"),
+    ["ply", "format binary_little_endian 1.0", `comment Formwerk, Einheit ${o.einheit ?? "mm"}, Z oben`, `element vertex ${nV}`, "property float x", "property float y", "property float z", `element face ${nF}`, "property list uchar int vertex_indices", "end_header", ""].join("\n"), // sprache: fest
   );
   const aus = new Uint8Array(kopf.length + nV * 12 + nF * 13);
   aus.set(kopf);

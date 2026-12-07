@@ -35,6 +35,7 @@
 // Kein Electron-Import: main.cjs und die Tests (scripts/hauptprozess-test.mjs, atomar-test.mjs) rufen dieselben
 // Funktionen.
 "use strict";
+const { tr } = require("./sprache.cjs");
 
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -65,7 +66,7 @@ function sitzungsAblage({ ordner, protokoll = () => {}, entscheidenFristMs = ENT
   let marke = 0;
   const veraltet = (m) => {
     if (m !== undefined && m !== marke)
-      throw Object.assign(new Error("Abgewiesen: inzwischen gilt eine andere Sicherung als Autosave dieser Sitzung (veraltete Marke) – nichts geändert"), { code: "SITZUNG_VERALTET" });
+      throw Object.assign(new Error(tr("Abgewiesen: inzwischen gilt eine andere Sicherung als Autosave dieser Sitzung (veraltete Marke) – nichts geändert")), { code: "SITZUNG_VERALTET" });
   };
   const grund = (e) => atomar.fehlerGrund(e);
 
@@ -232,13 +233,13 @@ function sitzungsAblage({ ordner, protokoll = () => {}, entscheidenFristMs = ENT
       const rechtzeitig = () => {
         if (performance.now() <= bis) return;
         const frist = entscheidenFristMs >= 1000 ? `${Math.round(entscheidenFristMs / 1000)} s` : `${entscheidenFristMs} ms`;
-        throw Object.assign(new Error(`zu lange gewartet (über ${frist}) – nichts geändert`), { code: "SITZUNG_ZU_SPAET" });
+        throw Object.assign(new Error(tr`zu lange gewartet (über ${frist}) – nichts geändert`), { code: "SITZUNG_ZU_SPAET" });
       };
       return nacheinander(async () => {
-        if (typeof kennung !== "string" || !KENNUNG.test(kennung)) throw new Error("Unbekannte Wiederherstellung");
-        if (wahl !== "wiederherstellen" && wahl !== "verwerfen") throw new Error("Wahl muss „wiederherstellen“ oder „verwerfen“ sein");
+        if (typeof kennung !== "string" || !KENNUNG.test(kennung)) throw new Error(tr("Unbekannte Wiederherstellung"));
+        if (wahl !== "wiederherstellen" && wahl !== "verwerfen") throw new Error(tr("Wahl muss „wiederherstellen“ oder „verwerfen“ sein"));
         const o = path.join(vorher, kennung);
-        if (!(await istDatei(path.join(o, PROJEKT)))) throw Object.assign(new Error(`Die Sicherung ${kennung} ist nicht mehr vorhanden – über sie ist schon entschieden`), { code: "SITZUNG_WEG" });
+        if (!(await istDatei(path.join(o, PROJEKT)))) throw Object.assign(new Error(`Die Sicherung ${kennung} ist nicht mehr vorhanden – über sie ist schon entschieden`), { code: "SITZUNG_WEG" }); // sprache: fest (Oberfläche erkennt die Meldung)
         rechtzeitig();
         let warnung = null;
         let beiseite = null;
@@ -258,7 +259,7 @@ function sitzungsAblage({ ordner, protokoll = () => {}, entscheidenFristMs = ENT
             await verschobenDurchschreiben(o, laufend);
           } catch (e) {
             protokoll("[sitzung]", `Wiederherstellung ${kennung}: verschoben, aber nicht durchgeschrieben:`, grund(e));
-            warnung = `Die Sicherung ist jetzt der Autosave dieser Sitzung, aber der Datenträger hat das nicht bestätigt: ${grund(e)}. Bitte bald speichern.`;
+            warnung = tr`Die Sicherung ist jetzt der Autosave dieser Sitzung, aber der Datenträger hat das nicht bestätigt: ${grund(e)}. Bitte bald speichern.`;
           }
         }
         protokoll("[sitzung]", `Wiederherstellung ${kennung}: ${wahl}`);

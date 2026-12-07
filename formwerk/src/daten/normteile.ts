@@ -6,6 +6,8 @@
 // Zugabe aus (seit 0.8.6 ein normaler Parameter mit Startwert, daten/startwerte.ts; Maße gelten wie eingegeben,
 // Tiefen werden nicht mehr auf Schichten gerundet).
 
+import { komma, tr } from "../sprache/sprache.ts";
+
 export const GROESSEN = ["M2", "M2.5", "M3", "M4", "M5", "M6", "M8"] as const;
 export type Groesse = (typeof GROESSEN)[number];
 
@@ -20,13 +22,13 @@ export const GEWINDE_ARTEN = ["schneiden", "eindrehen"] as const;
 export type GewindeArt = (typeof GEWINDE_ARTEN)[number];
 
 export const TYP_NAMEN: Readonly<Record<LochTyp, string>> = {
-  durchgang: "Durchgang",
-  zylinderkopf: "Zylinderkopf",
-  linsenkopf: "Linsenkopf",
-  senkkopf: "Senkkopf",
-  mutter: "Mutterfalle",
-  einschmelz: "Einschmelzmutter",
-  gewinde: "Gewinde",
+  durchgang: tr("Durchgang"),
+  zylinderkopf: tr("Zylinderkopf"),
+  linsenkopf: tr("Linsenkopf"),
+  senkkopf: tr("Senkkopf"),
+  mutter: tr("Mutterfalle"),
+  einschmelz: tr("Einschmelzmutter"),
+  gewinde: tr("Gewinde"),
 };
 export const PASSUNG_NORM: Readonly<Record<Passung, "fein" | "mittel" | "grob">> = { eng: "fein", normal: "mittel", lose: "grob" };
 
@@ -89,7 +91,7 @@ export const NORMTEILE: Readonly<Record<Groesse, Readonly<NormZeile>>> = tiefFri
     senkkopf: { dk: 4.7, k: 1.35, senkD: 4.7, din74: false },
     linsenkopf: { dk: 3.5, k: 1.3, norm: false },
     mutter: { sw: 4, e: 4.32, m: 1.6 }, mutterFlach: { sw: 4, m: 1.2 }, scheibe: { d2: 5, h: 0.3 },
-    einschmelz: { d: 3.2, l: 4, d1: 3.6, wand: 1.3, quelle: "ruthex M2×4" },
+    einschmelz: { d: 3.2, l: 4, d1: 3.6, wand: 1.3, quelle: tr("ruthex M2×4") },
   },
   "M2.5": {
     d: 2.5, steigung: 0.45,
@@ -99,7 +101,7 @@ export const NORMTEILE: Readonly<Record<Groesse, Readonly<NormZeile>>> = tiefFri
     linsenkopf: { dk: 4.7, k: 1.5, norm: false },
     mutter: { sw: 5, e: 5.45, m: 2 }, mutterFlach: { sw: 5, m: 1.6 }, scheibe: { d2: 6, h: 0.5 },
     // gleicher Körper wie M3 – das Loch ist 4,0, nicht 3,6
-    einschmelz: { d: 4, l: 5.7, d1: 4.6, wand: 1.6, quelle: "ruthex M2,5×5,7" },
+    einschmelz: { d: 4, l: 5.7, d1: 4.6, wand: 1.6, quelle: tr("ruthex M2,5×5,7") },
   },
   M3: {
     d: 3, steigung: 0.5,
@@ -108,7 +110,7 @@ export const NORMTEILE: Readonly<Record<Groesse, Readonly<NormZeile>>> = tiefFri
     senkkopf: { dk: 6.72, k: 1.86, senkD: 6.94, din74: true },
     linsenkopf: { dk: 5.7, k: 1.65, norm: true },
     mutter: { sw: 5.5, e: 6.01, m: 2.4 }, mutterFlach: { sw: 5.5, m: 1.8 }, scheibe: { d2: 7, h: 0.5 },
-    einschmelz: { d: 4, l: 5.7, d1: 4.6, wand: 1.6, quelle: "ruthex M3×5,7" },
+    einschmelz: { d: 4, l: 5.7, d1: 4.6, wand: 1.6, quelle: tr("ruthex M3×5,7") },
   },
   M4: {
     d: 4, steigung: 0.7,
@@ -117,7 +119,7 @@ export const NORMTEILE: Readonly<Record<Groesse, Readonly<NormZeile>>> = tiefFri
     senkkopf: { dk: 8.96, k: 2.48, senkD: 9.18, din74: true },
     linsenkopf: { dk: 7.6, k: 2.2, norm: true },
     mutter: { sw: 7, e: 7.66, m: 3.2 }, mutterFlach: { sw: 7, m: 2.2 }, scheibe: { d2: 9, h: 0.8 },
-    einschmelz: { d: 5.6, l: 8.1, d1: 6.3, wand: 2.1, quelle: "ruthex M4×8,1" },
+    einschmelz: { d: 5.6, l: 8.1, d1: 6.3, wand: 2.1, quelle: tr("ruthex M4×8,1") },
   },
   M5: {
     d: 5, steigung: 0.8,
@@ -126,7 +128,7 @@ export const NORMTEILE: Readonly<Record<Groesse, Readonly<NormZeile>>> = tiefFri
     senkkopf: { dk: 11.2, k: 3.1, senkD: 11.47, din74: true },
     linsenkopf: { dk: 9.5, k: 2.75, norm: true },
     mutter: { sw: 8, e: 8.79, m: 4.7 }, mutterFlach: { sw: 8, m: 2.7 }, scheibe: { d2: 10, h: 1 },
-    einschmelz: { d: 6.4, l: 9.5, d1: 7.1, wand: 2.6, quelle: "ruthex M5×9,5" },
+    einschmelz: { d: 6.4, l: 9.5, d1: 7.1, wand: 2.6, quelle: tr("ruthex M5×9,5") },
   },
   M6: {
     d: 6, steigung: 1,
@@ -136,7 +138,7 @@ export const NORMTEILE: Readonly<Record<Groesse, Readonly<NormZeile>>> = tiefFri
     linsenkopf: { dk: 10.5, k: 3.3, norm: true },
     // ISO 4032 m = 5,2 (nicht DIN 934 mit 5,0)
     mutter: { sw: 10, e: 11.05, m: 5.2 }, mutterFlach: { sw: 10, m: 3.2 }, scheibe: { d2: 12, h: 1.6 },
-    einschmelz: { d: 8, l: 12.7, d1: 8.7, wand: 3.3, quelle: "ruthex M6×12,7" },
+    einschmelz: { d: 8, l: 12.7, d1: 8.7, wand: 3.3, quelle: tr("ruthex M6×12,7") },
   },
   M8: {
     d: 8, steigung: 1.25,
@@ -146,7 +148,7 @@ export const NORMTEILE: Readonly<Record<Groesse, Readonly<NormZeile>>> = tiefFri
     linsenkopf: { dk: 14, k: 4.4, norm: true },
     mutter: { sw: 13, e: 14.38, m: 6.8 }, mutterFlach: { sw: 13, m: 4 }, scheibe: { d2: 16, h: 1.6 },
     // CNC Kitchen M8 hätte 9,7 – die Herstellerwahl ist offen
-    einschmelz: { d: 9.6, l: 12.7, d1: 10.1, wand: 4.5, quelle: "ruthex M8×12,7" },
+    einschmelz: { d: 9.6, l: 12.7, d1: 10.1, wand: 4.5, quelle: tr("ruthex M8×12,7") },
   },
 });
 
@@ -192,8 +194,8 @@ export function groesseAus(x: unknown): Groesse | null {
   const g = t.startsWith("M") ? t : `M${t}`;
   return (GROESSEN as readonly string[]).includes(g) ? (g as Groesse) : null;
 }
-export const groesseText = (g: Groesse) => g.replace(".", ","); // Anzeige „M2,5“, Wahl-Wert bleibt „M2.5“
-export const zahl = (x: number) => String(Math.round(x * 100) / 100).replace(".", ","); // 3,6 · 7,14 · 4
+export const groesseText = (g: Groesse) => komma(g); // Anzeige „M2,5“, Wahl-Wert bleibt „M2.5“
+export const zahl = (x: number) => komma(String(Math.round(x * 100) / 100)); // 3,6 · 7,14 · 4
 
 const istTyp = (t: unknown): t is LochTyp => (LOCH_TYPEN as readonly unknown[]).includes(t);
 const zeileVon = (g: unknown): NormZeile | undefined => (typeof g === "string" && Object.hasOwn(NORMTEILE, g) ? NORMTEILE[g as Groesse] : undefined);
@@ -227,8 +229,8 @@ const gueltigeOptionen = (o: LochOptionenNorm) => PASSUNGEN.includes(o.passung ?
 
 function zugabePruefen(z: Zugabe) {
   for (const k of ZUGABE_NAMEN)
-    if (typeof z?.[k] !== "number" || !Number.isFinite(z[k])) throw new NormFehler(`Zugabe „${k}“ fehlt oder ist keine Zahl`);
-  if (z.opferschicht < 0) throw new NormFehler("Die Opferschicht darf nicht negativ sein");
+    if (typeof z?.[k] !== "number" || !Number.isFinite(z[k])) throw new NormFehler(tr`Zugabe „${k}“ fehlt oder ist keine Zahl`);
+  if (z.opferschicht < 0) throw new NormFehler(tr("Die Opferschicht darf nicht negativ sein"));
 }
 
 const summe = (a: number, b: number) => Math.round((a + b) * 1e6) / 1e6; // 6,5 + 0,2 bleibt 6,7
@@ -238,16 +240,16 @@ const summe = (a: number, b: number) => Math.round((a + b) * 1e6) / 1e6; // 6,5 
 export function lochMasse(groesse: Groesse, typ: LochTyp, optionenRoh: LochOptionenNorm, zugabe: Zugabe): LochMasse {
   const optionen = optionenRoh ?? {}; // fehlende Optionen von außen = Standard, kein TypeError
   const z = zeileVon(groesse);
-  if (!z) throw new NormFehler(`Unbekannte Größe „${String(groesse)}“ – erlaubt: ${GROESSEN.map(groesseText).join(", ")}`);
-  if (!istTyp(typ)) throw new NormFehler(`Unbekannter Lochtyp „${String(typ)}“ – erlaubt: ${LOCH_TYPEN.join(", ")}`);
+  if (!z) throw new NormFehler(tr`Unbekannte Größe „${String(groesse)}“ – erlaubt: ${GROESSEN.map(groesseText).join(", ")}`);
+  if (!istTyp(typ)) throw new NormFehler(tr`Unbekannter Lochtyp „${String(typ)}“ – erlaubt: ${LOCH_TYPEN.join(", ")}`);
   const passung = optionen.passung ?? "normal";
-  if (!PASSUNGEN.includes(passung)) throw new NormFehler(`Unbekannte Passung „${String(passung)}“ – erlaubt: eng, normal, lose`);
+  if (!PASSUNGEN.includes(passung)) throw new NormFehler(tr`Unbekannte Passung „${String(passung)}“ – erlaubt: eng, normal, lose`);
   const gewindeArt = optionen.gewindeArt ?? "schneiden";
-  if (!GEWINDE_ARTEN.includes(gewindeArt)) throw new NormFehler(`Unbekannte Gewindeart „${String(gewindeArt)}“ – erlaubt: schneiden, eindrehen`);
+  if (!GEWINDE_ARTEN.includes(gewindeArt)) throw new NormFehler(tr`Unbekannte Gewindeart „${String(gewindeArt)}“ – erlaubt: schneiden, eindrehen`);
   zugabePruefen(zugabe);
   const mitMutter = typ === "mutter" || (!!optionen.mitMutter && (KOPF_TYPEN as readonly LochTyp[]).includes(typ));
   if (!verfuegbar(groesse, typ, { gewindeArt, mutterFlach: optionen.mutterFlach, mitMutter }))
-    throw new NormFehler(`${TYP_NAMEN[typ]} ${groesseText(groesse)}${typ === "gewinde" ? ` (${gewindeArt})` : ""} ist nicht in der Normtabelle`);
+    throw new NormFehler(tr`${TYP_NAMEN[typ]} ${groesseText(groesse)}${typ === "gewinde" ? ` (${gewindeArt})` : ""} ist nicht in der Normtabelle`);
 
   const g = groesseText(groesse);
   const hinweise: string[] = [];
@@ -257,11 +259,11 @@ export function lochMasse(groesse: Groesse, typ: LochTyp, optionenRoh: LochOptio
     if (gewindeArt === "schneiden") schaft = { d: summe(z.kernloch!, zugabe.kernloch), norm: z.kernloch!, quelle: "ISO 2306" };
     else {
       const e = z.eindrehen!;
-      schaft = { d: summe(e.d, zugabe.kernloch), norm: e.d, quelle: e.belegt ? "Startwert eindrehen (Messung)" : "Startwert eindrehen (hochgerechnet)" };
+      schaft = { d: summe(e.d, zugabe.kernloch), norm: e.d, quelle: e.belegt ? tr("Startwert eindrehen (Messung)") : tr("Startwert eindrehen (hochgerechnet)") };
       hinweise.push(
         e.belegt
-          ? `Eindrehen ${g}: Startwert aus Messungen mit 0,4-mm-Düse – bei Bedarf Kernloch-Zugabe anpassen`
-          : `Eindrehen ${g}: hochgerechnet (Flanken-Ø + 0,2), nicht gemessen – bei Bedarf Kernloch-Zugabe anpassen`,
+          ? tr`Eindrehen ${g}: Startwert aus Messungen mit 0,4-mm-Düse – bei Bedarf Kernloch-Zugabe anpassen`
+          : tr`Eindrehen ${g}: hochgerechnet (Flanken-Ø + 0,2), nicht gemessen – bei Bedarf Kernloch-Zugabe anpassen`,
       );
     }
     fase = EINFUEHRFASE;
@@ -282,9 +284,9 @@ export function lochMasse(groesse: Groesse, typ: LochTyp, optionenRoh: LochOptio
       norm: zk.senkD,
       tiefe: summe(tiefeNorm, zugabe.kopfTiefe),
       tiefeNorm,
-      quelle: typ === "zylinderkopf" ? "ISO 4762, Senkung DIN 974-1" : `ISO 7380-1${z.linsenkopf!.norm ? "" : " (Herstellerwert)"}, Senkung DIN 974-1`,
+      quelle: typ === "zylinderkopf" ? tr("ISO 4762, Senkung DIN 974-1") : tr`ISO 7380-1${z.linsenkopf!.norm ? "" : tr(" (Herstellerwert)")}, Senkung DIN 974-1`,
     };
-    if (typ === "linsenkopf" && !z.linsenkopf!.norm) hinweise.push(`Linsenkopf ${g}: Herstellerwert, keine Norm (ISO 7380-1 beginnt bei M3)`);
+    if (typ === "linsenkopf" && !z.linsenkopf!.norm) hinweise.push(tr`Linsenkopf ${g}: Herstellerwert, keine Norm (ISO 7380-1 beginnt bei M3)`);
   } else if (typ === "senkkopf") {
     const sk = z.senkkopf!;
     const d = summe(sk.senkD, zugabe.kopf);
@@ -293,9 +295,9 @@ export function lochMasse(groesse: Groesse, typ: LochTyp, optionenRoh: LochOptio
       form: "kegel", d, norm: sk.senkD, winkel: 90,
       tiefe: Math.round(((d - schaft.d) / 2) * 1e6) / 1e6,
       tiefeNorm: Math.round(((sk.senkD - schaft.norm) / 2) * 1e6) / 1e6,
-      quelle: sk.din74 ? "ISO 10642, Senkung DIN 74:2003" : "ISO 10642 (Herstellerwert), Senkung = dk",
+      quelle: sk.din74 ? tr("ISO 10642, Senkung DIN 74:2003") : tr("ISO 10642 (Herstellerwert), Senkung = dk"),
     };
-    if (!sk.din74) hinweise.push(`Senkkopf ${g}: ISO 10642 nur als Herstellerwert, Senkung = Kopf-Ø (kein DIN-74-Wert)`);
+    if (!sk.din74) hinweise.push(tr`Senkkopf ${g}: ISO 10642 nur als Herstellerwert, Senkung = Kopf-Ø (kein DIN-74-Wert)`);
   }
 
   let mutter: LochMasse["mutter"];
@@ -318,14 +320,14 @@ export function lochMasse(groesse: Groesse, typ: LochTyp, optionenRoh: LochOptio
       quelle: e.quelle,
     };
     fase = EINFUEHRFASE;
-    hinweise.push(`Einsatz ${g}: Wand ringsum mindestens ${zahl(e.wand)} mm (ruthex)`);
+    hinweise.push(tr`Einsatz ${g}: Wand ringsum mindestens ${zahl(e.wand)} mm (ruthex)`);
   }
 
-  for (const [name, d] of [[typ === "gewinde" ? "Kernloch" : "Bohrung", schaft.d], ["Einsatz", einsatz?.d]] as const)
-    if (d !== undefined && !(d > 0)) throw new NormFehler(`${name} ${g}: Durchmesser ${zahl(d)} mm – Zugabe zu stark negativ`);
-  if (kopf && !(kopf.d > schaft.d)) throw new NormFehler(`Senkung ${g} ist nicht größer als die Bohrung – Zugaben prüfen`);
-  if (mutter && !(mutter.sw > schaft.d)) throw new NormFehler(`Mutterfalle ${g} ist nicht größer als die Bohrung – Zugaben prüfen`);
-  if ((kopf && kopf.tiefe <= 0) || (mutter && mutter.tiefe <= 0)) throw new NormFehler(`Taschentiefe ${g} ≤ 0 – Zugaben prüfen`);
+  for (const [name, d] of [[typ === "gewinde" ? tr("Kernloch") : tr("Bohrung"), schaft.d], [tr("Einsatz"), einsatz?.d]] as const)
+    if (d !== undefined && !(d > 0)) throw new NormFehler(tr`${name} ${g}: Durchmesser ${zahl(d)} mm – Zugabe zu stark negativ`);
+  if (kopf && !(kopf.d > schaft.d)) throw new NormFehler(tr`Senkung ${g} ist nicht größer als die Bohrung – Zugaben prüfen`);
+  if (mutter && !(mutter.sw > schaft.d)) throw new NormFehler(tr`Mutterfalle ${g} ist nicht größer als die Bohrung – Zugaben prüfen`);
+  if ((kopf && kopf.tiefe <= 0) || (mutter && mutter.tiefe <= 0)) throw new NormFehler(tr`Taschentiefe ${g} ≤ 0 – Zugaben prüfen`);
 
   return {
     groesse, typ,
@@ -339,12 +341,12 @@ export function lochMasse(groesse: Groesse, typ: LochTyp, optionenRoh: LochOptio
 // Eine Zeile für die Befehlsleiste, z. B. „Ø3,6 · Senkung Ø6,7×3,4“
 export function massText(m: LochMasse): string {
   const teile: string[] = [];
-  if (m.einsatz) teile.push(`Einsatz Ø${zahl(m.einsatz.d)}×${zahl(m.einsatz.tiefe)}`);
-  if (m.typ === "gewinde") teile.push(`${m.gewindeArt === "eindrehen" ? "Eindrehen" : "Kernloch"} Ø${zahl(m.schaft.d)}`);
+  if (m.einsatz) teile.push(tr`Einsatz Ø${zahl(m.einsatz.d)}×${zahl(m.einsatz.tiefe)}`);
+  if (m.typ === "gewinde") teile.push(`${m.gewindeArt === "eindrehen" ? tr("Eindrehen") : tr("Kernloch")} Ø${zahl(m.schaft.d)}`);
   else teile.push(`Ø${zahl(m.schaft.d)}`);
-  if (m.kopf?.form === "zylinder") teile.push(`Senkung Ø${zahl(m.kopf.d)}×${zahl(m.kopf.tiefe)}`);
-  if (m.kopf?.form === "kegel") teile.push(`Kegelsenkung Ø${zahl(m.kopf.d)}×90°`);
-  if (m.mutter) teile.push(`${m.mutter.flach ? "flache Mutter" : "Mutter"} SW${zahl(m.mutter.sw)}×${zahl(m.mutter.tiefe)}`);
+  if (m.kopf?.form === "zylinder") teile.push(tr`Senkung Ø${zahl(m.kopf.d)}×${zahl(m.kopf.tiefe)}`);
+  if (m.kopf?.form === "kegel") teile.push(tr`Kegelsenkung Ø${zahl(m.kopf.d)}×90°`);
+  if (m.mutter) teile.push(`${m.mutter.flach ? tr("flache Mutter") : tr("Mutter")} SW${zahl(m.mutter.sw)}×${zahl(m.mutter.tiefe)}`);
   return teile.join(" · ");
 }
 
@@ -354,15 +356,15 @@ export function massInfo(m: LochMasse): { name: string; wert: string }[] {
   const plus = (d: number, norm: number) => (Math.abs(d - norm) < 1e-9 ? "" : ` ${d > norm ? "+" : "−"} ${zahl(Math.abs(d - norm))}`);
   const info: { name: string; wert: string }[] = [];
   if (m.einsatz)
-    info.push({ name: "Einsatz", wert: `Ø${zahl(m.einsatz.d)} × ${zahl(m.einsatz.tiefe)} tief (${m.einsatz.quelle}, Loch ${zahl(m.einsatz.norm)}${plus(m.einsatz.d, m.einsatz.norm)})` });
-  const name = m.typ !== "gewinde" ? "Bohrung" : m.gewindeArt === "eindrehen" ? "Eindrehloch" : "Kernloch";
+    info.push({ name: tr("Einsatz"), wert: tr`Ø${zahl(m.einsatz.d)} × ${zahl(m.einsatz.tiefe)} tief (${m.einsatz.quelle}, Loch ${zahl(m.einsatz.norm)}${plus(m.einsatz.d, m.einsatz.norm)})` });
+  const name = m.typ !== "gewinde" ? tr("Bohrung") : m.gewindeArt === "eindrehen" ? tr("Eindrehloch") : tr("Kernloch");
   info.push({ name, wert: `Ø${zahl(m.schaft.d)} (${m.schaft.quelle} ${zahl(m.schaft.norm)}${plus(m.schaft.d, m.schaft.norm)})` });
   if (m.kopf?.form === "zylinder")
-    info.push({ name: "Senkung", wert: `Ø${zahl(m.kopf.d)} × ${zahl(m.kopf.tiefe)} tief (${m.kopf.quelle} ${zahl(m.kopf.norm)} × ${zahl(m.kopf.tiefeNorm)}${plus(m.kopf.d, m.kopf.norm)})` });
+    info.push({ name: tr("Senkung"), wert: tr`Ø${zahl(m.kopf.d)} × ${zahl(m.kopf.tiefe)} tief (${m.kopf.quelle} ${zahl(m.kopf.norm)} × ${zahl(m.kopf.tiefeNorm)}${plus(m.kopf.d, m.kopf.norm)})` });
   if (m.kopf?.form === "kegel")
-    info.push({ name: "Kegelsenkung", wert: `Ø${zahl(m.kopf.d)} × 90° (${m.kopf.quelle} ${zahl(m.kopf.norm)}${plus(m.kopf.d, m.kopf.norm)})` });
+    info.push({ name: tr("Kegelsenkung"), wert: `Ø${zahl(m.kopf.d)} × 90° (${m.kopf.quelle} ${zahl(m.kopf.norm)}${plus(m.kopf.d, m.kopf.norm)})` });
   if (m.mutter)
-    info.push({ name: "Mutter", wert: `SW ${zahl(m.mutter.sw)} × ${zahl(m.mutter.tiefe)} tief (${m.mutter.quelle} SW ${zahl(m.mutter.norm)} × ${zahl(m.mutter.tiefeNorm)}${plus(m.mutter.sw, m.mutter.norm)})` });
-  for (const h of m.hinweise) info.push({ name: "Hinweis", wert: h });
+    info.push({ name: tr("Mutter"), wert: tr`SW ${zahl(m.mutter.sw)} × ${zahl(m.mutter.tiefe)} tief (${m.mutter.quelle} SW ${zahl(m.mutter.norm)} × ${zahl(m.mutter.tiefeNorm)}${plus(m.mutter.sw, m.mutter.norm)})` });
+  for (const h of m.hinweise) info.push({ name: tr("Hinweis"), wert: h });
   return info;
 }

@@ -52,14 +52,15 @@ import type { NetzDaten } from "../netz/typen.ts";
 import { minus, plus, mal, punkt } from "../werkzeuge/mathe.ts";
 import { STAB_IDS, stabPlanen, type ZerlegerStab } from "./stab.ts";
 import { inGefuehrt } from "../befehle/fassung.ts";
+import { tr, trMuster } from "../sprache/sprache.ts";
 
 // Werkstatt, Werkbank und Klassisch behalten ihre Wörter („Netz“), „Geführt“ sagt „STL-Teil“ (befehle/fassung.ts). Die
 // Werkstatt-Texte stehen hier gesammelt – der Wächter für die Alltagssprache liest diese Konstante nicht.
 const WERKSTATT_TEXTE = {
-  name: "Netz",
-  leer: "Das Netz ist leer",
-  volumen: (name: string) => `„${name}“ hat kein positives Volumen – erst „Netz reparieren“`,
-  ausserhalb: (n: number, achse: string, von: string, bis: string) => `${n} Schnitt${n === 1 ? "" : "e"} quer zu ${achse} ${n === 1 ? "liegt" : "liegen"} außerhalb des Netzes (${von} … ${bis}) und ${n === 1 ? "entfällt" : "entfallen"}`,
+  id: "Netz", name: tr("Netz"),
+  leer: tr("Das Netz ist leer"),
+  volumen: (name: string) => tr`„${name}“ hat kein positives Volumen – erst „Netz reparieren“`,
+  ausserhalb: (n: number, achse: string, von: string, bis: string) => tr`${n} Schnitt${n === 1 ? "" : "e"} quer zu ${achse} ${n === 1 ? "liegt" : "liegen"} außerhalb des Netzes (${von} … ${bis}) und ${n === 1 ? tr("entfällt") : "entfallen"}`,
 } as const;
 
 export type Achse = 0 | 1 | 2;
@@ -143,8 +144,8 @@ export interface ZerlegerVorbereitung {
 }
 
 /** BVH, Hülle, Volumen und sortierte Punktlagen des Weltnetzes – die Vorschau plant danach mit wechselnden Werten. */
-export function zerlegerVorbereiten(netz: NetzDaten, name = inGefuehrt() ? "STL-Teil" : WERKSTATT_TEXTE.name): ZerlegerVorbereitung {
-  if (!netz.indizes.length) throw new ZerlegerFehler(inGefuehrt() ? "Das STL-Teil ist leer" : WERKSTATT_TEXTE.leer);
+export function zerlegerVorbereiten(netz: NetzDaten, name = inGefuehrt() ? tr("STL-Teil") : WERKSTATT_TEXTE.name): ZerlegerVorbereitung {
+  if (!netz.indizes.length) throw new ZerlegerFehler(inGefuehrt() ? tr("Das STL-Teil ist leer") : WERKSTATT_TEXTE.leer);
   const vorb = armierungVorbereiten([{ id: "original", name, netz }]);
   const P = netz.positionen;
   const min: Vec3 = [Infinity, Infinity, Infinity], max: Vec3 = [-Infinity, -Infinity, -Infinity];
@@ -159,7 +160,7 @@ export function zerlegerVorbereiten(netz: NetzDaten, name = inGefuehrt() ? "STL-
     }
   for (const s of sortiert) s.sort();
   const volumen = netzVolumen(netz);
-  if (!(volumen > 0)) throw new ZerlegerFehler(inGefuehrt() ? `„${name}“ hat kein positives Volumen – erst das STL-Teil reparieren` : WERKSTATT_TEXTE.volumen(name));
+  if (!(volumen > 0)) throw new ZerlegerFehler(inGefuehrt() ? tr`„${name}“ hat kein positives Volumen – erst das STL-Teil reparieren` : WERKSTATT_TEXTE.volumen(name));
   return { name, netz, vorb, min, max, volumen, sortiert, merker: new Map() };
 }
 
@@ -325,15 +326,15 @@ export function zerlegerMass(e: ZerlegerEinstellungen = {}): ZerlegerMass {
   const s = e.s ?? halbzeug.klebespalt;
   const w = e.w ?? ZERLEGER_START.wand;
   const kammer = e.kammer ?? ZERLEGER_START.kammer;
-  for (const [n, x, lo, hi] of [["Dübel-Ø", d, 2, 30], ["Klebespalt", s, 0, 1], ["Mindestwand", w, STARTWERTE.grenze.wand, 20], ["Klebekammer", kammer, 0, 10]] as const)
-    if (!(Number.isFinite(x) && x >= lo - EPS && x <= hi + EPS)) throw new ZerlegerFehler(`${n} ${zahl(x)} mm liegt außerhalb ${zahl(lo)} … ${zahl(hi)}`);
+  for (const [n, x, lo, hi] of [[tr("Dübel-Ø"), d, 2, 30], [tr("Klebespalt"), s, 0, 1], [tr("Mindestwand"), w, STARTWERTE.grenze.wand, 20], [tr("Klebekammer"), kammer, 0, 10]] as const)
+    if (!(Number.isFinite(x) && x >= lo - EPS && x <= hi + EPS)) throw new ZerlegerFehler(tr`${n} ${zahl(x)} mm liegt außerhalb ${zahl(lo)} … ${zahl(hi)}`);
   const zug = { zugabeStehend: e.zugabeStehend, zugabeLiegend: e.zugabeLiegend };
   const stehend = kanalMass(d, s, "stehend", zug);
   const liegend = kanalMass(d, s, "liegend", zug);
   const fase = e.fase === false ? 0 : ZERLEGER_START.fase;
   const einsteck = ZERLEGER_START.einsteckFaktor * d;
   const tiefe = e.tiefe && e.tiefe > 0 ? e.tiefe : einsteck + kammer;
-  if (!(tiefe >= d + kammer - EPS && tiefe <= 500)) throw new ZerlegerFehler(`Lochtiefe ${zahl(tiefe)} mm: mindestens Ø + Kammer = ${zahl(d + kammer)} mm`);
+  if (!(tiefe >= d + kammer - EPS && tiefe <= 500)) throw new ZerlegerFehler(tr`Lochtiefe ${zahl(tiefe)} mm: mindestens Ø + Kammer = ${zahl(d + kammer)} mm`);
   const rAussen = Math.max(stehend.r + fase, liegend.r * Math.SQRT2);
   return { halbzeug, d, s, stehend, liegend, rAussen, w, kammer, einsteck, tiefe, fase, kegelende: e.kegelende !== false && stehend.D > ZERLEGER_START.kegelAb + EPS };
 }
@@ -357,7 +358,7 @@ export function duebelStufen(e: ZerlegerEinstellungen = {}): ZerlegerMass[] {
 // Ebenen mit Netzpunkten verschieben (koplanare Flächen): der Versatz bleibt zwischen dem schon
 // gesetzten vorigen und dem nächsten Schnitt (bzw. der Hülle), mit Luft – die Reihenfolge bleibt so erhalten. Findet
 // sich keine freie Lage, bleibt der Schnitt (manifold schneidet auch dort). Gleiche Länge wie `roh`.
-function lagenVerschieben(v: ZerlegerVorbereitung, a: Achse, roh: readonly number[], hinweise: string[], was = "Schnitt"): number[] {
+function lagenVerschieben(v: ZerlegerVorbereitung, a: Achse, roh: readonly number[], hinweise: string[], was = tr("Schnitt")): number[] {
   const neu: number[] = [];
   roh.forEach((c0, i) => {
     const lo = (i > 0 ? neu[i - 1] : v.min[a]) + ZERLEGER_START.ebenenLuft;
@@ -371,11 +372,11 @@ function lagenVerschieben(v: ZerlegerVorbereitung, a: Achse, roh: readonly numbe
           break;
         }
       }
-    if (c !== c0) hinweise.push(`${was} quer zu ${XYZ[a]} bei ${zahl(c0)} um ${zahl(c - c0)} mm verschoben – dort liegen Netzpunkte`);
+    if (c !== c0) hinweise.push(tr`${was} quer zu ${XYZ[a]} bei ${zahl(c0)} um ${zahl(c - c0)} mm verschoben – dort liegen Netzpunkte`);
     neu.push(c);
   });
   for (let i = 0; i < neu.length; i++)
-    if (!(neu[i] > (i > 0 ? neu[i - 1] : v.min[a]) && neu[i] < v.max[a])) throw new ZerlegerFehler(`Schnittlagen quer zu ${XYZ[a]} sind nicht aufsteigend (${neu.map((x) => zahl(x)).join("; ")})`);
+    if (!(neu[i] > (i > 0 ? neu[i - 1] : v.min[a]) && neu[i] < v.max[a])) throw new ZerlegerFehler(tr`Schnittlagen quer zu ${XYZ[a]} sind nicht aufsteigend (${neu.map((x) => zahl(x)).join("; ")})`);
   return neu;
 }
 
@@ -385,14 +386,14 @@ export function zerlegerPlanen(v: ZerlegerVorbereitung, e: ZerlegerEinstellungen
   zerlegerZaehler.plaene++;
   const bett: Vec3 = [...(e.bett ?? ZERLEGER_START.bett)] as Vec3;
   const rand = e.rand ?? ZERLEGER_START.rand;
-  if (!bett.every((x) => Number.isFinite(x) && x > 0)) throw new ZerlegerFehler("Das Bettmaß muss in X, Y und Z größer als 0 sein");
-  if (!(Number.isFinite(rand) && rand >= 0)) throw new ZerlegerFehler("Der Rand darf nicht negativ sein");
+  if (!bett.every((x) => Number.isFinite(x) && x > 0)) throw new ZerlegerFehler(tr("Das Bettmaß muss in X, Y und Z größer als 0 sein"));
+  if (!(Number.isFinite(rand) && rand >= 0)) throw new ZerlegerFehler(tr("Der Rand darf nicht negativ sein"));
   const nutz: Vec3 = [bett[0] - 2 * rand, bett[1] - 2 * rand, bett[2]];
-  if (!(nutz[0] > 0 && nutz[1] > 0)) throw new ZerlegerFehler(`Rand ${zahl(rand)} mm lässt vom Bett ${zahl(bett[0])} × ${zahl(bett[1])} nichts übrig`);
+  if (!(nutz[0] > 0 && nutz[1] > 0)) throw new ZerlegerFehler(tr`Rand ${zahl(rand)} mm lässt vom Bett ${zahl(bett[0])} × ${zahl(bett[1])} nichts übrig`);
   const schnittart = e.schnittart ?? "auto";
   const kanaele = e.kanaele ?? "duebel";
   const anzahl = e.anzahl ?? ZERLEGER_START.anzahl;
-  if (!(Number.isInteger(anzahl) && anzahl >= 1 && anzahl <= 4)) throw new ZerlegerFehler("Dübel je Fläche: 1 bis 4");
+  if (!(Number.isInteger(anzahl) && anzahl >= 1 && anzahl <= 4)) throw new ZerlegerFehler(tr("Dübel je Fläche: 1 bis 4"));
   const stufen = duebelStufen(e);
   const mass = stufen[0];
   const fehler: string[] = [], warnungen: string[] = [], hinweise: string[] = [];
@@ -400,7 +401,7 @@ export function zerlegerPlanen(v: ZerlegerVorbereitung, e: ZerlegerEinstellungen
 
   // 0. Mittelebene (1.1): in der Mitte der Hülle, quer zur dünnsten Ausdehnung oder zur gewählten Achse
   const mw = e.mittelebene ?? "aus";
-  if (!(mw === "aus" || mw === "auto" || mw === 0 || mw === 1 || mw === 2)) throw new ZerlegerFehler(`Mittelebene „${String(mw)}“ gibt es nicht (aus, auto, 0/1/2 = X/Y/Z)`);
+  if (!(mw === "aus" || mw === "auto" || mw === 0 || mw === 1 || mw === 2)) throw new ZerlegerFehler(tr`Mittelebene „${String(mw)}“ gibt es nicht (aus, auto, 0/1/2 = X/Y/Z)`);
   let mitte: Mittelebene | null = null;
   if (mw !== "aus") {
     const achse = mw === "auto" ? duennsteAchse(groesse) : mw;
@@ -414,7 +415,7 @@ export function zerlegerPlanen(v: ZerlegerVorbereitung, e: ZerlegerEinstellungen
     const g2: Vec3 = [...groesse];
     if (mitte) g2[mitte.achse] /= 2;
     const n = rasterPlanen(g2, nutz, mitte ? Math.floor(ZERLEGER_START.teileMax / 2) : ZERLEGER_START.teileMax, ZERLEGER_START.spielraum);
-    if (!n) throw new ZerlegerFehler(`Mehr als ${ZERLEGER_START.teileMax} Teile nötig – das Bettmaß ${zahl(nutz[0])} × ${zahl(nutz[1])} × ${zahl(nutz[2])} ist für ${zahl(groesse[0], 0)} × ${zahl(groesse[1], 0)} × ${zahl(groesse[2], 0)} mm zu klein`);
+    if (!n) throw new ZerlegerFehler(tr`Mehr als ${ZERLEGER_START.teileMax} Teile nötig – das Bettmaß ${zahl(nutz[0])} × ${zahl(nutz[1])} × ${zahl(nutz[2])} ist für ${zahl(groesse[0], 0)} × ${zahl(groesse[1], 0)} × ${zahl(groesse[2], 0)} mm zu klein`);
     schnitte = achsen.map((a) => {
       if (mitte && a === mitte.achse) {
         const h = g2[a], c = mitte.lage;
@@ -431,7 +432,7 @@ export function zerlegerPlanen(v: ZerlegerVorbereitung, e: ZerlegerEinstellungen
       if (weg)
         hinweise.push(
           inGefuehrt()
-            ? `${weg} Schnitt${weg === 1 ? "" : "e"} quer zu ${XYZ[a]} ${weg === 1 ? "liegt" : "liegen"} außerhalb des STL-Teils (${zahl(v.min[a])} … ${zahl(v.max[a])}) und ${weg === 1 ? "entfällt" : "entfallen"}`
+            ? tr`${weg} Schnitt${weg === 1 ? "" : "e"} quer zu ${XYZ[a]} ${weg === 1 ? "liegt" : "liegen"} außerhalb des STL-Teils (${zahl(v.min[a])} … ${zahl(v.max[a])}) und ${weg === 1 ? tr("entfällt") : "entfallen"}`
             : WERKSTATT_TEXTE.ausserhalb(weg, XYZ[a], zahl(v.min[a]), zahl(v.max[a])),
         );
       // Lagen näher als schnittAbstand ergäben Splitter (und könnten sich beim Verschieben überholen): zusammenfassen.
@@ -439,11 +440,11 @@ export function zerlegerPlanen(v: ZerlegerVorbereitung, e: ZerlegerEinstellungen
       const aus: number[] = [];
       for (const c of drin) {
         if (mitte && a === mitte.achse && Math.abs(c - mitte.lage) < ZERLEGER_START.schnittAbstand) {
-          hinweise.push(`Schnitt quer zu ${XYZ[a]} bei ${zahl(c)} liegt näher als ${zahl(ZERLEGER_START.schnittAbstand)} mm an der Mittelebene (${zahl(mitte.lage)}) und entfällt`);
+          hinweise.push(tr`Schnitt quer zu ${XYZ[a]} bei ${zahl(c)} liegt näher als ${zahl(ZERLEGER_START.schnittAbstand)} mm an der Mittelebene (${zahl(mitte.lage)}) und entfällt`);
           continue;
         }
         if (aus.length && c - aus[aus.length - 1] < ZERLEGER_START.schnittAbstand) {
-          hinweise.push(`Schnitt quer zu ${XYZ[a]} bei ${zahl(c)} liegt näher als ${zahl(ZERLEGER_START.schnittAbstand)} mm am vorigen (${zahl(aus[aus.length - 1])}) und entfällt`);
+          hinweise.push(tr`Schnitt quer zu ${XYZ[a]} bei ${zahl(c)} liegt näher als ${zahl(ZERLEGER_START.schnittAbstand)} mm am vorigen (${zahl(aus[aus.length - 1])}) und entfällt`);
           continue;
         }
         aus.push(c);
@@ -465,7 +466,7 @@ export function zerlegerPlanen(v: ZerlegerVorbereitung, e: ZerlegerEinstellungen
   let versetzt: Schnitte | null = null;
   if (mitte && e.versetzt !== false) {
     const B = achsen.map((a) => (a === mitte!.achse ? [] : versetzteLagen(v.min[a], schnitte[a], v.max[a]))) as Schnitte;
-    if (B.some((l) => l.length)) versetzt = achsen.map((a) => lagenVerschieben(v, a, B[a], hinweise, "Versetzter Schnitt")) as Schnitte;
+    if (B.some((l) => l.length)) versetzt = achsen.map((a) => lagenVerschieben(v, a, B[a], hinweise, tr("Versetzter Schnitt"))) as Schnitte;
   }
   const raster: [number, number, number] = [schnitte[0].length + 1, schnitte[1].length + 1, schnitte[2].length + 1];
 
@@ -490,7 +491,7 @@ export function zerlegerPlanen(v: ZerlegerVorbereitung, e: ZerlegerEinstellungen
         }, 0);
       })()
     : raster[0] * raster[1] * raster[2];
-  if (zahlZellen > ZERLEGER_START.teileMax) throw new ZerlegerFehler(`${zahlZellen} Zellen – höchstens ${ZERLEGER_START.teileMax}`);
+  if (zahlZellen > ZERLEGER_START.teileMax) throw new ZerlegerFehler(tr`${zahlZellen} Zellen – höchstens ${ZERLEGER_START.teileMax}`);
   if (!versetzt) {
     // Gitter: Index i + nx·j + nx·ny·k; geschnitten erst X, dann je Scheibe Y, dann Z
     const g = achsen.map((a) => intervalle(a, schnitte[a]));
@@ -523,14 +524,14 @@ export function zerlegerPlanen(v: ZerlegerVorbereitung, e: ZerlegerEinstellungen
   }
   for (const z of zellen) {
     const m: Vec3 = [z.max[0] - z.min[0], z.max[1] - z.min[1], z.max[2] - z.min[2]];
-    if (!passtGedreht(m, nutz)) fehler.push(`Zelle ${z.index + 1} (${m.map((x) => zahl(x, 1)).join(" × ")} mm) ist größer als das nutzbare Bett ${nutz.map((x) => zahl(x, 1)).join(" × ")} – mehr Schnitte setzen`);
+    if (!passtGedreht(m, nutz)) fehler.push(tr`Zelle ${z.index + 1} (${m.map((x) => zahl(x, 1)).join(" × ")} mm) ist größer als das nutzbare Bett ${nutz.map((x) => zahl(x, 1)).join(" × ")} – mehr Schnitte setzen`);
   }
   if (mitte) {
     // Drucklage (ausfuehren.ts): bei Gleichstand der Auflagen geht die Schnittfläche der Mittelebene aufs Bett
-    hinweise.push(`Mittelebene quer zu ${XYZ[mitte.achse]} bei ${zahl(mitte.lage)}${mitte.auto ? ` (dünnste Ausdehnung ${zahl(mitte.dicke, 1)} mm)` : ""} – die Hälften liegen in Drucklage auf der Schnittfläche (ist eine ebene Außenseite größer, auf ihr)`);
+    hinweise.push(tr`Mittelebene quer zu ${XYZ[mitte.achse]} bei ${zahl(mitte.lage)}${mitte.auto ? tr` (dünnste Ausdehnung ${zahl(mitte.dicke, 1)} mm)` : ""} – die Hälften liegen in Drucklage auf der Schnittfläche (ist eine ebene Außenseite größer, auf ihr)`);
     if (versetzt) {
       const t = achsen.filter((a) => versetzt![a].length).map((a) => `${XYZ[a]} ${versetzt![a].map((x) => zahl(x, 1)).join("; ")}`).join(" · ");
-      hinweise.push(`Fugen versetzt (Mauerwerksverband): die Schicht über der Mittelebene ist bei ${t} geschnitten – keine Fuge geht durch`);
+      hinweise.push(tr`Fugen versetzt (Mauerwerksverband): die Schicht über der Mittelebene ist bei ${t} geschnitten – keine Fuge geht durch`);
     }
   }
 
@@ -538,7 +539,7 @@ export function zerlegerPlanen(v: ZerlegerVorbereitung, e: ZerlegerEinstellungen
   const sperrzonen: Sperrzone[] = [...(e.sperrzonen ?? [])];
   let stab: ZerlegerStab | null = null;
   const stabWahl = e.stab ?? "aus";
-  if (stabWahl !== "aus" && stabWahl !== "auto" && !STAB_IDS.includes(stabWahl)) throw new ZerlegerFehler(`Stab „${stabWahl}“ gibt es nicht (aus, auto, ${STAB_IDS.join(", ")})`);
+  if (stabWahl !== "aus" && stabWahl !== "auto" && !STAB_IDS.includes(stabWahl)) throw new ZerlegerFehler(tr`Stab „${stabWahl}“ gibt es nicht (aus, auto, ${STAB_IDS.join(", ")})`);
   if (stabWahl !== "aus") {
     const r = stabPlanen(v, { wahl: stabWahl, mittelebene: mitte, zellen, w: mass.w, signal: e.signal });
     fehler.push(...r.fehler);
@@ -566,11 +567,11 @@ export function zerlegerPlanen(v: ZerlegerVorbereitung, e: ZerlegerEinstellungen
         // „zu schmal“: der größte Innenkreis der Gruppe
         const b = Math.max(...g.map((x) => x.bestes ?? -Infinity));
         const nF = new Set(g.map((x) => x.flaeche)).size;
-        let kopf = g[0].kopf.replace(/Innenkreis höchstens Ø [\d,–]+ mm/, `Innenkreis höchstens Ø ${zahl(2 * Math.max(0, b))} mm`);
+        let kopf = g[0].kopf.replace(trMuster("Innenkreis höchstens Ø {0} mm", {}), tr`Innenkreis höchstens Ø ${zahl(2 * Math.max(0, b))} mm`);
         if (nF === 1) kopf = kopf.replace(/^bekamen /, "bekam ");
         const teile = [...new Set(g.map((x) => x.teile))];
         const liste = teile.length > 8 ? `${teile.slice(0, 8).join(", ")} …` : teile.join(", ");
-        ziel.push(`${nF} Fläche${nF === 1 ? "" : "n"}${g.length > nF ? ` (${g.length} Inseln)` : ""} ${g[0].wo} ${kopf} (Zellen ${liste})`);
+        ziel.push(tr`${nF} Fläche${nF === 1 ? "" : "n"}${g.length > nF ? tr` (${g.length} Inseln)` : ""} ${g[0].wo} ${kopf} (Zellen ${liste})`);
       }
     }
   };
@@ -641,8 +642,8 @@ export function zerlegerPlanen(v: ZerlegerVorbereitung, e: ZerlegerEinstellungen
   if (kanaele === "duebel" && duebel.length) {
     hinweise.push(stifteText({ duebel, stifte, stufen, mass }, true));
     const mittel = duebel.filter((x) => x.mittelebene).length;
-    if (mittel) hinweise.push(`davon ${mittel} Passstift${mittel === 1 ? "" : "e"} auf der Mittelebene – richten die Hälften aus`);
-    hinweise.push("Dübel richten aus, der Kleber hält: kleine Nähte Sekundenkleber, große belastete Nähte Epoxid");
+    if (mittel) hinweise.push(tr`davon ${mittel} Passstift${mittel === 1 ? "" : "e"} auf der Mittelebene – richten die Hälften aus`);
+    hinweise.push(tr("Dübel richten aus, der Kleber hält: kleine Nähte Sekundenkleber, große belastete Nähte Epoxid"));
   }
   if (stab) vorschau.push(...stab.vorschau);
   return {
@@ -655,8 +656,8 @@ export function zerlegerPlanen(v: ZerlegerVorbereitung, e: ZerlegerEinstellungen
     const [b, c] = [naechste(a, 1), naechste(a, 2)];
     // Meldungen nennen Zellen (Raster-Nummern), nicht Teile: die Teile heißen nach ihrer laufenden Nummer, und die weicht
     // ab, sobald eine Zelle leer ist oder in mehrere Stücke zerfällt
-    const ortFl = `Fläche quer zu ${XYZ[a]} bei ${zahl(lage)} (Zellen ${zU + 1}/${zO + 1}, ${zahl(flaeche(k), 0)} mm²)`;
-    const wo = sf.mittelebene ? "auf der Mittelebene" : `quer zu ${XYZ[a]}`;
+    const ortFl = tr`Fläche quer zu ${XYZ[a]} bei ${zahl(lage)} (Zellen ${zU + 1}/${zO + 1}, ${zahl(flaeche(k), 0)} mm²)`;
+    const wo = sf.mittelebene ? tr("auf der Mittelebene") : tr`quer zu ${XYZ[a]}`;
     const teile = `${zU + 1}/${zO + 1}`, flaecheId = `${a}|${lage}|${zU}|${zO}`;
     const randInsel = randAbstand(k);
     const sperr2 = (q: P2) => sperrAbstand(weltAus(a, lage, q)) + mass.w;
@@ -737,13 +738,13 @@ export function zerlegerPlanen(v: ZerlegerVorbereitung, e: ZerlegerEinstellungen
           }
           tiefe[seite] = t;
           if (t < mindest - 1e-6) {
-            grund = `Loch in Zelle ${(seite === 0 ? zU : zO) + 1} nur ${zahl(Math.max(0, t))} mm tief (mindestens ${zahl(mindest)})`;
+            grund = tr`Loch in Zelle ${(seite === 0 ? zU : zO) + 1} nur ${zahl(Math.max(0, t))} mm tief (mindestens ${zahl(mindest)})`;
             break; // der Dübel entfällt – die Gegenseite braucht keine Tiefe mehr
           }
         }
         const ort = `bei ${xyz[a]} = ${zahl(lage)}, ${xyz[b]} ${zahl(q[0])}, ${xyz[c]} ${zahl(q[1])}`;
         if (grund) {
-          versuch.gruende.push(`Dübel ${ort} entfällt: ${grund}`);
+          versuch.gruende.push(tr`Dübel ${ort} entfällt: ${grund}`);
           versuch.flach++;
           continue;
         }
@@ -754,7 +755,7 @@ export function zerlegerPlanen(v: ZerlegerVorbereitung, e: ZerlegerEinstellungen
         // Löcher derselben Zelle dürfen sich nicht nahe kommen
         const konflikt = [...duebel, ...neue].find((x) => [0, 1].some((sx) => [0, 1].some((sn) => x.zellen[sx] === neu.zellen[sn] && lochAbstand(x, sx as 0 | 1, neu, sn as 0 | 1) < x.rLoch + neu.rLoch + m.w)));
         if (konflikt) {
-          versuch.gruende.push(`Dübel ${ort} entfällt: zu nah an Dübel ${konflikt.nr}`);
+          versuch.gruende.push(tr`Dübel ${ort} entfällt: zu nah an Dübel ${konflikt.nr}`);
           versuch.nah.push(konflikt.nr);
           continue;
         }
@@ -771,7 +772,7 @@ export function zerlegerPlanen(v: ZerlegerVorbereitung, e: ZerlegerEinstellungen
       }
       if (si > 0) {
         const g = stufeGrund(versucheErst[0]); // warum der gewählte Ø am ersten Pol nicht ging
-        wechsel.push({ gruppe: `${wo}|${si}|${g.art}`, text: `${ortFl} bekam ${m.halbzeug.name} statt ${mass.halbzeug.name} – ${g.text}`, wo, teile, flaeche: flaecheId, kopf: `bekamen ${m.halbzeug.name} statt ${mass.halbzeug.name} – ${g.kopf}` });
+        wechsel.push({ gruppe: `${wo}|${si}|${g.art}`, text: tr`${ortFl} bekam ${m.halbzeug.name} statt ${mass.halbzeug.name} – ${g.text}`, wo, teile, flaeche: flaecheId, kopf: tr`bekamen ${m.halbzeug.name} statt ${mass.halbzeug.name} – ${g.kopf}` });
       }
       return si;
     }
@@ -779,36 +780,36 @@ export function zerlegerPlanen(v: ZerlegerVorbereitung, e: ZerlegerEinstellungen
     // Keine Stufe passt – die Meldung nennt die Gründe des ersten Anlaufs
     versuche = versucheErst;
     const v0 = versuche[0], vk = versuche[versuche.length - 1];
-    const innen = (x: Versuch) => `Innenkreis Ø ${zahl(2 * Math.max(0, x.bestes))} mm, nötig Ø ${zahl(2 * x.rq)} mm`;
+    const innen = (x: Versuch) => tr`Innenkreis Ø ${zahl(2 * Math.max(0, x.bestes))} mm, nötig Ø ${zahl(2 * x.rq)} mm`;
     if (versuche.every((x) => !x.punkte)) {
       // zu schmal – oder ein Stabkanal (Sperrzone) nimmt den Platz: dann sagt die Meldung das (Prüffund: sonst „zu
       // schmal … Ø 8,4“ für eine breite Fläche, durch deren Mitte der Stab läuft)
       const sperre = durchSperre(vk.rq);
-      const was = sperre ? "hat neben dem Stabkanal (Sperrzone) keinen Platz für einen Dübel" : "ist zu schmal für einen Dübel";
+      const was = sperre ? tr("hat neben dem Stabkanal (Sperrzone) keinen Platz für einen Dübel") : tr("ist zu schmal für einen Dübel");
       if (versuche.length === 1) warnungen.push(`${ortFl} ${was}: ${innen(v0)}`);
       else {
         const kopf = sperre
-          ? `ohne Dübel – neben dem Stabkanal (Sperrzone) kein Platz: Innenkreis höchstens Ø ${zahl(2 * Math.max(0, v0.bestes))} mm, schon ${vk.m.halbzeug.name} braucht Ø ${zahl(2 * vk.rq)} mm`
-          : `ohne Dübel – zu schmal für einen Dübel: Innenkreis höchstens Ø ${zahl(2 * Math.max(0, v0.bestes))} mm, schon ${vk.m.halbzeug.name} braucht Ø ${zahl(2 * vk.rq)} mm`;
-        ohne.push({ gruppe: `${wo}|${sperre ? "sperre" : "schmal"}`, text: `${ortFl} ${was}: ${innen(v0)} (${mass.halbzeug.name}), auch ${vk.m.halbzeug.name} nicht (nötig Ø ${zahl(2 * vk.rq)} mm) – ohne Dübel`, wo, teile, flaeche: flaecheId, kopf, bestes: v0.bestes });
+          ? tr`ohne Dübel – neben dem Stabkanal (Sperrzone) kein Platz: Innenkreis höchstens Ø ${zahl(2 * Math.max(0, v0.bestes))} mm, schon ${vk.m.halbzeug.name} braucht Ø ${zahl(2 * vk.rq)} mm`
+          : tr`ohne Dübel – zu schmal für einen Dübel: Innenkreis höchstens Ø ${zahl(2 * Math.max(0, v0.bestes))} mm, schon ${vk.m.halbzeug.name} braucht Ø ${zahl(2 * vk.rq)} mm`;
+        ohne.push({ gruppe: `${wo}|${sperre ? "sperre" : "schmal"}`, text: tr`${ortFl} ${was}: ${innen(v0)} (${mass.halbzeug.name}), auch ${vk.m.halbzeug.name} nicht (nötig Ø ${zahl(2 * vk.rq)} mm) – ohne Dübel`, wo, teile, flaeche: flaecheId, kopf, bestes: v0.bestes });
       }
     } else if (versuche.length === 1) warnungen.push(...v0.gruende);
     else {
       const letzte = [...versuche].reverse().find((x) => x.gruende.length)!;
-      const grund = `kein Ø von ${mass.halbzeug.name} bis ${vk.m.halbzeug.name} passt (${letzte.m.halbzeug.name}: ${letzte.gruende[0].replace(/^Dübel .*? entfällt: /, "").replace(/in Zelle \d+ /, "")})`;
-      ohne.push({ gruppe: `${wo}|flach`, text: `${ortFl} ohne Dübel: ${grund}`, wo, teile, flaeche: flaecheId, kopf: `ohne Dübel: ${grund.replace(" passt (", " passt (z. B. ")}` });
+      const grund = tr`kein Ø von ${mass.halbzeug.name} bis ${vk.m.halbzeug.name} passt (${letzte.m.halbzeug.name}: ${letzte.gruende[0].replace(trMuster("Dübel {0} entfällt: ", { anfang: true }), "").replace(/in Zelle \d+ /, "")})`;
+      ohne.push({ gruppe: `${wo}|flach`, text: tr`${ortFl} ohne Dübel: ${grund}`, wo, teile, flaeche: flaecheId, kopf: tr`ohne Dübel: ${grund.replace(" passt (", tr(" passt (z. B. "))}` });
     }
     return null;
 
     // Warum der gewählte Dübel (Stufe 0) nicht passte (Prüffund: der Hinweis kannte nur „zu schmal“ und „zu flach“)
     function stufeGrund(x: Versuch): { art: string; text: string; kopf: string } {
-      const fuer = `für Ø${zahl(mass.d)}`;
-      if (!x.punkte) return durchSperre(x.rq) ? { art: "sperre", text: `neben dem Stabkanal zu schmal ${fuer}`, kopf: `neben dem Stabkanal zu schmal ${fuer}` } : { art: "schmal", text: `zu schmal ${fuer}`, kopf: `zu schmal ${fuer}` };
+      const fuer = tr`für Ø${zahl(mass.d)}`;
+      if (!x.punkte) return durchSperre(x.rq) ? { art: "sperre", text: tr`neben dem Stabkanal zu schmal ${fuer}`, kopf: tr`neben dem Stabkanal zu schmal ${fuer}` } : { art: "schmal", text: tr`zu schmal ${fuer}`, kopf: tr`zu schmal ${fuer}` };
       const nah = [...new Set(x.nah)].sort((p, q) => p - q);
-      const nahText = `zu nah an Dübel ${nah.join(", ")}`;
-      if (x.flach && nah.length) return { art: "beides", text: `Loch zu flach bzw. ${nahText} ${fuer}`, kopf: `Loch zu flach bzw. zu nah an anderen Dübeln ${fuer}` };
-      if (nah.length) return { art: "nah", text: `${nahText} ${fuer}`, kopf: `zu nah an anderen Dübeln ${fuer}` };
-      return { art: "flach", text: `Loch zu flach ${fuer}`, kopf: `Loch zu flach ${fuer}` };
+      const nahText = tr`zu nah an Dübel ${nah.join(", ")}`;
+      if (x.flach && nah.length) return { art: "beides", text: tr`Loch zu flach bzw. ${nahText} ${fuer}`, kopf: tr`Loch zu flach bzw. zu nah an anderen Dübeln ${fuer}` };
+      if (nah.length) return { art: "nah", text: `${nahText} ${fuer}`, kopf: tr`zu nah an anderen Dübeln ${fuer}` };
+      return { art: "flach", text: tr`Loch zu flach ${fuer}`, kopf: tr`Loch zu flach ${fuer}` };
     }
   }
 }
@@ -822,15 +823,15 @@ export function stifteText(p: Pick<ZerlegerPlan, "duebel" | "stifte" | "stufen" 
     const hier = p.duebel.filter((x) => x.stufe === st);
     const laengen = p.stifte.filter((x) => x.stufe === st).map((x) => `${x.anzahl} × ${zahl(x.laenge, 1)} mm`).join(", ");
     const t = hier.flatMap((x) => x.tiefe), t0 = Math.min(...t), t1 = Math.max(...t);
-    const tief = zahl(t0, 1) === zahl(t1, 1) ? `je ${zahl(t0, 1)} mm tief` : `${zahl(t0, 1)}–${zahl(t1, 1)} mm tief`;
-    const loch = lang ? ` – Loch Ø ${zahl(m.stehend.D, 2)} stehend / ${zahl(m.liegend.D, 2)} liegend (Startwerte), ${tief}` : "";
+    const tief = zahl(t0, 1) === zahl(t1, 1) ? tr`je ${zahl(t0, 1)} mm tief` : tr`${zahl(t0, 1)}–${zahl(t1, 1)} mm tief`;
+    const loch = lang ? tr` – Loch Ø ${zahl(m.stehend.D, 2)} stehend / ${zahl(m.liegend.D, 2)} liegend (Startwerte), ${tief}` : "";
     return { n: hier.length, text: `${m.halbzeug.name}: ${laengen}${loch}` };
   };
   if (genutzt.length === 1) {
     const x = je(genutzt[0]);
-    return `${x.n} Dübel ${x.text}`;
+    return tr`${x.n} Dübel ${x.text}`;
   }
-  return `${p.duebel.length} Dübel – ${genutzt.map((st) => { const x = je(st); return `${x.n} × ${x.text}`; }).join(" · ")}`;
+  return tr`${p.duebel.length} Dübel – ${genutzt.map((st) => { const x = je(st); return `${x.n} × ${x.text}`; }).join(" · ")}`;
 }
 
 // ── Dübel auf einer Insel ────────────────────────────────────────────────────────────────────────────────────

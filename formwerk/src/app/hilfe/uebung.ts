@@ -12,6 +12,7 @@ import { effect, signal } from "@preact/signals";
 import { type Anleitung, anleitungFuer, type Warten } from "../../befehle/anleitungen.ts";
 import { EXPORT, exportiertBei } from "../naechster.ts";
 import type { Anordnung } from "../ui/leisten.ts";
+import { tr } from "../../sprache/sprache.ts";
 
 export const UEBUNG_BEFEHLE = ["koerper.quader", "koerper.loch", "datei.exportieren"] as const;
 
@@ -30,12 +31,12 @@ export function schritteAus(anleitungen: readonly Anleitung[]): UebungsSchritt[]
   for (const a of anleitungen) {
     const anfang = aus.length;
     a.schritte.forEach((s, j) => {
-      if (!s.warten) throw new Error(`Übung: Schritt ${j + 1} von „${a.befehl}“ hat kein „warten“`);
+      if (!s.warten) throw new Error(tr`Übung: Schritt ${j + 1} von „${a.befehl}“ hat kein „warten“`);
       aus.push({ text: s.text, zeigt: s.zeigt ?? [], warten: s.warten, befehl: a.befehl, anfang, index: j });
     });
   }
   const fehlt = UEBUNG_BEFEHLE.find((id) => !anleitungen.some((a) => a.befehl === id));
-  if (fehlt) throw new Error(`Übung: die Anleitung für „${fehlt}“ fehlt`);
+  if (fehlt) throw new Error(tr`Übung: die Anleitung für „${fehlt}“ fehlt`);
   return aus;
 }
 
@@ -51,14 +52,14 @@ export function uebungsSchritte(): UebungsSchritt[] {
 const SUCHE = [".suche-eingabe", "[data-befehl-suche]"] as const;
 const ANDERS: Readonly<Record<string, Readonly<Record<number, { text: string; zeigt: readonly string[] }>>>> = {
   "koerper.quader": {
-    0: { text: "Klick auf „Quader“ – oder drück die Leertaste, tipp „Quader“ und drück Enter.", zeigt: ['[data-befehl="koerper.quader"]', ...SUCHE] },
+    0: { text: tr("Klick auf „Quader“ – oder drück die Leertaste, tipp „Quader“ und drück Enter."), zeigt: ['[data-befehl="koerper.quader"]', ...SUCHE] },
   },
   "koerper.loch": {
-    0: { text: "Drück die Leertaste, tipp „durchbohren“ und drück Enter – das startet „Rundes Loch bohren“.", zeigt: SUCHE },
+    0: { text: tr("Drück die Leertaste, tipp „durchbohren“ und drück Enter – das startet „Rundes Loch bohren“."), zeigt: SUCHE },
   },
   "datei.exportieren": {
-    0: { text: "Klick auf „Exportieren“ oder drück Strg+E.", zeigt: ['[data-testid="export-knopf"]', "[data-befehl-suche]"] },
-    1: { text: "Lass „3MF“ eingestellt, klick auf „Anwenden“ und wähl, wo die Datei hin soll.", zeigt: [".befehlsleiste .ok"] },
+    0: { text: tr("Klick auf „Exportieren“ oder drück Strg+E."), zeigt: ['[data-testid="export-knopf"]', "[data-befehl-suche]"] },
+    1: { text: tr("Lass „3MF“ eingestellt, klick auf „Anwenden“ und wähl, wo die Datei hin soll."), zeigt: [".befehlsleiste .ok"] },
   },
 };
 

@@ -42,8 +42,10 @@ for (const rechner of ["nativ", "eingebaut"] as const) {
       const daten = readFileSync(new URL("../scripts/daten/0.8/zoo.3mf", import.meta.url)).toString("base64");
       const anzahl = await s.seite.evaluate(({ d }) => window.__fwProjektOeffnen!("zoo.3mf", d), { d: daten });
       expect(anzahl).toBeGreaterThan(0);
-      await ruhig();
+      // Die Meldung verschwindet nach 4 s von selbst (MELDUNG_DAUER): sie gleich lesen, nicht erst nach dem Warten auf
+      // die Ruhe – das dauert auf einem langsamen Runner länger
       await expect(s.seite.locator(".meldung2")).toContainText("Aus 0.8 übernommen: 14 Erzeuger umgestellt · 1 Brim-Ohren entfernt · 21 Probestücke flach");
+      await ruhig();
       const namen = (await szene()).objekte.map((o) => o.name);
       expect(namen.some((n) => /ohr/i.test(n))).toBe(false);
       expect(namen).toContain("Boden 1");

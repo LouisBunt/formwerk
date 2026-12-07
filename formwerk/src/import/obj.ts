@@ -3,6 +3,7 @@
 // der Import um (OBJ ist meist Y oben). Normalen, Texturen und Materialien werden nicht gebraucht.
 
 import { type NetzTeil, vieleckDreiecke } from "./netzteile.ts";
+import { tr } from "../sprache/sprache.ts";
 
 const fehler = (text: string) => Object.assign(new Error(text), { code: "ungueltige_eingabe" });
 
@@ -20,10 +21,10 @@ export function objLesen(text: string, name = "OBJ"): { teile: NetzTeil[]; warnu
     const art = teil[0];
     if (art === "v") {
       const x = Number(teil[1]), y = Number(teil[2]), zz = Number(teil[3]);
-      if (![x, y, zz].every(Number.isFinite)) throw fehler(`„${name}“, Zeile ${zeilenNr}: ungültiger Punkt`);
+      if (![x, y, zz].every(Number.isFinite)) throw fehler(tr`„${name}“, Zeile ${zeilenNr}: ungültiger Punkt`);
       v.push(x, y, zz);
     } else if (art === "o") {
-      aktuell = { name: teil.slice(1).join(" ") || `Teil ${teile.length + 1}`, flaechen: [] };
+      aktuell = { name: teil.slice(1).join(" ") || tr`Teil ${teile.length + 1}`, flaechen: [] };
       teile.push(aktuell);
     } else if (art === "f") {
       if (!aktuell) {
@@ -47,7 +48,7 @@ export function objLesen(text: string, name = "OBJ"): { teile: NetzTeil[]; warnu
     }
   }
   const warnungen: string[] = [];
-  if (falsch) warnungen.push(`${falsch} Flächen mit ungültigen Punktnummern verworfen`);
+  if (falsch) warnungen.push(tr`${falsch} Flächen mit ungültigen Punktnummern verworfen`);
   const aus: NetzTeil[] = [];
   for (const t of teile) {
     if (!t.flaechen.length) continue;
@@ -67,6 +68,6 @@ export function objLesen(text: string, name = "OBJ"): { teile: NetzTeil[]; warnu
     for (const f of t.flaechen) for (const j of vieleckDreiecke(v, f)) ind.push(nr(j)); // auch konkave Vielecke
     aus.push({ name: t.name, positionen: Float32Array.from(pos), indizes: Uint32Array.from(ind) });
   }
-  if (!aus.length) throw fehler(`„${name}“ enthält keine Flächen${v.length ? ` (nur ${v.length / 3} Punkte)` : ""}`);
+  if (!aus.length) throw fehler(tr`„${name}“ enthält keine Flächen${v.length ? tr` (nur ${v.length / 3} Punkte)` : ""}`);
   return { teile: aus, warnungen };
 }

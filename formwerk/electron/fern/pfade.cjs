@@ -12,7 +12,7 @@ const { FernFehler, GRENZEN } = require("./methoden.cjs");
 
 const ENDUNGEN = Object.freeze({
   projekt: Object.freeze([".3mf"]),
-  export: Object.freeze([".3mf", ".stl", ".obj", ".ply", ".amf", ".glb", ".gltf", ".step", ".stp", ".igs", ".iges", ".brep", ".brp", ".svg", ".dxf"]),
+  export: Object.freeze([".3mf", ".stl", ".obj", ".ply", ".amf", ".glb", ".gltf", ".step", ".stp", ".igs", ".iges", ".brep", ".brp", ".svg", ".dxf", ".pdf", ".csv", ".md"]),
   bild: Object.freeze([".png"]),
   import: Object.freeze([".step", ".stp", ".iges", ".igs", ".brep", ".brp", ".bbrep", ".stl", ".obj", ".3mf", ".ply", ".gltf", ".glb", ".amf", ".fbx", ".svg", ".dxf", ".png", ".jpg", ".jpeg", ".webp", ".scad"]),
 });

@@ -14,6 +14,7 @@ import type { Ebene, Matrix4 } from "../kern2/protokoll.ts";
 import { anwenden, einheit, kreuz, laenge, mal, punkt, richtungAnwenden } from "../werkzeuge/mathe.ts";
 import { BEDINGUNG_NAMEN } from "./bedingungen.ts";
 import type { SkizzenModell } from "./modell.ts";
+import { tr } from "../sprache/sprache.ts";
 
 const det3 = (m: Matrix4) => m[0] * (m[5] * m[10] - m[9] * m[6]) - m[4] * (m[1] * m[10] - m[9] * m[2]) + m[8] * (m[1] * m[6] - m[5] * m[2]);
 const TOL = 1e-9;
@@ -56,7 +57,7 @@ export function skizzeAbbilden(e: Ebene, modell: SkizzenModell, m: Matrix4): { e
   const X = richtungAnwenden(m, e.xRichtung), Y = richtungAnwenden(m, y0);
   const c3 = kreuz(X, Y);
   const a = laenge(X);
-  if (!(a > TOL) || !(laenge(c3) > TOL * a * laenge(Y))) return { fehler: "Die Skizze fällt dabei auf eine Linie zusammen" };
+  if (!(a > TOL) || !(laenge(c3) > TOL * a * laenge(Y))) return { fehler: tr("Die Skizze fällt dabei auf eine Linie zusammen") };
   const x1 = einheit(X);
   const n1 = mal(einheit(c3), Math.sign(det3(m)) || 1);
   const y1 = kreuz(n1, x1);
@@ -74,15 +75,15 @@ export function skizzeAbbilden(e: Ebene, modell: SkizzenModell, m: Matrix4): { e
   return { ebene, modell: verzerrt(mod, a, b, c) };
 }
 
-const ABLEHNUNG = "Ungleichmäßig skalieren geht hier nicht";
+const ABLEHNUNG = tr("Ungleichmäßig skalieren geht hier nicht");
 function verzerrtFehler(m: SkizzenModell, a: number, b: number, c: number): string | null {
-  if (m.elemente.some((e) => e.art !== "linie")) return `${ABLEHNUNG}: Kreise und Bögen würden zu Ellipsen – nur gleichmäßig skalieren`;
-  if (m.masse.some((x) => x.art === "versatz")) return `${ABLEHNUNG}: ein Versatz hätte danach nicht mehr überall denselben Abstand`;
+  if (m.elemente.some((e) => e.art !== "linie")) return tr`${ABLEHNUNG}: Kreise und Bögen würden zu Ellipsen – nur gleichmäßig skalieren`;
+  if (m.masse.some((x) => x.art === "versatz")) return tr`${ABLEHNUNG}: ein Versatz hätte danach nicht mehr überall denselben Abstand`;
   const neu = verzerrt(m, a, b, c);
   const kaputt = m.bedingungen.filter((x) => !x.vorschlag && !gilt(neu, x)); // Vorschläge wirken nicht, also prüft sie nichts
   if (kaputt.length) {
     const namen = [...new Set(kaputt.map((x) => BEDINGUNG_NAMEN[x.art]))].map((t) => `„${t}“`).join(", ");
-    return `${ABLEHNUNG}: ${namen} gälte danach nicht mehr (${kaputt.length} Bedingung${kaputt.length === 1 ? "" : "en"}) – gleichmäßig skalieren oder die Bedingungen erst löschen`;
+    return tr`${ABLEHNUNG}: ${namen} gälte danach nicht mehr (${kaputt.length} Bedingung${kaputt.length === 1 ? "" : "en"}) – gleichmäßig skalieren oder die Bedingungen erst löschen`;
   }
   return null;
 }

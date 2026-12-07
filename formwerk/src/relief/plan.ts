@@ -12,6 +12,7 @@
 import { glaetten, tonwert, umrechnen } from "./bild.ts";
 import { dreieckeZahl } from "./netz.ts";
 import type { Graubild, ReliefParameter } from "./stand.ts";
+import { gebiet, tr } from "../sprache/sprache.ts";
 
 export interface Gitter {
   px: number; // Bildpixel waagrecht (ohne Rahmen)
@@ -123,9 +124,9 @@ export function planen(bild: Graubild, p: ReliefParameter): ReliefPlan {
   };
 }
 
-const zahl = (v: number, s = 2) => v.toLocaleString("de-DE", { maximumFractionDigits: s });
+const zahl = (v: number, s = 2) => v.toLocaleString(gebiet(), { maximumFractionDigits: s });
 // Der eine Farbwechsel (Schwarz-Weiß) als Hinweis: „Farbwechsel bei Z 0,6 mm – im Slicer setzen (dann Weiß)“
 export function wechselHinweis(plan: Pick<ReliefPlan, "wechsel">, p: Pick<ReliefParameter, "reihenfolge">): string | null {
   if (plan.wechsel === null) return null;
-  return `Farbwechsel bei Z ${zahl(plan.wechsel)} mm – im Slicer setzen (dann ${p.reihenfolge === "dunkel-unten" ? "Weiß" : "Schwarz"})`;
+  return tr`Farbwechsel bei Z ${zahl(plan.wechsel)} mm – im Slicer setzen (dann ${p.reihenfolge === "dunkel-unten" ? tr("Weiß") : tr("Schwarz")})`;
 }

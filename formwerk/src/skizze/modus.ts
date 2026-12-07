@@ -19,6 +19,7 @@ import { type Auswahl, mitObjekt, neueId, ohneObjekte, type Szene, type Teilausw
 import { autoBedingungen, type FangHinweis } from "./bedingungen.ts";
 import { loeserLaden, type SkizzenModell, skizzenStatus, statusText, statusTextAlltag } from "./modell.ts";
 import { gleicherBezug, loeschen, neueSkizze, type SkizzenBezug, type SkizzenObjekt, skizzeFuer, type UV, uvVon } from "./skizze.ts";
+import { tr } from "../sprache/sprache.ts";
 
 export const skizzeAktiv = signal<string | null>(null);
 // Neu gelöster Status ändert sich nur mit dem Modell; die Statusleiste liest ihn hierüber
@@ -50,7 +51,7 @@ export function aktiveSkizze(s: Szene): SkizzenObjekt | undefined {
 // Sperre (Objekt `gesperrt`): eine gesperrte Skizze ändert kein Befehl – auch nicht im Skizzenmodus. Lesen, Messen
 // (m), Auswählen und Öffnen gehen weiter; Zeichnen, Trimmen, Bedingungen, Maße, Ecken, Versatz, Ziehen und Entf
 // melden das hier.
-export const sperrText = (o: { name: string }) => `„${o.name}“ ist gesperrt – Lesen, Messen und Auswählen gehen, Ändern erst nach dem Entsperren`;
+export const sperrText = (o: { name: string }) => tr`„${o.name}“ ist gesperrt – Lesen, Messen und Auswählen gehen, Ändern erst nach dem Entsperren`;
 export function aenderbar<T extends { name: string; gesperrt: boolean }>(o: T): T {
   if (o.gesperrt) throw Object.assign(new Error(sperrText(o)), { code: "verboten" });
   return o;
@@ -127,7 +128,7 @@ export function elementeLoeschen(s: Szene, a: Auswahl, id: string): { szene: Sze
   if (!elemente.length && !bedingungen.length) return null;
   const r = loeschen(o.modell, elemente, bedingungen);
   const auswahl: Auswahl = { objekte: a.objekte.filter((x) => x !== id || r.modell.elemente.length > 0), teile: a.teile.filter((t) => t.objekt !== id) };
-  const name = elemente.length ? `${elemente.length} Skizzenelement${elemente.length === 1 ? "" : "e"} gelöscht` : bedingungen.length === 1 ? "Bedingung gelöscht" : `${bedingungen.length} Bedingungen gelöscht`;
+  const name = elemente.length ? tr`${elemente.length} Skizzenelement${elemente.length === 1 ? "" : "e"} gelöscht` : bedingungen.length === 1 ? tr("Bedingung gelöscht") : tr`${bedingungen.length} Bedingungen gelöscht`;
   if (!r.modell.elemente.length) return { szene: ohneObjekte(s, [id]), auswahl, name };
   return { szene: mitObjekt(s, { ...o, modell: r.modell }), auswahl, name };
 }
@@ -154,6 +155,8 @@ const UMLEITUNG: Readonly<Record<string, { id: string; parameter?: unknown }>> =
   "bearbeiten.rundung": { id: "kurven.ecke", parameter: { art: "rundung" } },
   "bearbeiten.fase": { id: "kurven.ecke", parameter: { art: "fase" } },
   "bearbeiten.versatz": { id: "kurven.versatz" },
+  "transform.spiegeln": { id: "skizze.spiegeln" },
+  "transform.muster": { id: "skizze.muster" },
 };
 export function skizzenUmleitung(id: string): { id: string; parameter?: unknown } | null {
   return skizzeAktiv.peek() && zustand.peek().szene.objekte.get(skizzeAktiv.peek()!)?.art === "skizze" ? (UMLEITUNG[id] ?? null) : null;

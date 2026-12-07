@@ -32,6 +32,7 @@ import { regionenRechnen } from "./regionen.ts";
 import { kernBereit, stand } from "./zustand.ts";
 import { importFern } from "../werkzeuge/datei.ts";
 import { startprojektEinhaengen } from "./startprojekt.ts";
+import { tr } from "../sprache/sprache.ts";
 
 const RUHE_MS = 10_000; // so lange wartet ein Bild darauf, dass alles gezeichnet ist – dann nimmt es, was da ist
 
@@ -44,7 +45,7 @@ const kameraBild = (k: KameraStand): KameraBild => ({ position: v6(k.position), 
 
 function ansicht() {
   const a = aktiveAnsicht2();
-  if (!a) throw new FernFehler("kein_fenster", "Die 3D-Ansicht ist nicht bereit", { hinweis: "Die Oberfläche baut sich noch auf – gleich noch einmal versuchen" });
+  if (!a) throw new FernFehler("kein_fenster", tr("Die 3D-Ansicht ist nicht bereit"), { hinweis: tr("Die Oberfläche baut sich noch auf – gleich noch einmal versuchen") });
   return a;
 }
 
@@ -86,8 +87,8 @@ function ansichtMethodenAnmelden() {
     const warnungen: string[] = [];
     if (p.projektion !== undefined) einstellen("ortho", p.projektion === "ortho");
     if (p.raster !== undefined) einstellen("rasterZeigen", p.raster);
-    if (p.projektion !== undefined || p.raster !== undefined) warnungen.push("Ortho und Raster sind als Einstellung der Ansicht gespeichert");
-    if (p.lineal !== undefined || p.masse !== undefined) warnungen.push("Lineal und Maße schaltet ansicht.anzeige nicht – im Prüfbild gibt es sie (formwerk_bild {lineal, masse})");
+    if (p.projektion !== undefined || p.raster !== undefined) warnungen.push(tr("Ortho und Raster sind als Einstellung der Ansicht gespeichert"));
+    if (p.lineal !== undefined || p.masse !== undefined) warnungen.push(tr("Lineal und Maße schaltet ansicht.anzeige nicht – im Prüfbild gibt es sie (formwerk_bild {lineal, masse})"));
     let bisMs: number | undefined;
     let hervorgehoben: number | undefined;
     if (p.hervorheben) {
@@ -125,7 +126,7 @@ function senden(p: MessagePort, m: PortAnKleber) {
     p.postMessage(m);
   } catch (e) {
     // z. B. ein Ergebnis, das sich nicht klonen lässt – der Aufruf soll trotzdem eine Antwort bekommen
-    if (m.art === "ergebnis") p.postMessage({ art: "fehler", nr: m.nr, kuerzel: "intern", text: `Ergebnis nicht übertragbar: ${e instanceof Error ? e.message : String(e)}` } satisfies PortAnKleber);
+    if (m.art === "ergebnis") p.postMessage({ art: "fehler", nr: m.nr, kuerzel: "intern", text: tr`Ergebnis nicht übertragbar: ${e instanceof Error ? e.message : String(e)}` } satisfies PortAnKleber);
   }
 }
 
@@ -163,8 +164,8 @@ function verbinden(neu: MessagePort) {
     else if (m.art === "clients") {
       const alt = new Set(fernClients.peek().map((c) => c.name));
       const jetzt = new Set(m.clients.map((c) => c.name));
-      for (const n of jetzt) if (!alt.has(n) && n !== "unbekannt") meldungAufnehmen("info", "fern", `Verbunden: ${n}`);
-      for (const n of alt) if (!jetzt.has(n) && n !== "unbekannt") meldungAufnehmen("info", "fern", `Getrennt: ${n}`);
+      for (const n of jetzt) if (!alt.has(n) && n !== "unbekannt") meldungAufnehmen("info", "fern", tr`Verbunden: ${n}`);
+      for (const n of alt) if (!jetzt.has(n) && n !== "unbekannt") meldungAufnehmen("info", "fern", tr`Getrennt: ${n}`);
       // Ein offener Fernbefehl gehört seiner Verbindung: ist sie weg, wartete er sonst bis zur Frist auf Antworten,
       // die nie kommen – und sperrte so lange alle anderen Clients
       fernClientsMelden(m.clients);

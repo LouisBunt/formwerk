@@ -7,9 +7,10 @@ import { ExtendedTriangle, getJSONStructure, type TreeNode } from "three-mesh-bv
 import type { Matrix4, Vec3 } from "../kern2/protokoll.ts";
 import { drehung, minus, punkt, mal, laenge, einheit } from "../werkzeuge/mathe.ts";
 import { netzBvh, type NetzQuelle, type NetzBvh } from "./bvh.ts";
+import { tr } from "../sprache/sprache.ts";
 export interface BewegungEingabe { grund: NetzQuelle; klappe: NetzQuelle; achse: Vec3; richtung: Vec3; spalt: number; grundMatrix?: Matrix4; klappenMatrix?: Matrix4; ziel?: number; rueckwaerts?: number; drehsinn?: number; signal?: AbortSignal }
 // kontakt: Berührpunkt am Anschlag der Vorwärtsbewegung (bzw. in Druckstellung), in den Koordinaten des Grundteil-Netzes
-export interface BewegungErgebnis { von: number; bis: number; ziel: number; frei: boolean; mindestabstand: number; mindestabstandUntergrenze: boolean; abstandArt: "Druckstellung"; kleinsterSpalt: number; schritt: number; radiusMax: number; pruefungen: number; kontakt?: Vec3; dauer: number }
+export interface BewegungErgebnis { von: number; bis: number; ziel: number; frei: boolean; mindestabstand: number; mindestabstandUntergrenze: boolean; abstandArt: "Druckstellung"; kleinsterSpalt: number; schritt: number; radiusMax: number; pruefungen: number; kontakt?: Vec3; dauer: number } // sprache: fest
 function drin(b: NetzBvh, p: Vector3): boolean {
   const treffer = b.bvh.raycast(new Ray(p, new Vector3(.72391, .39127, .56843).normalize()), DoubleSide).sort((a, b) => a.distance - b.distance);
   return treffer.filter((h, i) => h.distance > 1e-8 && (i === 0 || Math.abs(h.distance - treffer[i - 1].distance) > 1e-6)).length % 2 === 1;
@@ -276,12 +277,12 @@ export function drehVorschub(e: Pick<BewegungEingabe, "grund" | "klappe" | "achs
 
 export function bewegungPruefen(e: BewegungEingabe): BewegungErgebnis {
   const t0 = performance.now();
-  if (!(Number.isFinite(e.spalt) && e.spalt > 0)) throw new Error("Bewegung: positiver Spalt erforderlich");
-  if (!e.achse.every(Number.isFinite) || !e.richtung.every(Number.isFinite) || laenge(e.richtung) < 1e-8) throw new Error("Bewegung: endliche Achse und Richtung erforderlich");
+  if (!(Number.isFinite(e.spalt) && e.spalt > 0)) throw new Error(tr("Bewegung: positiver Spalt erforderlich"));
+  if (!e.achse.every(Number.isFinite) || !e.richtung.every(Number.isFinite) || laenge(e.richtung) < 1e-8) throw new Error(tr("Bewegung: endliche Achse und Richtung erforderlich"));
   const ziel = e.ziel ?? 180, rueck = e.rueckwaerts ?? 0;
-  if (!(ziel > 0 && ziel <= 360 && rueck <= 0 && rueck >= -180)) throw new Error("Bewegung: Winkelbereich ungültig");
+  if (!(ziel > 0 && ziel <= 360 && rueck <= 0 && rueck >= -180)) throw new Error(tr("Bewegung: Winkelbereich ungültig"));
   const a = netzBvh(e.grund, e.grundMatrix), b = netzBvh(e.klappe, e.klappenMatrix);
-  if (a.toleranz > e.spalt / 4 || b.toleranz > e.spalt / 4) throw new Error("Bewegung: Netzabweichung > g/4 – feiner tessellieren");
+  if (a.toleranz > e.spalt / 4 || b.toleranz > e.spalt / 4) throw new Error(tr("Bewegung: Netzabweichung > g/4 – feiner tessellieren"));
   const u = einheit(e.richtung); let radiusMax = 0;
   for (let i = 0; i < b.positionen.length; i += 3) { const d = minus([b.positionen[i], b.positionen[i + 1], b.positionen[i + 2]], e.achse); radiusMax = Math.max(radiusMax, laenge(minus(d, mal(u, punkt(d, u))))); }
   const ka = komponentenPunkte(a), kb = komponentenPunkte(b);
@@ -342,11 +343,11 @@ export function bewegungPruefen(e: BewegungEingabe): BewegungErgebnis {
     }
     const inv = inverse.copy(matrix).invert();
     if (best > 1e-8 && (probenB.some(p => drin(a, p.clone().applyMatrix4(matrix))) || probenA.some(p => drin(b, p.clone().applyMatrix4(inv))))) best = 0;
-    if (grad === 0 && !gefunden) throw new Error("Bewegung: kleinster Spalt konnte nicht bestimmt werden");
+    if (grad === 0 && !gefunden) throw new Error(tr("Bewegung: kleinster Spalt konnte nicht bestimmt werden"));
     mindestabstand = Math.min(mindestabstand, best); return best;
   };
   const kleinsterSpalt = messen(0);
-  if (kleinsterSpalt < .95 * e.spalt - 1e-6) return { von: 0, bis: 0, ziel, frei: false, mindestabstand, mindestabstandUntergrenze: false, abstandArt: "Druckstellung", kleinsterSpalt, schritt, radiusMax, pruefungen, kontakt, dauer: performance.now() - t0 };
+  if (kleinsterSpalt < .95 * e.spalt - 1e-6) return { von: 0, bis: 0, ziel, frei: false, mindestabstand, mindestabstandUntergrenze: false, abstandArt: "Druckstellung", kleinsterSpalt, schritt, radiusMax, pruefungen, kontakt, dauer: performance.now() - t0 }; // sprache: fest
   // Sichere Vorausdrehung ab einer freien Lage (Grad): bis dorthin berührt sich kein Paar, Proben dazwischen entfallen.
   // Etwas Abschlag, damit die neue Lage sicher frei bleibt (die Schranke darf genau auf einer Berührung enden).
   const voraus = (grad: number, bis: number) => {
@@ -373,5 +374,5 @@ export function bewegungPruefen(e: BewegungEingabe): BewegungErgebnis {
   };
   // Kontakt = Anschlag der Vorwärtsbewegung (letzte Kollisionsprobe der Halbierung); die Rückwärtsrichtung überschreibt ihn nicht.
   const bis = laufen(ziel), anschlag = bis < ziel ? kontakt : undefined, von = rueck < 0 ? laufen(rueck) : 0;
-  return { von, bis, ziel, frei: bis >= ziel - .01, mindestabstand, mindestabstandUntergrenze: false, abstandArt: "Druckstellung", kleinsterSpalt, schritt, radiusMax, pruefungen, ...(anschlag && { kontakt: anschlag }), dauer: performance.now() - t0 };
+  return { von, bis, ziel, frei: bis >= ziel - .01, mindestabstand, mindestabstandUntergrenze: false, abstandArt: "Druckstellung", kleinsterSpalt, schritt, radiusMax, pruefungen, ...(anschlag && { kontakt: anschlag }), dauer: performance.now() - t0 }; // sprache: fest
 }

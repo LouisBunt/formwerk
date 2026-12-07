@@ -21,6 +21,7 @@
 import { type BooleanArt, type Ebene, type Handle, KernFehler, type KernV2, type TagHistorie, type Vec3 } from "../kern2/protokoll.ts";
 import { aufEbene, ausEbene, einheit, kreuz, punkt } from "../werkzeuge/mathe.ts";
 import { alleRinge, grenzen, type Kontur2D, KonturFehler, normalisieren, type P2, PRAEZISION, type Ring, ringAnzahl, teilFlaeche } from "./kontur2d.ts";
+import { tr } from "../sprache/sprache.ts";
 
 export const BETT: Ebene = { ursprung: [0, 0, 0], normale: [0, 0, 1], xRichtung: [1, 0, 0] };
 const KANDIDATEN = 16; // so viele längste Kanten je Region als Ansatz für den Innenpunkt
@@ -56,9 +57,9 @@ const EBENE_SCHIEF = 1e-3;
 
 function ebenePruefen(e: Ebene): Ebene {
   const n = einheit(e.normale), x = einheit(e.xRichtung);
-  if (!(Math.hypot(...n) > 0.5 && Math.hypot(...x) > 0.5)) throw fehler("ungueltige_eingabe", "Die Ebene braucht Normale und X-Richtung");
-  if (!(Math.abs(punkt(n, x)) <= EBENE_SCHIEF)) throw fehler("ungueltige_eingabe", "Die X-Richtung muss in der Ebene liegen");
-  if (!e.ursprung.every(Number.isFinite)) throw fehler("ungueltige_eingabe", "Der Ebenen-Ursprung muss endlich sein");
+  if (!(Math.hypot(...n) > 0.5 && Math.hypot(...x) > 0.5)) throw fehler("ungueltige_eingabe", tr("Die Ebene braucht Normale und X-Richtung"));
+  if (!(Math.abs(punkt(n, x)) <= EBENE_SCHIEF)) throw fehler("ungueltige_eingabe", tr("Die X-Richtung muss in der Ebene liegen"));
+  if (!e.ursprung.every(Number.isFinite)) throw fehler("ungueltige_eingabe", tr("Der Ebenen-Ursprung muss endlich sein"));
   return { ursprung: e.ursprung, normale: n, xRichtung: einheit(kreuz(kreuz(n, x), n)) };
 }
 
@@ -73,7 +74,7 @@ export async function konturFlaechen(kern: KernV2, kontur: Kontur2D, o: ProfilOp
     if (e instanceof KonturFehler) throw fehler("ungueltige_eingabe", e.message);
     throw e;
   }
-  if (teile.length === 0) throw fehler("ungueltige_eingabe", "Die Kontur ist leer");
+  if (teile.length === 0) throw fehler("ungueltige_eingabe", tr("Die Kontur ist leer"));
   const { signal } = o;
   const erzeugt: Handle[] = [];
   const neu = (h: Handle) => {
@@ -112,16 +113,16 @@ async function regionenWaehlen(kern: KernV2, ebene: Ebene, teile: Kontur2D, regi
   infos.forEach((info, i) => {
     const kanten: Strecke[] = info.kanten.filter((k) => k.laenge > 0).map((k) => [lokal(k.a), lokal(k.b)]);
     const p = innenpunkt(kanten);
-    if (!p) throw fehler("geometrie_fehlgeschlagen", "Für eine Region fand sich kein Punkt im Inneren", { region: regionen[i] });
+    if (!p) throw fehler("geometrie_fehlgeschlagen", tr("Für eine Region fand sich kein Punkt im Inneren"), { region: regionen[i] });
     const t = ringe.findIndex(([aussen, ...loecher]) => imRing(p, aussen) && !loecher.some((l) => imRing(p, l)));
     if (t < 0) return; // Loch oder Lochrest
     jeTeil[t].push(regionen[i]);
     summe[t] += info.flaeche;
   });
   teile.forEach((teil, t) => {
-    if (jeTeil[t].length === 0) throw fehler("geometrie_fehlgeschlagen", `Für Teil ${t + 1} der Kontur fand der Kern keine Region`);
+    if (jeTeil[t].length === 0) throw fehler("geometrie_fehlgeschlagen", tr`Für Teil ${t + 1} der Kontur fand der Kern keine Region`);
     const soll = teilFlaeche(teil);
-    if (Math.abs(summe[t] - soll) > 1e-6 * soll + 1e-6) throw fehler("geometrie_fehlgeschlagen", `Die Regionen von Teil ${t + 1} haben die falsche Fläche`, { ist: summe[t], soll });
+    if (Math.abs(summe[t] - soll) > 1e-6 * soll + 1e-6) throw fehler("geometrie_fehlgeschlagen", tr`Die Regionen von Teil ${t + 1} haben die falsche Fläche`, { ist: summe[t], soll });
   });
   return jeTeil.flat();
 }
@@ -168,7 +169,7 @@ function abstandZurStrecke(p: P2, a: P2, b: P2): number {
 
 /** Kontur auf einer Ebene hochziehen (längs der Ebenennormale), optional mit EINEM Boolean auf ein Ziel. */
 export async function konturHochziehen(kern: KernV2, kontur: Kontur2D, o: HochziehOptionen): Promise<HochziehErgebnis> {
-  if (!Number.isFinite(o.hoehe) || Math.abs(o.hoehe) < PRAEZISION) throw fehler("ungueltige_eingabe", "Die Höhe darf nicht 0 sein");
+  if (!Number.isFinite(o.hoehe) || Math.abs(o.hoehe) < PRAEZISION) throw fehler("ungueltige_eingabe", tr("Die Höhe darf nicht 0 sein"));
   const ebene = ebenePruefen(o.ebene ?? BETT);
   const { signal } = o;
   const { flaechen, zwischen } = await konturFlaechen(kern, kontur, { ...o, ebene });

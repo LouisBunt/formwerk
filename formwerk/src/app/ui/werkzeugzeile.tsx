@@ -11,6 +11,7 @@ import { zustand } from "../zustand.ts";
 import { fachwoerterIn } from "../../befehle/woerter.ts";
 import { tasteFuer } from "./Befehlssuche.tsx";
 import { useFlaechenArt } from "./Kopf.tsx";
+import { tr } from "../../sprache/sprache.ts";
 
 export const istGebaut = (b: Befehl) => !!(b.ausfuehren || b.direkt);
 
@@ -26,7 +27,7 @@ export function usePassend(): ReadonlySet<string> | null {
 // Tooltip einer Werkzeugzeile; `anordnung` wählt die Beschreibung („Geführt“ in Alltagssprache, register.ts beschreibungIn)
 export const werkzeugTitel = (b: Befehl, anordnung?: Anordnung) => {
   const taste = tasteFuer(b.id);
-  return `${b.name}${taste ? ` (${taste})` : ""} – ${beschreibungIn(b, anordnung)}${istGebaut(b) ? "" : " · kommt bald"}`;
+  return `${b.name}${taste ? ` (${taste})` : ""} – ${beschreibungIn(b, anordnung)}${istGebaut(b) ? "" : tr(" · kommt bald")}`;
 };
 
 // Eine Zeile der Werkbank-Gruppe: Symbol · Name · Taste

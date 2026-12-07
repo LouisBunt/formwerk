@@ -22,6 +22,7 @@ import { mal, minus, punkt as skalar } from "./mathe.ts";
 import { geometrieErsetzen, uebernehmenMitHinweisen } from "./merkmale.ts";
 import { durchgangsTiefeRing, quaderAustritt } from "./strahl.ts";
 import { verdraengtFreigeben, type Werkzeugbau, werkzeugbauFuer } from "./werkzeugbau.ts";
+import { tr } from "../sprache/sprache.ts";
 
 export const LOCH_ID = "koerper.loch";
 export const LOCH_VORGABE = 5; // mm, ohne Gedächtnis: jeder Start beginnt hier
@@ -30,13 +31,13 @@ const D_MAX = 500;
 // Das Werkzeug beginnt so weit vor der Fläche (mm): keine Werkzeugfläche genau in der Fläche des Ziels
 const VOR_DER_FLAECHE = 0.1;
 
-const HINWEIS_STELLE = "Klick auf die Fläche, in die das Loch soll";
-const HINWEIS_DURCHMESSER = "Durchmesser tippen – „Loch bohren“ bohrt durch";
-export const TROPFEN_SATZ = "Seitliche Löcher bekommen oben eine Spitze – so lassen sie sich ohne Stütze drucken";
-const ERST_STELLE = "Erst die Fläche anklicken, in die das Loch soll";
-const KEIN_AUSTRITT = "Hier kommt das Loch nirgends wieder heraus – eine andere Stelle anklicken";
-const ZU_GROSS = "Das Loch wäre größer als das Teil – nimm einen kleineren Durchmesser";
-const STL_TEIL = "In ein STL-Teil bohrt „Loch für eine Schraube“ – dieses Loch geht nur in Teile aus Formwerk";
+const HINWEIS_STELLE = tr("Klick auf die Fläche, in die das Loch soll");
+const HINWEIS_DURCHMESSER = tr("Durchmesser tippen – „Loch bohren“ bohrt durch");
+export const TROPFEN_SATZ = tr("Seitliche Löcher bekommen oben eine Spitze – so lassen sie sich ohne Stütze drucken");
+const ERST_STELLE = tr("Erst die Fläche anklicken, in die das Loch soll");
+const KEIN_AUSTRITT = tr("Hier kommt das Loch nirgends wieder heraus – eine andere Stelle anklicken");
+const ZU_GROSS = tr("Das Loch wäre größer als das Teil – nimm einen kleineren Durchmesser");
+const STL_TEIL = tr("In ein STL-Teil bohrt „Loch für eine Schraube“ – dieses Loch geht nur in Teile aus Formwerk");
 
 export interface LochPlan {
   ziel: Koerper;
@@ -114,7 +115,7 @@ async function lochRechnen(k: Kontext, wb: Werkzeugbau, p: Geprueft): Promise<Ko
 
 const fehlerText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 // Der Satz zu einer gescheiterten Rechnung – für die Vorschau und für „Loch bohren“ derselbe
-const grundVon = (e: unknown) => (e instanceof ZuGross ? ZU_GROSS : `Das Loch ging hier nicht: ${fehlerText(e)} – eine andere Stelle anklicken`);
+const grundVon = (e: unknown) => (e instanceof ZuGross ? ZU_GROSS : tr`Das Loch ging hier nicht: ${fehlerText(e)} – eine andere Stelle anklicken`);
 const istAbbruch = (e: unknown, k: Kontext) => k.signal.aborted || e instanceof Abbruch || (e as { code?: unknown } | null)?.code === "abgebrochen";
 
 // Durchmesser aus einer Antwort prüfen: Zahl in mm oder Grund. Zahlen kommen schon gelesen an (Leiste, Fern-Antwort –
@@ -122,9 +123,9 @@ const istAbbruch = (e: unknown, k: Kontext) => k.signal.aborted || e instanceof 
 // auch beim Bestätigen.
 function durchmesserAus(wert: unknown): number | { grund: string } {
   const x = typeof wert === "number" ? wert : Number.NaN;
-  if (Number.isNaN(x) || x <= 0) return { grund: "Der Durchmesser muss größer als 0 sein" };
-  if (x < D_MIN) return { grund: `Der Durchmesser muss mindestens ${zahl(D_MIN)} mm sein` };
-  if (x > D_MAX) return { grund: `Der Durchmesser darf höchstens ${zahl(D_MAX)} mm sein` };
+  if (Number.isNaN(x) || x <= 0) return { grund: tr("Der Durchmesser muss größer als 0 sein") };
+  if (x < D_MIN) return { grund: tr`Der Durchmesser muss mindestens ${zahl(D_MIN)} mm sein` };
+  if (x > D_MAX) return { grund: tr`Der Durchmesser darf höchstens ${zahl(D_MAX)} mm sein` };
   return x;
 }
 
@@ -141,7 +142,7 @@ function lochRollen(alt: Koerper, neu: Koerper, fi: Info, vorher: Set<number>, n
     .filter((f) => (f.achse ? aufAchse(f.achse.punkt) && Math.abs(Math.abs(skalar(f.achse.richtung, sys.achse)) - 1) < 1e-6 : aufAchse(f.mitte)))
     .map((f) => f.tag);
   const rollen = [...(neu.rollen ?? [])];
-  if (tags.length) rollen.push({ name: `bohrung-${nummer + 1}.wand`, tags });
+  if (tags.length) rollen.push({ name: `bohrung-${nummer + 1}.wand`, tags }); // sprache: fest
   return rollen;
 }
 
@@ -225,11 +226,11 @@ async function loch(k: Kontext): Promise<void> {
     const frage: Omit<Anforderung, "beantworten"> = {
       hinweis: p ? HINWEIS_DURCHMESSER : HINWEIS_STELLE,
       punkt: true,
-      fang: ["Zentrum"],
-      felder: [{ id: "durchmesser", name: "Durchmesser", einheit: "mm", wert: d, min: D_MIN, max: D_MAX, schritt: 0.5 }],
+      fang: ["Zentrum"], // sprache: fest
+      felder: [{ id: "durchmesser", name: tr("Durchmesser"), einheit: "mm", wert: d, min: D_MIN, max: D_MAX, schritt: 0.5 }],
       fertigErlaubt: p !== null,
       schritt: { nummer: p ? 2 : 1, von: 2 },
-      okText: "Loch bohren",
+      okText: tr("Loch bohren"),
       ...(p?.tropfen && { info: TROPFEN_SATZ }),
       // Ein Kreis in der Größe des Lochs folgt dem Zeiger über den Flächen
       beiBewegung: (q: Punkt) => {
@@ -306,7 +307,7 @@ async function loch(k: Kontext): Promise<void> {
       }
       bereit = p;
     } else {
-      k.ablehnen("Diese Eingabe passt hier nicht");
+      k.ablehnen(tr("Diese Eingabe passt hier nicht"));
       continue;
     }
 
@@ -322,7 +323,7 @@ async function loch(k: Kontext): Promise<void> {
     }
     const z = k.zustand();
     const alt = z.szene.objekte.get(bereit.ziel.id);
-    if (alt?.art !== "koerper") throw new BohrFehler("Das Teil ist nicht mehr da");
+    if (alt?.art !== "koerper") throw new BohrFehler(tr("Das Teil ist nicht mehr da"));
     // Flach übernehmen wie die Bohrung: lokal gebohrt, die Platzierung bleibt; Farben und Maße folgen der Historie
     const flach = geometrieErsetzen(z.szene, alt.id, { handle: e.koerper, historien: [e.historie] });
     let szene = flach.szene;
@@ -334,7 +335,7 @@ async function loch(k: Kontext): Promise<void> {
       szene = mitObjekt(szene, { ...neu, rollen: lochRollen(alt, neu, fi, vorher, neuTags, bereit) });
     }
     k.daten?.({ loch: { durchmesser: bereit.d, tiefe: bereit.T } });
-    uebernehmenMitHinweisen(k, `Loch Ø ${zahl(bereit.d)}`, { szene, auswahl: { objekte: [alt.id], teile: [] } }, flach.hinweise);
+    uebernehmenMitHinweisen(k, tr`Loch Ø ${zahl(bereit.d)}`, { szene, auswahl: { objekte: [alt.id], teile: [] } }, flach.hinweise);
     return;
   }
 }

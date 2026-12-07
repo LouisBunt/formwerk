@@ -4,6 +4,7 @@ import wasmUrl from "replicad-opencascadejs/wasm?url";
 import { istAbsturz, WasmKern } from "./wasmkern.ts";
 import { selbsttest } from "./selbsttest.ts";
 import { type Anfrage, type Abbruch, type Antwort, KernFehler } from "../protokoll.ts";
+import { tr } from "../../sprache/sprache.ts";
 
 const ctx = self as unknown as { postMessage(a: Antwort): void; onmessage: ((e: MessageEvent<Anfrage | Abbruch>) => void) | null };
 // Bereit erst nach dem Selbsttest (selbsttest.ts) – auf einer eigenen Instanz, damit der Kern, der
@@ -21,7 +22,7 @@ const heap = () => bereit.then((k) => k.heap(), () => undefined);
 let beschaedigt: string | null = null;
 const absturz = (e: unknown): KernFehler => {
   if (e instanceof KernFehler) return e;
-  const text = istAbsturz(e) ? `Der Rechenkern ist abgestürzt (${e instanceof Error ? e.message : String(e)}) – sein Zustand ist nicht mehr verlässlich.` : String(e);
+  const text = istAbsturz(e) ? tr`Der Rechenkern ist abgestürzt (${e instanceof Error ? e.message : String(e)}) – sein Zustand ist nicht mehr verlässlich.` : String(e);
   return new KernFehler({ code: "kern_abgestuerzt", text, details: { beschaedigt: true } });
 };
 const laufend = new Map<number, AbortController>();
@@ -58,7 +59,7 @@ ctx.onmessage = ({ data: a }) => {
       if (takt) await new Promise(r => setTimeout(r, 0));
       if (control.signal.aborted) {
         kern.verwerfenAb(anfang);
-        throw new KernFehler({ code: "abgebrochen", text: "Die Anfrage wurde abgebrochen." });
+        throw new KernFehler({ code: "abgebrochen", text: tr("Die Anfrage wurde abgebrochen.") });
       }
       if (kern.checkpoint() > anfang) fertig.set(a.id, [anfang, kern.checkpoint()]);
       if (a.art === "aufraeumen") fertig.clear();

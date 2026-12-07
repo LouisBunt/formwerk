@@ -208,7 +208,9 @@ await test("Allowlist: Protokoll 2 (druckerfrei, app.beenden, fenster.setzen; B 
   const f = ["rezept.anlegen", "rezept.aufnehmen", "rezept.beenden", "rezept.lesen", "rezept.setzen", "rezept.aendern", "rezept.loeschen", "rezept.ablegen", "rezept.regal"];
   // 1.1: Kollisionen ganzer Szenen (lesend, frei)
   const k11 = ["kollisionen.pruefen"];
-  assert.deepEqual(Object.keys(METHODEN).sort(), [...v2, ...b, ...d, ...e, ...f, ...k11, "verlauf.springen", "erzeuger.schema", "erzeuger.anlegen"].sort());
+  // 1.4: Voll-CAD Parameter & Baugruppe
+  const v14 = ["parameter.lesen", "parameter.setzen", "parameter.entfernen", "baugruppe.lesen"];
+  assert.deepEqual(Object.keys(METHODEN).sort(), [...v2, ...b, ...d, ...e, ...f, ...k11, ...v14, "verlauf.springen", "erzeuger.schema", "erzeuger.anlegen"].sort());
   assert.deepEqual([METHODEN["kollisionen.pruefen"].ziel, METHODEN["kollisionen.pruefen"].schlange], ["renderer", false]);
   for (const m of e) assert.deepEqual([METHODEN[m].ziel, METHODEN[m].schlange], ["renderer", false], m);
   assert.deepEqual(f.map((m) => METHODEN[m].schlange), [true, true, true, false, true, true, true, true, false]);

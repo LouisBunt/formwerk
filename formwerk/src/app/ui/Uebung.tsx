@@ -17,6 +17,7 @@ import { zustand } from "../zustand.ts";
 import { anordnungAktiv } from "./anordnung.ts";
 import { tourZiel } from "./Einfuehrung.tsx";
 import { HilfeText } from "./Hilfe.tsx";
+import { tr } from "../../sprache/sprache.ts";
 import "../../stil/uebung.css";
 
 const RAND = 6; // px Luft um das hervorgehobene Element
@@ -164,12 +165,12 @@ function kartenLage(hoehe: number, ziel: Element | null): Record<string, string>
 
 // Was die Karte über dem Schritt sagt, wenn die Übung zurückging bzw. wartet
 export const GRUND_TEXT: Readonly<Record<UebungGrund | "wartet", string>> = {
-  teil: "Dein Teil ist nicht mehr da. Aus Versehen gelöscht? Dann holt ↶ Rückgängig es zurück. Sonst bau es noch einmal:",
-  loch: "Dein Teil hat kein Loch mehr. Bohr es noch einmal:",
-  zerfallen: "Das Loch war zu breit und hat dein Teil in Stücke geteilt – klick auf ↶ Rückgängig und tipp danach einen kleineren Durchmesser:",
-  "weiter-teil": "Du hast schon ein Teil – die Übung macht mit ihm weiter.",
-  "weiter-loch": "Dein Teil hat schon ein Loch – die Übung macht mit ihm weiter.",
-  wartet: "Gerade arbeitet ein anderes Programm über die Fernsteuerung in Formwerk. Die Übung wartet, bis es fertig ist.",
+  teil: tr("Dein Teil ist nicht mehr da. Aus Versehen gelöscht? Dann holt ↶ Rückgängig es zurück. Sonst bau es noch einmal:"),
+  loch: tr("Dein Teil hat kein Loch mehr. Bohr es noch einmal:"),
+  zerfallen: tr("Das Loch war zu breit und hat dein Teil in Stücke geteilt – klick auf ↶ Rückgängig und tipp danach einen kleineren Durchmesser:"),
+  "weiter-teil": tr("Du hast schon ein Teil – die Übung macht mit ihm weiter."),
+  "weiter-loch": tr("Dein Teil hat schon ein Loch – die Übung macht mit ihm weiter."),
+  wartet: tr("Gerade arbeitet ein anderes Programm über die Fernsteuerung in Formwerk. Die Übung wartet, bis es fertig ist."),
 };
 
 const SZENE = computed(() => zustand.value.szene);
@@ -241,15 +242,15 @@ export function Uebung() {
     return (
       <div class="uebung-karte" ref={karte} data-testid="uebung-geschafft" role="status" style={lage}>
         <div class="uebung-kopf">
-          <span>Übung · Dein erstes Teil</span>
+          <span>{tr("Übung · Dein erstes Teil")}</span>
         </div>
-        <p class="uebung-text">Geschafft! Dein Teil mit Loch ist als Datei für den Slicer gespeichert. Öffne sie in deinem Slicer und druck sie aus.</p>
+        <p class="uebung-text">{tr("Geschafft! Dein Teil mit Loch ist als Datei für den Slicer gespeichert. Öffne sie in deinem Slicer und druck sie aus.")}</p>
         <p class="uebung-text uebung-zusatz" data-testid="uebung-projekt">
-          <HilfeText text="Die Datei für den Slicer ist nur zum Drucken. Willst du später an deinem Teil weiterbauen, speichere es noch als Projekt: {datei.speichern}. Bis dahin fragt Formwerk beim Schließen, ob du speichern möchtest." />
+          <HilfeText text={tr("Die Datei für den Slicer ist nur zum Drucken. Willst du später an deinem Teil weiterbauen, speichere es noch als Projekt: {datei.speichern}. Bis dahin fragt Formwerk beim Schließen, ob du speichern möchtest.")} />
         </p>
         <div class="uebung-knoepfe">
           <button type="button" class="primaer" data-testid="uebung-fertig" onMouseDown={fokusLassen} onClick={uebungBeenden}>
-            Fertig
+            {tr("Fertig")}
           </button>
         </div>
       </div>
@@ -261,7 +262,7 @@ export function Uebung() {
       )}
       <div class="uebung-karte" ref={karte} data-testid="uebung" data-schritt={i} role="status" aria-live="polite" style={lage}>
         <div class="uebung-kopf">
-          <span>Übung · Dein erstes Teil</span>
+          <span>{tr("Übung · Dein erstes Teil")}</span>
           <span data-testid="uebung-zaehler">
             {i + 1} / {n}
           </span>
@@ -275,8 +276,8 @@ export function Uebung() {
           <HilfeText text={schritt.text} />
         </p>
         <div class="uebung-knoepfe">
-          <button type="button" data-testid="uebung-beenden" data-tip="Die Übung schließen – starten kannst du sie in der Hilfe neu" onMouseDown={fokusLassen} onClick={uebungBeenden}>
-            Übung beenden
+          <button type="button" data-testid="uebung-beenden" data-tip={tr("Die Übung schließen – starten kannst du sie in der Hilfe neu")} onMouseDown={fokusLassen} onClick={uebungBeenden}>
+            {tr("Übung beenden")}
           </button>
         </div>
       </div>

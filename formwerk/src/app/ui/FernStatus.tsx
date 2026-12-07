@@ -3,6 +3,7 @@ import { useEffect, useState } from "preact/hooks";
 import { befehl } from "../../befehle/register.ts";
 import { fernBelegt, fernClients, fernOffen } from "../../fern/verteiler.ts";
 import { Aufnahmekennzeichen } from "./RezeptRegal.tsx";
+import { tr } from "../../sprache/sprache.ts";
 
 // Fernsteuerung in der Statusleiste (docs/fernsteuerung.md#andocken-im-offenen-fenster): welche Terminal-/MCP-Clients
 // verbunden sind, was einer gerade ändert (fernBelegt – auch projekt.oeffnen, export.datei, verlauf.* …) und
@@ -19,13 +20,13 @@ export function FernStatus() {
   }, [offen]);
   if (clients.length === 0 && !belegt && !offen) return <Aufnahmekennzeichen ort="leiste" />;
   const namen = [...new Set(clients.map((c) => c.name))];
-  const verbunden = namen.length === 0 ? "" : namen.length === 1 ? `${namen[0]} verbunden` : `${namen.length} Clients verbunden`;
+  const verbunden = namen.length === 0 ? "" : namen.length === 1 ? tr`${namen[0]} verbunden` : tr`${namen.length} Clients verbunden`;
   const text = belegt
     ? `${belegt.client}: ${belegt.methode} …`
     : offen
-      ? `${offen.client}: ${befehl(offen.befehl)?.name ?? offen.befehl} wartet · noch ${Math.max(0, Math.ceil((offen.bis - Date.now()) / 1000))} s`
+      ? tr`${offen.client}: ${befehl(offen.befehl)?.name ?? offen.befehl} wartet · noch ${Math.max(0, Math.ceil((offen.bis - Date.now()) / 1000))} s`
       : verbunden;
-  const titel = [namen.length ? `Verbunden: ${namen.join(", ")}` : "", belegt ? `Ändert gerade: ${belegt.methode}` : "", "Esc bricht einen ferngesteuerten Befehl ab"].filter(Boolean).join("\n");
+  const titel = [namen.length ? tr`Verbunden: ${namen.join(", ")}` : "", belegt ? tr`Ändert gerade: ${belegt.methode}` : "", tr("Esc bricht einen ferngesteuerten Befehl ab")].filter(Boolean).join("\n");
   return (
     <>
       <span class={`s-fern${belegt || offen ? " belegt" : ""}`} data-testid="fern-status" title={titel}>

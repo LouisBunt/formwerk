@@ -16,6 +16,7 @@ import type { FlaechenInfo, Info, KantenInfo, Matrix4, Netz, Vec3 } from "../ker
 import type { Szene, SzObjekt } from "../szene/szene.ts";
 import { type AchsFlaeche, achsFlaechen, boxGroesse, boxKopie, ebenenFang, flaechenHuellen, type Gefangen, mitEbene } from "./boxschnitt.ts";
 import { anwenden, einheit, laenge, mal, minus, plus, punkt } from "./mathe.ts";
+import { inAllenSprachen, komma, tr } from "../sprache/sprache.ts";
 
 export type { Box };
 export type Koerper = Extract<SzObjekt, { art: "koerper" }>;
@@ -24,7 +25,9 @@ export type Netzkoerper = Extract<SzObjekt, { art: "netz" }>;
 // ── Festlegungen ─────────────────────────────────────────────────────────────────────────────────────────
 export const BEFEHL = "bearbeiten.ausschnitt";
 export const BEFEHL_ENTFERNEN = "bearbeiten.ausschnitteEntfernen";
-export const GRUPPE_NAME = "Ausschnitte";
+export const GRUPPE_NAME = tr("Ausschnitte");
+// Die Gruppe heißt in der Sprache, in der sie angelegt wurde – gefunden wird sie in jeder
+export const istAusschnittGruppe = (name: string): boolean => inAllenSprachen("Ausschnitte").includes(name);
 export const MAX_KANTE = 40; // mm: größte Kante der Auto-Box – der Ausschnitt bleibt klein
 export const FERN_BOX: Vec3 = [25, 25, 15]; // Vorgabe-Box um einen Punkt ohne Objekt
 export const LOCHRAND_FANG = 1.5; // mm: so nah am Rand einer Kreiskante gilt ein Klick als Lochrand
@@ -39,7 +42,7 @@ export const HOEHE_ZUGABE = 1; // mm: „Ganze Höhe“ = Z-Bereich der Quellen 
 export const DURCHDRINGUNG = 0.01; // mm³: darüber überschneiden sich zwei Stücke (über dem Boolean-Rauschen)
 export const PAAR_MAX = 4; // höchstens so viele Quellen in der Paar-Prüfung (6 Paare)
 export const GLEICH = 0.005; // mm: getippte Werte so nah an der Box gelten als unverändert
-export const FANG_FILTER: readonly string[] = ["Zentrum", "Raster"]; // Ecke/Kantenmitte würden den Klickpunkt verschieben
+export const FANG_FILTER: readonly string[] = ["Zentrum", "Raster"]; // Ecke/Kantenmitte würden den Klickpunkt verschieben // sprache: fest
 const NULL = 1e-9;
 const ACHS_PARALLEL = 0.9999; // |a · e| ab hier ist eine Achse weltparallel
 
@@ -48,7 +51,7 @@ const r6 = (x: number) => Math.round(x * 1e6) / 1e6 + 0;
 export function zahl(x: number, stellen = 2): string {
   const f = 10 ** stellen;
   const r = Math.round(x * f) / f + 0;
-  return String(r).replace(".", ",");
+  return komma(String(r));
 }
 export const massText = (b: Box) => boxGroesse(b).map((v) => zahl(v)).join(" × ");
 export const randOptionen = (): number[] => [...new Set([...RAND_STUFEN, RAND_VORGABE].map(r6))].sort((a, b) => a - b);
@@ -81,7 +84,7 @@ export function gleicheMasse(werte: readonly number[], b: Box, tol = GLEICH): bo
 }
 // Kleinste Kante = 2 × Mindestwand – sonst bleibt zwischen den Schnittflächen keine Wand
 export function boxPruefen(b: Box, kleinste = KLEINSTE_KANTE): string | null {
-  return boxGroesse(b).every((v) => v >= kleinste - 1e-9) ? null : `Box kleiner als 2 × Mindestwand (${zahl(kleinste)} mm)`;
+  return boxGroesse(b).every((v) => v >= kleinste - 1e-9) ? null : tr`Box kleiner als 2 × Mindestwand (${zahl(kleinste)} mm)`;
 }
 // AABB-Vorfilter (konservativ): überlappen sich die Boxen echt?
 export function ueberlappen(a: Box, b: Box): boolean {
@@ -340,7 +343,7 @@ export function flaecheAmPunkt(p: Vec3, netz: Pick<Netz, "positionen" | "indizes
 export type Quelle = Koerper | Netzkoerper;
 // Ist das Objekt ein Ausschnitt? Alles in der Gruppe „Ausschnitte“
 export function ausschnittGruppen(s: Pick<Szene, "gruppen">): Set<string> {
-  return new Set(s.gruppen.filter((g) => g.name === GRUPPE_NAME).map((g) => g.id));
+  return new Set(s.gruppen.filter((g) => istAusschnittGruppe(g.name)).map((g) => g.id));
 }
 export const istAusschnitt = (o: SzObjekt, gruppen: ReadonlySet<string>): boolean => o.gruppe !== undefined && gruppen.has(o.gruppe);
 const quelleOk = (o: SzObjekt | undefined, gruppen: ReadonlySet<string>): o is Quelle => (o?.art === "koerper" || o?.art === "netz") && o.sichtbar && !o.gesperrt && !istAusschnitt(o, gruppen);
@@ -354,13 +357,13 @@ export function kandidaten(s: Pick<Szene, "objekte" | "gruppen">, auswahl: reado
 }
 // Warum ein Objekt keine Quelle ist (Klick auf es wird abgelehnt)
 export function keineQuelleGrund(o: SzObjekt | undefined, s: Pick<Szene, "gruppen">, gewaehlt: boolean): string {
-  if (!o) return "Kein Körper getroffen";
-  if (o.art !== "koerper" && o.art !== "netz") return `„${o.name}“ ist kein Körper`;
-  if (istAusschnitt(o, ausschnittGruppen(s))) return `„${o.name}“ ist schon ein Ausschnitt`;
-  if (o.gesperrt) return `„${o.name}“ ist gesperrt`;
-  if (!o.sichtbar) return `„${o.name}“ ist ausgeblendet`;
-  if (gewaehlt) return `„${o.name}“ ist nicht ausgewählt – nur die gewählten Körper werden geschnitten`;
-  return `„${o.name}“ wird übergangen`;
+  if (!o) return tr("Kein Körper getroffen");
+  if (o.art !== "koerper" && o.art !== "netz") return tr`„${o.name}“ ist kein Körper`;
+  if (istAusschnitt(o, ausschnittGruppen(s))) return tr`„${o.name}“ ist schon ein Ausschnitt`;
+  if (o.gesperrt) return tr`„${o.name}“ ist gesperrt`;
+  if (!o.sichtbar) return tr`„${o.name}“ ist ausgeblendet`;
+  if (gewaehlt) return tr`„${o.name}“ ist nicht ausgewählt – nur die gewählten Körper werden geschnitten`;
+  return tr`„${o.name}“ wird übergangen`;
 }
 
 // Was der Plan von einer B-Rep-Quelle in Weltlage braucht (aus info und Netz der Weltquelle)
@@ -398,9 +401,9 @@ export function ablage(szene: Box | null, stuecke: readonly { id: string; box: B
 
 // ── Texte ────────────────────────────────────────────────────────────────────────────────────────────────
 
-export const hinweisFrage1 = "Stelle anklicken – Fläche, Lochrand, Kante oder Punkt";
-export const hinweisFrage2 = (b: Box) => `Ausschnitt ${massText(b)} mm – Enter löst ihn heraus · Klick: neue Stelle · Klick ins Leere: Mitte`;
-export const boxZeile = (b: Box, rand: number) => `${massText(b)} mm · Rand ${zahl(rand)}`;
+export const hinweisFrage1 = tr("Stelle anklicken – Fläche, Lochrand, Kante oder Punkt");
+export const hinweisFrage2 = (b: Box) => tr`Ausschnitt ${massText(b)} mm – Enter löst ihn heraus · Klick: neue Stelle · Klick ins Leere: Mitte`;
+export const boxZeile = (b: Box, rand: number) => tr`${massText(b)} mm · Rand ${zahl(rand)}`;
 export const volumenText = (v: number) => `${zahl(v / 1000)} cm³`;
 
 // ── Skript-Hilfe (Terminal/MCP; Zeile in befehle/skript.ts) ──────────────────────────────────────────────
@@ -414,39 +417,39 @@ const beispiele: SkriptBeispiel[] = [
   {
     aufbau: [quader("40 40", "10")],
     antworten: ["@20,20,5", "14 14 12", "fertig"],
-    ergebnis: "Platte 40 × 40 × 10: Ausschnitt 14 × 14 × 10 um (20, 20) rechts neben der Platte",
+    ergebnis: tr("Platte 40 × 40 × 10: Ausschnitt 14 × 14 × 10 um (20, 20) rechts neben der Platte"),
     erwartet: { neu: 1, volumen: 1960, min: [55, 0, 0], max: [69, 14, 10] },
   },
   {
     aufbau: [quader("40 40", "10"), { id: "koerper.bohrung", antworten: ["groesse=M3", "typ=durchgang", "passung=normal", "tropfen=auto", "@20,20,10", "fertig"] }],
     antworten: ["@20,20,5", "14 14 12", "fertig"],
-    ergebnis: `M3-Bohrung (Ø${zahl(M3)}): Ausschnitt 14 × 14 × 10 mit dem ganzen Loch`,
+    ergebnis: tr`M3-Bohrung (Ø${zahl(M3)}): Ausschnitt 14 × 14 × 10 mit dem ganzen Loch`,
     erwartet: { neu: 1, volumen: 1960 - Math.PI * (M3 / 2) ** 2 * 10, min: [55, 0, 0], max: [69, 14, 10] },
   },
 ];
 export const AUSSCHNITT_SKRIPT: SkriptHilfe = {
-  vorher: "Körper in der Szene. Gewählte Körper (auswahl {objekte}) werden allein geschnitten; sonst alle sichtbaren, nicht gesperrten (auch Netzkörper)",
+  vorher: tr("Körper in der Szene. Gewählte Körper (auswahl {objekte}) werden allein geschnitten; sonst alle sichtbaren, nicht gesperrten (auch Netzkörper)"),
   ablauf: [
-    "Stelle: „@x,y,z|objekt|tag“ wie ein Klick (Zylinder-/Kegelfläche → Box quer um die Achse, Lochrand, sonst Hülle der Fläche/Kante ± Rand, höchstens 40 mm je Achse) – oder „@x,y,z“ ohne Objekt: Vorgabe-Box 25 × 25 × 15 um den Punkt",
-    "Schleife bis „fertig“: Maße „Breite Tiefe Höhe“ um die Box-Mitte („_“ = bleibt); rand (3 · 4 · 5,5 · 8 · 10), hoehe (Box-Z = ganze Höhe ± 1); ein weiterer Punkt setzt die Stelle neu",
-    "„fertig“ legt je getroffenem Körper ein Stück „Ausschnitt n · <Körper>“ (normaler, flacher Körper, Gruppe „Ausschnitte“) in Einbaulage rechts neben die Szene, auf den Boden – EIN Schritt",
+    tr("Stelle: „@x,y,z|objekt|tag“ wie ein Klick (Zylinder-/Kegelfläche → Box quer um die Achse, Lochrand, sonst Hülle der Fläche/Kante ± Rand, höchstens 40 mm je Achse) – oder „@x,y,z“ ohne Objekt: Vorgabe-Box 25 × 25 × 15 um den Punkt"),
+    tr("Schleife bis „fertig“: Maße „Breite Tiefe Höhe“ um die Box-Mitte („_“ = bleibt); rand (3 · 4 · 5,5 · 8 · 10), hoehe (Box-Z = ganze Höhe ± 1); ein weiterer Punkt setzt die Stelle neu"),
+    tr("„fertig“ legt je getroffenem Körper ein Stück „Ausschnitt n · <Körper>“ (normaler, flacher Körper, Gruppe „Ausschnitte“) in Einbaulage rechts neben die Szene, auf den Boden – EIN Schritt"),
   ],
   hinweise: [
-    "Netzkörper werden über den Netz-Kern geschnitten, das Stück bleibt ein Netz",
-    "Warnungen (zerfällt, Überschneidung) und das Volumen je Stück stehen in der Info der Anforderung",
-    "Exportieren: export.datei {pfad, ids: [die neuen Stücke]}",
+    tr("Netzkörper werden über den Netz-Kern geschnitten, das Stück bleibt ein Netz"),
+    tr("Warnungen (zerfällt, Überschneidung) und das Volumen je Stück stehen in der Info der Anforderung"),
+    tr("Exportieren: export.datei {pfad, ids: [die neuen Stücke]}"),
   ],
   beispiele,
 };
 export const AUSSCHNITTE_ENTFERNEN_SKRIPT: SkriptHilfe = {
-  ablauf: ["Keine Fragen – entfernt alle Ausschnitte (Gruppe „Ausschnitte“) samt Gruppe als EINEN Schritt"],
+  ablauf: [tr("Keine Fragen – entfernt alle Ausschnitte (Gruppe „Ausschnitte“) samt Gruppe als EINEN Schritt")],
   beispiele: [
     {
       aufbau: [quader("40 40", "10"), { id: BEFEHL, antworten: ["@20,20,5", "14 14 12", "fertig"] }],
       antworten: [],
-      ergebnis: "Der eine Ausschnitt ist weg, die Platte bleibt",
+      ergebnis: tr("Der eine Ausschnitt ist weg, die Platte bleibt"),
       erwartet: { entfernt: 1, neu: 0, geaendert: 0 },
     },
-    { aufbau: [quader("40 40", "10")], antworten: [], ergebnis: "Ohne Ausschnitte: nichts geändert, nur eine Meldung", erwartet: { entfernt: 0, geaendert: 0, meldung: "Keine Ausschnitte" } },
+    { aufbau: [quader("40 40", "10")], antworten: [], ergebnis: tr("Ohne Ausschnitte: nichts geändert, nur eine Meldung"), erwartet: { entfernt: 0, geaendert: 0, meldung: tr("Keine Ausschnitte") } },
   ],
 };

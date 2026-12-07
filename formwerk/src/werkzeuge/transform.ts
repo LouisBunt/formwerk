@@ -33,6 +33,7 @@ import { einstellungen } from "../zustand/einstellungen.ts";
 import { anwenden, drehung, einheit, kreuz, laenge, mal, matMal, minus, plus, punkt, richtungAnwenden, saeubern, skalierung, verschiebung } from "./mathe.ts";
 import { verbindenAnmelden, weltMitHistorie } from "./verbinden.ts";
 import { anordnenAnmelden } from "./anordnen.ts";
+import { gebiet, tr } from "../sprache/sprache.ts";
 
 type Koerper = Extract<SzObjekt, { art: "koerper" }>;
 const fehler = (text: string) => Object.assign(new Error(text), { code: "ungueltige_eingabe" });
@@ -80,10 +81,10 @@ async function verschiebenJetzt(gezogen: string[], d: Vec3): Promise<Ausgang> {
   // bloße Auswahländerung nicht; die gilt dann auch im übernommenen Schritt
   const jetzt = zustand.peek();
   if (jetzt.szene !== z.szene) {
-    meldung.value = { text: "Verschieben verworfen – die Szene hat sich inzwischen geändert", art: "info" };
+    meldung.value = { text: tr("Verschieben verworfen – die Szene hat sich inzwischen geändert"), art: "info" };
     return "verworfen";
   }
-  uebernehmen(`Verschieben ${z3(d[0])} / ${z3(d[1])} / ${z3(d[2])}`, { szene: s, auswahl: jetzt.auswahl });
+  uebernehmen(tr`Verschieben ${z3(d[0])} / ${z3(d[1])} / ${z3(d[2])}`, { szene: s, auswahl: jetzt.auswahl });
   return "uebernommen";
 }
 
@@ -102,15 +103,15 @@ function gewaehlteKoerper(k: Kontext): Koerper[] {
 // Hüllquaders zu drehen überschätzt die Tiefe gedrehter Körper – eine um 45° gekippte Kugel (r 10) schwebte 4,1 mm.
 async function aufBett(k: Kontext) {
   const koerper = gewaehlteKoerper(k);
-  if (koerper.length === 0) throw fehler("Erst Körper wählen");
+  if (koerper.length === 0) throw fehler(tr("Erst Körper wählen"));
   let s = k.zustand().szene;
   for (const o of koerper) {
     const i = await k.kern.anfrage("info", { handle: (await weltMitHistorie(k, o)).handle }, { signal: k.signal });
     const minZ = i.min[2];
     if (Math.abs(minZ) > 1e-9) s = mitObjekt(s, { ...o, platzierung: matMal(verschiebung([0, 0, -minZ]), o.platzierung) });
   }
-  if (s === k.zustand().szene) return void (meldung.value = { text: "Liegt schon auf dem Boden", art: "info" });
-  k.uebernehmen("Auf den Boden legen", { szene: s, auswahl: k.zustand().auswahl });
+  if (s === k.zustand().szene) return void (meldung.value = { text: tr("Liegt schon auf dem Boden"), art: "info" });
+  k.uebernehmen(tr("Auf den Boden legen"), { szene: s, auswahl: k.zustand().auswahl });
 }
 
 // ── Drehen und Skalieren ───────────────────────────────────────────────────────────────────────────────
@@ -152,9 +153,9 @@ function idsFuer(k: Kontext, p: { ids?: unknown } | undefined): string[] {
   const z = k.zustand();
   const roh = Array.isArray(p?.ids) && p.ids.every((x) => typeof x === "string") ? (p.ids as string[]) : z.auswahl.objekte;
   const gewaehlt = roh.filter((id) => z.szene.objekte.has(id));
-  if (gewaehlt.length === 0) throw fehler("Erst Objekte auswählen");
+  if (gewaehlt.length === 0) throw fehler(tr("Erst Objekte auswählen"));
   const ids = transformIds(z.szene, gewaehlt);
-  if (ids.length === 0) throw folgtFehler(z.szene, gewaehlt) ?? fehler("Gesperrt – nichts zu ändern");
+  if (ids.length === 0) throw folgtFehler(z.szene, gewaehlt) ?? fehler(tr("Gesperrt – nichts zu ändern"));
   return ids;
 }
 const bildOk = (b: unknown): b is Bild => !!b && typeof b === "object" && Number.isFinite((b as Bild).x) && Number.isFinite((b as Bild).y);
@@ -198,7 +199,7 @@ export async function weltHuelle(k: Kontext, ids: readonly string[], m: Matrix4 
     }
     k.signal.throwIfAborted();
   }
-  if (![...min, ...max].every(Number.isFinite)) throw fehler("Die Auswahl hat keine Ausdehnung");
+  if (![...min, ...max].every(Number.isFinite)) throw fehler(tr("Die Auswahl hat keine Ausdehnung"));
   return { min, max };
 }
 const EINS: Matrix4 = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
@@ -232,7 +233,7 @@ export async function matrixAnwenden(k: Pick<Kontext, "kern" | "signal">, s0: Sz
   return s;
 }
 
-const zahl = (v: number) => (Math.round(v * 1000) / 1000).toLocaleString("de-DE", { maximumFractionDigits: 3 });
+const zahl = (v: number) => (Math.round(v * 1000) / 1000).toLocaleString(gebiet(), { maximumFractionDigits: 3 });
 const winkelText = (a: Achse, g: number) => `${a.toUpperCase()} ${g < 0 ? "−" : "+"}${zahl(Math.abs(g))}°`;
 const zusatzText = (fein: boolean, frei: boolean) => `${fein ? " · fein" : ""}${frei ? " · frei" : ""}`;
 const aufraeumen = (k: Kontext) =>
@@ -246,7 +247,7 @@ const aufraeumen = (k: Kontext) =>
 
 // Drehpunkt bzw. Bezugspunkt per Fang wählen (b): Ecke, Mitte, Zentrum, Lochmitte …
 async function punktWaehlen(k: Kontext, was: string): Promise<Vec3 | null> {
-  const b = await k.frage({ hinweis: `${was} wählen (Ecke, Mitte, Zentrum, Lochmitte …)`, punkt: true, felder: [], fertigErlaubt: false });
+  const b = await k.frage({ hinweis: tr`${was} wählen (Ecke, Mitte, Zentrum, Lochmitte …)`, punkt: true, felder: [], fertigErlaubt: false });
   return b.art === "punkt" ? b.punkt.p : null;
 }
 
@@ -316,7 +317,7 @@ async function drehen(k: Kontext) {
     if (dz) m = matMal(verschiebung([0, 0, dz]), m);
     batch(() => {
       vorschauBewegung.value = Math.abs(g) > 1e-9 ? { ids, matrix: m } : null;
-      zugAnzeige.value = { text: `${winkelText(achse, g)}${tipp !== null ? "" : zusatzText(fein, frei)}${dz ? " · auf dem Boden" : ""}`, fein: tipp === null && fein, frei: tipp === null && frei, getippt: tipp !== null };
+      zugAnzeige.value = { text: `${winkelText(achse, g)}${tipp !== null ? "" : zusatzText(fein, frei)}${dz ? tr(" · auf dem Boden") : ""}`, fein: tipp === null && fein, frei: tipp === null && frei, getippt: tipp !== null };
       drehSektor.value = { achse, strecken: sektorStrecken(plus(mitte, [0, 0, dz]), ACHSE[achse], u0 ?? quer(), g, r, frei && tipp === null ? 0 : fein && tipp === null ? 1 : raster) };
     });
   };
@@ -368,14 +369,14 @@ async function drehen(k: Kontext) {
   for (;;) {
     const frage: Omit<Anforderung, "beantworten"> = {
       hinweis: zahlModus
-        ? `Drehen um ${achse.toUpperCase()}: Winkel tippen, Enter übernimmt (x/y/z Achse)`
-        : `Drehen um ${achse.toUpperCase()} – Maus dreht${zug ? "" : ", Klick setzt"} · Winkel tippen · x/y/z Achse · b Drehpunkt · Umschalt fein · Strg frei`,
+        ? tr`Drehen um ${achse.toUpperCase()}: Winkel tippen, Enter übernimmt (x/y/z Achse)`
+        : tr`Drehen um ${achse.toUpperCase()} – Maus dreht${zug ? "" : tr(", Klick setzt")} · Winkel tippen · x/y/z Achse · b Drehpunkt · Umschalt fein · Strg frei`,
       punkt: !zahlModus,
-      felder: [{ name: "Winkel", einheit: "°" } satisfies Feld],
+      felder: [{ id: "Winkel", name: tr("Winkel"), einheit: "°" } satisfies Feld],
       fertigErlaubt: true,
       achsen: true,
       ...(!zahlModus && {
-        wahl: [{ wert: "basis", name: "Drehpunkt", taste: "b", hinweis: "Einen anderen Drehpunkt wählen (Fang: Ecke, Zentrum, Lochmitte …)" }] satisfies WahlOption[],
+        wahl: [{ wert: "basis", name: tr("Drehpunkt"), taste: "b", hinweis: tr("Einen anderen Drehpunkt wählen (Fang: Ecke, Zentrum, Lochmitte …)") }] satisfies WahlOption[],
         fang: [], // die Maus misst nur den Bildwinkel
         zugEbene: { ursprung: mitte, normale: ACHSE[achse], xRichtung: quer() },
         zug,
@@ -404,7 +405,7 @@ async function drehen(k: Kontext) {
           vorschauBewegung.value = null;
           drehSektor.value = null;
         });
-        const q = await punktWaehlen(k, "Drehpunkt");
+        const q = await punktWaehlen(k, tr("Drehpunkt"));
         if (q) {
           mitte = q;
           gewaehlt = true;
@@ -420,7 +421,7 @@ async function drehen(k: Kontext) {
     else if (a.art === "punkt") {
       if (tipp !== null) g = tipp; // nach dem Tippen übernimmt ein Klick genau den getippten Wert
       else if (!a.punkt.bildschirm) {
-        k.ablehnen("Winkel tippen (z. B. 90 oder 90/4) – „b“ wählt den Drehpunkt");
+        k.ablehnen(tr("Winkel tippen (z. B. 90 oder 90/4) – „b“ wählt den Drehpunkt"));
         continue;
       } else {
         bewegen(a.punkt);
@@ -428,7 +429,7 @@ async function drehen(k: Kontext) {
       }
     } else if (a.art === "fertig") g = tipp ?? theta;
     if (!Number.isFinite(g)) {
-      k.ablehnen("Kein gültiger Winkel");
+      k.ablehnen(tr("Kein gültiger Winkel"));
       continue;
     }
     batch(() => {
@@ -455,10 +456,10 @@ async function drehenUebernehmen(k: Kontext, ids: readonly string[], achse: Achs
   }
   const s = await anwendenAuf(k, ids, m);
   const vor = meldung.peek();
-  k.uebernehmen(`Drehen ${winkelText(achse, g)}`, { szene: s, auswahl: k.zustand().auswahl });
+  k.uebernehmen(tr`Drehen ${winkelText(achse, g)}`, { szene: s, auswahl: k.zustand().auswahl });
   if (gehalten) {
     const regeln = meldung.peek() !== vor ? meldung.peek()?.text : undefined; // Hinweise der Ebenen-Regeln
-    meldung.value = { text: ["auf dem Boden gehalten", regeln].filter(Boolean).join(" · "), art: "info" };
+    meldung.value = { text: [tr("auf dem Boden gehalten"), regeln].filter(Boolean).join(" · "), art: "info" };
   }
 }
 
@@ -518,18 +519,18 @@ async function skalieren(k: Kontext) {
   for (;;) {
     const frage: Omit<Anforderung, "beantworten"> = {
       hinweis: zahlModus
-        ? "Skalieren: Faktor (auch 150%) oder ein Maß tippen, Enter übernimmt"
-        : `Skalieren (gleichmäßig) – Maus vom Bezug weg/hin${zug ? "" : ", Klick setzt"} · Faktor oder Maß tippen · b Bezugspunkt · Umschalt fein · Strg frei`,
+        ? tr("Skalieren: Faktor (auch 150%) oder ein Maß tippen, Enter übernimmt")
+        : tr`Skalieren (gleichmäßig) – Maus vom Bezug weg/hin${zug ? "" : tr(", Klick setzt")} · Faktor oder Maß tippen · b Bezugspunkt · Umschalt fein · Strg frei`,
       punkt: !zahlModus,
       felder: [
-        { name: "Faktor", einheit: "×", wert: 1 },
-        { name: "Breite", einheit: "mm", wert: gezeigt[1] },
-        { name: "Tiefe", einheit: "mm", wert: gezeigt[2] },
-        { name: "Höhe", einheit: "mm", wert: gezeigt[3] },
+        { id: "Faktor", name: tr("Faktor"), einheit: "×", wert: 1 },
+        { id: "Breite", name: tr("Breite"), einheit: "mm", wert: gezeigt[1] },
+        { id: "Tiefe", name: tr("Tiefe"), einheit: "mm", wert: gezeigt[2] },
+        { id: "Höhe", name: tr("Höhe"), einheit: "mm", wert: gezeigt[3] },
       ],
       fertigErlaubt: true,
       ...(!zahlModus && {
-        wahl: [{ wert: "basis", name: "Bezugspunkt", taste: "b", hinweis: "Einen anderen Bezugspunkt wählen – er bleibt stehen" }] satisfies WahlOption[],
+        wahl: [{ wert: "basis", name: tr("Bezugspunkt"), taste: "b", hinweis: tr("Einen anderen Bezugspunkt wählen – er bleibt stehen") }] satisfies WahlOption[],
         fang: [],
         zugEbene: { ursprung: bezug, normale: [0, 0, 1] as Vec3, xRichtung: [1, 0, 0] as Vec3 },
         zug,
@@ -549,7 +550,7 @@ async function skalieren(k: Kontext) {
       if (a.wert === "basis") {
         zug = false;
         vorschauBewegung.value = null;
-        const q = await punktWaehlen(k, "Bezugspunkt");
+        const q = await punktWaehlen(k, tr("Bezugspunkt"));
         if (q) bezug = q;
         start = null;
         f = 1;
@@ -565,7 +566,7 @@ async function skalieren(k: Kontext) {
     else if (a.art === "punkt") {
       if (tipp !== null) x = tipp;
       else if (!a.punkt.bildschirm) {
-        k.ablehnen("Faktor tippen (z. B. 2 oder 150%) oder ein Maß (breite=80) – „b“ wählt den Bezugspunkt");
+        k.ablehnen(tr("Faktor tippen (z. B. 2 oder 150%) oder ein Maß (breite=80) – „b“ wählt den Bezugspunkt"));
         continue;
       } else {
         bewegen(a.punkt);
@@ -573,17 +574,17 @@ async function skalieren(k: Kontext) {
       }
     } else if (a.art === "fertig") x = tipp ?? f;
     if (x !== null && Number.isNaN(x)) {
-      k.ablehnen("Dieses Maß ist 0 – Faktor oder ein anderes Maß tippen");
+      k.ablehnen(tr("Dieses Maß ist 0 – Faktor oder ein anderes Maß tippen"));
       continue;
     }
     if (x === null || !Number.isFinite(x) || x <= 1e-3) {
-      k.ablehnen("Faktor zu klein");
+      k.ablehnen(tr("Faktor zu klein"));
       continue;
     }
     vorschauBewegung.value = null;
     if (Math.abs(x - 1) < 1e-12) return; // ×1: kein Schritt
     const s = await anwendenAuf(k, ids, saeubern(skalierung(x, bezug)));
-    k.uebernehmen(`Skalieren ×${zahl(x)}`, { szene: s, auswahl: k.zustand().auswahl });
+    k.uebernehmen(tr`Skalieren ×${zahl(x)}`, { szene: s, auswahl: k.zustand().auswahl });
     return;
   }
 }

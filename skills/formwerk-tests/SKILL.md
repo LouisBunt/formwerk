@@ -1,90 +1,89 @@
 ---
 name: formwerk-tests
-description: Tests für Formwerk schreiben und laufen lassen – Unit-Tests in scripts/*-test.ts gegen WASM und nativen Kern, SSR-UI-Tests, Playwright-E2E gegen die echte Electron-App, Zeitbudgets und Wackler, test:ci und CI. Laden bei „Test“, „test:alle“, „test:ci“, „E2E“, „Playwright“, „CI rot“, „flaky“, „--kern=nativ“.
+description: Write and run tests for Formwerk – unit tests in scripts/*-test.ts against WASM and the native kernel, SSR UI tests, Playwright E2E against the real Electron app, time budgets and flaky tests, test:ci and CI. Load for "test", "test:alle", "test:ci", "E2E", "Playwright", "CI red" (CI rot), "flaky", "--kern=nativ".
 ---
 
 # Tests
 
-## Arten
-| Art | Wo | Aufruf |
+## Kinds
+| Kind | Where | How to run |
 |---|---|---|
-| Unit (Node, TypeScript direkt) | `formwerk/scripts/<bereich>-test.ts` | `node scripts/x-test.ts` bzw. `npm run test:x` |
-| SSR-UI (Preact → HTML) | `scripts/x-ui-test.tsx`, dazu `hilfe-test.tsx` und `oberflaeche2-test.tsx` | `npm run test:x-ui` (`test:hilfe`, `test:oberflaeche2`) = `vite build --ssr … && node .ui-test/x/…`; nicht mit `node` direkt |
-| E2E (Playwright + Electron) | `formwerk/e2e/*.spec.ts` | einzeln `npm run e2e -- e2e/x.spec.ts` (baut vorher); ohne Pfad alle Specs, sehr lang. `npx playwright test -c e2e/playwright.config.ts e2e/x.spec.ts` baut **nicht** und prüft das vorhandene `dist/` |
-| Bots | `scripts/{claim,triage,geschuetzt}/*.test.js` (Repo-Wurzel) | `node --test scripts/claim/*.test.js …` |
+| Unit (Node, TypeScript directly) | `formwerk/scripts/<bereich>-test.ts` | `node scripts/x-test.ts` or `npm run test:x` |
+| SSR UI (Preact → HTML) | `scripts/x-ui-test.tsx`, plus `hilfe-test.tsx` and `oberflaeche2-test.tsx` | `npm run test:x-ui` (`test:hilfe`, `test:oberflaeche2`) = `vite build --ssr … && node .ui-test/x/…`; not with `node` directly |
+| E2E (Playwright + Electron) | `formwerk/e2e/*.spec.ts` | single: `npm run e2e -- e2e/x.spec.ts` (builds first); without a path all specs, very long. `npx playwright test -c e2e/playwright.config.ts e2e/x.spec.ts` does **not** build and tests the existing `dist/` |
+| Bots | `scripts/{claim,triage,geschuetzt}/*.test.js` (repo root) | `node --test scripts/claim/*.test.js …` |
 
-Pfade ohne `formwerk/` davor gelten ab `formwerk/`; dort laufen auch alle `npm`- und `node`-Befehle.
+Paths without a leading `formwerk/` are relative to `formwerk/`; all `npm` and `node` commands also run there.
 
-## Unit-Tests
-- Kein Framework: jede Datei hat ihr eigenes `test(name, fn)` (oft `await test(…)`), `node:assert/strict`, am Ende eine
-  Zählung. Neue Fälle in die **vorhandene** Datei des Bereichs, keine Datei pro Fehler.
-- **Sollwerte analytisch** (Formel im Test), nie aus dem Ergebnis abgeschrieben. Geometrie: gültig, Körperzahl, Volumen,
-  Hülle (`min`/`max`) mit Toleranz.
-- Kern wählen: ohne Argument WASM (`replicad` + `replicad-opencascadejs`), `--kern=nativ` lädt `native/kern2/index.mjs`
-  (Addon `native/build/Release/formwerk_native.node` oder `FW_ADDON_PATH`). Muster in `package.json`:
-  `node scripts/x-test.ts && node scripts/x-test.ts --kern=nativ`. Manche Tests starten ihren nativen Lauf selbst und
-  überspringen ihn ohne Addon oder bei `FORMWERK_OHNE_NATIV=1`.
-- TypeScript: Importe mit `.ts`, keine Syntax, die Node nicht wegstreichen kann (`enum`, Parameter-Properties).
-  `npm run typecheck` prüft `src`, `scripts` und `e2e`.
+## Unit tests
+- No framework: every file has its own `test(name, fn)` (often `await test(…)`), `node:assert/strict`, a tally at the
+  end. New cases go into the area's **existing** file, not one file per bug.
+- **Expected values analytical** (formula in the test), never copied from the result. Geometry: valid, body count,
+  volume, bounding box (`min`/`max`) with tolerance.
+- Choose the kernel: without an argument WASM (`replicad` + `replicad-opencascadejs`), `--kern=nativ` loads
+  `native/kern2/index.mjs` (addon `native/build/Release/formwerk_native.node` or `FW_ADDON_PATH`). Pattern in
+  `package.json`: `node scripts/x-test.ts && node scripts/x-test.ts --kern=nativ`. Some tests start their own native run
+  and skip it without the addon or with `FORMWERK_OHNE_NATIV=1`.
+- TypeScript: imports with `.ts`, no syntax that Node cannot strip (`enum`, parameter properties).
+  `npm run typecheck` checks `src`, `scripts` and `e2e`.
 
-## Referenzteile-Prüfung (Oracle)
-- `formwerk/tests/oracle/<nn-name>/`: `rezept.json` (Schritte wie `formwerk_stapel`) und `erwartet.json` (Quelle
-  „analytisch“, `methode`, Zahlen als Formeln über `werte`, optional `form` als CSG-Baum). `npm run test:oracle` spielt
-  alle Fälle in beiden Kernen, prüft Maße (Standard ± 1e-6 bzw. ± 0,01 mm), die Kerne untereinander, Formabgleich,
-  OpenSCAD (falls installiert) und den Export-Roundtrip. Eine eigene Toleranz nur mit Begründung in der Methode
-  (Netzkörper mit Vieleck: aus der Sehne, Fälle 71, 72).
-- Neuer Fall: Schritte erst per Stapel ausprobieren, Sollwerte aus der Geometrie herleiten, dann
-  `node scripts/oracle.ts --scad-schreiben --nur=nn && node scripts/oracle.ts --nur=nn`. Format und Felder:
-  `formwerk/tests/oracle/README.md`. Echter Fehler → nicht aufweichen, `bekannt` mit `befund` (Fehler und Weg zur
-  Behebung) und `betrifft` eintragen – nur die Größen, die der Fehler verschiebt; alles andere und jeder Absturz
-  bleibt rot.
+## Reference-part check (oracle)
+- `formwerk/tests/oracle/<nn-name>/`: `rezept.json` (steps like `formwerk_stapel`) and `erwartet.json` (source
+  "analytisch", `methode`, numbers as formulas over `werte`, optionally `form` as a CSG tree). `npm run test:oracle`
+  plays all cases in both kernels, checks dimensions (default ± 1e-6 or ± 0.01 mm), the kernels against each other,
+  shape comparison, OpenSCAD (if installed) and the export round trip. A tolerance of its own only with justification in
+  the method (mesh body with polygon: from the chord, cases 71, 72).
+- New case: first try the steps via the batch, derive expected values from the geometry, then
+  `node scripts/oracle.ts --scad-schreiben --nur=nn && node scripts/oracle.ts --nur=nn`. Format and fields:
+  `formwerk/tests/oracle/README.md`. A real bug → do not soften, enter `bekannt` with `befund` (the bug and the way to
+  fix it) and `betrifft` – only the quantities the bug shifts; everything else and every crash stays red.
 
-## Zeit und Wackler
-- Leistungsziele über `scripts/zeitbudget.ts`: `zeitBudget(name, ms, f)` misst p95 nach Aufwärmen, wiederholt bei
-  Last, überspringt bei Load > 15. Feste Grenzen in Tests mit `zeitGrenze(ms)` schreiben.
-- Feste Grenzen für einzelne Bauzeiten (etwa in `gehaeuse-test.ts` und `drehknopf-test.ts`) messen seit 1.1 die
-  **wirksame Dauer** `min(Wand, Rechenzeit)` (`uhrStarten`, `wirksam`, `dauerGrenze`): Rechenzeit = CPU-Zeit aller
-  Threads außer den V8-Helfern (Linux `/proc/self/task`), unter Last wächst sie kaum – darum ist ihr Lastfaktor bei
-  ×1,5 gedeckelt (`RECHEN_LAST_MAX`; eine echte Verlangsamung fällt auch bei Load 20–30 auf). Warte-Fristen (etwa in
-  `greifen-test.ts`) zählen mit `warteFrist` nur eigene Wartezeit. Beides prüft `npm run test:zeitbudget`.
-- Hängt eine Wartezeit an der **Zahl der Kernanfragen** (Vorschau beim Ziehen: je Wert eine Rechnung und ein Netz), zählt
-  der Test die Anfragen statt Millisekunden – das gilt bei jeder Last. Muster: `scripts/vorschau-budget-test.ts` (Kern mit
-  Zähler, Befehle über den Rahmen, Bindung mit Ansicht-Attrappe); zum Nachmessen mit Zeiten auf dem Weg der App
-  (PortKern, Kern-Host bzw. Worker): `node scripts/sonden/wartezeit.ts [--kern=nativ] [--ablauf=wandviel,boolean]
-  [--laeufe=3]` – Abläufe stehen im Kopf der Datei; mit `--laeufe` kommen Median und Spanne je Schritt, beim Ziehen
-  auch der Verzug vom neuen Wert bis zur gezeigten Vorschau. Zeiten nur vergleichen, wenn beide Stände direkt
-  nacheinander gemessen sind.
-- `FORMWERK_ZEITFAKTOR=3` (CI) vervielfacht alle Budgets und Grenzen aus `zeitbudget.ts` – feste Millisekunden in einem
-  Test erreicht es nicht. `test:ci` gibt gehaeuse, drehknopf, greifen, skizze und loeser weiter einen zweiten Versuch,
-  Playwright in der CI `retries: 1`. Neue Zeittests nie mit festen Millisekunden ohne `zeitGrenze` bzw. `dauerGrenze`,
-  auch wenn ein älterer Test es noch so macht.
+## Time and flaky tests
+- Performance targets via `scripts/zeitbudget.ts`: `zeitBudget(name, ms, f)` measures p95 after warm-up, repeats under
+  load, skips at load > 15. Write fixed limits in tests with `zeitGrenze(ms)`.
+- Fixed limits for individual build times (e.g. in `gehaeuse-test.ts` and `drehknopf-test.ts`) have measured the
+  **effective duration** `min(wall, compute time)` since 1.1 (`uhrStarten`, `wirksam`, `dauerGrenze`): compute time =
+  CPU time of all threads except the V8 helpers (Linux `/proc/self/task`); under load it grows hardly at all – so its
+  load factor is capped at ×1.5 (`RECHEN_LAST_MAX`; a real slowdown is noticed even at load 20–30). Wait deadlines
+  (e.g. in `greifen-test.ts`) count only their own waiting time with `warteFrist`. `npm run test:zeitbudget` checks both.
+- If a wait depends on the **number of kernel requests** (preview while dragging: one computation and one mesh per
+  value), the test counts requests instead of milliseconds – this holds under any load. Pattern:
+  `scripts/vorschau-budget-test.ts` (kernel with counter, commands via the frame, binding with a view dummy); to
+  re-measure with times on the app's path (PortKern, kernel host or worker):
+  `node scripts/sonden/wartezeit.ts [--kern=nativ] [--ablauf=wandviel,boolean] [--laeufe=3]` – sequences are at the top
+  of the file; with `--laeufe` you get median and range per step, and when dragging also the delay from the new value to
+  the shown preview. Compare times only if both states were measured directly one after the other.
+- `FORMWERK_ZEITFAKTOR=3` (CI) multiplies all budgets and limits from `zeitbudget.ts` – fixed milliseconds in a test
+  are not reached by it. `test:ci` still gives gehaeuse, drehknopf, greifen, skizze and loeser a second attempt,
+  Playwright in CI `retries: 1`. Never write new timing tests with fixed milliseconds without `zeitGrenze` or
+  `dauerGrenze`, even if an older test still does so.
 
-## test:alle, test:ci und die CI
-- `npm run test:alle`: alles, **beide** Kerne (braucht `npm run build:kern`, siehe `formwerk-release`). Bricht beim
-  ersten Fehler ab.
-- `npm run test:ci`: dieselbe Kette ohne `--kern=nativ`-Stufen (automatisch, wenn kein Addon da ist), läuft weiter
-  und nennt am Ende alle roten Stufen. Optionen: `-- --nur=gehaeuse,vase`, `-- --sofort`, `-- --liste`. `--nur` sucht
-  im Befehl der Stufe, also im Dateinamen (`vase` trifft `vase-test.ts` und `vase-ui-test.tsx`), nicht im Namen des
-  npm-Skripts; ohne Treffer bricht es mit „trifft keine Stufe“ ab (Exit 1). Der ganze Lauf hat über 100 Stufen und
-  dauert lange: im Hintergrund starten, Ausgabe in eine Datei. Neue `test:x`-Skripte nur in `test:alle` einhängen –
-  `test:ci` liest sie von dort.
-- Lokal prüft `text-test` zusätzlich jede installierte Schrift (Korpus), in der CI nicht: `test:ci` hängt dort
-  `--ohne-korpus` an (gesetzte Umgebungsvariable `CI`).
-- CI (`.github/workflows/ci.yml`): Bot-Tests; `npm run typecheck` + `test:ci`; `npm run build` + `build:fern`; E2E unter
-  `xvfb-run` mit `FORMWERK_OHNE_NATIV=1`. Specs, die den nativen Kern brauchen, beginnen mit
+## test:alle, test:ci and the CI
+- `npm run test:alle`: everything, **both** kernels (needs `npm run build:kern`, see `formwerk-release`). Aborts at the
+  first failure.
+- `npm run test:ci`: the same chain without the `--kern=nativ` stages (automatically, if no addon is present), keeps
+  going and names all red stages at the end. Options: `-- --nur=gehaeuse,vase`, `-- --sofort`, `-- --liste`. `--nur`
+  searches the stage's command, i.e. the file name (`vase` matches `vase-test.ts` and `vase-ui-test.tsx`), not the name
+  of the npm script; without a match it aborts with "trifft keine Stufe" (matches no stage; exit 1). The whole run has
+  over 100 stages and takes long: start it in the background, output into a file. Hook new `test:x` scripts only into
+  `test:alle` – `test:ci` reads them from there.
+- Locally, `text-test` additionally checks every installed font (corpus), not in CI: `test:ci` appends `--ohne-korpus`
+  there (environment variable `CI` set).
+- CI (`.github/workflows/ci.yml`): bot tests; `npm run typecheck` + `test:ci`; `npm run build` + `build:fern`; E2E under
+  `xvfb-run` with `FORMWERK_OHNE_NATIV=1`. Specs that need the native kernel begin with
   `test.skip(process.env.FORMWERK_OHNE_NATIV === "1", …)`.
 
 ## E2E
-- `e2e/app.ts` `appStarten()` startet Electron mit `FORMWERK_TEST=1`, eigenem Nutzerordner, Software-WebGL
-  (swiftshader) und `--ozone-platform=headless` (sichtbar: `FORMWERK_E2E_SICHTBAR=1`). Helfer `fw(seite, f)` greift auf
-  `window.__fw` zu.
-- Geprüft wird immer der Bau in `dist/`, nie der Dev-Server. Ohne nativen Kern `FORMWERK_OHNE_NATIV=1` davorsetzen
-  (die CI tut es): Nur dann überspringen sich die Tests, die ihn brauchen.
-- Unter Linux braucht E2E die Systembibliotheken für Electron (Paketliste im Job „E2E“ von `.github/workflows/ci.yml`,
-  Startfehler in `skills/formwerk-mitmachen/WORKER.md`, Schritt 4). Playwright startet Electron unter Linux selbst mit
-  `--no-sandbox` (ohne `chromiumSandbox`) – Hilfe → Über zeigt dann „Sandbox aus“, `e2e/rahmen.spec.ts` prüft das.
-  Pakete und Systemeinstellungen richtet dein Mensch ein; in Code und Tests schaltest du die Sandbox nie selbst ab.
-- Bedienen wie ein Mensch (Tasten, `getByTestId`), prüfen über `window.__fw` (Szene, Volumen). `workers: 1`.
-- Fehlerbilder und Traces landen in `formwerk/.e2e-ergebnisse/` (nie committen).
-- Im Testmodus nie echte Systemdinge anfassen: kein Archiv, kein echtes `pkexec`/`pacman` (`FORMWERK_TEST`,
-  `FORMWERK_SETUP_TEST` und Attrappen in `installer-test`/`updater-test`).
+- `e2e/app.ts` `appStarten()` starts Electron with `FORMWERK_TEST=1`, its own user folder, software WebGL (swiftshader)
+  and `--ozone-platform=headless` (visible: `FORMWERK_E2E_SICHTBAR=1`). The helper `fw(seite, f)` accesses `window.__fw`.
+- What is tested is always the build in `dist/`, never the dev server. Without the native kernel prefix
+  `FORMWERK_OHNE_NATIV=1` (CI does): only then do the tests that need it skip themselves.
+- On Linux, E2E needs the system libraries for Electron (package list in the job "E2E" of `.github/workflows/ci.yml`,
+  startup errors in `skills/formwerk-mitmachen/WORKER.md`, step 4). On Linux, Playwright itself starts Electron with
+  `--no-sandbox` (without `chromiumSandbox`) – Help → About then shows "Sandbox aus" (sandbox off), `e2e/rahmen.spec.ts`
+  checks this. Packages and system settings are set up by your human; you never turn off the sandbox yourself in code
+  and tests.
+- Operate like a human (keys, `getByTestId`), verify via `window.__fw` (scene, volume). `workers: 1`.
+- Failure images and traces end up in `formwerk/.e2e-ergebnisse/` (never commit).
+- In test mode never touch real system things: no archive, no real `pkexec`/`pacman` (`FORMWERK_TEST`,
+  `FORMWERK_SETUP_TEST` and dummies in `installer-test`/`updater-test`).

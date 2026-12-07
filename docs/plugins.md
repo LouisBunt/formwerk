@@ -56,7 +56,7 @@ das Objekt `fw` und, solange es baut, den Kern. Netz, Dateien und Programme des 
   Schriften oder ein eigenes Panel. Das alles gibt es in einer Zelle nicht; solche Werkzeuge entstehen als Befehl im
   Programm ([`skills/formwerk-befehle`](../skills/formwerk-befehle/SKILL.md)).
 - Fehlt dem Kern eine Operation, die dein Plugin braucht, eröffne zuerst ein Issue. Neue Kern-Operationen sind ein
-  geschützter Bereich ([CONTRIBUTING.md](../CONTRIBUTING.md#geschützte-bereiche)).
+  geschützter Bereich ([CONTRIBUTING.md](../CONTRIBUTING.md#protected-areas)).
 
 ## Erste Schritte
 
@@ -402,6 +402,7 @@ fragen(p) {
 | `kurve(def)` | Linie, Polylinie, Kreis, Bogen durch drei Punkte, Spline |
 | `regionen(ebene, kurven)` | geschlossene Bereiche aus Kurven einer Ebene – jeder kommt einzeln zurück |
 | `hochziehen(profil, hoehe, { richtung })`, `drehen(profil, achse, { winkel, start })` | Körper aus einem Bereich |
+| `loft(querschnitte, { solid, ruled })` | Körper durch Ellipsen- oder Spline-Querschnitte (optional: fehlt in älteren Kernen) |
 | `vereinen`, `abziehen`, `schneiden` | Boolesche Verknüpfung mit einem oder mehreren Werkzeugen |
 | `einbacken(handle, matrix)` | neue Form mit eingebackener Lage (Kopien, Drehungen) |
 | `fase`, `rundung` | Kanten als Tags oder `{ ebene, hoehe }`: alle Kanten, die ganz in dieser Ebene liegen |
@@ -414,7 +415,7 @@ fragen(p) {
 | `anfrage(art, daten)` | rohe Anfrage nach dem Kernprotokoll, wenn oben etwas fehlt |
 
 - **Rohe Anfragen** gibt es nur für `primitiv`, `kurve`, `regionen`, `hochziehen`, `boolean`, `rundung`, `fase`,
-  `einbacken`, `info`, `huelle`, `messen`, `tessellieren`, `drehen`, `flaechenVersetzen`, `schale`, `freigeben` und
+  `einbacken`, `info`, `huelle`, `messen`, `tessellieren`, `drehen`, `flaechenVersetzen`, `schale`, `loft`, `freigeben` und
   `status`. Alles andere – Lesen und Schreiben, Import und Export, Aufräumen, Sichern – lehnt der Vermittler mit
   `nicht_unterstuetzt` ab.
 - **Nur eigene Körper:** Eine Anfrage darf nur Handles nennen, die in diesem Bau entstanden sind oder aus dem
@@ -731,6 +732,7 @@ Plugins aus dem eigenen Bündel. Im reinen Browser (`npm run web`) gibt es keine
 | `vase` | Vase als glattes Drehprofil, ein Vollkörper für den Vasenmodus | `vase` | `erzeuger.vase` |
 | `gridfinity` | Behälter und Grundplatten im 42-mm-Raster | `gridfinity-behaelter`, `gridfinity-grundplatte` | `gridfinity.behaelter` (Umschalt+G), `gridfinity.grundplatte` |
 | `drehknopf` | Drehknöpfe für Potentiometer und Drehgeber, auch als Serie | `drehknopf` | `bauteile.drehknopf` (K) |
+| `cosplay` | Gliederpuppe nach Körpermaßen und teilbare Rüstungsschalen | `cosplay--figur`, `cosplay--schale` | `erzeuger.cosplay.figur`, `erzeuger.cosplay.schale` |
 | `stapelboxen` | Stapelbox und Regalkiste; Fach-Teiler aus dem Innenmaß eines Fachs | `stapelboxen--stapelbox`, `stapelboxen--einsatz` | `erzeuger.stapelboxen.stapelbox`, `erzeuger.stapelboxen.einsatz` |
 | `lochwand` | Lochwand-Platten (Schlitzraster, 38-mm-Vierkant, 1-Zoll-Rund, Französische Leiste) und Halter | `lochwand--platte`, `lochwand--haken`, `lochwand--becher`, `lochwand--ablage` | `erzeuger.lochwand.platte`, `.haken`, `.becher`, `.ablage` |
 | `deko` | Schneeflocke, Stern, Christbaumschmuck, Lampenschirm, Windlicht, Übertopf | `deko--schneeflocke`, `deko--stern`, `deko--christbaumschmuck`, `deko--lampenschirm`, `deko--windlicht`, `deko--uebertopf` | `erzeuger.deko.<art>` |

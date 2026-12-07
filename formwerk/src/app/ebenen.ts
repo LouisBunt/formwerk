@@ -18,6 +18,7 @@ import type { Szene } from "../szene/szene.ts";
 import { anwenden, aufEbene, ausEbene, einheit, invers, kreuz, mal, minus, plus, punkt, richtungAnwenden } from "../werkzeuge/mathe.ts";
 import { infoFertig, infosHalten, infoVon } from "./infos.ts";
 import { ebenenHilfeSetzen, k, kernBereit, zustand } from "./zustand.ts";
+import { tr } from "../sprache/sprache.ts";
 
 export interface EbenenAnzeige {
   ebene: Ebene;
@@ -231,11 +232,11 @@ function rechnen(s: Szene) {
           letzte.set(o.id, ebene);
         } else if (r) verwaist = r.grund;
         else for (const h of bezugsHandles(s, b)) if (!infoFertig(h) && kernBereit.peek()) void infoVon(h).then(nachrechnen, () => {});
-      } else if (b && o.verwaist) verwaist = "Bezug verloren – neu anhängen oder fixieren";
+      } else if (b && o.verwaist) verwaist = tr("Bezug verloren – neu anhängen oder fixieren");
       lage.set(o.id, ebene);
       const ziel = b?.ziele[0] ? s.objekte.get(b.ziele[0].objekt) : undefined;
       const r = rechteckFuer(s, ebene, b, o.groesse, new Map([...alt, ...aus]));
-      aus.set(o.id, { ebene, ...r, ...(verwaist && { verwaist }), ...(b && ziel && { folgt: ziel.name }), ...(b?.art === "bett" && { folgt: "Boden" }) });
+      aus.set(o.id, { ebene, ...r, ...(verwaist && { verwaist }), ...(b && ziel && { folgt: ziel.name }), ...(b?.art === "bett" && { folgt: tr("Boden") }) });
     }
   ebenenAnzeige.value = aus;
 }

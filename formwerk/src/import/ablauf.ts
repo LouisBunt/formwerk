@@ -22,6 +22,7 @@ import { EBENEN, type EbenenWahl } from "./kurven.ts";
 import { dateiLesen, type Gelesen, type ImportDatei } from "./lesen.ts";
 import { BILD_BREITE_MAX, gemerkteOptionen, type ImportOptionen, MASSSTAB_GRENZEN, merkWerte, optionenPruefen, vorgabeOptionen } from "./optionen.ts";
 import { ebenenPunkt, referenzbildAnlegen } from "./referenzbild.ts";
+import { gebiet, komma, tr } from "../sprache/sprache.ts";
 
 export type { ImportDatei } from "./lesen.ts";
 export type { ImportKoerper, ImportObjekt } from "./einfuegen.ts";
@@ -73,39 +74,39 @@ function dialogFrage(name: string, g: Gelesen, o: ImportOptionen, rest: number, 
   const felder: Feld[] = [];
   const raeumlich = g.art === "koerper" || g.art === "netz";
   const bildRef = g.art === "bild" && o.bildAls === "referenz";
-  if (g.art === "bild") gruppen.push({ id: "bildAls", name: "Bild als", ort: "seite", abschnitt: "Bild", optionen: [opt("referenz", "Referenzbild", o.bildAls === "referenz", "maßstäblich auf einer Ebene zum Nachzeichnen"), opt("relief", "Bild-Relief", o.bildAls === "relief", "Lithophan / Farbwechsel-Relief (eigener Befehl)")] });
+  if (g.art === "bild") gruppen.push({ id: "bildAls", name: tr("Bild als"), ort: "seite", abschnitt: tr("Bild"), optionen: [opt("referenz", tr("Referenzbild"), o.bildAls === "referenz", tr("maßstäblich auf einer Ebene zum Nachzeichnen")), opt("relief", tr("Bild-Relief"), o.bildAls === "relief", tr("Lithophan / Farbwechsel-Relief (eigener Befehl)"))] });
   if (f.einheitWaehlbar && g.art !== "bild") {
     const ein: Einheit[] = f.einheit === "datei" ? ["datei", "mm", "cm", "m", "zoll"] : ["mm", "cm", "m", "zoll"];
-    gruppen.push({ id: "einheit", name: "Einheit der Datei", ort: "seite", abschnitt: "Größe", kompakt: true, optionen: ein.map((e) => opt(e, EINHEIT_NAMEN[e], o.einheit === e)) });
+    gruppen.push({ id: "einheit", name: tr("Einheit der Datei"), ort: "seite", abschnitt: tr("Größe"), kompakt: true, optionen: ein.map((e) => opt(e, EINHEIT_NAMEN[e], o.einheit === e)) });
   }
   if (g.art !== "bild" || bildRef) {
-    if (bildRef) felder.push({ id: "bildBreite", name: "Breite", art: "zahl", einheit: "mm", wert: Math.round(bildMasse(g.kopf, o)[0] * 100) / 100, min: 0.1, max: BILD_BREITE_MAX, ort: "seite", abschnitt: "Größe" });
-    else felder.push({ id: "massstab", name: "Maßstab", art: "zahl", einheit: "×", wert: o.massstab, min: MASSSTAB_GRENZEN.min, max: MASSSTAB_GRENZEN.max, ort: "seite", abschnitt: "Größe" });
+    if (bildRef) felder.push({ id: "bildBreite", name: tr("Breite"), art: "zahl", einheit: "mm", wert: Math.round(bildMasse(g.kopf, o)[0] * 100) / 100, min: 0.1, max: BILD_BREITE_MAX, ort: "seite", abschnitt: tr("Größe") });
+    else felder.push({ id: "massstab", name: tr("Maßstab"), art: "zahl", einheit: "×", wert: o.massstab, min: MASSSTAB_GRENZEN.min, max: MASSSTAB_GRENZEN.max, ort: "seite", abschnitt: tr("Größe") });
   }
-  if (raeumlich) gruppen.push({ id: "achse", name: "Oben ist", ort: "seite", abschnitt: "Lage", optionen: [opt("z", "Z", o.achse === "z", "CAD, STL, 3MF"), opt("y", "Y", o.achse === "y", "OBJ, glTF, FBX, Spiele-/Animationsprogramme")] });
-  if (g.art === "kurven" || bildRef) gruppen.push({ id: "ebene", name: "Ebene", ort: "seite", abschnitt: "Lage", optionen: (Object.keys(EBENEN) as EbenenWahl[]).map((e) => opt(e, EBENEN[e].name, o.ebene === e)) });
-  if (g.art !== "bild" || bildRef) gruppen.push({ id: "ablage", name: "Ablage", ort: "seite", abschnitt: "Lage", optionen: [opt("rechts", "Rechts neben die Szene", o.ablage === "rechts"), opt("mittig", "Mitte (Ursprung)", o.ablage === "mittig"), opt("datei", "Lage aus der Datei", o.ablage === "datei")] });
-  if (raeumlich || (g.art === "kurven" && o.ebene !== "xy")) felder.push({ id: "aufsBett", name: "Auf den Boden legen", art: "schalter", an: o.aufsBett, ort: "seite", abschnitt: "Lage" });
-  if (g.art === "netz" && g.teile.length > 1) gruppen.push({ id: "teile", name: `${g.teile.length} Teile`, ort: "seite", abschnitt: "Teile", optionen: [opt("einzeln", "je Teil ein Objekt", o.teile === "einzeln"), opt("zusammen", "zusammen", o.teile === "zusammen")] });
-  if (rest > 0) felder.push({ id: "alleGleich", name: `So auch für die übrigen ${rest} ${rest === 1 ? "Datei" : "Dateien"}`, art: "schalter", an: alleGleich, ort: "seite", abschnitt: "Weitere" });
+  if (raeumlich) gruppen.push({ id: "achse", name: tr("Oben ist"), ort: "seite", abschnitt: tr("Lage"), optionen: [opt("z", "Z", o.achse === "z", tr("CAD, STL, 3MF")), opt("y", "Y", o.achse === "y", tr("OBJ, glTF, FBX, Spiele-/Animationsprogramme"))] });
+  if (g.art === "kurven" || bildRef) gruppen.push({ id: "ebene", name: tr("Ebene"), ort: "seite", abschnitt: tr("Lage"), optionen: (Object.keys(EBENEN) as EbenenWahl[]).map((e) => opt(e, EBENEN[e].name, o.ebene === e)) });
+  if (g.art !== "bild" || bildRef) gruppen.push({ id: "ablage", name: tr("Ablage"), ort: "seite", abschnitt: tr("Lage"), optionen: [opt("rechts", tr("Rechts neben die Szene"), o.ablage === "rechts"), opt("mittig", tr("Mitte (Ursprung)"), o.ablage === "mittig"), opt("datei", tr("Lage aus der Datei"), o.ablage === "datei")] });
+  if (raeumlich || (g.art === "kurven" && o.ebene !== "xy")) felder.push({ id: "aufsBett", name: tr("Auf den Boden legen"), art: "schalter", an: o.aufsBett, ort: "seite", abschnitt: tr("Lage") });
+  if (g.art === "netz" && g.teile.length > 1) gruppen.push({ id: "teile", name: tr`${g.teile.length} Teile`, ort: "seite", abschnitt: tr("Teile"), optionen: [opt("einzeln", tr("je Teil ein Objekt"), o.teile === "einzeln"), opt("zusammen", "zusammen", o.teile === "zusammen")] });
+  if (rest > 0) felder.push({ id: "alleGleich", name: tr`So auch für die übrigen ${rest} ${rest === 1 ? tr("Datei") : tr("Dateien")}`, art: "schalter", an: alleGleich, ort: "seite", abschnitt: tr("Weitere") });
 
-  const info: InfoZeile[] = [{ name: "Format", wert: f.name }];
-  if ((g.art === "netz" || g.art === "kurven") && g.dateiEinheit && o.einheit === "datei") info.push({ name: "Datei", wert: g.dateiEinheit });
-  if (g.art === "netz") info.push({ name: "Inhalt", wert: `${g.teile.length === 1 ? "1 Netz" : `${g.teile.length} Teile`} · ${g.teile.reduce((s, t) => s + (t.indizes ? t.indizes.length : t.positionen.length / 3) / 3, 0).toLocaleString("de-DE")} Dreiecke` });
-  if (g.art === "koerper") info.push({ name: "Inhalt", wert: `${g.teile.length} Körper${g.baugruppe ? ` · Baugruppe, ${g.baugruppe.definitionen} verschiedene Teile` : ""}` });
-  if (g.art === "koerper" && g.bezug) info.push({ name: "Export", wert: "Bezug – „Im Export“ aus (je Teil in den Eigenschaften einschalten)" });
-  if (g.art === "kurven") info.push({ name: "Inhalt", wert: `${g.kurven.length.toLocaleString("de-DE")} Kurven` });
-  if (g.art === "bild") info.push({ name: "Bild", wert: `${g.kopf.breite} × ${g.kopf.hoehe} px${g.kopf.pxJeMm ? ` · ${Math.round(g.kopf.pxJeMm * 25.4)} dpi` : ""}` });
+  const info: InfoZeile[] = [{ name: tr("Format"), wert: f.name }];
+  if ((g.art === "netz" || g.art === "kurven") && g.dateiEinheit && o.einheit === "datei") info.push({ name: tr("Datei"), wert: g.dateiEinheit });
+  if (g.art === "netz") info.push({ name: tr("Inhalt"), wert: tr`${g.teile.length === 1 ? "1 Netz" : tr`${g.teile.length} Teile`} · ${g.teile.reduce((s, t) => s + (t.indizes ? t.indizes.length : t.positionen.length / 3) / 3, 0).toLocaleString(gebiet())} Dreiecke` });
+  if (g.art === "koerper") info.push({ name: tr("Inhalt"), wert: tr`${g.teile.length} Körper${g.baugruppe ? tr` · Baugruppe, ${g.baugruppe.definitionen} verschiedene Teile` : ""}` });
+  if (g.art === "koerper" && g.bezug) info.push({ name: tr("Export"), wert: tr("Bezug – „Im Export“ aus (je Teil in den Eigenschaften einschalten)") });
+  if (g.art === "kurven") info.push({ name: tr("Inhalt"), wert: tr`${g.kurven.length.toLocaleString(gebiet())} Kurven` });
+  if (g.art === "bild") info.push({ name: tr("Bild"), wert: `${g.kopf.breite} × ${g.kopf.hoehe} px${g.kopf.pxJeMm ? tr` · ${Math.round(g.kopf.pxJeMm * 25.4)} dpi` : ""}` });
   const v = g.art === "bild" && !bildRef ? null : vorschauMasse(g, o);
   if (v) {
-    info.push({ name: "Ergibt", wert: v.text });
+    info.push({ name: tr("Ergibt"), wert: v.text });
     const groesst = Math.max(...v.masse);
-    if (groesst < 1) info.push({ wert: "Sehr klein – stimmt die Einheit (m statt mm)?" });
-    else if (groesst > 5000) info.push({ wert: "Sehr groß – stimmt die Einheit (mm statt m)?" });
+    if (groesst < 1) info.push({ wert: tr("Sehr klein – stimmt die Einheit (m statt mm)?") });
+    else if (groesst > 5000) info.push({ wert: tr("Sehr groß – stimmt die Einheit (mm statt m)?") });
   }
   for (const w of g.warnungen.slice(0, 4)) info.push({ wert: w });
   return {
-    hinweis: `„${name}“ importieren – Enter übernimmt, Esc bricht ab`,
+    hinweis: tr`„${name}“ importieren – Enter übernimmt, Esc bricht ab`,
     punkt: false,
     felder,
     gruppen,
@@ -136,10 +137,10 @@ async function importieren(k: Kontext) {
   vorgabe = null;
   let dateien = v?.dateien ?? null;
   if (!dateien) {
-    if (k.quelle === "fern") throw fehler("Per Fern ohne Dateidialog: datei.importieren {pfad}");
+    if (k.quelle === "fern") throw fehler(tr("Per Fern ohne Dateidialog: datei.importieren {pfad}"));
     const gewaehlt = await mitAbbruch(importPlattform.waehlen(IMPORT_FILTER.map((x) => ({ name: x.name, endungen: x.endungen }))), k.signal);
     if (!gewaehlt?.length) return; // Dialog abgebrochen (Testmodus: nie ein Dialog)
-    dateien = gewaehlt.map((x) => (x.daten ? { name: x.name, pfad: x.pfad, daten: x.daten } : { name: x.name, pfad: x.pfad, fehler: x.fehler ?? "nicht lesbar" }));
+    dateien = gewaehlt.map((x) => (x.daten ? { name: x.name, pfad: x.pfad, daten: x.daten } : { name: x.name, pfad: x.pfad, fehler: x.fehler ?? tr("nicht lesbar") }));
   }
   const dialog = v ? v.dialog : k.quelle === "nutzer";
   const fernSignal = v?.signal;
@@ -168,10 +169,10 @@ async function importieren(k: Kontext) {
   let relief: ImportDatei | null = null;
   const texte: string[] = [];
   for (const [nr, d] of dateien.entries()) {
-    const name = d.name.split(/[\\/]/).pop() || "Import";
+    const name = d.name.split(/[\\/]/).pop() || tr("Import");
     try {
       if ("fehler" in d) throw fehler(`„${name}“: ${d.fehler}`);
-      if (dateien.length > 1) fortschritt(`Datei ${nr + 1} von ${dateien.length}: „${name}“ …`, true);
+      if (dateien.length > 1) fortschritt(tr`Datei ${nr + 1} von ${dateien.length}: „${name}“ …`, true);
       const g = await dateiLesen(k, d, { fortschritt, info, weiter, signal });
       weiter();
       const f = g.format;
@@ -210,9 +211,9 @@ async function importieren(k: Kontext) {
       else if (g.art === "netz") e = await netzEinfuegen(u, g, o);
       else if (g.art === "kurven") e = await kurvenEinfuegen(u, g, o);
       else if (o.bildAls === "relief") {
-        if (k.quelle === "fern") throw fehler(`„${name}“: Bild-Relief per Fern über relief.bild {bild: "${d.pfad ?? name}"}`);
+        if (k.quelle === "fern") throw fehler(tr`„${name}“: Bild-Relief per Fern über relief.bild {bild: "${d.pfad ?? name}"}`);
         relief = d;
-        e = { koerper: [], objekte: [], text: `„${name}“ geht ins Bild-Relief`, warnungen: [], zeichnen: [] };
+        e = { koerper: [], objekte: [], text: tr`„${name}“ geht ins Bild-Relief`, warnungen: [], zeichnen: [] };
       } else e = await referenzEinfuegen(name, g, o, szene);
       const warnungen = [...g.warnungen, ...e.warnungen];
       bericht.ergebnisse.push({ datei: name, format: f.id, koerper: e.koerper, objekte: e.objekte, warnungen, ...(relief === d && { relief: true }) });
@@ -230,8 +231,8 @@ async function importieren(k: Kontext) {
   }
   if (dateien.length > 1) {
     const ok = bericht.ergebnisse.length;
-    if (!ok) throw fehler(`Keine der ${dateien.length} Dateien importiert: ${bericht.fehler.map((x) => x.text).join(" · ")}`, bericht.fehler[0]?.code ?? "ungueltige_eingabe");
-    const kopf = `${ok} von ${dateien.length} Dateien importiert`;
+    if (!ok) throw fehler(tr`Keine der ${dateien.length} Dateien importiert: ${bericht.fehler.map((x) => x.text).join(" · ")}`, bericht.fehler[0]?.code ?? "ungueltige_eingabe");
+    const kopf = tr`${ok} von ${dateien.length} Dateien importiert`;
     meldung.value = bericht.fehler.length ? { text: [kopf, ...bericht.fehler.map((x) => x.text)].join(" · "), art: "fehler" } : { text: `${kopf} · ${texte.join(" · ")}`, art: "info" };
   }
   if (relief) {
@@ -247,13 +248,13 @@ async function referenzEinfuegen(name: string, g: Extract<Gelesen, { art: "bild"
   const b = { min: [-breite / 2, -hoehe / 2] as [number, number], max: [breite / 2, hoehe / 2] as [number, number] };
   const [u, v] = kurvenVersatz(b, szene, o.ebene, o);
   const r = await referenzbildAnlegen(name, g.daten, { breite, hoehe, ebene: o.ebene, mitte: ebenenPunkt(o.ebene, u, v) });
-  return { koerper: [], objekte: [{ id: r.id, name, art: "referenzbild" }], text: `„${name}“ als Referenzbild ${breite.toFixed(1).replace(".", ",")} × ${hoehe.toFixed(1).replace(".", ",")} mm auf ${EBENEN[o.ebene].name} (kein Verlaufsschritt)`, warnungen: [], zeichnen: [] };
+  return { koerper: [], objekte: [{ id: r.id, name, art: "referenzbild" }], text: tr`„${name}“ als Referenzbild ${komma(breite.toFixed(1))} × ${komma(hoehe.toFixed(1))} mm auf ${EBENEN[o.ebene].name} (kein Verlaufsschritt)`, warnungen: [], zeichnen: [] };
 }
 
 // Bild ins Bild-Relief: relief.bild starten und seinen Dateidialog einmal mit dieser Datei beantworten
 async function reliefStarten(d: ImportDatei) {
   if (!befehl("relief.bild")) {
-    meldung.value = { text: "Das Bild-Relief ist in diesem Build nicht da", art: "fehler" };
+    meldung.value = { text: tr("Das Bild-Relief ist in diesem Build nicht da"), art: "fehler" };
     return;
   }
   const { reliefHaken } = await import("../relief/befehl.ts");
@@ -262,7 +263,7 @@ async function reliefStarten(d: ImportDatei) {
   const einmal = async () => {
     benutzt = true;
     reliefHaken.waehlen = vorher;
-    return { name: d.name.split(/[\\/]/).pop() || "Bild", pfad: d.pfad ?? "", daten: d.daten };
+    return { name: d.name.split(/[\\/]/).pop() || tr("Bild"), pfad: d.pfad ?? "", daten: d.daten };
   };
   reliefHaken.waehlen = einmal;
   // Fragt relief.bild gar nicht erst (Abbruch vorher), gilt der Haken nicht weiter
@@ -279,22 +280,22 @@ async function reliefStarten(d: ImportDatei) {
  */
 export async function dateienImportieren(dateien: Auftrag["dateien"], o: { quelle?: Quelle; signal?: AbortSignal; dialog?: boolean; optionen?: Record<string, unknown> } = {}): Promise<ImportBericht> {
   const a = aktiv.peek();
-  if (a) throw Object.assign(new Error(`„${a.name}“ läuft noch – Importieren geht erst danach`), { code: "belegt" });
+  if (a) throw Object.assign(new Error(tr`„${a.name}“ läuft noch – Importieren geht erst danach`), { code: "belegt" });
   const v: Auftrag = { dateien, dialog: o.dialog ?? false, signal: o.signal, optionen: o.optionen };
   vorgabe = v;
   const laeuft = starten(BEFEHL, { quelle: o.quelle ?? "nutzer" });
   if (vorgabe === v) vorgabe = null; // gilt nur für genau diesen Start
   const lauf = await laeuft;
   if (lauf.status === "fertig" && v.bericht) return v.bericht;
-  if (lauf.status === "fehler") throw Object.assign(new Error(lauf.meldung ?? "Import gescheitert"), { code: lauf.code });
-  if (lauf.status === "fertig") throw new Error("Import ohne Ergebnis beendet");
+  if (lauf.status === "fehler") throw Object.assign(new Error(lauf.meldung ?? tr("Import gescheitert")), { code: lauf.code });
+  if (lauf.status === "fertig") throw new Error(tr("Import ohne Ergebnis beendet"));
   throw new Abbruch(lauf.grund ?? (o.signal?.aborted ? abbruchVon(o.signal).grund : "nutzer"));
 }
 
 // Eine Datei (bisherige Schnittstelle): Ergebnis der Datei, Fehler als Ausnahme
 export async function dateiImportieren(datei: ImportDatei, o: { quelle?: Quelle; signal?: AbortSignal; dialog?: boolean; optionen?: Record<string, unknown> } = {}): Promise<ImportErgebnis> {
   const b = await dateienImportieren([datei], o);
-  if (!b.ergebnisse[0]) throw new Error("Import ohne Ergebnis beendet");
+  if (!b.ergebnisse[0]) throw new Error(tr("Import ohne Ergebnis beendet"));
   return b.ergebnisse[0];
 }
 
@@ -322,24 +323,24 @@ export async function importFern(roh: unknown, kx: FernKontext): Promise<ImportB
   const pfad = p.pfad;
   const erwartet = p.erwarteterStand;
   if (typeof pfad !== "string" || !pfad || !(r.daten instanceof Uint8Array) || (erwartet !== undefined && typeof erwartet !== "number")) {
-    throw new FernFehler("params", "datei.importieren: pfad und Dateidaten fehlen");
+    throw new FernFehler("params", tr("datei.importieren: pfad und Dateidaten fehlen"));
   }
   const optionen: Record<string, unknown> = {};
   for (const x of FERN_OPTIONEN) if (p[x] !== undefined) optionen[x] = p[x];
-  befehlFrei("Importieren");
+  befehlFrei(tr("Importieren"));
   standPruefen(erwartet as number | undefined);
   await kernNoetig(kx);
   // Während des Wartens auf den Kern kann der Nutzer etwas begonnen haben – starten() bräche es sonst ab
-  befehlFrei("Importieren");
+  befehlFrei(tr("Importieren"));
   standPruefen(erwartet as number | undefined);
   try {
     const e = await dateiImportieren({ name: pfad, pfad, daten: r.daten }, { quelle: "fern", signal: kx.signal, optionen });
     return { pfad, koerper: e.koerper, warnungen: e.warnungen, stand: stand.peek(), format: e.format, objekte: e.objekte };
   } catch (e) {
-    if (e instanceof Abbruch) throw new FernFehler("abgebrochen", `Import abgebrochen – nichts übernommen`, { durch: e.grund, stand: stand.peek() });
+    if (e instanceof Abbruch) throw new FernFehler("abgebrochen", tr`Import abgebrochen – nichts übernommen`, { durch: e.grund, stand: stand.peek() });
     const text = e instanceof Error ? e.message : String(e);
     const code = (e as { code?: unknown }).code;
-    throw new FernFehler("befehl_fehler", `Importieren: ${text}`, { text, ...(typeof code === "string" && { kernCode: code }), stand: stand.peek() });
+    throw new FernFehler("befehl_fehler", tr`Importieren: ${text}`, { text, ...(typeof code === "string" && { kernCode: code }), stand: stand.peek() });
   }
 }
 

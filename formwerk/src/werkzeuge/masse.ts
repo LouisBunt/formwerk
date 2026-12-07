@@ -25,28 +25,29 @@ import { mitObjekt, type Szene, type SzObjekt, type Zustand } from "../szene/sze
 import { anwenden, laenge, matMal, richtungAnwenden, skalierung, verschiebung } from "./mathe.ts";
 import { geometrieErsetzen } from "./merkmale.ts";
 import { inGefuehrt } from "../befehle/fassung.ts";
+import { gebiet, tr } from "../sprache/sprache.ts";
 
 export const MASS_ID = "bearbeiten.mass";
 export type MassAchse = "x" | "y" | "z";
 export type Anker = "mitte" | "min" | "max";
 export const ACHSEN: readonly MassAchse[] = ["x", "y", "z"];
-export const MASS_NAMEN: Readonly<Record<MassAchse, string>> = { x: "Breite", y: "Tiefe", z: "Höhe" };
+export const MASS_NAMEN: Readonly<Record<MassAchse, string>> = { x: tr("Breite"), y: tr("Tiefe"), z: tr("Höhe") };
 // Werkstatt, Werkbank und Klassisch behalten ihre Fachwörter, „Geführt“ sagt es in Alltagssprache. Der Werkstatt-Text
 // steht hier gesammelt – der Wächter für die Alltagssprache liest diese Konstante nicht.
 const WERKSTATT_TEXTE = {
-  regel: "parametrisch (Erzeuger)",
-  nurKoerper: "Maße gibt es für Körper und Netzkörper",
-  skaliert: (f: string) => `Netzkörper skaliert gleichmäßig ×${f}`,
-  genauEins: "Genau ein Objekt wählen (Körper oder Netzkörper)",
-  netzRegel: "Netzkörper: gleichmäßig skalieren",
+  regel: tr("parametrisch (Erzeuger)"),
+  nurKoerper: tr("Maße gibt es für Körper und Netzkörper"),
+  skaliert: (f: string) => tr`Netzkörper skaliert gleichmäßig ×${f}`,
+  genauEins: tr("Genau ein Objekt wählen (Körper oder Netzkörper)"),
+  netzRegel: tr("Netzkörper: gleichmäßig skalieren"),
 } as const;
 // Regel der Infozeile, wenn das Teil seine Maße kennt und sie selbst ändert
-export const erzeugerRegel = () => (inGefuehrt() ? "Maße des Teils ändern" : WERKSTATT_TEXTE.regel);
+export const erzeugerRegel = () => (inGefuehrt() ? tr("Maße des Teils ändern") : WERKSTATT_TEXTE.regel);
 const FELD: Readonly<Record<MassAchse, string>> = { x: "breite", y: "tiefe", z: "hoehe" };
 const INDEX: Readonly<Record<MassAchse, 0 | 1 | 2>> = { x: 0, y: 1, z: 2 };
 export const standardAnker = (a: MassAchse): Anker => (a === "z" ? "min" : "mitte");
 const fehler = (text: string) => Object.assign(new Error(text), { code: "ungueltige_eingabe" });
-export const mmText = (v: number) => (Math.round(v * 1000) / 1000).toLocaleString("de-DE", { maximumFractionDigits: 3 });
+export const mmText = (v: number) => (Math.round(v * 1000) / 1000).toLocaleString(gebiet(), { maximumFractionDigits: 3 });
 
 export interface Huelle {
   min: Vec3;
@@ -230,9 +231,9 @@ async function huelleVon(k: Kontext, o: Koerper | Netz): Promise<Huelle> {
 // Ein Maß ändern: neuer Zustand (ohne Übernehmen) und Hinweise
 async function massAnwenden(k: Kontext, z: Zustand, id: string, achse: MassAchse, wert: number, anker: Anker): Promise<{ z: Zustand; hinweise: string[]; alt: number } | null> {
   const o = z.szene.objekte.get(id);
-  if (o?.art !== "koerper" && o?.art !== "netz") throw fehler(inGefuehrt() ? "Maße gibt es für Körper und STL-Teile" : WERKSTATT_TEXTE.nurKoerper);
-  if (o.gesperrt) throw fehler(`‚${o.name}‘ ist gesperrt`);
-  if (!(wert > 0) || !Number.isFinite(wert)) throw fehler(`${MASS_NAMEN[achse]} muss größer als 0 sein`);
+  if (o?.art !== "koerper" && o?.art !== "netz") throw fehler(inGefuehrt() ? tr("Maße gibt es für Körper und STL-Teile") : WERKSTATT_TEXTE.nurKoerper);
+  if (o.gesperrt) throw fehler(tr`‚${o.name}‘ ist gesperrt`);
+  if (!(wert > 0) || !Number.isFinite(wert)) throw fehler(tr`${MASS_NAMEN[achse]} muss größer als 0 sein`);
   const h = await huelleVon(k, o);
   const alt = groesse(h, achse);
   const delta = wert - alt;
@@ -286,7 +287,7 @@ async function massAnwenden(k: Kontext, z: Zustand, id: string, achse: MassAchse
         historien.push(r.historie);
       }
       const neu = geometrieErsetzen(z.szene, id, { handle, historien });
-      return { z: { ...z, szene: neu.szene }, hinweise: [...(o.erzeuger ? [`‚${o.name}‘ ist jetzt flach`] : []), ...neu.hinweise], alt };
+      return { z: { ...z, szene: neu.szene }, hinweise: [...(o.erzeuger ? [tr`‚${o.name}‘ ist jetzt flach`] : []), ...neu.hinweise], alt };
     }
   }
 
@@ -298,7 +299,7 @@ async function massAnwenden(k: Kontext, z: Zustand, id: string, achse: MassAchse
     return kk === "min" ? h.min[j] : kk === "max" ? h.max[j] : (h.min[j] + h.max[j]) / 2;
   }) as Vec3;
   const neu = { ...o, platzierung: matMal(skalierung(f, um), o.platzierung) } as SzObjekt;
-  const hinweis = o.art === "netz" ? (inGefuehrt() ? `STL-Teil skaliert gleichmäßig ×${mmText(f)}` : WERKSTATT_TEXTE.skaliert(mmText(f))) : `keine ebene Wand – skaliert gleichmäßig ×${mmText(f)}`;
+  const hinweis = o.art === "netz" ? (inGefuehrt() ? tr`STL-Teil skaliert gleichmäßig ×${mmText(f)}` : WERKSTATT_TEXTE.skaliert(mmText(f))) : tr`keine ebene Wand – skaliert gleichmäßig ×${mmText(f)}`;
   return { z: { ...z, szene: mitObjekt(z.szene, neu) }, hinweise: [hinweis], alt };
 }
 
@@ -308,10 +309,10 @@ async function mass(k: Kontext) {
   const p = (k.parameter ?? {}) as MassParameter;
   const z0 = k.zustand();
   const ids = p.id ? [p.id] : z0.auswahl.objekte.filter((x) => z0.szene.objekte.has(x));
-  if (ids.length !== 1) throw fehler(inGefuehrt() ? "Genau ein Objekt wählen (Körper oder STL-Teil)" : WERKSTATT_TEXTE.genauEins);
+  if (ids.length !== 1) throw fehler(inGefuehrt() ? tr("Genau ein Objekt wählen (Körper oder STL-Teil)") : WERKSTATT_TEXTE.genauEins);
   const id = ids[0];
   const o = z0.szene.objekte.get(id);
-  if (o?.art !== "koerper" && o?.art !== "netz") throw fehler(inGefuehrt() ? "Maße gibt es für Körper und STL-Teile" : WERKSTATT_TEXTE.nurKoerper);
+  if (o?.art !== "koerper" && o?.art !== "netz") throw fehler(inGefuehrt() ? tr("Maße gibt es für Körper und STL-Teile") : WERKSTATT_TEXTE.nurKoerper);
 
   const ausfuehren = async (auftraege: { achse: MassAchse; wert: number; anker: Anker }[]) => {
     let z = k.zustand();
@@ -339,20 +340,20 @@ async function mass(k: Kontext) {
   let anker: Anker | null = p.anker ?? null;
   for (;;) {
     const werte = ACHSEN.map((a) => offen[a] ?? groesse(h, a));
-    const info: InfoZeile[] = [{ name: "Regel", wert: o.art === "netz" ? (inGefuehrt() ? "STL-Teil: gleichmäßig skalieren" : WERKSTATT_TEXTE.netzRegel) : o.erzeuger && erzeugerDef(o.erzeuger.art)?.masse ? erzeugerRegel() : "ebene Wände versetzen, sonst skalieren" }];
+    const info: InfoZeile[] = [{ name: tr("Regel"), wert: o.art === "netz" ? (inGefuehrt() ? tr("STL-Teil: gleichmäßig skalieren") : WERKSTATT_TEXTE.netzRegel) : o.erzeuger && erzeugerDef(o.erzeuger.art)?.masse ? erzeugerRegel() : tr("ebene Wände versetzen, sonst skalieren") }];
     const r = await k.frage({
-      hinweis: `Maße von ‚${o.name}‘ – Breite ⇥ Tiefe ⇥ Höhe, Enter übernimmt`,
+      hinweis: tr`Maße von ‚${o.name}‘ – Breite ⇥ Tiefe ⇥ Höhe, Enter übernimmt`,
       punkt: false,
       felder: ACHSEN.map((a, j) => ({ id: FELD[a], name: MASS_NAMEN[a], einheit: "mm" as const, wert: Math.round(werte[j] * 1000) / 1000 })),
       fertigErlaubt: true,
       gruppen: [
         {
           id: "anker",
-          name: "Anker",
+          name: tr("Anker"),
           optionen: [
-            { wert: "mitte", name: "Mitte", an: anker === "mitte" || anker === null, hinweis: "Breite und Tiefe symmetrisch um die Mitte, Höhe nach oben" },
-            { wert: "min", name: "Links/vorn/unten", an: anker === "min", hinweis: "Die Seite mit dem kleineren Weltwert bleibt" },
-            { wert: "max", name: "Rechts/hinten/oben", an: anker === "max", hinweis: "Die Seite mit dem größeren Weltwert bleibt" },
+            { wert: "mitte", name: tr("Mitte"), an: anker === "mitte" || anker === null, hinweis: tr("Breite und Tiefe symmetrisch um die Mitte, Höhe nach oben") },
+            { wert: "min", name: tr("Links/vorn/unten"), an: anker === "min", hinweis: tr("Die Seite mit dem kleineren Weltwert bleibt") },
+            { wert: "max", name: tr("Rechts/hinten/oben"), an: anker === "max", hinweis: tr("Die Seite mit dem größeren Weltwert bleibt") },
           ],
         },
       ],
@@ -366,7 +367,7 @@ async function mass(k: Kontext) {
       const a = ACHSEN.find((x) => FELD[x] === r.feld);
       if (a && typeof r.wert === "number") {
         if (!(r.wert > 0)) {
-          k.ablehnen(`${MASS_NAMEN[a]} muss größer als 0 sein`);
+          k.ablehnen(tr`${MASS_NAMEN[a]} muss größer als 0 sein`);
           continue;
         }
         offen[a] = r.wert;

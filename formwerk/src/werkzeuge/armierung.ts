@@ -27,10 +27,11 @@ import {
 import { EINS, einheit, kreuz, laenge, mal, minus, plus, punkt } from "./mathe.ts";
 import { geometrieErsetzen } from "./merkmale.ts";
 import { verdraengtFreigeben, werkzeugbauFuer } from "./werkzeugbau.ts";
+import { tr } from "../sprache/sprache.ts";
 
 export const ARMIERUNG_BEFEHL = "druck.armierung";
 export const STAB_ERZEUGER = "armierungsstab";
-const GRUPPE = "Armierung";
+const GRUPPE = tr("Armierung");
 
 type Teil = Extract<SzObjekt, { art: "koerper" | "netz" }>;
 interface Werte {
@@ -81,7 +82,7 @@ async function armierung(k: Kontext) {
   let ids = z0.auswahl.objekte.filter((id) => istTeil(z0.szene.objekte.get(id)) && !istStab(z0.szene.objekte.get(id)));
   // Gesperrte Teile der Startauswahl nicht bearbeiten – mit Hinweis an der ersten Frage
   const gesperrt = ids.map((id) => z0.szene.objekte.get(id) as Teil).filter((o) => o.gesperrt);
-  const gesperrtHinweis = gesperrt.length ? `Gesperrt, nicht dabei: ${gesperrt.map((o) => `„${o.name}“`).join(", ")}` : null;
+  const gesperrtHinweis = gesperrt.length ? tr`Gesperrt, nicht dabei: ${gesperrt.map((o) => `„${o.name}“`).join(", ")}` : null;
   ids = ids.filter((id) => !gesperrt.some((o) => o.id === id));
 
   const wb = werkzeugbauFuer(k);
@@ -107,27 +108,27 @@ async function armierung(k: Kontext) {
         }
         const o = a.punkt.objekt ? k.zustand().szene.objekte.get(a.punkt.objekt) : undefined;
         if (!istTeil(o) || istStab(o)) {
-          k.ablehnen("Daneben – ein Körper oder Netzkörper nimmt ein Teil hinzu oder heraus");
+          k.ablehnen(tr("Daneben – ein Körper oder Netzkörper nimmt ein Teil hinzu oder heraus"));
           continue;
         }
         if (o.gesperrt) {
-          k.ablehnen(`„${o.name}“ ist gesperrt`);
+          k.ablehnen(tr`„${o.name}“ ist gesperrt`);
           continue;
         }
         ids = ids.includes(o.id) ? ids.filter((x) => x !== o.id) : [...ids, o.id];
         continue;
       }
       case "wahl":
-        if (!wahlAnwenden(a.gruppe ?? "", a.wert)) k.ablehnen(`„${a.gruppe ?? ""}=${a.wert}“ gibt es hier nicht`);
+        if (!wahlAnwenden(a.gruppe ?? "", a.wert)) k.ablehnen(tr`„${a.gruppe ?? ""}=${a.wert}“ gibt es hier nicht`);
         continue;
       case "werte": {
         const [d, s, w, e] = a.werte;
         const neu = { ...werte };
-        const pruef: [keyof Werte, number | undefined, number, number, string][] = [["d", d, 3, 20, "Ø"], ["s", s, 0.05, 0.6, "Klebespalt"], ["w", w, ARMIERUNG_START.wandMin, 15, "Mindestwand"], ["endwand", e, 0, 50, "Endwand"]];
+        const pruef: [keyof Werte, number | undefined, number, number, string][] = [["d", d, 3, 20, "Ø"], ["s", s, 0.05, 0.6, tr("Klebespalt")], ["w", w, ARMIERUNG_START.wandMin, 15, tr("Mindestwand")], ["endwand", e, 0, 50, tr("Endwand")]];
         let grund: string | null = null;
         for (const [feld, x, lo, hi, name] of pruef) {
           if (x === undefined || Number.isNaN(x)) continue;
-          if (!(Number.isFinite(x) && x >= lo && x <= hi)) grund ??= `${name} ${zahl(x)} mm geht nicht (${zahl(lo)} … ${zahl(hi)})`;
+          if (!(Number.isFinite(x) && x >= lo && x <= hi)) grund ??= tr`${name} ${zahl(x)} mm geht nicht (${zahl(lo)} … ${zahl(hi)})`;
           else (neu as Record<string, unknown>)[feld] = x;
         }
         if (grund) k.ablehnen(grund);
@@ -138,7 +139,7 @@ async function armierung(k: Kontext) {
         if (await fertig()) return;
         continue;
       default:
-        k.ablehnen("Diese Eingabe passt hier nicht");
+        k.ablehnen(tr("Diese Eingabe passt hier nicht"));
     }
   }
 
@@ -223,54 +224,54 @@ async function armierung(k: Kontext) {
     const p = plan;
     const felder: Feld[] = [
       { id: "d", name: "Ø (gemessen)", einheit: "mm", wert: werte.d, min: 3, max: 20, schritt: 0.05, startwert: istHalbzeugId(werte.stab) ? HALBZEUGE[werte.stab].d : 8 },
-      { id: "s", name: "Klebespalt", einheit: "mm", wert: werte.s, min: 0.05, max: 0.6, schritt: 0.05, startwert: istHalbzeugId(werte.stab) ? HALBZEUGE[werte.stab].klebespalt : 0.2 },
-      { id: "w", name: "Mindestwand", einheit: "mm", wert: werte.w, min: ARMIERUNG_START.wandMin, max: 15, schritt: 0.1, startwert: ARMIERUNG_START.wand },
-      { id: "endwand", name: "Endwand", einheit: "mm", wert: werte.endwand, min: 0, max: 50, schritt: 0.5, startwert: ARMIERUNG_START.endwand },
+      { id: "s", name: tr("Klebespalt"), einheit: "mm", wert: werte.s, min: 0.05, max: 0.6, schritt: 0.05, startwert: istHalbzeugId(werte.stab) ? HALBZEUGE[werte.stab].klebespalt : 0.2 },
+      { id: "w", name: tr("Mindestwand"), einheit: "mm", wert: werte.w, min: ARMIERUNG_START.wandMin, max: 15, schritt: 0.1, startwert: ARMIERUNG_START.wand },
+      { id: "endwand", name: tr("Endwand"), einheit: "mm", wert: werte.endwand, min: 0, max: 50, schritt: 0.5, startwert: ARMIERUNG_START.endwand },
     ];
     const opt = (_gruppe: string, wert: string, name: string, an: boolean, hinweis?: string) => ({ wert, name, ...(an && { an: true }), ...(hinweis && { hinweis }) });
     const gruppen: WahlGruppe[] = [
-      { id: "achse", name: "Achse", taste: "a", optionen: [opt("achse", "auto", "Auto", werte.achse === "auto", "Hauptachse + Pole der Querschnitte"), opt("achse", "punkte", "2 Punkte", werte.achse === "punkte", "Kanal genau von P1 bis P2")] },
-      { id: "stab", name: "Stab", taste: "d", kompakt: true, optionen: [...HALBZEUG_IDS.map((id) => opt("stab", id, HALBZEUGE[id].name, werte.stab === id, HALBZEUGE[id].hinweis)), opt("stab", "eigen", "Eigener", werte.stab === "eigen", "Ø im Feld „Ø (gemessen)“")] },
-      { id: "lage", name: "Drucklage", taste: "p", optionen: LAGEN.map((l) => opt("lage", l, LAGE_NAMEN[l], werte.lage === l, l === "offen" ? "Achteck – in jeder Lage druckbar" : l === "liegend" ? "Tropfen, Spitze nach oben" : l === "stehend" ? "rund, Kegel an Decken" : "Szenen-Z ist oben")) },
-      { id: "fase", name: "Fase", taste: "f", ort: "seite", abschnitt: "Kanal", optionen: [opt("fase", "an", "an", werte.fase), opt("fase", "aus", "aus", !werte.fase)] },
-      { id: "rinne", name: "Luftrinne", taste: "l", ort: "seite", abschnitt: "Kanal", optionen: [opt("rinne", "an", "an", werte.rinne), opt("rinne", "aus", "aus", !werte.rinne)] },
-      { id: "kegel", name: "Kegelende", taste: "k", ort: "seite", abschnitt: "Kanal", optionen: [opt("kegel", "auto", "auto", werte.kegel), opt("kegel", "aus", "aus", !werte.kegel)] },
+      { id: "achse", name: tr("Achse"), taste: "a", optionen: [opt("achse", "auto", tr("Auto"), werte.achse === "auto", tr("Hauptachse + Pole der Querschnitte")), opt("achse", "punkte", "2 Punkte", werte.achse === "punkte", tr("Kanal genau von P1 bis P2"))] },
+      { id: "stab", name: tr("Stab"), taste: "d", kompakt: true, optionen: [...HALBZEUG_IDS.map((id) => opt("stab", id, HALBZEUGE[id].name, werte.stab === id, HALBZEUGE[id].hinweis)), opt("stab", "eigen", tr("Eigener"), werte.stab === "eigen", tr("Ø im Feld „Ø (gemessen)“"))] },
+      { id: "lage", name: tr("Drucklage"), taste: "p", optionen: LAGEN.map((l) => opt("lage", l, LAGE_NAMEN[l], werte.lage === l, l === "offen" ? tr("Achteck – in jeder Lage druckbar") : l === "liegend" ? tr("Tropfen, Spitze nach oben") : l === "stehend" ? tr("rund, Kegel an Decken") : tr("Szenen-Z ist oben"))) },
+      { id: "fase", name: tr("Fase"), taste: "f", ort: "seite", abschnitt: tr("Kanal"), optionen: [opt("fase", "an", "an", werte.fase), opt("fase", "aus", "aus", !werte.fase)] },
+      { id: "rinne", name: tr("Luftrinne"), taste: "l", ort: "seite", abschnitt: tr("Kanal"), optionen: [opt("rinne", "an", "an", werte.rinne), opt("rinne", "aus", "aus", !werte.rinne)] },
+      { id: "kegel", name: tr("Kegelende"), taste: "k", ort: "seite", abschnitt: tr("Kanal"), optionen: [opt("kegel", "auto", "auto", werte.kegel), opt("kegel", "aus", "aus", !werte.kegel)] },
     ];
     let hinweis: string;
-    if (!ids.length) hinweis = "Teile wählen – Achse wird automatisch gelegt – Enter übernimmt";
-    else if (werte.achse === "punkte" && !werte.p1) hinweis = "Achse: ersten Punkt anklicken (Fang Mitte/Zentrum)";
-    else if (werte.achse === "punkte" && !werte.p2) hinweis = "Achse: zweiten Punkt anklicken";
-    else if (p) hinweis = `Kanal Ø ${zahl(p.mass.D, 2)} · ${p.teile.length} ${p.teile.length === 1 ? "Teil" : "Teile"} · ${p.querfugen.length + p.laengsfugen.length} ${p.querfugen.length + p.laengsfugen.length === 1 ? "Fuge" : "Fugen"}${p.ok ? " – Enter übernimmt" : " – Fehler, siehe Info"}`;
-    else hinweis = planFehler ? `Armierung geht so nicht: ${planFehler}` : "Teile wählen";
-    return { hinweis, punkt: true, felder, fertigErlaubt: !!p, gruppen, info: infoZeilen(), ...(werte.achse === "punkte" && { fang: ["Zentrum", "Mitte", "Ecke", "Fläche"] }) };
+    if (!ids.length) hinweis = tr("Teile wählen – Achse wird automatisch gelegt – Enter übernimmt");
+    else if (werte.achse === "punkte" && !werte.p1) hinweis = tr("Achse: ersten Punkt anklicken (Fang Mitte/Zentrum)");
+    else if (werte.achse === "punkte" && !werte.p2) hinweis = tr("Achse: zweiten Punkt anklicken");
+    else if (p) hinweis = tr`Kanal Ø ${zahl(p.mass.D, 2)} · ${p.teile.length} ${p.teile.length === 1 ? tr("Teil") : tr("Teile")} · ${p.querfugen.length + p.laengsfugen.length} ${p.querfugen.length + p.laengsfugen.length === 1 ? tr("Fuge") : tr("Fugen")}${p.ok ? tr(" – Enter übernimmt") : tr(" – Fehler, siehe Info")}`;
+    else hinweis = planFehler ? tr`Armierung geht so nicht: ${planFehler}` : tr("Teile wählen");
+    return { hinweis, punkt: true, felder, fertigErlaubt: !!p, gruppen, info: infoZeilen(), ...(werte.achse === "punkte" && { fang: ["Zentrum", "Mitte", "Ecke", "Fläche"] }) }; // sprache: fest
   }
 
   function infoZeilen(): InfoZeile[] {
     const p = plan;
-    const z: InfoZeile[] = gesperrtHinweis ? [{ name: "Hinweis", wert: gesperrtHinweis }] : [];
+    const z: InfoZeile[] = gesperrtHinweis ? [{ name: tr("Hinweis"), wert: gesperrtHinweis }] : [];
     if (!p) {
       const m = kanalMass(werte.d, werte.s, werte.lage);
       z.push({ name: "Kanal-Ø", wert: `${m.herleitung} (d + z + 2s) · Startwerte, nicht eingemessen` });
-      if (planFehler) z.push({ name: "Fehler", wert: planFehler });
-      z.push({ name: "Teile", wert: `${ids.length} gewählt` });
+      if (planFehler) z.push({ name: tr("Fehler"), wert: planFehler });
+      z.push({ name: tr("Teile"), wert: tr`${ids.length} gewählt` });
       return z;
     }
     const n = (x: number) => zahl(x, 0);
-    for (const f of p.fehler) z.push({ name: "Fehler", wert: f.text });
-    z.push({ name: "Kanal-Ø", wert: `${p.mass.herleitung} · ${PROFIL_NAMEN[p.mass.profil]} (${LAGE_NAMEN[p.lage]}) · Startwerte` });
-    z.push({ name: "Kanal", wert: `${n(Math.min(p.kanal[1], p.material[1]) - Math.max(p.kanal[0], p.material[0]))} mm · Achse ${p.achse.auto ? "auto" : "2 Punkte"}` });
-    z.push({ name: "Stab", wert: `${p.halbzeug.name} ${n(p.stab.laenge)} mm → ${p.stab.hinweis.replace(/^.*→ /, "")}` });
+    for (const f of p.fehler) z.push({ name: tr("Fehler"), wert: f.text });
+    z.push({ name: "Kanal-Ø", wert: tr`${p.mass.herleitung} · ${PROFIL_NAMEN[p.mass.profil]} (${LAGE_NAMEN[p.lage]}) · Startwerte` });
+    z.push({ name: tr("Kanal"), wert: tr`${n(Math.min(p.kanal[1], p.material[1]) - Math.max(p.kanal[0], p.material[0]))} mm · Achse ${p.achse.auto ? "auto" : "2 Punkte"}` });
+    z.push({ name: tr("Stab"), wert: `${p.halbzeug.name} ${n(p.stab.laenge)} mm → ${p.stab.hinweis.replace(/^.*→ /, "")}` });
     const quer = p.querfugen.length, laengs = p.laengsfugen.length;
-    z.push({ name: "Teile", wert: `${p.teile.length} · Fugen ${quer} quer, ${laengs} längs` });
-    z.push({ name: "Mindestwand", wert: Number.isFinite(p.wand.min) ? `${zahl(p.wand.min)} mm${p.wand.t !== null ? ` bei t = ${n(p.wand.t)}` : ""} (Ziel ${zahl(p.w)})` : "–" });
-    z.push({ name: "Größter Stab", wert: `Ø ${zahl(p.groessterStab.d, 1)} auf ganzer Länge` });
+    z.push({ name: tr("Teile"), wert: tr`${p.teile.length} · Fugen ${quer} quer, ${laengs} längs` });
+    z.push({ name: tr("Mindestwand"), wert: Number.isFinite(p.wand.min) ? tr`${zahl(p.wand.min)} mm${p.wand.t !== null ? ` bei t = ${n(p.wand.t)}` : ""} (Ziel ${zahl(p.w)})` : "–" });
+    z.push({ name: tr("Größter Stab"), wert: tr`Ø ${zahl(p.groessterStab.d, 1)} auf ganzer Länge` });
     const tab = [...p.laengenTabelle].filter((x) => x.laenge > 0).sort((x, y) => x.D - y.D).slice(0, 6);
-    if (tab.length) z.push({ name: "Reicht", wert: tab.map((x) => `${x.name.replace(/-Stab|Gewindestange /, "")} ${n(x.laenge)}`).join(" · ") });
-    z.push({ name: "Masse · EI", wert: `${zahl(p.stab.masse, 0)} g · ${zahl(p.stab.EI, 1)} N·m²` });
-    z.push({ name: "Epoxid", wert: `≈ ${zahl(p.epoxidMl, 1)} ml (+30 %)` });
-    z.push({ name: "Drucklage", wert: p.teile.map((t) => `${t.name}: ${PROFIL_NAMEN[t.profil]}`).join(" · ") });
-    for (const w of p.warnungen) z.push({ name: "Warnung", wert: w.text });
-    for (const h of p.hinweise) z.push({ name: "Hinweis", wert: h });
+    if (tab.length) z.push({ name: tr("Reicht"), wert: tab.map((x) => `${x.name.replace(/-Stab|Gewindestange /, "")} ${n(x.laenge)}`).join(" · ") });
+    z.push({ name: tr("Masse · EI"), wert: `${zahl(p.stab.masse, 0)} g · ${zahl(p.stab.EI, 1)} N·m²` });
+    z.push({ name: tr("Epoxid"), wert: `≈ ${zahl(p.epoxidMl, 1)} ml (+30 %)` });
+    z.push({ name: tr("Drucklage"), wert: p.teile.map((t) => `${t.name}: ${PROFIL_NAMEN[t.profil]}`).join(" · ") });
+    for (const w of p.warnungen) z.push({ name: tr("Warnung"), wert: w.text });
+    for (const h of p.hinweise) z.push({ name: tr("Hinweis"), wert: h });
     return z;
   }
 
@@ -305,7 +306,7 @@ async function armierung(k: Kontext) {
   // ── Übernehmen (ein Schritt) ──
   async function fertig(): Promise<boolean> {
     const p = plan;
-    if (!p) return (k.ablehnen(planFehler ?? (ids.length ? "Erst die Achse festlegen" : "Erst Teile wählen")), false);
+    if (!p) return (k.ablehnen(planFehler ?? (ids.length ? tr("Erst die Achse festlegen") : tr("Erst Teile wählen"))), false);
     if (!p.ok) return (k.ablehnen(p.fehler[0].text), false);
     const z = k.zustand();
     let szene: Szene = z.szene;
@@ -313,10 +314,10 @@ async function armierung(k: Kontext) {
     const s = wb.sitzung();
     try {
       for (const [i, t] of p.teile.entries()) {
-        meldung.value = { text: `Armierung: Teil ${i + 1}/${p.teile.length} – „${t.name}“`, art: "info" };
+        meldung.value = { text: tr`Armierung: Teil ${i + 1}/${p.teile.length} – „${t.name}“`, art: "info" };
         const o = szene.objekte.get(t.id);
-        if (!istTeil(o)) throw new ArmierungFehler(`„${t.name}“ ist nicht mehr da`);
-        if (o.gesperrt) throw new ArmierungFehler(`„${o.name}“ ist gesperrt`);
+        if (!istTeil(o)) throw new ArmierungFehler(tr`„${t.name}“ ist nicht mehr da`);
+        if (o.gesperrt) throw new ArmierungFehler(tr`„${o.name}“ ist gesperrt`);
         if (o.art === "koerper") {
           const r = await kanalAbziehenKoerper(k.kern, { handle: o.handle, platzierung: o.platzierung, name: o.name }, p, t, { bauen: (w) => s.werkzeug(w), belegen: (h) => k.belegen(h), signal: k.signal });
           const e = geometrieErsetzen(szene, o.id, { handle: r.handle, historien: [r.historie] });
@@ -335,7 +336,7 @@ async function armierung(k: Kontext) {
       const gruppe = { id: neueId("g"), name: `${GRUPPE} ${nr}`, offen: false };
       szene = { ...szene, gruppen: [...szene.gruppen, gruppe] };
       const stabObjekt: SzObjekt = {
-        id: neueId(), name: `Stab ${p.halbzeug.name.replace(/-Stab/, "")} × ${zahl(p.stab.laenge, 0)} mm`, art: "koerper", handle: h, platzierung: [...EINS] as Matrix4,
+        id: neueId(), name: tr`Stab ${p.halbzeug.name.replace(/-Stab/, "")} × ${zahl(p.stab.laenge, 0)} mm`, art: "koerper", handle: h, platzierung: [...EINS] as Matrix4,
         sichtbar: true, gesperrt: false, druckbar: false, flaechenFarben: [], gruppe: gruppe.id,
         erzeuger: {
           art: STAB_ERZEUGER, version: 1,
@@ -343,11 +344,11 @@ async function armierung(k: Kontext) {
         },
       };
       szene = mitObjekt(szene, stabObjekt);
-      k.uebernehmen(`Armierung (${p.teile.length} ${p.teile.length === 1 ? "Teil" : "Teile"})`, { szene, auswahl: { objekte: p.teile.map((t) => t.id), teile: [] } }); // ohne den Platzhalter: Strg+E nimmt sonst den Stab mit
+      k.uebernehmen(tr`Armierung (${p.teile.length} ${p.teile.length === 1 ? tr("Teil") : tr("Teile")})`, { szene, auswahl: { objekte: p.teile.map((t) => t.id), teile: [] } }); // ohne den Platzhalter: Strg+E nimmt sonst den Stab mit
     } catch (e) {
       if (k.signal.aborted) throw e;
       const text = e instanceof Error ? e.message : String(e);
-      meldung.value = { text: `Armierung: ${text} – nichts geändert`, art: "fehler" };
+      meldung.value = { text: tr`Armierung: ${text} – nichts geändert`, art: "fehler" };
       k.ablehnen(text);
       return false;
     } finally {
@@ -355,7 +356,7 @@ async function armierung(k: Kontext) {
     }
     if (k.quelle === "nutzer") vorgabenMerken(ARMIERUNG_BEFEHL, { stab: werte.stab, d: werte.d, s: werte.s, lage: werte.lage, w: werte.w, endwand: werte.endwand, fase: werte.fase, rinne: werte.rinne, kegel: werte.kegel });
     const warn = p.warnungen.map((w) => w.text);
-    meldung.value = { text: [...p.montage, ...warn.map((w) => `Warnung: ${w}`), ...hinweise].join(" · "), art: warn.length ? "warnung" : "info" };
+    meldung.value = { text: [...p.montage, ...warn.map((w) => tr`Warnung: ${w}`), ...hinweise].join(" · "), art: warn.length ? "warnung" : "info" };
     return true;
   }
 }

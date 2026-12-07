@@ -8,6 +8,7 @@ import { importPlattform } from "../plattform.ts";
 import { PAKET_ENDUNG, paketInstallieren } from "../plugins/regal.ts";
 import { BEFEHL, dateienImportieren } from "./ablauf.ts";
 import type { ImportDatei } from "./lesen.ts";
+import { tr } from "../sprache/sprache.ts";
 
 const MAX_DATEIEN = 100;
 const MAX_BYTES = 1024 * 1024 * 1024;
@@ -24,7 +25,7 @@ function hinweisZeigen(an: boolean) {
   el = document.createElement("div");
   el.id = "fw-ablegen";
   el.className = "fw-ablegen";
-  el.textContent = "Loslassen zum Importieren – STEP, IGES, BREP, STL, OBJ, 3MF, PLY, glTF, AMF, FBX, SVG, DXF, Bilder, OpenSCAD · Plugins (.fwplugin) werden installiert";
+  el.textContent = tr("Loslassen zum Importieren – STEP, IGES, BREP, STL, OBJ, 3MF, PLY, glTF, AMF, FBX, SVG, DXF, Bilder, OpenSCAD · Plugins (.fwplugin) werden installiert");
   Object.assign(el.style, {
     position: "fixed",
     inset: "12px",
@@ -52,11 +53,11 @@ export async function abgelegteLesen(dateien: readonly File[], pfadVon: PfadVon 
   return Promise.all(
     dateien.slice(0, MAX_DATEIEN).map(async (f) => {
       const pfad = pfadVon(f);
-      if (f.size > MAX_BYTES) return { name: f.name, pfad, fehler: `größer als ${MAX_BYTES / 1024 / 1024} MB` };
+      if (f.size > MAX_BYTES) return { name: f.name, pfad, fehler: tr`größer als ${MAX_BYTES / 1024 / 1024} MB` };
       try {
         return { name: f.name, pfad, daten: new Uint8Array(await f.arrayBuffer()) };
       } catch (e) {
-        return { name: f.name, pfad, fehler: `nicht lesbar (${e instanceof Error ? e.message : e}) – ein Ordner?` };
+        return { name: f.name, pfad, fehler: tr`nicht lesbar (${e instanceof Error ? e.message : e}) – ein Ordner?` };
       }
     }),
   );
@@ -68,7 +69,7 @@ export async function ablegen(alle: readonly File[], pfadVon: PfadVon = pfadAusB
   // Auch für Plugin-Pakete: ein neues Plugin ersetzte sonst womöglich das, dessen Befehl gerade läuft
   const a = aktiv.peek();
   if (a) {
-    meldung.value = { text: a.id === BEFEHL ? "Ein Import läuft noch – danach erneut ablegen" : `„${a.name}“ läuft noch – erst beenden (Enter oder Esc), dann ablegen`, art: "fehler" };
+    meldung.value = { text: a.id === BEFEHL ? tr("Ein Import läuft noch – danach erneut ablegen") : tr`„${a.name}“ läuft noch – erst beenden (Enter oder Esc), dann ablegen`, art: "fehler" };
     return;
   }
   const pakete = alle.filter((f) => f.name.toLowerCase().endsWith(PAKET_ENDUNG));
@@ -78,7 +79,7 @@ export async function ablegen(alle: readonly File[], pfadVon: PfadVon = pfadAusB
   // Rückfrage und Laden der Pakete dauern: läuft inzwischen ein Befehl, sagen statt still nichts zu importieren
   const b = pakete.length ? aktiv.peek() : null;
   if (b) {
-    meldung.value = { text: `„${b.name}“ läuft noch – die übrigen Dateien danach erneut ablegen`, art: "fehler" };
+    meldung.value = { text: tr`„${b.name}“ läuft noch – die übrigen Dateien danach erneut ablegen`, art: "fehler" };
     return;
   }
   // Startfenster schließen: der Import gehört in die Szene dahinter
@@ -89,7 +90,7 @@ export async function ablegen(alle: readonly File[], pfadVon: PfadVon = pfadAusB
     /* ohne Rahmen (alte Oberfläche) gibt es kein Startfenster */
   }
   const gelesen = await abgelegteLesen(dateien, pfadVon);
-  if (dateien.length > MAX_DATEIEN) meldung.value = { text: `Nur die ersten ${MAX_DATEIEN} Dateien werden importiert`, art: "info" };
+  if (dateien.length > MAX_DATEIEN) meldung.value = { text: tr`Nur die ersten ${MAX_DATEIEN} Dateien werden importiert`, art: "info" };
   try {
     await dateienImportieren(gelesen, { quelle: "nutzer", dialog: true });
   } catch {

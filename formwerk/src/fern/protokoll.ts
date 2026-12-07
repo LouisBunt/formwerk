@@ -90,6 +90,8 @@ export const FAEHIGKEITEN: readonly string[] = Object.freeze([
   "teile.suchen.regeln",
   // 1.1: Hüllkörper zeigen (große Baugruppen) – objekt.aendern {darstellung: "quader" | "konvex" | null}
   "objekt.aendern.darstellung",
+  "objekt.aendern.werkstoff",
+  "export.datei.zeichnung",
 ]);
 
 // ── Grenzen und Vorgaben ─────────────────────────────────────────────────────────────────────────────────
@@ -257,6 +259,11 @@ export const METHODEN = {
   "live.uebergabe": { ziel: "renderer", aendert: false, zeitlimitMs: 130 * SEK, maxZeitlimitMs: 150 * SEK, wirkung: "szene", datei: { param: "pfad", zweck: "projekt", art: "lesen", pflicht: true } },
   // ── 1.1: Kollisionen ganzer Szenen – lesend und frei wie messen (Kopien im Kern werden wieder frei) ──
   "kollisionen.pruefen": { ziel: "renderer", aendert: false, zeitlimitMs: 120 * SEK, maxZeitlimitMs: 600 * SEK, wirkung: "lesen" },
+  // ── 1.4 Voll-CAD: Globale Parameter & Baugruppen (Komponenten, Gelenke, Stückliste) ──
+  "parameter.lesen": { ziel: "renderer", aendert: false, zeitlimitMs: 15 * SEK, maxZeitlimitMs: 60 * SEK, wirkung: "lesen" },
+  "parameter.setzen": { ziel: "renderer", aendert: true, zeitlimitMs: 60 * SEK, maxZeitlimitMs: 300 * SEK, wirkung: "szene" },
+  "parameter.entfernen": { ziel: "renderer", aendert: true, zeitlimitMs: 30 * SEK, maxZeitlimitMs: 120 * SEK, wirkung: "szene" },
+  "baugruppe.lesen": { ziel: "renderer", aendert: false, zeitlimitMs: 30 * SEK, maxZeitlimitMs: 120 * SEK, wirkung: "lesen" },
 } as const satisfies Record<string, MethodenEintrag>;
 
 export type Methode = keyof typeof METHODEN;
@@ -264,9 +271,10 @@ export const METHODEN_NAMEN = Object.keys(METHODEN) as Methode[];
 export const istMethode = (m: unknown): m is Methode => typeof m === "string" && Object.hasOwn(METHODEN, m);
 
 // Erlaubte Endungen je Zweck (wie ENDUNGEN in electron/fern/pfade.cjs) und Exportformat je Endung
-export const ENDUNGEN = Object.freeze({ projekt: [".3mf"], export: [".3mf", ".stl", ".obj", ".ply", ".amf", ".glb", ".gltf", ".step", ".stp", ".igs", ".iges", ".brep", ".brp", ".svg", ".dxf"], bild: [".png"], import: [".step", ".stp", ".iges", ".igs", ".brep", ".brp", ".bbrep", ".stl", ".obj", ".3mf", ".ply", ".gltf", ".glb", ".amf", ".fbx", ".svg", ".dxf", ".png", ".jpg", ".jpeg", ".webp", ".scad"] } as const);
+export const ENDUNGEN = Object.freeze({ projekt: [".3mf"], export: [".3mf", ".stl", ".obj", ".ply", ".amf", ".glb", ".gltf", ".step", ".stp", ".igs", ".iges", ".brep", ".brp", ".svg", ".dxf", ".pdf", ".csv", ".md"], bild: [".png"], import: [".step", ".stp", ".iges", ".igs", ".brep", ".brp", ".bbrep", ".stl", ".obj", ".3mf", ".ply", ".gltf", ".glb", ".amf", ".fbx", ".svg", ".dxf", ".png", ".jpg", ".jpeg", ".webp", ".scad"] } as const);
 export type { ExportFormat };
-export const FORMAT_VON_ENDUNG: Readonly<Record<string, ExportFormat>> = EXPORT_FORMAT_VON_ENDUNG;
+export type FernExportFormat = ExportFormat | "pdf" | "csv" | "md";
+export const FORMAT_VON_ENDUNG: Readonly<Record<string, FernExportFormat>> = Object.freeze({ ...EXPORT_FORMAT_VON_ENDUNG, ".pdf": "pdf", ".csv": "csv", ".md": "md" });
 
 // ── Fehler ───────────────────────────────────────────────────────────────────────────────────────────────
 // JSON-RPC-error: `code` = Nummer, `data.code` = Kürzel (für Menschen und LLMs lesbar), `message` deutsch.
@@ -1345,12 +1353,14 @@ const ObjektAendernFelder = {
   merkmal: MerkmalAuftrag.optional(),
   // 1.1 (FAEHIGKEITEN „objekt.aendern.darstellung“): Hüllkörper zeigen – nur Anzeige, die Form bleibt
   darstellung: z.union([z.enum(["quader", "konvex"]), z.null()]).optional().describe("Körper/Netzkörper als Hüllquader oder konvexe Hülle zeigen; null = normal (nur Anzeige)"),
+  // 1.4 (FAEHIGKEITEN „objekt.aendern.werkstoff“): Werkstoff für Masse & Stückliste
+  werkstoff: z.union([z.string().min(1).max(120), z.null()]).optional().describe("Werkstoff-Id (z. B. alu, stahl, edelstahl, pla, petg) oder null zum Entfernen"),
 };
 const objektAendernPruefen = (p: { ids: string[]; name?: string; merkmal?: unknown; [k: string]: unknown }, ctx: z.RefinementCtx) => {
   if (p.name !== undefined && p.ids.length !== 1) ctx.addIssue({ code: "custom", message: "name nur bei genau einer Id", path: ["name"] });
   if (p.merkmal !== undefined && p.ids.length !== 1) ctx.addIssue({ code: "custom", message: "merkmal nur bei genau einer Id", path: ["merkmal"] });
   if (p.platzierung !== undefined && p.ausrichten !== undefined) ctx.addIssue({ code: "custom", message: "platzierung oder ausrichten, nicht beides", path: ["ausrichten"] });
-  const aenderungen = ["name", "sichtbar", "gesperrt", "farbe", "imExport", "gruppe", "platzierung", "ausrichten", "merkmal", "darstellung"];
+  const aenderungen = ["name", "sichtbar", "gesperrt", "farbe", "imExport", "gruppe", "platzierung", "ausrichten", "merkmal", "darstellung", "werkstoff"];
   if (!aenderungen.some((k) => p[k] !== undefined)) ctx.addIssue({ code: "custom", message: `nichts zu ändern – ${aenderungen.join(", ")}`, path: [] });
 };
 export const ObjektAendern = z.strictObject(ObjektAendernFelder).superRefine(objektAendernPruefen);
@@ -1410,7 +1420,7 @@ const RezeptParameterListe = z
   .union([z.record(z.string().min(1).max(40), RezeptParameterWert), z.array(z.looseObject({ name: z.string().min(1).max(40), wert: zahl }))])
   .describe("Parameter des Rezepts: {name: Zahl | {wert, min?, max?, einheit?, schritt?, text?}} – Namen a–z, A–Z, 0–9, _ (Buchstabe zuerst)");
 const RezeptSchritte = z.array(z.record(z.string(), z.unknown())).min(1).max(PARAM_GRENZEN.stapelSchritte).describe("Schritte wie formwerk_stapel; Zahlen und Texte dürfen \"${ausdruck}\" sein (+ − * / ( ), min max abs round sqrt, pi)");
-const RezeptErgebnis = z.array(AliasName).min(1).max(20).describe("Aliase der Ergebnisobjekte, z. B. [\"$halter\"]");
+const RezeptErgebnis = z.array(z.string().max(64).regex(ALIAS_BEZUG, "Alias wie „$platte“ oder „$figur.kopf“")).min(1).max(64).describe("Aliase der Ergebnisobjekte, z. B. [\"$halter\"] (höchstens 64; bei Erzeugern mit mehreren Teilen mit Rolle, z. B. \"$figur.kopf\")");
 
 const WarteBisFrei = z.number().min(0).max(PARAM_GRENZEN.warteBisFreiS).optional().describe("Sekunden auf den laufenden Befehl des Nutzers warten, dann erst belegt (Standard 0)");
 
@@ -1656,7 +1666,7 @@ export const PARAMS = {
   "export.datei": z
     .strictObject({
       pfad: Pfad("export"),
-      format: z.enum(["3mf", "stl", "obj", "ply", "amf", "glb", "gltf", "step", "iges", "brep", "svg", "dxf"]).optional().describe("Muss zur Endung passen; ohne: aus der Endung"),
+      format: z.enum(["3mf", "stl", "obj", "ply", "amf", "glb", "gltf", "step", "iges", "brep", "svg", "dxf", "pdf", "csv", "md"]).optional().describe("Muss zur Endung passen; ohne: aus der Endung"),
       einheit: z.enum(["mm", "cm", "m", "zoll"]).optional().describe("Zahlen in der Datei bei STL/OBJ/PLY/SVG/DXF (Vorgabe mm; 3MF/AMF/STEP mm, glTF m)"),
       ids: ObjRefs.min(1).optional().describe("Diese Objekte exportieren (Id oder Name)"),
       flach: z.boolean().optional().describe("true: jede Exporteinheit flach gelegt (z_min 0, nebeneinander ohne Überlappung); Standard: Lage wie in der Szene. STEP bleibt in Szenenlage"),
@@ -1665,6 +1675,20 @@ export const PARAMS = {
       umfang: z.enum(["auswahl", "sichtbar", "alle"]).optional().describe("Ohne ids: auswahl, sichtbar (im Export) oder alle; Standard Auswahl, sonst sichtbar"),
       jeObjekt: z.boolean().optional().describe("Je Teil eine Datei neben pfad (<name>-<teil>.<endung>)"),
       feinheit: z.enum(["normal", "fein", "sehr fein"]).optional().describe("Vernetzung der Netzformate (Standard fein)"),
+      // 1.4 (FAEHIGKEITEN „export.datei.zeichnung“): Optionen für technische 2D-Zeichnung (.pdf, oder .svg/.dxf mit zeichnung)
+      zeichnung: z
+        .strictObject({
+          blatt: z.enum(["a4", "a3"]).optional(),
+          ansicht: z.enum(["alle4", "vorne", "oben", "rechts", "iso"]).optional(),
+          schnitt: z.enum(["x", "y", "z"]).nullable().optional(),
+          schnittPos: z.number().finite().optional(),
+          verdeckt: z.boolean().optional(),
+          masse: z.boolean().optional(),
+          vereinfachen: z.boolean().optional(),
+          titel: z.string().max(200).optional(),
+        })
+        .optional()
+        .describe("Optionen für technische 2D-Zeichnung (.pdf/.svg/.dxf mit Ansichten, Schnitt A–A & Schriftfeld)"),
     })
     .superRefine((p, ctx) => {
       const ausEndung = FORMAT_VON_ENDUNG[endungVon(p.pfad)];
@@ -1893,6 +1917,24 @@ export const PARAMS = {
   }),
   // 1.1: ohne a alles gegen alles; a allein untereinander; a + b gegeneinander (b „rest“: alle übrigen)
   "kollisionen.pruefen": KollisionenParams.superRefine(kollisionsRegeln),
+  // 1.4 Voll-CAD: Globale Parameter & Baugruppen
+  "parameter.lesen": z.strictObject({}),
+  "parameter.setzen": z
+    .strictObject({
+      name: z.string().min(1).max(120).optional(),
+      ausdruck: z.union([z.string().min(1).max(500), z.number().finite()]).optional(),
+      werte: z.record(z.string().min(1).max(120), z.union([z.string().min(1).max(500), z.number().finite()])).optional(),
+      erwarteterStand: Stand.optional(),
+    })
+    .refine((p) => (p.name !== undefined && p.ausdruck !== undefined) || (p.werte !== undefined && Object.keys(p.werte).length > 0), "name + ausdruck oder werte angeben"),
+  "parameter.entfernen": z.strictObject({
+    name: z.string().min(1).max(120),
+    erwarteterStand: Stand.optional(),
+  }),
+  "baugruppe.lesen": z.strictObject({
+    mitStueckliste: z.boolean().optional(),
+    umfang: z.enum(["sichtbar", "auswahl", "alle"]).optional(),
+  }),
 } as const satisfies Record<Methode, z.ZodType<Record<string, unknown>>>;
 
 export type Params<M extends Methode> = z.infer<(typeof PARAMS)[M]>;
@@ -1966,7 +2008,7 @@ export interface FernErgebnisse {
   "projekt.speichern": { pfad: string; bytes: number; objekte: number };
   // hinweise: nur Geometrie, z. B. „Magnettaschen: Oberkante z = 4,2 mm – Pause im Slicer setzen“
   // jeObjekt: dateien = alle geschriebenen (pfad die erste); objekte = die exportierten Teile mit Namen
-  "export.datei": { pfad: string; format: ExportFormat; bytes: number; koerper: string[]; flach?: boolean; hinweise?: string[]; dateien?: string[]; objekte?: { id: string; name: string }[] };
+  "export.datei": { pfad: string; format: FernExportFormat; bytes: number; koerper: string[]; flach?: boolean; hinweise?: string[]; dateien?: string[]; objekte?: { id: string; name: string }[] };
   "datei.importieren": { pfad: string; koerper: { id: string; name: string; volumen: number }[]; warnungen: string[]; stand: number; format?: string; objekte?: { id: string; name: string; art: "koerper" | "netz" | "kurve" | "referenzbild" }[] };
   "ansicht.bild": BildErgebnis;
   "ansicht.kamera": KameraBild;
@@ -2002,6 +2044,21 @@ export interface FernErgebnisse {
   // wahl: einfuegen · oeffnen · spaeter (der Nutzer hat vertagt) · wartet (Frist um, die Leiste fragt weiter)
   "live.uebergabe": { wahl: "einfuegen" | "oeffnen" | "spaeter" | "wartet"; pfad: string; name: string; neu?: string[]; stand?: number; ersetzt?: true; grund?: string };
   "kollisionen.pruefen": KollisionenBild;
+  "parameter.lesen": { variablen: { name: string; ausdruck: string; wert?: number; fehler?: string; bezuege: number }[]; stand: number };
+  "parameter.setzen": { ok: true; stand: number; variablen: { name: string; ausdruck: string; wert?: number; fehler?: string; bezuege: number }[]; geaendert: string[]; warnungen?: string[] };
+  "parameter.entfernen": { ok: true; stand: number; entfernt: string; variablen: { name: string; ausdruck: string; wert?: number; fehler?: string; bezuege: number }[] };
+  "baugruppe.lesen": {
+    stand: number;
+    komponenten: { id: string; name: string; objekte: string[]; instanzen: number }[];
+    gelenke: { id: string; name: string; art: string; a: string; b: string; wert: number; versatz?: number; min?: number; max?: number }[];
+    explosion?: { art: string; faktor: number; teile: number };
+    stueckliste?: {
+      positionen: { pos: number; name: string; anzahl: number; masseMm: [number, number, number]; volumenCm3: number; werkstoffName: string; einzelMasseG: number | null; gesamtMasseG: number | null }[];
+      teileGesamt: number;
+      volumenGesamtCm3: number;
+      masseGesamtG: number | null;
+    };
+  };
 }
 // Rezepte: immer { ok: true, … } – lesen/regal mit rezepte, die Änderungen mit rezept, objekte (kurz), werte, stand
 export type RezeptBild = { ok: true; stand: number; [schluessel: string]: unknown };
@@ -2086,7 +2143,7 @@ export interface InterneMethoden {
   "_intern.projektDaten": { params: { params: Params<"projekt.speichern"> }; ergebnis: { daten: Uint8Array; name: string; pfad: string | null; objekte: number; marke: number } };
   "_intern.projektGespeichert": { params: { pfad: string; marke: number }; ergebnis: { projekt: ProjektBild } };
   // dateien: bei jeObjekt je Teil eine (Name aus dem Teil, der Kleber legt sie neben pfad), sonst fehlt es
-  "_intern.exportDaten": { params: { params: Params<"export.datei"> }; ergebnis: { daten: Uint8Array; format: ExportFormat; koerper: string[]; flach: boolean; hinweise: string[]; dateien?: { name: string; daten: Uint8Array }[]; objekte?: { id: string; name: string }[] } };
+  "_intern.exportDaten": { params: { params: Params<"export.datei"> }; ergebnis: { daten: Uint8Array; format: FernExportFormat; koerper: string[]; flach: boolean; hinweise: string[]; dateien?: { name: string; daten: Uint8Array }[]; objekte?: { id: string; name: string }[] } };
   // projekt.einfuegen: Datei liest der Kleber, einfügen die Oberfläche (ein Schritt)
   "_intern.projektEinfuegen": { params: { params: Params<"projekt.einfuegen">; daten: Uint8Array }; ergebnis: Ergebnis<"projekt.einfuegen"> };
   // datei.importieren: Datei liest der Kleber (dateiLesen), importiert die Oberfläche als Befehl (werkzeuge/datei.ts)
@@ -2107,8 +2164,8 @@ type AnforderungsDaten = "hinweis" | "punkt" | "felder" | "fertigErlaubt" | "bas
 // Nur für die Oberfläche (Greifen) – Skripte geben fertige Punkte und Zahlen
 type NurOberflaeche = "beiBewegung" | "beiEingabe" | "beantworten" | "zug" | "zugEbene" | "fangOhne" | "raster" | "feldStart" | "zeichenEbene" | "basisHilfslinien" | "strich" | "schritt" | "okText";
 // Seit 0.8.6 (druckerfrei) heißt Feld.profilwert startwert; das Abbild trägt startwert, nie profilwert.
-// erweitert (Einklappen unter „Mehr“) ist nur Darstellung und geht nicht über den Draht.
-type FeldKern = Omit<Feld, "profilwert" | "startwert" | "erweitert">;
+// erweitert (Einklappen unter „Mehr“) und formel (UI-Bindung) gehen nicht über den Draht.
+type FeldKern = Omit<Feld, "profilwert" | "startwert" | "erweitert" | "formel">;
 
 export type RahmenAbgleich = [
   Erwarte<Gleich<Quelle, FernQuelle>>,
@@ -2117,7 +2174,7 @@ export type RahmenAbgleich = [
   Erwarte<Gleich<Exclude<keyof Punkt, "roh" | "fein" | "frei" | "quelle" | "fangText" | "bildschirm">, "p" | "fang" | "objekt" | "tag" | "normale">>,
   Erwarte<Gleich<keyof Extract<Antwort, { art: "wahl" }>, "art" | "wert" | "gruppe">>,
   Erwarte<Gleich<Extract<Antwort, { art: "achse" }>["achse"], z.infer<typeof AchseAntwort>["achse"]>>,
-  Erwarte<Gleich<keyof Extract<Antwort, { art: "feld" }>, "art" | "feld" | "wert">>,
+  Erwarte<Gleich<Exclude<keyof Extract<Antwort, { art: "feld" }>, "formel">, "art" | "feld" | "wert">>,
   Erwarte<Gleich<FeldWert, z.infer<typeof FeldAntwort>["wert"]>>,
   Erwarte<Gleich<keyof Extract<Antwort, { art: "text" }>, "art" | "text">>,
   Erwarte<Gleich<Exclude<keyof Anforderung, NurOberflaeche>, AnforderungsDaten>>,

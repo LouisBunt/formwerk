@@ -6,11 +6,12 @@
 // zwischen Pixelmitten. Gleiche Größe ist eine Kopie.
 
 import type { Graubild, ReliefParameter, TestbildId } from "./stand.ts";
+import { tr } from "../sprache/sprache.ts";
 
 // Größte Bildseite nach dem Laden: mehr braucht kein Relief (20 px/mm × 100 mm), ein 24-MP-Foto bliebe sonst 96 MB groß
 export const MAX_SEITE = 2048;
 
-const NAMEN: Readonly<Record<TestbildId, string>> = { graukeil: "Testbild Graukeil", verlauf: "Testbild Verlauf", schachbrett: "Testbild Schachbrett" };
+const NAMEN: Readonly<Record<TestbildId, string>> = { graukeil: tr("Testbild Graukeil"), verlauf: tr("Testbild Verlauf"), schachbrett: tr("Testbild Schachbrett") };
 
 // Eingebaute Bilder – Graukeil als Kalibrierstreifen (10 Stufen 0 … 1), Verlauf und Schachbrett für Proben und Tests
 export function testbild(id: TestbildId): Graubild {
@@ -44,13 +45,13 @@ const endungVon = (name: string) => /\.[^./\\]+$/.exec(name.toLowerCase())?.[0] 
 // PNG/JPG/WebP → Graubild. Helligkeit als Luma (Rec. 601) der sRGB-Werte, Transparentes über Weiß, EXIF-Drehung wie im
 // Bild; größer als maxSeite wird beim Dekodieren verkleinert (resizeQuality „high“).
 export async function bildDekodieren(daten: Uint8Array, name: string, pfad?: string, maxSeite = MAX_SEITE): Promise<Graubild> {
-  if (typeof createImageBitmap !== "function") throw new Error("Bilder lassen sich nur in der Oberfläche dekodieren");
+  if (typeof createImageBitmap !== "function") throw new Error(tr("Bilder lassen sich nur in der Oberfläche dekodieren"));
   const blob = new Blob([daten as BlobPart], { type: MIME[endungVon(name)] ?? "" });
   let bmp: ImageBitmap;
   try {
     bmp = await createImageBitmap(blob, { imageOrientation: "from-image" });
   } catch {
-    throw new Error(`„${name}“ ist kein lesbares Bild (PNG, JPG oder WebP)`);
+    throw new Error(tr`„${name}“ ist kein lesbares Bild (PNG, JPG oder WebP)`);
   }
   const quelle = { breite: bmp.width, hoehe: bmp.height };
   const f = Math.min(1, maxSeite / Math.max(bmp.width, bmp.height));
@@ -64,7 +65,7 @@ export async function bildDekodieren(daten: Uint8Array, name: string, pfad?: str
   const g = leinwand.getContext("2d", { willReadFrequently: true }) as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
   if (!g) {
     bmp.close();
-    throw new Error("Kein 2D-Canvas zum Dekodieren");
+    throw new Error(tr("Kein 2D-Canvas zum Dekodieren"));
   }
   g.drawImage(bmp, 0, 0, breite, hoehe);
   bmp.close();

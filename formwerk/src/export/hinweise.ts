@@ -6,6 +6,7 @@
 
 import type { Einlage } from "../daten/schema.ts";
 import type { Matrix4, Vec3 } from "../kern2/protokoll.ts";
+import { gebiet, tr } from "../sprache/sprache.ts";
 
 const anwenden = (m: Matrix4, p: Vec3): Vec3 => [m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12], m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13], m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14]];
 const richtung = (m: Matrix4, d: Vec3): Vec3 => [m[0] * d[0] + m[4] * d[1] + m[8] * d[2], m[1] * d[0] + m[5] * d[1] + m[9] * d[2], m[2] * d[0] + m[6] * d[1] + m[10] * d[2]];
@@ -13,7 +14,7 @@ const laenge = (v: Vec3) => Math.hypot(v[0], v[1], v[2]);
 const massstab = (m: Matrix4) => Math.max(laenge([m[0], m[1], m[2]]), laenge([m[4], m[5], m[6]]), laenge([m[8], m[9], m[10]]));
 const auf = (p: Vec3, a: Vec3, t: number): Vec3 => [p[0] + a[0] * t, p[1] + a[1] * t, p[2] + a[2] * t];
 const glatt = (x: number) => Math.round(x * 1e9) / 1e9 + 0;
-const zahl = (v: number) => v.toLocaleString("de-DE", { maximumFractionDigits: 2 });
+const zahl = (v: number) => v.toLocaleString(gebiet(), { maximumFractionDigits: 2 });
 
 export interface EinlageLage {
   zUnten: number; // tiefste Stelle des Hohlraums (mit Hüllzone, falls radius)
@@ -41,12 +42,12 @@ export function einlageLage(e: Pick<Einlage, "mitte" | "achse" | "unten" | "oben
 // bestückt)
 export const brauchtHalt = (e: Pick<Einlage, "ereignis" | "eingeschlossen">): boolean => e.ereignis === "farbwechsel" || e.eingeschlossen === true;
 
-const VORGABE_TEXT: Record<string, string> = { magnet: "Magnete einlegen", mutter: "Mutter einlegen", gewicht: "Gewicht einlegen" };
+const VORGABE_TEXT: Record<string, string> = { magnet: tr("Magnete einlegen"), mutter: tr("Mutter einlegen"), gewicht: tr("Gewicht einlegen") };
 // Kurztext einer Einlage: parameter.text, sonst nach Art
 export function einlageText(e: Pick<Einlage, "art" | "parameter" | "ereignis">): string {
   const t = e.parameter?.text;
   if (typeof t === "string" && t.trim()) return t.trim();
-  return e.ereignis === "farbwechsel" ? "" : (VORGABE_TEXT[e.art] ?? `${e.art} einlegen`);
+  return e.ereignis === "farbwechsel" ? "" : (VORGABE_TEXT[e.art] ?? tr`${e.art} einlegen`);
 }
 
 export interface Halt {
@@ -76,7 +77,7 @@ export function einlagenHinweise(name: string, einlagen: readonly Einlage[], m: 
   const halte = einlagenHalte(einlagen, m, zMin);
   if (!halte.length) return [];
   const teile = halte.map((h) =>
-    h.z <= 0 ? `${h.art === "pause" ? "Einlage" : "Farbwechsel"} auf der Unterkante – Lage prüfen` : `${h.art === "pause" ? "Pause" : "Farbwechsel"} bei Z ${zahl(h.z)} mm${h.texte.length ? ` (${h.texte.join(" + ")})` : ""}`,
+    h.z <= 0 ? tr`${h.art === "pause" ? tr("Einlage") : tr("Farbwechsel")} auf der Unterkante – Lage prüfen` : tr`${h.art === "pause" ? tr("Pause") : tr("Farbwechsel")} bei Z ${zahl(h.z)} mm${h.texte.length ? ` (${h.texte.join(" + ")})` : ""}`,
   );
   return [`${name}: ${teile.join(" · ")}`];
 }

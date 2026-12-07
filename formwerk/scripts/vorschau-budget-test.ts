@@ -217,7 +217,10 @@ await test(`[${kernArt}] Rundung tippen: die Vorgabe 1 noch einmal getippt rechn
   await ruhe();
   gezaehlt = new Map();
   const lauf = starten("bearbeiten.rundung");
-  const frage: Anforderung = await warteAuf(() => anforderung.peek()?.felder.length === 1 && anforderung.peek(), "Frage nach dem Radius");
+  const frage: Anforderung = await warteAuf(
+    () => anforderung.peek()?.felder.filter((f) => f.ort !== "seite").length === 1 && anforderung.peek(),
+    "Frage nach dem Radius",
+  );
   await ruhe();
   assert.equal(zahl("rundung"), 1, "Vorschau mit der Vorgabe 1 mm");
   // getippt „1“, „1,“ (noch keine Zahl), „1,5“ – wie die Befehlsleiste es meldet

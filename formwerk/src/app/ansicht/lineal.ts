@@ -13,6 +13,7 @@
 // Steht die Ebene im Bild kantig (Blick < 3° zur Ebene), gibt es kein Lineal.
 
 import type { Vec3 } from "../../kern2/protokoll.ts";
+import { gebiet, komma } from "../../sprache/sprache.ts";
 
 export type Achse = 0 | 1 | 2;
 export const ACHSEN_NAMEN = ["X", "Y", "Z"] as const;
@@ -126,7 +127,7 @@ export function teilSchritt(schritt: number, pxJeMm: number): number {
 export function cmText(v: number, schritt: number): string {
   const cm = v / 10;
   const stellen = schritt < 10 - 1e-9 ? 1 : 0;
-  const t = (Math.round(cm * 10 ** stellen) / 10 ** stellen).toLocaleString("de-DE", { minimumFractionDigits: stellen, maximumFractionDigits: stellen, useGrouping: false });
+  const t = (Math.round(cm * 10 ** stellen) / 10 ** stellen).toLocaleString(gebiet(), { minimumFractionDigits: stellen, maximumFractionDigits: stellen, useGrouping: false });
   return t.replace("-", "−") === "−0" ? "0" : t.replace("-", "−");
 }
 
@@ -272,4 +273,4 @@ export function linealTeilung(mmProPixel: number, minPx = LINEAL_MIN_PX): Lineal
 }
 
 // Zahl in cm mit fester Stellenzahl und Dezimalkomma (Prüfbilder; cmText oben wählt die Stellen aus dem Schritt)
-export const cmTextStellen = (mm: number, stellen: number) => (mm / 10).toFixed(stellen).replace(".", ",").replace(/^-0(,0+)?$/, "0");
+export const cmTextStellen = (mm: number, stellen: number) => komma((mm / 10).toFixed(stellen)).replace(/^-0(,0+)?$/, "0");

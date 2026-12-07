@@ -13,14 +13,15 @@ import { anordnungAktiv, reiterAktiv, reiterSetzen } from "./anordnung.ts";
 import { tasteFuer } from "./Befehlssuche.tsx";
 import { REITER, reiterInhalt } from "./leisten.ts";
 import { istGebaut, usePassend } from "./werkzeugzeile.tsx";
+import { tr } from "../../sprache/sprache.ts";
 
 const ueber = signal<string | null>(null); // überfahrenes Werkzeug (Id)
 
 const MODI: [AuswahlModus, string, string][] = [
-  ["koerper", "Körper", "1"],
-  ["flaeche", "Fläche", "2"],
-  ["kante", "Kante", "3"],
-  ["kurve", "Kurve", "4"],
+  ["koerper", tr("Körper"), "1"],
+  ["flaeche", tr("Fläche"), "2"],
+  ["kante", tr("Kante"), "3"],
+  ["kurve", tr("Kurve"), "4"],
 ];
 
 export function Reiter() {
@@ -28,13 +29,13 @@ export function Reiter() {
   const passend = usePassend();
   const alle = alleBefehle();
   return (
-    <nav class="w-reiter" role="tablist" aria-label="Werkzeuge" data-testid="werkzeug-reiter">
+    <nav class="w-reiter" role="tablist" aria-label={tr("Werkzeuge")} data-testid="werkzeug-reiter">
       {REITER.map((r) => {
         const treffer = passend ? reiterInhalt(r, alle, anordnungAktiv.value).some((a) => a.befehle.some((b) => passend.has(b.id))) : false;
         return (
           <button key={r.id} role="tab" aria-selected={r.id === aktuell} class={`w-reiter-knopf${r.id === aktuell ? " an" : ""}`} data-testid={`werkzeug-reiter-${r.id}`} onClick={() => reiterSetzen(r.id)}>
             {r.name}
-            {treffer && r.id !== aktuell && <span class="w-reiter-punkt" title="Passt zur Auswahl" />}
+            {treffer && r.id !== aktuell && <span class="w-reiter-punkt" title={tr("Passt zur Auswahl")} />}
           </button>
         );
       })}
@@ -51,7 +52,7 @@ function Werkzeugknopf({ b, passend }: { b: Befehl; passend: ReadonlySet<string>
       class={`w-bk${laufend ? " an" : ""}${gebaut ? "" : " bald"}${passend && !passend.has(b.id) ? " gedaempft" : ""}${passend?.has(b.id) ? " passt" : ""}`}
       data-testid={`band-${b.id}`}
       data-befehl={b.id}
-      title={`${b.name}${taste ? ` (${taste})` : ""} – ${b.beschreibung}${gebaut ? "" : " · kommt bald"}`}
+      title={`${b.name}${taste ? ` (${taste})` : ""} – ${b.beschreibung}${gebaut ? "" : tr(" · kommt bald")}`}
       aria-label={b.name}
       onPointerEnter={() => (ueber.value = b.id)}
       onPointerLeave={() => ueber.value === b.id && (ueber.value = null)}
@@ -65,9 +66,9 @@ function Werkzeugknopf({ b, passend }: { b: Befehl; passend: ReadonlySet<string>
 
 function AuswahlGruppe() {
   return (
-    <div class="w-bk-modi" role="toolbar" aria-label="Auswahl-Modus">
+    <div class="w-bk-modi" role="toolbar" aria-label={tr("Auswahl-Modus")}>
       {MODI.map(([m, name, taste]) => (
-        <button key={m} class={`w-modus${auswahlModus.value === m ? " an" : ""}`} data-testid={`modus-${m}`} onClick={() => (auswahlModus.value = m)} title={`${name} wählen (${taste})`}>
+        <button key={m} class={`w-modus${auswahlModus.value === m ? " an" : ""}`} data-testid={`modus-${m}`} onClick={() => (auswahlModus.value = m)} title={tr`${name} wählen (${taste})`}>
           {name} <span class="w-modus-taste">{taste}</span>
         </button>
       ))}
@@ -89,7 +90,7 @@ function Hilfe() {
           {a && f?.abgelehnt && <span class="w-hilfe-fehler">✕ {f.abgelehnt.grund}</span>}
         </>
       ) : (
-        <span class="w-hilfe-text leise">Ein Werkzeug überfahren zeigt hier, was es tut.</span>
+        <span class="w-hilfe-text leise">{tr("Ein Werkzeug überfahren zeigt hier, was es tut.")}</span>
       )}
     </div>
   );

@@ -19,6 +19,7 @@ import type { Vec3 } from "../kern2/protokoll.ts";
 import { plattform } from "../plattform.ts";
 import { vorgabenLesen, vorgabenMerken } from "../zustand/einstellungen.ts";
 import { befundZeile, berichtText, istPruefbar, KOLLISION_START, type KollisionsAuftrag, type KollisionsBefund, type KollisionsBericht, kollisionenSzene, zusammenfassung } from "./kollision-szene.ts";
+import { gebiet, tr } from "../sprache/sprache.ts";
 
 export const KOLLISION_BEFEHL = "messen.kollisionen";
 type Umfang = "alle" | "auswahl" | "rest";
@@ -33,13 +34,13 @@ interface Werte {
 }
 const SCHALTER = ["exakt", "gruppenAuslassen", "gesperrteAuslassen", "ausgeblendete"] as const;
 const SCHALTER_NAME: Record<(typeof SCHALTER)[number], string> = {
-  exakt: "Exakt mit dem Kern bestätigen",
-  gruppenAuslassen: "Teile einer Gruppe untereinander auslassen",
-  gesperrteAuslassen: "Gesperrte untereinander auslassen",
-  ausgeblendete: "Ausgeblendete mitprüfen",
+  exakt: tr("Exakt mit dem Kern bestätigen"),
+  gruppenAuslassen: tr("Teile einer Gruppe untereinander auslassen"),
+  gesperrteAuslassen: tr("Gesperrte untereinander auslassen"),
+  ausgeblendete: tr("Ausgeblendete mitprüfen"),
 };
 const LISTE_MAX = 9; // Zeilen der Befundliste rechts
-const zahl = (v: number) => (Math.round(v * 1000) / 1000 || 0).toLocaleString("de-DE", { maximumFractionDigits: 3 }); // ohne „-0“
+const zahl = (v: number) => (Math.round(v * 1000) / 1000 || 0).toLocaleString(gebiet(), { maximumFractionDigits: 3 }); // ohne „-0“
 
 function gemerkt(): Partial<Werte> {
   const g = vorgabenLesen(KOLLISION_BEFEHL);
@@ -72,7 +73,7 @@ async function kollisionenStarten(k: Kontext, w: Werte, gewaehlt: readonly strin
       const jetzt = Date.now();
       if (jetzt - zuletzt < 150) return;
       zuletzt = jetzt;
-      meldung.value = { text: `Kollisionen prüfen … ${Math.round(anteil * 100)} % · ${text}`, art: "info", fluechtig: true };
+      meldung.value = { text: tr`Kollisionen prüfen … ${Math.round(anteil * 100)} % · ${text}`, art: "info", fluechtig: true };
     },
   });
 }
@@ -101,19 +102,19 @@ export function befundLinien(befunde: readonly KollisionsBefund[]): HilfsLinie[]
 export function befundGruppe(befunde: readonly KollisionsBefund[], gewaehlt: number): WahlGruppe {
   const von = Math.max(0, Math.min(gewaehlt - Math.floor(LISTE_MAX / 2), befunde.length - LISTE_MAX));
   const optionen = befunde.slice(von, von + LISTE_MAX).map((b, i) => ({ wert: String(von + i), name: `${von + i + 1}. ${befundZeile(b)}`, an: von + i === gewaehlt }));
-  return { id: "befund", name: befunde.length > LISTE_MAX ? `Befunde ${von + 1}–${von + optionen.length} von ${befunde.length}` : `Befunde (${befunde.length})`, ort: "seite", abschnitt: "Ergebnis", liste: true, optionen };
+  return { id: "befund", name: befunde.length > LISTE_MAX ? tr`Befunde ${von + 1}–${von + optionen.length} von ${befunde.length}` : tr`Befunde (${befunde.length})`, ort: "seite", abschnitt: tr("Ergebnis"), liste: true, optionen };
 }
 
 /** Rechts unter der Liste: der gewählte Befund im Einzelnen und was geprüft wurde. */
 export function befundInfo(r: KollisionsBericht, gewaehlt: number): InfoZeile[] {
   const b = r.befunde[gewaehlt];
   const p = (v: Vec3) => `(${v.map((x) => zahl(x)).join("; ")})`;
-  const zeilen: InfoZeile[] = [{ name: "Gewählt", wert: `${gewaehlt + 1}. ${befundZeile(b)}` }];
+  const zeilen: InfoZeile[] = [{ name: tr("Gewählt"), wert: `${gewaehlt + 1}. ${befundZeile(b)}` }];
   if (b.art === "kollision") {
-    if (b.min && b.max) zeilen.push({ name: "Bereich", wert: `${p(b.min)} … ${p(b.max)}` });
-    zeilen.push({ name: "Tiefste Stelle", wert: `${p(b.von)} → ${p(b.nach)}` });
-  } else zeilen.push({ name: "Punktpaar", wert: `${p(b.von)} → ${p(b.nach)}` });
-  zeilen.push({ name: "Geprüft", wert: `${r.koerper} ${r.koerper === 1 ? "Teil" : "Teile"}, ${r.paare} ${r.paare === 1 ? "nahes Paar" : "nahe Paare"}${r.beruehrungen ? ` · ${r.beruehrungen} Berührung(en) ausgenommen` : ""}${r.exakt ? ` · ${r.exakt} exakt im Kern` : ""}` });
+    if (b.min && b.max) zeilen.push({ name: tr("Bereich"), wert: `${p(b.min)} … ${p(b.max)}` });
+    zeilen.push({ name: tr("Tiefste Stelle"), wert: `${p(b.von)} → ${p(b.nach)}` });
+  } else zeilen.push({ name: tr("Punktpaar"), wert: `${p(b.von)} → ${p(b.nach)}` });
+  zeilen.push({ name: tr("Geprüft"), wert: `${r.koerper} ${r.koerper === 1 ? tr("Teil") : tr("Teile")}, ${r.paare} ${r.paare === 1 ? tr("nahes Paar") : tr("nahe Paare")}${r.beruehrungen ? tr` · ${r.beruehrungen} Berührung(en) ausgenommen` : ""}${r.exakt ? tr` · ${r.exakt} exakt im Kern` : ""}` });
   return zeilen;
 }
 
@@ -147,7 +148,7 @@ async function kollisionen(k: Kontext): Promise<void> {
         case "werte": {
           const [m, t] = a.werte;
           if (!(Number.isFinite(m) && m >= 0 && Number.isFinite(t) && t >= 0)) {
-            k.ablehnen("Mindestabstand und Toleranz sind Zahlen ab 0 mm");
+            k.ablehnen(tr("Mindestabstand und Toleranz sind Zahlen ab 0 mm"));
             continue;
           }
           w.mindestabstand = m;
@@ -157,20 +158,20 @@ async function kollisionen(k: Kontext): Promise<void> {
         }
         case "wahl":
           if (a.gruppe === "umfang" && (a.wert === "alle" || a.wert === "auswahl" || a.wert === "rest")) {
-            if (a.wert === "auswahl" && gewaehlt.length < 2) k.ablehnen("Für „Auswahl untereinander“ erst mindestens zwei Teile wählen");
-            else if (a.wert === "rest" && gewaehlt.length < 1) k.ablehnen("Für „Auswahl gegen Rest“ erst Teile wählen");
+            if (a.wert === "auswahl" && gewaehlt.length < 2) k.ablehnen(tr("Für „Auswahl untereinander“ erst mindestens zwei Teile wählen"));
+            else if (a.wert === "rest" && gewaehlt.length < 1) k.ablehnen(tr("Für „Auswahl gegen Rest“ erst Teile wählen"));
             else w.umfang = a.wert;
-          } else k.ablehnen(`„${a.gruppe ?? ""}${a.gruppe ? "=" : ""}${a.wert}“ gibt es hier nicht`);
+          } else k.ablehnen(tr`„${a.gruppe ?? ""}${a.gruppe ? "=" : ""}${a.wert}“ gibt es hier nicht`);
           continue;
         case "feld":
           if ((SCHALTER as readonly string[]).includes(a.feld) && typeof a.wert === "boolean") w[a.feld as (typeof SCHALTER)[number]] = a.wert;
-          else k.ablehnen(`Feld „${a.feld}“ gibt es hier nicht`);
+          else k.ablehnen(tr`Feld „${a.feld}“ gibt es hier nicht`);
           continue;
         case "fertig":
           start = true;
           continue;
         default:
-          k.ablehnen("Enter startet die Prüfung");
+          k.ablehnen(tr("Enter startet die Prüfung"));
       }
     }
     if (k.quelle === "nutzer") {
@@ -182,7 +183,7 @@ async function kollisionen(k: Kontext): Promise<void> {
     }
 
     // ── Rechnen ──
-    meldung.value = { text: "Kollisionen prüfen …", art: "info" };
+    meldung.value = { text: tr("Kollisionen prüfen …"), art: "info" };
     const r = await kollisionenStarten(k, w, gewaehlt);
     const text = zusammenfassung(r);
     const kollisionenZahl = r.befunde.filter((b) => b.art === "kollision").length;
@@ -207,18 +208,18 @@ async function kollisionen(k: Kontext): Promise<void> {
       if (a.art === "punkt") {
         const o = a.punkt.objekt;
         const i = o ? r.befunde.findIndex((b) => b.a === o || b.b === o) : -1;
-        if (i < 0) k.ablehnen("Dieses Teil hat keinen Befund");
+        if (i < 0) k.ablehnen(tr("Dieses Teil hat keinen Befund"));
         else (nr = i), zeigen(true);
         continue;
       }
       if (a.art !== "wahl") {
-        k.ablehnen("n / Umschalt+n blättern, Enter beendet");
+        k.ablehnen(tr("n / Umschalt+n blättern, Enter beendet"));
         continue;
       }
       if (a.gruppe === "befund") {
         const i = Number(a.wert);
         if (Number.isInteger(i) && i >= 0 && i < r.befunde.length) (nr = i), zeigen(true);
-        else k.ablehnen(`Befund „${a.wert}“ gibt es nicht`);
+        else k.ablehnen(tr`Befund „${a.wert}“ gibt es nicht`);
         continue;
       }
       switch (a.wert) {
@@ -235,15 +236,15 @@ async function kollisionen(k: Kontext): Promise<void> {
           break;
         case "speichern": {
           const pfad = await plattform.speichern("Kollisionen.txt", new TextEncoder().encode(berichtText(r)), null);
-          meldung.value = { text: pfad ? `Bericht gespeichert: ${pfad}` : "Bericht nicht gespeichert", art: "info" };
+          meldung.value = { text: pfad ? tr`Bericht gespeichert: ${pfad}` : tr("Bericht nicht gespeichert"), art: "info" };
           break;
         }
         case "kopieren":
           try {
             await navigator.clipboard.writeText(berichtText(r));
-            meldung.value = { text: "Bericht in der Zwischenablage", art: "info" };
+            meldung.value = { text: tr("Bericht in der Zwischenablage"), art: "info" };
           } catch {
-            meldung.value = { text: "Zwischenablage nicht erreichbar – „Als Text speichern“ geht immer", art: "warnung" };
+            meldung.value = { text: tr("Zwischenablage nicht erreichbar – „Als Text speichern“ geht immer"), art: "warnung" };
           }
           break;
         case "neu":
@@ -253,7 +254,7 @@ async function kollisionen(k: Kontext): Promise<void> {
           vorschauAuswahl.value = null;
           break;
         default:
-          k.ablehnen(`Option „${a.wert}“ gibt es hier nicht`);
+          k.ablehnen(tr`Option „${a.wert}“ gibt es hier nicht`);
       }
     }
   }
@@ -261,49 +262,49 @@ async function kollisionen(k: Kontext): Promise<void> {
 
 function frage1(w: Werte, gewaehlt: number): Omit<Anforderung, "beantworten"> {
   const felder: Feld[] = [
-    { name: "Mindestabstand", id: "mindestabstand", einheit: "mm", wert: w.mindestabstand, min: 0, max: 1000, startwert: KOLLISION_START.mindestabstand },
-    { name: "Toleranz", id: "toleranz", einheit: "mm", wert: w.toleranz, min: 0, max: 100, startwert: KOLLISION_START.toleranz },
-    ...SCHALTER.map((s): Feld => ({ name: SCHALTER_NAME[s], id: s, art: "schalter", an: w[s], ort: "seite", abschnitt: "Prüfen" })),
+    { name: tr("Mindestabstand"), id: "mindestabstand", einheit: "mm", wert: w.mindestabstand, min: 0, max: 1000, startwert: KOLLISION_START.mindestabstand },
+    { name: tr("Toleranz"), id: "toleranz", einheit: "mm", wert: w.toleranz, min: 0, max: 100, startwert: KOLLISION_START.toleranz },
+    ...SCHALTER.map((s): Feld => ({ name: SCHALTER_NAME[s], id: s, art: "schalter", an: w[s], ort: "seite", abschnitt: tr("Prüfen") })),
   ];
   const opt = (wert: Umfang, name: string, gesperrt: boolean, hinweis: string) => ({ wert, name, an: w.umfang === wert, hinweis, ...(gesperrt && { gesperrt: true }) });
   const gruppen: WahlGruppe[] = [
     {
       id: "umfang",
-      name: "Umfang",
+      name: tr("Umfang"),
       taste: "u",
       optionen: [
-        opt("alle", "Alles gegen alles", false, "Jedes Teil gegen jedes"),
-        opt("auswahl", "Auswahl untereinander", gewaehlt < 2, "Nur die gewählten Teile gegeneinander"),
-        opt("rest", "Auswahl gegen Rest", gewaehlt < 1, "Die gewählten Teile gegen alle übrigen"),
+        opt("alle", tr("Alles gegen alles"), false, tr("Jedes Teil gegen jedes")),
+        opt("auswahl", tr("Auswahl untereinander"), gewaehlt < 2, tr("Nur die gewählten Teile gegeneinander")),
+        opt("rest", tr("Auswahl gegen Rest"), gewaehlt < 1, tr("Die gewählten Teile gegen alle übrigen")),
       ],
     },
   ];
   return {
-    hinweis: "Kollisionen prüfen: Mindestabstand und Berührtoleranz tippen, Umfang wählen (u) – Enter startet",
+    hinweis: tr("Kollisionen prüfen: Mindestabstand und Berührtoleranz tippen, Umfang wählen (u) – Enter startet"),
     punkt: false,
     felder,
     gruppen,
     fertigErlaubt: true,
     info: [
-      { wert: "Findet Durchdringungen und Stellen unter dem Mindestabstand; Berührungen bis zur Toleranz sind gewollt – mit einem Mindestabstand über der Toleranz sind auch sie zu nah" },
-      { name: "Mindestabstand", wert: w.mindestabstand > 0 ? `${zahl(w.mindestabstand)} mm` : "aus (nur Kollisionen)" },
+      { wert: tr("Findet Durchdringungen und Stellen unter dem Mindestabstand; Berührungen bis zur Toleranz sind gewollt – mit einem Mindestabstand über der Toleranz sind auch sie zu nah") },
+      { name: tr("Mindestabstand"), wert: w.mindestabstand > 0 ? `${zahl(w.mindestabstand)} mm` : tr("aus (nur Kollisionen)") },
     ],
   };
 }
 
 function frage2(r: KollisionsBericht, nr: number, text: string): Omit<Anforderung, "beantworten"> {
   return {
-    hinweis: `${text} – n/Umschalt+n blättern, Teil anklicken springt hin, Enter beendet`,
+    hinweis: tr`${text} – n/Umschalt+n blättern, Teil anklicken springt hin, Enter beendet`,
     punkt: true,
     felder: [],
     fertigErlaubt: true,
     wahl: [
-      { wert: "naechstes", name: "Nächstes", taste: "n" },
-      { wert: "voriges", name: "Voriges", taste: "Umschalt+n" },
-      { wert: "alle", name: "Alle zeigen", taste: "a" },
-      { wert: "speichern", name: "Als Text speichern …", taste: "t" },
-      { wert: "kopieren", name: "Text kopieren", taste: "k" },
-      { wert: "neu", name: "Neu prüfen", taste: "p" },
+      { wert: "naechstes", name: tr("Nächstes"), taste: "n" },
+      { wert: "voriges", name: tr("Voriges"), taste: "Umschalt+n" },
+      { wert: "alle", name: tr("Alle zeigen"), taste: "a" },
+      { wert: "speichern", name: tr("Als Text speichern …"), taste: "t" },
+      { wert: "kopieren", name: tr("Text kopieren"), taste: "k" },
+      { wert: "neu", name: tr("Neu prüfen"), taste: "p" },
     ],
     gruppen: [befundGruppe(r.befunde, nr)],
     info: befundInfo(r, nr),

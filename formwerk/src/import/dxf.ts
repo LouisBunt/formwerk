@@ -8,6 +8,7 @@
 // (0 = ohne → mm). Alles andere (TEXT, HATCH, DIMENSION …) wird gezählt und gemeldet, nicht still verworfen.
 
 import { bulgeBogen, kreisMitte, type Kurve2D, kurveGueltig, mitteBogen, type P2 } from "./kurven.ts";
+import { gebiet, tr } from "../sprache/sprache.ts";
 
 const fehler = (text: string) => Object.assign(new Error(text), { code: "ungueltige_eingabe" });
 
@@ -35,15 +36,15 @@ export const DXF_PUNKTE_MAX = 10_000_000;
 export const DXF_EINTRAEGE_MAX = 2_000_000;
 export const DXF_SPLINE_GRAD_MAX = 25;
 
-const zahlText = (n: number) => n.toLocaleString("de-DE", { maximumFractionDigits: 0 });
+const zahlText = (n: number) => n.toLocaleString(gebiet(), { maximumFractionDigits: 0 });
 function zuGross(wo: string, kurven: number, punkte: number | null): Error {
   const z = zahlText;
-  const was = punkte === null ? `mehr als ${z(DXF_KURVEN_MAX)} Kurven oder ${z(DXF_PUNKTE_MAX)} Punkte` : `${z(kurven)} Kurven mit ${z(punkte)} Punkten`;
-  return Object.assign(new Error(`„${wo}“ ist zu groß: Die Zeichnung ergäbe ${was} (ein Block, der mehrfach eingefügt ist, zählt jedes Mal). Formwerk liest höchstens ${z(DXF_KURVEN_MAX)} Kurven und ${z(DXF_PUNKTE_MAX)} Punkte aus einer Datei.`), { code: "zu_gross" });
+  const was = punkte === null ? tr`mehr als ${z(DXF_KURVEN_MAX)} Kurven oder ${z(DXF_PUNKTE_MAX)} Punkte` : tr`${z(kurven)} Kurven mit ${z(punkte)} Punkten`;
+  return Object.assign(new Error(tr`„${wo}“ ist zu groß: Die Zeichnung ergäbe ${was} (ein Block, der mehrfach eingefügt ist, zählt jedes Mal). Formwerk liest höchstens ${z(DXF_KURVEN_MAX)} Kurven und ${z(DXF_PUNKTE_MAX)} Punkte aus einer Datei.`), { code: "zu_gross" });
 }
 function zuVieleEintraege(wo: string, eintraege: number): Error {
   const z = zahlText;
-  return Object.assign(new Error(`„${wo}“ ist zu groß: Die Zeichnung hätte ${z(eintraege)} Einträge (ein Block, der mehrfach eingefügt ist, zählt jedes Mal – auch wenn er nichts zeichnet). Formwerk geht höchstens ${z(DXF_EINTRAEGE_MAX)} Einträge einer Datei durch.`), { code: "zu_gross" });
+  return Object.assign(new Error(tr`„${wo}“ ist zu groß: Die Zeichnung hätte ${z(eintraege)} Einträge (ein Block, der mehrfach eingefügt ist, zählt jedes Mal – auch wenn er nichts zeichnet). Formwerk geht höchstens ${z(DXF_EINTRAEGE_MAX)} Einträge einer Datei durch.`), { code: "zu_gross" });
 }
 
 // $INSUNITS → mm (0 = ohne Einheit: null, der Import nimmt dann mm)
@@ -66,7 +67,7 @@ function paareLesen(text: string): Paar[] {
     const c = z[i].trim();
     if (c === "" && i === z.length - 2) break;
     const code = Number(c);
-    if (!Number.isInteger(code)) throw fehler(`DXF: Zeile ${i + 1}: Gruppencode „${c.slice(0, 20)}“ ist keine Zahl (Binär-DXF wird nicht unterstützt)`);
+    if (!Number.isInteger(code)) throw fehler(tr`DXF: Zeile ${i + 1}: Gruppencode „${c.slice(0, 20)}“ ist keine Zahl (Binär-DXF wird nicht unterstützt)`);
     aus.push([code, z[i + 1].trim()]);
   }
   return aus;
@@ -264,7 +265,7 @@ export function dxfLesen(textDaten: string, wo = "DXF"): DxfErgebnis {
     }
   }
   const ent = abschnitte.get("ENTITIES");
-  if (!ent) throw fehler(`„${wo}“: kein ENTITIES-Abschnitt – keine DXF-Zeichnung`);
+  if (!ent) throw fehler(tr`„${wo}“: kein ENTITIES-Abschnitt – keine DXF-Zeichnung`);
   let mm: number | null = null;
   const kopf = abschnitte.get("HEADER");
   if (kopf) {
@@ -384,7 +385,7 @@ export function dxfLesen(textDaten: string, wo = "DXF"): DxfErgebnis {
       }
       case "POLYLINE": {
         const flags = wert(e, 70);
-        if (flags & (16 | 64)) return nichts(flags & 64 ? "POLYLINE (Polyface-Netz)" : "POLYLINE (Polygon-Netz)");
+        if (flags & (16 | 64)) return nichts(flags & 64 ? tr("POLYLINE (Polyface-Netz)") : tr("POLYLINE (Polygon-Netz)"));
         const punkte: { p: P2; bulge: number }[] = [];
         let v: { p: P2; bulge: number } | null = null;
         for (const [c, w] of e.p) {
@@ -412,8 +413,8 @@ export function dxfLesen(textDaten: string, wo = "DXF"): DxfErgebnis {
         const zu = (wert(e, 70) & 1) === 1;
         if (fit.length >= 2) return nur([{ art: "spline", punkte: zu && (fit[0][0] !== fit[fit.length - 1][0] || fit[0][1] !== fit[fit.length - 1][1]) ? [...fit, fit[0]] : fit }]);
         const grad = wert(e, 71, 3);
-        if (ctrl.length < 2 || knoten.length !== ctrl.length + grad + 1) return nichts("SPLINE (unvollständig)");
-        if (grad > DXF_SPLINE_GRAD_MAX) return nichts(`SPLINE (Grad über ${DXF_SPLINE_GRAD_MAX})`);
+        if (ctrl.length < 2 || knoten.length !== ctrl.length + grad + 1) return nichts(tr("SPLINE (unvollständig)"));
+        if (grad > DXF_SPLINE_GRAD_MAX) return nichts(tr`SPLINE (Grad über ${DXF_SPLINE_GRAD_MAX})`);
         if (grad === 1) return nur([{ art: "polylinie", punkte: ctrl, geschlossen: zu }]);
         const t0 = knoten[grad], t1 = knoten[ctrl.length];
         const n = Math.min(2000, Math.max(16, ctrl.length * 8));
@@ -455,7 +456,7 @@ export function dxfLesen(textDaten: string, wo = "DXF"): DxfErgebnis {
       if (e.typ === "INSERT") {
         const { b, o, t } = gelesen(e, einfuegungLesen);
         if (!b || tiefe >= 8) {
-          weg(b ? "INSERT (zu tief verschachtelt)" : "INSERT (Block fehlt)");
+          weg(b ? tr("INSERT (zu tief verschachtelt)") : tr("INSERT (Block fehlt)"));
           continue;
         }
         const m = nach(nach(m0, o), t);
@@ -475,8 +476,8 @@ export function dxfLesen(textDaten: string, wo = "DXF"): DxfErgebnis {
     }
   };
   zeichnen(liste, EINS, 0);
-  if (splineGenaehert) warnungen.push(`${splineGenaehert} Splines ohne Fit-Punkte als Interpolation durch dichte Punkte übernommen`);
-  if (uebersprungen.size) warnungen.push(`übersprungen: ${[...uebersprungen].map(([t, n]) => `${n}× ${t}`).join(", ")}`);
-  if (!kurven.length) throw fehler(`„${wo}“ enthält keine Kurven${uebersprungen.size ? ` (nur ${[...uebersprungen.keys()].join(", ")})` : ""}`);
+  if (splineGenaehert) warnungen.push(tr`${splineGenaehert} Splines ohne Fit-Punkte als Interpolation durch dichte Punkte übernommen`);
+  if (uebersprungen.size) warnungen.push(tr`übersprungen: ${[...uebersprungen].map(([t, n]) => `${n}× ${t}`).join(", ")}`);
+  if (!kurven.length) throw fehler(tr`„${wo}“ enthält keine Kurven${uebersprungen.size ? tr` (nur ${[...uebersprungen.keys()].join(", ")})` : ""}`);
   return { kurven, mmJeEinheit: mm, warnungen };
 }

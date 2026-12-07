@@ -18,6 +18,7 @@ import { griffSichtbar, schnittEbene } from "../ansicht/schnitt.ts";
 import { kameraTakt } from "../hilfen.ts";
 import { auswahlModus, zustand } from "../zustand.ts";
 import { auswahlHuelle, istMassTeil } from "./masshuelle.ts";
+import { tr } from "../../sprache/sprache.ts";
 
 const VERSATZ = 8; // px nach außen
 
@@ -100,9 +101,9 @@ export function Masse({ ansicht }: { ansicht: RefObject<HTMLElement | null> }) {
   const abbildung = ids.length === 1 ? abbildungVon(z.szene, ids[0]) : null;
   const was = (achse: MassAchse) => {
     const o = z.szene.objekte.get(ids[0]);
-    if (o?.art === "netz") return "skaliert gleichmäßig";
-    if (abbildung?.[achse]) return `ändert das Maß „${abbildung[achse]!.param}“`; // Regel 1 (werkzeuge/masse.ts): das Teil bleibt über seine Maße änderbar
-    return "ebene Wände versetzen (macht flach), sonst gleichmäßig skalieren";
+    if (o?.art === "netz") return tr("skaliert gleichmäßig");
+    if (abbildung?.[achse]) return tr`ändert das Maß „${abbildung[achse]!.param}“`; // Regel 1 (werkzeuge/masse.ts): das Teil bleibt über seine Maße änderbar
+    return tr("ebene Wände versetzen (macht flach), sonst gleichmäßig skalieren");
   };
   const uebernehmen = (achse: MassAchse, alt: boolean) => {
     const w = zahlLesen(text);
@@ -141,7 +142,7 @@ export function Masse({ ansicht }: { ansicht: RefObject<HTMLElement | null> }) {
                 }
               }}
             />
-            <span class="mass-was">{MASS_NAMEN[e.achse]}: {was(e.achse)}{e.achse !== "z" ? " · Alt+Enter: links/vorn bleibt" : " · wächst nach oben"}</span>
+            <span class="mass-was">{MASS_NAMEN[e.achse]}: {was(e.achse)}{e.achse !== "z" ? tr(" · Alt+Enter: links/vorn bleibt") : tr(" · wächst nach oben")}</span>
           </div>
         ) : (
           <button
@@ -150,7 +151,7 @@ export function Masse({ ansicht }: { ansicht: RefObject<HTMLElement | null> }) {
             class="mass-etikett"
             data-testid={`mass-${e.achse}`}
             style={{ left: `${e.mitte.x}px`, top: `${e.mitte.y}px` }}
-            title={nurAnzeige ? "Mehrere Objekte – nur Anzeige" : `${MASS_NAMEN[e.achse]} ändern`}
+            title={nurAnzeige ? tr("Mehrere Objekte – nur Anzeige") : tr`${MASS_NAMEN[e.achse]} ändern`}
             disabled={nurAnzeige}
             onClick={() => {
               setText(mmText(e.wert));

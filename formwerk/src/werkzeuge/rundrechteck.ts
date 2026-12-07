@@ -9,6 +9,7 @@
 
 import { type Ebene, type Handle, type Info, KernFehler, type KernV2, type KoerperErgebnis, type KurvenDef, type Tag } from "../kern2/protokoll.ts";
 import { ausEbene, einheit, kreuz, laenge, mal, minus, punkt } from "./mathe.ts";
+import { tr } from "../sprache/sprache.ts";
 
 export type P2 = [number, number];
 export interface Rundrechteck {
@@ -27,11 +28,11 @@ const fehler = (text: string) => new KernFehler({ code: "ungueltige_eingabe", te
 
 // Grund, warum das Rundrechteck nicht geht – oder null
 export function rundrechteckPruefen(r: Rundrechteck): string | null {
-  if (![r.breite, r.tiefe, r.radius, ...r.mitte].every(Number.isFinite)) return "Rundrechteck: Maße müssen endliche Zahlen sein";
-  if (!(r.breite > 0 && r.tiefe > 0)) return "Rundrechteck: Breite und Tiefe müssen größer als 0 sein";
-  if (r.radius < 0) return "Rundrechteck: der Eckradius darf nicht negativ sein";
+  if (![r.breite, r.tiefe, r.radius, ...r.mitte].every(Number.isFinite)) return tr("Rundrechteck: Maße müssen endliche Zahlen sein");
+  if (!(r.breite > 0 && r.tiefe > 0)) return tr("Rundrechteck: Breite und Tiefe müssen größer als 0 sein");
+  if (r.radius < 0) return tr("Rundrechteck: der Eckradius darf nicht negativ sein");
   const halb = Math.min(r.breite, r.tiefe) / 2;
-  if (r.radius > halb * (1 + TOL)) return `Rundrechteck: Eckradius ${r.radius} ist größer als die halbe kürzere Seite (${halb})`;
+  if (r.radius > halb * (1 + TOL)) return tr`Rundrechteck: Eckradius ${r.radius} ist größer als die halbe kürzere Seite (${halb})`;
   return null;
 }
 
@@ -108,8 +109,8 @@ export interface RundBau {
 // Rundquader: Rundrechteck in der Ebene, längs der Normale um `hoehe` hochgezogen. Ein Körper, Volumen
 // rundrechteckFlaeche · |hoehe|.
 export async function rundquaderBauen(kern: KernV2, w: RundquaderDef, o: RundBau = {}): Promise<{ handle: Handle; zwischen: Handle[] }> {
-  if (!Number.isFinite(w.hoehe) || Math.abs(w.hoehe) < 1e-6) throw fehler("Rundquader: die Höhe darf nicht 0 sein");
-  if (!(laenge(w.ebene.normale) > 0.5 && laenge(kreuz(w.ebene.normale, w.ebene.xRichtung)) > 1e-6)) throw fehler("Rundquader: die Ebene braucht Normale und X-Richtung");
+  if (!Number.isFinite(w.hoehe) || Math.abs(w.hoehe) < 1e-6) throw fehler(tr("Rundquader: die Höhe darf nicht 0 sein"));
+  if (!(laenge(w.ebene.normale) > 0.5 && laenge(kreuz(w.ebene.normale, w.ebene.xRichtung)) > 1e-6)) throw fehler(tr("Rundquader: die Ebene braucht Normale und X-Richtung"));
   const opt = { signal: o.signal };
   const zwischen: Handle[] = [];
   const neu = (h: Handle) => {
@@ -131,7 +132,7 @@ export async function rundquaderBauen(kern: KernV2, w: RundquaderDef, o: RundBau
     const ebene = { ursprung: w.ebene.ursprung, normale: n, xRichtung: einheit(minus(w.ebene.xRichtung, mal(n, punkt(w.ebene.xRichtung, n)))) };
     const r = (await kern.anfrage("regionen", { ebene, kurven }, opt)).regionen;
     for (const h of r) zwischen.push(neu(h));
-    if (r.length !== 1) throw new KernFehler({ code: "geometrie_fehlgeschlagen", text: `Rundrechteck ergab ${r.length} Bereiche statt einem` });
+    if (r.length !== 1) throw new KernFehler({ code: "geometrie_fehlgeschlagen", text: tr`Rundrechteck ergab ${r.length} Bereiche statt einem` });
     profil = r[0];
   }
   const k = await kern.anfrage("hochziehen", { profil, hoehe: w.hoehe, richtung: einheit(w.ebene.normale) }, opt);
@@ -159,14 +160,14 @@ export interface EbenenKante extends RundBau {
 
 async function inEbene(kern: KernV2, koerper: Handle, o: EbenenKante): Promise<Tag[]> {
   const kanten = kantenInEbene(await kern.anfrage("info", { handle: koerper }, { signal: o.signal }), o.ebene, o.hoehe ?? 0);
-  if (!kanten.length) throw fehler("Keine Kanten in dieser Ebene");
+  if (!kanten.length) throw fehler(tr("Keine Kanten in dieser Ebene"));
   return kanten;
 }
 
 // FU: alle Kanten der Ebene um `breite` fasen
 export async function ebenenFase(kern: KernV2, koerper: Handle, breite: number, o: EbenenKante): Promise<KoerperErgebnis> {
   if (o.seitenHoehe !== undefined && !faseErlaubt(o.seitenHoehe, breite))
-    throw fehler(`Die Fase passt nicht: Seitenfläche ${o.seitenHoehe} mm < Fase ${breite} + ${UEBERSTANDSREGEL} mm (Überstandsregel)`);
+    throw fehler(tr`Die Fase passt nicht: Seitenfläche ${o.seitenHoehe} mm < Fase ${breite} + ${UEBERSTANDSREGEL} mm (Überstandsregel)`);
   const kanten = await inEbene(kern, koerper, o);
   const r = await kern.anfrage("fase", { koerper, kanten, breite }, { signal: o.signal });
   o.belegen?.(r.koerper);

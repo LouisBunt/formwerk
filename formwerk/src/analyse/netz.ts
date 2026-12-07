@@ -1,13 +1,51 @@
 // Reine Netz-Auswertungen (Oberfläche, Worker und Tests nutzen sie gleichermaßen).
 
+import { kantenTabelle, schweissSperre } from "../netz/netz.ts";
+
 // Facetten-Eckpunkte verschmelzen: OpenCascade liefert je Fläche eigene Punkte (wegen der Normalen),
 // für Prüfungen und 3MF braucht es ein zusammenhängendes Netz mit geteilten Eckpunkten.
+//
+// Aufgetrennte Kanten bleiben getrennt: „Netz reparieren“ trennt Kanten mit mehr als zwei Flächen auf, indem es Punkte
+// verdoppelt (bitgleiche Kopien, netz/reparatur.ts kantenAuftrennen). Legt das Raster-Schweißen eine Kante mit mehr als
+// zwei Dreiecken an, gilt dieselbe Regel wie beim Aufbereiten (netz/netz.ts aufbereiten, schweissSperre): Punkte, deren
+// Fächer schon in der Eingabe dicht ist, bleiben eigene Punkte. Sonst meldete die Geschlossenheit ein repariertes Teil
+// als offen, und 3MF/OBJ/PLY/AMF schrieben die Mehrfachkante zurück in die Datei. Eine Suppe ohne gemeinsame Punkte
+// und eine Körper-Tessellierung (je Fläche eigene Punkte, Fächer offen) werden wie bisher ganz verschweißt; ohne
+// Mehrfachkante kostet die Prüfung nur eine Kanten-Tabelle.
 export function verschweissen(vertices: ArrayLike<number>, triangles: ArrayLike<number>, raster = 1e-5) {
+  const voll = rasterSchweissen(vertices, triangles, raster, null);
+  if (!mehrfachKante(voll.dreiecke)) return { punkte: voll.punkte, dreiecke: voll.dreiecke };
+  // Gleiche Rasterzelle = gleicher Vertreter, dann bitgleich wie in netz.ts
+  const lage = new Float64Array(vertices.length);
+  for (let i = 0; i < voll.neu.length; i++) {
+    const j = voll.neu[i];
+    lage[i * 3] = voll.punkte[j * 3];
+    lage[i * 3 + 1] = voll.punkte[j * 3 + 1];
+    lage[i * 3 + 2] = voll.punkte[j * 3 + 2];
+  }
+  const sperre = schweissSperre(lage, triangles);
+  const { punkte, dreiecke } = sperre ? rasterSchweissen(vertices, triangles, raster, sperre) : voll;
+  return { punkte, dreiecke };
+}
+
+function mehrfachKante(dreiecke: number[]): boolean {
+  const k = kantenTabelle(Uint32Array.from(dreiecke));
+  for (const h of k.belegt) if (k.anzahl[h] > 2) return true;
+  return false;
+}
+
+// sperre: je Eingabepunkt 1 = nicht verschweißen (eigener Punkt), null = alle auf dem Raster verschweißen
+function rasterSchweissen(vertices: ArrayLike<number>, triangles: ArrayLike<number>, raster: number, sperre: Uint8Array | null) {
   const index = new Map<string, number>();
   const punkte: number[] = [];
   const neu = new Uint32Array(vertices.length / 3);
   for (let i = 0; i < neu.length; i++) {
     const x = vertices[i * 3], y = vertices[i * 3 + 1], z = vertices[i * 3 + 2];
+    if (sperre?.[i]) {
+      neu[i] = punkte.length / 3;
+      punkte.push(x, y, z);
+      continue;
+    }
     const schluessel = `${Math.round(x / raster)},${Math.round(y / raster)},${Math.round(z / raster)}`;
     let j = index.get(schluessel);
     if (j === undefined) {
@@ -22,7 +60,7 @@ export function verschweissen(vertices: ArrayLike<number>, triangles: ArrayLike<
     const a = neu[triangles[t]], b = neu[triangles[t + 1]], c = neu[triangles[t + 2]];
     if (a !== b && b !== c && a !== c) dreiecke.push(a, b, c); // entartete Dreiecke weglassen
   }
-  return { punkte, dreiecke };
+  return { punkte, dreiecke, neu };
 }
 
 // „Geschlossener Körper“: jede Kante genau zweimal, gegenläufig – sonst weiß der Slicer nicht, was innen ist

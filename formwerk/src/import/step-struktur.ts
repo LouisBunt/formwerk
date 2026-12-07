@@ -11,6 +11,7 @@
 // beim Zugriff (46 MB Druckkopf: ≈ 2 Mio. Entitäten, davon wenige Tausend gebraucht).
 
 import type { Matrix4, Vec3 } from "../kern2/protokoll.ts";
+import { tr } from "../sprache/sprache.ts";
 
 export interface StepInstanz {
   definition: number; // Entitätsnummer des Solids (MANIFOLD_SOLID_BREP …) – gleiche Nummer = gleiche Geometrie
@@ -79,7 +80,7 @@ class Datei {
           const d = t.charCodeAt(j);
           if (d < NULL0 || d > NEUN) break;
           id = id * 10 + d - NULL0;
-          if (id > idMax) throw new ZuViel("Entitätsnummer");
+          if (id > idMax) throw new ZuViel(tr("Entitätsnummer"));
           j++;
         }
         while (j < n && t.charCodeAt(j) !== 61 /* = */) j++;
@@ -203,7 +204,7 @@ class Leser {
     const c = this.zeichen();
     if (c === 40) {
       this.i++;
-      if (++this.tiefe > TIEFE_MAX) throw new ZuViel("Klammertiefe");
+      if (++this.tiefe > TIEFE_MAX) throw new ZuViel(tr("Klammertiefe"));
       const liste: Wert[] = [];
       for (;;) {
         this.leer();
@@ -261,7 +262,7 @@ class Leser {
     }
     if (istName(c)) {
       const typ = this.name();
-      if (++this.tiefe > TIEFE_MAX) throw new ZuViel("Klammertiefe");
+      if (++this.tiefe > TIEFE_MAX) throw new ZuViel(tr("Klammertiefe"));
       const w = this.wert();
       this.tiefe--;
       return { typ, werte: Array.isArray(w) ? w : [w] };
@@ -437,7 +438,7 @@ function strukturLesen(daten: Uint8Array, grenze: number): StepStruktur | null {
   // (so schreiben manche Programme gespiegelte oder skalierte Instanzen, mit anderer Feldfolge) liest diese Funktion
   // nicht: dann gibt es keine Struktur – der Kern liest solche Dateien flach richtig.
   const lage = (a: number, f: number): Matrix4 => {
-    if (d.typ(a).startsWith("CARTESIAN_TRANSFORMATION_OPERATOR") || d.teile(a).has("CARTESIAN_TRANSFORMATION_OPERATOR_3D")) throw new ZuViel("Transformation statt Lage");
+    if (d.typ(a).startsWith("CARTESIAN_TRANSFORMATION_OPERATOR") || d.teile(a).has("CARTESIAN_TRANSFORMATION_OPERATOR_3D")) throw new ZuViel(tr("Transformation statt Lage"));
     const w = d.werte(a);
     const p = d.werte(ref(w[1]));
     const xyz = Array.isArray(p[1]) ? (p[1] as Wert[]).map((x) => zahl(x)) : [0, 0, 0];
@@ -575,7 +576,7 @@ function strukturLesen(daten: Uint8Array, grenze: number): StepStruktur | null {
   let besuche = 0;
   const besuchMax = 4 * grenze + 100_000;
   const besuch = () => {
-    if (++besuche > besuchMax) throw new ZuViel("Baugruppen-Verweise");
+    if (++besuche > besuchMax) throw new ZuViel(tr("Baugruppen-Verweise"));
   };
   const wegProdukte = new Set<number>(), wegReps = new Set<number>();
   // Items einer Darstellung: Solids und MAPPED_ITEM (Unterdarstellung mit Lage)

@@ -18,6 +18,7 @@ import { type Art, type Handle, KernFehler, type FehlerCode, type KernV2 } from 
 import { ANFRAGE_HANDLES, ERGEBNIS_HANDLES, handlesIn, istHandle } from "../kern2/umschreiben.ts";
 import { type TeilCache, type Werkzeug, werkzeugBauen, werkzeugSchluessel } from "../werkzeuge/werkzeugbau.ts";
 import { kurzText } from "./daten.ts";
+import { tr } from "../sprache/sprache.ts";
 
 export const GRENZEN = {
   teile: 256, // Teile im Ergebnis eines Baus
@@ -31,7 +32,7 @@ export const GRENZEN = {
 
 const ERLAUBT: ReadonlySet<string> = new Set<Art>([
   "primitiv", "kurve", "regionen", "hochziehen", "boolean", "rundung", "fase", "einbacken", "info", "huelle", "messen",
-  "tessellieren", "drehen", "flaechenVersetzen", "schale", "freigeben", "status",
+  "tessellieren", "drehen", "flaechenVersetzen", "schale", "loft", "teilen", "sweep", "entformen", "projektion2d", "gewinde", "freigeben", "status",
 ]);
 
 // Anfragen des Plugins, die der Vermittler selbst beantwortet (keine Kern-Arten)
@@ -57,9 +58,9 @@ function werkzeugLesen(roh: unknown): Werkzeug {
   const r = WerkzeugSchema.safeParse(roh);
   if (r.success) return r.data as Werkzeug;
   const art = roh !== null && typeof roh === "object" ? (roh as Feld).art : undefined;
-  if (typeof art !== "string" || !(WERKZEUG_ARTEN as readonly string[]).includes(art)) throw fehler("ungueltige_eingabe", `Werkzeug: art ist eins von ${WERKZEUG_ARTEN.join(", ")}.`);
+  if (typeof art !== "string" || !(WERKZEUG_ARTEN as readonly string[]).includes(art)) throw fehler("ungueltige_eingabe", tr`Werkzeug: art ist eins von ${WERKZEUG_ARTEN.join(", ")}.`);
   const i = r.error.issues[0];
-  throw fehler("ungueltige_eingabe", `Werkzeug „${art}“: ${i?.path.join(".") || "Daten"} – ${i?.message ?? "ungültig"}.`);
+  throw fehler("ungueltige_eingabe", tr`Werkzeug „${art}“: ${i?.path.join(".") || tr("Daten")} – ${i?.message ?? tr("ungültig")}.`);
 }
 
 export interface VermittlerOptionen {
@@ -81,7 +82,7 @@ function datenPruefen(wert: unknown, g: typeof GRENZEN): number {
   let knoten = 0;
   let bytes = 0;
   const gehe = (w: unknown, tiefe: number): void => {
-    if (++knoten > g.knoten) throw fehler("ungueltige_eingabe", "Die Anfrage ist zu groß.", { grenze: "knoten" });
+    if (++knoten > g.knoten) throw fehler("ungueltige_eingabe", tr("Die Anfrage ist zu groß."), { grenze: "knoten" });
     switch (typeof w) {
       case "number": case "boolean": case "undefined":
         bytes += 8;
@@ -92,29 +93,29 @@ function datenPruefen(wert: unknown, g: typeof GRENZEN): number {
       case "object":
         break;
       default:
-        throw fehler("ungueltige_eingabe", `Die Anfrage enthält etwas, das keine Daten sind (${typeof w}).`);
+        throw fehler("ungueltige_eingabe", tr`Die Anfrage enthält etwas, das keine Daten sind (${typeof w}).`);
     }
     if (w === null) return;
-    if (tiefe > g.tiefe) throw fehler("ungueltige_eingabe", "Die Anfrage ist zu tief verschachtelt.", { grenze: "tiefe" });
+    if (tiefe > g.tiefe) throw fehler("ungueltige_eingabe", tr("Die Anfrage ist zu tief verschachtelt."), { grenze: "tiefe" });
     if (ArrayBuffer.isView(w)) {
-      if (w instanceof DataView) throw fehler("ungueltige_eingabe", "Die Anfrage enthält etwas, das keine Daten sind (DataView).");
+      if (w instanceof DataView) throw fehler("ungueltige_eingabe", tr("Die Anfrage enthält etwas, das keine Daten sind (DataView)."));
       bytes += w.byteLength;
     } else if (Array.isArray(w)) {
       knoten += w.length; // auch Lücken zählen: Array(1e9) ist klein, aber teuer zu durchlaufen
-      if (knoten > g.knoten) throw fehler("ungueltige_eingabe", "Die Anfrage ist zu groß.", { grenze: "knoten" });
+      if (knoten > g.knoten) throw fehler("ungueltige_eingabe", tr("Die Anfrage ist zu groß."), { grenze: "knoten" });
       for (const x of w) gehe(x, tiefe + 1);
     } else {
       const p = Object.getPrototypeOf(w);
-      if (p !== Object.prototype && p !== null) throw fehler("ungueltige_eingabe", "Die Anfrage enthält etwas, das keine Daten sind.");
+      if (p !== Object.prototype && p !== null) throw fehler("ungueltige_eingabe", tr("Die Anfrage enthält etwas, das keine Daten sind."));
       for (const [k, x] of Object.entries(w as Feld)) {
         bytes += 2 * k.length;
         gehe(x, tiefe + 1);
       }
     }
-    if (bytes > g.bytes) throw fehler("ungueltige_eingabe", "Die Anfrage ist zu groß.", { grenze: "bytes" });
+    if (bytes > g.bytes) throw fehler("ungueltige_eingabe", tr("Die Anfrage ist zu groß."), { grenze: "bytes" });
   };
   gehe(wert, 0);
-  if (bytes > g.bytes) throw fehler("ungueltige_eingabe", "Die Anfrage ist zu groß.", { grenze: "bytes" });
+  if (bytes > g.bytes) throw fehler("ungueltige_eingabe", tr("Die Anfrage ist zu groß."), { grenze: "bytes" });
   return bytes;
 }
 
@@ -158,13 +159,13 @@ export class Vermittler {
 
   /** Eine Anfrage des Plugins. `art` und `daten` sind ungeprüft. Fehler sind immer KernFehler. */
   async anfrage(art: unknown, daten: unknown): Promise<unknown> {
-    if (this.zu) throw fehler("abgebrochen", "Der Bau ist beendet.");
+    if (this.zu) throw fehler("abgebrochen", tr("Der Bau ist beendet."));
     const sonder = typeof art === "string" && SONDER.has(art);
-    if (typeof art !== "string" || (!ERLAUBT.has(art) && !sonder)) throw fehler("nicht_unterstuetzt", `Die Anfrage „${kurzText(art, 40)}“ steht Plugins nicht offen.`);
-    if (++this.zahl > this.grenzen.anfragen) throw fehler("ungueltige_eingabe", "Das Plugin stellt zu viele Anfragen an den Kern.", { grenze: "anfragen" });
-    if (this.offen >= this.grenzen.gleichzeitig) throw fehler("ungueltige_eingabe", "Das Plugin stellt zu viele Anfragen gleichzeitig.", { grenze: "gleichzeitig" });
+    if (typeof art !== "string" || (!ERLAUBT.has(art) && !sonder)) throw fehler("nicht_unterstuetzt", tr`Die Anfrage „${kurzText(art, 40)}“ steht Plugins nicht offen.`);
+    if (++this.zahl > this.grenzen.anfragen) throw fehler("ungueltige_eingabe", tr("Das Plugin stellt zu viele Anfragen an den Kern."), { grenze: "anfragen" });
+    if (this.offen >= this.grenzen.gleichzeitig) throw fehler("ungueltige_eingabe", tr("Das Plugin stellt zu viele Anfragen gleichzeitig."), { grenze: "gleichzeitig" });
     if (daten === undefined || daten === null) daten = {};
-    if (typeof daten !== "object" || Array.isArray(daten) || ArrayBuffer.isView(daten)) throw fehler("ungueltige_eingabe", "Die Anfrage braucht ein Objekt mit Daten.");
+    if (typeof daten !== "object" || Array.isArray(daten) || ArrayBuffer.isView(daten)) throw fehler("ungueltige_eingabe", tr("Die Anfrage braucht ein Objekt mit Daten."));
     datenPruefen(daten, this.grenzen);
     if (sonder) {
       // werkzeug zählt über seine eigenen Kern-Anfragen; die Cache-Anfragen zählen hier mit (sonst warteten beliebig
@@ -202,7 +203,7 @@ export class Vermittler {
       const zuViel = !this.zu && this.eigen.size + this.geliehen.size + neu.length > this.grenzen.handles;
       if (this.zu || zuViel) {
         await this.kern.anfrage("freigeben", { handles: neu }).catch(() => {});
-        throw zuViel ? fehler("ungueltige_eingabe", "Das Plugin hält zu viele Körper gleichzeitig.", { grenze: "handles" }) : fehler("abgebrochen", "Der Bau ist beendet.");
+        throw zuViel ? fehler("ungueltige_eingabe", tr("Das Plugin hält zu viele Körper gleichzeitig."), { grenze: "handles" }) : fehler("abgebrochen", tr("Der Bau ist beendet."));
       }
       for (const h of neu) {
         this.eigen.add(h);
@@ -221,7 +222,7 @@ export class Vermittler {
    * Teil-Cache) bleiben beim Cache; dasselbe Handle darf mehrfach vorkommen (eine Serie teilt sich einen Körper).
    */
   uebernehmen(handles: readonly Handle[]): Handle[] {
-    for (const h of handles) if (!this.eigen.has(h) && !this.geliehen.has(h)) throw fehler("nicht_gefunden", "Das Ergebnis nennt einen Körper, der nicht aus diesem Bau stammt.");
+    for (const h of handles) if (!this.eigen.has(h) && !this.geliehen.has(h)) throw fehler("nicht_gefunden", tr("Das Ergebnis nennt einen Körper, der nicht aus diesem Bau stammt."));
     for (const h of handles) this.eigen.delete(h);
     return [...handles];
   }
@@ -232,7 +233,7 @@ export class Vermittler {
     this.zu = true;
     this.abbruch.abort();
     // Teile, die das Plugin für den Cache bauen wollte, kommen nicht mehr – der Cache vergisst den Eintrag
-    for (const b of this.bauten.values()) b.nein(fehler("abgebrochen", "Der Bau ist beendet."));
+    for (const b of this.bauten.values()) b.nein(fehler("abgebrochen", tr("Der Bau ist beendet.")));
     this.bauten.clear();
     const rest = [...this.eigen];
     this.eigen.clear();
@@ -242,23 +243,23 @@ export class Vermittler {
   // ── Anfragen ohne Kern-Art (werkzeug, Teil-Cache) ──
 
   private nachEnde(): void {
-    if (this.zu) throw fehler("abgebrochen", "Der Bau ist beendet.");
+    if (this.zu) throw fehler("abgebrochen", tr("Der Bau ist beendet."));
   }
 
   private cacheNoetig(): TeilCache {
-    if (!this.cache) throw fehler("nicht_unterstuetzt", "In diesem Ruf gibt es keinen Teil-Cache.");
+    if (!this.cache) throw fehler("nicht_unterstuetzt", tr("In diesem Ruf gibt es keinen Teil-Cache."));
     return this.cache;
   }
 
   private schluessel(d: Feld): string {
     const s = d.schluessel;
-    if (typeof s !== "string" || !s || s.length > SCHLUESSEL_MAX) throw fehler("ungueltige_eingabe", `Der Schlüssel eines Cache-Teils ist ein Text mit 1 bis ${SCHLUESSEL_MAX} Zeichen.`);
+    if (typeof s !== "string" || !s || s.length > SCHLUESSEL_MAX) throw fehler("ungueltige_eingabe", tr`Der Schlüssel eines Cache-Teils ist ein Text mit 1 bis ${SCHLUESSEL_MAX} Zeichen.`);
     return s;
   }
 
   // Körper, die dieser Bau hält – eigene und geliehene – gegen die Grenze; Schlüssel zusammen gegen ein Speicherbudget
   private quotePruefen(): void {
-    if (this.eigen.size + this.geliehen.size >= this.grenzen.handles) throw fehler("ungueltige_eingabe", "Das Plugin hält zu viele Körper gleichzeitig.", { grenze: "handles" });
+    if (this.eigen.size + this.geliehen.size >= this.grenzen.handles) throw fehler("ungueltige_eingabe", tr("Das Plugin hält zu viele Körper gleichzeitig."), { grenze: "handles" });
   }
   private schluesselBuchen(laenge: number): boolean {
     this.schluesselZeichen += laenge;
@@ -300,8 +301,8 @@ export class Vermittler {
         const cache = this.cacheNoetig();
         const s = this.schluessel(d);
         // Nie auf den eigenen offenen Bau warten – er käme nie: das Plugin wartet ja auf diese Antwort
-        if (this.bauten.has(s)) throw fehler("ungueltige_eingabe", "Dieses Teil baut das Plugin gerade selbst – erst cacheAblegen oder cacheVerwerfen.");
-        if (!this.schluesselBuchen(s.length)) throw fehler("ungueltige_eingabe", "Die Cache-Schlüssel dieses Baus sind zusammen zu groß.", { grenze: "bytes" });
+        if (this.bauten.has(s)) throw fehler("ungueltige_eingabe", tr("Dieses Teil baut das Plugin gerade selbst – erst cacheAblegen oder cacheVerwerfen."));
+        if (!this.schluesselBuchen(s.length)) throw fehler("ungueltige_eingabe", tr("Die Cache-Schlüssel dieses Baus sind zusammen zu groß."), { grenze: "bytes" });
         this.quotePruefen();
         // Fehlt der Eintrag, ruft der Cache `bauen` gleich auf: dann baut das Plugin und legt das Teil mit
         // cacheAblegen ab (oder meldet cacheVerwerfen). Baut es gerade ein anderer Bau, wartet diese Anfrage darauf.
@@ -322,10 +323,10 @@ export class Vermittler {
       case "cacheAblegen": {
         const s = this.schluessel(d);
         const b = this.bauten.get(s);
-        if (!b) throw fehler("ungueltige_eingabe", "Für diesen Schlüssel steht kein Bau aus (erst cacheTeil).");
+        if (!b) throw fehler("ungueltige_eingabe", tr("Für diesen Schlüssel steht kein Bau aus (erst cacheTeil)."));
         const h = d.handle;
         try {
-          if (istHandle(h) && this.geliehen.has(h)) throw fehler("ungueltige_eingabe", "Ein Körper aus dem Cache lässt sich nicht unter einem zweiten Schlüssel ablegen – eine Kopie (einbacken) geht.");
+          if (istHandle(h) && this.geliehen.has(h)) throw fehler("ungueltige_eingabe", tr("Ein Körper aus dem Cache lässt sich nicht unter einem zweiten Schlüssel ablegen – eine Kopie (einbacken) geht."));
           this.besitz(h);
         } catch (e) {
           this.bauten.delete(s);
@@ -343,12 +344,12 @@ export class Vermittler {
         const b = this.bauten.get(s);
         if (b) {
           this.bauten.delete(s);
-          b.nein(fehler("geometrie_fehlgeschlagen", "Das Plugin hat das Teil nicht gebaut."));
+          b.nein(fehler("geometrie_fehlgeschlagen", tr("Das Plugin hat das Teil nicht gebaut.")));
         }
         return {};
       }
       default:
-        throw fehler("nicht_unterstuetzt", `Die Anfrage „${art.slice(0, 40)}“ steht Plugins nicht offen.`);
+        throw fehler("nicht_unterstuetzt", tr`Die Anfrage „${art.slice(0, 40)}“ steht Plugins nicht offen.`);
     }
   }
 
@@ -362,18 +363,18 @@ export class Vermittler {
     if (v === undefined) return;
     if (rest.length) return this.besitzPruefen(v, rest);
     if (!liste) return this.besitz(v);
-    if (!Array.isArray(v)) throw fehler("ungueltige_eingabe", "Hier wird eine Liste von Körpern erwartet.");
+    if (!Array.isArray(v)) throw fehler("ungueltige_eingabe", tr("Hier wird eine Liste von Körpern erwartet."));
     for (const h of v) this.besitz(h);
   }
 
   private besitz(h: unknown): void {
-    if (!istHandle(h)) throw fehler("ungueltige_eingabe", "Hier wird ein Körper oder eine Kurve aus diesem Bau erwartet.");
-    if (!this.eigen.has(h) && !this.geliehen.has(h)) throw fehler("nicht_gefunden", "Diesen Körper gibt es in diesem Bau nicht (mehr).", { handle: h });
+    if (!istHandle(h)) throw fehler("ungueltige_eingabe", tr("Hier wird ein Körper oder eine Kurve aus diesem Bau erwartet."));
+    if (!this.eigen.has(h) && !this.geliehen.has(h)) throw fehler("nicht_gefunden", tr("Diesen Körper gibt es in diesem Bau nicht (mehr)."), { handle: h });
   }
 
   // freigeben ist nachsichtig wie im Kern: Fremdes und schon Freigegebenes zählt nicht – erreicht den Kern aber auch nie
   private abgeben(handles: unknown): Handle[] {
-    if (!Array.isArray(handles)) throw fehler("ungueltige_eingabe", "freigeben braucht eine Liste von Körpern.");
+    if (!Array.isArray(handles)) throw fehler("ungueltige_eingabe", tr("freigeben braucht eine Liste von Körpern."));
     const aus: Handle[] = [];
     for (const h of handles) if (istHandle(h) && this.eigen.delete(h)) aus.push(h);
     return aus;

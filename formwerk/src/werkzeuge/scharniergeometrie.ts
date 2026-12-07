@@ -4,6 +4,7 @@
 import { STARTWERTE } from "../api/daten.ts";
 import { type Handle, type Info, type KernV2, type Matrix4, sicherFreigeben, type Vec3, werkzeugBauen } from "../api/kern.ts";
 import { drehung, einheit, EINS, kreuz, laenge, mal, minus, plus, punkt } from "../api/mathe.ts";
+import { gebiet, komma, tr } from "../api/sprache.ts";
 
 type P = [number, number];
 export interface ScharnierQuelle { id: string; kante: { a: Vec3; b: Vec3; typ: string }; min: Vec3; max: Vec3; quader?: boolean; gesperrt?: boolean }
@@ -32,79 +33,79 @@ export interface ScharnierPlan {
 }
 export class ScharnierFehler extends Error { code = "ungueltige_eingabe" as const; constructor(text: string) { super(text); this.name = "ScharnierFehler"; } }
 const fehler = (text: string): never => { throw new ScharnierFehler(text); };
-const endlich = (v: number, name: string) => Number.isFinite(v) ? v : fehler(`${name} muss endlich sein`);
+const endlich = (v: number, name: string) => Number.isFinite(v) ? v : fehler(tr`${name} muss endlich sein`);
 const aufrunden = (v: number, raster: number) => Math.ceil((v - 1e-10) / raster) * raster;
 const mitte = (q: ScharnierQuelle): Vec3 => mal(plus(q.min, q.max), .5);
 
 export function scharnierPlan(e: ScharnierEingabe): ScharnierPlan {
   const [a, b] = e.quellen;
-  const wand = endlich(e.wand ?? SCHARNIER_START.wand, "Mindestwand"), zugabe = endlich(e.zugabe ?? SCHARNIER_START.zugabe, "Zugabe"), axialMin = endlich(e.axialMin ?? SCHARNIER_START.axialMin, "Axialspalt");
-  if (wand < 0.4 || wand > 5) fehler("Mindestwand muss zwischen 0,4 und 5 mm liegen");
-  if (a.id === b.id) fehler("Zwei verschiedene Körper wählen");
-  if (a.gesperrt || b.gesperrt) fehler("Scharnierkörper ist gesperrt");
+  const wand = endlich(e.wand ?? SCHARNIER_START.wand, tr("Mindestwand")), zugabe = endlich(e.zugabe ?? SCHARNIER_START.zugabe, tr("Zugabe")), axialMin = endlich(e.axialMin ?? SCHARNIER_START.axialMin, tr("Axialspalt"));
+  if (wand < 0.4 || wand > 5) fehler(tr("Mindestwand muss zwischen 0,4 und 5 mm liegen"));
+  if (a.id === b.id) fehler(tr("Zwei verschiedene Körper wählen"));
+  if (a.gesperrt || b.gesperrt) fehler(tr("Scharnierkörper ist gesperrt"));
   for (const q of e.quellen) {
-    if (q.kante.typ !== "linie") fehler("Nur gerade Scharnierkanten");
-    if (![...q.kante.a, ...q.kante.b, ...q.min, ...q.max].every(Number.isFinite)) fehler("Ungültige Körper- oder Kantenmaße");
-    if (laenge(minus(q.kante.b, q.kante.a)) < 1e-6) fehler("Scharnierkante ist zu kurz");
+    if (q.kante.typ !== "linie") fehler(tr("Nur gerade Scharnierkanten"));
+    if (![...q.kante.a, ...q.kante.b, ...q.min, ...q.max].every(Number.isFinite)) fehler(tr("Ungültige Körper- oder Kantenmaße"));
+    if (laenge(minus(q.kante.b, q.kante.a)) < 1e-6) fehler(tr("Scharnierkante ist zu kurz"));
   }
   const u = einheit(minus(a.kante.b, a.kante.a)), ub = einheit(minus(b.kante.b, b.kante.a));
   const winkel = Math.PI / 180;
-  if (Math.abs(punkt(u, ub)) < Math.cos(winkel)) fehler("Scharnierkanten müssen parallel sein (±1°)");
-  if (Math.abs(u[2]) > Math.sin(winkel) || Math.abs(ub[2]) > Math.sin(winkel)) fehler("Scharnierachse muss waagrecht sein (±1°)");
+  if (Math.abs(punkt(u, ub)) < Math.cos(winkel)) fehler(tr("Scharnierkanten müssen parallel sein (±1°)"));
+  if (Math.abs(u[2]) > Math.sin(winkel) || Math.abs(ub[2]) > Math.sin(winkel)) fehler(tr("Scharnierachse muss waagrecht sein (±1°)"));
   // Die Druckachse ist exakt waagrecht; innerhalb der Winkeltoleranz werden Kanten darauf projiziert.
   u[2] = 0; const richtung = einheit(u);
-  const durchmesser = endlich(e.durchmesser ?? durchmesserAuto(wand), "Knöchel-Ø");
+  const durchmesser = endlich(e.durchmesser ?? durchmesserAuto(wand), tr("Knöchel-Ø"));
   const radius = durchmesser / 2, rhoMax = Math.SQRT2 * radius;
-  const bauart = e.bauart ?? "kegel", stift = endlich(e.stift ?? S.stift, "Stift");
-  if (![1.75, 3].includes(stift)) fehler("Stift: Filament 1,75 oder Metall 3 mm wählen");
-  const spalt = endlich(e.spalt ?? SCHARNIER_START.spalt, "Spalt");
-  if (spalt < .1 || spalt > 1.5) fehler("Spalt muss zwischen 0,10 und 1,50 mm liegen");
+  const bauart = e.bauart ?? "kegel", stift = endlich(e.stift ?? S.stift, tr("Stift"));
+  if (![1.75, 3].includes(stift)) fehler(tr("Stift: Filament 1,75 oder Metall 3 mm wählen"));
+  const spalt = endlich(e.spalt ?? SCHARNIER_START.spalt, tr("Spalt"));
+  if (spalt < .1 || spalt > 1.5) fehler(tr("Spalt muss zwischen 0,10 und 1,50 mm liegen"));
   const bohrA = (stift + zugabe) / 2, bohrB = (stift + zugabe + S.stiftSpiel) / 2;
   const dMin = bauart === "kegel" ? 2 * (wand + Math.max(S.kegelRadiusMin, wand)) : 2 * (bohrB + wand);
-  if (durchmesser < dMin - 1e-9 || durchmesser > 40) fehler(`Knöchel-Ø muss zwischen ${dMin.toFixed(2).replace(".", ",")} und 40 mm liegen`);
+  if (durchmesser < dMin - 1e-9 || durchmesser > 40) fehler(tr`Knöchel-Ø muss zwischen ${komma(dMin.toFixed(2))} und 40 mm liegen`);
   const kegelRadius = radius - wand;
   const segmentspalt = aufrunden(Math.max(spalt * Math.SQRT2, axialMin), S.axialRaster);
   const kanteA = mal(plus(a.kante.a, a.kante.b), .5), kanteB = mal(plus(b.kante.a, b.kante.b), .5);
   let seiteA = minus(mitte(a), kanteA); seiteA = minus(seiteA, mal(richtung, punkt(seiteA, richtung))); seiteA[2] = 0; seiteA = einheit(seiteA);
-  if (laenge(seiteA) < .5) fehler("Körperseite an der Kante ist nicht eindeutig");
+  if (laenge(seiteA) < .5) fehler(tr("Körperseite an der Kante ist nicht eindeutig"));
   let achse: Vec3, wandspalt: number, druckB = [...EINS], oberB: number;
   if (e.situation === "S2") {
-    if (laenge(minus(kanteA, kanteB)) > .05 || a.max[2] > b.max[2] || b.min[2] < a.max[2] - .05) fehler("S2 braucht Grundteil unten und eindeutige deckungsgleiche Klappenkante");
-    const versatz = endlich(e.versatz ?? rhoMax + spalt + S.versatzZugabe, "Versatz");
-    if (versatz < spalt + wand / 2 || versatz > 50) fehler("Versatz ist zu klein oder größer als 50 mm");
+    if (laenge(minus(kanteA, kanteB)) > .05 || a.max[2] > b.max[2] || b.min[2] < a.max[2] - .05) fehler(tr("S2 braucht Grundteil unten und eindeutige deckungsgleiche Klappenkante"));
+    const versatz = endlich(e.versatz ?? rhoMax + spalt + S.versatzZugabe, tr("Versatz"));
+    if (versatz < spalt + wand / 2 || versatz > 50) fehler(tr("Versatz ist zu klein oder größer als 50 mm"));
     achse = minus(kanteA, mal(seiteA, versatz)); achse[2] = (a.min[2] + b.max[2]) / 2;
     wandspalt = 2 * versatz; druckB = drehung(richtung, 180, achse); oberB = 2 * achse[2] - b.min[2];
   } else {
     const ab = minus(kanteB, kanteA); ab[2] = 0;
     wandspalt = Math.abs(punkt(ab, seiteA));
-    if (punkt(ab, seiteA) >= -1e-6 || punkt(minus(mitte(b), kanteB), seiteA) >= -1e-6) fehler("Körper müssen auf verschiedenen Seiten der Achse liegen");
+    if (punkt(ab, seiteA) >= -1e-6 || punkt(minus(mitte(b), kanteB), seiteA) >= -1e-6) fehler(tr("Körper müssen auf verschiedenen Seiten der Achse liegen"));
     achse = mal(plus(kanteA, kanteB), .5); achse[2] = (a.kante.a[2] + b.kante.a[2]) / 2; oberB = b.kante.a[2];
     // Ob über der Kante Material liegt, prüft der Befehl am Netz (Strahl). Aufbauten weiter weg von der Kante
     // (Pfosten, Griff) kennt das Lokalmodell nicht – die Bewegungsprüfung meldet dann den Anschlag.
-    if ([a, b].some(q => q.kante.a[2] > q.max[2] + .05 || q.kante.a[2] < q.min[2] + 1e-6)) fehler("Scharnierkante muss Oberkante zur Gegenseite sein");
+    if ([a, b].some(q => q.kante.a[2] > q.max[2] + .05 || q.kante.a[2] < q.min[2] + 1e-6)) fehler(tr("Scharnierkante muss Oberkante zur Gegenseite sein"));
   }
-  if (achse[2] < radius - 1e-9) fehler("Achse liegt zu tief (z_a < R)");
+  if (achse[2] < radius - 1e-9) fehler(tr("Achse liegt zu tief (z_a < R)"));
   const bereich = (q: ScharnierQuelle) => [punkt(q.kante.a, richtung), punkt(q.kante.b, richtung)].sort((x, y) => x - y);
   const aa = bereich(a), bb = bereich(b), lo = Math.max(aa[0], bb[0]), hi = Math.min(aa[1], bb[1]);
   const minSegment = bauart === "kegel" ? kegelRadius + wand : Math.max(radius, 2 * wand);
   const laengeVorgabe = Math.max(hi - lo - durchmesser, 3 * minSegment + 2 * segmentspalt);
-  const L = endlich(e.laenge ?? laengeVorgabe, "Länge");
-  if (!(L > 0) || L > hi - lo + 1e-7) fehler("Kantenüberlappung ist zu kurz");
+  const L = endlich(e.laenge ?? laengeVorgabe, tr("Länge"));
+  if (!(L > 0) || L > hi - lo + 1e-7) fehler(tr("Kantenüberlappung ist zu kurz"));
   let n = e.anzahl ?? Math.min(9, Math.max(3, 2 * Math.round((L / (1.5 * durchmesser) - 1) / 2) + 1));
   if (e.anzahl === undefined) while (n > 3 && (L - (n - 1) * segmentspalt) / n < minSegment) n -= 2;
-  if (!Number.isInteger(n) || n < 3 || n > 15 || n % 2 !== 1) fehler("Anzahl muss ungerade zwischen 3 und 15 sein");
+  if (!Number.isInteger(n) || n < 3 || n > 15 || n % 2 !== 1) fehler(tr("Anzahl muss ungerade zwischen 3 und 15 sein"));
   const segmentlaenge = (L - (n - 1) * segmentspalt) / n;
-  if (segmentlaenge < minSegment - 1e-9) fehler("Knöchelsegmente sind zu kurz – Länge erhöhen oder Anzahl senken");
+  if (segmentlaenge < minSegment - 1e-9) fehler(tr("Knöchelsegmente sind zu kurz – Länge erhöhen oder Anzahl senken"));
   const start = e.lage === "anfang" ? lo : e.lage === "ende" ? hi - L : (lo + hi - L) / 2;
   achse = plus(achse, mal(richtung, start - punkt(achse, richtung)));
   const E = wandspalt / 2;
-  const hinweise = ["Paar im Slicer nicht neu anordnen", bauart === "kegel" ? "Nach dem Druck einmal kräftig durchbewegen" : "Stift einschieben; Filamentenden mit dem Lötkolben anschmelzen"];
+  const hinweise = [tr("Paar im Slicer nicht neu anordnen"), bauart === "kegel" ? tr("Nach dem Druck einmal kräftig durchbewegen") : tr("Stift einschieben; Filamentenden mit dem Lötkolben anschmelzen")];
   const teile = [a, b].map((q, i) => {
     const oberkante = (i ? oberB : a.kante.a[2]) - achse[2], seite = mal(seiteA, i ? -1 : 1);
     const boden = (i && e.situation === "S2" ? 2 * achse[2] - b.max[2] : q.min[2]) - achse[2];
     const steg = oberkante < -1e-8 && !e.alteLasche ? 2 * Math.min(E - spalt, radius / Math.SQRT2) : null;
-    if (steg !== null && steg < wand - 1e-9) fehler(`Steg zu schmal: Wandspalt ${dezimal(wandspalt, 1)} < ${dezimal(wand + 2 * spalt, 2)} mm (s_min) – Teile weiter auseinander oder geschlossen zeichnen`);
-    if (steg !== null && steg < durchmesser / 4) hinweise.push("Steg dünn – Teile weiter auseinander oder geschlossen zeichnen");
+    if (steg !== null && steg < wand - 1e-9) fehler(tr`Steg zu schmal: Wandspalt ${dezimal(wandspalt, 1)} < ${dezimal(wand + 2 * spalt, 2)} mm (s_min) – Teile weiter auseinander oder geschlossen zeichnen`);
+    if (steg !== null && steg < durchmesser / 4) hinweise.push(tr("Steg dünn – Teile weiter auseinander oder geschlossen zeichnen"));
     // Rechteck-Hüllmaße sind konservativ; ein echter Materialtreffer wird vom Befehl zusätzlich per Netzstrahl geprüft.
     const einbindung = Math.min(Math.max(wand, S.einbindungMin), Math.max(wand, Math.min(q.max[0] - q.min[0], q.max[1] - q.min[1])));
     // Alte Lasche (Testschalter): 45°-Unterseite so weit verlängert, dass sie ü unter der eigenen Oberkante endet
@@ -137,10 +138,10 @@ export function scharnierPlan(e: ScharnierEingabe): ScharnierPlan {
   const plan: ScharnierPlan = { situation: e.situation, bauart, durchmesser, radius, kegelRadius, spalt, segmentspalt, segmentlaenge, anzahl: n, laenge: L, achse, richtung, drehsinn: kreuz(richtung, mal(seiteA, -1))[2] > 0 ? 1 : -1, wandspalt, rhoMax, teile, segmente, ...(sollVolumen && { sollVolumen }), hinweise };
   // 2D-Prüfung vor jedem Kernaufruf – ein Verstoß lehnt mit Ort ab, ohne dass etwas gebaut wird.
   const verstoss = e.ohneSchliesshuelle ? undefined : schliesshuelle(plan)[0];
-  if (verstoss) fehler(`Schließhülle verletzt: Lasche ${verstoss.lasche ? "der Klappe" : "des Grundteils"} ${verstoss.lage === "geschlossen" ? "trifft geschlossen" : "liegt in Druckstellung zu nah an"} ${verstoss.lasche ? "das Grundteil" : "die Klappe"} bei x ${dezimal(verstoss.ort[0], 1)} · y ${dezimal(verstoss.ort[1], 1)} · z ${dezimal(verstoss.ort[2], 1)} (Abstand ${dezimal(verstoss.abstand, 2)} < ${dezimal(spalt, 2)} mm)`);
+  if (verstoss) fehler(tr`Schließhülle verletzt: Lasche ${verstoss.lasche ? tr("der Klappe") : tr("des Grundteils")} ${verstoss.lage === "geschlossen" ? tr("trifft geschlossen") : tr("liegt in Druckstellung zu nah an")} ${verstoss.lasche ? tr("das Grundteil") : tr("die Klappe")} bei x ${dezimal(verstoss.ort[0], 1)} · y ${dezimal(verstoss.ort[1], 1)} · z ${dezimal(verstoss.ort[2], 1)} (Abstand ${dezimal(verstoss.abstand, 2)} < ${dezimal(spalt, 2)} mm)`);
   return plan;
 }
-const dezimal = (v: number, stellen: number) => v.toLocaleString("de-DE", { minimumFractionDigits: stellen, maximumFractionDigits: Math.max(stellen, 2) });
+const dezimal = (v: number, stellen: number) => v.toLocaleString(gebiet(), { minimumFractionDigits: stellen, maximumFractionDigits: Math.max(stellen, 2) });
 
 // Exakte Vereinigung eines Tropfens und eines Laschenpolygons. Kreis/Strecke-Schnitte werden
 // analytisch gelöst; nur Randstücke außerhalb des anderen Umrisses bleiben. Keine Polygonisierung.
@@ -189,8 +190,8 @@ export function profilUmriss(R: number, we: number, h: number, steg: number | nu
   });
   teilen(t, ts, p => inPoly(p, poly)); teilen(ls, us, imTropfen);
   const weg: Umriss = [], rest = [...result];
-  while (rest.length) { const index = weg.length ? rest.findIndex(s => dist(s.a, weg[weg.length - 1].b) < 1e-6) : 0; if (index < 0) fehler("Laschenumriss ist nicht geschlossen"); const s = rest.splice(index, 1)[0]; if (!weg.some(k => dist(k.a, s.a) < 1e-7 && dist(k.b, s.b) < 1e-7)) weg.push(s); }
-  if (!weg.length || dist(weg[0].a, weg[weg.length - 1].b) > 1e-6) fehler("Laschenumriss ist nicht geschlossen");
+  while (rest.length) { const index = weg.length ? rest.findIndex(s => dist(s.a, weg[weg.length - 1].b) < 1e-6) : 0; if (index < 0) fehler(tr("Laschenumriss ist nicht geschlossen")); const s = rest.splice(index, 1)[0]; if (!weg.some(k => dist(k.a, s.a) < 1e-7 && dist(k.b, s.b) < 1e-7)) weg.push(s); }
+  if (!weg.length || dist(weg[0].a, weg[weg.length - 1].b) > 1e-6) fehler(tr("Laschenumriss ist nicht geschlossen"));
   return weg;
 }
 
@@ -265,7 +266,7 @@ export function schliesshuelle(plan: ScharnierPlan): SchliesshuellenVerstoss[] {
   plan.teile.forEach((t, i) => {
     const y = plan.teile[1 - i];
     const faelle: [SchliesshuellenVerstoss["lage"], number, Rechteck][] = [
-      ["Druckstellung", t.boden - 1e-7, [-WEIT, -E, y.boden, y.oberkante]],
+      ["Druckstellung", t.boden - 1e-7, [-WEIT, -E, y.boden, y.oberkante]], // sprache: fest
       ["geschlossen", Math.max(t.boden, -y.oberkante) + 1e-7, [E, WEIT, -y.oberkante, -y.boden]],
     ];
     for (const [lage, c, r] of faelle) {
@@ -299,7 +300,7 @@ export async function scharnierBauen(kern: KernV2, plan: ScharnierPlan, basis: [
         const kurven: Handle[] = [];
         for (const r of t.umriss) kurven.push(neu((await kern.anfrage("kurve", { def: r.art === "linie" ? { art: "linie", a: ort(s.von, r.a), b: ort(s.von, r.b) } : { art: "bogen3", a: ort(s.von, r.a), m: ort(s.von, r.mitte), b: ort(s.von, r.b) } }, opt)).kurve));
         const regions = (await kern.anfrage("regionen", { ebene: { ursprung: ort(s.von, [0, 0]), normale: u, xRichtung: t.seite }, kurven }, opt)).regionen.map(neu);
-        if (regions.length !== 1) fehler(`Knöchelumriss ergab ${regions.length} statt eines Bereichs`);
+        if (regions.length !== 1) fehler(tr`Knöchelumriss ergab ${regions.length} statt eines Bereichs`);
         anbau.push(neu((await kern.anfrage("hochziehen", { profil: regions[0], hoehe: s.bis - s.von, richtung: u }, opt)).koerper));
         if (plan.bauart === "kegel") {
           const rk = plan.kegelRadius;
@@ -317,9 +318,9 @@ export async function scharnierBauen(kern: KernV2, plan: ScharnierPlan, basis: [
       erg.push(await bool("abziehen", grund, abzug));
     }
     const info = await Promise.all(erg.map(handle => kern.anfrage("info", { handle }, opt))) as [Info, Info];
-    for (const i of info) if (!i.gueltig || i.koerper !== 1) fehler("Scharnier ergibt ungültigen oder mehrteiligen Körper – Lasche trifft den Körper nicht");
+    for (const i of info) if (!i.gueltig || i.koerper !== 1) fehler(tr("Scharnier ergibt ungültigen oder mehrteiligen Körper – Lasche trifft den Körper nicht"));
     const messung = await kern.anfrage("messen", { a: { handle: erg[0] }, b: { handle: erg[1] } }, opt);
-    if (messung.abstand < .95 * plan.spalt - 1e-6) fehler(`Scharnier-Mindestspalt ${messung.abstand.toFixed(3).replace(".", ",")} < 0,95·g`);
+    if (messung.abstand < .95 * plan.spalt - 1e-6) fehler(tr`Scharnier-Mindestspalt ${komma(messung.abstand.toFixed(3))} < 0,95·g`);
     const zwischen = eigene.filter(h => !erg.includes(h)); await sicherFreigeben(kern, zwischen);
     return { koerper: erg as [Handle, Handle], mindestspalt: messung.abstand, zwischen, info };
   } catch (e) { await sicherFreigeben(kern, eigene); throw e; }

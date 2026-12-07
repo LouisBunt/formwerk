@@ -8,6 +8,7 @@ import { tasteAnmelden } from "../befehle/tasten.ts";
 import { erzeugerAbmelden, erzeugerAnmelden, erzeugerDef } from "../erzeuger/registry.ts";
 import type { BeliebigerErzeuger } from "../erzeuger/typen.ts";
 import type { SkriptHilfe } from "../fern/protokoll.ts";
+import { tr } from "../sprache/sprache.ts";
 
 export type Abmelden = () => void;
 
@@ -43,7 +44,7 @@ const einfrieren = <T>(x: T): T => {
 // Einen Erzeuger oder Katalogeintrag, der als dasselbe Objekt schon angemeldet ist, lässt die Anmeldung stehen
 // (auch beim Abmelden): so melden Tests einzelne Teile vorab an.
 export function registriere(p: PluginAnmeldung): Abmelden {
-  if (!/^[a-z][a-z0-9-]*$/.test(p.id)) throw new Error(`Plugin-Id „${p.id}“: nur Kleinbuchstaben, Ziffern und -`);
+  if (!/^[a-z][a-z0-9-]*$/.test(p.id)) throw new Error(tr`Plugin-Id „${p.id}“: nur Kleinbuchstaben, Ziffern und -`);
   const schon = aktiv.get(p.id);
   if (schon) return schon.abmelden;
   const zurueck: Abmelden[] = [];

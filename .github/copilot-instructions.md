@@ -1,11 +1,10 @@
-# Formwerk – Hinweise für GitHub Copilot
+# Formwerk: Instructions for GitHub Copilot
 
-Die verbindliche Anleitung für alle KI-Agenten steht in [AGENTS.md](../AGENTS.md) – lies sie zuerst und halte dich an
-ihre harten Regeln. Die Anleitungen je Arbeitsart liegen in [skills/](../skills/); wer ein Issue abarbeitet, liest
-[skills/formwerk-mitmachen/WORKER.md](../skills/formwerk-mitmachen/WORKER.md) ganz.
+The binding guide for every AI agent is in [AGENTS.md](../AGENTS.md) – read it first and follow its hard rules. The
+task-specific guides live in [skills/](../skills/); when working on an issue or patrol round, read
+[skills/formwerk-mitmachen/WORKER.md](../skills/formwerk-mitmachen/WORKER.md) in full.
 
-Das Wichtigste in Kürze: deutsche Bezeichner, Texte und Commits; TypeScript nur *strip-only* (Importe mit `.ts`, kein
-`enum`); geschützte Bereiche (`formwerk/src/loeser/`, `drittanbieter/skizzenloeser/`, `native/`,
-`formwerk/src/kern2/protokoll.ts`) nur nach Absprache; vor jedem Commit `npm run typecheck` und die Tests des Bereichs.
-
-_English: AGENTS.md is binding for every AI agent. Read it first; identifiers, UI texts and commit messages stay German._
+In short: German identifiers, comments and commit messages (the app UI is bilingual, German/English); TypeScript is
+*strip-only* (imports end in `.ts`, no `enum`); protected areas (`formwerk/src/loeser/`,
+`drittanbieter/skizzenloeser/`, `native/`, `formwerk/src/kern2/protokoll.ts`) only after agreement with a maintainer;
+run `npm run typecheck` and the area's tests before every commit.

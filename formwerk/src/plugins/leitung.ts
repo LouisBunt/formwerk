@@ -12,6 +12,8 @@ import { istHandle } from "../kern2/umschreiben.ts";
 import type { TeilCache } from "../werkzeuge/werkzeugbau.ts";
 import { datenLaenge, kurzText } from "./daten.ts";
 import { Vermittler, type VermittlerOptionen } from "./vermittler.ts";
+import { tr } from "../sprache/sprache.ts";
+import { trPlugin } from "../sprache/plugins.ts";
 
 export { datenLaenge };
 
@@ -182,29 +184,29 @@ export function beschreibungenPruefen(roh: unknown): readonly Beschreibung[] {
       text = undefined;
     }
   }
-  if (typeof text !== "string" || text.length > ANMELDUNG_MAX) throw new PluginFehler("Die Anmeldung des Plugins ist nicht lesbar oder zu groß.");
+  if (typeof text !== "string" || text.length > ANMELDUNG_MAX) throw new PluginFehler(tr("Die Anmeldung des Plugins ist nicht lesbar oder zu groß."));
   const liste: unknown = JSON.parse(text);
-  if (!Array.isArray(liste) || liste.length > 64) throw new PluginFehler("Die Anmeldung des Plugins ist keine Liste von Erzeugern.");
+  if (!Array.isArray(liste) || liste.length > 64) throw new PluginFehler(tr("Die Anmeldung des Plugins ist keine Liste von Erzeugern."));
   const arten = new Set<string>();
   for (const d of liste as unknown[]) {
-    if (!istFeld(d)) throw new PluginFehler("Die Anmeldung des Plugins enthält etwas, das kein Erzeuger ist.");
-    if (typeof d.art !== "string" || !ART.test(d.art)) throw new PluginFehler("Ein Erzeuger des Plugins hat keine gültige Art.");
-    if (arten.has(d.art)) throw new PluginFehler(`Das Plugin meldet „${d.art}“ doppelt an.`);
+    if (!istFeld(d)) throw new PluginFehler(tr("Die Anmeldung des Plugins enthält etwas, das kein Erzeuger ist."));
+    if (typeof d.art !== "string" || !ART.test(d.art)) throw new PluginFehler(tr("Ein Erzeuger des Plugins hat keine gültige Art."));
+    if (arten.has(d.art)) throw new PluginFehler(tr`Das Plugin meldet „${d.art}“ doppelt an.`);
     arten.add(d.art);
-    if (typeof d.version !== "number" || !Number.isInteger(d.version) || d.version < 1) throw new PluginFehler(`${d.art}: die Version muss eine ganze Zahl ab 1 sein.`);
-    if (typeof d.name !== "string" || !d.name || d.name.length > 80) throw new PluginFehler(`${d.art}: der Name fehlt oder ist zu lang.`);
-    if (!istFeld(d.parameter)) throw new PluginFehler(`${d.art}: die Parameter fehlen.`);
+    if (typeof d.version !== "number" || !Number.isInteger(d.version) || d.version < 1) throw new PluginFehler(tr`${d.art}: die Version muss eine ganze Zahl ab 1 sein.`);
+    if (typeof d.name !== "string" || !d.name || d.name.length > 80) throw new PluginFehler(tr`${d.art}: der Name fehlt oder ist zu lang.`);
+    if (!istFeld(d.parameter)) throw new PluginFehler(tr`${d.art}: die Parameter fehlen.`);
     const hat = d.hat;
-    if (!istFeld(hat) || typeof hat.plan !== "boolean" || typeof hat.kurz !== "boolean" || typeof hat.migrieren !== "boolean" || (hat.fragen !== undefined && typeof hat.fragen !== "boolean") || (hat.normalisieren !== undefined && typeof hat.normalisieren !== "boolean")) throw new PluginFehler(`${d.art}: die Anmeldung ist unvollständig.`);
+    if (!istFeld(hat) || typeof hat.plan !== "boolean" || typeof hat.kurz !== "boolean" || typeof hat.migrieren !== "boolean" || (hat.fragen !== undefined && typeof hat.fragen !== "boolean") || (hat.normalisieren !== undefined && typeof hat.normalisieren !== "boolean")) throw new PluginFehler(tr`${d.art}: die Anmeldung ist unvollständig.`);
   }
   return einfrieren(liste as Beschreibung[]);
 }
 
 function infoPruefen(roh: unknown): PluginInfo[] {
   if (roh === undefined || roh === null) return [];
-  if (!Array.isArray(roh) || roh.length > 64) throw new PluginFehler("info muss eine (kurze) Liste von { name?, wert } sein.");
+  if (!Array.isArray(roh) || roh.length > 64) throw new PluginFehler(tr("info muss eine (kurze) Liste von { name?, wert } sein."));
   return (roh as unknown[]).map((z) => {
-    if (!istFeld(z) || typeof z.wert !== "string" || (z.name !== undefined && typeof z.name !== "string")) throw new PluginFehler("info muss eine Liste von { name?, wert } sein.");
+    if (!istFeld(z) || typeof z.wert !== "string" || (z.name !== undefined && typeof z.name !== "string")) throw new PluginFehler(tr("info muss eine Liste von { name?, wert } sein."));
     return z.name === undefined ? { wert: z.wert.slice(0, 500) } : { name: z.name.slice(0, 200), wert: z.wert.slice(0, 500) };
   });
 }
@@ -212,7 +214,7 @@ function infoPruefen(roh: unknown): PluginInfo[] {
 const zahlen = (w: unknown, n: number): w is number[] => Array.isArray(w) && w.length === n && w.every((x) => typeof x === "number" && Number.isFinite(x));
 
 function hinweisePruefen(h: unknown): string[] {
-  if (h !== undefined && h !== null && (!Array.isArray(h) || h.length > 32 || !h.every((x) => typeof x === "string"))) throw new PluginFehler("hinweise muss eine (kurze) Liste von Texten sein.");
+  if (h !== undefined && h !== null && (!Array.isArray(h) || h.length > 32 || !h.every((x) => typeof x === "string"))) throw new PluginFehler(tr("hinweise muss eine (kurze) Liste von Texten sein."));
   return ((h ?? []) as string[]).map((x) => x.slice(0, 500));
 }
 
@@ -220,28 +222,28 @@ function hinweisePruefen(h: unknown): string[] {
 // angelegt hat, gibt der Vermittler beim Schließen frei. Teile dürfen sich einen Körper teilen (eine Serie gleicher
 // Kacheln); ein Körper aus dem Teil-Cache bleibt beim Cache (geliehen). Rollen sind im Satz eindeutig.
 function bauPruefen(roh: unknown, v: Vermittler | undefined): PluginBau {
-  if (!v) throw new PluginFehler("Ein Bau braucht den Kern.");
-  if (!istFeld(roh) || !Array.isArray(roh.teile)) throw new PluginFehler("bauen muss { teile: [ { rolle, name, handle } ] } liefern.");
+  if (!v) throw new PluginFehler(tr("Ein Bau braucht den Kern."));
+  if (!istFeld(roh) || !Array.isArray(roh.teile)) throw new PluginFehler(tr("bauen muss { teile: [ { rolle, name, handle } ] } liefern."));
   const liste = roh.teile as unknown[];
-  if (liste.length < 1 || liste.length > v.teileGrenze) throw new PluginFehler(liste.length ? "bauen liefert zu viele Teile." : "bauen liefert kein Teil.");
+  if (liste.length < 1 || liste.length > v.teileGrenze) throw new PluginFehler(liste.length ? tr("bauen liefert zu viele Teile.") : tr("bauen liefert kein Teil."));
   const rollen = new Set<string>();
   const teile = liste.map((t): PluginTeil => {
-    if (!istFeld(t) || typeof t.rolle !== "string" || typeof t.name !== "string") throw new PluginFehler("Jedes Teil braucht rolle und name.");
-    if (!istHandle(t.handle)) throw new PluginFehler(`Teil „${kurzText(t.name, 40)}“ nennt keinen Körper.`);
+    if (!istFeld(t) || typeof t.rolle !== "string" || typeof t.name !== "string") throw new PluginFehler(tr("Jedes Teil braucht rolle und name."));
+    if (!istHandle(t.handle)) throw new PluginFehler(tr`Teil „${kurzText(t.name, 40)}“ nennt keinen Körper.`);
     const teil: PluginTeil = { rolle: t.rolle.slice(0, 80), name: t.name.slice(0, 200), handle: t.handle };
-    if (rollen.has(teil.rolle)) throw new PluginFehler(`Die Rolle „${kurzText(teil.rolle, 40)}“ steht doppelt im Ergebnis – jedes Teil braucht eine eigene.`);
+    if (rollen.has(teil.rolle)) throw new PluginFehler(tr`Die Rolle „${kurzText(teil.rolle, 40)}“ steht doppelt im Ergebnis – jedes Teil braucht eine eigene.`);
     rollen.add(teil.rolle);
     if (v.istGeliehen(t.handle)) teil.geliehen = true;
     if (t.anordnung !== undefined) {
-      if (!zahlen(t.anordnung, 16)) throw new PluginFehler(`Teil „${teil.name}“: anordnung muss aus 16 Zahlen bestehen.`);
+      if (!zahlen(t.anordnung, 16)) throw new PluginFehler(tr`Teil „${teil.name}“: anordnung muss aus 16 Zahlen bestehen.`);
       teil.anordnung = [...t.anordnung];
     }
     if (t.druckOben !== undefined) {
-      if (!zahlen(t.druckOben, 3)) throw new PluginFehler(`Teil „${teil.name}“: druckOben muss aus 3 Zahlen bestehen.`);
+      if (!zahlen(t.druckOben, 3)) throw new PluginFehler(tr`Teil „${teil.name}“: druckOben muss aus 3 Zahlen bestehen.`);
       teil.druckOben = [t.druckOben[0], t.druckOben[1], t.druckOben[2]];
     }
     if (t.druckbar !== undefined) {
-      if (typeof t.druckbar !== "boolean") throw new PluginFehler(`Teil „${teil.name}“: druckbar muss ja oder nein sein.`);
+      if (typeof t.druckbar !== "boolean") throw new PluginFehler(tr`Teil „${teil.name}“: druckbar muss ja oder nein sein.`);
       teil.druckbar = t.druckbar;
     }
     return teil;
@@ -271,20 +273,20 @@ function fragenGroesse(roh: unknown): unknown {
       laenge = JSON.stringify(roh).length;
     } catch {}
   }
-  if (!(laenge <= FRAGEN_MAX)) throw new PluginFehler("fragen(p) liefert zu viel oder etwas, das keine Daten sind.");
+  if (!(laenge <= FRAGEN_MAX)) throw new PluginFehler(tr("fragen(p) liefert zu viel oder etwas, das keine Daten sind."));
   return roh;
 }
 
 // normalisieren(p): die geänderten Werte (oder alle) als Daten in Grenzen – Schlüssel und Werte prüft die Brücke
 function normalGroesse(roh: unknown): unknown {
   if (roh === undefined || roh === null) return null;
-  if (!(datenLaenge(roh, NORMAL_MAX) <= NORMAL_MAX)) throw new PluginFehler("normalisieren(p) liefert zu viel oder etwas, das keine Daten sind.");
+  if (!(datenLaenge(roh, NORMAL_MAX) <= NORMAL_MAX)) throw new PluginFehler(tr("normalisieren(p) liefert zu viel oder etwas, das keine Daten sind."));
   return roh;
 }
 
 function planPruefen(roh: unknown): PluginPlan {
-  if (!istFeld(roh) || !("plan" in roh)) throw new PluginFehler("plan muss { plan } liefern.");
-  if (roh.vorschau !== undefined && roh.vorschau !== null && roh.vorschau !== "voll" && roh.vorschau !== "umriss") throw new PluginFehler('vorschau ist "voll" oder "umriss".');
+  if (!istFeld(roh) || !("plan" in roh)) throw new PluginFehler(tr("plan muss { plan } liefern."));
+  if (roh.vorschau !== undefined && roh.vorschau !== null && roh.vorschau !== "voll" && roh.vorschau !== "umriss") throw new PluginFehler(tr('vorschau ist "voll" oder "umriss".'));
   const aus: PluginPlan = { plan: roh.plan, info: infoPruefen(roh.info), hinweise: hinweisePruefen(roh.hinweise), vorschau: roh.vorschau === "umriss" ? "umriss" : "voll" };
   const fragen = fragenGroesse(roh.fragen);
   if (fragen !== null) aus.fragen = fragen;
@@ -355,7 +357,7 @@ export class Leitung {
 
   rufen(m: "plan" | "fragen" | "normalisieren" | "kurz" | "migrieren" | "bauen", p: unknown, o: RufOptionen = {}): Promise<unknown> {
     return new Promise((ja, nein) => {
-      if (this.zu) return nein(new PluginFehler("Das Plugin läuft nicht.", { code: "gestoert" }));
+      if (this.zu) return nein(new PluginFehler(tr("Das Plugin läuft nicht."), { code: "gestoert" }));
       if (o.signal?.aborted) return nein(new PluginFehler("abgebrochen", { code: "abgebrochen" }));
       const id = this.naechste++;
       const lauf: Lauf = {
@@ -379,11 +381,11 @@ export class Leitung {
         this.port.postMessage({ art: "ruf", id, m, p });
       } catch (e) {
         void lauf.vermittler?.schliessen();
-        return nein(new PluginFehler(`Der Ruf lässt sich nicht übertragen: ${kurzText((e as Error)?.message ?? e, 200)}`));
+        return nein(new PluginFehler(tr`Der Ruf lässt sich nicht übertragen: ${kurzText((e as Error)?.message ?? e, 200)}`));
       }
       this.laeufe.set(id, lauf);
       o.signal?.addEventListener("abort", lauf.beiAbbruch, { once: true });
-      lauf.kappe = setTimeout(() => this.stoerung("frist", "Das Plugin braucht zu lange."), this.fristen.kappe);
+      lauf.kappe = setTimeout(() => this.stoerung("frist", tr("Das Plugin braucht zu lange.")), this.fristen.kappe);
       this.uhrStellen(lauf);
     });
   }
@@ -392,7 +394,7 @@ export class Leitung {
    * Leitung beenden: laufende Rufe scheitern (code "gestoert", beim Neuladen durch den Wirt "abgebrochen" – das ist
    * kein Fehler des Plugins und landet nicht in der Konsole), ihre Körper werden freigegeben. Mehrfach erlaubt.
    */
-  schliessen(grund = "Das Plugin wurde beendet.", code: "gestoert" | "abgebrochen" = "gestoert"): void {
+  schliessen(grund = tr("Das Plugin wurde beendet."), code: "gestoert" | "abgebrochen" = "gestoert"): void {
     if (this.zu) return;
     this.zu = true;
     for (const lauf of this.laeufe.values()) {
@@ -416,7 +418,7 @@ export class Leitung {
   }
 
   private irr(): void {
-    if (++this.verirrt > FLUT.verirrt) this.stoerung("flut", "Das Plugin sendet zu viele ungültige Nachrichten.");
+    if (++this.verirrt > FLUT.verirrt) this.stoerung("flut", tr("Das Plugin sendet zu viele ungültige Nachrichten."));
   }
 
   private senden(n: Feld): void {
@@ -425,7 +427,7 @@ export class Leitung {
       this.port.postMessage(n);
     } catch (e) {
       try {
-        this.port.postMessage({ art: "fehler", id: n.id, text: `Die Antwort lässt sich nicht übertragen: ${kurzText((e as Error)?.message ?? e, 200)}` });
+        this.port.postMessage({ art: "fehler", id: n.id, text: tr`Die Antwort lässt sich nicht übertragen: ${kurzText((e as Error)?.message ?? e, 200)}` });
       } catch {}
     }
   }
@@ -433,7 +435,7 @@ export class Leitung {
   // Die Uhr misst die Rechenzeit des Plugins: sie steht, solange eine Kern-Anfrage des Rufs offen ist
   private uhrStellen(l: Lauf): void {
     l.seit = performance.now();
-    l.uhr = setTimeout(() => this.stoerung("frist", "Das Plugin antwortet nicht."), Math.max(0, l.rest));
+    l.uhr = setTimeout(() => this.stoerung("frist", tr("Das Plugin antwortet nicht.")), Math.max(0, l.rest));
   }
   private pause(l: Lauf): void {
     if (l.kernOffen++ > 0 || l.abgebrochen || l.uhr === null) return;
@@ -459,7 +461,7 @@ export class Leitung {
     if (l.fertig || l.abgebrochen || this.zu) return;
     l.abgebrochen = true;
     if (l.uhr !== null) clearTimeout(l.uhr);
-    l.uhr = setTimeout(() => this.stoerung("abbruch", "Das Plugin reagiert nicht auf den Abbruch."), this.fristen.abbruch);
+    l.uhr = setTimeout(() => this.stoerung("abbruch", tr("Das Plugin reagiert nicht auf den Abbruch.")), this.fristen.abbruch);
     void l.vermittler?.schliessen();
     l.nein(new PluginFehler("abgebrochen", { code: "abgebrochen" }));
     this.senden({ art: "abbruch", id: l.id });
@@ -482,7 +484,7 @@ export class Leitung {
         if (n.id === undefined) {
           if (this.gemeldet) return this.irr();
           this.gemeldet = true;
-          return this.schliessen(mitOrt(`Das Plugin startet nicht: ${kurzText(n.text, 500)}`, stapelLesen(n.stapel)));
+          return this.schliessen(mitOrt(tr`Das Plugin startet nicht: ${kurzText(n.text, 500)}`, stapelLesen(n.stapel)));
         }
         return this.fertig(n);
       case "antwort":
@@ -522,7 +524,8 @@ export class Leitung {
         const nutzer = n.nutzer === true;
         const stapel = nutzer ? undefined : stapelLesen(n.stapel);
         const ohneOrt = feld || nutzer || (code !== undefined && this.o.kernFehlerOhneOrt === true);
-        f = new PluginFehler(ohneOrt ? kurzText(n.text, 500) : mitOrt(kurzText(n.text, 500), stapel), { feld, code, stapel, nutzer });
+        const text = typeof n.text === "string" ? trPlugin(n.text) : n.text; // Absage des Plugins in der Sprache der Oberfläche
+        f = new PluginFehler(ohneOrt ? kurzText(text, 500) : mitOrt(kurzText(text, 500), stapel), { feld, code, stapel, nutzer });
       }
       await v?.schliessen();
       if (f) lauf.nein(f);
@@ -533,7 +536,7 @@ export class Leitung {
   private meldung(n: Feld): void {
     const lauf = typeof n.zu === "number" ? this.laeufe.get(n.zu) : undefined;
     if (!lauf) return this.irr();
-    if (++lauf.nachrichten > FLUT.jeRuf || ++lauf.meldungen > FLUT.meldungen) return this.stoerung("flut", "Das Plugin sendet zu viele Meldungen.");
+    if (++lauf.nachrichten > FLUT.jeRuf || ++lauf.meldungen > FLUT.meldungen) return this.stoerung("flut", tr("Das Plugin sendet zu viele Meldungen."));
     if (lauf.abgebrochen || n.was !== "fortschritt" || typeof n.anteil !== "number" || !Number.isFinite(n.anteil)) return;
     try {
       lauf.o.fortschritt?.(Math.min(1, Math.max(0, n.anteil)), typeof n.text === "string" ? n.text.slice(0, 200) : undefined);
@@ -549,9 +552,9 @@ export class Leitung {
     const p = n.p;
     if (!lauf || !v || lauf.abgebrochen || n.m !== "kern" || !istFeld(p)) {
       if (!lauf?.abgebrochen) this.irr(); // nach einem Abbruch sind Nachzügler normal
-      return this.senden({ art: "fehler", id, text: "Der Kern steht einem Plugin nur während eines Baus offen.", code: "abgebrochen" });
+      return this.senden({ art: "fehler", id, text: tr("Der Kern steht einem Plugin nur während eines Baus offen."), code: "abgebrochen" });
     }
-    if (++lauf.nachrichten > FLUT.jeRuf) return this.stoerung("flut", "Das Plugin stellt zu viele Anfragen.");
+    if (++lauf.nachrichten > FLUT.jeRuf) return this.stoerung("flut", tr("Das Plugin stellt zu viele Anfragen."));
     this.pause(lauf);
     let antwort: Feld;
     try {

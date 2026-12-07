@@ -47,22 +47,24 @@ test("Erstwahl ohne Willkommensschritt (wie nach einem Update): mitgelieferte Pl
       await s.seite.keyboard.press("Enter"); // Enter auf dem Häkchen übernimmt
       await expect(fenster).toHaveCount(0);
       await expect(s.seite.locator(".meldung2")).toContainText(/Gridfinity.* an · Vase aus/);
-      await expect.poll(() => verbunden(s, "gridfinity")).toBe(true);
-      await startDurch(s); // der Start ist durch – die Vase darf auch danach nicht laden
+      // Die Plugins starten nacheinander, auf einem langsamen Runner dauert das länger als jede feste Frist: erst
+      // den Start abwarten (jedes geladen, abgewählt oder gescheitert), dann prüfen
+      await startDurch(s); // die Vase darf auch danach nicht laden
+      expect(await verbunden(s, "gridfinity")).toBe(true);
       expect(await verbunden(s, "vase")).toBe(false);
       expect(await regalZustand(s, "vase")).toBe("aus");
       expect(await regalZustand(s, "gridfinity")).toBe("an");
       const z = JSON.parse(readFileSync(join(nutzer, "plugins.json"), "utf8")) as { aus: string[]; gesehen: string[] };
       expect(z.aus).toEqual(["vase"]);
-      expect([...z.gesehen].sort()).toEqual(["deko", "drehknopf", "gridfinity", "lochwand", "stapelboxen", "vase"]);
+      expect([...z.gesehen].sort()).toEqual(["cosplay", "deko", "drehknopf", "gridfinity", "lochwand", "stapelboxen", "vase"]);
     } finally {
       await s.beenden();
     }
     // Zweiter Start: keine Liste mehr, die Vase bleibt aus
     s = await appStarten({ ordner: nutzer, env: { FORMWERK_ERSTWAHL: "1" } });
     try {
-      await expect.poll(() => verbunden(s, "gridfinity")).toBe(true);
       await startDurch(s);
+      expect(await verbunden(s, "gridfinity")).toBe(true);
       await expect(s.seite.getByTestId("erstwahl")).toHaveCount(0);
       expect(await verbunden(s, "vase")).toBe(false);
       expect(await regalZustand(s, "vase")).toBe("aus");

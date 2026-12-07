@@ -11,6 +11,7 @@
 // (ab dem Erkennen gezählt); Skizzen über VORSCHLAG_GRENZE (modell.ts) bekommen keine Vorschläge.
 
 import { entartet, loesenMitBefund, loeserBereit, type SkBedingung, type SkizzenModell, vorschlaegeErkennen } from "./modell.ts";
+import { tr } from "../sprache/sprache.ts";
 
 export const VORSCHLAG_KANDIDATEN = 150;
 export const VORSCHLAG_ZEIT_MS = 1500;
@@ -28,7 +29,7 @@ export function vorschlaegeAnlegen(m: SkizzenModell, neu: ReadonlySet<number>): 
   if (!loeserBereit()) return { modell: m, anzahl: 0 };
   const t0 = performance.now(); // die Zeit zählt ab hier: erkennen und das erste Lösen gehören dazu
   const roh = vorschlaegeErkennen(m);
-  if (!roh) return { modell: m, anzahl: 0, grund: "zu viele Elemente für Vorschläge" };
+  if (!roh) return { modell: m, anzahl: 0, grund: tr("zu viele Elemente für Vorschläge") };
   const da = new Set(m.bedingungen.map((b) => schluessel(b.art, b.refs)));
   const linienPunkte = new Map(m.elemente.filter((e) => e.art === "linie").map((e) => [e.n, e.p] as const));
   const verbunden = (a: number, b: number) => !!linienPunkte.get(a)?.some((p) => linienPunkte.get(b)?.includes(p));
@@ -45,7 +46,7 @@ export function vorschlaegeAnlegen(m: SkizzenModell, neu: ReadonlySet<number>): 
   for (const [i, k] of kandidaten.entries()) {
     if (fg === 0) break;
     if (i >= VORSCHLAG_KANDIDATEN || performance.now() - t0 > VORSCHLAG_ZEIT_MS) {
-      grund = "weitere Vorschläge übersprungen (zu viele)";
+      grund = tr("weitere Vorschläge übersprungen (zu viele)");
       break;
     }
     const n = aus.naechste;
@@ -63,7 +64,7 @@ export function vorschlaegeAnlegen(m: SkizzenModell, neu: ReadonlySet<number>): 
 // Vorschläge bestätigen (ns leer/undefined = alle): sie werden wirksam, der Löser rückt die Geometrie zurecht
 export function vorschlaegeAnnehmen(m: SkizzenModell, ns?: readonly number[]): { ok: true; modell: SkizzenModell; anzahl: number } | { ok: false; fehler: string; beteiligte: number[] } {
   const ziel = new Set((ns?.length ? m.bedingungen.filter((b) => ns.includes(b.n)) : m.bedingungen).filter((b) => b.vorschlag).map((b) => b.n));
-  if (!ziel.size) return { ok: false, fehler: "Kein Vorschlag gewählt", beteiligte: [] };
+  if (!ziel.size) return { ok: false, fehler: tr("Kein Vorschlag gewählt"), beteiligte: [] };
   const ohneFlag = (b: SkBedingung): SkBedingung => {
     const { vorschlag: _v, ...rest } = b;
     return rest;
@@ -71,9 +72,9 @@ export function vorschlaegeAnnehmen(m: SkizzenModell, ns?: readonly number[]): {
   const neu: SkizzenModell = { ...m, bedingungen: m.bedingungen.map((b) => (ziel.has(b.n) ? ohneFlag(b) : b)) };
   const r = loesenMitBefund(neu);
   if (!r) return { ok: true, modell: neu, anzahl: ziel.size }; // ohne Löser: gespeichert, wirkt später
-  if (!r.ok) return { ok: false, fehler: `Vorschlag widerspricht den Bedingungen (${r.fehler ?? "keine Lösung"})`, beteiligte: r.widerspruechlich };
+  if (!r.ok) return { ok: false, fehler: tr`Vorschlag widerspricht den Bedingungen (${r.fehler ?? tr("keine Lösung")})`, beteiligte: r.widerspruechlich };
   const platt = entartet(neu, r.modell);
-  if (platt.length) return { ok: false, fehler: "Vorschlag ließe ein Element auf 0 zusammenfallen", beteiligte: platt };
+  if (platt.length) return { ok: false, fehler: tr("Vorschlag ließe ein Element auf 0 zusammenfallen"), beteiligte: platt };
   return { ok: true, modell: r.modell, anzahl: ziel.size };
 }
 

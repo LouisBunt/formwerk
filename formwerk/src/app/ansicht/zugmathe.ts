@@ -6,6 +6,7 @@
 // - Zahl tippen während des Ziehens = exakter Abstand (wie Blender/Plasticity), Ebenen mit Tab und x/y/z.
 
 import * as THREE from "three";
+import { gebiet, komma, tr } from "../../sprache/sprache.ts";
 
 // Wie three.js TransformControls: ein Pfeil, der fast auf die Kamera zeigt (|Blick·Achse| ≥ 0,99, ≈ 8°), und eine
 // Ebene, die man fast von der Kante sieht (|Blick·Normale| < 0,2), sind nicht greifbar – dort bestimmen wenige
@@ -87,7 +88,7 @@ export function winkelFortlaufend(letzt: number | null, roh: number): number {
 
 // Anzeige am Cursor, z. B. „X +12,4 mm  · fein“ (Pfeil) oder „X +3  Y −2 mm“ (Ebene, frei)
 export function zugText(d: THREE.Vector3, z: { art: string; achse?: THREE.Vector3; normale?: THREE.Vector3; fein: boolean; frei: boolean }): string {
-  const zahl = (v: number) => (v >= 0 ? "+" : "−") + Math.abs(v).toLocaleString("de-DE", { minimumFractionDigits: z.fein ? 1 : 0, maximumFractionDigits: z.fein ? 1 : 2 });
+  const zahl = (v: number) => (v >= 0 ? "+" : "−") + Math.abs(v).toLocaleString(gebiet(), { minimumFractionDigits: z.fein ? 1 : 0, maximumFractionDigits: z.fein ? 1 : 2 });
   const teile = z.achse
     ? [`${z.art.toUpperCase()} ${zahl(z.achse.dot(d))} mm`]
     : (["x", "y", "z"] as const).filter((a) => Math.abs(d[a]) > 1e-9 || z.normale?.[a] === 0).map((a) => `${a.toUpperCase()} ${zahl(d[a])}`);
@@ -123,8 +124,8 @@ export function zugTasteAus(e: { key: string; code?: string; shiftKey?: boolean;
   if (ziffer) return ziffer;
   if (e.key === "," || e.key === "." || e.code === "NumpadDecimal") return ",";
   if (e.key === "-" || e.code === "NumpadSubtract") return "-";
-  if (e.key === "Backspace") return "Rücktaste";
-  if (e.key === "Tab") return e.shiftKey ? "Umschalt+Tab" : "Tab";
+  if (e.key === "Backspace") return "Rücktaste"; // sprache: fest
+  if (e.key === "Tab") return e.shiftKey ? "Umschalt+Tab" : "Tab"; // sprache: fest
   const b = e.key.toLowerCase();
   return b === "x" || b === "y" || b === "z" ? b : null;
 }
@@ -189,9 +190,9 @@ export function eingabeText(e: ZugEingabe): string {
   const idx = zaehlend(e);
   const teile = idx.map((i) => {
     const t = e.texte[i];
-    const wert = t === "" ? (i === e.feld ? "…" : "0") : t.replace(".", ",").replace("-", "−");
+    const wert = t === "" ? (i === e.feld ? "…" : "0") : komma(t).replace("-", "−");
     return `${idx.length > 1 && i === e.feld ? "▸" : ""}${e.achsen[i].toUpperCase()} ${wert} mm`;
   });
-  const sperre = e.sperre ? `  · nur ${e.sperre.toUpperCase()}` : "";
-  return `${teile.join("   ")}${sperre}  · Enter übernimmt${idx.length > 1 ? ", Tab nächste Achse" : ""}`;
+  const sperre = e.sperre ? tr`  · nur ${e.sperre.toUpperCase()}` : "";
+  return tr`${teile.join("   ")}${sperre}  · Enter übernimmt${idx.length > 1 ? tr(", Tab nächste Achse") : ""}`;
 }

@@ -49,7 +49,7 @@ dateiAnmelden();
 const require = createRequire(import.meta.url);
 const { openscadRendern, openscadFinden } = require("../electron/openscad.cjs") as {
   openscadRendern: (a: Record<string, unknown>) => Promise<{ daten: Uint8Array; format: "stl" | "svg"; meldungen: string[] }>;
-  openscadFinden: () => string | null;
+  openscadFinden: (umgebung?: Record<string, string | undefined>) => string | null;
 };
 openscadHaken.rendern = (auftrag, o) => openscadRendern({ ...auftrag, signal: o.signal, fortschritt: o.fortschritt });
 
@@ -351,6 +351,27 @@ await test("BREP aus dem Kern → Körper, Volumen gleich; Maßstab 2 und Y oben
 });
 
 // ── OpenSCAD ────────────────────────────────────────────────────────────────────────────────────────────────
+await test("OpenSCAD suchen: relative PATH-Einträge und ein relativer FORMWERK_OPENSCAD zählen nicht, gestartet wird der aufgelöste absolute Pfad", async () => {
+  const { mkdtempSync, mkdirSync, writeFileSync, chmodSync, symlinkSync, realpathSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join, isAbsolute } = await import("node:path");
+  const o = mkdtempSync(join(tmpdir(), "formwerk-scad-suche-"));
+  const vorher = process.cwd();
+  try {
+    mkdirSync(join(o, "bin"));
+    writeFileSync(join(o, "bin", "openscad"), "#!/bin/sh\nexit 0\n");
+    chmodSync(join(o, "bin", "openscad"), 0o755);
+    process.chdir(o); // „bin“ und „.“ zeigten jetzt auf die fremde Datei
+    const r = openscadFinden({ PATH: ["bin", ".", ""].join(":"), FORMWERK_OPENSCAD: "bin/openscad" });
+    assert.ok(r === null || (isAbsolute(r) && !r.startsWith(realpathSync(o))), `relativ gefunden: ${r}`);
+    // Ein absoluter Verweis wird aufgelöst: gestartet wird die echte Datei
+    symlinkSync(join(o, "bin", "openscad"), join(o, "verweis"));
+    assert.equal(openscadFinden({ PATH: "", FORMWERK_OPENSCAD: join(o, "verweis") }), realpathSync(join(o, "bin", "openscad")));
+  } finally {
+    process.chdir(vorher);
+    rmSync(o, { recursive: true, force: true });
+  }
+});
 await test("OpenSCAD: cube([10,20,30]) → Netzkörper 6000 mm³; 2D (square) → Kurven 12 × 5; fehlt OpenSCAD → Installationshinweis", async () => {
   if (!openscadFinden()) return console.log("  (übersprungen: OpenSCAD fehlt)");
   leeren();

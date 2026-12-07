@@ -20,6 +20,7 @@ import { fernHerkunft } from "./marken.ts";
 import { abfragen, befehlFrei, kernNoetig, objektBild, objektRef, standPruefen } from "./methoden-szene.ts";
 import type { Ergebnis, Params } from "./protokoll.ts";
 import { SPERRE_STATTDESSEN } from "../szene/sperre.ts";
+import { WERKSTOFFE, werkstoffVon } from "../daten/werkstoffe.ts";
 import { FernFehler, type FernKontext } from "./verteiler.ts";
 
 type Koerper = Extract<SzObjekt, { art: "koerper" }>;
@@ -65,7 +66,7 @@ function ausrichtenText(a: NonNullable<Params<"objekt.aendern">["ausrichten"]>):
 
 function schrittName(p: Params<"objekt.aendern">, objekte: readonly SzObjekt[]): string {
   const wer = objekte.length === 1 ? objekte[0]!.name : `${objekte.length} Objekte`;
-  const felder = (["name", "sichtbar", "gesperrt", "farbe", "imExport", "gruppe", "platzierung", "ausrichten", "merkmal", "darstellung"] as const).filter((x) => p[x] !== undefined);
+  const felder = (["name", "sichtbar", "gesperrt", "farbe", "imExport", "gruppe", "platzierung", "ausrichten", "merkmal", "darstellung", "werkstoff"] as const).filter((x) => p[x] !== undefined);
   if (felder.length === 1) {
     switch (felder[0]) {
       case "name":
@@ -86,6 +87,8 @@ function schrittName(p: Params<"objekt.aendern">, objekte: readonly SzObjekt[]):
         return p.merkmal!.entfernen ? `Merkmal entfernen: ${wer}` : `Merkmal versetzen: ${wer}`;
       case "darstellung":
         return p.darstellung === "quader" ? `Hüllquader: ${wer}` : p.darstellung === "konvex" ? `Konvexe Hülle: ${wer}` : `Normal zeigen: ${wer}`;
+      case "werkstoff":
+        return p.werkstoff === null ? `Werkstoff entfernen: ${wer}` : `Werkstoff „${werkstoffVon(p.werkstoff!)?.name ?? p.werkstoff}“: ${wer}`;
     }
   }
   return `Objekt ändern: ${wer} (${felder.join(", ")})`;
@@ -133,7 +136,7 @@ export async function objektAendernFern(p: Params<"objekt.aendern">, kx: FernKon
   standPruefen(p.erwarteterStand);
   befehlFrei("Objekt ändern");
   const objekte = [...new Map(p.ids.map((r) => objektRef(r)).map((o) => [o.id, o])).values()];
-  const nurSperre = (["name", "sichtbar", "farbe", "imExport", "gruppe", "platzierung", "ausrichten", "merkmal", "darstellung"] as const).every((x) => p[x] === undefined);
+  const nurSperre = (["name", "sichtbar", "farbe", "imExport", "gruppe", "platzierung", "ausrichten", "merkmal", "darstellung", "werkstoff"] as const).every((x) => p[x] === undefined);
   // Objekt-Sperre (szene/sperre.ts): Fern sperrt, entsperren kann nur der Nutzer; Gesperrtes ändert Fern nicht
   for (const o of objekte) {
     if (!o.gesperrt) continue;
@@ -141,9 +144,13 @@ export async function objektAendernFern(p: Params<"objekt.aendern">, kx: FernKon
     if (!nurSperre) throw new FernFehler("verboten", `„${o.name}“ (${o.id}) ist gesperrt – der Nutzer entsperrt es, dann geht die Änderung`, { stattdessen: SPERRE_STATTDESSEN });
   }
   const teilArt = (o: SzObjekt) => o.art === "koerper" || o.art === "netz";
-  if (p.imExport !== undefined || p.platzierung !== undefined || p.ausrichten !== undefined || p.darstellung !== undefined) {
+  if (p.imExport !== undefined || p.platzierung !== undefined || p.ausrichten !== undefined || p.darstellung !== undefined || p.werkstoff !== undefined) {
     const falsch = objekte.find((o) => !teilArt(o));
-    if (falsch) throw new FernFehler("verboten", `„${falsch.name}“ ist ein${falsch.art === "kurve" ? "e Kurve" : ` Objekt der Art ${falsch.art}`} – imExport, platzierung, ausrichten und darstellung gelten für Körper und Netzkörper`, { stattdessen: "Kurven und Ebenen mit formwerk_befehl verschieben (transform.verschieben)" });
+    if (falsch) throw new FernFehler("verboten", `„${falsch.name}“ ist ein${falsch.art === "kurve" ? "e Kurve" : ` Objekt der Art ${falsch.art}`} – imExport, platzierung, ausrichten, darstellung und werkstoff gelten für Körper und Netzkörper`, { stattdessen: "Kurven und Ebenen mit formwerk_befehl verschieben (transform.verschieben)" });
+  }
+  const werkstoffNeu = typeof p.werkstoff === "string" ? werkstoffVon(p.werkstoff) : undefined;
+  if (typeof p.werkstoff === "string" && !werkstoffNeu) {
+    throw new FernFehler("nicht_gefunden", `Werkstoff „${p.werkstoff}“ gibt es nicht – verfügbar: ${WERKSTOFFE.map((w) => w.id).join(", ")}`, { was: "werkstoff", id: p.werkstoff });
   }
   if (p.merkmal && objekte[0]!.art !== "koerper") throw new FernFehler("verboten", `„${objekte[0]!.name}“ ist kein Körper – Merkmale tragen nur Körper`, {});
   if (p.merkmal && !(objekte[0] as Koerper).merkmale?.some((m) => m.id === p.merkmal!.id)) {
@@ -247,6 +254,10 @@ export async function objektAendernFern(p: Params<"objekt.aendern">, kx: FernKon
     if (p.darstellung !== undefined && teilArt(o) && ((o as { darstellung?: string }).darstellung ?? null) !== p.darstellung) {
       const { darstellung: _d, ...rest } = o as Extract<SzObjekt, { art: "koerper" | "netz" }>;
       o = (p.darstellung === null ? rest : { ...rest, darstellung: p.darstellung }) as SzObjekt;
+    }
+    if (p.werkstoff !== undefined && teilArt(o)) {
+      const { werkstoff: _w, ...rest } = o as Extract<SzObjekt, { art: "koerper" | "netz" }>;
+      o = (p.werkstoff === null ? rest : { ...rest, werkstoff: { id: werkstoffNeu!.id, name: werkstoffNeu!.name, dichte: werkstoffNeu!.dichte } }) as SzObjekt;
     }
     if (p.gruppe !== undefined) {
       const { gruppe: _g, ...rest } = o;

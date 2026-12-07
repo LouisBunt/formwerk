@@ -32,6 +32,7 @@ import { kernHinweis } from "./kernhinweis.ts";
 import { autosaveOeffnen, autosaveStand, projektGeneration, projektName, projektPfad, wiederherstellen, wiederherstellung } from "./projekt.ts";
 import { zuletztOeffnen } from "./ui/Startfenster.tsx";
 import { type BerechnungsLage, beiSchritt, berechnung, berechnungArt, k, kernBereit, uebernehmen, unbestaetigt, verlaufEintraege, verlorenGemeldet, zustand } from "./zustand.ts";
+import { tr } from "../sprache/sprache.ts";
 
 export const RECHNET_LANGE_MS = 10_000;
 export const STARTET_LANGE_MS = 20_000;
@@ -98,7 +99,7 @@ function grundSetzen(l: GrundLage) {
 }
 // Für start.tsx (onNeustart des nativen Kerns): kommt der neue Host, weil jemand „Neu starten“ gewählt hat?
 export const neustartVonHand = (): boolean => vonHand;
-const NEU_GESTARTET = "Die Berechnung wurde neu gestartet – alle Teile sind zurück.";
+const NEU_GESTARTET = tr("Die Berechnung wurde neu gestartet – alle Teile sind zurück.");
 
 // ── Start und Quellen ────────────────────────────────────────────────────────────────────────────────────────────
 // Ab jetzt beobachten (start.tsx, sobald der Kern da ist). Ein zweiter Aufruf ersetzt den ersten; Rückgabe hält an.
@@ -164,7 +165,7 @@ function nachricht(e: MessageEvent, f: NachrichtenFenster) {
   if (d.formwerkKern === "zustand") {
     if (typeof d.hinweis === "string" && d.hinweis && kernHinweis.value !== d.hinweis) {
       kernHinweis.value = d.hinweis;
-      meldung.value = { text: `Achtung: ${d.hinweis}`, art: "warnung" };
+      meldung.value = { text: tr`Achtung: ${d.hinweis}`, art: "warnung" };
     }
     const text = d.meldung && typeof d.meldung === "object" ? schreibMeldungText(d.meldung) : null;
     if (text) meldung.value = { text, art: "warnung" };
@@ -181,11 +182,11 @@ function nachricht(e: MessageEvent, f: NachrichtenFenster) {
 // erst Platz schaffen, dann speichern (ohne Platz scheitert auch das Speichern); „diagnose“: es wird weitergerechnet, nur ein
 // Absturz ließe sich nicht nachvollziehen. Die Felder kommen aus einer Nachricht und werden hier geprüft.
 type SchreibMeldung = { art?: unknown; code?: unknown; grund?: unknown };
-const PLATTE_VOLL = "Auf dem Datenträger ist kein Platz mehr – Formwerk kann neue Teile nicht mehr gegen einen Absturz sichern. Bitte Platz schaffen und dann speichern.";
+const PLATTE_VOLL = tr("Auf dem Datenträger ist kein Platz mehr – Formwerk kann neue Teile nicht mehr gegen einen Absturz sichern. Bitte Platz schaffen und dann speichern.");
 function schreibMeldungText(m: SchreibMeldung): string | null {
-  const grund = typeof m.grund === "string" && m.grund ? m.grund : "unbekannter Grund";
-  if (m.art === "sicherung") return m.code === "ENOSPC" || m.code === "EDQUOT" ? PLATTE_VOLL : `Die Absturz-Sicherung lässt sich nicht schreiben (${grund}) – neue Teile kämen nach einem Absturz nicht zurück. Bitte speichern.`;
-  if (m.art === "diagnose") return `Formwerk rechnet weiter, kann einen Absturz aber nicht aufzeichnen: ${grund}.`;
+  const grund = typeof m.grund === "string" && m.grund ? m.grund : tr("unbekannter Grund");
+  if (m.art === "sicherung") return m.code === "ENOSPC" || m.code === "EDQUOT" ? PLATTE_VOLL : tr`Die Absturz-Sicherung lässt sich nicht schreiben (${grund}) – neue Teile kämen nach einem Absturz nicht zurück. Bitte speichern.`;
+  if (m.art === "diagnose") return tr`Formwerk rechnet weiter, kann einen Absturz aber nicht aufzeichnen: ${grund}.`;
   return null;
 }
 
@@ -244,7 +245,7 @@ function nachWiederherstellung(b: WiederherstellungsBericht) {
   if (!b.ok) return;
   if (b.verloren.length) protokoll(`nach dem Neustart nicht zurück (Körper-Nummern): ${b.verloren.join(", ")}`);
   const bekannt = new Set(bekannteHandles());
-  if (!verlorenMelden(new Set(b.verloren.filter((h) => bekannt.has(h))))) meldung.value = { text: vonHandDa ? NEU_GESTARTET : "Die Berechnung war ausgefallen und läuft wieder – alle Teile sind zurück.", art: "info" };
+  if (!verlorenMelden(new Set(b.verloren.filter((h) => bekannt.has(h))))) meldung.value = { text: vonHandDa ? NEU_GESTARTET : tr("Die Berechnung war ausgefallen und läuft wieder – alle Teile sind zurück."), art: "info" };
 }
 
 // ── Was nach einem Neustart fehlt ─────────────────────────────────────────────────────────────────────────────────
@@ -283,19 +284,19 @@ function verlorenMelden(fehlt: ReadonlySet<Handle>, alle = false): boolean {
   verlorenGemeldet.value = { generation, handles: new Set([...(vorige?.handles ?? []), ...fehlt]), ...((alle || vorige?.alle) && { alle: true as const }) };
   const objekte = betroffeneObjekte(zustand.peek().szene, fehlt);
   // ersetzt „… deine Teile sind wiederhergestellt“ (start.tsx onNeustart): sie sind es nicht ganz
-  if (objekte.length) meldung.value = { text: `Die Berechnung läuft wieder, aber ${anzahlText(objekte.length)} nicht zurück: ${namenText(objekte)}.`, art: "warnung" };
+  if (objekte.length) meldung.value = { text: tr`Die Berechnung läuft wieder, aber ${anzahlText(objekte.length)} nicht zurück: ${namenText(objekte)}.`, art: "warnung" };
   return objekte.length > 0;
 }
 
-const anzahlText = (n: number) => (n === 1 ? "ein Teil kam" : `${n} Teile kamen`);
+const anzahlText = (n: number) => (n === 1 ? tr("ein Teil kam") : tr`${n} Teile kamen`);
 export function namenText(objekte: readonly { name: string }[], hoechstens = 3): string {
   const namen = objekte.slice(0, hoechstens).map((o) => `„${o.name}“`).join(", ");
-  return objekte.length > hoechstens ? `${namen} und ${objekte.length - hoechstens} weitere` : namen;
+  return objekte.length > hoechstens ? tr`${namen} und ${objekte.length - hoechstens} weitere` : namen;
 }
 // Text im Band: was fehlt und was das heißt
 export function verlorenText(objekte: readonly { name: string }[]): string {
   const eins = objekte.length === 1;
-  return `${eins ? "Ein Teil kam" : `${objekte.length} Teile kamen`} nach dem Neustart nicht zurück: ${namenText(objekte)}. Solange ${eins ? "es in der Szene ist" : "sie in der Szene sind"}, lässt sich nicht speichern.`;
+  return tr`${eins ? tr("Ein Teil kam") : tr`${objekte.length} Teile kamen`} nach dem Neustart nicht zurück: ${namenText(objekte)}. Solange ${eins ? tr("es in der Szene ist") : tr("sie in der Szene sind")}, lässt sich nicht speichern.`;
 }
 // Im Band: die Objekte der Szene mit einem toten Handle (gelöscht, ein anderes Projekt geöffnet: nichts) – Rückgängig,
 // das eines zurückbringt, zeigt es wieder
@@ -309,11 +310,11 @@ export function verlorenJetzt(): { id: string; name: string }[] {
 export function lageText(l: BerechnungsLage): string {
   switch (l.art) {
     case "startet":
-      return l.seitMs === undefined ? "Die Berechnung startet neu – gleich geht es weiter." : `Die Berechnung startet neu – das dauert schon ${Math.floor(l.seitMs / 1000)} s.`;
+      return l.seitMs === undefined ? tr("Die Berechnung startet neu – gleich geht es weiter.") : tr`Die Berechnung startet neu – das dauert schon ${Math.floor(l.seitMs / 1000)} s.`;
     case "ausgefallen":
-      return "Die Berechnung ist ausgefallen und startet nicht mehr von selbst.";
+      return tr("Die Berechnung ist ausgefallen und startet nicht mehr von selbst.");
     case "rechnet":
-      return `Die Berechnung läuft seit ${Math.floor(l.seitMs / 1000)} s.`;
+      return tr`Die Berechnung läuft seit ${Math.floor(l.seitMs / 1000)} s.`;
     default:
       return "";
   }
@@ -343,27 +344,27 @@ export function sicherungsZiel(): SicherungsZiel | null {
   return pfad ? { art: "datei", name: projektName.value, pfad } : null;
 }
 const sicherungTitel = (z: SicherungsZiel) =>
-  z.art === "wiederherstellung" ? `Den automatisch gesicherten Stand von „${z.name}“ öffnen` : z.art === "autosave" ? `„${z.name}“ so öffnen, wie es zuletzt automatisch gesichert wurde` : `„${z.name}“ so öffnen, wie es zuletzt gespeichert wurde`;
+  z.art === "wiederherstellung" ? tr`Den automatisch gesicherten Stand von „${z.name}“ öffnen` : z.art === "autosave" ? tr`„${z.name}“ so öffnen, wie es zuletzt automatisch gesichert wurde` : tr`„${z.name}“ so öffnen, wie es zuletzt gespeichert wurde`;
 
 // Auswege einer Lage, in der Reihenfolge des Bands
 export function auswegeFuer(l: BerechnungsLage, o: { art: "nativ" | "wasm" | null; ziel: SicherungsZiel | null; eingebautMoeglich: boolean }): Ausweg[] {
   if (l.art === "bereit" || (l.art === "startet" && l.seitMs === undefined)) return [];
   const neu: Ausweg = {
     id: "neustart",
-    text: "Neu starten",
-    titel: l.art === "rechnet" ? "Bricht die laufende Berechnung ab und startet frisch – was schon fertig war, bleibt" : "Die Berechnung frisch starten – was schon fertig war, kommt zurück",
+    text: tr("Neu starten"),
+    titel: l.art === "rechnet" ? tr("Bricht die laufende Berechnung ab und startet frisch – was schon fertig war, bleibt") : tr("Die Berechnung frisch starten – was schon fertig war, kommt zurück"),
     primaer: true,
     tun: berechnungNeuStarten,
   };
   if (l.art === "rechnet") return [neu];
   const aus: Ausweg[] = [neu];
   // Die Sicherung öffnen braucht eine laufende Berechnung – startet sie gerade (zu lange), hilft das nicht
-  if (o.ziel && l.art === "ausgefallen") aus.push({ id: "sicherung", text: "Letzte Sicherung öffnen", titel: sicherungTitel(o.ziel), tun: () => void letzteSicherungOeffnen() });
+  if (o.ziel && l.art === "ausgefallen") aus.push({ id: "sicherung", text: tr("Letzte Sicherung öffnen"), titel: sicherungTitel(o.ziel), tun: () => void letzteSicherungOeffnen() });
   if (o.art === "nativ" && o.eingebautMoeglich)
     aus.push({
       id: "eingebaut",
-      text: "Mit eingebautem Rechner weiterarbeiten",
-      titel: "Formwerk lädt neu und rechnet bis zum nächsten Start mit dem eingebauten Rechner (etwas langsamer). Der zuletzt automatisch gesicherte Stand wird angeboten – was danach kam, fehlt.",
+      text: tr("Mit eingebautem Rechner weiterarbeiten"),
+      titel: tr("Formwerk lädt neu und rechnet bis zum nächsten Start mit dem eingebauten Rechner (etwas langsamer). Der zuletzt automatisch gesicherte Stand wird angeboten – was danach kam, fehlt."),
       tun: () => void mitEingebautemRechner(),
     });
   return aus;
@@ -371,9 +372,9 @@ export function auswegeFuer(l: BerechnungsLage, o: { art: "nativ" | "wasm" | nul
 export function auswegeVerloren(objekte: readonly unknown[], ziel: SicherungsZiel | null): Ausweg[] {
   const eins = objekte.length === 1;
   return [
-    ...(ziel ? [{ id: "sicherung" as const, text: "Letzte Sicherung öffnen", titel: sicherungTitel(ziel), primaer: true as const, tun: () => void letzteSicherungOeffnen() }] : []),
-    { id: "auswaehlen", text: eins ? "Teil auswählen" : "Teile auswählen", titel: eins ? "Das fehlende Teil auswählen – danach lässt es sich löschen" : "Die fehlenden Teile auswählen – danach lassen sie sich löschen", tun: verlorenAuswaehlen },
-    { id: "ausblenden", text: "Ausblenden", titel: "Diesen Hinweis schließen", tun: verlorenAusblenden },
+    ...(ziel ? [{ id: "sicherung" as const, text: tr("Letzte Sicherung öffnen"), titel: sicherungTitel(ziel), primaer: true as const, tun: () => void letzteSicherungOeffnen() }] : []),
+    { id: "auswaehlen", text: eins ? tr("Teil auswählen") : tr("Teile auswählen"), titel: eins ? tr("Das fehlende Teil auswählen – danach lässt es sich löschen") : tr("Die fehlenden Teile auswählen – danach lassen sie sich löschen"), tun: verlorenAuswaehlen },
+    { id: "ausblenden", text: tr("Ausblenden"), titel: tr("Diesen Hinweis schließen"), tun: verlorenAusblenden },
   ];
 }
 
@@ -443,11 +444,11 @@ export function bisBereit(ms = BEREIT_WARTEN_MS): Promise<boolean> {
 export async function letzteSicherungOeffnen(): Promise<boolean> {
   const ziel = sicherungsZiel();
   if (!ziel) {
-    meldung.value = { text: "Es gibt noch keine Sicherung – das Projekt ist weder gespeichert noch automatisch gesichert.", art: "info" };
+    meldung.value = { text: tr("Es gibt noch keine Sicherung – das Projekt ist weder gespeichert noch automatisch gesichert."), art: "info" };
     return false;
   }
   if (!(await bisBereit())) {
-    meldung.value = { text: "Die Berechnung startet nicht – die Sicherung lässt sich erst öffnen, wenn sie wieder läuft.", art: "fehler" };
+    meldung.value = { text: tr("Die Berechnung startet nicht – die Sicherung lässt sich erst öffnen, wenn sie wieder läuft."), art: "fehler" };
     return false;
   }
   try {
@@ -455,7 +456,7 @@ export async function letzteSicherungOeffnen(): Promise<boolean> {
     if (ja) verlorenGemeldet.value = null;
     return ja;
   } catch (f) {
-    meldung.value = { text: `Die Sicherung ließ sich nicht öffnen: ${fehlerText(f)}`, art: "fehler" };
+    meldung.value = { text: tr`Die Sicherung ließ sich nicht öffnen: ${fehlerText(f)}`, art: "fehler" };
     return false;
   }
 }
@@ -470,7 +471,7 @@ export function mitEingebautemRechner(): boolean {
 export function verlorenAuswaehlen(): void {
   const z = zustand.peek();
   const ids = verlorenJetzt().map((o) => o.id);
-  if (ids.length) uebernehmen("Auswahl", { ...z, auswahl: { objekte: ids, teile: [] } }, true);
+  if (ids.length) uebernehmen(tr("Auswahl"), { ...z, auswahl: { objekte: ids, teile: [] } }, true);
 }
 // Weggeklickt sind die gezeigten Objekte – was nur der Verlauf kennt, bleibt festgehalten (Rückgängig zeigt es wieder)
 export function verlorenAusblenden(): void {
@@ -500,10 +501,10 @@ export function startGescheitert(fehler: unknown): Promise<void> {
 
 // ── Nach dem Neuladen der Oberfläche ───────────────────────────────────────────────────────────────────
 export function neuGeladenText(r: NeuGeladen): string {
-  const danach = "Was automatisch gesichert war, lässt sich im Startfenster wiederherstellen.";
-  if (r.art === "eingebaut") return `Formwerk rechnet jetzt mit dem eingebauten Rechner – etwas langsamer, bis zum nächsten Start. ${danach}`;
-  const wie = r.mal > 1 ? `, zum ${r.mal}. Mal in kurzer Zeit` : "";
-  return `Die Oberfläche ist ausgefallen (${r.text}${wie}) und wurde neu geladen. ${danach}`;
+  const danach = tr("Was automatisch gesichert war, lässt sich im Startfenster wiederherstellen.");
+  if (r.art === "eingebaut") return tr`Formwerk rechnet jetzt mit dem eingebauten Rechner – etwas langsamer, bis zum nächsten Start. ${danach}`;
+  const wie = r.mal > 1 ? tr`, zum ${r.mal}. Mal in kurzer Zeit` : "";
+  return tr`Die Oberfläche ist ausgefallen (${r.text}${wie}) und wurde neu geladen. ${danach}`;
 }
 // Einmal beim Start: hat der Hauptprozess die Oberfläche neu geladen, steht der Grund sichtbar da
 export async function neuGeladenMelden(): Promise<NeuGeladen | null> {
@@ -519,7 +520,7 @@ export const NEUSTART_BEFEHL = "app.berechnungNeustart";
 // Per Fern nicht: ein Neustart bricht ab, was gerade rechnet – auch Arbeit am Fenster
 const NEUSTART_SKRIPT: SkriptHilfe = {
   fern: false,
-  ablauf: ["Nur am Fenster (Befehlssuche oder Band über der Ansicht): ein Neustart bricht ab, was gerade rechnet"],
+  ablauf: [tr("Nur am Fenster (Befehlssuche oder Band über der Ansicht): ein Neustart bricht ab, was gerade rechnet")],
   beispiele: [],
 };
 export function berechnungAnmelden(): void {
@@ -529,11 +530,11 @@ export function berechnungAnmelden(): void {
       typ: "werkzeug",
       kategorie: "ansicht",
       gruppe: "ansicht",
-      name: "Berechnung neu starten",
+      name: tr("Berechnung neu starten"),
       symbol: "⟳",
       nichtInLeiste: true,
       suchbegriffe: ["neu starten", "neustart", "restart", "berechnung", "rechnet", "hängt", "absturz", "abgestürzt", "ausgefallen", "kern", "kernel", "wasm", "reset"],
-      beschreibung: "Die Berechnung beenden und frisch starten – wenn sie hängt oder ausgefallen ist. Was schon fertig war, bleibt.",
+      beschreibung: tr("Die Berechnung beenden und frisch starten – wenn sie hängt oder ausgefallen ist. Was schon fertig war, bleibt."),
     });
   direktSetzen(NEUSTART_BEFEHL, berechnungNeuStarten);
   skriptSetzen(NEUSTART_BEFEHL, NEUSTART_SKRIPT);

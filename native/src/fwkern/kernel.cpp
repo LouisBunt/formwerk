@@ -123,7 +123,8 @@ TopoDS_Shape Kernel::tagged(Id h, Id tag) const {
   throw Error("nicht_gefunden", "Der Flächen- oder Kantentag ist unbekannt.");
 }
 Id Kernel::add(const TopoDS_Shape &shape, const std::vector<Source> &sources,
-               Json *history, bool newLines, bool checked) {
+               Json *history, bool newLines, bool checked,
+               std::set<Id> *sharedReserved) {
   checkCancelled();
   if (!checked)
     valid(shape);
@@ -173,8 +174,10 @@ Id Kernel::add(const TopoDS_Shape &shape, const std::vector<Source> &sources,
   };
   std::map<Id, std::vector<TopoDS_Shape>> descendants;
   // Reserve identities of all unchanged subshapes before assigning identities
-  // to split pieces.
-  std::set<Id> reserved;
+  // to split pieces. Mit sharedReserved teilen sich mehrere Teilstücke (z. B. teilen)
+  // eine gemeinsame Vergabe-Menge, sodass Tags zwischen ihnen disjunkt bleiben.
+  std::set<Id> localReserved;
+  std::set<Id> &reserved = sharedReserved ? *sharedReserved : localReserved;
   for (const auto &o : olds)
     if (auto p = slot(o.shape)) {
       if (!*p) {

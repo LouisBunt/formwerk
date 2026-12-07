@@ -11,7 +11,7 @@ import { expect, test } from "@playwright/test";
 import { appStarten, fw, type Sitzung } from "./app.ts";
 
 const SCHALTER = { FORMWERK_WILLKOMMEN: "1", FORMWERK_ERSTWAHL: "1" };
-const MITGELIEFERT = ["deko", "drehknopf", "gridfinity", "lochwand", "stapelboxen", "vase"];
+const MITGELIEFERT = ["cosplay", "deko", "drehknopf", "gridfinity", "lochwand", "stapelboxen", "vase"];
 
 // Je Fall ein frischer Nutzerordner, der über einen Neustart bleibt
 async function mitOrdner(f: (nutzer: string) => Promise<void>) {

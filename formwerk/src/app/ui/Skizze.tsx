@@ -4,6 +4,7 @@
 import type { RefObject } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { aktiv, anforderung, meldung, starten, zahlLesen } from "../../befehle/rahmen.ts";
+import { formelTextFuerBindung } from "../../parameter/parameter.ts";
 import type { Vec3 } from "../../kern2/protokoll.ts";
 import { BEDINGUNG_SYMBOLE, bedingungText, beteiligteElemente, MASS_NAMEN, zahlText } from "../../skizze/bedingungen.ts";
 import { skizzenHover } from "../../skizze/werkzeuge.ts";
@@ -17,6 +18,7 @@ import { aktiveAnsicht2 } from "../ansicht/bindung2.ts";
 import { kameraTakt } from "../hilfen.ts";
 import { uebernehmen, zustand } from "../zustand.ts";
 import { anordnungAktiv } from "./anordnung.ts";
+import { tr } from "../../sprache/sprache.ts";
 
 // Skizzenmodus: Chip oben in der Ansicht, „Fertig“ verlässt ihn (wie Esc)
 export function SkizzenChip() {
@@ -26,8 +28,8 @@ export function SkizzenChip() {
     <div class="skizzen-chip" data-testid="skizzen-chip">
       <span class="sc-name">{s.name}</span>
       <span class="sc-status" data-testid="skizzen-chip-status">{anordnungAktiv.value === "gefuehrt" ? s.alltag : s.status}</span>
-      <button type="button" data-testid="skizze-fertig" title="Skizzenmodus verlassen" onClick={() => skizzeVerlassen()}>
-        Fertig <kbd>Esc</kbd>
+      <button type="button" data-testid="skizze-fertig" title={tr("Skizzenmodus verlassen")} onClick={() => skizzeVerlassen()}>
+        {tr("Fertig")} <kbd>{tr("Esc")}</kbd>
       </button>
     </div>
   );
@@ -88,7 +90,7 @@ export function SkizzenZeichen({ ansicht }: { ansicht: RefObject<HTMLElement | n
     return p ? { x: p.x - r.left, y: p.y - r.top } : null;
   };
   const gewaehlt = new Set(z.auswahl.teile.filter((t) => t.objekt === o.id && t.art === "element").map((t) => t.tag));
-  const waehlen = (n: number) => uebernehmen("Auswahl", { ...zustand.peek(), auswahl: { objekte: [o.id], teile: [{ objekt: o.id, art: "element", tag: n }] } }, true);
+  const waehlen = (n: number) => uebernehmen(tr("Auswahl"), { ...zustand.peek(), auswahl: { objekte: [o.id], teile: [{ objekt: o.id, art: "element", tag: n }] } }, true);
   // Symbole je Anker gestapelt
   const stapel = new Map<string, number>();
   const symbole: { n: number; x: number; y: number; zeichen: string; auto: boolean; vorschlag: boolean; nurHover: boolean; titel: string; refs: readonly number[] }[] = [];
@@ -113,7 +115,7 @@ export function SkizzenZeichen({ ansicht }: { ansicht: RefObject<HTMLElement | n
           auto: !!b.auto,
           vorschlag: !!b.vorschlag,
           nurHover: b.art === "deckungsgleich" && !b.vorschlag,
-          titel: b.vorschlag ? `Vorschlag: ${bedingungText(m, b)} – Klick wählt, ✓ übernimmt, × verwirft` : `${bedingungText(m, b)}${b.auto ? " (automatisch)" : ""} – Klick wählt, Entf löscht`,
+          titel: b.vorschlag ? tr`Vorschlag: ${bedingungText(m, b)} – Klick wählt, ✓ übernimmt, × verwirft` : tr`${bedingungText(m, b)}${b.auto ? " (automatisch)" : ""} – Klick wählt, Entf löscht`,
           refs: b.refs,
         });
       }
@@ -155,7 +157,8 @@ export function SkizzenZeichen({ ansicht }: { ansicht: RefObject<HTMLElement | n
     const w = zahlLesen(text);
     setOffen(null);
     if (w === null) return;
-    void starten("skizze.massAendern", { parameter: { skizze: o.id, n, wert: w } });
+    const formel = formelTextFuerBindung(text) ?? null;
+    void starten("skizze.massAendern", { parameter: { skizze: o.id, n, wert: w, formel } });
   };
   return (
     <div class={`skizzen-zeichen${durch ? " durch" : ""}`} data-testid="skizzen-zeichen">
@@ -186,12 +189,12 @@ export function SkizzenZeichen({ ansicht }: { ansicht: RefObject<HTMLElement | n
         >
           {s.zeichen}
           {gewaehlt.has(s.n) && s.vorschlag && !o.gesperrt && (
-            <button type="button" class="sk-ja" data-testid={`vorschlag-ja-${s.n}`} title="Vorschlag übernehmen" onClick={(ev) => (ev.stopPropagation(), void starten("skizze.vorschlag", { parameter: { skizze: o.id, n: s.n } }))}>
+            <button type="button" class="sk-ja" data-testid={`vorschlag-ja-${s.n}`} title={tr("Vorschlag übernehmen")} onClick={(ev) => (ev.stopPropagation(), void starten("skizze.vorschlag", { parameter: { skizze: o.id, n: s.n } }))}>
               ✓
             </button>
           )}
           {gewaehlt.has(s.n) && !o.gesperrt && (
-            <button type="button" class="sk-weg" data-testid={`bedingung-weg-${s.n}`} title={s.vorschlag ? "Vorschlag verwerfen" : "Bedingung löschen"} onClick={(ev) => (ev.stopPropagation(), void starten("skizze.regelLoeschen", { parameter: { skizze: o.id, n: s.n } }))}>
+            <button type="button" class="sk-weg" data-testid={`bedingung-weg-${s.n}`} title={s.vorschlag ? tr("Vorschlag verwerfen") : tr("Bedingung löschen")} onClick={(ev) => (ev.stopPropagation(), void starten("skizze.regelLoeschen", { parameter: { skizze: o.id, n: s.n } }))}>
               ×
             </button>
           )}
@@ -221,7 +224,7 @@ export function SkizzenZeichen({ ansicht }: { ansicht: RefObject<HTMLElement | n
             class={`mass-etikett sk-mass${x.getrieben ? " getrieben" : ""}${gewaehlt.has(x.n) ? " gewaehlt" : ""}`}
             data-testid={`skizzenmass-${x.n}`}
             style={{ left: `${p.x}px`, top: `${p.y}px` }}
-            title={`${MASS_NAMEN[x.art]}${x.getrieben ? " (getrieben, nur Anzeige)" : " – Doppelklick ändert"}`}
+            title={`${MASS_NAMEN[x.art]}${x.formel ? ` · = ${x.formel}` : ""}${x.getrieben ? tr(" (getrieben, nur Anzeige)") : tr(" – Doppelklick ändert")}`}
             onPointerEnter={() => leuchten(x.n, x.refs)}
             onPointerLeave={() => verlassen(x.n)}
             onPointerDown={(ev) => ev.stopPropagation()}
@@ -230,10 +233,11 @@ export function SkizzenZeichen({ ansicht }: { ansicht: RefObject<HTMLElement | n
               ev.stopPropagation();
               if (x.getrieben) return;
               if (o.gesperrt) return void (meldung.value = { text: sperrText(o), art: "fehler" }); // Sperre: nur lesen
-              setText(zahlText(x.wert));
+              setText(x.formel ?? zahlText(x.wert));
               setOffen(x.n);
             }}
           >
+            {x.formel && <span class="sk-fx">fx</span>}
             {massText(x)}
           </button>
         ),
