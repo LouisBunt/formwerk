@@ -268,13 +268,25 @@ function unloesbar(alt: SkizzenModell, neu: SkizzenModell, n: number, genannt: r
 }
 
 // Wert eines treibenden Maßes ändern („Maß 40 → 50 mm“). Getriebene Maße ändern sich nicht (nur Anzeige).
-export function massAendern(m: SkizzenModell, n: number, wert: number): Anlegen {
+export function massAendern(m: SkizzenModell, n: number, wert: number, formel?: string | null): Anlegen {
   const x = m.masse.find((y) => y.n === n);
   if (!x) return { ok: false, fehler: tr("Maß fehlt"), beteiligte: [] };
   if (x.getrieben) return { ok: false, fehler: tr("Getriebenes Maß – erst in den Eigenschaften auf treibend umschalten"), beteiligte: [] };
   const f = massWertFehler(x.art, wert);
   if (f) return { ok: false, fehler: f, beteiligte: [] };
-  const neu: SkizzenModell = { ...m, masse: m.masse.map((y) => (y.n === n ? { ...y, wert } : y)) };
+  const neu: SkizzenModell = {
+    ...m,
+    masse: m.masse.map((y) => {
+      if (y.n !== n) return y;
+      if (formel === null) {
+        const { formel: _weg, ...rest } = y;
+        void _weg;
+        return { ...rest, wert };
+      }
+      if (typeof formel === "string") return { ...y, wert, formel };
+      return { ...y, wert };
+    }),
+  };
   if (!loeserBereit()) return { ok: true, modell: neu, n };
   const e = loesenMitBefund(neu)!;
   if (!e.ok || e.widerspruechlich.length) {

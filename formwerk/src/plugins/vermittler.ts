@@ -32,7 +32,7 @@ export const GRENZEN = {
 
 const ERLAUBT: ReadonlySet<string> = new Set<Art>([
   "primitiv", "kurve", "regionen", "hochziehen", "boolean", "rundung", "fase", "einbacken", "info", "huelle", "messen",
-  "tessellieren", "drehen", "flaechenVersetzen", "schale", "freigeben", "status",
+  "tessellieren", "drehen", "flaechenVersetzen", "schale", "loft", "teilen", "sweep", "entformen", "projektion2d", "gewinde", "freigeben", "status",
 ]);
 
 // Anfragen des Plugins, die der Vermittler selbst beantwortet (keine Kern-Arten)

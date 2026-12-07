@@ -17,7 +17,10 @@ export const REZEPT_GRENZEN = Object.freeze({
   name: 80,
   parameter: 30,
   schritte: 200,
-  ergebnis: 20,
+  // Je Ergebnis ein Körper plus eine Lage (16 Zahlen): ein paar KB im Rezept, das 256-KB-Limit bleibt die harte Kappe.
+  // 20 war nur ein Bauchwert; eine Cosplay-Figur hat 29 Teile, ein Rezept „Louis“ soll sie ganz halten. 64 lässt Luft
+  // und bleibt weit unter dem, was Abspielen, Verlauf und Szenenbaum je Rezept sinnvoll tragen.
+  ergebnis: 64,
   text: 120,
   tiefe: 32, // Verschachtelung je Schritt (der Schritt selbst ist Ebene 1)
 });
@@ -76,7 +79,8 @@ export type RezeptSchritt = z.infer<typeof RezeptSchritt>;
 
 const Matrix = z.array(zahl).length(16);
 // „$halter“ – Alias eines Ergebnisobjekts (wie ALIAS_MUSTER der Fernsteuerung)
-export const ERGEBNIS_ALIAS = /^\$[A-Za-z_][A-Za-z0-9_-]*$/;
+// Auch mit Satzteil („$figur.unterarm-links“): so erreicht ein Erzeuger mit vielen Teilen jedes Teil einzeln
+export const ERGEBNIS_ALIAS = /^\$[A-Za-z_][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)?$/;
 
 export const Rezept = z
   .looseObject({

@@ -16,6 +16,8 @@ const objekt = (id: string) => s.seite.evaluate((id) => window.__fwBearbeiten!.o
 
 // Suchtext → Befehl, Art (mit Namensraum) und Mindestzahl der neuen Objekte
 const ERZEUGER: readonly { plugin: string; suche: string; befehl: string; art: string; neu: number }[] = [
+  { plugin: "cosplay", suche: "Cosplay-Gliederpuppe", befehl: "erzeuger.cosplay.figur", art: "cosplay--figur", neu: 29 },
+  { plugin: "cosplay", suche: "Cosplay-Rüstungsschale", befehl: "erzeuger.cosplay.schale", art: "cosplay--schale", neu: 1 },
   { plugin: "stapelboxen", suche: "Stapelbox", befehl: "erzeuger.stapelboxen.stapelbox", art: "stapelboxen--stapelbox", neu: 1 },
   { plugin: "stapelboxen", suche: "Fach-Teiler", befehl: "erzeuger.stapelboxen.einsatz", art: "stapelboxen--einsatz", neu: 1 },
   { plugin: "lochwand", suche: "Lochwand-Platte", befehl: "erzeuger.lochwand.platte", art: "lochwand--platte", neu: 1 },

@@ -82,6 +82,93 @@ export const SKIZZEN_SKRIPTE: Record<string, SkriptHilfe> = {
       { aufbau: [RECHTECK], antworten: [], parameter: { element: { objekt: "Skizze 1", art: "element", tag: 5 }, abstand: 2, seite: "innen" }, ergebnis: tr("Rechteck 40 × 20 um 2 mm nach innen versetzt"), erwartet: { geaendert: 1, regionen: 2, min: [0, 0, 0], max: [40, 20, 0] } },
     ],
   },
+  "kurven.langloch": {
+    ablauf: [
+      tr("Erster Mittelpunkt „@x,y,z“"),
+      tr("Zweiter Mittelpunkt „@x,y,z“ oder Länge in mm tippen (waagrecht)"),
+      tr("Breite in mm tippen oder Punkt für die halbe Breite setzen – ergibt direkt eine geschlossene Fläche"),
+    ],
+    hinweise: [tr("Legt 2 parallele Linien und 2 tangentiale Halbkreisbögen mit automatischen Bedingungen an")],
+    beispiele: [
+      { antworten: ["@0,0,0", "@20,0,0", "10"], ergebnis: tr("Langloch 20 mm Mittenabstand, 10 mm breit (r = 5)"), erwartet: { neu: 1, regionen: 1, min: [-5, -5, 0], max: [25, 5, 0] } },
+    ],
+  },
+  "kurven.vieleck": {
+    ablauf: [
+      tr("Optional „mass=innen|aussen“ (Taste u, Standard Schlüsselweite/Innenkreis)"),
+      tr("Mittelpunkt „@x,y,z“"),
+      tr("Schlüsselweite (bzw. Umkreis-Ø) und Eckenzahl tippen, z. B. „10 6“ für Sechskant SW 10"),
+    ],
+    hinweise: [tr("Legt N Linien auf einem gestrichelten Hilfskreis samt automatischen Gleichheits-Bedingungen an")],
+    beispiele: [
+      { antworten: ["@0,0,0", "10 6"], ergebnis: tr("Sechskant mit Schlüsselweite 10 mm um den Ursprung"), erwartet: { neu: 1, regionen: 1, min: [-5.774, -5, 0], max: [5.774, 5, 0] } },
+    ],
+  },
+  "skizze.muster": {
+    vorher: SKIZZE,
+    ablauf: [tr("Elemente wählen, dann „art=linear|kreis“ (Taste a) sowie Anzahl und Abstand bzw. Winkel")],
+    hinweise: [tr("parameter {art: \"linear\", elemente, anzahl, abstandX, abstandY?} oder {art: \"kreis\", elemente, anzahl, mitte?, winkel?}")],
+    beispiele: [
+      {
+        aufbau: [{ id: "kurven.kreis", antworten: ["@0,0,0", "2"], auswaehlen: true }],
+        antworten: [],
+        parameter: { art: "linear", elemente: { objekt: "Skizze 1", art: "element", filter: { typ: "kreis" } }, anzahl: 3, abstandX: 10 },
+        ergebnis: tr("Kreis r = 2 dreimal im Abstand 10 mm entlang X vervielfältigt"),
+        erwartet: { geaendert: 1, regionen: 3, min: [-2, -2, 0], max: [22, 2, 0] },
+      },
+    ],
+  },
+  "skizze.konstruktion": {
+    vorher: SKIZZE,
+    ablauf: [tr("Gewählte Elemente der Skizze zwischen Profil und gestrichelter Hilfslinie umschalten")],
+    hinweise: [
+      tr("parameter {elemente: {objekt, art: \"element\", tag|tags|filter}, an?: boolean}"),
+      tr("Hilfslinien bilden keine geschlossene Fläche, wirken aber weiter bei Bedingungen und Maßen"),
+    ],
+    beispiele: [
+      { aufbau: [RECHTECK], antworten: [], parameter: { elemente: { objekt: "Skizze 1", art: "element", tag: 5 }, an: true }, ergebnis: tr("Untere Linie des Rechtecks wird Hilfslinie – die Kontur ist offen"), erwartet: { geaendert: 1, regionen: 0, min: [0, 0, 0], max: [40, 20, 0] } },
+    ],
+  },
+  "skizze.spiegeln": {
+    vorher: SKIZZE,
+    ablauf: [tr("Elemente der Skizze wählen, dann eine Linie derselben Skizze als Spiegelachse wählen")],
+    hinweise: [
+      tr("parameter {elemente: {objekt, art: \"element\", tag|tags|filter}, achse: {objekt, art: \"element\", tag}}"),
+      tr("Spiegelt Linien, Kreise und Bögen samt automatischen Symmetrie-Bedingungen; Punkte auf der Achse werden geteilt"),
+    ],
+    beispiele: [
+      {
+        aufbau: [LINIE("@0,0,0", "@0,20,0"), LINIE("@5,2,0", "@15,10,0", false)],
+        antworten: [],
+        parameter: {
+          elemente: { objekt: "Skizze 1", art: "element", filter: { typ: "linie", extrem: "rechts" } },
+          achse: { objekt: "Skizze 1", art: "element", filter: { typ: "linie", extrem: "links" } },
+        },
+        ergebnis: tr("Schräge Linie rechts wird an der senkrechten Achse auf die linke Seite gespiegelt"),
+        erwartet: { geaendert: 1, regionen: 0, min: [-15, 0, 0], max: [15, 20, 0] },
+      },
+    ],
+  },
+  "skizze.projizieren": {
+    vorher: SKIZZE,
+    ablauf: [
+      tr("Optional „art=profil|konstruktion“ (Taste k, Standard Profil)"),
+      tr("Kanten oder ebene/zylindrische Flächen eines Körpers auf die Skizze projizieren"),
+    ],
+    hinweise: [
+      tr("parameter {teile: {objekt, art: \"kante\"|\"flaeche\", tag|tags|filter}, konstruktion?: boolean}"),
+      tr("Bereits vorhandene deckungsgleiche Elemente werden übersprungen; projizierte Punkte sind fest verankert"),
+    ],
+    beispiele: [
+      {
+        aufbau: [{ id: "koerper.quader", antworten: ["@0,0,0", "20 10", "10"] }, LINIE("@30,0,0", "@40,0,0")],
+        antworten: [],
+        parameter: { teile: { objekt: "Quader 1", art: "flaeche", filter: { extrem: "oben" } } },
+        ergebnis: tr("Deckfläche des Quaders (20 × 10) auf die Bodenskizze projiziert – ergibt eine geschlossene Fläche"),
+        erwartet: { geaendert: 1, regionen: 1, min: [0, 0, 0], max: [40, 10, 0] },
+      },
+    ],
+  },
   // Maß getrieben/treibend – fernfähig über ein gewähltes Maß bzw. parameter {mass}
   "skizze.getrieben": {
     vorher: tr("Ein Maß einer Skizze wählen: auswahl {teile: [{objekt: \"Skizze 1\", art: \"element\", tag: n}]} – die Nummer nennt objekt.info (detail voll) bzw. teile.suchen {art: \"element\", filter: {typ: \"mass\"}}"),

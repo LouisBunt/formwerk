@@ -8,6 +8,10 @@
 // Verfahren:
 // 1. Verschweißen: Eckpunkte auf einem Raster (1e-5 mm) zusammenlegen – der Kern liefert je Fläche eigene Punkte.
 //    Danach hat jede Netzkante eine Id (Paar der verschweißten Eckpunkte).
+//    Getrennt gehaltene Kopien („Netz reparieren“ trennt Kanten mit mehr als zwei Flächen über bitgleiche Punkte auf,
+//    netz/netz.ts aufbereiten) legt dieses Schweißen bewusst wieder zusammen: Es kennt nur Punkte, keine Dreiecke, und
+//    braucht das auch nicht – an der so entstehenden Kante mit vier Dreiecken trennt Schritt 4 die Körper wieder
+//    (stärkste Linkswendung), der Schnitt ergibt dieselben Schleifen (scripts/export-getrennt-test.ts).
 // 2. Einordnen: Abstand jedes Eckpunkts zur Ebene; |d| ≤ ebenenToleranz zählt als „in der Ebene“ und dort als OBEN
 //    („Eckpunkte genau auf der Ebene gelten als oben“; Option „unten“). Das ist eine symbolische Verschiebung
 //    der Ebene um ein ε nach unten: Ecken in der Ebene, Stufen und koplanare Dreiecke ergeben ohne Sonderfall

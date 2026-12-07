@@ -32,6 +32,37 @@ Weitere Handbücher: [Plugins](../docs/plugins.md) und [Fernsteuerung: Terminal 
 | A · X (Skizze) | Bogen (a schaltet 3-Punkt / Mittelpunkt / tangential) · Trimmen (Schere, nur im Skizzenmodus) – siehe „Neu in 0.9 (Teil 1)“ |
 | Umschalt+M · B/C/O (Skizze) | Maß – in einer Skizze das Skizzenmaß, sonst das Körpermaß · im Skizzenmodus: Ecke runden / fasen, Kurvenversatz – siehe „Neu in 0.9 (Teil 2)“ |
 
+### Neu in 1.4 – Voll-CAD, Baugruppen und Cosplay
+
+- **Neue 3D-Werkzeuge:** **Drehkörper** (`koerper.drehen`), **Übergang/Loft** (`koerper.loft`), **Austragen/Sweep**
+  (`koerper.sweep`), **Körper teilen** (`koerper.teilen`), **Entformungsschräge** (`bearbeiten.schraege`), echte
+  **3D-ISO-Gewinde** (`koerper.gewinde`, M3–M30 außen/innen mit Druckspiel und Linksgewinde) sowie **Rippe/Steg**
+  (`koerper.rippe`, auch als schräge 45°-Stützrippe). **Rundung** (`bearbeiten.rundung`) beherrscht jetzt variable
+  Radien (`Endradius`), **Fase** (`bearbeiten.fase`) asymmetrische 2-Abstands- und Winkelfasen (`2. Breite` / `Winkel`).
+- **Skizzierer-Ausbau:** Langloch (`kurven.langloch`), Vieleck (`kurven.vieleck`), lineare und kreisförmige
+  Skizzenmuster (`skizze.muster`), Skizze spiegeln (`skizze.spiegeln`), gestrichelte Hilfslinien (`skizze.konstruktion`)
+  und 3D-Kanten in die aktive Skizze projizieren (`skizze.projizieren`).
+- **Globale Parameter (`fx`):** Bearbeiten → „Parameter …“ öffnet das Parameter-Fenster für projektweite Variablen und
+  Formeln (mit Einheiten und Dezimalkomma). Gebundene Erzeuger, Skizzenmaße und 3D-Körpermaße rechnen bei jeder Änderung
+  in genau einem Rückgängig-Schritt nach.
+- **Baugruppen, Normteile, Gelenke & Explosionsansicht:**
+  - **Komponenten & Instanzen:** Teile als wiederverwendbare Komponente anlegen (`baugruppe.komponente`) und verknüpfte
+    Instanzen setzen (`baugruppe.instanz`) – mit geteilten GPU-Puffern, Fangpunkten und kompakter 3MF-Instanziierung;
+    jederzeit mit „Eigenständig machen“ (`baugruppe.aufloesen`) lösbar.
+  - **DIN/ISO-Normteile:** Bearbeiten → „Normteil einfügen …“ (`normteil.einfuegen`) fügt maßhaltige ISO-4762/10642-Schrauben,
+    ISO-4032-Muttern, ISO-7089-Scheiben, DIN-625-Kugellager und 2020–4040-Nutprofile direkt als Komponente ein.
+  - **Gelenke & Explosionsansicht:** Teile mit starren, Dreh-, Schiebe- oder Zylindergelenken verbinden
+    (`baugruppe.gelenk`) und in der rechten Spalte live bewegen; Baugruppen über Bearbeiten → „Explosionsansicht …“
+    (`baugruppe.explosion` – Radial, Stapel Z, X/Y/Z) verlustfrei auseinanderziehen und wieder zusammenbauen.
+- **Technische 2D-Zeichnungen, Werkstoffe & Stückliste:** Datei → „2D-Zeichnung“ (`datei.zeichnung`) erzeugt A4-/A3-Blätter
+  mit 4 Ansichten, optionaler Schnittansicht `A–A` (45°-Schraffur), verdeckten Kanten, gestrichelten Explosionslinien,
+  Außenmaßen und Schriftfeld als Vektor-**PDF**, **SVG** oder **DXF**. Werkstoffe in der Eigenschaften-Spalte zeigen
+  Masse und 3D-Schwerpunkt live an; **Stückliste** (`messen.stueckliste`) exportiert CSV und Markdown.
+- **Cosplay & Druckfertig für Netze:** mitgeliefertes Cosplay-Plugin (Gliederpuppe und Rüstungsschalen aus
+  Körpermaßen inkl. FBX-Skelett-Import) sowie druckfertiges Verdicken offener Schalen und gegensinniger Doppelflächen.
+- **Fernsteuerung & MCP:** 27 MCP-Werkzeuge (neu: `formwerk_parameter`, `formwerk_baugruppe`, Hilfe-Thema `vollcad`,
+  direkter 2D-PDF- und Stücklisten-Export).
+
 ### Neu in 1.3 – Englisch und Transparenz
 
 - **Englisch:** die ganze Oberfläche gibt es auf Englisch und Deutsch. Formwerk startet in der Systemsprache; unter
@@ -57,6 +88,8 @@ Weitere Handbücher: [Plugins](../docs/plugins.md) und [Fernsteuerung: Terminal 
   Jedes Plugin läuft abgeschottet in einer eigenen Zelle (kein Netz, keine Dateien).
 - **Mitgeliefert:** Vase, Gridfinity und Drehknopf (wie bisher, jetzt als Plugins – alte Projekte rechnen unverändert),
   dazu neu:
+  - **Cosplay:** Gliederpuppe nach deinen Körpermaßen mit verstellbarer Haltung und einzeln ausblendbaren
+    Körperabschnitten; Rüstungsschalen mit Hautabstand, Wand und verbindbaren Druckstücken.
   - **Deko:** Schneeflocke, Stern, Christbaumschmuck mit Kappe (Vasenmodus), Lampenschirm und Windlicht mit Waben-,
     Rauten-, Schlitz- oder Voronoi-Durchbrüchen, Übertopf mit Untersetzer – alles ohne Stützen druckbar.
   - **Stapelboxen:** Stapelbox und Regalkiste (Stapelrand, Auflage- oder Schiebedeckel, Grifflöcher, Sichtöffnung,
@@ -439,6 +472,17 @@ SolidCraft, siehe `NOTICE`).
   "erkennen=zylinder", "fertig"]}` – drei Beispiele in der Skript-Hilfe. Logik ohne Oberfläche: `src/umwandeln/analyse.ts`
   (Regionen), `brep.ts` (Einrasten, Kanten, BREP-Text), `ablauf.ts` (Kern, Prüfung); Test `npm run test:netzkoerper`
   (mit `FORMWERK_NETZKOERPER_STL=<pfad>` auch an echten STL), `e2e/netzkoerper.spec.ts`.
+
+### Druckfertig machen (STL-Teil zur Schale mit fester Wand)
+Befehl `netz.druckfertig` (Suche „druckfertig“, „verdicken“): prüft ein STL-Teil, entfernt auf Wunsch eingeschlossene
+Innenteile, verdickt es zur dichten Schale (offene Flächen zu beiden Seiten, geschlossene Teile nach innen oder außen)
+und misst die Wand gegen eine Mindestwand. Leiste: Wandstärke (Startwert 2 mm), Richtung `r`; rechts: Rechenweite
+(0 = automatisch, höchstens die halbe Wand), Mindestwand (Startwert 0,9 mm), Schalter „Innenteile entfernen“. Die
+Rechnung läuft im Netz-Worker (Fortschritt in der Meldungszeile, Esc bricht ab). Enter: EIN Schritt „<Name> druckfertig
+machen“, das Teil behält Id, Namen und Lage; die Meldung nennt entfernte Innenteile, dünnste Wand und Stellen unter der
+Mindestwand. Zu große Teile (mehr als ~6 Mio. Gitterpunkte, 256 je Achse) lehnt er ab – dickere Wand oder vorher zerlegen.
+Per Fern: `befehl.ausfuehren {id: "netz.druckfertig", antworten: ["dicke=2", "innen=an", "fertig"]}`. Logik:
+`src/netz/druckfertig.ts` (auf `verdicken.ts`), Test `npm run test:netz-druckfertig`.
 
 ### Neu in 0.95 – Netz-Werkstatt
 Drei Werkzeuge für große Requisiten, Netze und Stempel:

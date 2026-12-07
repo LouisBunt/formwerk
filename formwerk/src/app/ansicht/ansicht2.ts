@@ -1840,8 +1840,12 @@ export class Ansicht2 {
       const w0 = ray.origin.clone().sub(a);
       const b = ray.direction.dot(d), dd = ray.direction.dot(w0), ee = d.dot(w0);
       const nenner = 1 - b * b;
-      const s = Math.abs(nenner) < 1e-9 ? 0 : (ee - b * dd) / nenner;
-      t.p = v3(a.addScaledVector(d, s));
+      if (Math.abs(b) >= GRENZE_ACHSE || Math.abs(nenner) < 1e-9) return t;
+      const s = (ee - b * dd) / nenner;
+      if (!Number.isFinite(s)) return t;
+      const begrenzt = Math.max(-MAX_ABSTAND, Math.min(MAX_ABSTAND, s));
+      t.art = "bett";
+      t.p = v3(a.addScaledVector(d, begrenzt));
       return t;
     }
     // 1. Kanten/Kurven per Bildschirmabstand (Kanten-Modus: Kanten bevorzugen, sonst nur bei sehr knappen Treffern)
@@ -1918,9 +1922,14 @@ export class Ansicht2 {
     const ebene = new THREE.Plane().setFromNormalAndCoplanarPoint(n, new THREE.Vector3(...this.ebene.ursprung));
     const p = ray.intersectPlane(ebene, new THREE.Vector3());
     if (p) {
-      t.art = "bett";
-      t.p = v3(p);
-      t.ebene = this.ebene;
+      const abstand = p.distanceTo(ray.origin);
+      const steilheit = Math.abs(ray.direction.dot(n));
+      const basisAbstand = Math.max(2500, this.steuerung.getPosition(new THREE.Vector3()).distanceTo(this.steuerung.getTarget(new THREE.Vector3())) * 8);
+      if (abstand <= MAX_ABSTAND && (steilheit >= 0.03 || abstand <= basisAbstand)) {
+        t.art = "bett";
+        t.p = v3(p);
+        t.ebene = this.ebene;
+      }
     }
     return t;
   }

@@ -275,12 +275,14 @@ function eingabe(art, d) {
     case 'regionen': return { ...d, kurven: d.kurven.map(intern) };
     case 'hochziehen': return { ...d, profil: intern(d.profil), ...(d.boolean ? { boolean: { ...d.boolean, ziel: intern(d.boolean.ziel) } } : {}) };
     case 'drehen': return { ...d, profil: intern(d.profil) };
+    case 'sweep': return { ...d, profil: intern(d.profil), pfad: intern(d.pfad), ...(d.pfadKurven ? { pfadKurven: d.pfadKurven.map(intern) } : {}) };
     case 'boolean': return { ...d, ziel: intern(d.ziel), werkzeuge: d.werkzeuge.map(intern) };
-    case 'rundung': case 'fase': case 'flaechenVersetzen': case 'schale': return { ...d, koerper: intern(d.koerper) };
+    case 'rundung': case 'fase': case 'flaechenVersetzen': case 'schale': case 'teilen': case 'entformen': return { ...d, koerper: intern(d.koerper) };
+    case 'gewinde': return d.koerper !== undefined ? { ...d, koerper: intern(d.koerper) } : d;
     case 'einbacken': case 'tessellieren': case 'info': case 'huelle': case 'schreiben': return { ...d, handle: intern(d.handle) };
     case 'messen': return Object.fromEntries(['a', 'b'].map(k => [k, 'handle' in d[k] ? { ...d[k], handle: intern(d[k].handle) } : d[k]]));
-    case 'exportieren': return { ...d, handles: d.handles.map(intern) };
-    case 'status': case 'primitiv': case 'kurve': case 'lesen': case 'importieren': return d; // ohne Handles
+    case 'exportieren': case 'projektion2d': return { ...d, handles: d.handles.map(intern) };
+    case 'status': case 'primitiv': case 'kurve': case 'lesen': case 'importieren': case 'loft': return d; // ohne Handles
     // Testanfragen des nativen Kerns (ohne Handles): nur mit dem Testschalter in der Umgebung, sonst wie unbekannt
     case 'test_haengen': case 'test_abschottung': if (process.env.FORMWERK_KERN_TESTHAKEN === '1') return d; // sonst weiter zu „unbekannt“
     // Unbekannt: nie durchreichen – externe Nummern kämen sonst als interne beim Kern an (fremde Shapes)
@@ -291,11 +293,11 @@ function ausgabe(art, r, neue) {
   const vorher = journal.next;
   const ablegen = h => { const e = journal.next++; handles.set(e, h); neue.push(e); return e; };
   switch (art) {
-    case 'primitiv': case 'hochziehen': case 'drehen': case 'boolean': case 'rundung': case 'fase': case 'flaechenVersetzen': case 'schale': r.koerper = ablegen(r.koerper); break;
+    case 'primitiv': case 'loft': case 'hochziehen': case 'drehen': case 'sweep': case 'boolean': case 'rundung': case 'fase': case 'flaechenVersetzen': case 'schale': case 'entformen': case 'gewinde': r.koerper = ablegen(r.koerper); break;
     case 'kurve': r.kurve = ablegen(r.kurve); break;
     case 'einbacken': case 'lesen': r.handle = ablegen(r.handle); break;
     case 'regionen': r.regionen = r.regionen.map(ablegen); break;
-    case 'importieren': r.koerper = r.koerper.map(ablegen); break;
+    case 'importieren': case 'teilen': r.koerper = r.koerper.map(ablegen); break;
     case 'status': r.handles = handles.size; r.abschottung = abschottung; break;
   }
   // Neue Körper nur, solange ihre Nummern und Tags im Zahlenbereich liegen – und auch ungesicherte Nummern und Tags dürfen

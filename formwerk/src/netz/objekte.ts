@@ -21,6 +21,7 @@ import type { Matrix4, Vec3 } from "../kern2/protokoll.ts";
 import { mitObjekt, neueId, ohneObjekte, type Szene, type SzObjekt, type Zustand } from "../szene/szene.ts";
 import { EINS, invers, matMal } from "../werkzeuge/mathe.ts";
 import { meldung } from "../befehle/rahmen.ts";
+import { hautSetzen, hautVon } from "./haut.ts";
 import { netzDienst } from "./dienst.ts";
 import { maengelText } from "./netz.ts";
 import { type BooleanNetzArt, NetzFehler, type NetzBericht, type NetzDaten, type NetzOperand, type ReparaturBericht } from "./typen.ts";
@@ -101,6 +102,7 @@ export async function netzAnlegen(
 }
 
 // ── Boolean ────────────────────────────────────────────────────────────────────────────────────────────────
+// Haut (netz/haut.ts): das Ergebnis ist ein neues Netz aus Schnittpunkten und Teilen mehrerer Operanden – ohne Haut.
 export const NETZ_BOOLEAN_NAMEN: Record<BooleanNetzArt, string> = { vereinen: tr("Vereinen"), abziehen: tr("Abziehen"), schneiden: tr("Schneiden") };
 
 // Ergebnis ersetzt das Ziel (erstes Objekt) als Netzkörper – gleiche Id, Name, Platzierung und Druckfelder; Körper-
@@ -187,6 +189,8 @@ export async function netzBoolean(art: BooleanNetzArt, ids: readonly string[], o
 }
 
 // ── Reparieren ─────────────────────────────────────────────────────────────────────────────────────────────
+// Haut (netz/haut.ts): Punkte werden verschweißt, entfernt, verschoben und neu angelegt (Lochdeckel) – das Ergebnis sind
+// neue Netzdaten ohne Haut, statt Gewichte auf falsche Punkte zu legen.
 export async function netzReparieren(ids: readonly string[], o: { kontext?: SchrittKontext } = {}): Promise<Map<string, ReparaturBericht>> {
   const kx = o.kontext ?? global;
   const netze = ids.map((id) => kx.zustand().szene.objekte.get(id)).filter((x): x is NetzObjekt => x?.art === "netz");
@@ -196,7 +200,14 @@ export async function netzReparieren(ids: readonly string[], o: { kontext?: Schr
   for (const n of netze) {
     const r = await netzDienst().anfrage("reparieren", { netz: n.netz }, { signal: kx.signal });
     berichte.set(r.netz, { ...r.bericht.nachher, aufbereitung: r.bericht.schritte.aufbereitung });
-    aus.set(n.id, r.bericht);
+    // Haut: bleiben die Punkte gleich (nur Dreiecke umgedreht/entfernt), passt sie weiter; sonst fällt sie weg (gemeldet)
+    const h = hautVon(n.netz);
+    let hautWeg = false;
+    if (h) {
+      if (gleichePunkte(n.netz.positionen, r.netz.positionen)) hautSetzen(r.netz, h);
+      else hautWeg = true;
+    }
+    aus.set(n.id, hautWeg ? { ...r.bericht, hautEntfernt: true } : r.bericht);
     neu.set(n.id, r.netz);
   }
   const z = kx.zustand();
@@ -209,6 +220,16 @@ export async function netzReparieren(ids: readonly string[], o: { kontext?: Schr
   return aus;
 }
 
+function gleichePunkte(a: Float32Array, b: Float32Array): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (!Object.is(a[i], b[i])) return false;
+  return true;
+}
+
+/** Hinweis, wenn eine Netz-Operation Skelett und Hautgewichte weglässt (netz/haut.ts) – Rückgängig holt sie zurück. */
+export const HAUT_WEG_TEXT = tr("Skelett und Hautgewichte sind weg, weil sich die Punkte geändert haben – „An Gliederpuppe anpassen“ also vorher; Rückgängig holt sie zurück");
+
 // Kurzbericht einer Reparatur für die Meldung
 export function reparaturText(name: string, b: ReparaturBericht): string {
   const s = b.schritte, teile: string[] = [];
@@ -220,11 +241,14 @@ export function reparaturText(name: string, b: ReparaturBericht): string {
   z(s.loecher, s.loecher === 1 ? tr("Loch geschlossen") : tr("Löcher geschlossen"));
   z(s.umgedreht, tr("Dreiecke umgedreht"));
   z(s.teileGewendet, tr("Teile gewendet"));
+  z(s.aufgetrennt, s.aufgetrennt === 1 ? tr("Kante mit mehr als zwei Flächen aufgetrennt") : tr("Kanten mit mehr als zwei Flächen aufgetrennt"));
+  z(s.flaechenOhneDicke, s.flaechenOhneDicke === 1 ? tr("Fläche ohne Dicke offen gelassen (Druckfertig verdickt sie)") : tr("Flächen ohne Dicke offen gelassen (Druckfertig verdickt sie)"));
   const rest = maengelText(b.nachher);
-  return `„${name}“: ${teile.length ? teile.join(", ") : tr("nichts zu reparieren")}${rest ? tr` – bleibt: ${rest}` : " – dicht"}`;
+  return `„${name}“: ${teile.length ? teile.join(", ") : tr("nichts zu reparieren")}${rest ? tr` – bleibt: ${rest}` : " – dicht"}${b.hautEntfernt ? `. ${HAUT_WEG_TEXT}` : ""}`;
 }
 
 // ── Ebenen-Schnitt ─────────────────────────────────────────────────────────────────────────────────────────
+// Haut (netz/haut.ts): die Schnittfläche bringt neue Punkte, jede Hälfte hat eine andere Punktliste – beide ohne Haut.
 // Ebene in Weltlage (Punkt + Normale); beide Hälften werden eigene Netzkörper („… oben“/„… unten“) in der Lage des
 // Originals, die Schnittfläche ist gedeckelt. Eine leere Hälfte entfällt.
 export async function netzSchneiden(id: string, ebene: { punkt: Vec3; normale: Vec3 }, o: { kontext?: SchrittKontext } = {}): Promise<string[]> {

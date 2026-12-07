@@ -5,11 +5,14 @@ What is already in a version is listed in the [CHANGELOG](CHANGELOG.md).
 
 ## Works today
 
-- Direct modeling on real solids (OpenCascade), sketches with constraints, standard parts, booleans, fillet, chamfer,
-  shell.
-- Parametric generators as plugins (enclosures, Gridfinity, stacking boxes, pegboard, decor, vase, knob …).
-- Mesh workshop: check STL files, split them, STL → body.
-- Import and export: 3MF (also as the project format), STL, STEP, OBJ, DXF, SVG and more.
+- Direct modeling on real solids (OpenCascade): extrude, revolve, loft, sweep, split, draft, ribs, 3D ISO threads,
+  variable fillets, asymmetric/angle chamfers, shell, booleans, sketches with constraints and global parameters (`fx`).
+- Assemblies: linked components and instances, DIN/ISO standard parts, kinematic joints and exploded views.
+- Technical 2D drawings (vector PDF, SVG, DXF with 4 views and hatched section `A–A`), material mass/center of gravity
+  and CSV/Markdown bill of materials.
+- Parametric generators as plugins (enclosures, Gridfinity, stacking boxes, pegboard, decor, Cosplay, vase, knob …).
+- Mesh workshop: check STL files, thicken open shells, split them, STL → body.
+- Import and export: 3MF (also as the project format), STL, STEP, OBJ, DXF, SVG, PDF and more.
 - Remote control with `formwerk-cli` and the MCP server ([docs/remote-control.md](docs/remote-control.md)).
 - Packages for Linux: AppImage, pacman package and the setup `Formwerk-Setup-<version>.run`.
 

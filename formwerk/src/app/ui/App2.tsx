@@ -52,6 +52,7 @@ import { einstellungen, massText, thema } from "../../zustand/einstellungen.ts";
 import { rahmenStarten, vorschaubildQuelle, wiederherstellung } from "../projekt.ts";
 import { startfensterOffen } from "../tastatur.ts";
 import { EinstellungenFenster, groesseAnwenden, themaAnwenden } from "./Einstellungen.tsx";
+import { ParameterFenster } from "./ParameterFenster.tsx";
 import { UeberFenster } from "./Menue.tsx";
 import { erstwahl } from "../../plugins/erstwahl-zustand.ts";
 import { erstwahlAnbieten } from "../../plugins/regal.ts";
@@ -464,6 +465,7 @@ function useRahmen() {
       effect(() => {
         const z = zustand.value;
         const art = startfensterOffen.value;
+        // „projekte“ (Datei → Meine Projekte …) bleibt auch bei offener Szene stehen und schließt nur, wenn ein Befehl startet
         if (art !== null && (aktiv.value || (art === "start" && z.szene.objekte.size > 0))) startfensterOffen.value = null;
       }),
     ];
@@ -516,6 +518,7 @@ export function App2() {
       <Schwebende rendern={elementRendern} />
       <Befehlssuche />
       <EinstellungenFenster />
+      <ParameterFenster />
       <Startfenster />
       <UeberFenster />
       <UpdateHinweis />

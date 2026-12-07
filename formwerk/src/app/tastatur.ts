@@ -26,6 +26,7 @@ import { schnitt, schnittBereich, schnittEinAus } from "./ansicht/schnitt.ts";
 import { allesEinblenden, auswahlAusblenden } from "./sichtbarkeit.ts";
 import { hilfeKontext, hilfeOffen, hilfeSchliessen, tourSchritt, tourStarten, willkommenOffen } from "./hilfe/zustand.ts";
 import { erstwahl } from "../plugins/erstwahl-zustand.ts";
+import { formelTextFuerBindung } from "../parameter/parameter.ts";
 import { tr } from "../sprache/sprache.ts";
 
 // Offene Ausklappliste einer kompakten Gruppe (Gruppen-Id). Hier statt in Kopf.tsx, weil Escape sie zuerst
@@ -44,9 +45,11 @@ export function listeOffen(): string | null {
 // die Tastatur wissen muss, wem die Tasten gehören. Menü, Startfenster, „Über“ und die Ungespeichert-Nachfrage sind
 // modal (sie bedienen ihre Tasten selbst); im Einstellungsfenster gehören nur Tasten mit Fokus darin dem Fenster.
 export const menueOffen = signal<number | null>(null); // Index des offenen Hauptmenüs (Menue.tsx)
-// „start“: beim Start (Esc/Klick daneben schließt nur), „neu“: über Datei → Neu (Esc/Klick daneben = leere Szene)
-export const startfensterOffen = signal<"start" | "neu" | null>(null);
+// „start“: beim Start (Esc/Klick daneben schließt nur), „neu“: über Datei → Neu (Esc/Klick daneben = leere Szene),
+// „projekte“: über Datei → Meine Projekte … (bleibt auch bei offener Szene offen, Esc/Klick daneben kehrt zurück)
+export const startfensterOffen = signal<"start" | "neu" | "projekte" | null>(null);
 export const einstellungenOffen = signal<Bereich | null>(null); // Bereich, der offen ist
+export const parameterOffen = signal(false); // 1.4: Parameter-Fenster (nicht modal, frei verschiebbar)
 export const ueberOffen = signal(false);
 // Kontextmenü (1.0, ui/Kontextmenue.tsx): Rechtsklick auf ein Objekt (Szenenbaum, Ansicht) oder ein Rezept – modal wie das Menü
 export interface KontextEintrag {
@@ -69,6 +72,11 @@ export function startfensterZeigen() {
   menueOffen.value = null;
   startfensterOffen.value = "neu";
 }
+// Projektübersicht jederzeit wieder öffnen (Datei → Meine Projekte …), ohne die offene Szene anzufassen
+export function projekteZeigen() {
+  menueOffen.value = null;
+  startfensterOffen.value = "projekte";
+}
 // Leere Szene bzw. Öffnen – vorher fragen, wenn etwas ungespeichert ist
 export async function neuesProjekt(): Promise<boolean> {
   if (!(await ungespeichertKlaeren(tr("Neues Projekt")))) return false;
@@ -81,6 +89,10 @@ export async function projektOeffnenFragen(): Promise<void> {
 export function einstellungenZeigen(bereich: Bereich = "allgemein") {
   menueOffen.value = null;
   einstellungenOffen.value = bereich;
+}
+export function parameterZeigen() {
+  menueOffen.value = null;
+  parameterOffen.value = true;
 }
 
 // Bedient gerade die Fernsteuerung (Terminal/MCP)? Dann beantwortet die Oberfläche nichts.
@@ -178,17 +190,20 @@ export function bestaetigen() {
     // Leere Felder: Vorgabe `leer` des Feldes; ohne Vorgabe nur am Ende erlaubt (dann kürzere Liste)
     const letztes = texte.findLastIndex((t) => t !== "");
     const werte: number[] = [];
+    const formeln: (string | undefined)[] = [];
     for (let i = 0; i <= letztes; i++) {
       const v = texte[i] === "" ? (leistenZahlen(f)[i]?.leer ?? null) : zahlLesen(texte[i]);
       if (v === null) return abweisen({ warum: "fehlt", feld: i });
       werte.push(v);
+      formeln.push(texte[i] ? formelTextFuerBindung(texte[i]) : undefined);
     }
-    if (!antworten({ art: "werte", werte }) || !verteilt.rest.length) return;
+    if (!antworten({ art: "werte", werte, ...(formeln.some(Boolean) && { formeln }) }) || !verteilt.rest.length) return;
     const rest = verteilt.rest.map((t) => zahlLesen(t)!);
+    const restFormeln = verteilt.rest.map((t) => formelTextFuerBindung(t));
     // Die nächste Frage desselben Laufs nimmt den Rest, wenn sie die angekündigten Felder hat (sonst bleibt sie offen)
     void naechsteAnforderung(f).then((g) => {
       const n = g ? leistenZahlen(g).map((x) => x.name) : [];
-      if (g && g.quelle !== "fern" && rest.every((_, j) => n[j] === danach[j])) antworten({ art: "werte", werte: rest });
+      if (g && g.quelle !== "fern" && rest.every((_, j) => n[j] === danach[j])) antworten({ art: "werte", werte: rest, ...(restFormeln.some(Boolean) && { formeln: restFormeln }) });
     });
   } else if (f.fertigErlaubt) antworten({ art: "fertig" });
   else if (namen.length) abweisen({ warum: "leer", punkt: f.punkt });
@@ -260,9 +275,11 @@ const AKTIONEN: Record<string, () => void> = {
   "app.beenden": () => plattform.fenster("zu"),
   // App-Rahmen
   "datei.neu": startfensterZeigen,
+  "datei.projekte": projekteZeigen,
   "datei.oeffnen": () => void projektOeffnenFragen(),
   "app.einstellungen": () => einstellungenZeigen("allgemein"),
   "app.plugins": () => einstellungenZeigen("plugins"), // Datei → Plugins … und die Suche (befehle/katalog.ts)
+  "app.parameter": parameterZeigen, // Bearbeiten → Parameter … und die Suche (befehle/katalog.ts)
   "hilfe.zeigen": hilfeKontext, // 1.0: Hilfe-Fenster, bei laufendem Werkzeug dessen Eintrag (app/hilfe/zustand.ts)
   "hilfe.einfuehrung": () => tourStarten(),
   "ansicht.vollbild": () => rahmenPlattform.vollbild(),
@@ -377,6 +394,11 @@ export function tasteGedrueckt(e: KeyboardEvent) {
   if (taste === "Escape" && einstellungenOffen.peek() !== null && !aktiv.peek()) {
     e.preventDefault();
     einstellungenOffen.value = null;
+    return;
+  }
+  if (taste === "Escape" && parameterOffen.peek() && !aktiv.peek()) {
+    e.preventDefault();
+    parameterOffen.value = false;
     return;
   }
   // 1.1: Das Hilfe-Fenster (nicht modal) schließt mit Esc auch ohne Fokus darin – solange kein Werkzeug läuft; sonst bricht

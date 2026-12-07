@@ -38,7 +38,8 @@ import { befehl } from "../../befehle/register.ts";
 import { testmodus } from "../../diagnose/testschnittstelle.ts";
 import type { Handle, Info, Matrix4, Netz, Vec3 } from "../../kern2/protokoll.ts";
 import { type Auswahl, auswahlErweitern, type Szene, type SzObjekt, type Teilauswahl, unterschied, verbundKarte } from "../../szene/szene.ts";
-import { anwenden, EINS, matMal } from "../../werkzeuge/mathe.ts";
+import { betroffeneKomponenten, instanzBlaetter, type InstanzObjekt } from "../../szene/komponenten.ts";
+import { anwenden, EINS, matMal, normaleAnwenden } from "../../werkzeuge/mathe.ts";
 import { einstellungen, thema } from "../../zustand/einstellungen.ts";
 import { linealAn, linksImLeeren, mausPreset, orthoAn, rasterAn } from "./navigation.ts";
 import {
@@ -350,7 +351,170 @@ export function ansichtBinden2(a: Ansicht2): () => void {
     einpassenWennBereit();
   };
 
+  // Gemeinsamer Geometrie-/Kanten-/Fangpunkt-Cache je Komponenten-Signatur: alle Instanzen derselben Komponente
+  // übergeben exakt dieselbe Netz-Referenz an ansicht2.koerperSetzen → gemeinsamer GPU-Puffer und gemeinsamer BVH!
+  const netzIds = new WeakMap<NetzDaten, number>();
+  let naechsteNetzId = 1;
+  const netzSchluessel = (n: NetzDaten): number => {
+    let id = netzIds.get(n);
+    if (!id) {
+      id = naechsteNetzId++;
+      netzIds.set(n, id);
+    }
+    return id;
+  };
+  const KOMP_CACHE_MAX = 128;
+  const KOMP_FANG_MAX = 512;
+  const komponentenNetze = new Map<string, Promise<{ netz: Netz; kantenSegmente: Float32Array }>>();
+  const komponentenNetzHolen = (
+    schluessel: string,
+    blaetter: ReturnType<typeof instanzBlaetter>,
+  ): Promise<{ netz: Netz; kantenSegmente: Float32Array }> => {
+    let eintrag = komponentenNetze.get(schluessel);
+    if (eintrag) {
+      // LRU aktualisieren
+      komponentenNetze.delete(schluessel);
+      komponentenNetze.set(schluessel, eintrag);
+      return eintrag;
+    }
+    eintrag = (async () => {
+      const posTeile: Float32Array[] = [];
+      const normTeile: Float32Array[] = [];
+      const idxTeile: Uint32Array[] = [];
+      const kantenTeile: Float32Array[] = [];
+      const fangpunkte: Netz["fangpunkte"] = [];
+      let punktOffset = 0;
+      for (const b of blaetter) {
+        const m = b.platzierung;
+        const gesp = m[0] * (m[5] * m[10] - m[9] * m[6]) - m[4] * (m[1] * m[10] - m[9] * m[2]) + m[8] * (m[1] * m[6] - m[5] * m[2]) < 0;
+        let pos: Float32Array;
+        let norm: Float32Array;
+        let idx: Uint32Array;
+        let kSegs: Float32Array[] = [];
+        if (b.objekt.art === "koerper") {
+          const n = await tessellieren(b.objekt.handle, "anzeige");
+          pos = n.positionen;
+          norm = n.normalen;
+          idx = n.indizes;
+          for (const kt of n.kanten) {
+            const pts = kt.punkte;
+            if (pts.length >= 6) {
+              const seg = new Float32Array((pts.length / 3 - 1) * 6);
+              for (let i = 0; i + 3 < pts.length; i += 3) {
+                const p1 = anwenden(m, [pts[i], pts[i + 1], pts[i + 2]]);
+                const p2 = anwenden(m, [pts[i + 3], pts[i + 4], pts[i + 5]]);
+                const j = (i / 3) * 6;
+                seg.set(p1, j);
+                seg.set(p2, j + 3);
+              }
+              kSegs.push(seg);
+            }
+          }
+          if (fangpunkte.length < KOMP_FANG_MAX) {
+            for (const fp of n.fangpunkte) {
+              if (fangpunkte.length >= KOMP_FANG_MAX) break;
+              fangpunkte.push({ art: fp.art, p: anwenden(m, fp.p), tag: fp.tag });
+            }
+          }
+        } else {
+          const n = await netzAnzeige(b.objekt.netz);
+          pos = n.netz.positionen;
+          norm = n.netz.normalen;
+          idx = n.netz.indizes;
+          if (n.kanten.length) {
+            const seg = new Float32Array(n.kanten.length);
+            for (let i = 0; i < n.kanten.length; i += 3) {
+              seg.set(anwenden(m, [n.kanten[i], n.kanten[i + 1], n.kanten[i + 2]]), i);
+            }
+            kSegs.push(seg);
+          }
+        }
+        const pNeu = new Float32Array(pos.length);
+        const nNeu = new Float32Array(norm.length);
+        for (let i = 0; i < pos.length; i += 3) {
+          pNeu.set(anwenden(m, [pos[i], pos[i + 1], pos[i + 2]]), i);
+          const nv = normaleAnwenden(m, [norm[i], norm[i + 1], norm[i + 2]]);
+          const nl = Math.hypot(nv[0], nv[1], nv[2]) || 1;
+          nNeu[i] = nv[0] / nl;
+          nNeu[i + 1] = nv[1] / nl;
+          nNeu[i + 2] = nv[2] / nl;
+        }
+        const iNeu = new Uint32Array(idx.length);
+        for (let i = 0; i + 2 < idx.length; i += 3) {
+          iNeu[i] = idx[i] + punktOffset;
+          iNeu[i + 1] = idx[gesp ? i + 2 : i + 1] + punktOffset;
+          iNeu[i + 2] = idx[gesp ? i + 1 : i + 2] + punktOffset;
+        }
+        posTeile.push(pNeu);
+        normTeile.push(nNeu);
+        idxTeile.push(iNeu);
+        kantenTeile.push(...kSegs);
+        punktOffset += pos.length / 3;
+      }
+      const concatF = (ls: Float32Array[]) => {
+        const len = ls.reduce((s, x) => s + x.length, 0);
+        const out = new Float32Array(len);
+        let off = 0;
+        for (const x of ls) (out.set(x, off), (off += x.length));
+        return out;
+      };
+      const concatU = (ls: Uint32Array[]) => {
+        const len = ls.reduce((s, x) => s + x.length, 0);
+        const out = new Uint32Array(len);
+        let off = 0;
+        for (const x of ls) (out.set(x, off), (off += x.length));
+        return out;
+      };
+      const netz: Netz = {
+        positionen: concatF(posTeile),
+        normalen: concatF(normTeile),
+        indizes: concatU(idxTeile),
+        flaechen: [],
+        kanten: [],
+        fangpunkte,
+        toleranz: 0.05,
+      };
+      return { netz, kantenSegmente: concatF(kantenTeile) };
+    })().catch((err) => {
+      komponentenNetze.delete(schluessel);
+      throw err;
+    });
+    komponentenNetze.set(schluessel, eintrag);
+    if (komponentenNetze.size > KOMP_CACHE_MAX) {
+      const aeltester = komponentenNetze.keys().next().value;
+      if (aeltester !== undefined) komponentenNetze.delete(aeltester);
+    }
+    return eintrag;
+  };
+
+  const zeichneInstanz = async (o: InstanzObjekt) => {
+    if (!o.sichtbar) {
+      fangpunkteVergessen(o.id);
+      angezeigt.delete(o.id);
+      return a.entfernen(o.id);
+    }
+    const szStart = zustand.peek().szene;
+    const blaetter = instanzBlaetter(szStart, { id: o.id, komponente: o.komponente, platzierung: EINS, farbe: o.farbe });
+    if (!blaetter.length) {
+      fangpunkteVergessen(o.id);
+      angezeigt.delete(o.id);
+      return a.entfernen(o.id);
+    }
+    const schluessel = blaetter
+      .map((b) => `${b.objekt.art}:${b.objekt.art === "koerper" ? b.objekt.handle : netzSchluessel(b.objekt.netz)}:${b.platzierung.join(",")}`)
+      .join("|");
+    const geteilt = await komponentenNetzHolen(schluessel, blaetter);
+    const jetzt = zustand.peek().szene.objekte.get(o.id);
+    if (jetzt?.art !== "instanz" || !jetzt.sichtbar) return;
+    a.koerperSetzen(o.id, geteilt.netz, jetzt.platzierung, { netzkoerper: true, kantenSegmente: geteilt.kantenSegmente });
+    if (jetzt.farbe ?? blaetter[0]?.farbe) a.koerperFarbeSetzen?.(o.id, jetzt.farbe ?? blaetter[0]!.farbe!);
+    a.platzierungSetzen(o.id, jetzt.platzierung);
+    fangpunkteSetzen(o.id, geteilt.netz, jetzt.platzierung, jetzt.name);
+    anzeigeAktualisieren();
+  };
+
   const zeichneObjekt = async (o: SzObjekt) => {
+    if (o.art === "instanz") return zeichneInstanz(o);
     if ((o.art === "koerper" || o.art === "netz") && o.darstellung && o.sichtbar) return zeichneHuelle(o, o.darstellung);
     if (o.art === "netz") return zeichneNetz(o);
     if (!("handle" in o)) return;
@@ -405,7 +569,18 @@ export function ansichtBinden2(a: Ansicht2): () => void {
           if (darstellungVon(neu)) fangpunkteSetzen(id, { fangpunkte: [] }, neu.platzierung, neu.name);
           else void tessellieren(neu.handle, anzeigeQualitaet(neu)).then((n) => zustand.peek().szene.objekte.get(id) === neu && fangAnmelden(neu, n));
         } else if (alt.art === "netz" && neu.art === "netz" && alt.netz === neu.netz && alt.sichtbar === neu.sichtbar && gleicheDarstellung && da.has(id)) a.platzierungSetzen(id, neu.platzierung);
+        else if (alt.art === "instanz" && neu.art === "instanz" && alt.komponente === neu.komponente && alt.sichtbar === neu.sichtbar && alt.farbe === neu.farbe && da.has(id)) a.platzierungSetzen(id, neu.platzierung);
         else void zeichneObjekt(neu);
+      }
+      // Wenn sich eine Komponente oder eines ihrer Quell-Objekte geändert hat, alle Instanzen live aktualisieren
+      const geaenderteQuellen = new Set([...d.geaendert, ...d.entfernt]);
+      const betroffene = betroffeneKomponenten(s, geaenderteQuellen);
+      if (vorher.komponenten !== s.komponenten || betroffene.size > 0) {
+        const schon = new Set([...d.neu, ...d.geaendert]);
+        for (const o of s.objekte.values()) {
+          if (o.art !== "instanz" || schon.has(o.id)) continue;
+          if (vorher.komponenten !== s.komponenten || betroffene.has(o.komponente)) void zeichneInstanz(o);
+        }
       }
       vorher = s;
     }),
@@ -639,6 +814,11 @@ export function ansichtBinden2(a: Ansicht2): () => void {
       return;
     }
     const p = punktMitFang(a, t, f);
+    // Zeiger über dem Horizont oder ungültiger Achsentreffer ohne echten 3D-Fangpunkt: Vorschau ruhig stehen lassen
+    if (t.art === "leer" && !f.zugEbene && (!p.fang || p.fang === "Raster")) {
+      zeiger.value = { x: t.bildschirm.x, y: t.bildschirm.y, p: null, fang: null };
+      return;
+    }
     const bild = p.fang && p.fang !== "Raster" ? a.projizieren(p.p) : null;
     zeiger.value = { x: t.bildschirm.x, y: t.bildschirm.y, p: p.p, fang: bild ? { art: p.fang!, text: p.fangText ?? p.fang!, x: bild.x, y: bild.y } : null };
     if (strichJetzt) {
@@ -663,7 +843,9 @@ export function ansichtBinden2(a: Ansicht2): () => void {
     const f = anforderung.peek();
     if (f?.punkt) {
       if (f.zugEbene) return bewegungBeantworten(f, t);
-      antworten({ art: "punkt", punkt: punktMitFang(a, t, f) });
+      const p = punktMitFang(a, t, f);
+      if (t.art === "leer" && (!p.fang || p.fang === "Raster")) return;
+      antworten({ art: "punkt", punkt: p });
       return;
     }
     if (mod.doppelt) {

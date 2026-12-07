@@ -1,8 +1,9 @@
 // Zustand der Oberfläche 2.0: Verlauf (Snapshot-Undo) + Signals für Ansicht und Leisten.
 // Nach jeder Änderung räumt der Kern auf (Markieren-und-Aufräumen) – gebündelt.
 
-import { batch, effect, signal } from "@preact/signals";
-import { abbrechen, aktiv, belegteHandles, meldung, rahmenEinrichten } from "../befehle/rahmen.ts";
+import { batch, computed, effect, signal } from "@preact/signals";
+import { abbrechen, aktiv, belegteHandles, meldung, rahmenEinrichten, variablenQuelleSetzen } from "../befehle/rahmen.ts";
+import { variablenAufloesen } from "../parameter/parameter.ts";
 import type { Handle, KernV2 } from "../kern2/protokoll.ts";
 import { schnitt } from "./ansicht/schnitt.ts";
 import { ebenenNachfuehren, lageAus, type NachfuehrHilfe } from "../szene/ebenen.ts";
@@ -36,6 +37,9 @@ let kern: KernV2 | null = null;
 const regionenHandles = new Set<number>(); // vom Regionen-Cache belegt (siehe regionen.ts)
 
 export const zustand = signal<Zustand>(verlauf.zustand);
+export const variablenStand = computed(() => variablenAufloesen(zustand.value.szene.variablen));
+export const variablenWerte = computed(() => variablenStand.value.werte);
+variablenQuelleSetzen(() => variablenWerte.peek());
 export const kannZurueck = signal(false);
 export const kannVor = signal(false);
 export const schrittName = signal<{ zurueck: string | null; vor: string | null }>({ zurueck: null, vor: null });

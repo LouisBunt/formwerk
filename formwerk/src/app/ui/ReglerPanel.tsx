@@ -47,6 +47,7 @@ import { testmodus } from "../../diagnose/testschnittstelle.ts";
 import { plattform } from "../../plattform.ts";
 import { bestaetigen, offeneListe } from "../tastatur.ts";
 import { anordnungAktiv } from "./anordnung.ts";
+import { formelTextFuerBindung } from "../../parameter/parameter.ts";
 import { komma, tr } from "../../sprache/sprache.ts";
 
 // ── Anzeige ────────────────────────────────────────────────────────────────────────────────────────────
@@ -138,7 +139,7 @@ export const hatPanel = (f: Pick<Anforderung, "felder" | "gruppen"> | null) => !
 // ── Antworten ohne Enter: Stand je Befehlslauf ──────────────────────────────────────────────────────────────
 
 export type Ziel =
-  | { art: "feld"; feld: string; wert: FeldWert }
+  | { art: "feld"; feld: string; wert: FeldWert; formel?: string }
   // Erstes Textfeld der Leiste: Enter (geht immer hinaus – unverändert macht der Rahmen „fertig“ daraus) bzw. Übernehmen
   // beim Verlassen (nur geändert)
   | { art: "text"; feld: string; text: string; enter: boolean }
@@ -168,7 +169,7 @@ let optionNr = 0;
 const zielSchluessel = (z: Ziel) => (z.art === "feld" || z.art === "text" ? `${z.art}:${z.feld}` : z.art === "wahl" ? `wahl:${z.gruppe}` : `option:${z.nr}`);
 const zielAntwort = (z: Ziel): Antwort =>
   z.art === "feld"
-    ? { art: "feld", feld: z.feld, wert: z.wert }
+    ? { art: "feld", feld: z.feld, wert: z.wert, ...(z.formel && { formel: z.formel }) }
     : z.art === "text"
       ? { art: "text", text: z.text }
       : z.art === "wahl"
@@ -192,7 +193,7 @@ function feldHat(x: Feld, wert: FeldWert): boolean {
 function zielPruefen(f: Anforderung, z: Ziel): "senden" | "gleich" | "weg" {
   if (z.art === "feld") {
     const x = f.felder.find((y) => feldId(y) === z.feld);
-    return !x ? "weg" : feldHat(x, z.wert) ? "gleich" : "senden";
+    return !x ? "weg" : feldHat(x, z.wert) && (x.formel ?? undefined) === (z.formel ?? undefined) ? "gleich" : "senden";
   }
   if (z.art === "text") {
     const t = leistenText(f);
@@ -261,7 +262,7 @@ export function zielSenden(z: Ziel): "gesendet" | "wartet" | "gleich" | "abgewie
   return jetztSenden(z) ? "gesendet" : "abgewiesen";
 }
 
-export const feldSenden = (x: Feld, wert: FeldWert) => zielSenden({ art: "feld", feld: feldId(x), wert });
+export const feldSenden = (x: Feld, wert: FeldWert, formel?: string) => zielSenden({ art: "feld", feld: feldId(x), wert, ...(formel && { formel }) });
 export const wahlSenden = (wert: string, gruppe?: string) => zielSenden(gruppe !== undefined ? { art: "wahl", gruppe, wert } : { art: "option", wert, nr: ++optionNr });
 
 // Ein Feld der Frage ist rot (keine Zahl, vom Rahmen abgewiesen)? Dann wartet OK, bis es geändert oder mit Esc
@@ -310,6 +311,7 @@ export function uebernehmen(x: Feld): "gesendet" | "wartet" | "gleich" | "abgewi
   if (text === undefined) return "gleich";
   const art = feldArt(x);
   let wert: FeldWert;
+  let formel: string | undefined;
   if (art === "zahl" || art === "regler") {
     if (!text.trim()) {
       if (x.leer === undefined) {
@@ -324,10 +326,11 @@ export function uebernehmen(x: Feld): "gesendet" | "wartet" | "gleich" | "abgewi
         return "falsch";
       }
       wert = v;
+      formel = formelTextFuerBindung(text);
     }
   } else if (art === "schalter") return "gleich"; // Schalter tippt man nicht
   else wert = text;
-  return feldSenden(x, wert);
+  return feldSenden(x, wert, formel);
 }
 
 // Erstes Textfeld der Leiste: Enter schickt den Text immer als „text“ (unverändert macht der Rahmen „fertig“ daraus,
@@ -521,23 +524,33 @@ function Eingabe({ x, fern, testid }: { x: Feld; fern: boolean; testid?: string 
   const text = entwurf ?? (steht === undefined ? "" : wertText(steht));
   const wartet = entwurf === undefined && s.ausstehend.has(`feld:${id}`);
   return (
-    <input
-      class={`p-eingabe${s.falsch.has(id) ? " falsch" : ""}${wartet ? " wartet" : ""}`}
-      data-testid={testid ?? `feld-${id}`}
-      data-eingabe=""
-      aria-label={x.name}
-      aria-invalid={s.falsch.has(id) ? "true" : undefined}
-      value={text}
-      readOnly={fern}
-      spellcheck={false}
-      autocomplete="off"
-      inputMode={art === "zahl" || art === "regler" ? "decimal" : undefined}
-      placeholder={platzhalter(x)}
-      title={s.falsch.get(id) ?? (art === "datei" && text ? text : undefined)}
-      onInput={(e) => entwurfSetzen(id, (e.target as HTMLInputElement).value)}
-      onKeyDown={(e) => eingabeTaste(e, x, fern)}
-      onBlur={() => void (!fern && uebernehmen(x))}
-    />
+    <>
+      {x.formel && (
+        <span class="p-fx" title={`= ${x.formel}`} data-testid={`feld-fx-${id}`}>
+          fx
+        </span>
+      )}
+      <input
+        class={`p-eingabe${s.falsch.has(id) ? " falsch" : ""}${wartet ? " wartet" : ""}`}
+        data-testid={testid ?? `feld-${id}`}
+        data-eingabe=""
+        aria-label={x.name}
+        aria-invalid={s.falsch.has(id) ? "true" : undefined}
+        value={text}
+        readOnly={fern}
+        spellcheck={false}
+        autocomplete="off"
+        inputMode={art === "zahl" || art === "regler" ? "decimal" : undefined}
+        placeholder={platzhalter(x)}
+        title={s.falsch.get(id) ?? (x.formel ? `= ${x.formel}` : art === "datei" && text ? text : undefined)}
+        onFocus={() => {
+          if (!fern && x.formel && entwurf === undefined) entwurfSetzen(id, x.formel);
+        }}
+        onInput={(e) => entwurfSetzen(id, (e.target as HTMLInputElement).value)}
+        onKeyDown={(e) => eingabeTaste(e, x, fern)}
+        onBlur={() => void (!fern && uebernehmen(x))}
+      />
+    </>
   );
 }
 

@@ -13,6 +13,10 @@
 // Dialog nach den Werten, Teil-Cache und Werkzeugen).
 
 export type Vec3 = [number, number, number];
+/** Querschnitt für kern.loft: Ellipse oder geschlossener Spline durch Punkte. */
+export type LoftQuerschnitt =
+  | { art: "ellipse"; mitte: Vec3; normale: Vec3; xAchse: Vec3; a: number; b: number }
+  | { art: "spline"; punkte: Vec3[] };
 /** 4×4-Matrix, spaltenweise (wie three.js), 16 Zahlen. */
 export type Matrix4 = number[];
 /** Nummer eines Körpers, einer Kurve oder eines Bereichs im Kern – gilt nur während des einen bauen-Rufs. */
@@ -312,6 +316,14 @@ export interface Kern {
   rundung(koerper: Handle, kanten: Tag[] | KantenEbene, radius: number): Promise<Handle>;
   /** Schale: Flächen `offen` entfernen, Wand `dicke` nach innen (Vorgabe) oder außen. */
   schale(koerper: Handle, offen: Tag[], dicke: number, richtung?: "innen" | "aussen"): Promise<Handle>;
+  /**
+   * Körper durch mindestens zwei geschlossene Querschnitte, in Reihenfolge: Ellipsen (Halbachse a entlang xAchse,
+   * b quer dazu, Ebene senkrecht zu normale) oder geschlossene Splines durch Punkte (mindestens drei, Startpunkt nicht
+   * wiederholen). `ruled: true` verbindet gerade statt glatt, `solid: false` lässt die Enden offen. Nähte werden
+   * angeglichen, damit nichts verdrillt. Gibt es den Loft im Kern noch nicht (älteres Formwerk, nativer Kern vor
+   * Einbau), fehlt die Methode bzw. die Anfrage endet mit `nicht_unterstuetzt` – Plugins fallen dann zurück.
+   */
+  loft?(querschnitte: LoftQuerschnitt[], optionen?: { solid?: boolean; ruled?: boolean; glaetten?: boolean }): Promise<Handle>;
   info(handle: Handle): Promise<Info>;
   messen(a: MessZiel, b: MessZiel): Promise<unknown>;
   netz(handle: Handle, qualitaet?: "vorschau" | "anzeige" | "export"): Promise<unknown>;

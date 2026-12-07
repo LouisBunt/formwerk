@@ -36,6 +36,8 @@ export const WERKZEUG_METHODEN: Readonly<Record<string, readonly string[]>> = Ob
   formwerk_ansicht: ["ansicht.kamera"],
   formwerk_einstellungen: ["einstellungen.lesen"],
   formwerk_live: ["live.lesen"],
+  formwerk_parameter: ["parameter.lesen", "parameter.setzen", "parameter.entfernen"],
+  formwerk_baugruppe: ["baugruppe.lesen", "befehl.ausfuehren"],
 });
 
 // Steht noch aus: formwerk_einstellungen (kommt mit einstellungen.*); formwerk_live und formwerk_rezept gibt es schon
@@ -97,6 +99,8 @@ export const FAEHIGKEIT_PARAMS: readonly FaehigkeitParam[] = Object.freeze([
   // 1.1: Hüllkörper zeigen – direkt, als Stapelschritt {objekt} und in den Schritten eines Rezepts (anlegen, ändern;
   // rezept.setzen hat keine Schritte – dort stand der Eintrag früher wirkungslos, rezept.aendern fehlte)
   f("objekt.aendern", "darstellung"),
+  f("objekt.aendern", "werkstoff"),
+  f("export.datei", "zeichnung"),
   ...["stapel.ausfuehren", "rezept.anlegen", "rezept.aendern"].map((m) => f(m, "schritte", false, "objekt.aendern.darstellung", mitDarstellung)),
 ]);
 

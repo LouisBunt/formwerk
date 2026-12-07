@@ -107,7 +107,7 @@ test("Plugin aus dem Plugin-Ordner: im Katalog, baut einen Würfel; kaputtes und
   const liste = await s.seite.evaluate(() => window.formwerk!.pluginsListe!());
   expect(liste.ok).toBe(true);
   const kurz = liste.ok ? liste.wert.map((p) => `${p.quelle}:${p.id}:${p.aktiv ? "an" : "aus"}${p.ungueltig ? ":kaputt" : ""}`) : [];
-  expect(kurz).toEqual(["mitgeliefert:deko:an", "mitgeliefert:drehknopf:an", "mitgeliefert:gridfinity:an", "mitgeliefert:lochwand:an", "mitgeliefert:stapelboxen:an", "mitgeliefert:vase:an", "nutzer:aus-probe:aus", "nutzer:kaputt:an:kaputt", "nutzer:wuerfelprobe:an"]);
+  expect(kurz).toEqual(["mitgeliefert:cosplay:an", "mitgeliefert:deko:an", "mitgeliefert:drehknopf:an", "mitgeliefert:gridfinity:an", "mitgeliefert:lochwand:an", "mitgeliefert:stapelboxen:an", "mitgeliefert:vase:an", "nutzer:aus-probe:aus", "nutzer:kaputt:an:kaputt", "nutzer:wuerfelprobe:an"]);
   // Nur die eingeschalteten, gültigen laufen in einer Zelle
   const laeuft = await s.seite.evaluate(() => ["vase", "wuerfelprobe", "aus-probe", "kaputt"].map((id) => !!window.__fwZelle!.zustand(id)?.verbunden));
   expect(laeuft).toEqual([true, true, false, false]);

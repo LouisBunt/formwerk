@@ -23,6 +23,9 @@ import type { Info } from "../../kern2/protokoll.ts";
 import { mitObjekt, type SzObjekt, type Zustand } from "../../szene/szene.ts";
 import type { Vec3 } from "../../kern2/protokoll.ts";
 import { weltHuelle } from "../../werkzeuge/masse.ts";
+import { masseInGramm, masseText, netzVolumenUndSchwerpunkt, WERKSTOFFE, werkstoffVon } from "../../daten/werkstoffe.ts";
+import { explosionAnwenden } from "../../baugruppe/explosion.ts";
+import { gelenkeNachfuehren, objektGelenke } from "../../baugruppe/gelenke.ts";
 import { infoVon } from "../infos.ts";
 import { netzHuelle, useWeltGroesse } from "../ansicht/bindung2.ts";
 import { netzBerichtVon, type NetzObjekt } from "../../netz/objekte.ts";
@@ -292,6 +295,14 @@ function imExportUmschalten(o: Extract<SzObjekt, { art: "koerper" | "netz" }>) {
   const z = zustand.peek();
   const an = o.druckbar === false;
   uebernehmen(tr`${o.name}: Im Export ${an ? tr("an") : tr("aus")}`, { ...z, szene: mitObjekt(z.szene, { ...o, druckbar: an } as SzObjekt) });
+}
+function werkstoffWechseln(o: Extract<SzObjekt, { art: "koerper" | "netz" }>, id: string) {
+  const z = zustand.peek();
+  const w = werkstoffVon(id);
+  const { werkstoff: _weg, ...rest } = o;
+  void _weg;
+  const neu = (w ? { ...rest, werkstoff: { id: w.id, name: w.name, dichte: w.dichte } } : rest) as SzObjekt;
+  uebernehmen(w ? tr`Werkstoff ${w.name}` : tr("Werkstoff entfernt"), { ...z, szene: mitObjekt(z.szene, neu) });
 }
 
 function NetzEigenschaften({ o, fern }: { o: NetzObjekt; fern: boolean }) {
@@ -587,8 +598,167 @@ export const ART_NAME: Record<string, string> = { koerper: tr("Körper"), kurve:
 const WERKSTATT_TEXTE = { netz: tr("Netzkörper"), reparieren: tr("Netzkörper reparieren"), schneiden: tr("Netzkörper an einer Ebene schneiden") } as const;
 export const artName = (art: string): string => (art !== "netz" ? ART_NAME[art] : inGefuehrt() ? ART_NAME.netz : WERKSTATT_TEXTE.netz);
 
-// Maße, Volumen, Oberfläche, Topologie und „Im Export“ als Liste (Klassisch mit der Art davor, Werkstatt unter „MASSE“)
-function MasseListe({ o, info, groesse, fern, mitArt }: { o: SzObjekt | undefined; info: Info | null; groesse: ReturnType<typeof useWeltGroesse>; fern: boolean; mitArt: boolean }) {
+function InstanzAbschnitt({ o, fern }: { o: Extract<SzObjekt, { art: "instanz" }>; fern: boolean }) {
+  const s = zustand.value.szene;
+  const komp = s.komponenten.find((x) => x.id === o.komponente);
+  const anzahlInst = [...s.objekte.values()].filter((x) => x.art === "instanz" && x.komponente === o.komponente).length;
+  return (
+    <div class="e-abschnitt" data-testid="e-instanz">
+      <dl class="e-liste">
+        <dt>{tr("Komponente")}</dt>
+        <dd data-testid="instanz-komponente">{komp?.name ?? tr("(fehlt)")}</dd>
+        <dt>{tr("Instanzen")}</dt>
+        <dd>{anzahlInst}</dd>
+      </dl>
+      <div class="e-knoepfe">
+        <button class="chip" data-testid="instanz-neu" disabled={fern} onClick={() => void starten("baugruppe.instanz", { parameter: { komponente: o.komponente } })}>
+          {tr("Weitere Instanz")}
+        </button>
+        <button class="chip" data-testid="instanz-aufloesen" disabled={fern || o.gesperrt} onClick={() => void nutzerStarten("baugruppe.aufloesen")}>
+          {tr("Eigenständig machen")}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function ExplosionAbschnitt({ fern }: { fern: boolean }) {
+  const z = zustand.value;
+  const exp = z.szene.explosion;
+  let teile = 0;
+  for (const o of z.szene.objekte.values()) {
+    if ((o.art === "koerper" || o.art === "netz" || o.art === "instanz") && o.sichtbar && !o.gesperrt) teile++;
+  }
+  if (!exp && teile < 2) return null;
+  return (
+    <div class="e-abschnitt" data-testid="e-explosion">
+      <div class="eig-titel">{tr("EXPLOSIONSANSICHT")}</div>
+      {exp ? (
+        <div class="e-gelenk">
+          <div class="e-gelenk-kopf">
+            <span>{exp.art === "stapel" ? tr("Stapel (Z)") : exp.art === "radial" ? tr("Radial") : exp.art.toUpperCase()}</span>
+            <strong>{Math.round(exp.faktor * 100)} %</strong>
+          </div>
+          <input
+            type="range"
+            min={0}
+            max={2.5}
+            step={0.05}
+            value={exp.faktor}
+            disabled={fern}
+            data-testid="explosion-regler"
+            onInput={(ev) => {
+              const w = Number((ev.currentTarget as HTMLInputElement).value);
+              const neuSzene = explosionAnwenden(zustand.peek().szene, new Map(), { faktor: w });
+              uebernehmen(tr("Explosionsansicht"), { szene: neuSzene, auswahl: zustand.peek().auswahl });
+            }}
+          />
+          <div class="e-knoepfe">
+            <button
+              class="chip"
+              disabled={fern}
+              onClick={() => void starten("baugruppe.explosion", { parameter: { zuruecksetzen: true } })}
+            >
+              {tr("Zusammenbauen")}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div class="e-knoepfe">
+          <button
+            class="chip"
+            disabled={fern}
+            onClick={() => void starten("baugruppe.explosion", { parameter: { art: "radial", faktor: 1 } })}
+          >
+            {tr("Radial")}
+          </button>
+          <button
+            class="chip"
+            disabled={fern}
+            onClick={() => void starten("baugruppe.explosion", { parameter: { art: "stapel", faktor: 1 } })}
+          >
+            {tr("Stapel (Z)")}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function GelenkeAbschnitt({ id, fern }: { id: string; fern: boolean }) {
+  const z = zustand.value;
+  const liste = objektGelenke(z.szene, id);
+  if (!liste.length) return null;
+  return (
+    <div class="e-abschnitt" data-testid="e-gelenke">
+      <div class="eig-titel">{tr("GELENKE")}</div>
+      {liste.map((g) => {
+        const einheit = g.art === "schiebe" ? "mm" : "°";
+        const min = g.min ?? (g.art === "schiebe" ? -100 : -180);
+        const max = g.max ?? (g.art === "schiebe" ? 100 : 180);
+        return (
+          <div key={g.id} class="e-gelenk" data-testid={`gelenk-${g.id}`}>
+            <div class="e-gelenk-kopf">
+              <span>{g.name}</span>
+              {g.art !== "starr" && <strong>{Math.round(g.wert * 10) / 10} {einheit}</strong>}
+            </div>
+            {g.art !== "starr" && (
+              <input
+                type="range"
+                min={min}
+                max={max}
+                step={g.art === "schiebe" ? 1 : 5}
+                value={g.wert}
+                disabled={fern}
+                data-testid={`gelenk-regler-${g.id}`}
+                onInput={(ev) => {
+                  const w = Number((ev.currentTarget as HTMLInputElement).value);
+                  const erg = gelenkeNachfuehren(zustand.peek().szene, g.id, w);
+                  if (erg) uebernehmen(tr`Gelenk ${g.name}`, { szene: erg.szene, auswahl: zustand.peek().auswahl }, true);
+                }}
+              />
+            )}
+            <div class="e-knoepfe">
+              <button class="chip" disabled={fern} onClick={() => void starten("messen.kollisionen")}>
+                {tr("Kollisionen prüfen")}
+              </button>
+              <button class="chip" disabled={fern} onClick={() => void starten("baugruppe.gelenkLoeschen", { parameter: { gelenk: g.id } })}>
+                {tr("Lösen")}
+              </button>
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+// Maße, Volumen, Oberfläche, Topologie, Werkstoff/Masse/Schwerpunkt und „Im Export“ als Liste
+function MasseListe({
+  o,
+  info,
+  groesse,
+  schwerpunkt,
+  fern,
+  mitArt,
+}: {
+  o: SzObjekt | undefined;
+  info: Info | null;
+  groesse: ReturnType<typeof useWeltGroesse>;
+  schwerpunkt?: Vec3 | null;
+  fern: boolean;
+  mitArt: boolean;
+}) {
+  const faktor =
+    o && "platzierung" in o
+      ? Math.abs(
+          o.platzierung[0] * (o.platzierung[5] * o.platzierung[10] - o.platzierung[9] * o.platzierung[6]) -
+            o.platzierung[4] * (o.platzierung[1] * o.platzierung[10] - o.platzierung[9] * o.platzierung[2]) +
+            o.platzierung[8] * (o.platzierung[1] * o.platzierung[6] - o.platzierung[5] * o.platzierung[2]),
+        )
+      : 1;
+  const volMm3 = info && info.volumen > 0 ? info.volumen * faktor : o?.art === "netz" ? (netzVolumenUndSchwerpunkt(o.netz.positionen, o.netz.indizes, o.platzierung)?.volumenMm3 ?? 0) : 0;
+  const werkstoff = o && (o.art === "koerper" || o.art === "netz") ? o.werkstoff : undefined;
   return (
     <dl class="e-liste">
       {mitArt && (
@@ -608,7 +778,7 @@ function MasseListe({ o, info, groesse, fern, mitArt }: { o: SzObjekt | undefine
       {info && info.volumen > 0 && (
         <>
           <dt>{tr("Volumen")}</dt>
-          <dd data-testid="volumen">{zahl(info.volumen / 1000, 3)} cm³</dd>
+          <dd data-testid="volumen">{zahl(volMm3 / 1000, 3)} cm³</dd>
         </>
       )}
       {info && info.flaeche > 0 && (
@@ -622,6 +792,41 @@ function MasseListe({ o, info, groesse, fern, mitArt }: { o: SzObjekt | undefine
           <dt>{tr("Topologie")}</dt>
           <dd>
             {tr`${info.flaechen.length} Flächen · ${info.kanten.length} Kanten`}{info.gueltig ? "" : tr(" · ungültig!")}
+          </dd>
+        </>
+      )}
+      {o && (o.art === "koerper" || o.art === "netz") && (
+        <>
+          <dt>{tr("Werkstoff")}</dt>
+          <dd>
+            <select
+              class="e-wahl"
+              data-testid="werkstoff-wahl"
+              disabled={fern || o.gesperrt}
+              value={werkstoff?.id ?? ""}
+              onChange={(e) => werkstoffWechseln(o, (e.target as HTMLSelectElement).value)}
+            >
+              <option value="">{tr("Kein Werkstoff")}</option>
+              {WERKSTOFFE.map((w) => (
+                <option key={w.id} value={w.id}>
+                  {w.name} ({w.dichte} g/cm³)
+                </option>
+              ))}
+            </select>
+          </dd>
+        </>
+      )}
+      {werkstoff && volMm3 > 0 && (
+        <>
+          <dt>{tr("Masse")}</dt>
+          <dd data-testid="masse-gewicht">{masseText(masseInGramm(volMm3, werkstoff.dichte))}</dd>
+        </>
+      )}
+      {schwerpunkt && (
+        <>
+          <dt>{tr("Schwerpunkt")}</dt>
+          <dd data-testid="schwerpunkt">
+            {zahl(schwerpunkt[0], 1)} · {zahl(schwerpunkt[1], 1)} · {zahl(schwerpunkt[2], 1)} mm
           </dd>
         </>
       )}
@@ -648,6 +853,7 @@ function MasseListe({ o, info, groesse, fern, mitArt }: { o: SzObjekt | undefine
 export function useAuswahlObjekt() {
   const z = zustand.value;
   const [info, setInfo] = useState<Info | null>(null);
+  const [schwerpunkt, setSchwerpunkt] = useState<Vec3 | null>(null);
   const id = z.auswahl.objekte.length === 1 ? z.auswahl.objekte[0] : null;
   const o = id ? z.szene.objekte.get(id) : undefined;
   const handle = o && "handle" in o ? o.handle : id?.startsWith("region:") ? regionen.value.find((r) => r.id === id)?.handle : undefined;
@@ -658,6 +864,25 @@ export function useAuswahlObjekt() {
     k().anfrage("info", { handle }).then((i) => aktuell && setInfo(i), () => {});
     return () => void (aktuell = false);
   }, [handle, kernBereit.value]);
+  useEffect(() => {
+    setSchwerpunkt(null);
+    if (!o) return;
+    if (o.art === "netz") {
+      const s = netzVolumenUndSchwerpunkt(o.netz.positionen, o.netz.indizes, o.platzierung);
+      if (s) setSchwerpunkt(s.schwerpunkt);
+      return;
+    }
+    if (o.art !== "koerper" || !kernBereit.value) return;
+    let aktuell = true;
+    k()
+      .anfrage("tessellieren", { handle: o.handle, qualitaet: "vorschau" })
+      .then((n) => {
+        if (!aktuell) return;
+        const s = netzVolumenUndSchwerpunkt(n.positionen, n.indizes, o.platzierung);
+        if (s) setSchwerpunkt(s.schwerpunkt);
+      }, () => {});
+    return () => void (aktuell = false);
+  }, [o, kernBereit.value]);
   const weltGroesse = useWeltGroesse(o, info);
   // Netzkörper haben keine Kern-Info: ihre Größe kommt aus den Eckpunkten
   const netz = o?.art === "netz" ? o : null;
@@ -666,7 +891,7 @@ export function useAuswahlObjekt() {
     return h ? [h.max[0] - h.min[0], h.max[1] - h.min[1], h.max[2] - h.min[2]] : null;
   }, [netz?.netz, netz?.platzierung]);
   const groesse = weltGroesse ?? netzGroesse;
-  return { z, id, o, info, groesse };
+  return { z, id, o, info, groesse, schwerpunkt };
 }
 
 // Gesamtmaße mehrerer gewählter Körper: die Vereinigung ihrer Welt-Hüllen (aus der Kern-Info je Handle)
@@ -693,7 +918,7 @@ export function useGesamtGroesse(): Vec3 | null {
 }
 
 export function Eigenschaften({ form = "klassisch" }: { form?: "klassisch" | "werkstatt" } = {}) {
-  const { z, id, o, info, groesse } = useAuswahlObjekt();
+  const { z, id, o, info, groesse, schwerpunkt } = useAuswahlObjekt();
   const fern = aktiv.value?.quelle === "fern";
 
   if (!id) {
@@ -718,6 +943,9 @@ export function Eigenschaften({ form = "klassisch" }: { form?: "klassisch" | "we
       {o?.art === "netz" && <NetzEigenschaften o={o} fern={fern} />}
       {o?.art === "ebene" && <EbenenAbschnitt o={o} fern={fern} />}
       {o?.art === "skizze" && <SkizzenAbschnitt o={o} fern={fern} />}
+      {o?.art === "instanz" && <InstanzAbschnitt o={o} fern={fern} />}
+      {o && <GelenkeAbschnitt id={o.id} fern={fern} />}
+      <ExplosionAbschnitt fern={fern} />
       {o && ez && <ErzeugerAbschnitt id={o.id} e={ez} fern={fern} />}
       {o && mz.length > 0 && <MerkmalAbschnitt id={o.id} liste={mz} fern={fern} />}
     </>
@@ -745,7 +973,7 @@ export function Eigenschaften({ form = "klassisch" }: { form?: "klassisch" | "we
         )}
         <div class="eig-abschnitt" data-testid="eig-masse">
           <span class="eig-titel">{tr("MASSE")}</span>
-          <MasseListe o={o} info={info} groesse={groesse} fern={fern} mitArt={false} />
+          <MasseListe o={o} info={info} groesse={groesse} schwerpunkt={schwerpunkt} fern={fern} mitArt={false} />
         </div>
         {unten}
       </section>
@@ -755,7 +983,7 @@ export function Eigenschaften({ form = "klassisch" }: { form?: "klassisch" | "we
     <section class="eigenschaften" data-testid="eigenschaften">
       <div class="w-titel">{tr("EIGENSCHAFTEN")}</div>
       <div class="e-name">{o?.name ?? tr("Region")}</div>
-      <MasseListe o={o} info={info} groesse={groesse} fern={fern} mitArt />
+      <MasseListe o={o} info={info} groesse={groesse} schwerpunkt={schwerpunkt} fern={fern} mitArt />
       {unten}
     </section>
   );

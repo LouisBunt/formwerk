@@ -9,6 +9,8 @@ import { schemaObjekt } from "./erzeuger-parameter.ts";
 // Körper meist schon da (Fang, Ebenen) – sonst ist es eine Kern-Anfrage je Objekt, nie mehr.
 
 import { infoVon } from "../app/infos.ts";
+import { zustand } from "../app/zustand.ts";
+import { instanzBlaetter } from "../szene/komponenten.ts";
 import { infoZeilen } from "../befehle/rahmen.ts";
 import { bearbeitbar, erzeugerDef } from "../erzeuger/registry.ts";
 import type { Ebene, FlaechenInfo, Info, KantenInfo, Matrix4 } from "../kern2/protokoll.ts";
@@ -154,6 +156,36 @@ export async function objektKurz(o: SzObjekt): Promise<ObjektKurz> {
     if (h) Object.assign(k, h);
     const p = await netzPruefungVon(o.netz);
     if (p.geschlossen) k.volumen = mm3(Math.abs(p.volumen) * abbildung(o.platzierung).detBetrag);
+  } else if (o.art === "instanz") {
+    const blaetter = instanzBlaetter(zustand.peek().szene, o);
+    const min: Vec3 = [Infinity, Infinity, Infinity];
+    const max: Vec3 = [-Infinity, -Infinity, -Infinity];
+    let vol = 0;
+    let hatVol = false;
+    for (const b of blaetter) {
+      if (b.objekt.art === "koerper") {
+        try {
+          const info = await infoVon(b.objekt.handle);
+          const a = abbildung(b.platzierung);
+          const h = huelle(info, a);
+          if (Number.isFinite(h.min[0])) {
+            for (let j = 0; j < 3; j++) (min[j] = Math.min(min[j]!, h.min[j]!)), (max[j] = Math.max(max[j]!, h.max[j]!));
+          }
+          vol += info.volumen * a.detBetrag;
+          hatVol = true;
+        } catch {}
+      } else if (b.objekt.art === "netz") {
+        const h = netzHuelle(b.objekt.netz, b.platzierung);
+        if (h) for (let j = 0; j < 3; j++) (min[j] = Math.min(min[j]!, h.min[j]!)), (max[j] = Math.max(max[j]!, h.max[j]!));
+        const p = await netzPruefungVon(b.objekt.netz);
+        if (p.geschlossen) {
+          vol += Math.abs(p.volumen) * abbildung(b.platzierung).detBetrag;
+          hatVol = true;
+        }
+      }
+    }
+    if (Number.isFinite(min[0])) (k.min = vecMm(min)), (k.max = vecMm(max));
+    if (hatVol) k.volumen = mm3(vol);
   }
   if (!o.sichtbar) k.sichtbar = false;
   if (o.gesperrt) k.gesperrt = true;

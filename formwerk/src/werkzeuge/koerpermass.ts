@@ -23,7 +23,7 @@ import { ausfuehrungSetzen } from "../befehle/register.ts";
 import { batch } from "@preact/signals";
 import { vorschauErsetztListe, vorschauListe } from "../app/hilfen.ts";
 import { Vorschau } from "../befehle/vorschau.ts";
-import type { Handle, Info, Matrix4, Tag, TagHistorie, Vec3 } from "../kern2/protokoll.ts";
+import type { Handle, Info, KernV2, Matrix4, Tag, TagHistorie, Vec3 } from "../kern2/protokoll.ts";
 import { mitObjekt, neueId, type Szene, type SzObjekt, type Teilauswahl } from "../szene/szene.ts";
 import { anwenden, einheit, invers, kreuz, laenge, mal, minus, plus, normaleAnwenden, punkt, richtungAnwenden } from "./mathe.ts";
 import { geometrieErsetzen, uebernehmenMitHinweisen } from "./merkmale.ts";
@@ -465,6 +465,7 @@ export async function koerperMessen(k: Kontext) {
   };
 
   const uebernehmen = async (neu: number | null) => {
+    const formel = (p as { formel?: string | null }).formel;
     const schritte = neu === null ? [] : massSchritte(mass, neu, bewegt);
     if (o.gesperrt && schritte.length) throw fehler(tr`‚${o.name}‘ ist gesperrt`);
     let s = k.zustand().szene;
@@ -479,12 +480,25 @@ export async function koerperMessen(k: Kontext) {
     // Maß-Objekt anlegen bzw. nachführen (Tags folgen über geometrieErsetzen)
     const alt = vorhanden ? s.objekte.get(vorhanden.id) : undefined;
     const wert = neu ?? mass.wert;
+    const mitFormel = <T extends MassObjekt>(mObj: T): T => {
+      if (formel === undefined) return mObj;
+      const { formel: _weg, ...rest } = mObj;
+      void _weg;
+      return (formel ? { ...rest, formel } : rest) as T;
+    };
     if (vorhanden && alt?.art !== "mass") hinweise.push(tr("Das Maß fiel bei der Änderung weg"));
-    else if (alt?.art === "mass") s = mitObjekt(s, { ...alt, wert, massArt: mass.massArt, ...(mass.massArt === "abstand" && { bewegt }) });
+    else if (alt?.art === "mass") s = mitObjekt(s, mitFormel({ ...alt, wert, massArt: mass.massArt, ...(mass.massArt === "abstand" && { bewegt }) }));
     // neue Ziele: die Tags nach der Änderung (geometrieErsetzen hat nur vorhandene Maße nachgeführt)
-    else s = massObjektNeu(s, { ...mass, wert }, ziele.map((t) => ({ objekt: id, tag: t.tag })), mass.massArt === "abstand" ? bewegt : undefined);
+    else {
+      s = massObjektNeu(s, { ...mass, wert }, ziele.map((t) => ({ objekt: id, tag: t.tag })), mass.massArt === "abstand" ? bewegt : undefined);
+      if (formel) {
+        const neuId = [...s.objekte.keys()].at(-1)!;
+        const neuMass = s.objekte.get(neuId);
+        if (neuMass?.art === "mass") s = mitObjekt(s, { ...neuMass, formel });
+      }
+    }
     const name = schritte.length ? massSchrittName(mass.massArt, mass.wert, wert) : massSchrittName(mass.massArt, wert);
-    if (vorhanden && !schritte.length && alt?.art === "mass" && alt.wert === wert && alt.bewegt === (mass.massArt === "abstand" ? bewegt : alt.bewegt)) return; // nichts geändert
+    if (vorhanden && !schritte.length && alt?.art === "mass" && alt.wert === wert && alt.bewegt === (mass.massArt === "abstand" ? bewegt : alt.bewegt) && (formel === undefined || (alt.formel ?? null) === (formel ?? null))) return; // nichts geändert
     uebernehmenMitHinweisen(k, name, { szene: s, auswahl: k.zustand().auswahl }, hinweise);
   };
 
@@ -535,6 +549,51 @@ export async function koerperMessen(k: Kontext) {
       return uebernehmen(neu);
     }
   }
+}
+
+// Parametrisches Nachrechnen eines gebundenen 3D-Körpermaßes (Etappe 2b, atomar über parameter.setzen)
+export async function koerperMassNachrechnen(
+  kern: KernV2,
+  szene: Szene,
+  massId: string,
+  zielWert: number,
+  signal?: AbortSignal,
+): Promise<{ szene: Szene; geaendert: boolean; belegt: Handle[]; hinweise: string[] }> {
+  const mObj = szene.objekte.get(massId);
+  if (mObj?.art !== "mass") return { szene, geaendert: false, belegt: [], hinweise: [] };
+  if (!(zielWert > 0)) throw fehler(tr`Körpermaß „${mObj.name}“: Wert muss größer als 0 sein`);
+  const zielObjId = mObj.ziele[0]?.objekt;
+  if (!zielObjId || !mObj.ziele.every((z) => z.objekt === zielObjId && z.tag !== undefined)) {
+    return { szene, geaendert: false, belegt: [], hinweise: [] };
+  }
+  const o = szene.objekte.get(zielObjId);
+  if (o?.art !== "koerper") return { szene, geaendert: false, belegt: [], hinweise: [] };
+  if (o.gesperrt) return { szene, geaendert: false, belegt: [], hinweise: [tr`‚${o.name}‘ ist gesperrt – bleibt unverändert`] };
+  const info = await kern.anfrage("info", { handle: o.handle }, { signal });
+  const ziele: MassZiel[] = mObj.ziele.map((z) => ({ tag: z.tag! }));
+  const rund = mObj.massArt === "radius" ? "radius" : "durchmesser";
+  const mass = koerperMass(info, o.platzierung, ziele, { rund });
+  if (!mass.aenderbar || Math.abs(zielWert - mass.wert) <= 1e-6) {
+    return { szene, geaendert: false, belegt: [], hinweise: [] };
+  }
+  const bewegt: Bewegt = mObj.bewegt ?? "b";
+  const schritte = massSchritte(mass, zielWert, bewegt);
+  if (!schritte.length) return { szene, geaendert: false, belegt: [], hinweise: [] };
+  const skala = laenge([o.platzierung[0], o.platzierung[1], o.platzierung[2]]) || 1;
+  let h = o.handle;
+  const historien: TagHistorie[] = [];
+  const belegt: Handle[] = [];
+  for (const x of schritte) {
+    const r = await kern.anfrage("flaechenVersetzen", { koerper: h, flaechen: [x.tag], abstand: x.abstand / skala }, { signal });
+    belegt.push(r.koerper);
+    h = r.koerper;
+    historien.push(r.historie);
+  }
+  const ers = geometrieErsetzen(szene, o.id, { handle: h, historien });
+  let neu = ers.szene;
+  const aktMass = neu.objekte.get(massId);
+  if (aktMass?.art === "mass") neu = mitObjekt(neu, { ...aktMass, wert: zielWert });
+  return { szene: neu, geaendert: true, belegt, hinweise: ers.hinweise };
 }
 
 let angemeldet = false;

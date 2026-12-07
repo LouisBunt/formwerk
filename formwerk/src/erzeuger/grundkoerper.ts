@@ -13,7 +13,7 @@ import { erzeugerAnmelden, erzeugerDef } from "./registry.ts";
 import type { BauErgebnis, BauOptionen, BeliebigerErzeuger, Bezug, ErzeugerDef, Fragen } from "./typen.ts";
 import { gebiet, tr } from "../sprache/sprache.ts";
 
-const MASS_MAX = 10000; // mm – nur gegen Unsinn
+export const MASS_MAX = 10000; // mm – nur gegen Unsinn
 const mass = (name: string) => z.number({ error: tr`${name}: Zahl erwartet` }).positive(tr`${name} muss größer als 0 sein`).max(MASS_MAX, tr`${name} höchstens ${MASS_MAX} mm`);
 
 export const QuaderSchema = z.object({ breite: mass(tr("Breite")), tiefe: mass(tr("Tiefe")), hoehe: mass(tr("Höhe")) });

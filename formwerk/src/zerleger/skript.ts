@@ -51,6 +51,7 @@ export const ZERLEGER_SKRIPT: SkriptHilfe = {
     tr("Mittelebene: jede Hälfte liegt in Drucklage mit der Schnittfläche auf dem Bett (ist eine ebene Außenseite größer, auf ihr), Passstifte auf den Überlappungen; versetzt = Schicht darüber an den Zellmitten geschnitten (Mauerwerksverband, Endstücke halb so lang)"),
     tr("Stab auto: größter CFK-Stab mit Wand ≥ 3 über mindestens die halbe Länge, Kanal achteckig mit 5 mm Endwand; mit Mittelebene als Rinne in ihr (Längsfase am Rinnenmund, sie zählt zur Wand), sonst geschlossen durch die Querfugen – kommt ihm ein Schnitt parallel zur Achse näher als 3 mm Wand, liegt er als Rinne in dieser Fuge; der Kanal ist Sperrzone für die Dübel"),
     tr("Ø-Stufen-Hinweis nennt, woran der gewählte Ø scheiterte: zu schmal (auch neben dem Stabkanal), Loch zu flach, zu nah an einem anderen Dübel derselben Zelle"),
+    tr("1.2 Offene Flächen (Rand ohne Gegenstück, z. B. Rüstungsteile aus Spielmodellen) erkennt der Befehl selbst: die Dreiecke werden an den Ebenen zugeschnitten (keine Deckel), die Zellen um 2 × Wand + 1 mm kleiner geplant (Feld wand=…, Startwert 2,4), damit die Stücke nach „netz.druckfertig“ mit umfang=gruppe und derselben Wand noch ins Bett passen. Nur schnitt und ablage wirken (Drucklage: größte Ausdehnung flach); keine Dübel, Mittelebene oder Stab"),
   ],
   beispiele: [
     {

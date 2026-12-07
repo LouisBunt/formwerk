@@ -4,6 +4,7 @@
 import type { RefObject } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { aktiv, anforderung, meldung, starten, zahlLesen } from "../../befehle/rahmen.ts";
+import { formelTextFuerBindung } from "../../parameter/parameter.ts";
 import type { Vec3 } from "../../kern2/protokoll.ts";
 import { BEDINGUNG_SYMBOLE, bedingungText, beteiligteElemente, MASS_NAMEN, zahlText } from "../../skizze/bedingungen.ts";
 import { skizzenHover } from "../../skizze/werkzeuge.ts";
@@ -156,7 +157,8 @@ export function SkizzenZeichen({ ansicht }: { ansicht: RefObject<HTMLElement | n
     const w = zahlLesen(text);
     setOffen(null);
     if (w === null) return;
-    void starten("skizze.massAendern", { parameter: { skizze: o.id, n, wert: w } });
+    const formel = formelTextFuerBindung(text) ?? null;
+    void starten("skizze.massAendern", { parameter: { skizze: o.id, n, wert: w, formel } });
   };
   return (
     <div class={`skizzen-zeichen${durch ? " durch" : ""}`} data-testid="skizzen-zeichen">
@@ -222,7 +224,7 @@ export function SkizzenZeichen({ ansicht }: { ansicht: RefObject<HTMLElement | n
             class={`mass-etikett sk-mass${x.getrieben ? " getrieben" : ""}${gewaehlt.has(x.n) ? " gewaehlt" : ""}`}
             data-testid={`skizzenmass-${x.n}`}
             style={{ left: `${p.x}px`, top: `${p.y}px` }}
-            title={`${MASS_NAMEN[x.art]}${x.getrieben ? tr(" (getrieben, nur Anzeige)") : tr(" – Doppelklick ändert")}`}
+            title={`${MASS_NAMEN[x.art]}${x.formel ? ` · = ${x.formel}` : ""}${x.getrieben ? tr(" (getrieben, nur Anzeige)") : tr(" – Doppelklick ändert")}`}
             onPointerEnter={() => leuchten(x.n, x.refs)}
             onPointerLeave={() => verlassen(x.n)}
             onPointerDown={(ev) => ev.stopPropagation()}
@@ -231,10 +233,11 @@ export function SkizzenZeichen({ ansicht }: { ansicht: RefObject<HTMLElement | n
               ev.stopPropagation();
               if (x.getrieben) return;
               if (o.gesperrt) return void (meldung.value = { text: sperrText(o), art: "fehler" }); // Sperre: nur lesen
-              setText(zahlText(x.wert));
+              setText(x.formel ?? zahlText(x.wert));
               setOffen(x.n);
             }}
           >
+            {x.formel && <span class="sk-fx">fx</span>}
             {massText(x)}
           </button>
         ),

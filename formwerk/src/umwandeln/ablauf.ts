@@ -160,7 +160,8 @@ export function netzImWeltmass(o: Pick<NetzObjekt, "netz" | "platzierung" | "nam
   if (w?.s !== s) {
     const p = new Float32Array(o.netz.positionen.length);
     for (let i = 0; i < p.length; i++) p[i] = o.netz.positionen[i] * s;
-    // neu verschweißen: gerundet können zwei fast gleiche Punkte zusammenfallen
+    // neu verschweißen: gerundet können zwei fast gleiche Punkte zusammenfallen; aufgetrennte Kanten eines reparierten
+    // Netzes bleiben getrennt (bitgleiche Kopien bleiben bitgleich, netz.ts aufbereiten hält sie auseinander)
     w = { s, netz: aufbereiten(p, o.netz.indizes).netz };
     weltNetze.set(o.netz.positionen, w);
   }

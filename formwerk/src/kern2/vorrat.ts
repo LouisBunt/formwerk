@@ -126,6 +126,12 @@ export class Vorrat {
     }
     const h = o.historie as Partial<TagHistorie> | undefined;
     if (h && Array.isArray(h.abbildung) && Array.isArray(h.erzeugtAus)) this.historie(h as TagHistorie);
+    if (Array.isArray(o.historien)) {
+      for (const x of o.historien) {
+        const hi = x as Partial<TagHistorie> | undefined;
+        if (hi && Array.isArray(hi.abbildung) && Array.isArray(hi.erzeugtAus)) this.historie(hi as TagHistorie);
+      }
+    }
   }
 
   /**

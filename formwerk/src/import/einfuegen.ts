@@ -12,6 +12,7 @@ import { huelle } from "../daten/ablage.ts";
 import { STARTWERTE } from "../daten/startwerte.ts";
 import type { Handle, Info, Matrix4, Vec3 } from "../kern2/protokoll.ts";
 import { maengelMeldung, netzObjekt, netzVorbereiten } from "../netz/objekte.ts";
+import { hautSetzen, hautTransformieren, hautVerschweissen } from "../netz/haut.ts";
 import type { NetzBericht } from "../netz/typen.ts";
 import { mitObjekt, neueId, type SzObjekt, type Zustand } from "../szene/szene.ts";
 import { eckenTreu, gemeinsameHuelle } from "../werkzeuge/masse.ts";
@@ -300,11 +301,12 @@ export async function netzEinfuegen(u: Umfeld, g: Extract<Gelesen, { art: "netz"
   let teile: NetzTeil[] = g.teile.map((t) => umrechnen(t, f, o.achse));
   if (o.achse === "flach") {
     const n = netzAuflage(teile);
-    if (n) teile = teile.map((t) => ({...t,...netzTransformieren({positionen:t.positionen,indizes:t.indizes ?? Uint32Array.from({length:t.positionen.length/3},(_,i) => i)},flachDrehung(n))}));
+    if (n) teile = teile.map((t) => ({...t,...netzTransformieren({positionen:t.positionen,indizes:t.indizes ?? Uint32Array.from({length:t.positionen.length/3},(_,i) => i)},flachDrehung(n)),...(t.haut && { haut: hautTransformieren(t.haut, flachDrehung(n)) })}));
   }
   if (o.teile === "zusammen" && teile.length > 1) teile = [zusammenfassen(teile, "")];
   const gesamt = teile.reduce((s, t) => s + dreieckAnzahl(t), 0);
   const vorbereitet: { netz: Awaited<ReturnType<typeof netzVorbereiten>>["netz"]; bericht: NetzBericht; name: string }[] = [];
+  const hautWarnungen: string[] = [];
   for (const [i, t] of teile.entries()) {
     u.fortschritt(teile.length > 1 ? (inGefuehrt() ? tr`„${u.name}“: STL-Teil ${i + 1} von ${teile.length} aufbereiten …` : WERKSTATT_TEXTE.aufbereiten(u.name, i + 1, teile.length)) : tr`„${u.name}“: ${gesamt.toLocaleString(gebiet())} Dreiecke aufbereiten …`);
     let r;
@@ -318,6 +320,15 @@ export async function netzEinfuegen(u: Umfeld, g: Extract<Gelesen, { art: "netz"
       throw fehler(`„${u.name}“${teile.length > 1 ? tr`, Teil ${i + 1}` : ""}: ${e instanceof Error ? e.message : String(e)}`, typeof code === "string" ? code : "ungueltige_eingabe");
     }
     u.weiter();
+    // Skelett und Hautgewichte gehen mit den verschweißten Punkten an die Netzdaten (netz/haut.ts)
+    // (eine unstimmige Haut aus der Datei – etwa eine Knochennummer außerhalb – bleibt weg, der Import selbst gelingt)
+    if (t.haut) {
+      try {
+        hautSetzen(r.netz, hautVerschweissen(t.positionen, t.haut, r.netz.positionen));
+      } catch (e) {
+        hautWarnungen.push(tr`„${t.name || u.name}“: Skelett und Hautgewichte nicht übernommen – ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
     vorbereitet.push({ ...r, name: t.name });
   }
   const boxen = vorbereitet.map((v) => ({ min: v.bericht.min, max: v.bericht.max }) as Box);
@@ -338,7 +349,7 @@ export async function netzEinfuegen(u: Umfeld, g: Extract<Gelesen, { art: "netz"
     koerper.push({ id: ob.id, name: ob.name, volumen: r6(v.bericht.volumen), min:anwenden(platzierung,v.bericht.min), max:anwenden(platzierung,v.bericht.max), lageHinweis:lageHinweis(netzAuflage([{...v.netz,name:ob.name}])) });
   }
   u.k.uebernehmen(tr`Import ${u.name}`, { szene, auswahl: { objekte: koerper.map((x) => x.id), teile: [] } });
-  const warnungen = [...berichtText(vorbereitet.map((v) => v.bericht))];
+  const warnungen = [...berichtText(vorbereitet.map((v) => v.bericht)), ...hautWarnungen];
   for (const [i, v] of vorbereitet.entries()) {
     const m = maengelMeldung(namen[i], v.bericht);
     if (m) warnungen.push(m);

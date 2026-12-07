@@ -25,7 +25,7 @@ import { signal } from "@preact/signals";
 import type { Ebene, Handle, KernV2, Vec3 } from "../kern2/protokoll.ts";
 import type { Auswahl, Zustand } from "../szene/szene.ts";
 import { sperrePruefen } from "../szene/sperre.ts";
-import { FUNKTIONEN } from "../rezepte/ausdruck.ts";
+import { formelAuswerten } from "../parameter/parameter.ts";
 import { befehl, normal } from "./register.ts";
 import { normieren, STANDARD } from "./tasten.ts";
 import { deutsch, komma, tr } from "../sprache/sprache.ts";
@@ -92,6 +92,8 @@ export interface Feld {
   // der rechten Spalte (ort: "seite") – Zahlenfelder der Leiste klappt die Befehlsleiste nicht ein, weil tastatur.ts
   // die getippten Werte der Reihe nach aus den sichtbaren Feldern der Leiste liest.
   erweitert?: true;
+  // 1.4 (additiv): gebundene Parameter-Formel am Feld (z. B. „innen + 2 * wand“)
+  formel?: string;
 }
 
 export interface Punkt {
@@ -159,13 +161,13 @@ export interface InfoZeile {
 
 export type Antwort =
   | { art: "punkt"; punkt: Punkt }
-  | { art: "werte"; werte: number[] } // Zahlenfelder der Leiste, getippt und mit Enter bestätigt
+  | { art: "werte"; werte: number[]; formeln?: (string | undefined)[] } // Zahlenfelder der Leiste, getippt und mit Enter bestätigt
   | { art: "fertig" } // Enter ohne Eingabe (z. B. Polylinie beenden)
   | { art: "achse"; achse: "x" | "y" | "z" } // x/y/z gedrückt (nur wenn `achsen`)
   | { art: "wahl"; wert: string; gruppe?: string } // Option aus `wahl` (ohne gruppe) oder aus einer Gruppe
   // ein Feld geändert, ohne Enter (Regler, Schalter, Datei, Felder der Seite). `feld` = Feld.id ?? Feld.name;
   // der Wert passt zur Art (Zahl, Text/Pfad, true/false). Die Frage endet damit, der Befehl fragt neu.
-  | { art: "feld"; feld: string; wert: FeldWert }
+  | { art: "feld"; feld: string; wert: FeldWert; formel?: string }
   | { art: "text"; text: string } // Enter im Textfeld der Leiste (Text-Antwort)
   // Trimmen per Ziehen: ein Strich mit gedrückter Maus – die Zeigerpunkte des Zugs in ihrer Reihenfolge
   // `klicks` setzt der Befehl: dieselbe Wirkung als Klicks nacheinander (Rezepte schreiben den Strich so auf)
@@ -939,87 +941,16 @@ export type KontextHook<T> = (t: T, x: number, y: number) => void; // Rechtsklic
 export type DoppelklickHook<T> = (t: T, mod: ZeigerMod) => void; // Doppelklick: eine Ebene tiefer (Gruppe → Mitglied)
 export type VerbundKarte = ReadonlyMap<string, readonly string[]>; // Objekt → alle Mitglieder seiner Gruppe
 
-// Zahleneingabe: deutsches Komma, einfache Ausdrücke (+ − × ÷ Klammern), Einheiten mm/cm/m/° werden verstanden, „%“
-// teilt durch 100 (Skalieren: „150%“ = Faktor 1,5). Seit 1.0 auch die Funktionen der Rezept-Ausdrücke (min max abs
-// round sqrt, pi – rezepte/ausdruck.ts): in einem Funktionsaufruf trennt das Komma die Argumente wie dort („max(1,5)“ =
-// max(1; 5)); steht in der Klammer ein „;“, trennt das Semikolon und das Komma ist wieder Dezimalkomma („max(1,5; 2)“ = 2).
-// Außerhalb von Funktionen bleibt das Komma Dezimalkomma. kommaHinweis nennt den Fall für das Eingabefeld.
-export function zahlLesen(text: string): number | null {
-  let t = text.trim().toLowerCase().replaceAll("×", "*").replaceAll("÷", "/").replaceAll("−", "-");
-  let faktor = 1;
-  const einheit = t.match(/(mm|cm|m|°|grad|%)$/);
-  if (einheit) {
-    faktor = einheit[1] === "cm" ? 10 : einheit[1] === "m" ? 1000 : einheit[1] === "%" ? 0.01 : 1;
-    t = t.slice(0, -einheit[1].length).trim();
-  }
-  if (!/^[\d.,;+\-*/() a-z]+$/.test(t) || !t || t.length > 500) return null;
-  // Kleiner Rechner ohne eval: rekursiver Abstieg; dez = Komma ist Dezimalkomma
-  let i = 0;
-  let tiefe = 0;
-  const leer = () => {
-    while (t[i] === " ") i++;
-  };
-  const zahl = (dez: boolean): number => {
-    leer();
-    if (++tiefe > 40) throw new Error();
-    try {
-      if (t[i] === "(") {
-        i++;
-        const v = summe(dez);
-        leer();
-        if (t[i++] !== ")") throw new Error();
-        return v;
-      }
-      if (t[i] === "-") {
-        i++;
-        return -zahl(dez);
-      }
-      const name = /^[a-z]+/.exec(t.slice(i));
-      if (name) {
-        i += name[0].length;
-        if (name[0] === "pi") return Math.PI;
-        if (!Object.hasOwn(FUNKTIONEN, name[0])) throw new Error();
-        const f = FUNKTIONEN[name[0]]!;
-        leer();
-        if (t[i++] !== "(") throw new Error();
-        const trenner = semikolonInKlammer(t, i) ? ";" : ",";
-        const args: number[] = [];
-        leer();
-        if (t[i] !== ")")
-          for (;;) {
-            args.push(summe(trenner === ";"));
-            leer();
-            if (t[i] !== trenner) break;
-            i++;
-          }
-        if (t[i++] !== ")" || args.length < f.min || args.length > f.max) throw new Error();
-        return f.f(args);
-      }
-      const m = (dez ? /^\d*[.,]?\d+|^\d+[.,]/ : /^\d*\.?\d+|^\d+\./).exec(t.slice(i));
-      if (!m) throw new Error();
-      i += m[0].length;
-      return Number.parseFloat(m[0].replace(",", "."));
-    } finally {
-      tiefe--;
-    }
-  };
-  const produkt = (dez: boolean): number => {
-    let v = zahl(dez);
-    for (leer(); t[i] === "*" || t[i] === "/"; leer()) v = t[i++] === "*" ? v * zahl(dez) : v / zahl(dez);
-    return v;
-  };
-  const summe = (dez: boolean): number => {
-    let v = produkt(dez);
-    for (leer(); t[i] === "+" || t[i] === "-"; leer()) v = t[i++] === "+" ? v + produkt(dez) : v - produkt(dez);
-    return v;
-  };
-  try {
-    const v = summe(true);
-    leer();
-    return i === t.length && Number.isFinite(v) ? v * faktor : null;
-  } catch {
-    return null;
-  }
+// Quelle der aktuellen aufgelösten Projekt-Parameter (gesetzt von app/zustand.ts; Tests ohne Szene lassen sie leer)
+let variablenQuelle: (() => Readonly<Record<string, number>>) | null = null;
+export const variablenQuelleSetzen = (f: (() => Readonly<Record<string, number>>) | null) => void (variablenQuelle = f);
+
+// Zahleneingabe: deutsches Komma, einfache Ausdrücke (+ − × ÷ Klammern), Einheiten mm/cm/m/in/zoll/°/% werden verstanden,
+// Funktionen der Rezept-Ausdrücke (min max abs round sqrt, pi) sowie Projekt-Parameter aus `szene.variablen`.
+export function zahlLesen(text: string, variablen?: Readonly<Record<string, number>>): number | null {
+  const werte = variablen ?? variablenQuelle?.() ?? {};
+  const erg = formelAuswerten(text, werte);
+  return erg.ok ? erg.wert : null;
 }
 
 // Mehrere Maße in einem Feld trennen: Leerraum, „;“ oder der Buchstabe „x“ zwischen zwei Maßen – außerhalb von Klammern
@@ -1095,20 +1026,6 @@ export function eingabeSatz(e: EingabeFehler, namen: readonly string[], danach: 
     case "leer":
       return tr`Noch keine Zahl getippt – tipp ${aufzaehlen(namen)}${e.punkt ? tr(" oder klick in die Ansicht") : ""}`;
   }
-}
-
-// Steht ab `von` bis zur schließenden Klammer (gleiche Tiefe) ein „;“?
-function semikolonInKlammer(t: string, von: number): boolean {
-  let tiefe = 0;
-  for (let j = von; j < t.length; j++) {
-    const c = t[j];
-    if (c === "(") tiefe++;
-    else if (c === ")") {
-      if (tiefe === 0) return false;
-      tiefe--;
-    } else if (c === ";" && tiefe === 0) return true;
-  }
-  return false;
 }
 
 // Hinweis fürs Eingabefeld (1.0; das Komma bleibt Argument-Trenner, der Hinweis sagt es): ein Funktionsaufruf ohne „;“, in dem

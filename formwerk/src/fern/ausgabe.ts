@@ -221,6 +221,24 @@ function kopfRoh(methode: string, e: Record<string, unknown>): string {
       const b = e.befehl as { name: string } | null;
       return e.abgebrochen ? `Abgebrochen: ${b?.name ?? "?"}` : b ? `Nicht abgebrochen – ${b.name} gehört dem Nutzer` : "Kein Fernbefehl offen";
     }
+    case "parameter.lesen": {
+      const v = (e.variablen as { name: string; wert?: number }[]) ?? [];
+      return `${v.length} Parameter${v.length ? `: ${v.slice(0, 5).map((x) => `${x.name}=${x.wert !== undefined ? zahlText(x.wert) : "?"}`).join(", ")}${v.length > 5 ? " …" : ""}` : ""} · Stand ${e.stand}`;
+    }
+    case "parameter.setzen": {
+      const g = (e.geaendert as string[]) ?? [];
+      const v = (e.variablen as { name: string }[]) ?? [];
+      return `ok · ${v.length} Parameter (${g.length} Objekt(e) neu berechnet) · Stand ${e.stand}`;
+    }
+    case "parameter.entfernen":
+      return `ok · Parameter ${zitat(String(e.entfernt ?? ""))} entfernt · Stand ${e.stand}`;
+    case "baugruppe.lesen": {
+      const k = (e.komponenten as unknown[]) ?? [];
+      const g = (e.gelenke as unknown[]) ?? [];
+      const sl = e.stueckliste as { teileGesamt?: number; masseGesamtG?: number | null } | undefined;
+      const masse = sl?.masseGesamtG != null ? `, ${zahlText(sl.masseGesamtG, 1)} g` : "";
+      return `Baugruppe: ${k.length} Komponente(n), ${g.length} Gelenk(e)${sl ? `, ${sl.teileGesamt ?? 0} Teile${masse}` : ""} · Stand ${e.stand}`;
+    }
   }
   return "";
 }

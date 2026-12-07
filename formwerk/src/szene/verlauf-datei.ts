@@ -17,7 +17,7 @@
 
 import { z } from "zod";
 import { Rezept } from "../daten/rezept.ts";
-import { Gruppe, Komponente, type NetzRef, Objekt, type ShapeRef, Variable, VERWORFEN_GRENZE, verworfeneFelder } from "../daten/schema.ts";
+import { Explosion, Gelenk, Gruppe, Komponente, type NetzRef, Objekt, type ShapeRef, Variable, VERWORFEN_GRENZE, verworfeneFelder } from "../daten/schema.ts";
 import type { Handle } from "../kern2/protokoll.ts";
 import { type Auswahl, brauchtBasis, LEERE_AUSWAHL, type NetzDaten, type Szene, type SzObjekt, type Zustand } from "./szene.ts";
 import type { Eintrag } from "./verlauf.ts";
@@ -45,6 +45,8 @@ const SchrittDatei = z.object({
   rezepte: z.array(Rezept).optional(),
   rezepteReihe: z.array(z.string().min(1).max(64)).optional(),
   rezepteNeu: z.array(Rezept).optional(),
+  gelenke: z.array(Gelenk).optional(),
+  explosion: Explosion.nullable().optional(),
   auswahl: z.object({ objekte: z.array(z.string().min(1).max(256)), teile: z.array(Teil) }).optional(),
 });
 type SchrittDatei = z.infer<typeof SchrittDatei>;
@@ -97,6 +99,8 @@ async function deltaSchreiben(s: Zustand, n: Zustand, h: SchreibHilfen): Promise
     if (neu.length === liste.length) d.rezepte = [...liste];
     else (d.rezepteReihe = liste.map((r) => r.id)), (d.rezepteNeu = neu);
   }
+  if (s.szene.gelenke !== n.szene.gelenke) d.gelenke = [...(s.szene.gelenke ?? [])];
+  if (s.szene.explosion !== n.szene.explosion) d.explosion = s.szene.explosion ?? null;
   if (s.auswahl.objekte.length || s.auswahl.teile.length) d.auswahl = { objekte: [...s.auswahl.objekte], teile: s.auswahl.teile.map((t) => ({ objekt: t.objekt, art: t.art, tag: t.tag })) };
   return d;
 }
@@ -157,6 +161,9 @@ export async function verlaufSchreiben(v: { eintraege: readonly Eintrag[]; aktue
 
 // ── Lesen ────────────────────────────────────────────────────────────────────────────────────────────────
 
+// Netz und Haut bestimmen die Netzdaten: dasselbe Netz mit anderer (oder ohne) Haut sind andere Netzdaten (netz/haut.ts)
+const netzSchluessel = (r: NetzRef) => `${r.hash}|${r.haut?.hash ?? ""}`;
+
 export interface LeseHilfen {
   vormerken(r: ShapeRef): Promise<boolean>; // Shape da und heil → im gemeinsamen Lesen dabei
   netz(r: NetzRef): Promise<NetzDaten | null>;
@@ -190,9 +197,10 @@ export async function verlaufVormerken(roh: Uint8Array | undefined, h: LeseHilfe
       if (!r.success) return false;
       const o = r.data;
       if (o.art === "netz") {
-        const n = netze.get(o.netz.hash) ?? (await h.netz(o.netz));
+        const schluessel = netzSchluessel(o.netz);
+        const n = netze.get(schluessel) ?? (await h.netz(o.netz));
         if (!n) return false;
-        netze.set(o.netz.hash, n);
+        netze.set(schluessel, n);
       } else if ("shape" in o) {
         if (!(await h.vormerken(o.shape))) return false;
         if (o.art === "koerper" && o.basis && !(await h.vormerken(o.basis))) return false;
@@ -211,7 +219,7 @@ export async function verlaufVormerken(roh: Uint8Array | undefined, h: LeseHilfe
   return {
     bauen(szene, handle) {
       const sz = (o: Objekt): SzObjekt => {
-        if (o.art === "netz") return { ...o, netz: netze.get(o.netz.hash)! };
+        if (o.art === "netz") return { ...o, netz: netze.get(netzSchluessel(o.netz))! };
         if (o.art === "koerper") {
           const { shape, basis, ...rest } = o;
           return { ...rest, handle: handle(shape), ...(basis && { basisHandle: handle(basis) }) };
@@ -233,7 +241,9 @@ export async function verlaufVormerken(roh: Uint8Array | undefined, h: LeseHilfe
           const neu = new Map([...(n.szene.rezepte ?? []), ...(s.rezepteNeu ?? [])].map((r) => [r.id, r]));
           rezepte = s.rezepteReihe.flatMap((id) => neu.get(id) ?? []);
         }
-        const szeneNeu: Szene = { objekte: m, gruppen: s.gruppen ?? n.szene.gruppen, komponenten: s.komponenten ?? n.szene.komponenten, variablen: s.variablen ?? n.szene.variablen, ...(rezepte?.length && { rezepte }) };
+        const gelenke = s.gelenke ?? n.szene.gelenke;
+        const explosion = s.explosion === undefined ? n.szene.explosion : (s.explosion ?? undefined);
+        const szeneNeu: Szene = { objekte: m, gruppen: s.gruppen ?? n.szene.gruppen, komponenten: s.komponenten ?? n.szene.komponenten, variablen: s.variablen ?? n.szene.variablen, ...(rezepte?.length && { rezepte }), ...(gelenke?.length && { gelenke }), ...(explosion && { explosion }) };
         const auswahl: Auswahl = s.auswahl ? { objekte: s.auswahl.objekte.filter((id) => m.has(id)), teile: s.auswahl.teile.filter((t) => m.has(t.objekt)) } : LEERE_AUSWAHL;
         return { szene: szeneNeu, auswahl };
       };

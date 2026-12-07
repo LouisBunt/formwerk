@@ -28,7 +28,8 @@ export function skaliert<T extends NetzTeil>(teile: readonly T[], faktor: number
 }
 
 // ── OBJ ─────────────────────────────────────────────────────────────────────
-// Je Teil ein „o“, Eckpunkte verschweißt (gemeinsame Ecken, damit Importe das Netz als dicht erkennen), Flächen mit
+// Je Teil ein „o“, Eckpunkte verschweißt (gemeinsame Ecken, damit Importe das Netz als dicht erkennen; aufgetrennte
+// Kanten eines reparierten Netzes bleiben getrennt, analyse/netz.ts verschweissen – STL kann das nicht darstellen), Flächen mit
 // 1-basierten globalen Indizes. Z oben wie in Formwerk und den Slicern (Blender fragt beim Import nach der Achse).
 // Verschweißt wird in mm (Raster 1e-5 mm wie überall), umgerechnet erst beim Schreiben (faktor mm → Einheit).
 export function objText(teile: readonly NetzTeil[], o: { einheit?: string; faktor?: number } = {}): Uint8Array {

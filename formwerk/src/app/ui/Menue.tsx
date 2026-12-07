@@ -23,7 +23,7 @@ import { projektLinks } from "../links.ts";
 import { zuletztListe } from "../projekt.ts";
 import { UPDATE_BEFEHL, updateSucht, updateSuchen } from "../update.ts";
 import { hilfeZeigen, tourStarten } from "../hilfe/zustand.ts";
-import { aktionAusfuehren, aufAuswahl, einstellungenZeigen, menueOffen, projektOeffnenFragen, rahmenModal, startfensterZeigen, ueberOffen } from "../tastatur.ts";
+import { aktionAusfuehren, aufAuswahl, einstellungenZeigen, menueOffen, parameterZeigen, projekteZeigen, projektOeffnenFragen, rahmenModal, startfensterZeigen, ueberOffen } from "../tastatur.ts";
 import { kannVor, kannZurueck, kernBereit, rueckgaengig, schrittName, sucheOffen, wiederholen, zustand } from "../zustand.ts";
 import { tasteAnzeige } from "./ReglerPanel.tsx";
 import { zuletztOeffnen } from "./Startfenster.tsx";
@@ -99,6 +99,7 @@ export const MENUES: readonly Hauptmenue[] = [
     name: tr("Datei"),
     eintraege: () => [
       { name: tr("Neu …"), id: "datei.neu", tun: startfensterZeigen },
+      { name: tr("Meine Projekte …"), id: "datei.projekte", tun: projekteZeigen },
       { name: tr("Öffnen …"), id: "datei.oeffnen", tun: () => void projektOeffnenFragen(), gesperrt: !kernBereit.value },
       { name: tr("Zuletzt geöffnet"), unter: zuletztEintraege, testid: "zuletzt" },
       "—",
@@ -107,6 +108,8 @@ export const MENUES: readonly Hauptmenue[] = [
       "—",
       { name: tr("Importieren …"), id: "datei.importieren", gesperrt: !befehl("datei.importieren") || !kernBereit.value },
       { name: tr("Exportieren …"), id: "datei.exportieren", gesperrt: !befehl("datei.exportieren") },
+      { name: tr("2D-Zeichnung exportieren …"), id: "datei.zeichnung", gesperrt: !kernBereit.value },
+      { name: tr("Stückliste exportieren …"), id: "messen.stueckliste", gesperrt: !kernBereit.value },
       { name: tr("Im Slicer öffnen"), id: "datei.imSlicer", gesperrt: !befehl("datei.imSlicer")?.ausfuehren || !kernBereit.value, titel: tr("Auswahl bzw. alles Sichtbare mit „Im Export“ als 3MF an den Slicer aus den Einstellungen (Standard OrcaSlicer)") },
       "—",
       { name: tr("Einstellungen …"), id: "app.einstellungen", tun: () => einstellungenZeigen("allgemein") },
@@ -132,6 +135,9 @@ export const MENUES: readonly Hauptmenue[] = [
         { name: tr("Auswahl aufheben"), id: "auswahl.aufheben", gesperrt: !hatAuswahl() },
         "—",
         { name: tr("Befehlssuche …"), id: "befehle.suchen", tun: () => (sucheOffen.value = true) },
+        { name: tr("Parameter …"), id: "app.parameter", tun: parameterZeigen },
+        { name: tr("Normteil einfügen …"), id: "normteil.einfuegen", gesperrt: !kernBereit.value },
+        { name: tr("Explosionsansicht …"), id: "baugruppe.explosion", gesperrt: !kernBereit.value || zustand.value.szene.objekte.size < 2 },
       ];
     },
   },

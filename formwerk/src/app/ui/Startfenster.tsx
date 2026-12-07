@@ -14,7 +14,7 @@ import { VERSION } from "../../version.ts";
 import { einstellen, einstellungen } from "../../zustand/einstellungen.ts";
 import { aktiveAnsicht2 } from "../ansicht/bindung2.ts";
 import {
-  nachfrage, type NachfrageWahl, OeffnenAbgebrochen, projektName, projektOeffnenAus, ueberschreibenFrage, type UeberschreibenWahl, ungespeichertKlaeren, vorschaubilder, wiederherstellen,
+  nachfrage, type NachfrageWahl, OeffnenAbgebrochen, projektName, projektOeffnenAus, projektPfad, ueberschreibenFrage, type UeberschreibenWahl, ungespeichertKlaeren, vorschaubilder, wiederherstellen,
   wiederherstellung, wiederherstellungVerwerfen, zuletztEntfernen, zuletztListe,
 } from "../projekt.ts";
 import { aktionAusfuehren, menueOffen, neuesProjekt, nutzerStarten, projektOeffnenFragen, startfensterOffen } from "../tastatur.ts";
@@ -84,10 +84,14 @@ const ordner = (pfad: string) => pfad.replace(/[\\/][^\\/]*$/, "").replace(/^\/h
 function ZuletztKarte({ e, i }: { e: ZuletztEintrag; i: number }) {
   const bild = vorschaubilder.value[e.pfad];
   const name = e.name || e.pfad.split(/[\\/]/).pop() || e.pfad;
+  const offen = projektPfad.value === e.pfad;
   return (
-    <div class="s-karte" data-testid={`start-zuletzt-${i}`}>
-      <button type="button" class="s-karte-knopf" onClick={() => void zuletztOeffnen(e)} disabled={!kernBereit.value} title={e.pfad}>
-        <span class="s-bild">{bild ? <img src={bild} alt="" /> : <span class="s-ohne-bild">◆</span>}</span>
+    <div class={`s-karte${offen ? " offen" : ""}`} data-testid={`start-zuletzt-${i}`}>
+      <button type="button" class="s-karte-knopf" onClick={() => void zuletztOeffnen(e)} disabled={!kernBereit.value} title={e.pfad} aria-current={offen ? "true" : undefined}>
+        <span class="s-bild">
+          {bild ? <img src={bild} alt="" /> : <span class="s-ohne-bild">◆</span>}
+          {offen && <span class="s-offen">{tr("Offen")}</span>}
+        </span>
         <span class="s-name">{name}</span>
         <span class="s-ort">
           {ordner(e.pfad)}
@@ -184,6 +188,9 @@ export function Startfenster() {
           </span>
           <span class="s-version">{VERSION}</span>
           <span class="s-unter">{tr("Direktmodellieren für den 3D-Druck")}</span>
+          <button type="button" class="s-zurueck" data-testid="start-zurueck" onClick={schliessen}>
+            {art === "projekte" ? tr("✕ Zurück zum Projekt") : art === "neu" ? tr("✕ Leere Szene") : tr("✕ Schließen")}
+          </button>
         </header>
         <Wiederherstellen />
         <div class="s-spalten">
@@ -255,7 +262,7 @@ export function Startfenster() {
             {tr("Beim Start zeigen")}
           </label>
           <span class="s-esc">
-            <kbd>{tr("Esc")}</kbd> {art === "neu" ? tr("leere Szene") : tr("schließen")}
+            <kbd>{tr("Esc")}</kbd> {art === "neu" ? tr("leere Szene") : art === "projekte" ? tr("zurück zum Projekt") : tr("schließen")}
           </span>
         </footer>
       </div>

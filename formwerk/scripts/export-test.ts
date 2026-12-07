@@ -157,6 +157,7 @@ katalogAnmelden();
 (await import("../src/werkzeuge/grundwerkzeuge.ts")).grundwerkzeugeAnmelden();
 (await import("../src/werkzeuge/datei.ts")).dateiAnmelden();
 (await import("../src/werkzeuge/transform.ts")).transformAnmelden();
+(await import("../src/werkzeuge/formen.ts")).formenAnmelden();
 (await import("../src/werkzeuge/export.ts")).exportAnmelden();
 (await import("../src/werkzeuge/bohrung.ts")).bohrungAnmelden();
 (await import("../src/werkzeuge/loch.ts")).lochAnmelden();

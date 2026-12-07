@@ -482,7 +482,9 @@ Das ist der Inhalt von `rezept.anlegen` (CLI: `formwerk-cli rezept anlegen dose.
 - **Regal:** `rezept.ablegen` legt ein Rezept projektübergreifend im Nutzerordner ab (`~/.config/Formwerk/rezepte/`),
   `rezept.regal` listet die Vorlagen, `rezept.anlegen {aus: "regal:<id>"}` holt eine Kopie ins Projekt. Regal-Dateien
   sind Daten: Formwerk prüft sie wie fremde Projekte und spielt sie nie von selbst ab.
-- **Grenzen:** 100 Rezepte je Projekt, je 256 KB, 30 Parameter und 200 Schritte; im Regal 500 Dateien.
+- **Grenzen:** 100 Rezepte je Projekt, je 256 KB, 30 Parameter, 200 Schritte und 64 Ergebnisse; im Regal 500 Dateien.
+- **Viele Teile eines Erzeugers:** Legt ein Erzeuger-Schritt mehrere Teile an (etwa die Cosplay-Figur mit 29), steht in
+  `ergebnis` je Teil der Alias mit seiner Rolle: `"$figur.kopf"`, `"$figur.unterarm-links"` (`als: "$figur"` im Schritt).
 
 ## Sicherheit
 
@@ -532,7 +534,7 @@ Eine Sicherheitslücke meldest du bitte privat, wie in [SECURITY.md](../SECURITY
 
 ## MCP-Werkzeuge
 
-Der MCP-Server bietet 25 Werkzeuge. Lesende sind als `readOnly` gekennzeichnet, solche mit Dateiwirkung als
+Der MCP-Server bietet 27 Werkzeuge. Lesende sind als `readOnly` gekennzeichnet, solche mit Dateiwirkung als
 `destructive`; keines greift nach außen (`openWorldHint: false`).
 
 | Werkzeug | Zweck | Art |
@@ -552,16 +554,18 @@ Der MCP-Server bietet 25 Werkzeuge. Lesende sind als `readOnly` gekennzeichnet, 
 | `formwerk_befehl` | einen Modellier-Befehl ausführen (ein Verlaufsschritt) | ändert |
 | `formwerk_befehl_antworten` | einen offenen Befehl weiterführen, lesen oder abbrechen | ändert |
 | `formwerk_stapel` | viele Schritte als einer, mit Prüfungen und Rollback | ändert |
-| `formwerk_objekt` | Name, Sichtbarkeit, Sperre, Farbe, Gruppe, Lage, Ausrichten | ändert |
+| `formwerk_objekt` | Name, Sichtbarkeit, Sperre, Farbe, Werkstoff, Gruppe, Lage, Ausrichten | ändert |
 | `formwerk_auswahl` | Auswahl setzen | Auswahl |
 | `formwerk_erzeuger` | parametrische Teile: Schema, anlegen, Werte setzen | ändert |
 | `formwerk_rezept` | Rezepte anlegen, ändern, aufnehmen, ins Regal legen | ändert |
 | `formwerk_verlauf` | Rückgängig, Wiederholen, Liste, Marken | ändert |
 | `formwerk_projekt` | Projekt neu, öffnen, speichern, einfügen, zuletzt, wiederherstellen, übergeben | Datei |
 | `formwerk_import` | Datei importieren | ändert |
-| `formwerk_export` | exportieren (3MF, STL, STEP …; `.png` = Bild) | Datei |
+| `formwerk_export` | exportieren (3MF, STL, STEP, 2D-Zeichnungen `.pdf`/`.svg`/`.dxf`, Stückliste `.csv`/`.md`; `.png` = Bild) | Datei |
 | `formwerk_ansicht` | Kamera und Anzeige in deinem Fenster | Ansicht |
 | `formwerk_live` | Live-Modus: Auftrag, Tempo, Zeiger, Freigabe nach einem Stopp | Ansicht |
+| `formwerk_parameter` | globale Projekt-Parameter (`fx`): lesen, setzen, entfernen mit 1-Undo-Nachrechnen | ändert |
+| `formwerk_baugruppe` | Baugruppen, DIN/ISO-Normteile, Gelenke, Explosionsansicht & Stückliste | ändert |
 
 ### Antworten
 
@@ -581,9 +585,10 @@ Der MCP-Server bietet 25 Werkzeuge. Lesende sind als `readOnly` gekennzeichnet, 
 ### Hilfe, Ressourcen und Prompts
 
 - **Hilfe:** `formwerk_hilfe {thema}` mit den Themen `arbeitsweise`, `kurzschrift`, `bezuege`, `stapel`, `rezepte`,
-  `messen`, `bilder`, `live`, `fallen` und `kosten`; ohne Thema kommt die Übersicht.
+  `messen`, `bilder`, `live`, `fallen`, `kosten` und `vollcad`; ohne Thema kommt die Übersicht.
 - **Ressourcen:** `formwerk://anleitung` (die Anleitung des Servers), `formwerk://hilfe/{thema}`, `formwerk://befehle`,
-  `formwerk://befehl/{id}`, `formwerk://szene` und `formwerk://objekt/{id}`. `formwerk://szene` lässt sich abonnieren
+  `formwerk://befehl/{id}`, `formwerk://szene`, `formwerk://objekt/{id}`, `formwerk://parameter` und
+  `formwerk://baugruppe`. `formwerk://szene` lässt sich abonnieren
   und meldet, solange eine Verbindung besteht, höchstens einmal je Sekunde einen neuen Stand. Ressourcen verbinden nur,
   sie starten nichts.
 - **Prompts:** `bauen {beschreibung}`, `aendern {objekt, wunsch}`, `vorfuehren {thema}` und `pruefen {pfad?}`.

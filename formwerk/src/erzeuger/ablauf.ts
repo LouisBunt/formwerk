@@ -38,7 +38,7 @@ import { befehlFrei, kernNoetig, objektBild, standPruefen } from "../fern/method
 import type { ErzeugerSetzenBild, Params } from "../fern/protokoll.ts";
 import { FernFehler, type FernKontext, methodeAnmelden } from "../fern/verteiler.ts";
 import type { Handle, Matrix4, Tag } from "../kern2/protokoll.ts";
-import { type Auswahl, mitObjekt, neueId, ohneObjekte, type Szene, type Zustand } from "../szene/szene.ts";
+import { type Auswahl, mitObjekt, neueId, ohneObjekte, type Szene, type SzObjekt, type Zustand } from "../szene/szene.ts";
 import { invers, matMal } from "../werkzeuge/mathe.ts";
 import { merkmaleUebernehmen } from "../werkzeuge/merkmale.ts";
 import { type Sitzung, Werkzeugbau, werkzeugbauFuer } from "../werkzeuge/werkzeugbau.ts";
@@ -101,13 +101,14 @@ export async function planen(def: BeliebigerErzeuger, p: Parameter): Promise<Pla
   }
 }
 
-// Felder zeigen den aktuellen Wert ihres Parameters, Gruppen die gewählte Option
-export function fragenMitWerten(f: Fragen, p: Parameter): Fragen {
+// Felder zeigen den aktuellen Wert ihres Parameters (und ggf. die gebundene Formel), Gruppen die gewählte Option
+export function fragenMitWerten(f: Fragen, p: Parameter, formeln?: Readonly<Record<string, string>>): Fragen {
   const felder = f.felder.map((x) => {
     const id = feldId(x);
     if (!Object.hasOwn(p, id)) return x;
     const v = p[id];
-    if (typeof v === "number") return { ...x, wert: v };
+    const formel = formeln?.[id];
+    if (typeof v === "number") return { ...x, wert: v, ...(formel && { formel }) };
     if (typeof v === "string") return { ...x, text: v };
     if (typeof v === "boolean") return { ...x, an: v };
     return x;
@@ -234,7 +235,7 @@ type TagsVon = (h: Handle) => Promise<Set<Tag>>;
 
 // Den neuen Zustand bauen (ohne ihn zu übernehmen). `tagsVon` liefert die Tags eines neuen Handles (Kern-info) – nur
 // gefragt, wenn an einem vorhandenen Teil Flächenfarben, Maße oder Teilauswahl hängen.
-export async function uebernahmeBauen(z: Zustand, def: BeliebigerErzeuger, p: Parameter, bau: BauErgebnis, ziel: SatzAufloesung | null, tagsVon: TagsVon): Promise<Uebernahme> {
+export async function uebernahmeBauen(z: Zustand, def: BeliebigerErzeuger, p: Parameter, bau: BauErgebnis, ziel: SatzAufloesung | null, tagsVon: TagsVon, formeln?: Readonly<Record<string, string>>): Promise<Uebernahme> {
   const zo = teileZuordnen(ziel, bau.teile);
   if (!zo.liste.length) throw new Error(tr`${def.name}: kein Teil zum Übernehmen`);
   const hinweise = [...(ziel?.hinweise ?? []), ...zo.hinweise, ...bau.hinweise];
@@ -259,12 +260,14 @@ export async function uebernahmeBauen(z: Zustand, def: BeliebigerErzeuger, p: Pa
   let farbenWeg = 0;
   const masseVorher = weg.size;
   const einheiten = new Map<string, string>();
+  const formelEintraege = formeln && Object.keys(formeln).length > 0 ? { ...formeln } : undefined;
   for (const [i, e] of zo.liste.entries()) {
     const t = e.teil;
     const erzeuger: Erzeuger = {
       art: def.art,
       version: def.version,
       parameter: { ...p },
+      ...(formelEintraege && { formeln: { ...formelEintraege } }),
       ...(def.plugin && { plugin: { ...def.plugin } }),
       ...(satz && { satz: satz.get(ids[i])! }),
       ...(t.bezuege?.length && { bezugsFlaechen: t.bezuege.map((b) => ({ tag: b.tag, rolle: b.rolle, rahmen: b.rahmen })) }),
@@ -481,6 +484,7 @@ interface UebernehmenOptionen {
   auswahl?: Auswahl; // LaufOptionen.auswahl
   redo?: boolean; // Lauf aus der Oberfläche, der nachjustieren darf
   startAuswahl?: Auswahl; // für letzterErzeugerLauf
+  formeln?: Readonly<Record<string, string>>;
 }
 
 // Übernehmen: Zustand bauen, EIN Schritt (bzw. der letzte ersetzt, Regler-Redo), Bau-Handles nach Eigentum
@@ -496,7 +500,7 @@ async function uebernehmen(k: Kontext, wb: Werkzeugbau, def: BeliebigerErzeuger,
   const zielVorher = vorigBeiStart?.vorher.szene.objekte.has(ziel!.objekt.id) ? satzPruefen(satzAufloesen(vorigBeiStart.vorher.szene, ziel!.objekt.id), def) : null;
   const bauenAuf = async (z: () => Zustand, zl: SatzAufloesung | null): Promise<Uebernahme> =>
     // Merkmale der bearbeiteten Teile auf das neue Ergebnis rechnen (Anker im neuen Rahmen), dann übernehmen
-    merkmaleUebernehmen(k, teileZuordnen(zl, bau.ergebnis.teile).liste, bau.ergebnis, (erg) => uebernahmeBauen(z(), def, st.p, erg, zl, tagsAbfrage(k)));
+    merkmaleUebernehmen(k, teileZuordnen(zl, bau.ergebnis.teile).liste, bau.ergebnis, (erg) => uebernahmeBauen(z(), def, st.p, erg, zl, tagsAbfrage(k), o.formeln));
   const jetzt = (): Zustand => ({ szene: k.zustand().szene, auswahl: auswahlVon(k.zustand()) });
   try {
     u = zielVorher ? await bauenAuf(() => ({ szene: vorigBeiStart!.vorher.szene, auswahl: auswahlVon(k.zustand()) }), zielVorher) : await bauenAuf(jetzt, ziel);
@@ -557,6 +561,8 @@ export async function erzeugerLauf(k: Kontext, def: BeliebigerErzeuger, o: LaufO
   let st: Stand | null = null;
   let grund: string | null = null;
   let p = start.p;
+  const startFormeln: Readonly<Record<string, string>> = ziel?.objekt.erzeuger?.formeln ? { ...ziel.objekt.erzeuger.formeln } : {};
+  let formeln: Record<string, string> = { ...startFormeln };
   {
     const r = await planen(def, start.p);
     if (r.ok) {
@@ -565,7 +571,11 @@ export async function erzeugerLauf(k: Kontext, def: BeliebigerErzeuger, o: LaufO
     } else grund = r.fehler;
   }
   // Bearbeiten ohne Änderung: keine Vorschau (das Objekt steht ja da) und Enter ohne Schritt
-  const wieVorher = (q: Parameter) => ziel !== null && !start.migriert && gleicheWerte(q, start.p);
+  const gleicheFormeln = (a: Readonly<Record<string, string>>, b: Readonly<Record<string, string>>) => {
+    const ka = Object.keys(a);
+    return ka.length === Object.keys(b).length && ka.every((key) => b[key] === a[key]);
+  };
+  const wieVorher = (q: Parameter) => ziel !== null && !start.migriert && gleicheWerte(q, start.p) && gleicheFormeln(formeln, startFormeln);
   let bauInfo: InfoZeile[] = [];
   let bauFehler: string | null = null;
   let fertigLaeuft = false; // Enter baut und übernimmt gerade – kein Neuplanen nach einem Code-Tausch dazwischen
@@ -669,7 +679,7 @@ export async function erzeugerLauf(k: Kontext, def: BeliebigerErzeuger, o: LaufO
       zeigen(null);
     }
     const roh: Fragen = def.fragen?.(p) ?? { felder: [] };
-    const f = fragenMitWerten(roh, p);
+    const f = fragenMitWerten(roh, p, formeln);
     const info: InfoZeile[] = [...(f.info ?? []), ...(st?.info ?? []), ...bauInfo, ...(ziel?.hinweise ?? []).map((wert) => ({ wert }))];
     if (bauFehler) info.push({ name: tr("Vorschau"), wert: bauFehler });
     const a = await k.frage({
@@ -721,7 +731,7 @@ export async function erzeugerLauf(k: Kontext, def: BeliebigerErzeuger, o: LaufO
         if (n && def.plugin) n(def.plugin.id);
         continue;
       }
-      const u = await uebernehmen(k, wb, def, st, bau, ziel, { ...(o.auswahl && { auswahl: o.auswahl }), redo: k.quelle === "nutzer", startAuswahl });
+      const u = await uebernehmen(k, wb, def, st, bau, ziel, { ...(o.auswahl && { auswahl: o.auswahl }), redo: k.quelle === "nutzer", startAuswahl, formeln });
       k.daten?.({ parameter: oeffentlicheParameter(def.art, st.p), info: st.info });
       const hinweise = [...st.hinweise, ...u.hinweise];
       if (hinweise.length) meldung.value = { text: hinweise.join(" · "), art: "info" };
@@ -744,10 +754,64 @@ export async function erzeugerLauf(k: Kontext, def: BeliebigerErzeuger, o: LaufO
       k.ablehnen(neu.feld ? `${neu.feld}: ${neu.fehler}` : neu.fehler);
       continue;
     }
+    if (a.art === "feld") {
+      if (a.formel) formeln = { ...formeln, [a.feld]: a.formel };
+      else if (Object.hasOwn(formeln, a.feld)) {
+        const kopie = { ...formeln };
+        delete kopie[a.feld];
+        formeln = kopie;
+      }
+    } else if (a.art === "werte") {
+      const felder = leistenZahlen(roh);
+      const kopie = { ...formeln };
+      a.werte.forEach((_, i) => {
+        const id = felder[i] ? feldId(felder[i]) : undefined;
+        if (!id) return;
+        const fm = a.formeln?.[i];
+        if (fm) kopie[id] = fm;
+        else delete kopie[id];
+      });
+      formeln = kopie;
+    }
     p = neu.werte ?? r.p;
     st = { p, plan: neu.plan, info: [...(neu.info ?? [])], hinweise: neu.hinweise ?? [] };
     bauInfo = [];
     bauFehler = null;
+  }
+}
+
+// Atomarer Baustein für parameter/nachrechnen.ts: baut einen Erzeuger-Körper (samt Satz und Merkmalen) auf `z` neu,
+// ohne selbst k.uebernehmen aufzurufen – bei Fehler räumt verwerfen() alle Handles sauber weg.
+export async function erzeugerTeilNeubauen(
+  k: Kontext,
+  wb: Werkzeugbau,
+  z: Zustand,
+  o: Extract<SzObjekt, { art: "koerper" }>,
+  neuP: Parameter,
+  neuFormeln: Readonly<Record<string, string>>,
+): Promise<{ uebernahme: Uebernahme; verwerfen: () => void; uebernehmenHandles: (inSzene: ReadonlySet<Handle>) => void }> {
+  const b = bearbeitbar(o);
+  if (!b.ok) throw new Error(b.grund);
+  const def = b.def;
+  const ziel = satzPruefen(satzAufloesen(z.szene, o.id), def);
+  const geprueft = def.schema.safeParse(neuP);
+  if (!geprueft.success) throw new Error(`${o.name}: ${schemaFehler(geprueft.error.issues).grund}`);
+  const plan = await planen(def, geprueft.data);
+  if (!plan.ok) throw new Error(`${o.name}: ${plan.feld ? `${plan.feld}: ` : ""}${plan.fehler}`);
+  const p = plan.werte ?? geprueft.data;
+  const bau = await bauen(k, wb, def, plan.plan);
+  try {
+    const uebernahme = await merkmaleUebernehmen(k, teileZuordnen(ziel, bau.ergebnis.teile).liste, bau.ergebnis, (erg) =>
+      uebernahmeBauen(z, def, p, erg, ziel, tagsAbfrage(k), neuFormeln),
+    );
+    return {
+      uebernahme,
+      verwerfen: () => bauVerwerfen(wb, bau),
+      uebernehmenHandles: (inSzene) => bauUebernommen(wb, bau, inSzene),
+    };
+  } catch (e) {
+    bauVerwerfen(wb, bau);
+    throw e;
   }
 }
 
@@ -845,7 +909,12 @@ async function setzenLauf(k: Kontext, auftrag: SetzenAuftrag): Promise<void> {
     throw e;
   }
   const st: Stand = { p: v.p, plan: v.plan.plan, info: [...(v.plan.info ?? [])], hinweise: v.plan.hinweise ?? [] };
-  const u = await uebernehmen(k, wb, v.def, st, b, ziel);
+  // Unberührte Formelbindungen erhalten; explizit über `auftrag.parameter` gesetzte Felder lösen ihre Bindung ab
+  const altFormeln = ziel.objekt.erzeuger?.formeln;
+  const restFormeln = altFormeln
+    ? Object.fromEntries(Object.entries(altFormeln).filter(([feld]) => !Object.hasOwn(auftrag.parameter, feld)))
+    : undefined;
+  const u = await uebernehmen(k, wb, v.def, st, b, ziel, { ...(restFormeln && Object.keys(restFormeln).length > 0 && { formeln: restFormeln }) });
   melden({ ok: true, geaendert: u.geaendert, info: [...st.info, ...b.ergebnis.info], hinweise: [...st.hinweise, ...u.hinweise], unveraendert: false });
 }
 

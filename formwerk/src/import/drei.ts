@@ -8,8 +8,11 @@
 
 import type { BufferGeometry, Matrix4, Object3D } from "three";
 import { NETZ_TEILE_MAX, type NetzTeil, netzUmfangPruefen } from "./netzteile.ts";
-import { deflateHoechstens, ZIP_GESAMT_FAKTOR, ZIP_GESAMT_SOCKEL } from "./zip.ts";
+import { deflateHoechstens, ZIP_GESAMT_SOCKEL } from "./zip.ts";
 import { gebiet, tr } from "../sprache/sprache.ts";
+import { FBX_ENTPACKT_MAX, fbxEntpacktGrenze, fbxSkelettLesen, hautFuerPunkte } from "./fbx-skelett.ts";
+import { hautTransformieren } from "../netz/haut.ts";
+import { istEinheit } from "../netz/netz.ts";
 
 const fehler = (text: string) => Object.assign(new Error(text), { code: "ungueltige_eingabe" });
 const ab = (d: Uint8Array): ArrayBuffer => (d.byteOffset === 0 && d.byteLength === d.buffer.byteLength ? (d.buffer as ArrayBuffer) : (d.slice().buffer as ArrayBuffer));
@@ -59,7 +62,8 @@ type Knoten3D = Object3D & { isMesh?: boolean; isSkinnedMesh?: boolean; isLine?:
 // lang sein. Darum erst zählen, dann kopieren (netzteile.ts, NETZ_*_MAX). Ein Knoten hängt in three.js an genau einem
 // Eltern-Knoten (die Lader merken sich jeden Knoten einmal und hängen ihn um): Verweise auf Knoten vervielfachen sich
 // nicht – die Wurzeln, die der glTF-Lader klonte, nimmt gltfBereinigen vorher heraus.
-export function szeneTeile(wurzel: Object3D, wo: string): { teile: NetzTeil[]; uebersprungen: number } {
+// `jeTeil` (FBX-Skelett): je übernommenem Teil das Objekt des Laders – das Teil, das es zurückgibt, wird übernommen.
+export function szeneTeile(wurzel: Object3D, wo: string, jeTeil?: (o: Object3D, t: NetzTeil, g: BufferGeometry) => NetzTeil): { teile: NetzTeil[]; uebersprungen: number } {
   wurzel.updateMatrixWorld(true);
   let teileSumme = 0, dreieckeSumme = 0, punkteSumme = 0;
   wurzel.traverse((o) => {
@@ -93,7 +97,7 @@ export function szeneTeile(wurzel: Object3D, wo: string): { teile: NetzTeil[]; u
       return;
     }
     const t = geometrieTeil(m.geometry, o.name, o.matrixWorld);
-    if (t) teile.push(t);
+    if (t) teile.push(jeTeil ? jeTeil(o, t, m.geometry) : t);
   });
   return { teile, uebersprungen };
 }
@@ -428,7 +432,6 @@ export async function gltfLesen(d: Uint8Array, wo = "glTF"): Promise<{ teile: Ne
 // forEach ginge jede Stelle durch (≈ 21 ns je Stelle: 85 s aus einer Datei von 1 KB). Kein Exporter schreibt solche
 // Knoten: die Datei ist beschädigt.
 // `aendern` (für fbxBereinigt): sammelt, was der Lader nicht bekommen soll – [Versatz, Länge] von Namen und Texten.
-const FBX_ENTPACKT_MAX = 1024 * 1024 * 1024;
 export const FBX_VIELECKE_MAX = 50_000_000;
 export const FBX_MODELLE_MAX = NETZ_TEILE_MAX;
 const FBX_KENNUNG = "Kaydara FBX Binary  \0"; // sprache: fest
@@ -494,7 +497,7 @@ export function fbxVorpruefen(d: Uint8Array, wo: string, aendern?: [number, numb
   // wie BinaryParser.endOfContent: dahinter steht nur der Fuß (mindestens 160 + 16 Byte)
   const amEnde = (o: number) => (ende % 16 === 0 ? ((o + 160 + 16) & ~0xf) >= ende : o + 160 + 16 >= ende);
   const zuGross = (text: string) => Object.assign(new Error(`„${wo}“ ${text}`), { code: "zu_gross" });
-  const grenze = Math.min(FBX_ENTPACKT_MAX, Math.max(ZIP_GESAMT_SOCKEL, ZIP_GESAMT_FAKTOR * ende));
+  const grenze = fbxEntpacktGrenze(ende);
   const grenzeText =
     grenze < FBX_ENTPACKT_MAX
       ? tr`ist zu groß: Ihre gepackten Felder ergäben mehr als ${Math.round(grenze / 1024 ** 2).toLocaleString(gebiet())} MB – so viel liest Formwerk aus einer Datei dieser Größe nicht.`
@@ -726,6 +729,13 @@ export function fbxBereinigt(d: Uint8Array, wo: string): Uint8Array {
   return kopie;
 }
 
+// Ob die Bytes den (ASCII-)Text enthalten
+function enthaelt(d: Uint8Array, t: string): boolean {
+  const b = Array.from(t, (c) => c.charCodeAt(0));
+  for (let i = d.indexOf(b[0]); i >= 0 && i + b.length <= d.length; i = d.indexOf(b[0], i + 1)) if (b.every((x, j) => d[i + j] === x)) return true;
+  return false;
+}
+
 // FBX: GlobalSettings.UnitScaleFactor = cm je Dateieinheit (fehlt: 1, also cm) → mmJeEinheit = 10 × Faktor
 export async function fbxLesen(d: Uint8Array, wo = "FBX"): Promise<{ teile: NetzTeil[]; warnungen: string[]; mmJeEinheit: number }> {
   const { FBXLoader } = await import("three/examples/jsm/loaders/FBXLoader.js");
@@ -736,8 +746,32 @@ export async function fbxLesen(d: Uint8Array, wo = "FBX"): Promise<{ teile: Netz
   } catch (e) {
     throw fehler(tr`„${wo}“ ließ sich nicht lesen (${e instanceof Error ? e.message : e}) – FBX ab Version 7 (2011) wird unterstützt`);
   }
-  const { teile, uebersprungen } = szeneTeile(gruppe, wo);
+  // Skelett und Hautgewichte (fbx-skelett.ts): nur aus Binär-FBX, die fbxBereinigt eben geprüft hat
+  const binaer = d.byteLength >= 27 && new TextDecoder("latin1").decode(d.subarray(0, 21)) === FBX_KENNUNG;
+  let skelett: ReturnType<typeof fbxSkelettLesen> = null;
+  const warnungen: string[] = [];
+  try {
+    if (binaer) skelett = fbxSkelettLesen(d);
+  } catch {
+    warnungen.push(tr("Das Skelett in der Datei ließ sich nicht lesen – das Netz kommt ohne Knochen"));
+  }
+  let ohneGegenstueck = 0;
+  const jeTeil = skelett
+    ? (o: Object3D, t: NetzTeil, g: BufferGeometry): NetzTeil => {
+        const h = hautFuerPunkte(skelett, Number((o as Object3D & { ID?: unknown }).ID), g.getAttribute("position").array);
+        if (!h) return t;
+        ohneGegenstueck += h.fehlend;
+        // Bindepose (TransformLink) ist in den Koordinaten der Datei – die Punkte des Teils in Weltlage (Weltmatrix ×
+        // Geometrie). Dazwischen steht nur, was der Lader über alles setzt (Z-oben-Dateien dreht er an der Wurzel).
+        return { ...t, haut: istEinheit(gruppe.matrixWorld.elements) ? h.haut : hautTransformieren(h.haut, gruppe.matrixWorld.elements) };
+      }
+    : undefined;
+  const { teile, uebersprungen } = szeneTeile(gruppe, wo, jeTeil);
   if (!teile.length) throw fehler(tr`„${wo}“ enthält keine Dreiecksnetze`);
   const f = Number(gruppe.userData?.unitScaleFactor);
-  return { teile, warnungen: uebersprungen ? [tr`${uebersprungen} Linien/Punkt-Objekte übersprungen`] : [], mmJeEinheit: Number.isFinite(f) && f > 0 ? 10 * f : 10 };
+  if (uebersprungen) warnungen.unshift(tr`${uebersprungen} Linien/Punkt-Objekte übersprungen`);
+  if (skelett) warnungen.push(...skelett.hinweise);
+  if (ohneGegenstueck) warnungen.push(tr`${ohneGegenstueck.toLocaleString(gebiet())} Punkte hängen an keinem Knochen (ohne Gegenstück im Skelett der Datei)`);
+  if (!binaer && enthaelt(d, '"Skin"')) warnungen.push(tr("Das Skelett dieser Text-FBX wird nicht gelesen – für Skelett und Hautgewichte als Binär-FBX exportieren")); // sprache: fest
+  return { teile, warnungen, mmJeEinheit: Number.isFinite(f) && f > 0 ? 10 * f : 10 };
 }

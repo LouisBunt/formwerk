@@ -435,11 +435,25 @@ export type ShapeRef = z.infer<typeof ShapeRef>;
 // Netz eines Netzkörpers (Objektart „netz“), inhaltsadressiert wie die Shapes: Formwerk/netze/<hash>.bin,
 // Format „netz-f32“ (projekt.ts: Kopf „FWN1“, Punkt- und Dreieckszahl, dann Float32-Punkte und Uint32-Indizes,
 // little-endian). Die Zahlen stehen hier, damit Prüfung und Anzeige ohne die Netzdaten auskommen.
+// Haut (Skelett und Gewichte, netz/haut.ts) eines Netzes: eigene Datei Formwerk/haut/<hash>.bin, Format „haut-fwh1“
+// (netz/haut-format.ts: Kopf „FWH1“, Knochen mit Name/Eltern/Bindepose, je Punkt 4 Knochennummern und Gewichte). Additiv und
+// optional: ohne Haut bleibt NetzRef – und damit die Datei – byte-gleich. Ältere Versionen streifen das Feld ab (z.object
+// ist nicht strikt) und warnen beim Speichern wie bei jedem unbekannten Feld; ihr Netz laden sie unverändert. Das Format
+// ist hier bewusst nur ein Text: eine künftige Version darf ein anderes nennen, diese liest das Netz und lässt die Haut weg.
+export const HautRef = z.object({
+  hash: Hash,
+  format: z.string().min(1).max(32),
+  knochen: z.number().int().min(0).max(65_535),
+  punkte: z.number().int().min(0),
+});
+export type HautRef = z.infer<typeof HautRef>;
 export const NetzRef = z.object({
   hash: Hash,
   format: z.literal("netz-f32"),
   punkte: z.number().int().positive(),
   dreiecke: z.number().int().positive(),
+  // unlesbarer Verweis (etwa einer künftigen Version) ⇒ nur die Haut fällt weg, nicht das Projekt
+  haut: HautRef.optional().catch(undefined),
 });
 export type NetzRef = z.infer<typeof NetzRef>;
 
@@ -465,6 +479,8 @@ export const Erzeuger = z.looseObject({
   art: z.string().min(1), // „quader“, „zylinder“, „gehaeuse“, „brimOhren“ …
   version: z.number().int().positive().default(1),
   parameter: z.record(z.string(), ParamWert),
+  // 1.4 (additiv): Parameter-Formeln (Parametername → Ausdruck mit Projekt-Variablen, z. B. „innen + 2 * wand“)
+  formeln: z.record(z.string(), z.string().max(500)).optional(),
   satz: ErzeugerSatz.optional(),
   // Den Profil-Schnappschuss „wie gebaut“ (bis 0.8.x `profil`) liest nur noch die Migration (daten/migration.ts)
   bezugsFlaechen: z.array(BezugsFlaeche).max(10000).optional(),
@@ -541,11 +557,20 @@ const gemeinsam = {
 };
 // Export-Felder von Körpern und Netzkörpern (seit 0.8.6 ohne Drucker, Material und Druckhilfen – die Migration nimmt sie aus
 // 0.8-Projekten heraus, bevor geprüft wird)
+// 1.4 (additiv): Ingenieur-Werkstoff für Masse- und Schwerpunktberechnung (Stückliste, Eigenschaften, Zeichnung)
+export const Werkstoff = z.object({
+  id: z.string().min(1).max(64),
+  name: z.string().max(120).optional(),
+  dichte: zahl.positive(), // g/cm³
+});
+export type Werkstoff = z.infer<typeof Werkstoff>;
+
 const druckFelder = {
   druckbar: z.boolean().default(true), // „Im Export“ (Eigenschaften)
   druckOben: Einheitsvektor.optional(), // Richtung „oben“ beim Flachlegen, lokal
   einheit: Id.optional(), // starre Exporteinheit (Print-in-Place-Paar), gemeinsame Transformation
   einlagen: z.array(Einlage).max(1000).optional(),
+  werkstoff: Werkstoff.optional(),
 };
 
 // Bezug einer Konstruktionsebene – Ziele je Art: flaeche 1 (Fläche), bett 0, ebene 1 (Ebene), mitte 2
@@ -592,6 +617,7 @@ export const SkizzenModell = z.looseObject({
         ziele: z.array(Nr).min(1).max(2000).optional(),
         seite: z.union([z.literal(1), z.literal(-1)]).optional(),
         gegenrichtung: z.literal(true).optional(), // winkel: von der Gegenrichtung der ersten Linie gemessen (+180°)
+        formel: z.string().max(500).optional(), // 1.4 (additiv): gebundener Ausdruck mit Projekt-Variablen
       }),
     )
     .max(SKIZZEN_GRENZEN.masse),
@@ -773,6 +799,7 @@ export const Objekt = z.discriminatedUnion("art", [
     wert: zahl.nonnegative(), // mm bzw. Grad
     position: Vec3, // wo die Beschriftung sitzt
     bewegt: z.enum(["a", "b", "beide"]).optional(), // Abstand zweier Flächen – welche beim Ändern wandert (fehlt: b)
+    formel: z.string().max(500).optional(), // 1.4 (additiv): gebundene Parameter-Formel am Körpermaß
   }),
   // Netzkörper: Dreiecksnetz statt B-Rep – STL/3MF-Import, Bild-Relief, STL-Zerleger
   z.object({ ...gemeinsam, art: z.literal("netz"), netz: NetzRef, erzeuger: Erzeuger.optional(), ...druckFelder, darstellung: Darstellung.optional() }),
@@ -782,6 +809,44 @@ export type Objekt = z.infer<typeof Objekt>;
 export const Gruppe = z.object({ id: Id, name: z.string().max(200), eltern: Id.optional(), offen: z.boolean().default(true) });
 export const Komponente = z.object({ id: Id, name: z.string().max(200), objekte: z.array(Id) });
 export const Variable = z.object({ name: z.string().regex(/^[A-Za-zÄÖÜäöüß_][\wÄÖÜäöüß]*$/), ausdruck: z.string().max(500) });
+
+// 1.4 (additiv): Baugruppen-Gelenke (Starr, Dreh-, Schiebe-, Zylindrisch) für Kinematik & Bewegungstests
+export const GELENK_ARTEN = ["starr", "dreh", "schiebe", "zylindrisch"] as const;
+export const GelenkArt = z.enum(GELENK_ARTEN);
+export const Gelenk = z.object({
+  id: Id,
+  name: z.string().max(200),
+  art: GelenkArt,
+  a: Id,
+  b: Id,
+  ursprungA: Vec3,
+  achseA: Vec3,
+  ursprungB: Vec3,
+  achseB: Vec3,
+  wert: zahl.default(0),
+  versatz: zahl.default(0),
+  min: zahl.optional(),
+  max: zahl.optional(),
+});
+export type Gelenk = z.infer<typeof Gelenk>;
+
+// 1.4 (additiv): Verlustfreie Explosionsansicht (Basis-Platzierungen, Ursprünge & Versatzvektoren je Objekt)
+export const EXPLOSION_ARTEN = ["radial", "x", "y", "z", "stapel"] as const;
+export const ExplosionArt = z.enum(EXPLOSION_ARTEN);
+export const ExplosionEintrag = z.object({
+  id: Id,
+  basis: Matrix4,
+  ursprung: Vec3,
+  versatz: Vec3,
+});
+export type ExplosionEintrag = z.infer<typeof ExplosionEintrag>;
+export const Explosion = z.object({
+  art: ExplosionArt,
+  faktor: zahl.min(0).max(10),
+  mitte: Vec3,
+  eintraege: z.array(ExplosionEintrag).max(10_000),
+});
+export type Explosion = z.infer<typeof Explosion>;
 
 // Maß-Ziel ohne Bezug: das Zielobjekt fehlt, oder es trägt den Flächen-/Kanten-Tag nicht (mehr) – auch, weil es kein
 // Körper mehr ist (Netz, Ebene …). null: der Bezug ist da; sonst der Text der Prüfung. Die EINE Stelle für diese
@@ -834,6 +899,10 @@ export const ProjektSchema = z
     variablen: z.array(Variable).default([]),
     // additiv, Format bleibt 3: fehlt bei älteren Projekten; geschrieben nur, wenn es Rezepte gibt
     rezepte: z.array(Rezept).max(REZEPT_GRENZEN.rezepte).optional(),
+    // 1.4 (additiv): Baugruppen-Gelenke – geschrieben nur, wenn es Gelenke gibt
+    gelenke: z.array(Gelenk).max(500).optional(),
+    // 1.4 (additiv): Aktive Explosionsansicht – geschrieben nur, wenn explodiert
+    explosion: Explosion.optional(),
   })
   .superRefine((p, ctx) => {
     const fehler = (message: string) => ctx.addIssue({ code: "custom", message });
@@ -849,7 +918,13 @@ export const ProjektSchema = z
     eindeutig(p.gruppen, tr("Gruppen"));
     eindeutig(p.komponenten, tr("Komponenten"));
     eindeutig(p.rezepte ?? [], tr("Rezept"));
+    eindeutig(p.gelenke ?? [], tr("Gelenk"));
     const objekte = new Map(p.objekte.map((o) => [o.id, o]));
+    for (const g of p.gelenke ?? []) {
+      if (g.a === g.b) fehler(tr`Gelenk ${g.id}: Objekt darf nicht mit sich selbst verbunden werden`);
+      if (!objekte.has(g.a)) fehler(tr`Gelenk ${g.id}: Bezugsobjekt ${g.a} fehlt`);
+      if (!objekte.has(g.b)) fehler(tr`Gelenk ${g.id}: Kindobjekt ${g.b} fehlt`);
+    }
     const gruppen = new Map(p.gruppen.map((g) => [g.id, g]));
     const komponenten = new Map(p.komponenten.map((k) => [k.id, k]));
     for (const o of p.objekte) {

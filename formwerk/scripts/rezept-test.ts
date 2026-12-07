@@ -30,6 +30,7 @@ import type { KernV2 } from "../src/kern2/protokoll.ts";
 import type { SzObjekt } from "../src/szene/szene.ts";
 import { grundwerkzeugeAnmelden } from "../src/werkzeuge/grundwerkzeuge.ts";
 import { rollenLesen } from "../src/szene/rollen.ts";
+import { zellenPluginLaden } from "./zellen-plugin.ts";
 
 const kernArt = process.argv.find((a) => a.startsWith("--kern="))?.split("=")[1] ?? "wasm";
 async function kernLaden(): Promise<KernV2> {
@@ -869,6 +870,85 @@ await test("Regal: ablegen (ohne Lage), zweites Ablegen → datei_existiert, ueb
     fs.rmSync(ordner, { recursive: true, force: true });
   }
   await fehler("rezept.regal", {}, "nicht_gebaut");
+});
+
+// ══ Maßprofil: ganze Figur als Rezept ══════════════════════════════════════════════════════════════════════
+
+await test("Ergebnis-Grenze 64: 29 Ergebnisse werden angenommen, 65 abgelehnt; die Cosplay-Figur (29 Teile) lässt sich als Rezept „Louis“ anlegen, ablegen, aus dem Regal holen, speichern/laden und mit anderen Maßen neu bauen", async () => {
+  // a) Grenze: n Quader, jeder ein Ergebnis
+  const viele = (n: number) => {
+    const al = Array.from({ length: n }, (_, i) => `$q${i + 1}`);
+    return { name: `Viele ${n}`, ergebnis: al, schritte: al.map((a, i) => ({ befehl: "koerper.quader", parameter: { mitte: [i * 3, 0, 0], groesse: [2, 2, 2] }, als: a })) };
+  };
+  await neueSzene();
+  const ok29 = (await rufen("rezept.anlegen", viele(29))) as any;
+  assert.equal(ok29.ok, true);
+  assert.equal(zustand.peek().szene.objekte.size, 29);
+  assert.equal(zustand.peek().szene.rezepte![0]!.ergebnis.length, 29);
+  await neueSzene();
+  await fehler("rezept.anlegen", viele(65), "params");
+  assert.equal(zustand.peek().szene.objekte.size, 0, "abgelehnt: nichts angelegt");
+
+  // b) die echte Cosplay-Figur über die Zelle
+  const entladen = await zellenPluginLaden("cosplay");
+  const ordner = fs.mkdtempSync(path.join(os.tmpdir(), "regal-"));
+  try {
+    const C = (await import("../plugins/cosplay/plugin.js" as string)) as { FIGUR_VORGABEN: Record<string, unknown>; figurPlanen(p: Record<string, unknown>): { ok: boolean; plan: { teile: { rolle: string }[] } } };
+    const rollen = C.figurPlanen({ ...C.FIGUR_VORGABEN }).plan.teile.map((t) => t.rolle);
+    assert.equal(rollen.length, 29);
+    const aliase = rollen.map((r) => `$figur.${r}`);
+    const FIGUR = {
+      name: "Louis",
+      parameter: { koerpergroesse: { wert: 1750, min: 900, max: 2300, einheit: "mm" } },
+      ergebnis: aliase,
+      schritte: [{ erzeuger: { art: "cosplay--figur", parameter: { koerpergroesse: "${koerpergroesse}", beinlaenge: "${koerpergroesse*0.46}", armlaenge: "${koerpergroesse*0.33}" }, als: "$figur" } }],
+    };
+    await neueSzene();
+    regalSetzen(regalAus(regalRoh(ordner)));
+    const a = (await rufen("rezept.anlegen", FIGUR)) as any;
+    assert.equal(a.ok, true);
+    const hoehe = async () => {
+      let z = -Infinity;
+      for (const o of zustand.peek().szene.objekte.values()) z = Math.max(z, (await weltHuelle(o))!.max[2]!);
+      return z;
+    };
+    const teile = () => [...zustand.peek().szene.objekte.values()];
+    assert.equal(teile().length, 29);
+    assert.ok(teile().every((o) => (o as any).erzeuger?.art === "rezept"));
+    assert.ok(Math.abs((await hoehe()) - 1750) < 1.5, `Körperhöhe 1750, ist ${await hoehe()}`);
+    assert.equal(zustand.peek().szene.rezepte![0]!.ergebnis.length, 29);
+
+    // ablegen und im Regal sehen
+    await rufen("rezept.ablegen", { id: "Louis" });
+    const liste = (await rufen("rezept.regal", {})) as any;
+    assert.deepEqual(liste.rezepte.map((r: any) => [r.name, r.parameter]), [["Louis", ["koerpergroesse"]]]);
+
+    // mit anderen Maßen neu bauen
+    await rufen("rezept.setzen", { id: teile()[0]!.id, parameter: { koerpergroesse: 1850 } });
+    assert.equal(teile().length, 29);
+    assert.ok(Math.abs((await hoehe()) - 1850) < 1.5, `Körperhöhe 1850, ist ${await hoehe()}`);
+
+    // speichern und laden: die Figur bleibt ein Rezept und folgt weiter den Maßen
+    const datei = await projektSchreiben(zustand.peek());
+    laden(alsZustand(await projektLesen(datei)));
+    await ruhe();
+    assert.equal(zustand.peek().szene.rezepte?.[0]?.ergebnis.length, 29);
+    assert.equal(teile().length, 29);
+    await rufen("rezept.setzen", { id: teile()[3]!.id, parameter: { koerpergroesse: 1600 } });
+    assert.ok(Math.abs((await hoehe()) - 1600) < 1.5, `Körperhöhe 1600, ist ${await hoehe()}`);
+
+    // in einem neuen Projekt aus dem Regal holen
+    await neueSzene();
+    const rid = liste.rezepte[0].id;
+    const neu = (await rufen("rezept.anlegen", { aus: `regal:${rid}` })) as any;
+    assert.equal(neu.ok, true);
+    assert.equal(teile().length, 29);
+    assert.ok(Math.abs((await hoehe()) - 1750) < 1.5, `aus dem Regal: Körperhöhe 1750, ist ${await hoehe()}`);
+  } finally {
+    regalSetzen(undefined);
+    fs.rmSync(ordner, { recursive: true, force: true });
+    entladen();
+  }
 });
 
 // ══ Regressionen ════════════════════════════════════════════════

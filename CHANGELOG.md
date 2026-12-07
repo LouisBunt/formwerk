@@ -3,6 +3,29 @@
 One short entry per version. The detailed descriptions are in [formwerk/MANUAL.md](formwerk/MANUAL.md), for each
 version under "New in …". Ready-made packages: [Releases](https://github.com/LouisBunt/formwerk/releases).
 
+## 1.4.0
+
+Focus: **full CAD**, **assemblies & drawings** and **cosplay**.
+In detail: [New in 1.4](formwerk/MANUAL.md#new-in-14--full-cad-assemblies-and-cosplay).
+
+- **3D tools & sketches:** Revolve, Loft, Sweep, Split body, Draft angle, modeled 3D ISO threads (external and internal
+  with clearance), ribs (including sloped gussets), variable-radius fillets (`radius` → `radius2`) and asymmetric /
+  angle chamfers (`breite2` / `winkel`). Sketches gain slots, regular polygons, linear and circular patterns, mirroring,
+  construction lines and 3D edge projection.
+- **Global parameters (`fx`):** project-wide variables and formulas with units and decimal comma; changing a parameter
+  recalculates linked generators, sketch dimensions and 3D body dimensions in a single undo step.
+- **Assemblies, standard parts & kinematics:** linked components and instances (shared GPU buffers, snapping and
+  3MF build-item instancing), DIN/ISO standard parts (screws, nuts, washers, ball bearings, T-slot profiles 2020–4040),
+  rigid/revolute/slider/cylindrical joints with live motion sliders, and non-destructive exploded views (`Radial`,
+  `Stack (Z)`, `X/Y/Z`) with one-click reassembly.
+- **2D drawings, materials & bill of materials:** technical 2D drawings (4 standard views, section `A–A` with 45°
+  hatching, dashed hidden and explosion lines, outer dimensions, title block) as vector PDF, SVG and DXF; material
+  catalog with mass and 3D center of gravity; automatic bill of materials as CSV and Markdown.
+- **Cosplay & print-ready meshes:** bundled Cosplay mannequin and armor generator from body measurements (with FBX
+  skeleton pose import) and print-ready thickening of open shells and zero-volume double-sided mesh cards.
+- **Remote control & MCP:** 27 MCP tools (`formwerk_parameter`, `formwerk_baugruppe`, help topic `vollcad`, 2D PDF and
+  BOM exports).
+
 ## 1.3.0
 
 Focus: **English** and **transparency**.

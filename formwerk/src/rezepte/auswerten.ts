@@ -209,7 +209,7 @@ export function abgeschlossenPruefen(r: Pick<Rezept, "name" | "schritte" | "erge
     const als = typeof s.als === "string" ? s.als : Object.hasOwn(s, "erzeuger") ? ((s.erzeuger as { als?: unknown } | null)?.als as string | undefined) : undefined;
     if (typeof als === "string") bekannt.add(als);
   });
-  for (const a of r.ergebnis) if (!bekannt.has(a)) throw paramsFehler(tr`Rezept „${r.name}“: Ergebnis ${a} wird in keinem Schritt mit als vergeben`, [{ pfad: "ergebnis", text: tr`${a} gibt es nicht${bekannt.size ? tr` (vergeben: ${[...bekannt].slice(0, 8).join(", ")})` : ""}` }]);
+  for (const a of r.ergebnis) if (!bekannt.has(basisAlias(a))) throw paramsFehler(tr`Rezept „${r.name}“: Ergebnis ${a} wird in keinem Schritt mit als vergeben`, [{ pfad: "ergebnis", text: tr`${a} gibt es nicht${bekannt.size ? tr` (vergeben: ${[...bekannt].slice(0, 8).join(", ")})` : ""}` }]);
 }
 
 // ── Befehls-Allowlist ────────────────────────────────────────────────────────────────────────────────────

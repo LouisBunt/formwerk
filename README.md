@@ -1,12 +1,12 @@
 # Formwerk
 
 > [!IMPORTANT]
-> **Vibe-coded.** Formwerk's code was written by AI agents (Claude Code and Codex). I'm Louis, a musician, not a
+> **Vibe-coded.** Formwerk's code was written by AI agents (Claude Code, Codex and Gemini). I'm Louis, a musician, not a
 > programmer: I bring the ideas, decide, test and print – I did not write the code and can't review it line by line.
 > Hobby project, no warranty: use at your own risk and double-check important dimensions before printing. Logo and
 > artwork are my own work.
 >
-> **Vibe-coded – mit KI geschrieben.** Den Code von Formwerk haben KI-Agenten geschrieben (Claude Code und Codex).
+> **Vibe-coded – mit KI geschrieben.** Den Code von Formwerk haben KI-Agenten geschrieben (Claude Code, Codex und Gemini).
 > Ich, Louis, bin Musiker, kein Programmierer: Ich bringe die Ideen, entscheide, teste und drucke – den Code habe ich
 > nicht selbst geschrieben und kann ihn nicht Zeile für Zeile prüfen. Formwerk ist ein Hobbyprojekt ohne Gewähr:
 > Nutzung auf eigenes Risiko, wichtige Maße vor dem Druck nachmessen. Logo und Grafiken sind meine eigene Arbeit.
@@ -23,17 +23,26 @@ Code identifiers are German. The handbooks are in English; the German originals 
 
 ## What Formwerk can do
 
-- **Direct modelling**: boxes, cylinders & co., extrude, push/pull, fillet, chamfer, shell, holes with standard parts
-  (screws, nuts, heat-set inserts), booleans, arrange, mirror – every change is one undo step, and you type dimensions
-  directly.
-- **Sketches** with constraints and dimensions, held together by a solver; arcs, trim, corners, curve offset.
-- **Generators** (parametric templates): enclosures, Eurorack panels, knobs, Gridfinity, magnet and bayonet joints,
-  hinges, vases, text, stamps, relief – with recipes that can be replayed from a panel.
-- **Plugins**: templates such as stacking boxes, pegboard or decorations run sandboxed as plugins; you write your own in
-  JavaScript and share them as a file.
-- **Mesh workshop**: check STL files, split them into parts, reinforcement channels, STL → real solid.
-- **Import/export**: 3MF (also as the project format), STL, STEP, OBJ, DXF, SVG and more.
-- **Remote control**: `formwerk-cli` and an MCP server, so Claude Code, Codex & co. can work visibly in Formwerk.
+- **Direct modelling**: boxes, cylinders & co., extrude, revolve, loft, sweep, split body, push/pull, variable fillet,
+  asymmetric/angle chamfer, draft angle, shell, ribs, modeled 3D ISO threads, holes with standard parts (screws, nuts,
+  heat-set inserts), booleans, arrange, mirror – every change is one undo step, and you type dimensions directly.
+- **Sketches & global parameters (`fx`)**: constraints and dimensions held together by a solver; arcs, slots, polygons,
+  patterns, mirroring, construction lines, 3D edge projection, trim, corners, curve offset; project-wide variables and
+  formulas that recalculate linked sketches, generators and 3D dimensions in one undo step.
+- **Assemblies & kinematics**: linked components and instances, built-in DIN/ISO standard parts (screws, nuts, washers,
+  ball bearings, T-slot profiles), rigid/revolute/slider/cylindrical joints with live motion sliders, and non-destructive
+  exploded views.
+- **2D drawings, materials & BOM**: technical A4/A3 drawings (4 views, section `A–A` with 45° hatching, hidden &
+  explosion lines, dimensions, title block) as vector PDF, SVG and DXF; material catalog with live mass and center of
+  gravity; CSV and Markdown bill of materials.
+- **Generators & plugins**: parametric templates (enclosures, Eurorack panels, knobs, Gridfinity, magnet/bayonet/hinge
+  joints, vases, text, stamps, relief, stacking boxes, pegboard, decor, Cosplay mannequin & armor) running sandboxed as
+  plugins with replayable recipes.
+- **Mesh workshop**: check STL files, make open shells print-ready, split into parts with dowels, reinforcement channels,
+  STL → real solid.
+- **Import/export**: 3MF (also as the project format), STL, STEP, OBJ, DXF, SVG, PDF and more.
+- **Remote control**: `formwerk-cli` and an MCP server (27 tools), so Claude Code, Codex, Gemini & co. can work visibly
+  or headlessly in Formwerk.
 
 Formwerk doesn't assume a particular printer: dimensions apply as entered, fits and allowances are fields with starting
 values.

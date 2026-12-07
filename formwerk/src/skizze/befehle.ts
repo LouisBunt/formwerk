@@ -21,11 +21,11 @@ import { mitObjekt, neueId, ohneObjekte, type SzObjekt } from "../szene/szene.ts
 import { skizzenStart } from "../werkzeuge/grundwerkzeuge.ts";
 import { aufEbene, aufEbeneProjizieren } from "../werkzeuge/mathe.ts";
 import * as G from "./geom2d.ts";
-import { loeserGesperrt, ziehen as loeserZiehen } from "./modell.ts";
+import { leeresModell, loeserGesperrt, ziehen as loeserZiehen } from "./modell.ts";
 import { vorschlaegeAnlegen } from "./vorschlaege.ts";
 import { skizzeZurHand, skizzenWerkzeugeAnmelden } from "./werkzeuge.ts";
 import { aenderbar, inSkizzeUebernehmen, skizzeAktiv, skizzeBetreten, skizzeVerlassen, zielFuer } from "./modus.ts";
-import { Bau, bogenZeichnen, elementVon, formVon, neueSkizze, type SkizzenObjekt, type StrichPunkt, trimmen, trimmenStrich, type TrimmStueck, trimmStueck, ueberstricheneStuecke, type UV, uvVon, weltVon } from "./skizze.ts";
+import { Bau, bogenZeichnen, elementVon, formVon, langlochZeichnen, neueSkizze, type SkizzenObjekt, type StrichPunkt, trimmen, trimmenStrich, type TrimmStueck, trimmStueck, ueberstricheneStuecke, type UV, uvVon, vieleckZeichnen, weltVon } from "./skizze.ts";
 import { tr } from "../sprache/sprache.ts";
 
 const fehler = (text: string) => Object.assign(new Error(text), { code: "ungueltige_eingabe" });
@@ -177,6 +177,172 @@ async function bogen(k: Kontext) {
     }
   }
   inSkizzeUebernehmen(k, start.ziel, tr("Bogen"), (m) => bogenZeichnen(m, ergebnis, anfang !== undefined ? { start: anfang, umgekehrt: ergebnis.umgekehrt } : {}));
+}
+
+// ── Langloch ──────────────────────────────────────────────────────────────────────────────────────────────
+async function langloch(k: Kontext) {
+  k.amEnde(() => (hilfslinien.value = []));
+  const start = await skizzenStart(k, { hinweis: () => tr("Erster Mittelpunkt des Langlochs"), gruppen: () => [], wahl: () => {} });
+  const e = start.e;
+  const a = aufEbene(e, start.p);
+  const uv = (p: Vec3): UV => aufEbene(e, aufEbeneProjizieren(e, p));
+  let b: UV | null = null;
+  while (!b) {
+    const r = await k.frage({
+      hinweis: tr("Zweiter Mittelpunkt oder Länge tippen"),
+      punkt: true,
+      felder: [{ id: "Laenge", name: tr("Länge"), einheit: "mm" }],
+      fertigErlaubt: false,
+      basis: start.p,
+      zeichenEbene: e,
+      beiBewegung: (p) => {
+        hilfslinien.value = [[start.p, aufEbeneProjizieren(e, p.p)]];
+      },
+    });
+    if (r.art === "punkt") {
+      const q = uv(r.punkt.p);
+      if (G.abstand(a, q) <= G.EPS) {
+        k.ablehnen(tr("Zweiter Mittelpunkt muss verschieden sein"));
+        continue;
+      }
+      b = q;
+    } else if (r.art === "werte" && r.werte[0] !== undefined) {
+      if (!(r.werte[0] > G.EPS)) {
+        k.ablehnen(tr("Länge muss größer als 0 sein"));
+        continue;
+      }
+      b = [a[0] + r.werte[0], a[1]];
+    }
+  }
+  const l = G.abstand(a, b);
+  const tx = (b[0] - a[0]) / l, ty = (b[1] - a[1]) / l;
+  const abstandZurAchse = (q: UV) => Math.abs((q[0] - a[0]) * ty - (q[1] - a[1]) * tx);
+  const zeig = (r: number) => {
+    if (!(r > G.EPS)) {
+      hilfslinien.value = [[weltVon(e, a), weltVon(e, b!)]];
+      return;
+    }
+    const { modell } = langlochZeichnen(leeresModell(), a, b!, r);
+    hilfslinien.value = modell.elemente.map((el) => welt({ ebene: e }, G.polylinie(formVon(modell, el))));
+  };
+  let radius = 5;
+  zeig(radius);
+  for (;;) {
+    const r = await k.frage({
+      hinweis: tr("Breite ziehen oder tippen"),
+      punkt: true,
+      felder: [{ id: "Breite", name: tr("Breite"), einheit: "mm", wert: radius * 2 }],
+      fertigErlaubt: true,
+      basis: weltVon(e, b),
+      zeichenEbene: e,
+      beiBewegung: (p) => zeig(abstandZurAchse(uv(p.p))),
+    });
+    if (r.art === "punkt") {
+      const d = abstandZurAchse(uv(r.punkt.p));
+      if (!(d > G.EPS)) {
+        k.ablehnen(tr("Breite des Langlochs muss größer als 0 sein"));
+        continue;
+      }
+      radius = d;
+      break;
+    }
+    if (r.art === "werte" && r.werte[0] !== undefined) {
+      if (!(r.werte[0] > G.EPS)) {
+        k.ablehnen(tr("Breite des Langlochs muss größer als 0 sein"));
+        continue;
+      }
+      radius = r.werte[0] / 2;
+      break;
+    }
+    if (r.art === "fertig") break;
+  }
+  inSkizzeUebernehmen(k, start.ziel, tr("Langloch"), (m) => langlochZeichnen(m, a, b!, radius));
+}
+
+// ── Regelmäßiges Vieleck (Sechskant, Flansch …) ──────────────────────────────────────────────────────────
+async function vieleck(k: Kontext) {
+  let art: "innen" | "aussen" = "innen";
+  let ecken = 6;
+  const gruppe = (): WahlGruppe => ({
+    id: "mass",
+    name: tr("Maß"),
+    taste: "u",
+    optionen: [
+      { wert: "innen", name: tr("Schlüsselweite"), an: art === "innen", hinweis: tr("Durchmesser des Innenkreises (Abstand zweier paralleler Seiten)") },
+      { wert: "aussen", name: tr("Umkreis"), an: art === "aussen", hinweis: tr("Durchmesser über die Ecken") },
+    ],
+  });
+  k.amEnde(() => (hilfslinien.value = []));
+  const start = await skizzenStart(k, {
+    hinweis: () => tr("Mittelpunkt des Vielecks setzen (u = Schlüsselweite/Umkreis)"),
+    gruppen: () => [gruppe()],
+    wahl: (g, w) => g === "mass" && (art = w === "aussen" ? "aussen" : "innen"),
+  });
+  const e = start.e;
+  const mitte = aufEbene(e, start.p);
+  const uv = (p: Vec3): UV => aufEbene(e, aufEbeneProjizieren(e, p));
+  const zeig = (r: number) => {
+    if (!(r > G.EPS)) {
+      hilfslinien.value = [];
+      return;
+    }
+    const { modell } = vieleckZeichnen(leeresModell(), mitte, r, ecken, { art });
+    hilfslinien.value = modell.elemente.filter((el) => !el.hilfs).map((el) => welt({ ebene: e }, G.polylinie(formVon(modell, el))));
+  };
+  let durchmesser = 10;
+  zeig(durchmesser / 2);
+  for (;;) {
+    const r = await k.frage({
+      hinweis: art === "innen" ? tr("Schlüsselweite und Eckenzahl tippen oder Radius ziehen") : tr("Umkreis-Durchmesser und Eckenzahl tippen oder Ecke setzen"),
+      punkt: true,
+      felder: [
+        { id: "Groesse", name: art === "innen" ? tr("Schlüsselweite") : tr("Durchmesser"), einheit: "mm", wert: durchmesser },
+        { id: "Ecken", name: tr("Ecken"), wert: ecken, min: 3, max: 64, schritt: 1 },
+      ],
+      fertigErlaubt: true,
+      basis: start.p,
+      zeichenEbene: e,
+      gruppen: [gruppe()],
+      beiBewegung: (p) => {
+        const d = G.abstand(mitte, uv(p.p));
+        zeig(art === "innen" ? d * Math.cos(Math.PI / ecken) : d);
+      },
+    });
+    if (r.art === "wahl") {
+      if (r.gruppe === "mass") {
+        art = r.wert === "aussen" ? "aussen" : "innen";
+        zeig(durchmesser / 2);
+      }
+      continue;
+    }
+    if (r.art === "punkt") {
+      const d = G.abstand(mitte, uv(r.punkt.p));
+      if (!(d > G.EPS)) {
+        k.ablehnen(tr("Größe des Vielecks muss größer als 0 sein"));
+        continue;
+      }
+      const rad = art === "innen" ? d * Math.cos(Math.PI / ecken) : d;
+      inSkizzeUebernehmen(k, start.ziel, tr`${ecken}-Eck`, (m) => vieleckZeichnen(m, mitte, rad, ecken, { art }));
+      return;
+    }
+    if (r.art === "werte") {
+      const g = r.werte[0] ?? durchmesser;
+      const n = Math.round(r.werte[1] ?? ecken);
+      if (!(g > G.EPS)) {
+        k.ablehnen(tr("Größe des Vielecks muss größer als 0 sein"));
+        continue;
+      }
+      if (n < 3 || n > 64) {
+        k.ablehnen(tr("Eckenzahl muss zwischen 3 und 64 liegen"));
+        continue;
+      }
+      durchmesser = g;
+      ecken = n;
+      break;
+    }
+    if (r.art === "fertig") break;
+  }
+  inSkizzeUebernehmen(k, start.ziel, tr`${ecken}-Eck`, (m) => vieleckZeichnen(m, mitte, durchmesser / 2, ecken, { art }));
 }
 
 // ── Trimmen ───────────────────────────────────────────────────────────────────────────────────────────────
@@ -426,6 +592,8 @@ export function skizzenBefehleAnmelden() {
   if (angemeldet) return;
   angemeldet = true;
   ausfuehrungSetzen("kurven.bogen", bogen);
+  ausfuehrungSetzen("kurven.langloch", langloch);
+  ausfuehrungSetzen("kurven.vieleck", vieleck);
   ausfuehrungSetzen("kurven.trimmen", trimmenBefehl);
   ausfuehrungSetzen("skizze.uebernehmen", uebernehmenBefehl);
   ausfuehrungSetzen("skizze.oeffnen", async (k) => oeffnen(k));

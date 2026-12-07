@@ -514,7 +514,7 @@ async function ausschnitt(k: Kontext) {
       const objekt: SzObjekt =
         x.art === "koerper"
           ? { id: neueId(), name, art: "koerper", handle: x.handle, platzierung: x.platzierung, sichtbar: true, gesperrt: false, druckbar: true, flaechenFarben: [], gruppe: gruppe.id }
-          : netzObjekt(name, x.netz, { platzierung: x.platzierung, gruppe: gruppe.id }); // das Netz liegt in Welt
+          : netzObjekt(name, x.netz, { platzierung: x.platzierung, gruppe: gruppe.id }); // das Netz liegt in Welt; Haut (netz/haut.ts): Schnittstücke, ohne Haut
       szene = mitObjekt(szene, objekt);
       ids.push(objekt.id);
     }

@@ -14,7 +14,7 @@ import { tr } from "../sprache/sprache.ts";
 type Pfade = { readonly [A in Art]: readonly string[] };
 
 export const ANFRAGE_HANDLES: Pfade = {
-  status: [], primitiv: [], kurve: [], importieren: [],
+  status: [], primitiv: [], kurve: [], importieren: [], loft: [],
   lesen: [], // lesen.handle ist eine gewünschte Nummer, kein vorhandenes Handle (siehe Umschreibung.anfrage)
   zaehler: [], // Zähler, keine Handles – im Rückfall führt PortKern den externen Zähler selbst
   regionen: ["kurven[]"],
@@ -22,6 +22,8 @@ export const ANFRAGE_HANDLES: Pfade = {
   boolean: ["ziel", "werkzeuge[]"],
   rundung: ["koerper"], fase: ["koerper"], drehen: ["profil"],
   flaechenVersetzen: ["koerper"], schale: ["koerper"],
+  teilen: ["koerper"], sweep: ["profil", "pfad", "pfadKurven[]"],
+  entformen: ["koerper"], projektion2d: ["handles[]"], gewinde: ["koerper"],
   einbacken: ["handle"], tessellieren: ["handle"], info: ["handle"], huelle: ["handle"], schreiben: ["handle"],
   messen: ["a.handle", "b.handle"],
   exportieren: ["handles[]"], sichern: ["handles[]"],
@@ -29,10 +31,10 @@ export const ANFRAGE_HANDLES: Pfade = {
 };
 
 export const ERGEBNIS_HANDLES: Pfade = {
-  status: [], tessellieren: [], info: [], huelle: [], messen: [], schreiben: [], exportieren: [], aufraeumen: [], sichern: [], freigeben: [], zaehler: [],
+  status: [], tessellieren: [], info: [], huelle: [], messen: [], schreiben: [], exportieren: [], aufraeumen: [], sichern: [], freigeben: [], zaehler: [], projektion2d: [],
   primitiv: ["koerper"], kurve: ["kurve"], regionen: ["regionen[]"], importieren: ["koerper[]"],
   hochziehen: ["koerper"], boolean: ["koerper"], rundung: ["koerper"], fase: ["koerper"], drehen: ["koerper"],
-  flaechenVersetzen: ["koerper"], schale: ["koerper"],
+  flaechenVersetzen: ["koerper"], schale: ["koerper"], loft: ["koerper"], sweep: ["koerper"], teilen: ["koerper[]"], entformen: ["koerper"], gewinde: ["koerper"],
   einbacken: ["handle"], lesen: ["handle"],
 };
 

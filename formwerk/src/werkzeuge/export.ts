@@ -14,7 +14,7 @@ import { geschlossenheit } from "../analyse/netz.ts";
 import { k, zustand } from "../app/zustand.ts";
 import { ausfuehrungSetzen } from "../befehle/register.ts";
 import { anordnen } from "../daten/ablage.ts";
-import { dreiMf, type NetzTeil, stlBinaer } from "../daten/dreimf.ts";
+import { dreiMf, dreiMfInstanziert, type DreiMfItem, type NetzTeil, stlBinaer } from "../daten/dreimf.ts";
 import { type EinheitObjekt, exportEinheiten, type ExportEinheitPlan, stellungsMatrix } from "../daten/exporteinheiten.ts";
 import { exportBefehl } from "../export/befehl.ts";
 import { dateiName, eindeutigeNamen, EINHEIT_FAKTOR, EINHEIT_NAMEN, type ExportEinheit, type ExportFormat, type Feinheit, FEINHEIT_NAMEN, FEINHEIT_QUALITAET, formatInfo } from "../export/formate.ts";
@@ -22,7 +22,9 @@ import { einlagenHinweise } from "../export/hinweise.ts";
 import { amfText, glbBinaer, gltfText, objText, plyBinaer, skaliert } from "../export/netzformate.ts";
 import { dxfText, svgText } from "../export/skizze.ts";
 import { type ExportUmfang, skizzeErstellen } from "../export/skizze-export.ts";
+import { zeichnungAnmelden } from "../export/zeichnung.ts";
 import type { Handle, Matrix4, Qualitaet, Vec3 } from "../kern2/protokoll.ts";
+import { instanzBlaetter } from "../szene/komponenten.ts";
 import type { Szene, SzObjekt } from "../szene/szene.ts";
 import { EINS, matMal } from "./mathe.ts";
 import { inGefuehrt } from "../befehle/fassung.ts";
@@ -142,9 +144,24 @@ export interface ExportErgebnis {
 }
 
 const objekteVon = (szene: Szene, teile: readonly SzObjekt[] | null): ReadonlyMap<string, SzObjekt> => {
-  if (!teile) return szene.objekte;
   const m = new Map(szene.objekte);
-  for (const t of teile) m.set(t.id, t); // ausdrücklich übergebene Teile (mit eigener Lage) gelten
+  if (teile) for (const t of teile) m.set(t.id, t);
+  // Verknüpfte Komponenten-Instanzen für den Export als virtuelle Körper/Netze in Weltlage auflösen
+  for (const o of [...m.values()]) {
+    if (o.art !== "instanz") continue;
+    const blaetter = instanzBlaetter(szene, o);
+    blaetter.forEach((b, idx) => {
+      const vid = `${o.id}::${idx}`;
+      m.set(vid, {
+        ...b.objekt,
+        id: vid,
+        name: blaetter.length === 1 ? o.name : `${o.name} · ${b.objekt.name}`,
+        platzierung: b.platzierung,
+        sichtbar: o.sichtbar,
+        ...(b.farbe && { farbe: b.farbe }),
+      } as SzObjekt);
+    });
+  }
   return m;
 };
 
@@ -180,12 +197,28 @@ export async function exportErstellen(format: ExportFormat, teileVorgabe: readon
   }
 
   const objekte = objekteVon(szene, teileVorgabe);
-  let ids: string[] | null = teileVorgabe ? teileVorgabe.map((t) => t.id) : null;
+  const instanzZuBlaetter = (rawIds: readonly string[]): string[] => {
+    const out: string[] = [];
+    for (const id of rawIds) {
+      if (objekte.get(id)?.art === "instanz") {
+        for (let idx = 0; ; idx++) {
+          const vid = `${id}::${idx}`;
+          if (!objekte.has(vid)) break;
+          out.push(vid);
+        }
+      } else {
+        out.push(id);
+      }
+    }
+    return out;
+  };
+
+  let ids: string[] | null = teileVorgabe ? instanzZuBlaetter(teileVorgabe.map((t) => t.id)) : null;
   const umfang = o.umfang;
   if (!ids) {
     if (umfang === "alle") ids = [...objekte.values()].filter(istTeilArt).map((t) => t.id);
     else if (umfang !== "sichtbar" && (!o.szene || umfang === "auswahl")) {
-      const gewaehlt = (o.szene && o.szene !== z.szene ? [] : z.auswahl.objekte).filter((id) => istTeilArt(objekte.get(id)));
+      const gewaehlt = instanzZuBlaetter(o.szene && o.szene !== z.szene ? [] : z.auswahl.objekte).filter((id) => istTeilArt(objekte.get(id)));
       if (gewaehlt.length) ids = gewaehlt;
       else if (umfang === "auswahl") throw fehlerEingabe(tr("Kein Körper ausgewählt – „alles Sichtbare“ oder „alles“ nehmen"));
     }
@@ -230,20 +263,28 @@ export async function exportErstellen(format: ExportFormat, teileVorgabe: readon
     return { daten: dateien[0].daten, dateien, einheit, format, koerper, einheiten, flach: false, feinheit: null, hinweise: [...hinweise, ...warnungen], warnungen };
   }
 
-  // Netze je Teil in Welt (B-Rep mit der Feinheit vernetzt), Geschlossenheit je Teil
+  // Netze je Teil in Welt (B-Rep mit der Feinheit vernetzt), Geschlossenheit je Teil – gecacht je Handle für Instanzen
   const feinheit = o.feinheit ?? FEINHEIT_VORGABE;
   let ohneFeinheit = false; // älterer nativer Kern (vor 0.8.6): kennt „fein“/„sehrFein“ nicht
-  const vernetzen = async (handle: Handle) => {
+  const netzCache = new Map<Handle, Promise<{ positionen: Float32Array; indizes: Uint32Array }>>();
+  const offenCache = new Map<Handle, number>();
+  const vernetzen = (handle: Handle) => {
+    let p = netzCache.get(handle);
+    if (p) return p;
     const anfrage = (qualitaet: Qualitaet) => k().anfrage("tessellieren", { handle, qualitaet }, { signal: o.signal });
-    if (feinheit === "normal" || ohneFeinheit) return anfrage("export");
-    try {
-      return await anfrage(FEINHEIT_QUALITAET[feinheit]);
-    } catch (f) {
-      if ((f as { code?: string }).code !== "ungueltige_eingabe" || !(trMuster("Unbekannte Netzqualität.").test((f as Error).message) || /Netzqualität/.test((f as Error).message))) throw f;
-      ohneFeinheit = true;
-      warnen(inGefuehrt() ? tr`Diese Formwerk-Version kennt die Feinheit „${FEINHEIT_NAMEN[feinheit]}“ noch nicht – „normal“ genommen` : WERKSTATT_TEXTE.feinheit(FEINHEIT_NAMEN[feinheit]));
-      return anfrage("export");
-    }
+    p = (async () => {
+      if (feinheit === "normal" || ohneFeinheit) return anfrage("export");
+      try {
+        return await anfrage(FEINHEIT_QUALITAET[feinheit]);
+      } catch (f) {
+        if ((f as { code?: string }).code !== "ungueltige_eingabe" || !(trMuster("Unbekannte Netzqualität.").test((f as Error).message) || /Netzqualität/.test((f as Error).message))) throw f;
+        ohneFeinheit = true;
+        warnen(inGefuehrt() ? tr`Diese Formwerk-Version kennt die Feinheit „${FEINHEIT_NAMEN[feinheit]}“ noch nicht – „normal“ genommen` : WERKSTATT_TEXTE.feinheit(FEINHEIT_NAMEN[feinheit]));
+        return anfrage("export");
+      }
+    })();
+    netzCache.set(handle, p);
+    return p;
   };
   const welt: { positionen: Float64Array; indizes: Uint32Array }[] = [];
   for (const e of plan.einheiten) {
@@ -252,7 +293,17 @@ export async function exportErstellen(format: ExportFormat, teileVorgabe: readon
       const t = teil(id);
       const lokal = t.art === "netz" ? t.netz : await vernetzen(t.handle);
       const n = netzInLage(lokal.positionen, lokal.indizes, t.platzierung);
-      const offen = geschlossenheit(n.positionen, n.indizes).offeneKanten;
+      let offen: number;
+      if (t.art === "koerper" && Math.abs(det3(t.platzierung)) > 1e-9) {
+        const gemerkt = offenCache.get(t.handle);
+        if (gemerkt !== undefined) offen = gemerkt;
+        else {
+          offen = geschlossenheit(lokal.positionen, lokal.indizes).offeneKanten;
+          offenCache.set(t.handle, offen);
+        }
+      } else {
+        offen = geschlossenheit(n.positionen, n.indizes).offeneKanten;
+      }
       const kanten = offen === 1 ? tr`${offen} offene Kante` : tr`${offen} offene Kanten`;
       if (offen > 0)
         warnen(
@@ -325,13 +376,79 @@ function skalierHinweise(einheiten: readonly ExportEinheitPlan[], objekte: Reado
 // Inlays, Feinheit normal. Leere Szene → leeres Modell. 1.1: Teile einer importierten Baugruppe kommen ohne „Im Export“
 // (import/einfuegen.ts) – eine Baugruppe (Druckkopf: 2 500 Körper) einzeln zu vernetzen sprengte beim Speichern den
 // Speicher, und sie ist Bezug, kein Druckteil. Ein eingeschaltetes Teil gehört dazu wie jedes andere.
+// 1.4: Nicht-gespiegelte Einzelteile, die dasselbe Handle (oder Netz) mehrfach nutzen (Komponenten-Instanzen!),
+// werden nur 1× vernetzt und 1× als <object> im 3MF abgelegt, jede Platzierung als <item transform="..."/>.
 export async function slicerNetz(szene: Szene): Promise<Uint8Array> {
-  try {
-    return (await exportErstellen("3mf", null, { szene, feinheit: "normal" })).daten;
-  } catch (f) {
-    if ((f as { code?: string }).code === "ungueltige_eingabe") return dreiMf([]);
-    throw f;
+  const objekte = objekteVon(szene, null);
+  const plan = exportEinheiten(objekte as ReadonlyMap<string, EinheitObjekt>, { ids: null });
+  if (plan.einheiten.length === 0) return dreiMf([]);
+
+  const teil = (id: string) => objekte.get(id) as Teil;
+  const handleAnzahl = new Map<Handle, number>();
+  const netzAnzahl = new Map<object, number>();
+  for (const e of plan.einheiten) {
+    if (e.teile.length !== 1) continue;
+    const t = teil(e.teile[0]);
+    if (det3(t.platzierung) <= 1e-9) continue;
+    if (t.art === "koerper") handleAnzahl.set(t.handle, (handleAnzahl.get(t.handle) ?? 0) + 1);
+    else netzAnzahl.set(t.netz, (netzAnzahl.get(t.netz) ?? 0) + 1);
   }
+
+  const netzCache = new Map<Handle, Promise<{ positionen: Float32Array; indizes: Uint32Array }>>();
+  const vernetzen = (handle: Handle) => {
+    let p = netzCache.get(handle);
+    if (!p) {
+      p = k().anfrage("tessellieren", { handle, qualitaet: "export" });
+      netzCache.set(handle, p);
+    }
+    return p;
+  };
+
+  const dreiMfObjekte: NetzTeil[] = [];
+  const items: DreiMfItem[] = [];
+  const handleObjIdx = new Map<Handle, number>();
+  const netzObjIdx = new Map<object, number>();
+
+  for (const e of plan.einheiten) {
+    if (e.teile.length === 1) {
+      const t = teil(e.teile[0]);
+      if (det3(t.platzierung) > 1e-9) {
+        if (t.art === "koerper" && (handleAnzahl.get(t.handle) ?? 0) >= 2) {
+          let idx = handleObjIdx.get(t.handle);
+          if (idx === undefined) {
+            const lokal = await vernetzen(t.handle);
+            idx = dreiMfObjekte.length;
+            dreiMfObjekte.push({ name: e.name, positionen: lokal.positionen, indizes: lokal.indizes });
+            handleObjIdx.set(t.handle, idx);
+          }
+          items.push({ objektIndex: idx, matrix: t.platzierung });
+          continue;
+        }
+        if (t.art === "netz" && (netzAnzahl.get(t.netz) ?? 0) >= 2) {
+          let idx = netzObjIdx.get(t.netz);
+          if (idx === undefined) {
+            idx = dreiMfObjekte.length;
+            dreiMfObjekte.push({ name: e.name, positionen: t.netz.positionen, indizes: t.netz.indizes });
+            netzObjIdx.set(t.netz, idx);
+          }
+          items.push({ objektIndex: idx, matrix: t.platzierung });
+          continue;
+        }
+      }
+    }
+    // Einmalige Einheit, Verbundeinheit oder gespiegelt → in Weltlage backen, <item> ohne transform
+    const stuecke: { positionen: Float64Array; indizes: Uint32Array }[] = [];
+    for (const id of e.teile) {
+      const t = teil(id);
+      const lokal = t.art === "netz" ? t.netz : await vernetzen(t.handle);
+      stuecke.push(netzInLage(lokal.positionen, lokal.indizes, t.platzierung));
+    }
+    const v = stuecke.length === 1 ? stuecke[0] : verketten(stuecke);
+    const idx = dreiMfObjekte.length;
+    dreiMfObjekte.push({ name: e.name, positionen: v.positionen, indizes: v.indizes });
+    items.push({ objektIndex: idx });
+  }
+  return dreiMfInstanziert(dreiMfObjekte, items);
 }
 
 // Kurzschnittstelle (Tests): nur die Bytes, Szenenlage wie übergeben
@@ -360,4 +477,5 @@ export function exportMeldung(e: Pick<ExportErgebnis, "dateien" | "hinweise" | "
 // Datei → Exportieren (Strg+E): Dialog mit Format, Umfang, Einheit, Flach legen, Feinheit, Dateien (export/befehl.ts)
 export function exportAnmelden() {
   ausfuehrungSetzen("datei.exportieren", exportBefehl);
+  zeichnungAnmelden();
 }

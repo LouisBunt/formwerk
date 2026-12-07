@@ -532,7 +532,7 @@ Please report a security vulnerability privately, as described in [SECURITY.md](
 
 ## MCP tools
 
-The MCP server offers 25 tools. Read-only ones are marked `readOnly`, those with an effect on files `destructive`; none
+The MCP server offers 27 tools. Read-only ones are marked `readOnly`, those with an effect on files `destructive`; none
 reaches outward (`openWorldHint: false`).
 
 | Tool | Purpose | Kind |
@@ -552,16 +552,18 @@ reaches outward (`openWorldHint: false`).
 | `formwerk_befehl` | run a modeling command (one history step) | changes |
 | `formwerk_befehl_antworten` | continue, read, or cancel an open command | changes |
 | `formwerk_stapel` | many steps as one, with checks and rollback | changes |
-| `formwerk_objekt` | name, visibility, lock, color, group, position, alignment | changes |
+| `formwerk_objekt` | name, visibility, lock, color, material (`werkstoff`), group, position, alignment | changes |
 | `formwerk_auswahl` | set the selection | selection |
 | `formwerk_erzeuger` | parametric parts: schema, create, set values | changes |
 | `formwerk_rezept` | create, change, record recipes, put them on the shelf | changes |
 | `formwerk_verlauf` | undo, redo, list, marks | changes |
 | `formwerk_projekt` | project new, open, save, insert, recent, restore, hand over | file |
 | `formwerk_import` | import a file | changes |
-| `formwerk_export` | export (3MF, STL, STEP …; `.png` = image) | file |
+| `formwerk_export` | export (3MF, STL, STEP, 2D drawings `.pdf`/`.svg`/`.dxf`, BOM `.csv`/`.md`; `.png` = image) | file |
 | `formwerk_ansicht` | camera and display in your window | view |
 | `formwerk_live` | live mode: task, speed, pointer, release after a stop | view |
+| `formwerk_parameter` | global project parameters (`fx`): read, set, remove with 1-undo recalculation | changes |
+| `formwerk_baugruppe` | assemblies, DIN/ISO standard parts, kinematic joints, exploded views & BOM | changes |
 
 ### Responses
 
@@ -579,9 +581,10 @@ reaches outward (`openWorldHint: false`).
 ### Help, resources, and prompts
 
 - **Help:** `formwerk_hilfe {thema}` (topic) with the topics `arbeitsweise`, `kurzschrift`, `bezuege`, `stapel`, `rezepte`,
-  `messen`, `bilder`, `live`, `fallen`, and `kosten`; without a topic, the overview comes back.
+  `messen`, `bilder`, `live`, `fallen`, `kosten`, and `vollcad`; without a topic, the overview comes back.
 - **Resources:** `formwerk://anleitung` (the server's instructions), `formwerk://hilfe/{thema}`, `formwerk://befehle`,
-  `formwerk://befehl/{id}`, `formwerk://szene`, and `formwerk://objekt/{id}`. `formwerk://szene` can be subscribed to and,
+  `formwerk://befehl/{id}`, `formwerk://szene`, `formwerk://objekt/{id}`, `formwerk://parameter`, and
+  `formwerk://baugruppe`. `formwerk://szene` can be subscribed to and,
   as long as a connection exists, reports a new revision at most once per second. Resources only connect; they start
   nothing.
 - **Prompts:** `bauen {beschreibung}`, `aendern {objekt, wunsch}`, `vorfuehren {thema}`, and `pruefen {pfad?}` (build

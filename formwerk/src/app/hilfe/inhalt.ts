@@ -60,6 +60,8 @@ export const AKTION_NAMEN: Readonly<Record<string, string>> = Object.freeze({
   "ansicht.vollbild": tr("Vollbild"),
   "app.beenden": tr("Beenden"),
   "app.einstellungen": tr("Einstellungen"),
+  "app.parameter": tr("Parameter"),
+  "datei.projekte": tr("Meine Projekte"),
   "hilfe.zeigen": tr("Hilfe"),
   "bearbeiten.kopieren": tr("Kopieren"),
   "bearbeiten.einfuegen": tr("Einfügen"),

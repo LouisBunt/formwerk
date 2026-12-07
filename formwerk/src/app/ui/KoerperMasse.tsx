@@ -9,6 +9,7 @@
 import type { RefObject } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { aktiv, starten, zahlLesen } from "../../befehle/rahmen.ts";
+import { formelTextFuerBindung } from "../../parameter/parameter.ts";
 import type { Vec3 } from "../../kern2/protokoll.ts";
 import { KOERPERMASS_ID, type KoerperMass, massMessen, massName, massText, mm } from "../../werkzeuge/koerpermass.ts";
 import { einheit, minus } from "../../werkzeuge/mathe.ts";
@@ -66,7 +67,8 @@ export function KoerperMasse({ ansicht }: { ansicht: RefObject<HTMLElement | nul
     const w = zahlLesen(text);
     setOffen(null);
     if (w === null || !(w > 0)) return;
-    void starten(KOERPERMASS_ID, { parameter: { id, wert: w } });
+    const formel = formelTextFuerBindung(text) ?? null;
+    void starten(KOERPERMASS_ID, { parameter: { id, wert: w, formel } });
   };
   // Pfeilspitze am Punkt p, zeigt von q weg
   const spitze = (p: { x: number; y: number }, q: { x: number; y: number }) => {
@@ -117,11 +119,13 @@ export function KoerperMasse({ ansicht }: { ansicht: RefObject<HTMLElement | nul
             title={e.mass.aenderbar ? tr`${massName(e.mass.massArt)} ändern` : e.mass.grund}
             disabled={!e.mass.aenderbar}
             onClick={() => {
-              setText(mm(e.mass.wert));
+              const raw = z.szene.objekte.get(e.id);
+              setText(raw?.art === "mass" && raw.formel ? raw.formel : mm(e.mass.wert));
               setOffen(e.id);
             }}
           >
             {e.mass.verloren ? "⚠ " : ""}
+            {z.szene.objekte.get(e.id)?.art === "mass" && (z.szene.objekte.get(e.id) as Extract<typeof z.szene.objekte extends ReadonlyMap<string, infer V> ? V : never, { art: "mass" }>).formel ? "fx " : ""}
             {massText(e.mass.massArt, e.mass.wert)}
           </button>
         ),

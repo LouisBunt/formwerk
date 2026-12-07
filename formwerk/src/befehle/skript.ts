@@ -24,6 +24,7 @@ import { befehl, skriptSetzen } from "./register.ts";
 import { ZERLEGER_SKRIPT } from "../zerleger/skript.ts";
 import { KOLLISION_SKRIPT } from "../werkzeuge/kollision-skript.ts";
 import { UMWANDELN_SKRIPT } from "../umwandeln/skript.ts";
+import { DRUCKFERTIG_SKRIPT } from "../netz/druckfertig-skript.ts";
 
 // Wiederkehrende Zeilen
 const ERSTER_PUNKT = "„@x,y,z“ auf der Konstruktionsebene (Boden, Z = 0) – auf einer ebenen Körperfläche „@x,y,z|objekt|tag“ (der Rest des Befehls liegt dann in dieser Fläche) – oder „X Y“ getippt";
@@ -102,6 +103,287 @@ const BESTAND: Record<string, SkriptHilfe> = {
     beispiele: [
       { antworten: ["@0,0,0", "10"], ergebnis: "Kreis r = 10 mm um den Ursprung, eine Region", erwartet: { neu: 1, regionen: 1, min: [-10, -10, 0], max: [10, 10, 0] } },
       { antworten: ["@20,0,0", "@20,15,0"], ergebnis: "Kreis r = 15 mm, Radius über einen Punkt", erwartet: { neu: 1, regionen: 1, min: [5, -15, 0], max: [35, 15, 0] } },
+    ],
+  },
+  "koerper.drehen": {
+    vorher: "Eine geschlossene gezeichnete Fläche (Region) auswählen oder im Befehl anklicken",
+    ablauf: [
+      "Option achse=x|y|z (oder eine gerade Kante/Linie anklicken)",
+      "Winkel in Grad als Zahl („360“ oder „180“) bzw. winkel=… (1 … 360)",
+      "„fertig“ übernimmt den Drehkörper als neuen Körper",
+    ],
+    hinweise: ["Das Profil darf die Drehachse berühren (Vollkörper), aber nicht schneiden"],
+    beispiele: [
+      {
+        aufbau: [{ id: "kurven.rechteck", antworten: ["@10,0,0", "10 15"], auswaehlen: true }],
+        antworten: ["achse=y", "fertig"],
+        ergebnis: "Hohlzylinder (Ring) um die Y-Achse: Außenradius 20, Innenradius 10, Höhe 15",
+        erwartet: { neu: 1, min: [-20, 0, -20], max: [20, 15, 20], volumen: Math.PI * (20 * 20 - 10 * 10) * 15 },
+      },
+    ],
+  },
+  "koerper.loft": {
+    vorher: "Mindestens zwei geschlossene gezeichnete Flächen auf verschiedenen Ebenen (ausgewählt oder im Befehl anklicken)",
+    ablauf: [
+      "Geschlossene Flächen nacheinander anklicken (falls nicht schon mindestens zwei gewählt sind)",
+      "Option form=glatt|gerade (Standard glatt)",
+      "„fertig“ formt den Übergang als neuen Körper",
+    ],
+    hinweise: ["Unterstützt geschlossene Flächen ohne Löcher (Kreise exakt als Ellipse, übrige als Rand-Spline)"],
+    beispiele: [
+      {
+        aufbau: [
+          { id: "kurven.kreis", antworten: ["@0,0,0", "20"] },
+          { id: "ebene.versetzt", antworten: ["@0,0,0", "30"] },
+          { id: "kurven.kreis", antworten: ["@0,0,30|Ebene 1", "10"] },
+        ],
+        antworten: ["@0,0,0", "@0,0,30", "form=gerade", "fertig"],
+        ergebnis: "Kegelstumpf von R = 20 auf Z = 0 bis R = 10 auf Z = 30",
+        erwartet: { neu: 1, min: [-20, -20, 0], max: [20, 20, 30], volumen: stumpf(20, 10, 30) },
+      },
+    ],
+  },
+  "koerper.sweep": {
+    vorher: "Eine geschlossene gezeichnete Fläche (Profil) und eine Pfad-Kurve/Skizze (z. B. Polylinie oder Bogen)",
+    ablauf: [
+      "Falls nicht vorausgewählt: geschlossene Fläche (Profil) anklicken",
+      "Pfad-Kurve, Skizzenzug oder Körperkante anklicken (z. B. „@x,y,z|Skizze 2“)",
+      "Option ecken=eckig|rund (Standard eckig = Gehrung)",
+      "„fertig“ übernimmt den ausgetragenen Körper",
+    ],
+    hinweise: ["Unterstützt auch Hohlprofile (Region mit Loch) und zusammenhängende Skizzenzüge aus Linien und Bögen"],
+    beispiele: [
+      {
+        aufbau: [
+          quader("@0,0,0", "20 20", "20", false),
+          { id: "kurven.kreis", antworten: ["@20,10,10", "2"] },
+          { id: "kurven.polylinie", antworten: ["@25,10,0", "@55,10,0", "fertig"] },
+        ],
+        antworten: ["@20,10,10", "@40,10,0", "fertig"],
+        ergebnis: "Kreis r = 2 entlang 30 mm Strecke nach +X ausgetragen (Zylinder V = 120π)",
+        erwartet: { neu: 1, min: [20, 8, 8], max: [50, 12, 12], volumen: Math.PI * 4 * 30 },
+      },
+    ],
+  },
+  "koerper.teilen": {
+    vorher: "Einen oder mehrere Körper auswählen (optional mit Konstruktionsebene als Schnittebene)",
+    ablauf: [
+      "Option ebene=x|y|z (oder Konstruktionsebene bzw. ebene Fläche anklicken)",
+      "Lage in mm als Zahl (bzw. lage=…; bei gewählter Ebene Versatz in mm)",
+      "Option behalten=beide|unten|oben (Standard beide)",
+      "„fertig“ teilt den Körper in einem Schritt",
+    ],
+    hinweise: ["Erhält Platzierung, Gruppenzugehörigkeit und Flächenfarben auf beiden Seiten"],
+    beispiele: [
+      {
+        aufbau: [quader("@0,0,0", "20 20", "20")],
+        antworten: ["ebene=z", "8", "fertig"],
+        ergebnis: "Würfel 20 mm an Z = 8 in zwei Körper (3 200 und 4 800 mm³) geteilt",
+        erwartet: { neu: 2, entfernt: 1, min: [0, 0, 0], max: [20, 20, 20], volumen: 8000 },
+      },
+      {
+        aufbau: [quader("@0,0,0", "20 20", "20")],
+        antworten: ["ebene=z", "8", "behalten=unten", "fertig"],
+        ergebnis: "Nur die untere Hälfte bis Z = 8 (3 200 mm³) behalten",
+        erwartet: { neu: 1, entfernt: 1, min: [0, 0, 0], max: [20, 20, 8], volumen: 3200 },
+      },
+    ],
+  },
+  "bearbeiten.schraege": {
+    vorher: "Flächen eines Körpers auswählen (oder per parameter {flaechen, winkel, richtung?, neutral?})",
+    ablauf: ["Winkel in Grad tippen (−85…85°, z. B. „5“), optional „achse=z|x|y“ und „seite=oben|unten“, „fertig“"],
+    hinweise: ["Neigt die gewählten Flächen relativ zur Neutralebene (Standard: Boden des Körpers)"],
+    beispiele: [
+      {
+        aufbau: [quader("@0,0,0", "20 10", "15")],
+        antworten: [],
+        parameter: { flaechen: { objekt: "Quader 1", art: "flaeche", filter: { extrem: "rechts" } }, winkel: 5 },
+        ergebnis: "Rechte Seitenwand eines Quaders 20 × 10 × 15 um 5° nach innen geneigt",
+        erwartet: { geaendert: 1, min: [0, 0, 0], max: [20, 10, 15] },
+      },
+    ],
+  },
+  "koerper.gewinde": {
+    ablauf: ["Parameter {art?: \"aussen\"|\"innen\", groesse?, durchmesser?, steigung?, laenge?, spiel?, links?, basis?, achse?, ziel?}"],
+    beispiele: [
+      {
+        antworten: [],
+        parameter: { art: "aussen", groesse: "M8", laenge: 10 },
+        ergebnis: "Echtes 3D-Außengewinde M8×1,25 × 10 mm am Ursprung",
+        erwartet: { neu: 1, min: [-4, -4, 0], max: [4, 4, 10] },
+      },
+    ],
+  },
+  "koerper.rippe": {
+    ablauf: ["Parameter {start, ende, dicke?, hoehe?, richtung?, lage?: \"mittig\"|\"links\"|\"rechts\", ziel?}"],
+    beispiele: [
+      {
+        antworten: [],
+        parameter: { start: [0, 5, 0], ende: [20, 5, 0], dicke: 4, hoehe: 10 },
+        ergebnis: "Rippe 20 × 4 × 10 mm mittig auf Y = 5",
+        erwartet: { neu: 1, volumen: 800, min: [0, 3, 0], max: [20, 7, 10] },
+      },
+    ],
+  },
+  "objekt.werkstoff": {
+    vorher: "Einen oder mehrere Körper auswählen",
+    ablauf: ["Werkstoff per parameter {werkstoff: \"alu\"|\"pla\"|\"stahl\"|...|null} zuweisen oder entfernen"],
+    beispiele: [
+      {
+        aufbau: [quader("@0,0,0", "20 10", "15")],
+        antworten: [],
+        parameter: { werkstoff: "alu" },
+        ergebnis: "Quader erhält Werkstoff Aluminium (2,7 g/cm³)",
+        erwartet: { geaendert: 1, volumen: 3000, min: [0, 0, 0], max: [20, 10, 15] },
+      },
+    ],
+  },
+  "messen.stueckliste": {
+    ablauf: ["Optional parameter {format: \"csv\"|\"markdown\", umfang: \"sichtbar\"|\"auswahl\"|\"alle\"}"],
+    beispiele: [
+      {
+        aufbau: [quader("@0,0,0", "20 10", "15")],
+        antworten: [],
+        parameter: { format: "markdown" },
+        ergebnis: "Stückliste mit 1 Position und 1 Teil berechnet",
+        erwartet: { neu: 0, meldung: "Stückliste: 1 Positionen, 1 Teile" },
+      },
+    ],
+  },
+  "baugruppe.komponente": {
+    vorher: "Einen oder mehrere Körper auswählen",
+    ablauf: ["Optional parameter {name}"],
+    beispiele: [
+      {
+        aufbau: [quader("@0,0,0", "20 10", "15")],
+        antworten: [],
+        parameter: { name: "Halter" },
+        ergebnis: "Komponente „Halter“ aus dem gewählten Quader angelegt",
+        erwartet: { neu: 0, meldung: "Komponente „Halter“ angelegt" },
+      },
+    ],
+  },
+  "baugruppe.instanz": {
+    vorher: "Mindestens eine Komponente muss im Projekt existieren",
+    ablauf: ["Optional parameter {komponente?, versatz?: [x,y,z], name?}"],
+    beispiele: [
+      {
+        aufbau: [
+          { id: "koerper.quader", antworten: ["@0,0,0", "20 10", "15"] },
+          { id: "baugruppe.komponente", antworten: [], auswahl: { objekte: ["Quader 1"] } },
+        ],
+        antworten: [],
+        parameter: { komponente: "Quader 1", versatz: [40, 0, 0] },
+        ergebnis: "Verknüpfte Instanz von „Quader 1“ bei X +40 mm eingefügt",
+        erwartet: { neu: 1, volumen: 3000, min: [40, 0, 0], max: [60, 10, 15] },
+      },
+    ],
+  },
+  "baugruppe.aufloesen": {
+    vorher: "Mindestens eine Instanz auswählen",
+    ablauf: ["Wandelt die gewählte Instanz in einen eigenständigen Körper um"],
+    beispiele: [
+      {
+        aufbau: [
+          { id: "koerper.quader", antworten: ["@0,0,0", "20 10", "15"] },
+          { id: "baugruppe.komponente", antworten: [], auswahl: { objekte: ["Quader 1"] } },
+          { id: "baugruppe.instanz", antworten: [], auswaehlen: true },
+        ],
+        antworten: [],
+        parameter: {},
+        ergebnis: "Instanz bei X +40 mm in eigenständigen Körper umgewandelt",
+        erwartet: { neu: 1, entfernt: 1, volumen: 3000, min: [40, 0, 0], max: [60, 10, 15] },
+      },
+    ],
+  },
+  "baugruppe.gelenk": {
+    vorher: "Zwei Objekte in der Szene (Bezugsobjekt a und Kindobjekt b)",
+    ablauf: ["Parameter {art: \"starr\"|\"dreh\"|\"schiebe\"|\"zylindrisch\", a, b, ursprungA?, achseA?, ursprungB?, achseB?, wert?, min?, max?, name?}"],
+    beispiele: [
+      {
+        aufbau: [
+          { id: "koerper.quader", antworten: ["@0,0,0", "10 10", "10"] },
+          { id: "koerper.quader", antworten: ["@30,0,0", "10 10", "10"] },
+        ],
+        antworten: [],
+        parameter: { art: "dreh", a: "Quader 1", b: "Quader 2", ursprungA: [10, 0, 0], achseA: [0, 0, 1], ursprungB: [0, 0, 0], achseB: [0, 0, 1], wert: 90 },
+        ergebnis: "Drehgelenk 90° richtet Quader 2 am Ursprung [10, 0, 0] von Quader 1 aus",
+        erwartet: { geaendert: 1, volumen: 1000, min: [10, 0, 0], max: [20, 10, 10] },
+      },
+    ],
+  },
+  "baugruppe.bewegen": {
+    vorher: "Mindestens ein Gelenk im Projekt",
+    ablauf: ["Parameter {gelenk?, wert, versatz?}"],
+    beispiele: [
+      {
+        aufbau: [
+          { id: "koerper.quader", antworten: ["@0,0,0", "10 10", "10"] },
+          { id: "koerper.quader", antworten: ["@0,0,0", "10 10", "10"] },
+          { id: "baugruppe.gelenk", antworten: [], auswahl: { objekte: ["Quader 1", "Quader 2"] } },
+        ],
+        antworten: [],
+        parameter: { wert: 90 },
+        ergebnis: "Drehgelenk auf 90° gefahren",
+        erwartet: { geaendert: 1, volumen: 1000, min: [0, 0, 0], max: [10, 10, 10] },
+      },
+    ],
+  },
+  "baugruppe.gelenkLoeschen": {
+    vorher: "Mindestens ein Gelenk im Projekt",
+    ablauf: ["Parameter {gelenk?}"],
+    beispiele: [
+      {
+        aufbau: [
+          { id: "koerper.quader", antworten: ["@0,0,0", "10 10", "10"] },
+          { id: "koerper.quader", antworten: ["@0,0,0", "10 10", "10"] },
+          { id: "baugruppe.gelenk", antworten: [], auswahl: { objekte: ["Quader 1", "Quader 2"] }, auswaehlen: true },
+        ],
+        antworten: [],
+        parameter: {},
+        ergebnis: "Gelenk entfernt",
+        erwartet: { neu: 0, meldung: "entfernt" },
+      },
+    ],
+  },
+  "baugruppe.explosion": {
+    vorher: "Mindestens zwei sichtbare Teile in der Szene",
+    ablauf: ["Parameter {art?: \"radial\"|\"x\"|\"y\"|\"z\"|\"stapel\", faktor?: 0..10, abstand?, zuruecksetzen?}"],
+    beispiele: [
+      {
+        aufbau: [
+          { id: "koerper.quader", antworten: ["@0,0,0", "10 10", "10"] },
+          { id: "koerper.quader", antworten: ["@20,0,0", "10 10", "10"] },
+        ],
+        antworten: [],
+        parameter: { art: "x", faktor: 1, abstand: 20 },
+        ergebnis: "Zwei Quader entlang X je 10 mm auseinandergezogen",
+        erwartet: { geaendert: 2, volumen: 2000, min: [-10, 0, 0], max: [40, 10, 10] },
+      },
+    ],
+  },
+  "normteil.einfuegen": {
+    ablauf: ["Parameter {art: \"schraube_zylinder\"|\"schraube_senkkopf\"|\"mutter\"|\"scheibe\"|\"kugellager\"|\"aluprofil\", groesse?, laenge?, mitGewinde?, position?, alsKomponente?}"],
+    beispiele: [
+      {
+        antworten: [],
+        parameter: { art: "kugellager", groesse: "608" },
+        ergebnis: "DIN 625 Kugellager 608 (Ø 8×22×7 mm) als Komponente eingefügt",
+        erwartet: { neu: 1, min: [-11, -11, 0], max: [11, 11, 7] },
+      },
+    ],
+  },
+  "datei.zeichnung": {
+    vorher: "Mindestens ein sichtbarer Körper in der Szene",
+    ablauf: ["Optional parameter {format: \"pdf\"|\"svg\"|\"dxf\", blatt: \"a4\"|\"a3\", ansicht: \"alle4\"|\"vorne\"|\"oben\"|\"rechts\"|\"iso\", schnitt?: \"x\"|\"y\"|\"z\"|null, schnittPos?, verdeckt?, masse?}"],
+    beispiele: [
+      {
+        aufbau: [quader("@0,0,0", "20 10", "15")],
+        antworten: [],
+        parameter: { format: "pdf", blatt: "a4", ansicht: "alle4" },
+        ergebnis: "Technische 2D-Zeichnung (A4, 4 Ansichten) als Vektor-PDF erzeugt",
+        erwartet: { neu: 0, meldung: "2D-Zeichnung erstellt" },
+      },
     ],
   },
   "kurven.polylinie": {
@@ -409,7 +691,7 @@ const BESTAND: Record<string, SkriptHilfe> = {
   },
   "bearbeiten.rundung": {
     vorher: KANTEN,
-    ablauf: ["Radius: Zahl – „fertig“ nimmt 1 mm"],
+    ablauf: ["Optional „radius2=<mm>“ für variable Rundung (Start- → Endradius), dann Radius als Zahl – „fertig“ nimmt 1 mm"],
     beispiele: [
       {
         aufbau: [PLATTE],
@@ -418,11 +700,18 @@ const BESTAND: Record<string, SkriptHilfe> = {
         ergebnis: "Obere Vorderkante der Platte mit r = 2 gerundet",
         erwartet: { geaendert: 1, volumen: 4000 - (1 - Math.PI / 4) * 4 * 20, min: [0, 0, 0], max: [20, 20, 10] },
       },
+      {
+        aufbau: [PLATTE],
+        teile: OBERE_VORDERKANTE,
+        antworten: ["radius2=2", "1"],
+        ergebnis: "Obere Vorderkante variabel von r = 1 mm bis r = 2 mm gerundet",
+        erwartet: { geaendert: 1, volumen: 4000 - (1 - Math.PI / 4) * (20 / 3) * (1 + 2 + 4), min: [0, 0, 0], max: [20, 20, 10] },
+      },
     ],
   },
   "bearbeiten.fase": {
     vorher: KANTEN,
-    ablauf: ["Breite: Zahl (Dezimalkomma geht) – „fertig“ nimmt 1 mm"],
+    ablauf: ["Optional „breite2=<mm>“ (asymmetrisch) oder „winkel=<Grad>“ (Winkelfase; mit optional gewählter Bezugsfläche), dann Breite als Zahl – „fertig“ nimmt 1 mm"],
     beispiele: [
       {
         aufbau: [PLATTE],
@@ -430,6 +719,13 @@ const BESTAND: Record<string, SkriptHilfe> = {
         antworten: ["1,5"],
         ergebnis: "Obere Vorderkante mit 1,5 mm gefast",
         erwartet: { geaendert: 1, volumen: 4000 - 0.5 * 1.5 * 1.5 * 20, min: [0, 0, 0], max: [20, 20, 10] },
+      },
+      {
+        aufbau: [PLATTE],
+        teile: OBERE_VORDERKANTE,
+        antworten: ["breite2=3", "1,5"],
+        ergebnis: "Obere Vorderkante asymmetrisch mit 1,5 × 3 mm gefast",
+        erwartet: { geaendert: 1, volumen: 4000 - 0.5 * 1.5 * 3 * 20, min: [0, 0, 0], max: [20, 20, 10] },
       },
     ],
   },
@@ -615,9 +911,11 @@ const BESTAND: Record<string, SkriptHilfe> = {
   "hilfe.zeigen": fern(undefined, "Nur ein Fenster in der Oberfläche des Nutzers – Agenten lesen stattdessen formwerk_hilfe {thema}"),
   "hilfe.einfuehrung": fern(undefined, "Nur eine Tour in der Oberfläche des Nutzers – per Fern nicht nötig"),
   "app.plugins": fern(undefined, "Plugins schaltet, installiert und entfernt nur der Nutzer selbst (Einstellungen → Plugins) – per Fern nicht"),
+  "app.parameter": fern(undefined, "Parameter-Fenster öffnet der Nutzer selbst (Bearbeiten → Parameter …) – per Fern nicht"),
   "druck.zerleger": ZERLEGER_SKRIPT, // 0.95 STL-Zerleger
   "messen.kollisionen": KOLLISION_SKRIPT, // 1.1 Kollisionen prüfen
   "netz.umwandeln": UMWANDELN_SKRIPT, // 0.96 STL → echter Körper
+  "netz.druckfertig": DRUCKFERTIG_SKRIPT, // Rüstung druckfertig
 } satisfies Record<string, SkriptHilfe>;
 
 // ── Ergänzende Fern-Beispiele (die Befehle bleiben die Geometriequelle) ───────────────────────────────────────────
@@ -649,6 +947,7 @@ BESTAND["netz.schneiden"] = { vorher:"Ein Netzkörper auswählen", ablauf:["Achs
  {aufbau:NETZ_WUERFEL,antworten:["z",5],ergebnis:"Netz horizontal geteilt",erwartet:{neu:2,entfernt:1,volumen:1500,min:[0,0,0],max:[15,10,10]}},
  {aufbau:NETZ_WUERFEL,antworten:["x",7],ergebnis:"Netz senkrecht geteilt",erwartet:{neu:2,entfernt:1,volumen:1500,min:[0,0,0],max:[15,10,10]}},
 ] };
+BESTAND["netz.anGliederpuppe"] = { vorher:"Ein Netzteil mit Skelett (FBX mit Knochen) und ein Teil der Cosplay-Gliederpuppe auswählen: auswahl {objekte: [netz, figurteil]}", ablauf:["Heldenhaftigkeit in % (0 = deine Maße, 100 = Spiel-Look, Standard 50), dann fertig – legt ein neues Netzteil an"], ohneBeispiel:"braucht ein importiertes Netz mit Skelett, das kein Befehl erzeugt – geprüft in scripts/skelett-test.ts", beispiele:[] };
 for (const [id, beispiele] of Object.entries(PARAMETER_BEISPIELE)) BESTAND[id] = { ...BESTAND[id], beispiele:[...BESTAND[id].beispiele,...beispiele] };
 export const SKRIPTE: Readonly<Record<string,SkriptHilfe>> = tief(BESTAND);
 

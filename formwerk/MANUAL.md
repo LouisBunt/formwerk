@@ -32,6 +32,38 @@ Further manuals: [Plugins](../docs/plugin-guide.md) and [Remote control: termina
 | A · X (sketch) | Arc (a switches 3-point / center / tangent) · Trim (scissors, sketch mode only) – see “New in 0.9 (Part 1)” |
 | Shift+M · B/C/O (sketch) | Dimension – in a sketch the sketch dimension, otherwise the body dimension · in sketch mode: round / chamfer corner, curve offset – see “New in 0.9 (Part 2)” |
 
+### New in 1.4 – Full CAD, assemblies and cosplay
+
+- **3D modeling tools:** **Revolve** (`koerper.drehen`), **Loft** (`koerper.loft`), **Sweep** (`koerper.sweep`),
+  **Split body** (`koerper.teilen`), **Draft angle** (`bearbeiten.schraege`), modeled **3D ISO threads**
+  (`koerper.gewinde`, M3–M30 external/internal with clearance and left-hand option) and **Ribs** (`koerper.rippe`,
+  including sloped gussets). **Fillet** (`bearbeiten.rundung`) now supports variable radii (`End radius`), and
+  **Chamfer** (`bearbeiten.fase`) supports asymmetric two-distance and distance-angle chamfers.
+- **Sketcher expansion:** slots (`kurven.langloch`), regular polygons (`kurven.vieleck`), linear and circular sketch
+  patterns (`skizze.muster`), mirroring (`skizze.spiegeln`), dashed construction geometry (`skizze.konstruktion`) and
+  projecting 3D edges/faces into the active sketch (`skizze.projizieren`).
+- **Global parameters (`fx`):** Edit → “Parameters …” opens the parameter window for project-wide variables and formulas
+  (with units and decimal comma). Number fields in generators, sketch dimensions and 3D body dimensions can bind to
+  formulas and recalculate atomically in a single undo step.
+- **Assemblies, standard parts, joints & exploded views:**
+  - **Components & instances:** group bodies into reusable components (`baugruppe.komponente`) and place linked
+    instances (`baugruppe.instanz`) that share GPU buffers, snap points and 3MF build-item geometry; detach any instance
+    with “Make independent” (`baugruppe.aufloesen`).
+  - **DIN/ISO standard parts:** Edit → “Insert standard part …” (`normteil.einfuegen`) inserts dimensionally accurate
+    ISO 4762/10642 screws, ISO 4032 nuts, ISO 7089 washers, DIN 625 ball bearings and 2020–4040 T-slot aluminum profiles
+    as reusable components.
+  - **Joints & exploded views:** connect parts with rigid, revolute, slider or cylindrical joints (`baugruppe.gelenk`)
+    with live sliders in the properties panel, or pull assemblies apart non-destructively via Edit → “Exploded view …”
+    (`baugruppe.explosion` – Radial, Stack Z, X/Y/Z) and reassemble at any time.
+- **Technical 2D drawings, materials & bill of materials:** File → “2D Drawing” (`datei.zeichnung`) exports A4/A3
+  drawings with 4 standard views, optional section `A–A` with 45° hatching, hidden edges, dashed explosion lines, outer
+  dimensions and title block as vector **PDF**, **SVG** or **DXF**. Assign materials in the properties panel to compute
+  live mass and 3D center of gravity, and export a **Bill of materials** (`messen.stueckliste`) as CSV or Markdown.
+- **Cosplay & print-ready meshes:** bundled Cosplay mannequin and armor plugin from body measurements (including FBX
+  skeleton pose import) and print-ready thickening of open shells and zero-volume double-sided mesh cards.
+- **Remote control & MCP:** 27 MCP tools including `formwerk_parameter` and `formwerk_baugruppe`, help topic `vollcad`,
+  and direct 2D PDF / BOM exports.
+
 ### New in 1.3 – English and transparency
 
 - **English:** the whole interface is available in English and German. Formwerk starts in your system language;

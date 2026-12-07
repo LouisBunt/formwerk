@@ -40,6 +40,7 @@ import { huellkoerperAnmelden } from "../werkzeuge/huellkoerper.ts";
 import { kontextmenueEinrichten } from "./ui/Kontextmenue.tsx";
 import { exportAnmelden } from "../werkzeuge/export.ts";
 import { grundwerkzeugeAnmelden } from "../werkzeuge/grundwerkzeuge.ts";
+import { formenAnmelden } from "../werkzeuge/formen.ts";
 import { netzBefehleAnmelden } from "../netz/befehle.ts";
 import { transformAnmelden } from "../werkzeuge/transform.ts";
 import { ziehenAnmelden } from "./ansicht/ziehen.ts";
@@ -60,11 +61,14 @@ import { zerlegerAnmelden } from "../zerleger/befehl.ts";
 import { kollisionAnmelden } from "../werkzeuge/kollision.ts";
 import { updaterAnmelden } from "./update.ts";
 import { hilfeAnmelden } from "./hilfe/zustand.ts";
-import { einstellungenZeigen } from "./tastatur.ts";
+import { einstellungenZeigen, parameterZeigen } from "./tastatur.ts";
+import { parameterBefehleAnmelden } from "../parameter/nachrechnen.ts";
+import { direktSetzen } from "../befehle/register.ts";
 import { tr } from "../sprache/sprache.ts";
 
 katalogAnmelden();
 grundwerkzeugeAnmelden();
+formenAnmelden();
 netzBefehleAnmelden();
 bohrungAnmelden();
 lochAnmelden();
@@ -90,6 +94,8 @@ kontextmenueEinrichten(); // 1.0: Rechtsklick in der Ansicht
 zerlegerAnmelden(); // 0.95 STL-Zerleger (nach katalogAnmelden)
 kollisionAnmelden(); // 1.1: Kollisionen prüfen (nach katalogAnmelden)
 hilfeAnmelden(() => einstellungenZeigen("plugins")); // „Hilfe“, „Einführung“ (1.0) und „Plugins“ (1.2) in der Befehlssuche
+parameterBefehleAnmelden(); // 1.4: globale Parameter & atomares 1-Undo-Nachrechnen
+direktSetzen("app.parameter", parameterZeigen);
 berechnungAnmelden(); // „Berechnung neu starten“ in der Befehlssuche
 // Kern zuerst, Plugins danach: die Erzeuger-Plugins mit Katalog, Ausführung, Skript-Hilfe und Taste in einem Aufruf je Plugin
 mitgelieferteAnmelden();

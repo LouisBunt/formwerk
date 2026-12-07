@@ -822,6 +822,20 @@ function kurzfassungRoh(methode: string, e: unknown): string[] {
       const l = e as Ergebnis<"projekt.zuletzt">;
       return [kopfzeile(methode, e), ...l.projekte.map((x) => `  ${zitat(x.name)}  ${x.pfad}${x.zeit ? `  (${x.zeit.slice(0, 16).replace("T", " ")})` : ""}`)];
     }
+    case "parameter.lesen": {
+      const p = e as Ergebnis<"parameter.lesen">;
+      return [kopfzeile(methode, e), ...p.variablen.map((v) => `  ${v.name} = ${v.ausdruck}${v.wert !== undefined ? ` (${zahl(v.wert)})` : ""}${v.fehler ? ` [Fehler: ${v.fehler}]` : ""}${v.bezuege ? ` · ${v.bezuege} Bezug/Bezüge` : ""}`)];
+    }
+    case "baugruppe.lesen": {
+      const b = e as Ergebnis<"baugruppe.lesen">;
+      const z = [kopfzeile(methode, e)];
+      for (const k of b.komponenten) z.push(`  Komponente ${zitat(k.name)} (${k.id}): ${k.objekte.length} Objekt(e), ${k.instanzen} Instanz(en)`);
+      for (const g of b.gelenke) z.push(`  Gelenk ${zitat(g.name)} (${g.art}): ${g.a} ↔ ${g.b} = ${zahl(g.wert)}`);
+      if (b.stueckliste) {
+        for (const p of b.stueckliste.positionen) z.push(`  Pos ${p.pos}: ${p.anzahl}× ${p.name} (${p.werkstoffName}${p.gesamtMasseG != null ? `, ${zahl(p.gesamtMasseG, 1)} g` : ""})`);
+      }
+      return z;
+    }
   }
   const k = kopfzeile(methode, e);
   return k ? [k] : [];

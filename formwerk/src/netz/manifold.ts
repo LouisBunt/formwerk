@@ -87,7 +87,10 @@ export function ausManifold(m: Manifold): NetzDaten {
   return { positionen, indizes: new Uint32Array(mesh.triVerts) };
 }
 
-// Ein Eingang in gemeinsamer Lage, verschweißt (Körper-Tessellierungen sind meist je Fläche getrennt)
+// Ein Eingang in gemeinsamer Lage, verschweißt (Körper-Tessellierungen sind meist je Fläche getrennt). Aufgetrennte
+// Kanten eines reparierten Netzes bleiben dabei getrennt (netz.ts aufbereiten): manifold-3d braucht je Kante genau
+// zwei Dreiecke über die Indizes – bitgleiche, getrennte Kopien sind dafür genau richtig. Der Netz-Schnitt
+// (netzEbenenSchnitt) nimmt das gespeicherte Netz unverändert, ohne neu zu schweißen.
 function eingang(o: NetzOperand): NetzDaten {
   const n = istEinheit(o.matrix) ? o.netz : transformieren(o.netz, o.matrix!);
   return aufbereiten(n.positionen, n.indizes).netz;

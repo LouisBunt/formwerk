@@ -11,6 +11,8 @@ import { type BooleanNetzArt, NetzFehler } from "./typen.ts";
 import { UMWANDELN_BEFEHL, umwandelnBefehl } from "../umwandeln/befehl.ts";
 import { inGefuehrt } from "../befehle/fassung.ts";
 import { tr } from "../sprache/sprache.ts";
+import { DRUCKFERTIG_BEFEHL, druckfertigBefehl } from "./druckfertig-befehl.ts";
+import { cosplayBefehleAnmelden } from "../cosplay/befehl.ts";
 
 // Werkstatt, Werkbank und Klassisch behalten ihre Wörter, „Geführt“ sagt „STL-Teil“ (befehle/fassung.ts). Die
 // Werkstatt-Texte stehen hier gesammelt – der Wächter für die Alltagssprache liest diese Konstante nicht. Die
@@ -145,6 +147,13 @@ export const NETZ_BEFEHLE: Befehl[] = [
     beschreibung: tr("Geschlossenen Netzkörper in einen echten Körper umwandeln: Ebenen, Zylinder (Bohrungen, Bolzen, Rundungen) Kegel (Fasen, Senkungen) und Tori (Rundungen an runden Kanten) werden erkannt, der Rest bleibt facettiert – danach gehen Push/Pull, Fasen und Bohrungen"),
     ausfuehren: umwandelnBefehl,
   },
+  // Rüstung druckfertig (Etappe 5): prüfen, Innenteile entfernen, verdicken, Wand messen
+  {
+    id: DRUCKFERTIG_BEFEHL, name: tr("Druckfertig machen"), leistenName: tr("Druck\u00adfertig"), gruppe: "koerper", typ: "werkzeug", kategorie: "netz", symbol: "▣", braucht: ["koerper"],
+    suchbegriffe: ["druckfertig", "verdicken", "wandstärke", "wandstaerke", "wand", "schale", "hohl", "rüstung", "ruestung", "fläche verdicken", "innenteile", "mindestwand", "thicken", "solidify", "shell", "wall thickness", "printable", "armor", "stl", "mesh"],
+    beschreibung: tr("Netzkörper (z. B. importiertes Rüstungsteil) druckfertig machen: prüfen, eingeschlossene Innenteile entfernen, zur Schale fester Wandstärke verdicken (offene Flächen beidseitig, geschlossene nach innen oder außen) und die Wand gegen eine Mindestwand messen"),
+    ausfuehren: druckfertigBefehl,
+  },
 ];
 
 let angemeldet = false;
@@ -152,4 +161,5 @@ export function netzBefehleAnmelden() {
   if (angemeldet) return;
   angemeldet = true;
   for (const b of NETZ_BEFEHLE) if (!befehl(b.id)) befehlAnmelden(b);
+  cosplayBefehleAnmelden(); // „An Gliederpuppe anpassen“ (Netzteil mit Skelett)
 }

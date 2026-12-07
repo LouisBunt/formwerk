@@ -12,6 +12,7 @@
 #include <gp_Vec.hxx>
 #include <map>
 #include <nlohmann/json.hpp>
+#include <set>
 #include <stdexcept>
 #include <vector>
 namespace fw {
@@ -50,7 +51,8 @@ public:
   // checked: der Aufrufer hat die Form (oder eine Form, die sie enthält) schon mit BRepCheck geprüft –
   // die Prüfung ist bei großen Körpern der teuerste Teil von add und wird dann nicht wiederholt.
   Id add(const TopoDS_Shape &shape, const std::vector<Source> &sources = {},
-         Json *history = nullptr, bool newLines = false, bool checked = false);
+         Json *history = nullptr, bool newLines = false, bool checked = false,
+         std::set<Id> *sharedReserved = nullptr);
   Json geometry(const std::string &art, const Json &data);
   Json inspect(const std::string &art, const Json &data);
   Json io(const std::string &art, const Json &data);

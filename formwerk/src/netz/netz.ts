@@ -51,7 +51,264 @@ export function laengenPruefen(positionen: ArrayLike<number>, indizes?: ArrayLik
 
 // Exakt verschweißen und aufräumen. Ohne `indizes` ist die Eingabe eine Dreieckssuppe (Punkte 3i, 3i+1, 3i+2).
 // Ergebnis: neue Arrays (die Eingabe bleibt unverändert), Punkte in Reihenfolge des ersten Auftretens.
-export function aufbereiten(positionen: ArrayLike<number>, indizes?: ArrayLike<number>): { netz: NetzDaten; aufbereitung: Aufbereitung } {
+// `schweissen: false` lässt gleiche Punkte getrennt (nach dem Auftrennen von Kanten, reparatur.ts) und räumt nur auf.
+//
+// Aufgetrennte Kanten bleiben getrennt: „Netz reparieren“ trennt Kanten mit mehr als zwei Dreiecken auf, indem es
+// Punkte verdoppelt (bitgleiche Kopien, reparatur.ts kantenAuftrennen). Jede spätere Verarbeitung (Anlegen, Boolean,
+// Netz-Schnitt, Zerleger, Umwandeln) ruft aufbereiten() mit Schweißen – das darf die Kopien nicht wieder
+// zusammenlegen. Die Unterscheidung ist rein topologisch: Entsteht beim Schweißen eine Kante mit mehr als zwei
+// Dreiecken, bleibt an ihren Punkten ein Eingabepunkt mit dichtem Fächer eigener Punkt – er gewinnt durch das
+// Schweißen nichts und könnte nur Mehrfachkanten anlegen. Punkte mit offenem Fächer (eine Kante am Punkt hat nicht
+// genau zwei Dreiecke, z. B. neben einem Restloch) werden je Paar zusammengelegt, nur solange dabei keine zwei
+// vollständigen Kanten aufeinanderfallen und kein offener Rand auf eine in der Eingabe vollständige Kante fällt
+// (getrenntHalten). Eine Dreieckssuppe (STL) hat keine Topologie und wird immer
+// voll verschweißt; ebenso ein Netz, bei dem das Schweißen keine Mehrfachkante anlegt (alles wie bisher). Doppelte
+// Schalen und gegensinnig doppelte Körper (ein ganzes Teil fällt verschweißt auf ein anderes) werden immer
+// verschweißt; zwei Körper, die sich nur flächig berühren, nicht. Liefert das Getrennthalten mehr Kantenmängel als
+// volles Schweißen, gilt volles Schweißen.
+// manifold-3d nimmt getrennte bitgleiche Punkte an: es baut die Halbkanten aus den Indizes, je Kante zwei Dreiecke.
+// (Eine verschweißte Mehrfachkante mit gleich vielen Dreiecken je Richtung trennt es übrigens selbst auf, lehnt sie
+// also nicht ab – sichtbar wurde die zurückgekehrte Kante im Bericht nach Anlegen, Kopie, Laden und Umwandeln.)
+export function aufbereiten(positionen: ArrayLike<number>, indizes?: ArrayLike<number>, o: { schweissen?: boolean } = {}): { netz: NetzDaten; aufbereitung: Aufbereitung } {
+  if (o.schweissen === false) return aufbereitenMit(positionen, indizes, "keins").ergebnis;
+  const voll = aufbereitenMit(positionen, indizes, null);
+  if (!indizes || voll.ergebnis.aufbereitung.verschweisst === 0) return voll.ergebnis;
+  const sperre = getrenntHalten(indizes, positionen.length / 3, voll.ergebnis.netz, voll.ausNr, voll.ueberlagert!);
+  if (!sperre) return voll.ergebnis;
+  const getrennt = aufbereitenMit(positionen, indizes, sperre).ergebnis;
+  // Sicherung: Getrennthalten darf nie mehr Kantenmängel liefern als volles Schweißen (dann alles wie bisher)
+  return kantenMaengel(getrennt.netz.indizes) > kantenMaengel(voll.ergebnis.netz.indizes) ? voll.ergebnis : getrennt;
+}
+
+// Dieselbe Regel für Wege mit eigenem Schweißen (analyse/netz.ts verschweissen: Export als 3MF/OBJ/PLY/AMF,
+// Geschlossenheit): je Eingabepunkt 1 = getrennt halten, null = alle verschweißen. Gleiche Lage heißt hier bitgleich –
+// wer auf einem Raster schweißt, legt die Punkte vorher auf den Vertreter ihrer Rasterzelle. Netze über den Grenzen
+// (oder ohne gültiges Dreieck) bekommen null: dort bleibt es beim vollen Schweißen.
+export function schweissSperre(positionen: ArrayLike<number>, indizes: ArrayLike<number>): Uint8Array | null {
+  try {
+    const voll = aufbereitenMit(positionen, indizes, null);
+    if (voll.ergebnis.aufbereitung.verschweisst === 0) return null;
+    const sperre = getrenntHalten(indizes, positionen.length / 3, voll.ergebnis.netz, voll.ausNr, voll.ueberlagert!);
+    if (!sperre) return null;
+    const getrennt = aufbereitenMit(positionen, indizes, sperre).ergebnis;
+    return kantenMaengel(getrennt.netz.indizes) > kantenMaengel(voll.ergebnis.netz.indizes) ? null : alsSperre(sperre, voll.ausNr);
+  } catch (f) {
+    if (f instanceof NetzFehler) return null;
+    throw f;
+  }
+}
+
+// Gruppen als 0/1 je Eingabepunkt: −1 bleibt 0 (verschweißen). Hat eine Lage keine normal geschweißten Punkte, wird
+// ihre größte Gruppe zu 0; alle anderen Gruppenpunkte werden eigene Punkte (feiner getrennt legt nie eine Mehrfachkante
+// an, kann aber eine offene Kante mehr lassen – mehr als eine schweißende Gruppe je Lage kennt der Raster-Weg nicht).
+function alsSperre(gruppe: Int32Array, ausNr: Int32Array): Uint8Array {
+  const n = gruppe.length, sperre = new Uint8Array(n), schweisst = new Map<number, number>(); // Lage → Gruppe mit 0
+  for (let i = 0; i < n; i++) if (gruppe[i] < 0 && ausNr[i] >= 0) schweisst.set(ausNr[i], -1);
+  const groesse = new Map<number, number>(); // Gruppe → Zahl ihrer Punkte
+  for (let i = 0; i < n; i++) if (gruppe[i] >= 0 && ausNr[i] >= 0) groesse.set(gruppe[i], (groesse.get(gruppe[i]) ?? 0) + 1);
+  for (let i = 0; i < n; i++) {
+    if (gruppe[i] < 0 || ausNr[i] < 0) continue;
+    const da = schweisst.get(ausNr[i]);
+    if (da === undefined || (da >= 0 && groesse.get(gruppe[i])! > groesse.get(da)!)) schweisst.set(ausNr[i], gruppe[i]);
+  }
+  for (let i = 0; i < n; i++) if (gruppe[i] >= 0 && ausNr[i] >= 0 && schweisst.get(ausNr[i]) !== gruppe[i]) sperre[i] = 1;
+  return sperre;
+}
+
+// Kanten mit nicht genau zwei Dreiecken (offen oder mehrfach)
+function kantenMaengel(indizes: Uint32Array): number {
+  const k = kantenTabelle(indizes);
+  let z = 0;
+  for (const h of k.belegt) if (k.anzahl[h] !== 2) z++;
+  return z;
+}
+
+// Gruppen der Eingabepunkte (null: alle verschweißen) – je Eingabepunkt −1 = normal verschweißen, sonst die kleinste
+// Nummer seiner Gruppe (eigene Nummer = eigener Punkt bzw. Vertreter). Nur Punkte, die nach dem vollen Schweißen
+// Endpunkt einer Kante mit mehr als zwei Dreiecken sind, bekommen eine Gruppe:
+// - Fächer in der Eingabe dicht: eigener Punkt – Schweißen gewinnt dort nichts und könnte nur Mehrfachkanten anlegen.
+// - Fächer offen (Kopie neben einem Restloch): je Paar entschieden. Die Kopien einer Lage werden der Reihe nach
+//   zusammengelegt, solange dabei keine zwei vollständigen Kanten (je zwei Dreiecke) aufeinanderfallen, kein offener
+//   Rand auf eine in der Eingabe vollständige Kante fällt und kein Dreieck entartet. Früher galt hier „offen = immer
+//   schweißen“ – an einem reparierten Körper mit Restlöchern kamen so aufgetrennte Kanten zurück. Nur offene Ränder
+//   ohne vollständige Kante (Suppe, Nah-Schweißen dreier Platten) dürfen weiter zu mehr als zwei Dreiecken
+//   zusammenfallen.
+// Ausgenommen sind Punkte von Dreiecken, die beim vollen Schweißen doppelt oder gegensinnig doppelt werden, wenn ihr
+// ganzes Teil (über gemeinsame Eingabepunkte zusammenhängend) so überlagert ist: Das ist eine doppelte Schale (eigene
+// Indizes, gleiche Lage) oder ein gegensinnig doppelter Körper – er gehört verschweißt, damit das Duplikat wegfällt
+// bzw. die Reparatur das Paar findet. Halb getrennt blieben dort sonst neue Mehrfachkanten zurück. Liegt dagegen nur
+// ein Stück eines Teils auf einem anderen (zwei Körper, die sich flächig berühren, von „Netz reparieren“ entlang der
+// Doppelwand aufgetrennt), gilt die Regel oben – sonst kamen am Spielkörper aus Probe 2 26 Mehrfachkanten zurück.
+function getrenntHalten(indizes: ArrayLike<number>, n: number, geschweisst: NetzDaten, ausNr: Int32Array, ueberlagert: Uint8Array): Int32Array | null {
+  const kg = kantenTabelle(geschweisst.indizes), punkte = geschweisst.positionen.length / 3;
+  let mehr: Uint8Array | null = null;
+  for (const h of kg.belegt)
+    if (kg.anzahl[h] > 2) {
+      mehr ??= new Uint8Array(punkte);
+      mehr[kg.a[h]] = mehr[kg.b[h]] = 1;
+    }
+  if (!mehr) return null;
+  // Eingabe-Topologie nach Punktnummern, nur gültige Dreiecke mit drei verschiedenen Nummern
+  const ix: number[] = [], dNr: number[] = [];
+  for (let d = 0; d + 2 < indizes.length; d += 3) {
+    const a = indizes[d], b = indizes[d + 1], c = indizes[d + 2];
+    if (![a, b, c].every((v) => Number.isInteger(v) && v >= 0 && v < n) || a === b || b === c || a === c) continue;
+    ix.push(a, b, c);
+    dNr.push(d / 3);
+  }
+  const ki = kantenTabelle(Uint32Array.from(ix));
+  const offen = new Uint8Array(n), benutzt = new Uint8Array(n);
+  for (const v of ix) benutzt[v] = 1;
+  for (const h of ki.belegt) if (ki.anzahl[h] !== 2) offen[ki.a[h]] = offen[ki.b[h]] = 1;
+  // Teile der Eingabe (über gemeinsame Punktnummern); ganz überlagert = jedes Dreieck des Teils liegt auf einem anderen
+  const teil = new Int32Array(n);
+  for (let i = 0; i < n; i++) teil[i] = i;
+  const teilVon = (i: number): number => {
+    while (teil[i] !== i) i = teil[i] = teil[teil[i]];
+    return i;
+  };
+  for (let k = 0; k < ix.length; k += 3) {
+    const a = teilVon(ix[k]), b = teilVon(ix[k + 1]), c = teilVon(ix[k + 2]);
+    teil[b] = a;
+    teil[teilVon(c)] = a;
+  }
+  // Überlagert zählt nur, wenn das Gegenstück zu einem anderen Teil gehört: Ein Lappen, der gegensinnig auf sich
+  // selbst liegt (zwei Dreiecke, Fläche ohne Dicke), ist keine doppelte Schale – Schweißen gewinnt dort nichts.
+  const lageSchluessel = (k: number) => [ausNr[ix[3 * k]], ausNr[ix[3 * k + 1]], ausNr[ix[3 * k + 2]]].sort((x, y) => x - y).join(",");
+  const teilJeLage = new Map<string, number>(); // sortierte Ergebnis-Punkte → Teil (−1: mehrere Teile)
+  for (let k = 0; k < dNr.length; k++) {
+    if (!ueberlagert[dNr[k]]) continue;
+    const s = lageSchluessel(k), tl = teilVon(ix[3 * k]), da = teilJeLage.get(s);
+    teilJeLage.set(s, da === undefined || da === tl ? tl : -1);
+  }
+  const fremd = (k: number) => !!ueberlagert[dNr[k]] && teilJeLage.get(lageSchluessel(k)) === -1;
+  const nichtGanz = new Uint8Array(n); // Wurzel eines Teils mit wenigstens einem nicht (fremd) überlagerten Dreieck
+  for (let k = 0; k < dNr.length; k++) if (!fremd(k)) nichtGanz[teilVon(ix[3 * k])] = 1;
+  const ausgenommen = new Uint8Array(n); // Punkt eines Dreiecks in einem ganz (fremd) überlagerten Teil
+  for (let k = 0; k < dNr.length; k++)
+    if (!nichtGanz[teilVon(ix[3 * k])]) ausgenommen[ix[3 * k]] = ausgenommen[ix[3 * k + 1]] = ausgenommen[ix[3 * k + 2]] = 1;
+  // Art je Eingabepunkt: 0 frei (normal schweißen), 1 eigener Punkt, 2 je Paar entscheiden
+  const art = new Uint8Array(n);
+  let gruppe: Int32Array | null = null, strittig = false;
+  for (let i = 0; i < n; i++)
+    if (benutzt[i] && !ausgenommen[i] && ausNr[i] >= 0 && mehr[ausNr[i]]) {
+      art[i] = offen[i] ? 2 : 1;
+      if (art[i] === 2) strittig = true;
+      else (gruppe ??= new Int32Array(n).fill(-1))[i] = i;
+    }
+  if (!strittig) return gruppe;
+  gruppe ??= new Int32Array(n).fill(-1);
+  // Lagen mit strittigen Punkten und ihre Eingabepunkte (in Eingabereihenfolge)
+  const lagen = new Map<number, number[]>();
+  for (let i = 0; i < n; i++) if (art[i] === 2) lagen.set(ausNr[i], []);
+  for (let i = 0; i < n; i++) if (ausNr[i] >= 0) lagen.get(ausNr[i])?.push(i);
+  // Vereinigungs-Suche über die Eingabepunkte; Wurzel = kleinste Nummer. Freie Punkte einer Lage sind von Anfang an
+  // eine Gruppe (so schweißt sie aufbereitenMit ohnehin), freie Punkte anderer Lagen zählen als ihre volle Lage.
+  const wurzel = new Int32Array(n);
+  for (let i = 0; i < n; i++) wurzel[i] = i;
+  const finden = (i: number): number => {
+    while (wurzel[i] !== i) i = wurzel[i] = wurzel[wurzel[i]];
+    return i;
+  };
+  const vertreterFrei = new Map<number, number>(); // Lage → erster freier Punkt
+  for (let i = 0; i < n; i++)
+    if (ausNr[i] >= 0 && art[i] === 0) {
+      const v = vertreterFrei.get(ausNr[i]);
+      if (v === undefined) vertreterFrei.set(ausNr[i], i);
+      else wurzel[i] = v;
+    }
+  // Dreiecke je Eingabepunkt (CSR)
+  const t = ix.length / 3, start = new Int32Array(n + 1), liste = new Int32Array(ix.length);
+  for (const v of ix) start[v + 1]++;
+  for (let i = 0; i < n; i++) start[i + 1] += start[i];
+  const pos = start.slice(0, n);
+  for (let d = 0; d < t; d++) for (let e = 0; e < 3; e++) liste[pos[ix[3 * d + e]]++] = d;
+  const mitglieder = new Map<number, number[]>();
+  const stempel = new Int32Array(t).fill(-1);
+  let runde = 0;
+  // Kanten einer Gruppe: Nachbar-Wurzel → Zahl der Dreiecke; dazu die Nachbarn, zu denen schon in der Eingabe eine
+  // vollständige Kante (zwei Dreiecke an denselben Punktnummern) führt
+  const kantenVon = (g: number): { zahl: Map<number, number>; voll: Set<number> } => {
+    const zahl = new Map<number, number>(), voll = new Set<number>();
+    runde++;
+    for (const m of mitglieder.get(g)!)
+      for (let k = start[m]; k < start[m + 1]; k++) {
+        const d = liste[k];
+        if (stempel[d] === runde) continue;
+        stempel[d] = runde;
+        for (let e = 0; e < 3; e++) {
+          const v = ix[3 * d + e], r = finden(v);
+          if (r === g) continue;
+          zahl.set(r, (zahl.get(r) ?? 0) + 1);
+          // nur Kanten, an denen ein Mitglied selbst beteiligt ist
+          for (let f = 0; f < 3; f++) {
+            const u = ix[3 * d + f];
+            if (u === v || finden(u) !== g) continue;
+            const h = ki.platz(u, v);
+            if (h >= 0 && ki.anzahl[h] === 2) voll.add(r);
+          }
+        }
+      }
+    return { zahl, voll };
+  };
+  for (const glieder of lagen.values()) {
+    const gruppen: number[] = []; // Wurzeln der Gruppen dieser Lage
+    const frei = vertreterFrei.get(ausNr[glieder[0]]);
+    if (frei !== undefined) {
+      mitglieder.set(frei, glieder.filter((i) => art[i] === 0));
+      gruppen.push(frei);
+    }
+    for (const i of glieder) {
+      if (art[i] !== 2) continue;
+      mitglieder.set(i, [i]);
+      const ei = kantenVon(i);
+      let ziel = -1;
+      for (const g of gruppen) {
+        if (ei.zahl.has(g)) continue; // gemeinsames Dreieck: entartete beim Schweißen
+        const eg = kantenVon(g);
+        let passt = true;
+        // Abgelehnt wird, was zwei schon vollständige Kanten (je zwei Dreiecke) aufeinanderlegt – das sind aufgetrennte
+        // Kanten – und ebenso ein offener Rand, der auf eine in der Eingabe vollständige Kante fiele (sonst entstünde
+        // dort eine Kante mit drei Dreiecken, z. B. Kopie neben einem Restloch). Offene Ränder ohne vollständige Kante
+        // (Dreieckssuppe, Nah-Schweißen dreier Platten) werden wie bisher verschweißt; die Reparatur paart solche
+        // Kanten danach nach dem Winkel.
+        for (const [r, z] of ei.zahl) {
+          const zg = eg.zahl.get(r) ?? 0;
+          if ((z >= 2 && zg >= 2) || (z + zg > 2 && (ei.voll.has(r) || eg.voll.has(r)))) {
+            passt = false;
+            break;
+          }
+        }
+        if (passt) {
+          ziel = g;
+          break;
+        }
+      }
+      if (ziel < 0) {
+        gruppen.push(i);
+        continue;
+      }
+      const neueWurzel = Math.min(ziel, i), alte = neueWurzel === ziel ? i : ziel;
+      wurzel[alte] = neueWurzel;
+      mitglieder.set(neueWurzel, [...mitglieder.get(alte)!, ...(mitglieder.get(neueWurzel) ?? [])]);
+      mitglieder.delete(alte);
+      gruppen[gruppen.indexOf(ziel)] = neueWurzel;
+    }
+    // Eintragen: die Gruppe mit den freien Punkten schweißt normal, die anderen über ihren Vertreter
+    for (const i of glieder) {
+      if (art[i] !== 2) continue;
+      const r = finden(i);
+      gruppe[i] = frei !== undefined && r === finden(frei) ? -1 : r;
+    }
+  }
+  return gruppe;
+}
+
+// sperre: null = alle bitgleichen Punkte verschweißen, "keins" = keinen, sonst je Eingabepunkt die Gruppe aus
+// getrenntHalten (−1 = normal verschweißen, eigene Nummer = eigener Punkt, kleinere Nummer = Punkt dieses Vertreters).
+// ausNr: Eingabepunkt → Punkt im Ergebnis (−1: entfallen). ueberlagert (nur mit indizes): je Eingabedreieck 1 = es
+// liegt verschweißt doppelt oder gegensinnig doppelt auf einem anderen.
+function aufbereitenMit(positionen: ArrayLike<number>, indizes: ArrayLike<number> | undefined, sperre: Int32Array | "keins" | null): { ergebnis: { netz: NetzDaten; aufbereitung: Aufbereitung }; ausNr: Int32Array; ueberlagert: Uint8Array | null } {
   laengenPruefen(positionen, indizes);
   const n = positionen.length / 3;
   // 1. Punkte: bitgleiche zusammenlegen, nicht endliche markieren (−1)
@@ -67,6 +324,19 @@ export function aufbereiten(positionen: ArrayLike<number>, indizes?: ArrayLike<n
       continue;
     }
     const bx = bits(x), by = bits(y), bz = bits(z);
+    const g = sperre === "keins" ? i : sperre ? sperre[i] : -1;
+    if (g >= 0 && g < i && karte[g] >= 0) {
+      karte[i] = karte[g];
+      verschweisst++;
+      continue;
+    }
+    if (g >= 0) {
+      posBits[3 * neu] = bx;
+      posBits[3 * neu + 1] = by;
+      posBits[3 * neu + 2] = bz;
+      karte[i] = neu++;
+      continue;
+    }
     let h = mischen(bx, by, bz) & maske;
     for (;;) {
       const j = tabelle[h];
@@ -92,6 +362,12 @@ export function aufbereiten(positionen: ArrayLike<number>, indizes?: ArrayLike<n
   let behalten = 0, nichtEndlich = 0, indexFehler = 0, degeneriert = 0, doppelt = 0, gegensinnig = 0;
   const dTab = new Int32Array(zweierPotenz(2 * t)).fill(-1);
   const dMaske = dTab.length - 1;
+  const ursprung = indizes ? new Int32Array(t) : null; // behaltenes Dreieck → Eingabedreieck
+  const ueberlagert = indizes ? new Uint8Array(t) : null;
+  const markieren = (d: number) => {
+    if (!indizes || !ueberlagert) return;
+    ueberlagert[d] = 1;
+  };
   for (let d = 0; d < t; d++) {
     let a: number, b: number, c: number;
     if (indizes) {
@@ -130,6 +406,10 @@ export function aufbereiten(positionen: ArrayLike<number>, indizes?: ArrayLike<n
       const p = ix[3 * j], q = ix[3 * j + 1], r = ix[3 * j + 2];
       if (Math.min(p, q, r) === s0 && Math.max(p, q, r) === s2 && p + q + r - s0 - s2 === s1) {
         // gleiche Windung, wenn (a b c) eine zyklische Verschiebung von (p q r) ist
+        if (ursprung) {
+          markieren(d);
+          markieren(ursprung[j]);
+        }
         if ((a === p && b === q && c === r) || (a === q && b === r && c === p) || (a === r && b === p && c === q)) {
           gleich = true;
           break;
@@ -144,6 +424,7 @@ export function aufbereiten(positionen: ArrayLike<number>, indizes?: ArrayLike<n
     }
     if (gegen) gegensinnig++; // bleibt drin (innere Doppelfläche) – die Reparatur entfernt das Paar
     dTab[h] = behalten;
+    if (ursprung) ursprung[behalten] = d;
     ix[3 * behalten] = a;
     ix[3 * behalten + 1] = b;
     ix[3 * behalten + 2] = c;
@@ -168,9 +449,15 @@ export function aufbereiten(positionen: ArrayLike<number>, indizes?: ArrayLike<n
     posAusBits[3 * w + 1] = posBits[3 * v + 1];
     posAusBits[3 * w + 2] = posBits[3 * v + 2];
   }
+  const ausNr = new Int32Array(n);
+  for (let i = 0; i < n; i++) ausNr[i] = karte[i] < 0 ? -1 : neuNr[karte[i]];
   return {
-    netz: { positionen: posAus, indizes: indizesAus },
-    aufbereitung: { verschweisst, nichtEndlich, indexFehler, degeneriert, doppelt, gegensinnig, losePunkte: neu - m },
+    ergebnis: {
+      netz: { positionen: posAus, indizes: indizesAus },
+      aufbereitung: { verschweisst, nichtEndlich, indexFehler, degeneriert, doppelt, gegensinnig, losePunkte: neu - m },
+    },
+    ausNr,
+    ueberlagert,
   };
 }
 

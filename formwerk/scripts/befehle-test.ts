@@ -434,6 +434,7 @@ test("Reiter: jedes Werkzeug und jeder Baustein der Leisten steht in genau einem
 // BEKANNT: Konflikte außerhalb des Rahmens, die noch offen sind (Text des erwarteten Fehlers).
 const BEKANNT: Record<string, RegExp> = {}; // (Export STL/STEP „s“ doppelt: behoben, STEP hat jetzt „p“)
 grundwerkzeugeAnmelden();
+(await import("../src/werkzeuge/formen.ts")).formenAnmelden();
 bohrungAnmelden();
 exportAnmelden();
 (await import("../src/werkzeuge/huellkoerper.ts")).huellkoerperAnmelden();

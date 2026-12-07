@@ -19,7 +19,7 @@ import { ausfuehrungSetzen, befehl, direktSetzen } from "../befehle/register.ts"
 import { Vorschau } from "../befehle/vorschau.ts";
 import { nachDuplizieren } from "../erzeuger/satz.ts";
 import { erzeugerAusfuehrung } from "../erzeuger/ablauf.ts";
-import { grundkoerperAnmelden, grundRahmen, KUGEL, KUGEL_BEFEHL, QUADER, QUADER_BEFEHL, ZYLINDER, ZYLINDER_BEFEHL } from "../erzeuger/grundkoerper.ts";
+import { grundkoerperAnmelden, grundRahmen, KUGEL, KUGEL_BEFEHL, MASS_MAX, QUADER, QUADER_BEFEHL, ZYLINDER, ZYLINDER_BEFEHL } from "../erzeuger/grundkoerper.ts";
 import type { BeliebigerErzeuger, Parameter } from "../erzeuger/typen.ts";
 import type { BooleanArt, Ebene, FlaechenInfo, Handle, KoerperErgebnis, Matrix4, TagHistorie, Vec3 } from "../kern2/protokoll.ts";
 import { anordnung } from "../app/ui/leisten.ts";
@@ -125,15 +125,23 @@ function rechteckAus(e: Ebene, a: Vec3, b: Vec3, bezug: Bezug): [Vec3, Vec3] {
   return [ausEbene(e, 2 * u - ub, 2 * v - vb), b];
 }
 
+export const massBegrenzen = (v: number, max = MASS_MAX): number => (v < 0 ? -Math.min(-v, max) : Math.min(v, max));
+
 // Zweite Ecke: Klick oder „Breite ⇥ Tiefe ⏎“ (Richtung folgt der letzten Mausbewegung; bei Mitte zentriert). Liefert
 // die beiden Gegenecken des Rechtecks in der Ebene. Ein Klick, der kein Rechteck ergibt (Doppelklick auf dieselbe Stelle),
 // zählt nicht: der Befehl sagt es und fragt weiter. `danach`: Felder, nach denen der Befehl gleich danach fragt (Quader:
 // Höhe) – „40 20 15“ füllt sie mit (k.frage mit `danach`). Der Zylinder kündigt nach dem Radius genauso die Höhe an („5 20“).
 export const GEGENECKE_DIESELBE = tr("Das war dieselbe Stelle wie die erste Ecke – klick die Gegenecke woanders hin oder tipp Breite und Tiefe");
 export const GEGENECKE_AUF_LINIE = tr("So wird das Rechteck nur ein Strich – klick die Gegenecke schräg daneben oder tipp Breite und Tiefe");
-async function zweiteEcke(k: Kontext, e: Ebene, a: Vec3, hinweis: string, zeigen: (l: Vec3[][]) => void, bezug?: BezugWahl, danach?: string[]): Promise<[Vec3, Vec3]> {
+async function zweiteEcke(k: Kontext, e: Ebene, a: Vec3, hinweis: string, zeigen: (l: Vec3[][]) => void, bezug?: BezugWahl, danach?: string[], maxMass?: number, formelnOut?: Record<string, string>): Promise<[Vec3, Vec3]> {
   let richtung: [number, number] = [1, 1];
   const art = () => bezug?.wert ?? "ecke";
+  const begrenzt = (b: Vec3): Vec3 => {
+    if (!maxMass) return b;
+    const [u0, v0] = aufEbene(e, a), [u1, v1] = aufEbene(e, b);
+    const grenze = art() === "mitte" ? maxMass / 2 : maxMass;
+    return ausEbene(e, u0 + massBegrenzen(u1 - u0, grenze), v0 + massBegrenzen(v1 - v0, grenze));
+  };
   const getippt = (w: readonly (number | null)[]): [Vec3, Vec3] => {
     const [u, v] = aufEbene(e, a);
     const breite = w[0] ?? 0, tiefe = w[1] ?? w[0] ?? 0; // nur eine Zahl → Quadrat
@@ -152,7 +160,7 @@ async function zweiteEcke(k: Kontext, e: Ebene, a: Vec3, hinweis: string, zeigen
       basisHilfslinien: false, // auf der Linie durch die erste Ecke hätte das Rechteck keine Fläche
       ...(bezug && { gruppen: [bezug.gruppe()] }),
       beiBewegung: (p) => {
-        const b = aufEbeneProjizieren(e, p.p);
+        const b = begrenzt(aufEbeneProjizieren(e, p.p));
         const [du, dv] = aufEbene(e, b).map((x, i) => x - aufEbene(e, a)[i]);
         richtung = [du < 0 ? -1 : 1, dv < 0 ? -1 : 1];
         zeichnen(rechteckAus(e, a, b, art()));
@@ -164,7 +172,7 @@ async function zweiteEcke(k: Kontext, e: Ebene, a: Vec3, hinweis: string, zeigen
       continue;
     }
     if (r.art === "punkt") {
-      const [p, q] = rechteckAus(e, a, aufEbeneProjizieren(e, r.punkt.p), art());
+      const [p, q] = rechteckAus(e, a, begrenzt(aufEbeneProjizieren(e, r.punkt.p)), art());
       const [u0, v0] = aufEbene(e, p), [u1, v1] = aufEbene(e, q);
       const [du, dv] = [Math.abs(u1 - u0) < 1e-6, Math.abs(v1 - v0) < 1e-6];
       if (du || dv) {
@@ -174,6 +182,11 @@ async function zweiteEcke(k: Kontext, e: Ebene, a: Vec3, hinweis: string, zeigen
       return [p, q];
     }
     if (r.art !== "werte") throw fehler(tr("Zweite Ecke fehlt"));
+    if (formelnOut && r.formeln) {
+      if (r.formeln[0]) formelnOut.breite = r.formeln[0];
+      if (r.formeln[1]) formelnOut.tiefe = r.formeln[1];
+      else if (r.werte[1] === undefined && r.formeln[0]) formelnOut.tiefe = r.formeln[0];
+    }
     return getippt(r.werte);
   }
 }
@@ -298,8 +311,14 @@ async function ersterPunkt(k: Kontext, e0: Ebene, hinweis: string, bezug?: Bezug
       return { p: aufEbeneProjizieren(ziel.ebene, p), e: zeichenEbeneSetzen(k, e0, ziel.ebene), ziel };
     }
     if (r.art !== "punkt") throw fehler(tr("Punkt fehlt"));
-    let e = await flaechenEbene(k, r.punkt.objekt, r.punkt.tag, r.punkt.p);
-    if (!e && k.quelle === "fern" && Math.abs(punkt(minus(r.punkt.p, e0.ursprung), einheit(e0.normale))) > 1e-6) e = await ebeneAmPunkt(k, e0, r.punkt.p);
+    const paramOhneAuf =
+      k.parameter !== undefined &&
+      typeof k.parameter === "object" &&
+      k.parameter !== null &&
+      (k.parameter as { auf?: unknown }).auf === undefined;
+    let e = paramOhneAuf ? null : await flaechenEbene(k, r.punkt.objekt, r.punkt.tag, r.punkt.p);
+    if (!e && !paramOhneAuf && k.quelle === "fern" && Math.abs(punkt(minus(r.punkt.p, e0.ursprung), einheit(e0.normale))) > 1e-6) e = await ebeneAmPunkt(k, e0, r.punkt.p);
+    if (!e && paramOhneAuf && Math.abs(punkt(minus(r.punkt.p, e0.ursprung), einheit(e0.normale))) > 1e-6) e = { ...e0, ursprung: r.punkt.p };
     e ??= e0;
     if (skizze) {
       // Skizze der Ebene: Bezug aus dem Treffer, Rahmen der Skizze; die Kern-Info des Körpers für das
@@ -442,24 +461,25 @@ async function polylinie(k: Kontext) {
 }
 
 // ── Körper ─────────────────────────────────────────────────────────────────
-async function hoeheFragen(k: Kontext, ursprung: Vec3, n: Vec3, vorschau: (h: number) => void, vorgabe?: number): Promise<number> {
+async function hoeheFragen(k: Kontext, ursprung: Vec3, n: Vec3, vorschau: (h: number) => void, vorgabe?: number, formelOut?: { formel?: string }): Promise<number> {
   const r = await k.frage({
     hinweis: tr("Höhe ziehen – oder Höhe tippen (negativ = in die andere Richtung)"),
     punkt: true,
     felder: [{ id: "Höhe", name: tr("Höhe"), einheit: "mm", wert: vorgabe }],
     fertigErlaubt: vorgabe !== undefined,
     achse: { ursprung, richtung: n },
-    beiBewegung: (p) => vorschau(punkt(minus(p.p, ursprung), n)),
+    beiBewegung: (p) => vorschau(massBegrenzen(punkt(minus(p.p, ursprung), n))),
     beiEingabe: (w) => w[0] !== null && w[0] !== 0 && vorschau(w[0]),
   });
-  const h = r.art === "punkt" ? punkt(minus(r.punkt.p, ursprung), n) : r.art === "werte" ? r.werte[0] : (vorgabe ?? 0);
+  if (formelOut && r.art === "werte" && r.formeln?.[0]) formelOut.formel = r.formeln[0];
+  const h = r.art === "punkt" ? massBegrenzen(punkt(minus(r.punkt.p, ursprung), n)) : r.art === "werte" ? r.werte[0] : (vorgabe ?? 0);
   if (!Number.isFinite(h) || Math.abs(h) < 1e-6) throw fehler(tr("Die Höhe darf nicht 0 sein"));
   return h;
 }
 
 // Grundkörper als Erzeuger übernehmen: Handle aus dem Bau des Erzeugers (lokal, Grundflächen-Mitte im Ursprung),
 // Platzierung = Rahmen der Zeichenebene am Anker
-async function grundkoerperUebernehmen(k: Kontext, def: BeliebigerErzeuger, p: Parameter, rahmen: Matrix4) {
+async function grundkoerperUebernehmen(k: Kontext, def: BeliebigerErzeuger, p: Parameter, rahmen: Matrix4, formeln?: Readonly<Record<string, string>>) {
   const plan = await def.plan(p);
   if (!plan.ok) throw fehler(plan.fehler);
   const wb = werkzeugbauFuer(k);
@@ -476,8 +496,9 @@ async function grundkoerperUebernehmen(k: Kontext, def: BeliebigerErzeuger, p: P
     throw e;
   }
   const z = k.zustand();
+  const formelEintraege = formeln && Object.keys(formeln).length > 0 ? { ...formeln } : undefined;
   // wie ein Neubau im Erzeuger-Ablauf: Bezugsrollen der Flächen mit (Ebenen und Merkmale folgen ihnen)
-  const o: Koerper = { ...koerperObjekt(z, handle, def.name, { art: def.art, version: def.version, parameter: { ...p }, ...(bezuege?.length && { bezugsFlaechen: bezuege }) }), platzierung: rahmen };
+  const o: Koerper = { ...koerperObjekt(z, handle, def.name, { art: def.art, version: def.version, parameter: { ...p }, ...(formelEintraege && { formeln: formelEintraege }), ...(bezuege?.length && { bezugsFlaechen: bezuege }) }), platzierung: rahmen };
   o.rollen = rollenLesen(o);
   const grundInfo = await k.kern.anfrage("info", { handle }, { signal: k.signal });
   if (def.art === "kugel") o.rollen.push({ name: "kugel", tags: grundInfo.flaechen.map((f) => f.tag) });
@@ -498,20 +519,24 @@ function grundBefehl(def: BeliebigerErzeuger, zeichnen: (k: Kontext) => Promise<
 async function quader(k: Kontext) {
   const zeigen = linienZeigen(k);
   const bezug = bezugWahl(k, QUADER_BEFEHL);
+  const formeln: Record<string, string> = {};
   const { p: a, e } = await ersterPunkt(k, konstruktionsEbene.peek(), tr("Erste Ecke der Grundfläche setzen"), bezug);
-  const [p, q] = await zweiteEcke(k, e, a, tr("Gegenecke setzen – oder Breite ⇥ Tiefe tippen"), zeigen, bezug, [tr("Höhe")]);
+  const [p, q] = await zweiteEcke(k, e, a, tr("Gegenecke setzen – oder Breite ⇥ Tiefe tippen"), zeigen, bezug, [tr("Höhe")], MASS_MAX, formeln);
   const ecken = rechteckEcken(e, p, q);
   const [u0, v0] = aufEbene(e, ecken[0]), [u1, v1] = aufEbene(e, ecken[2]);
   const breite = Math.abs(u1 - u0), tiefe = Math.abs(v1 - v0);
   if (breite < 1e-6 || tiefe < 1e-6) throw fehler(tr("Die Grundfläche hat keine Fläche"));
   const grund = [...ecken, ecken[0]];
   const mitte = mal(plus(ecken[0], ecken[2]), 0.5);
-  const hoehe = await hoeheFragen(k, mitte, e.normale, (h) => zeigen([grund, grund.map((x) => plus(x, mal(e.normale, h)))]));
-  await grundkoerperUebernehmen(k, QUADER as unknown as BeliebigerErzeuger, { breite, tiefe, hoehe: Math.abs(hoehe) }, grundRahmen(e, mitte, hoehe));
+  const hFormel: { formel?: string } = {};
+  const hoehe = await hoeheFragen(k, mitte, e.normale, (h) => zeigen([grund, grund.map((x) => plus(x, mal(e.normale, h)))]), undefined, hFormel);
+  if (hFormel.formel && hoehe > 0) formeln.hoehe = hFormel.formel;
+  await grundkoerperUebernehmen(k, QUADER as unknown as BeliebigerErzeuger, { breite, tiefe, hoehe: Math.abs(hoehe) }, grundRahmen(e, mitte, hoehe), formeln);
 }
 
 async function zylinder(k: Kontext) {
   const zeigen = linienZeigen(k);
+  const formeln: Record<string, string> = {};
   const { p: m, e } = await ersterPunkt(k, konstruktionsEbene.peek(), tr("Mittelpunkt der Grundfläche setzen"));
   const r = await k.frage({
     hinweis: tr("Radius ziehen – oder Radius tippen"),
@@ -520,18 +545,22 @@ async function zylinder(k: Kontext) {
     fertigErlaubt: false,
     basis: m,
     zeichenEbene: e,
-    beiBewegung: (p) => zeigen([kreisPunkte(e, m, laenge(minus(aufEbeneProjizieren(e, p.p), m)))]),
+    beiBewegung: (p) => zeigen([kreisPunkte(e, m, Math.min(MASS_MAX, laenge(minus(aufEbeneProjizieren(e, p.p), m))))]),
     beiEingabe: (w) => w[0] && w[0] > 0 && zeigen([kreisPunkte(e, m, w[0])]),
   }, { danach: [tr("Höhe")] }); // „5 20“: die Höhe gleich mit
-  const radius = r.art === "punkt" ? laenge(minus(aufEbeneProjizieren(e, r.punkt.p), m)) : r.art === "werte" ? r.werte[0] : 0;
+  if (r.art === "werte" && r.formeln?.[0]) formeln.radius = r.formeln[0];
+  const radius = r.art === "punkt" ? Math.min(MASS_MAX, laenge(minus(aufEbeneProjizieren(e, r.punkt.p), m))) : r.art === "werte" ? r.werte[0] : 0;
   if (!(radius > 1e-6)) throw fehler(tr("Der Radius muss größer als 0 sein"));
   const kreis = kreisPunkte(e, m, radius);
-  const hoehe = await hoeheFragen(k, m, e.normale, (h) => zeigen([kreis, kreis.map((p) => plus(p, mal(e.normale, h)))]));
-  await grundkoerperUebernehmen(k, ZYLINDER as unknown as BeliebigerErzeuger, { radius, hoehe: Math.abs(hoehe) }, grundRahmen(e, m, hoehe));
+  const hFormel: { formel?: string } = {};
+  const hoehe = await hoeheFragen(k, m, e.normale, (h) => zeigen([kreis, kreis.map((p) => plus(p, mal(e.normale, h)))]), undefined, hFormel);
+  if (hFormel.formel && hoehe > 0) formeln.hoehe = hFormel.formel;
+  await grundkoerperUebernehmen(k, ZYLINDER as unknown as BeliebigerErzeuger, { radius, hoehe: Math.abs(hoehe) }, grundRahmen(e, m, hoehe), formeln);
 }
 
 async function kugel(k: Kontext) {
   const zeigen = linienZeigen(k);
+  const formeln: Record<string, string> = {};
   const { p: m, e } = await ersterPunkt(k, konstruktionsEbene.peek(), tr("Mittelpunkt setzen"));
   const r = await k.frage({
     hinweis: tr("Radius ziehen – oder Radius tippen"),
@@ -540,11 +569,12 @@ async function kugel(k: Kontext) {
     fertigErlaubt: false,
     basis: m,
     zeichenEbene: e,
-    beiBewegung: (p) => zeigen([kreisPunkte(e, m, laenge(minus(aufEbeneProjizieren(e, p.p), m)))]),
+    beiBewegung: (p) => zeigen([kreisPunkte(e, m, Math.min(MASS_MAX, laenge(minus(aufEbeneProjizieren(e, p.p), m))))]),
   });
-  const radius = r.art === "punkt" ? laenge(minus(aufEbeneProjizieren(e, r.punkt.p), m)) : r.art === "werte" ? r.werte[0] : 0;
+  if (r.art === "werte" && r.formeln?.[0]) formeln.radius = r.formeln[0];
+  const radius = r.art === "punkt" ? Math.min(MASS_MAX, laenge(minus(aufEbeneProjizieren(e, r.punkt.p), m))) : r.art === "werte" ? r.werte[0] : 0;
   if (!(radius > 1e-6)) throw fehler(tr("Der Radius muss größer als 0 sein"));
-  await grundkoerperUebernehmen(k, KUGEL as unknown as BeliebigerErzeuger, { radius }, grundRahmen(e, m));
+  await grundkoerperUebernehmen(k, KUGEL as unknown as BeliebigerErzeuger, { radius }, grundRahmen(e, m), formeln);
 }
 
 // Boolean: erster gewählter Körper ist das Ziel, die übrigen die Werkzeuge. V/A/S wählt die Art,
@@ -708,6 +738,7 @@ async function hochziehen(k: Kontext) {
 interface KantenGriffParameter {
   objekt?: string;
   kanten?: number[];
+  flaeche?: number;
   griff?: boolean;
   zahl?: boolean;
   basis?: Vec3;
@@ -729,26 +760,53 @@ function kantenAuswahl(k: Kontext, p?: KantenGriffParameter): { objekt: Koerper;
   return { objekt: o, kanten: teile.filter((t) => t.objekt === id).map((t) => t.tag) };
 }
 
-const kantenName = (art: "rundung" | "fase", mass: number, n: number) => `${art === "rundung" ? tr("Rundung") : tr("Fase")} ${komma(String(Math.round(mass * 1000) / 1000))} mm${n > 1 ? tr` an ${n} Kanten` : ""}`;
+const kantenZahl = (v: number) => komma(String(Math.round(v * 1000) / 1000));
+const kantenName = (art: "rundung" | "fase", mass: number, n: number, extra: { radius2?: number; breite2?: number; winkel?: number } = {}) => {
+  const ende = n > 1 ? tr` an ${n} Kanten` : "";
+  if (art === "rundung") {
+    if (extra.radius2 && extra.radius2 > 0 && Math.abs(extra.radius2 - mass) > 1e-9)
+      return `${tr("Rundung")} ${kantenZahl(mass)}–${kantenZahl(extra.radius2)} mm${ende}`;
+    return `${tr("Rundung")} ${kantenZahl(mass)} mm${ende}`;
+  }
+  if (extra.winkel && extra.winkel > 0) return `${tr("Fase")} ${kantenZahl(mass)} mm × ${kantenZahl(extra.winkel)}°${ende}`;
+  if (extra.breite2 && extra.breite2 > 0 && Math.abs(extra.breite2 - mass) > 1e-9)
+    return `${tr("Fase")} ${kantenZahl(mass)} × ${kantenZahl(extra.breite2)} mm${ende}`;
+  return `${tr("Fase")} ${kantenZahl(mass)} mm${ende}`;
+};
 
 function kantenBefehl(start: "rundung" | "fase") {
   return async (k: Kontext) => {
     const p = (k.parameter ?? undefined) as KantenGriffParameter | undefined;
     const { objekt, kanten } = kantenAuswahl(k, p);
+    const bezugsFlaeche = p?.flaeche ?? k.zustand().auswahl.teile.find((t) => t.art === "flaeche" && t.objekt === objekt.id)?.tag;
     let art = start;
+    let radius2 = 0;
+    let breite2 = 0;
+    let winkel = 0;
     const name = () => (art === "rundung" ? tr("Radius") : tr("Breite"));
     // Maße gelten in Welt-mm (Zugweg, Raster, Feld, Schrittname); der Kern rechnet lokal – bei einem skalierten Körper
     // (nur gleichmäßig) also durch den Platzierungsmaßstab, wie Wand ziehen
     const skala = laenge([objekt.platzierung[0], objekt.platzierung[1], objekt.platzierung[2]]) || 1;
-    const rechnen = (m: number, a = art) =>
+    const rechnen = (m: number, a = art, r2 = radius2, b2 = breite2, w = winkel) =>
       a === "rundung"
-        ? k.kern.anfrage("rundung", { koerper: objekt.handle, kanten, radius: m / skala }, { signal: k.signal })
-        : k.kern.anfrage("fase", { koerper: objekt.handle, kanten, breite: m / skala }, { signal: k.signal });
-    // Vorschau je (Art, Maß): ein Wechsel C/B rechnet neu
+        ? k.kern.anfrage("rundung", { koerper: objekt.handle, kanten, radius: m / skala, ...(r2 > 0 && { radius2: r2 / skala }) }, { signal: k.signal })
+        : k.kern.anfrage(
+            "fase",
+            {
+              koerper: objekt.handle,
+              kanten,
+              breite: m / skala,
+              ...(b2 > 0 && { breite2: b2 / skala }),
+              ...(w > 0 && { winkel: w }),
+              ...((b2 > 0 || w > 0) && bezugsFlaeche !== undefined && { flaeche: bezugsFlaeche }),
+            },
+            { signal: k.signal },
+          );
+    // Vorschau je (Art, Maß, Zusatzwerte): ein Wechsel C/B oder Seitenfeld rechnet neu
     const v = new Vorschau<string, KoerperErgebnis>(
       async (schluessel) => {
-        const [a, m] = schluessel.split(":");
-        const r = await rechnen(Number(m), a as "rundung" | "fase");
+        const [a, m, r2, b2, w] = schluessel.split(":");
+        const r = await rechnen(Number(m), a as "rundung" | "fase", Number(r2), Number(b2), Number(w));
         k.belegen(r.koerper);
         return r;
       },
@@ -772,7 +830,7 @@ function kantenBefehl(start: "rundung" | "fase") {
       vorschauMatrix.value = null;
       zugAnzeige.value = null;
     });
-    const schluessel = (m: number) => `${art}:${m}`;
+    const schluessel = (m: number) => `${art}:${m}:${radius2}:${breite2}:${winkel}`;
     const setzen = (m: number) => m > 0 && v.setze(schluessel(m));
     const fertigMit = async (mass: number) => {
       if (!(mass > 0)) throw fehler(tr`${name()} muss größer als 0 sein`);
@@ -781,7 +839,12 @@ function kantenBefehl(start: "rundung" | "fase") {
       const fertig = v.passtZu(schluessel(mass)) ? v.uebernehmen()! : await rechnen(mass);
       // lokal gerechnet: Platzierung bleibt, Körper wird flach, Farben folgen der Historie
       const neu = geometrieErsetzen(k.zustand().szene, objekt.id, { handle: fertig.koerper, historien: [fertig.historie] });
-      uebernehmenMitHinweisen(k, kantenName(art, mass, kanten.length), { szene: neu.szene, auswahl: k.zustand().auswahl.teile.length ? k.zustand().auswahl : nurDiese([objekt.id]) }, neu.hinweise);
+      uebernehmenMitHinweisen(
+        k,
+        kantenName(art, mass, kanten.length, { radius2, breite2, winkel }),
+        { szene: neu.szene, auswahl: k.zustand().auswahl.teile.length ? k.zustand().auswahl : nurDiese([objekt.id]) },
+        neu.hinweise,
+      );
     };
 
     // Kantengriff: der Wert folgt der Maus entlang der Halbierenden, Loslassen übernimmt
@@ -841,16 +904,44 @@ function kantenBefehl(start: "rundung" | "fase") {
       }
     }
 
-    const vorgabe = 1;
-    v.setze(schluessel(vorgabe));
-    const r = await k.frage({
-      hinweis: tr`${name()} tippen und Enter – ${kanten.length} Kante${kanten.length === 1 ? "" : "n"} gewählt`,
-      punkt: false,
-      felder: [{ name: name(), einheit: "mm", wert: vorgabe }],
-      fertigErlaubt: true,
-      beiEingabe: (w) => w[0] && w[0] > 0 && v.setze(schluessel(w[0])),
-    });
-    await fertigMit(r.art === "werte" ? r.werte[0] : vorgabe);
+    let aktuell = 1;
+    v.setze(schluessel(aktuell));
+    for (;;) {
+      const seitenFelder =
+        art === "rundung"
+          ? [{ id: "radius2", name: tr("Endradius"), einheit: "mm" as const, wert: radius2, min: 0, ort: "seite" as const, abschnitt: tr("Variabel") }]
+          : [
+              { id: "breite2", name: tr("2. Breite"), einheit: "mm" as const, wert: breite2, min: 0, ort: "seite" as const, abschnitt: tr("Asymmetrisch") },
+              { id: "winkel", name: tr("Winkel"), einheit: "°" as const, wert: winkel, min: 0, max: 89.9, ort: "seite" as const, abschnitt: tr("Asymmetrisch") },
+            ];
+      const r = await k.frage({
+        hinweis: tr`${name()} tippen und Enter – ${kanten.length} Kante${kanten.length === 1 ? "" : "n"} gewählt`,
+        punkt: false,
+        felder: [{ name: name(), einheit: "mm", wert: aktuell }, ...seitenFelder],
+        fertigErlaubt: true,
+        beiEingabe: (w) => {
+          if (w[0] && w[0] > 0) {
+            aktuell = w[0];
+            v.setze(schluessel(aktuell));
+          }
+        },
+      });
+      if (r.art === "feld") {
+        const val = Number(r.wert);
+        if (r.feld === "radius2" && Number.isFinite(val) && val >= 0) radius2 = val;
+        else if (r.feld === "breite2" && Number.isFinite(val) && val >= 0) {
+          breite2 = val;
+          if (breite2 > 0) winkel = 0;
+        } else if (r.feld === "winkel" && Number.isFinite(val) && val >= 0 && val < 90) {
+          winkel = val;
+          if (winkel > 0) breite2 = 0;
+        }
+        v.setze(schluessel(aktuell));
+        continue;
+      }
+      await fertigMit(r.art === "werte" ? r.werte[0] : aktuell);
+      return;
+    }
   };
 }
 

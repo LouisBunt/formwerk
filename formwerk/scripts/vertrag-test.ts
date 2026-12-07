@@ -260,6 +260,32 @@ await test("Eingabefehler und unbekannte Handles", async () => {
   }
 });
 
+await test("Loft: elliptischer Zylinder exakt, Kegelstumpf (ruled), Rumpf ohne und mit Glättung, Spline, Fehler", async () => {
+  type V = [number, number, number];
+  const e = (z: number, a: number, b: number, normale: V = [0, 0, 1], xAchse: V = [1, 0, 0]) => ({ art: "ellipse" as const, mitte: [0, 0, z] as V, normale, xAchse, a, b });
+  const zyl = await k.anfrage("loft", { querschnitte: [e(0, 20, 10), e(50, 20, 10)] });
+  assert.ok(nahe(await volumen(zyl.koerper), Math.PI * 20 * 10 * 50, 1e-6), "Ellipsenzylinder π·a·b·h");
+  const stumpf = await k.anfrage("loft", { querschnitte: [e(0, 30, 20), e(40, 15, 10)], ruled: true });
+  const A1 = Math.PI * 600, A2 = Math.PI * 150;
+  assert.ok(nahe(await volumen(stumpf.koerper), (40 / 3) * (A1 + A2 + Math.sqrt(A1 * A2)), 1e-6), "Ellipsen-Kegelstumpf");
+  const rumpf = await k.anfrage("loft", { querschnitte: [e(0, 160, 110), e(200, 140, 90), e(400, 170, 100), e(520, 60, 55)] });
+  const ir = await k.anfrage("info", { handle: rumpf.koerper });
+  assert.ok(ir.gueltig && ir.volumen > 0, "glatter Rumpf gültig");
+  // Beide Kerne rechnen gleich (Cloud-Vergleich 57 Fälle ≤ 3,2e-7): Sollwert aus dem WASM-Kern
+  // Ohne Glättung interpoliert ThruSections in beiden Kernen gleich (Sollwert aus dem WASM-Kern, 1e-6)
+  assert.ok(nahe(ir.volumen, 22158504.7388, 1e-6), `Rumpfvolumen ${ir.volumen}`);
+  // Mit Glättung (Näherung) hängt das Ergebnis von der OpenCascade-Fassung ab: gemessen 7,3e-5 zwischen fwkern 7.9 und WASM
+  const geglaettet = await k.anfrage("loft", { querschnitte: [e(0, 160, 110), e(200, 140, 90), e(400, 170, 100), e(520, 60, 55)], glaetten: true });
+  assert.ok(nahe(await volumen(geglaettet.koerper), 22406446.49, 2e-4), "geglätteter Rumpf");
+  const spline = await k.anfrage("loft", {
+    querschnitte: [0, 30].map((z) => ({ art: "spline" as const, punkte: [0, 1, 2, 3, 4, 5].map((i) => [10 * Math.cos((i * Math.PI) / 3), 10 * Math.sin((i * Math.PI) / 3), z] as V) })),
+  });
+  assert.ok((await k.anfrage("info", { handle: spline.koerper })).gueltig, "Spline-Loft gültig");
+  await wirft(k.anfrage("loft", { querschnitte: [e(0, 20, 10)] }), "ungueltige_eingabe");
+  await wirft(k.anfrage("loft", { querschnitte: [e(0, 20, 10), e(10, -1, 10)] }), "ungueltige_eingabe");
+  await wirft(k.anfrage("loft", { querschnitte: [e(0, 20, 10), e(10, 20, 10)], solid: "ja" as unknown as boolean }), "ungueltige_eingabe");
+});
+
 await test("Regionen: Rechteck → 1, zwei überlappende Kreise → 3, Linie quer durchs Rechteck → 2", async () => {
   const r1 = await k.anfrage("regionen", { ebene: BETT, kurven: [await rechteck(0, 0, 40, 20)] });
   assert.equal(r1.regionen.length, 1);
@@ -3438,6 +3464,253 @@ if (kernArt === "nativ" && !ueberPort)
       assert.doesNotMatch(r.fehler, /terminate called|Napi::Error/);
     }
   });
+
+// ── Etappe 1b: Teilen (Körper an Ebene) & Sweep (Profil entlang Pfad) ───────────────────────────────────────────
+
+await test("Teilen: Quader 20×20×20 an Z = 8, Diagonalschnitt, U-Körper (3 Teile), disjunkte Tags & Fehlerfälle", async () => {
+  const box = await quader([0, 0, 0], [20, 20, 20]);
+  const infoVor = await k.anfrage("info", { handle: box });
+  const bodenTag = infoVor.flaechen.find((f) => f.typ === "eben" && Math.abs(f.mitte[2]) < 1e-6)!.tag;
+  const deckelTag = infoVor.flaechen.find((f) => f.typ === "eben" && Math.abs(f.mitte[2] - 20) < 1e-6)!.tag;
+
+  // 1. Horizontaler Schnitt an Z = 8
+  const r1 = await k.anfrage("teilen", { koerper: box, ebene: { punkt: [0, 0, 8], normale: [0, 0, 1] } });
+  assert.deepEqual(r1.seiten, ["unten", "oben"]);
+  assert.equal(r1.koerper.length, 2);
+  assert.equal(r1.historien.length, 2);
+  const i0 = await k.anfrage("info", { handle: r1.koerper[0] });
+  const i1 = await k.anfrage("info", { handle: r1.koerper[1] });
+  assert.ok(i0.gueltig && i1.gueltig, "beide Teile gültig");
+  assert.ok(nahe(i0.volumen, 3200, 1e-6), `unten V = ${i0.volumen}`);
+  assert.ok(nahe(i1.volumen, 4800, 1e-6), `oben V = ${i1.volumen}`);
+  assert.ok(nahe(i0.min[2], 0, 1e-6) && nahe(i0.max[2], 8, 1e-6), `unten Z ${i0.min[2]}..${i0.max[2]}`);
+  assert.ok(nahe(i1.min[2], 8, 1e-6) && nahe(i1.max[2], 20, 1e-6), `oben Z ${i1.min[2]}..${i1.max[2]}`);
+  // Ungeteilte Boden-/Deckel-Tags erhalten, gesamte Tag-Mengen disjunkt
+  assert.ok(i0.flaechen.some((f) => f.tag === bodenTag), "Boden-Tag in unten erhalten");
+  assert.ok(i1.flaechen.some((f) => f.tag === deckelTag), "Deckel-Tag in oben erhalten");
+  const tags0 = new Set([...i0.flaechen.map((f) => f.tag), ...i0.kanten.map((e) => e.tag)]);
+  const tags1 = new Set([...i1.flaechen.map((f) => f.tag), ...i1.kanten.map((e) => e.tag)]);
+  for (const t of tags0) assert.ok(!tags1.has(t), `Tag ${t} kommt in beiden Teilen vor`);
+  // Wieder vereinen stellt Originalvolumen exakt her
+  const wieder = await k.anfrage("boolean", { art: "vereinen", ziel: r1.koerper[0], werkzeuge: [r1.koerper[1]] });
+  assert.ok(nahe(await volumen(wieder.koerper), 8000, 1e-6), "Wiedervereinen ergibt 8000");
+
+  // 2. Diagonalschnitt durch (10,10,10) mit Normale [1, 0, 1]
+  const diag = await k.anfrage("teilen", { koerper: box, ebene: { punkt: [10, 10, 10], normale: [1, 0, 1] } });
+  assert.deepEqual(diag.seiten, ["unten", "oben"]);
+  assert.ok(nahe(await volumen(diag.koerper[0]), 4000, 1e-6) && nahe(await volumen(diag.koerper[1]), 4000, 1e-6), "Diagonalschnitt 4000/4000");
+
+  // 3. U-Körper → 3 getrennte Körper (1× unten, 2× oben) in deterministischer Reihenfolge
+  const nut = await quader([6, -1, 10], [8, 22, 12]);
+  const uKoerper = (await k.anfrage("boolean", { art: "abziehen", ziel: box, werkzeuge: [nut] })).koerper;
+  const uSplit = await k.anfrage("teilen", { koerper: uKoerper, ebene: { punkt: [0, 0, 14], normale: [0, 0, 1] } });
+  assert.deepEqual(uSplit.seiten, ["unten", "oben", "oben"]);
+  assert.equal(uSplit.koerper.length, 3);
+  const iu0 = await k.anfrage("info", { handle: uSplit.koerper[0] });
+  const iu1 = await k.anfrage("info", { handle: uSplit.koerper[1] });
+  const iu2 = await k.anfrage("info", { handle: uSplit.koerper[2] });
+  assert.ok(iu1.min[0] < iu2.min[0], "Schenkel nach X aufsteigend sortiert");
+  assert.ok(nahe(iu0.volumen + iu1.volumen + iu2.volumen, await volumen(uKoerper), 1e-6), "Volumensumme U-Körper");
+
+  // 4. Fehlerfälle
+  await assert.rejects(() => k.anfrage("teilen", { koerper: box, ebene: { punkt: [0, 0, 50], normale: [0, 0, 1] } }), (e: { code?: string }) => e.code === "ungueltige_eingabe");
+  await assert.rejects(() => k.anfrage("teilen", { koerper: box, ebene: { punkt: [0, 0, 20], normale: [0, 0, 1] } }), (e: { code?: string }) => e.code === "ungueltige_eingabe");
+  await assert.rejects(() => k.anfrage("teilen", { koerper: box, ebene: { punkt: [0, 0, 8], normale: [0, 0, 0] } }), (e: { code?: string }) => e.code === "ungueltige_eingabe");
+  await assert.rejects(() => k.anfrage("teilen", { koerper: 999999, ebene: { punkt: [0, 0, 8], normale: [0, 0, 1] } }), (e: { code?: string }) => e.code === "nicht_gefunden");
+});
+
+await test("Sweep: Strecke, 90°-Bogen, Volltorus, L-Polylinie (eckig/rund), Mehrkurven-Pfad, Hohlprofil & Fehlerfälle", async () => {
+  const kr = async (mitte: Vec3, normale: Vec3, radius: number) => (await k.anfrage("kurve", { def: { art: "kreis", mitte, normale, radius } })).kurve;
+  const lin = async (a: Vec3, b: Vec3) => (await k.anfrage("kurve", { def: { art: "linie", a, b } })).kurve;
+  const bog = async (a: Vec3, m: Vec3, b: Vec3) => (await k.anfrage("kurve", { def: { art: "bogen3", a, m, b } })).kurve;
+
+  // 1. Kreis r=2 entlang Strecke 30 mm → Zylinder V = 120π
+  const prof0 = await kr([0, 0, 0], [0, 0, 1], 2);
+  const pfad30 = await lin([0, 0, 0], [0, 0, 30]);
+  const s1 = await k.anfrage("sweep", { profil: prof0, pfad: pfad30 });
+  const i1 = await k.anfrage("info", { handle: s1.koerper });
+  assert.ok(i1.gueltig && nahe(i1.volumen, Math.PI * 4 * 30, 1e-6), `Zylinder-Sweep V = ${i1.volumen}`);
+  assert.ok(s1.historie.erzeugtAus.length >= 1, "Mantelfläche in erzeugtAus");
+
+  // 2. Kreis r=2 entlang 90°-Bogen R=20 → Vierteltorus V = 40π²
+  const profT = await kr([20, 0, 0], [0, 1, 0], 2);
+  const bogen90 = await bog([20, 0, 0], [20 * Math.SQRT1_2, 20 * Math.SQRT1_2, 0], [0, 20, 0]);
+  const s2 = await k.anfrage("sweep", { profil: profT, pfad: bogen90 });
+  const i2 = await k.anfrage("info", { handle: s2.koerper });
+  assert.ok(i2.gueltig && nahe(i2.volumen, 40 * Math.PI * Math.PI, 1e-6), `Vierteltorus V = ${i2.volumen}`);
+
+  // 3. Kreis r=2 entlang Vollkreis R=20 → Volltorus V = 160π²
+  const vollkreis = await kr([0, 0, 0], [0, 0, 1], 20);
+  const s3 = await k.anfrage("sweep", { profil: profT, pfad: vollkreis });
+  const i3 = await k.anfrage("info", { handle: s3.koerper });
+  assert.ok(i3.gueltig && nahe(i3.volumen, 160 * Math.PI * Math.PI, 1e-6), `Volltorus V = ${i3.volumen}`);
+
+  // 4. Kreis r=2 entlang L-Polylinie [0,0,0]→[0,0,20]→[20,0,20]: eckig (Gehrung) vs. rund
+  const polyL = (await k.anfrage("kurve", { def: { art: "polylinie", punkte: [[0, 0, 0], [0, 0, 20], [20, 0, 20]], geschlossen: false } })).kurve;
+  const sEckig = await k.anfrage("sweep", { profil: prof0, pfad: polyL, ecken: "eckig" });
+  const sRund = await k.anfrage("sweep", { profil: prof0, pfad: polyL, ecken: "rund" });
+  const iEck = await k.anfrage("info", { handle: sEckig.koerper });
+  const iRnd = await k.anfrage("info", { handle: sRund.koerper });
+  assert.ok(iEck.gueltig && nahe(iEck.volumen, 160 * Math.PI, 1e-6), `L-Sweep eckig V = ${iEck.volumen}`);
+  assert.ok(iRnd.gueltig && iRnd.volumen < iEck.volumen && iRnd.volumen > 150 * Math.PI, `L-Sweep rund V = ${iRnd.volumen}`);
+
+  // 5. Mehrkurven-Pfad: Strecke [0,0,0]→[0,0,20] + 90°-Bogen nach [10,0,30] (R=10) → V = 80π + 20π²
+  const l20 = await lin([0, 0, 0], [0, 0, 20]);
+  const b10 = await bog([0, 0, 20], [10 - 10 * Math.SQRT1_2, 0, 20 + 10 * Math.SQRT1_2], [10, 0, 30]);
+  const sMulti = await k.anfrage("sweep", { profil: prof0, pfad: l20, pfadKurven: [b10] });
+  const iMulti = await k.anfrage("info", { handle: sMulti.koerper });
+  assert.ok(iMulti.gueltig && nahe(iMulti.volumen, 80 * Math.PI + 20 * Math.PI * Math.PI, 1e-6), `Mehrkurven-Sweep V = ${iMulti.volumen}`);
+
+  // 6. Hohlring-Region (R=4, r=2) entlang 25 mm → Rohr V = 300π
+  const kAussen = await kr([0, 0, 0], [0, 0, 1], 4);
+  const kInnen = await kr([0, 0, 0], [0, 0, 1], 2);
+  const regs = (await k.anfrage("regionen", { ebene: { ursprung: [0, 0, 0], normale: [0, 0, 1], xRichtung: [1, 0, 0] }, kurven: [kAussen, kInnen] })).regionen;
+  let ringReg: Handle | undefined;
+  for (const rh of regs) {
+    const ri = await k.anfrage("info", { handle: rh });
+    if (nahe(ri.flaeche, Math.PI * (16 - 4), 1e-4)) ringReg = rh;
+  }
+  assert.ok(ringReg, "Hohlring-Region gefunden");
+  const pfad25 = await lin([0, 0, 0], [0, 0, 25]);
+  const sHohl = await k.anfrage("sweep", { profil: ringReg!, pfad: pfad25 });
+  const iHohl = await k.anfrage("info", { handle: sHohl.koerper });
+  assert.ok(iHohl.gueltig && nahe(iHohl.volumen, Math.PI * 12 * 25, 1e-5), `Hohlrohr V = ${iHohl.volumen}`);
+
+  // 7. Fehlerfälle: koplanar (V=0), zu eng gekrümmt (r=6 auf R=3), offenes Profil, Solid als Pfad
+  const pfadXY = await lin([0, 0, 0], [20, 0, 0]);
+  await assert.rejects(() => k.anfrage("sweep", { profil: prof0, pfad: pfadXY }), (e: { code?: string }) => e.code === "geometrie_fehlgeschlagen");
+  const profEng = await kr([3, 0, 0], [0, 1, 0], 6);
+  const bogenEng = await bog([3, 0, 0], [3 * Math.SQRT1_2, 3 * Math.SQRT1_2, 0], [0, 3, 0]);
+  await assert.rejects(() => k.anfrage("sweep", { profil: profEng, pfad: bogenEng }), (e: { code?: string }) => e.code === "geometrie_fehlgeschlagen");
+  await assert.rejects(() => k.anfrage("sweep", { profil: pfad30, pfad: pfad25 }), (e: { code?: string }) => e.code === "ungueltige_eingabe");
+  const box = await quader([0, 0, 0], [10, 10, 10]);
+  await assert.rejects(() => k.anfrage("sweep", { profil: prof0, pfad: box }), (e: { code?: string }) => e.code === "ungueltige_eingabe");
+});
+
+await test("entformen: Quader 20×10×15 mit 4 Seitenwänden um 5° geneigt → analytisches Volumen + Historie + Fehlerfälle", async () => {
+  const q = await quader([0, 0, 0], [20, 10, 15]);
+  const info0 = await k.anfrage("info", { handle: q });
+  const seiten = info0.flaechen.filter((f) => f.typ === "eben" && f.ebene && Math.abs(f.ebene.normale[2]) < 0.1).map((f) => f.tag);
+  assert.equal(seiten.length, 4, "4 Seitenwände gefunden");
+  const erg = await k.anfrage("entformen", {
+    koerper: q,
+    flaechen: seiten,
+    richtung: [0, 0, 1],
+    ebene: { punkt: [0, 0, 0], normale: [0, 0, 1] },
+    winkel: 5,
+  });
+  const info1 = await k.anfrage("info", { handle: erg.koerper });
+  const t = Math.tan((5 * Math.PI) / 180);
+  // ∫_0^15 (20 - 2tz)(10 - 2tz) dz = 3000 - 30·t·225 + (4/3)·t²·3375
+  const soll = 3000 - 30 * t * 225 + (4 / 3) * t * t * 3375;
+  assert.ok(info1.gueltig && info1.koerper === 1, "gültiger Volumenkörper");
+  assert.ok(nahe(info1.volumen, soll, 1e-6), `Volumen ${info1.volumen} vs ${soll}`);
+  assert.ok(Object.keys(erg.historie.abbildung).length >= 6, "Tag-Historie gefüllt");
+
+  // Fehlerfälle: Winkel 0, Winkel > 85, leere Flächenliste
+  await assert.rejects(() => k.anfrage("entformen", { koerper: q, flaechen: seiten, richtung: [0, 0, 1], ebene: { punkt: [0, 0, 0], normale: [0, 0, 1] }, winkel: 0 }), (e: { code?: string }) => e.code === "ungueltige_eingabe");
+  await assert.rejects(() => k.anfrage("entformen", { koerper: q, flaechen: [], richtung: [0, 0, 1], ebene: { punkt: [0, 0, 0], normale: [0, 0, 1] }, winkel: 5 }), (e: { code?: string }) => e.code === "ungueltige_eingabe");
+});
+
+await test("projektion2d: Quader 20×10×15 mit Durchgangsloch → sichtbare Kontur + verdeckte Lochkanten in Vorne-Ansicht", async () => {
+  const q = await quader([0, 0, 0], [20, 10, 15]);
+  const loch = (await k.anfrage("primitiv", { def: { art: "zylinder", basis: [10, 5, -1], achse: [0, 0, 1], radius: 3, hoehe: 17 } })).koerper;
+  const platte = (await k.anfrage("boolean", { art: "abziehen", ziel: q, werkzeuge: [loch] })).koerper;
+  const p = await k.anfrage("projektion2d", {
+    handles: [platte],
+    richtung: [0, -1, 0],
+    oben: [0, 0, 1],
+    verdeckt: true,
+  });
+  assert.ok(p.sichtbar.length >= 4, `sichtbare Linien: ${p.sichtbar.length}`);
+  assert.ok(p.verdeckt.length >= 2, `verdeckte Lochkanten erwartet: ${p.verdeckt.length}`);
+  const alleX = p.sichtbar.flatMap((l) => l.map((pt) => pt[0]));
+  const alleY = p.sichtbar.flatMap((l) => l.map((pt) => pt[1]));
+  assert.ok(nahe(Math.min(...alleX), 0, 1e-4) && nahe(Math.max(...alleX), 20, 1e-4), "X-Spanne 0..20");
+  assert.ok(nahe(Math.min(...alleY), 0, 1e-4) && nahe(Math.max(...alleY), 15, 1e-4), "Y-Spanne 0..15");
+});
+
+await test("gewinde: Außen-M8×1,25 (10 mm), Innen-M8 in Quader, Linksgewinde + Spiel → gültiges Volumen & Hülle", async () => {
+  const aussen = await k.anfrage("gewinde", {
+    art: "aussen",
+    basis: [0, 0, 0],
+    achse: [0, 0, 1],
+    durchmesser: 8,
+    steigung: 1.25,
+    laenge: 10,
+  });
+  const ia = await k.anfrage("info", { handle: aussen.koerper });
+  assert.ok(ia.gueltig && ia.koerper === 1, "Außen-M8 ist gültiger Volumenkörper");
+  // Volumen zwischen Kernzylinder (r=3.323 → 347 mm³) und Vollzylinder (r=4 → 502.6 mm³)
+  assert.ok(ia.volumen > 360 && ia.volumen < 490, `Außen-M8 Volumen plausibel: ${ia.volumen}`);
+  assert.ok(nahe(ia.min[2], 0, 1e-3) && nahe(ia.max[2], 10, 1e-3), `Z-Hülle 0..10: ${ia.min[2]}..${ia.max[2]}`);
+  assert.ok(nahe(ia.max[0] - ia.min[0], 8, 5e-2), `X-Durchmesser ~8: ${ia.max[0] - ia.min[0]}`);
+
+  // Innengewinde M8 in Quader 20×20×10 geschnitten
+  const q = await quader([-10, -10, 0], [20, 20, 10]);
+  const mutter = await k.anfrage("gewinde", {
+    art: "innen",
+    basis: [0, 0, 0],
+    achse: [0, 0, 1],
+    durchmesser: 8,
+    steigung: 1.25,
+    laenge: 10,
+    spiel: 0.15,
+    links: true,
+    koerper: q,
+  });
+  const im = await k.anfrage("info", { handle: mutter.koerper });
+  assert.ok(im.gueltig && im.koerper === 1, "Innengewinde-Mutter ist gültiger Volumenkörper");
+  assert.ok(im.volumen > 3450 && im.volumen < 3650, `Mutter-Volumen plausibel: ${im.volumen}`);
+
+  // Fehlerfälle
+  await assert.rejects(() => k.anfrage("gewinde", { art: "aussen", basis: [0, 0, 0], achse: [0, 0, 1], durchmesser: 8, steigung: 5, laenge: 10 }), (e: { code?: string }) => e.code === "ungueltige_eingabe");
+  await assert.rejects(() => k.anfrage("gewinde", { art: "aussen", basis: [0, 0, 0], achse: [0, 0, 0], durchmesser: 8, steigung: 1.25, laenge: 10 }), (e: { code?: string }) => e.code === "ungueltige_eingabe");
+});
+
+await test("variable Rundung (radius2) & asymmetrische/Winkel-Fase (breite2, winkel, flaeche): analytisches Volumen & Fehlerfälle", async () => {
+  const q = await quader([0, 0, 0], [20, 10, 10]);
+  const iq = await k.anfrage("info", { handle: q });
+  const deckel = iq.flaechen.find((f) => f.typ === "eben" && f.ebene && f.ebene.normale[2] > 0.99 && Math.abs(f.mitte[2] - 10) < 1e-4);
+  const boden = iq.flaechen.find((f) => f.typ === "eben" && f.ebene && f.ebene.normale[2] < -0.99 && Math.abs(f.mitte[2]) < 1e-4);
+  assert.ok(deckel && boden, "Deckel- und Bodenfläche gefunden");
+  // Kante oben rechts (x = 20, z = 10, y ∈ [0, 10], Länge L = 10)
+  const kante = iq.kanten.find((e) => Math.abs(e.mitte[0] - 20) < 1e-4 && Math.abs(e.mitte[2] - 10) < 1e-4 && Math.abs(e.laenge - 10) < 1e-4);
+  assert.ok(kante, "Obere Kante L=10 gefunden");
+
+  // 1. Variable Rundung R1 = 1 → R2 = 3 entlang L = 10:
+  // Abgetragenes Volumen ∫_0^10 (1 - π/4) · R(t)^2 dt = (1 - π/4) · (10/3) · (1² + 1·3 + 3²)
+  const vr = await k.anfrage("rundung", { koerper: q, kanten: [kante.tag], radius: 1, radius2: 3 });
+  const ivr = await k.anfrage("info", { handle: vr.koerper });
+  const sollVr = 2000 - (1 - Math.PI / 4) * (10 / 3) * (1 + 3 + 9);
+  assert.ok(ivr.gueltig && ivr.koerper === 1, "variable Rundung gültig");
+  assert.ok(nahe(ivr.volumen, sollVr, 1e-4), `variable Rundung Volumen ${ivr.volumen} vs ${sollVr}`);
+
+  // 2. Asymmetrische 2-Abstands-Fase: breite = 1,5 auf Deckel, breite2 = 3 auf Seitenfläche
+  // Abgetragenes Prisma: 0.5 · 1.5 · 3 · 10 = 22.5 → V = 1977.5
+  const af = await k.anfrage("fase", { koerper: q, kanten: [kante.tag], breite: 1.5, breite2: 3, flaeche: deckel.tag });
+  const iaf = await k.anfrage("info", { handle: af.koerper });
+  assert.ok(iaf.gueltig && iaf.koerper === 1, "asymmetrische Fase gültig");
+  assert.ok(nahe(iaf.volumen, 2000 - 0.5 * 1.5 * 3 * 10, 1e-6), `asymmetrische Fase Volumen ${iaf.volumen} vs 1977.5`);
+
+  // Ohne flaeche deterministisch gleiches Volumen (Rechtwinkliges Dreieck 1.5 × 3 unabhängig von der Seite)
+  const afAuto = await k.anfrage("fase", { koerper: q, kanten: [kante.tag], breite: 1.5, breite2: 3 });
+  const iafAuto = await k.anfrage("info", { handle: afAuto.koerper });
+  assert.ok(nahe(iafAuto.volumen, 1977.5, 1e-6), `asymmetrische Fase ohne flaeche Volumen ${iafAuto.volumen}`);
+
+  // 3. Winkelfase: breite = 2 auf Deckel, winkel = 30° → d2 = 2 · tan(30°)
+  const wf = await k.anfrage("fase", { koerper: q, kanten: [kante.tag], breite: 2, winkel: 30, flaeche: deckel.tag });
+  const iwf = await k.anfrage("info", { handle: wf.koerper });
+  const sollWf = 2000 - 0.5 * 2 * (2 * Math.tan(Math.PI / 6)) * 10;
+  assert.ok(iwf.gueltig && iwf.koerper === 1, "Winkelfase gültig");
+  assert.ok(nahe(iwf.volumen, sollWf, 1e-6), `Winkelfase Volumen ${iwf.volumen} vs ${sollWf}`);
+
+  // 4. Fehlerfälle
+  await assert.rejects(() => k.anfrage("rundung", { koerper: q, kanten: [kante.tag], radius: 1, radius2: -1 }), (e: { code?: string }) => e.code === "ungueltige_eingabe");
+  await assert.rejects(() => k.anfrage("fase", { koerper: q, kanten: [kante.tag], breite: 1, winkel: 95, flaeche: deckel.tag }), (e: { code?: string }) => e.code === "ungueltige_eingabe");
+  await assert.rejects(() => k.anfrage("fase", { koerper: q, kanten: [kante.tag], breite: 1, breite2: 2, winkel: 30 }), (e: { code?: string }) => e.code === "ungueltige_eingabe");
+  await assert.rejects(() => k.anfrage("fase", { koerper: q, kanten: [kante.tag], breite: 1, breite2: 2, flaeche: boden.tag }), (e: { code?: string }) => e.code === "ungueltige_eingabe");
+});
 
 await alleBeenden();
 if (nurBeiwerk.size) console.log(`\nNicht gewertet – nur Netz oder Kennzeichen einer Eingabe sind anders: ${[...nurBeiwerk].map(([was, n]) => `${was} ×${n}`).join(", ")}`);

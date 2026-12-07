@@ -45,6 +45,7 @@ export const ALLTAG: Readonly<Record<string, string>> = Object.freeze({
   "netz.reparieren": tr("STL-Teil reparieren"),
   "netz.schneiden": tr("Teil zerschneiden"),
   "netz.umwandeln": tr("STL in einen echten Körper verwandeln"), // 0.96
+  "netz.druckfertig": tr("STL-Teil druckfertig machen (Wand verdicken)"),
 });
 
 // Beschreibungen für „Geführt“, wo die des Katalogs ein Fachwort trägt: Werkstatt, Werkbank und Klassisch behalten den

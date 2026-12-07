@@ -48,6 +48,7 @@ kernSetzen(await kernLaden());
 katalogAnmelden();
 (await import("../src/netz/befehle.ts")).netzBefehleAnmelden();
 grundwerkzeugeAnmelden();
+(await import("../src/werkzeuge/formen.ts")).formenAnmelden();
 (await import("../src/werkzeuge/datei.ts")).dateiAnmelden();
 (await import("../src/werkzeuge/transform.ts")).transformAnmelden();
 (await import("../src/werkzeuge/export.ts")).exportAnmelden();
@@ -67,6 +68,8 @@ await (await import("./zellen-plugin.ts")).zellenPluginLaden("gridfinity"); // Z
 (await import("../src/werkzeuge/ebenen.ts")).ebenenBefehleAnmelden();
 (await import("../src/zerleger/befehl.ts")).zerlegerAnmelden(); // 0.95 STL-Zerleger
 (await import("../src/werkzeuge/kollision.ts")).kollisionAnmelden(); // 1.1 Kollisionen prüfen
+(await import("../src/werkzeuge/baugruppe.ts")).baugruppeAnmelden(); // 1.4 Baugruppen & Gelenke
+(await import("../src/werkzeuge/normteile-bau.ts")).normteileBauAnmelden(); // 1.4 Normteile
 (await import("../src/skizze/befehle.ts")).skizzenBefehleAnmelden(); // Skizzenbefehle fernfähig
 if (!(await (await import("../src/skizze/modell.ts")).loeserLaden())) throw new Error("Löser lädt nicht");
 regionenStarten();
@@ -113,6 +116,12 @@ function direkt(hallo: Record<string, unknown> = HALLO): Verbunden {
         const zeilen = alle.slice(-((p.zeilen as number | undefined) ?? 50));
         return { datei: "~/.config/Formwerk/formwerk.log", zeilen, ...(alle.length > zeilen.length && { mehr: true }) };
       }
+      if (m === "export.datei") {
+        const res = (await ausfuehren("_intern.exportDaten", { params: p }, kontext(o.onFortschritt))) as { daten: Uint8Array; format: string; koerper: string[]; flach: boolean; hinweise: string[]; objekte?: { id: string; name: string }[] };
+        const fsMod = await import("node:fs");
+        fsMod.writeFileSync(String(p.pfad), res.daten);
+        return { pfad: String(p.pfad), format: res.format, bytes: res.daten.byteLength, koerper: res.koerper, ...(res.flach && { flach: true }), ...(res.hinweise.length && { hinweise: res.hinweise }), ...(res.objekte && { objekte: res.objekte }) };
+      }
       try {
         return await ausfuehren(m, p, kontext(o.onFortschritt));
       } catch (e) {
@@ -154,15 +163,15 @@ const quaderEinfuegen = async (name: string, ecke: [number, number, number], gro
 const KLASSE: Record<string, keyof typeof KLASSEN_HINWEISE> = {
   formwerk_status: "lesen", formwerk_hilfe: "lesen", formwerk_befehle: "lesen", formwerk_szene: "lesen", formwerk_objekt_info: "lesen", formwerk_teile_suchen: "lesen", formwerk_messen: "lesen", formwerk_kollisionen: "lesen", formwerk_bild: "lesen", formwerk_meldungen: "lesen", formwerk_warten: "lesen",
   formwerk_ansicht: "ansicht", formwerk_live: "ansicht", formwerk_auswahl: "auswahl",
-  formwerk_befehl: "aendern", formwerk_befehl_antworten: "aendern", formwerk_stapel: "aendern", formwerk_objekt: "aendern", formwerk_erzeuger: "aendern", formwerk_rezept: "aendern", formwerk_verlauf: "aendern", formwerk_import: "aendern",
+  formwerk_befehl: "aendern", formwerk_befehl_antworten: "aendern", formwerk_stapel: "aendern", formwerk_objekt: "aendern", formwerk_erzeuger: "aendern", formwerk_rezept: "aendern", formwerk_verlauf: "aendern", formwerk_import: "aendern", formwerk_parameter: "aendern", formwerk_baugruppe: "aendern",
   formwerk_app: "datei", formwerk_projekt: "datei", formwerk_export: "datei",
   formwerk_einstellungen: "einstellung",
 };
 
 // ══ Werkzeuge, Annotationen, Größe, druckerfrei ══════════════════════════════════════════════════════════
 
-await test("Werkzeuge: 25 geplant, die gebauten registriert (Methoden da), die ausstehenden ohne Methoden", async () => {
-  assert.equal(Object.keys(WERKZEUG_METHODEN).length, 26); // die 25 ursprünglichen, dazu 1.1 formwerk_kollisionen
+await test("Werkzeuge: 28 geplant, die gebauten registriert (Methoden da), die ausstehenden ohne Methoden", async () => {
+  assert.equal(Object.keys(WERKZEUG_METHODEN).length, 28); // 25 + kollisionen (1.1) + parameter & baugruppe (1.4)
   assert.deepEqual(Object.keys(KLASSE).sort(), Object.keys(WERKZEUG_METHODEN).sort());
   for (const [w, m] of Object.entries(WERKZEUG_METHODEN)) {
     if (AUSSTEHEND.has(w)) assert.ok(m.some((x) => !Object.hasOwn(METHODEN, x)), `${w}: Methoden sind da – Werkzeug bauen und aus AUSSTEHEND nehmen`);
@@ -187,10 +196,8 @@ await test("Werkzeuge: 25 geplant, die gebauten registriert (Methoden da), die a
   const anfaenge = tools.map((t) => (t.description ?? "").slice(0, 40));
   assert.equal(new Set(anfaenge).size, anfaenge.length, "zwei Werkzeuge mit gleicher Beschreibung");
   const groesse = JSON.stringify({ tools }).length;
-  // Testgrenze für tools/list: ≤ 22 KB für die 25 ursprünglichen Werkzeuge (1.1: Werkzeugtexte gekürzt, Einzelheiten in
-  // formwerk_hilfe); mit dem 26. (formwerk_kollisionen, 1.1) 23 KB, bis die Grenze neu festgelegt ist – Neues muss
-  // hineinpassen
-  assert.ok(groesse <= 23 * KB, `tools/list ${groesse} Zeichen > 23 KB`);
+  // Testgrenze für tools/list: ≤ 22 KB (25 Werkzeuge), ≤ 23 KB (+ kollisionen), ≤ 27 KB (+ parameter & baugruppe 1.4)
+  assert.ok(groesse <= 27 * KB, `tools/list ${groesse} Zeichen > 27 KB`);
   assert.ok(ANLEITUNG.length <= 1536, `Anleitung ${ANLEITUNG.length} > 1,5 KB`);
   assert.equal(m.client.getInstructions(), ANLEITUNG);
   // druckerfrei: kein Text nennt Einmessen, Druck-Check, Düse oder Preset
@@ -613,7 +620,7 @@ await test("outputSchema der lesenden Werkzeuge an echten Szenen; STRUKTUR_SICHT
   // teile ist fertig für die Auswahl
   const aw = await pruefen("formwerk_auswahl", { teile: tk.teile }, E.AuswahlKurz, 4 * KB);
   assert.deepEqual((aw.structuredContent as { teile: E.TeileKurzform[] }).teile, tk.teile);
-  const ids = await pruefen("formwerk_befehle", {}, E.BefehleKurz, 2 * KB); // 0.96: Platz für neue Befehls-Ids (netz.umwandeln …)
+  const ids = await pruefen("formwerk_befehle", {}, E.BefehleKurz, 3 * KB); // 1.4: Platz für Voll-CAD-Befehls-Ids
   assert.ok((ids.structuredContent as E.BefehleKurz).gruppen?.koerper?.includes("koerper.quader"));
   const liste = await pruefen("formwerk_befehle", { suche: "fillet" }, E.BefehleKurz, 1.5 * KB);
   assert.equal((liste.structuredContent as E.BefehleKurz).befehle?.[0]?.id, "bearbeiten.rundung");
@@ -1098,6 +1105,120 @@ await test("Kurzschema: Varianten eines Befehls (anyOf) behalten alle erlaubten 
   const f = Object.fromEntries(felder(schema).map((z) => [z.name, z]));
   assert.ok(f.art.typ.includes("linear") && f.art.typ.includes("kreis"), `art: ${f.art.typ}`);
   assert.deepEqual([f.art.pflicht, f.anzahl.pflicht, f.abstand.pflicht, f.winkel.pflicht], [true, true, false, false]);
+});
+
+// ══ Voll-CAD 1.4 über den MCP: Parameter, Werkstoff, Baugruppe, Normteil, Gelenk, 2D-PDF & BOM ═══════════
+
+await test("Voll-CAD MCP: formwerk_parameter, Werkstoff/Masse, formwerk_baugruppe, Ressourcen, PDF/CSV/MD-Export & Hilfe vollcad", async () => {
+  await neueSzene();
+  const m = await mcp();
+  const fsMod = await import("node:fs");
+  const osMod = await import("node:os");
+  const pathMod = await import("node:path");
+  const tmpDir = fsMod.mkdtempSync(pathMod.join(osMod.tmpdir(), "fw-mcp-vollcad-"));
+  try {
+    // 1. Hilfe vollcad
+    const h = await m.rufen("formwerk_hilfe", { thema: "vollcad" });
+    ok(h, "hilfe vollcad");
+    assert.match(textVon(h), /formwerk_parameter/);
+    assert.match(textVon(h), /formwerk_baugruppe/);
+
+    // 2. Projekt-Parameter (setzen, lesen, Ressource, entfernen)
+    const ps = await m.rufen("formwerk_parameter", { aktion: "setzen", werte: { breite: 60, wand: "breite/15" } });
+    ok(ps, "parameter setzen");
+    assert.ok(E.ParameterKurz.safeParse(ps.structuredContent).success, "ParameterKurz");
+    const pl = await m.rufen("formwerk_parameter", { aktion: "lesen" });
+    ok(pl, "parameter lesen");
+    const vars = (pl.structuredContent as { variablen: { name: string; wert?: number }[] }).variablen;
+    assert.equal(vars.find((v) => v.name === "wand")?.wert, 4);
+    const resParam = await m.client.readResource({ uri: "formwerk://parameter" });
+    assert.match((resParam.contents[0] as { text: string }).text, /"wand"/);
+
+    // 3. Zwei Quader + Werkstoff + Objekt-Info (werkstoff & masseG)
+    const q1 = await quaderEinfuegen("Basis", [0, 0, 0], [40, 20, 10]);
+    const q2 = await quaderEinfuegen("Arm", [40, 0, 0], [30, 10, 10]);
+    const ws = await m.rufen("formwerk_objekt", { ids: [q1.id], werkstoff: "alu" });
+    ok(ws, "werkstoff setzen");
+    const info1 = await m.rufen("formwerk_objekt_info", { id: q1.id });
+    ok(info1, "objekt_info werkstoff");
+    assert.ok(E.ObjektInfoKurz.safeParse(info1.structuredContent).success, "ObjektInfoKurz");
+    const scInfo = info1.structuredContent as { werkstoff?: { id: string; dichte: number }; masseG?: number };
+    assert.equal(scInfo.werkstoff?.id, "alu");
+    assert.ok((scInfo.masseG ?? 0) > 20 && (scInfo.masseG ?? 0) < 25, `Alu 8 cm³ ≈ 21,6 g, war ${scInfo.masseG}`);
+
+    // 4. Baugruppe: Komponente, Instanz, Normteil, Gelenk, Bewegen, Lesen, Ressource, Gelenk lösen, Auflösen
+    const komp = await m.rufen("formwerk_baugruppe", { aktion: "komponente", ids: [q1.id], name: "BasisKomp" });
+    ok(komp, "baugruppe komponente");
+    const inst = await m.rufen("formwerk_baugruppe", { aktion: "instanz", komponente: "BasisKomp", versatz: [0, 40, 0] });
+    ok(inst, "baugruppe instanz");
+    const norm = await m.rufen("formwerk_baugruppe", { aktion: "normteil", art: "schraube_zylinder", groesse: "M4", laenge: 12, mitGewinde: false, position: [10, 10, 10] });
+    ok(norm, "baugruppe normteil");
+    const gel = await m.rufen("formwerk_baugruppe", { aktion: "gelenk", art: "dreh", a: q1.id, b: q2.id, achseA: [0, 0, 1], wert: 0, name: "Scharnier" });
+    ok(gel, "baugruppe gelenk");
+    const bew = await m.rufen("formwerk_baugruppe", { aktion: "bewegen", gelenk: "Scharnier", wert: 45 });
+    ok(bew, "baugruppe bewegen");
+
+    const bg = await m.rufen("formwerk_baugruppe", { aktion: "lesen" });
+    ok(bg, "baugruppe lesen");
+    assert.ok(E.BaugruppeKurz.safeParse(bg.structuredContent).success, "BaugruppeKurz");
+    const scBg = bg.structuredContent as { komponenten: { name: string; instanzen: number }[]; gelenke: { name: string; wert: number }[]; stueckliste?: { teileGesamt: number } };
+    assert.ok(scBg.komponenten.some((k0) => k0.name === "BasisKomp" && k0.instanzen === 1));
+    assert.ok(scBg.gelenke.some((g0) => g0.name === "Scharnier" && g0.wert === 45));
+    assert.ok((scBg.stueckliste?.teileGesamt ?? 0) >= 3);
+
+    const resBg = await m.client.readResource({ uri: "formwerk://baugruppe" });
+    assert.match((resBg.contents[0] as { text: string }).text, /BasisKomp/);
+
+    // Szene enthält variablen, komponenten, gelenke
+    const sz = await m.rufen("formwerk_szene");
+    ok(sz, "szene vollcad");
+    const scSz = sz.structuredContent as E.SzeneKurz;
+    assert.ok(E.SzeneKurz.safeParse(scSz).success, "SzeneKurz");
+    assert.ok((scSz.variablen?.length ?? 0) === 2);
+    assert.ok((scSz.komponenten?.length ?? 0) >= 1);
+    assert.ok((scSz.gelenke?.length ?? 0) === 1);
+
+    // 5. Export: 2D-PDF (mit Schnitt A–A), CSV- und MD-Stückliste
+    const pdfPfad = pathMod.join(tmpDir, "zeichnung.pdf");
+    const exPdf = await m.rufen("formwerk_export", { pfad: pdfPfad, ids: [q1.id], zeichnung: { blatt: "a4", ansicht: "alle4", schnitt: "x", titel: "Basis" } });
+    ok(exPdf, "export pdf");
+    const pdfBytes = fsMod.readFileSync(pdfPfad);
+    assert.equal(pdfBytes.subarray(0, 8).toString("ascii"), "%PDF-1.4");
+
+    const csvPfad = pathMod.join(tmpDir, "bom.csv");
+    const exCsv = await m.rufen("formwerk_export", { pfad: csvPfad });
+    ok(exCsv, "export csv (aktuelle Auswahl)");
+    const csvText = fsMod.readFileSync(csvPfad, "utf8");
+    assert.match(csvText, /Arm/);
+    assert.doesNotMatch(csvText, /Basis/);
+
+    const mdPfad = pathMod.join(tmpDir, "bom.md");
+    const exMd = await m.rufen("formwerk_export", { pfad: mdPfad, umfang: "sichtbar" });
+    ok(exMd, "export md (alle sichtbaren)");
+    assert.match(fsMod.readFileSync(mdPfad, "utf8"), /\|.*Basis.*\|/);
+
+    // Aufräumen: Gelenk löschen, Parameter entfernen
+    ok(await m.rufen("formwerk_baugruppe", { aktion: "gelenk_loeschen", gelenk: "Scharnier" }), "gelenk_loeschen");
+    ok(await m.rufen("formwerk_parameter", { aktion: "entfernen", name: "wand" }), "parameter entfernen");
+
+    // 6. 10/10-Checks: formwerk_status {methoden: true} ungekürzt & Quader via parameter ohne ungewollten Flächenfang
+    const stFull = await m.rufen("formwerk_status", { methoden: true });
+    ok(stFull, "status methoden");
+    const methodenListe = (stFull.structuredContent as { methoden?: string[] }).methoden ?? [];
+    assert.ok(methodenListe.includes("parameter.setzen") && methodenListe.includes("baugruppe.lesen"), "status methoden ungekürzt");
+
+    // Zylinder entlang Y (Fläche bei Y=-7), dann Quader via parameter {ecke} genau auf Y=-7 → muss in Welt-XY bleiben!
+    const zyl = await m.rufen("formwerk_befehl", { id: "koerper.zylinder", parameter: { mitte: [0, -7, 30], radius: 10, hoehe: 14, achse: [0, 1, 0] } });
+    ok(zyl, "zylinder fuer flaechenfang-test");
+    const qWelt = await m.rufen("formwerk_befehl", { id: "koerper.quader", parameter: { ecke: [0, -7, 25], groesse: [40, 14, 10] } });
+    ok(qWelt, "quader ohne flaechenfang");
+    const qObj = (qWelt.structuredContent as { neu: E.ObjektKurz[] }).neu[0]!;
+    assert.deepEqual(qObj.min, [0, -7, 25], "Quader bleibt exakt auf Welt-Ebene ohne Flächenfang");
+    assert.deepEqual(qObj.max, [40, 7, 35], "Quader-Ausdehnung exakt in +X/+Y/+Z");
+  } finally {
+    fsMod.rmSync(tmpDir, { recursive: true, force: true });
+    await m.schliessen();
+  }
 });
 
 console.log(`\nAlle ${n} Ausgabe-Tests (MCP-Werkzeuge, Stapel und Verlauf, Lesen und Messen) bestanden (Kern: ${kernArt}).`);

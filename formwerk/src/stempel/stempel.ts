@@ -452,7 +452,9 @@ export async function stempelBauen(kern: KernV2, geo: StempelGeometrie, h: BauHi
   return { handle: r.koerper[0], zwischen };
 }
 
-/** Windung außen: tesselliert wie der Export, verschweißt und prüft das Netz (src/netz). */
+/** Windung außen: tesselliert wie der Export, verschweißt und prüft das Netz (src/netz). Die Tessellierung eines
+ *  Körpers ist je Fläche getrennt (offene Fächer) und wird darum voll verschweißt – aufgetrennte Kanten wie nach
+ *  „Netz reparieren“ kommen hier nicht vor. */
 export async function stempelNetzPruefen(kern: KernV2, handle: Handle, signal?: AbortSignal): Promise<NetzPruefung> {
   const n = await kern.anfrage("tessellieren", { handle, qualitaet: "export" }, { signal });
   return pruefen(aufbereiten(n.positionen, n.indizes).netz);

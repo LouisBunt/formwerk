@@ -124,6 +124,9 @@ export const SzeneKurz = z.looseObject({
   gruppenAnzahl: Ganz.optional(),
   referenzbilder: z.array(z.looseObject({ id: z.string(), datei: z.string(), ebene: z.string() })).optional(),
   rezepte: z.array(z.looseObject({ id: z.string(), name: z.string(), parameter: Texte, teile: Ganz })).optional(), // Rezepte des Projekts
+  variablen: z.array(z.looseObject({ name: z.string(), ausdruck: z.string(), wert: Zahl.optional() })).optional(),
+  komponenten: z.array(z.looseObject({ id: z.string(), name: z.string(), instanzen: Ganz })).optional(),
+  gelenke: z.array(z.looseObject({ id: z.string(), name: z.string(), art: z.string(), a: z.string(), b: z.string(), wert: Zahl })).optional(),
   voll: z.literal(true).optional(),
   mehr: z.literal(true).optional(),
   weiter: Weiter.optional(),
@@ -196,6 +199,9 @@ export const ObjektInfoKurz = z.looseObject({
     })
     .optional(),
   hinweise: Texte.optional(),
+  werkstoff: z.looseObject({ id: z.string(), name: z.string(), dichte: Zahl }).optional(),
+  masseG: Zahl.optional(),
+  gelenke: z.array(z.looseObject({ id: z.string(), name: z.string(), art: z.string(), partner: z.string(), wert: Zahl })).optional(),
   mehr: z.literal(true).optional(),
   weiter: z.looseObject({ flaechen: Ganz.optional(), kanten: Ganz.optional() }).optional(),
   stand: Ganz,
@@ -417,3 +423,23 @@ export const HilfeKurz = z.looseObject({ thema: z.string().optional(), themen: T
 export const AppKurz = z.looseObject({ aktion: z.string(), modus: z.string().optional(), status: StatusKurz.optional(), beendet: z.boolean().optional(), fenster: z.unknown().optional() });
 // formwerk_befehl_antworten: Befehl kurz (antworten), offene Frage (lesen) oder Abbruch – je nach Aufruf
 export const AntwortenKurz = z.looseObject({ befehl: z.unknown().optional(), status: z.string().optional(), anforderung: z.unknown().optional(), abgebrochen: z.boolean().optional(), stand: Ganz.optional() });
+export const ParameterKurz = z.looseObject({
+  ok: z.literal(true).optional(),
+  stand: Ganz,
+  variablen: z.array(z.looseObject({ name: z.string(), ausdruck: z.string(), wert: Zahl.optional(), fehler: z.string().optional(), bezuege: Ganz.optional() })),
+  geaendert: Texte.optional(),
+  entfernt: z.string().optional(),
+  warnungen: Texte.optional(),
+});
+export const BaugruppeKurz = z.looseObject({
+  ok: z.literal(true).optional(),
+  stand: Ganz,
+  komponenten: z.array(z.looseObject({ id: z.string(), name: z.string(), objekte: Texte.optional(), instanzen: Ganz.optional() })).optional(),
+  gelenke: z.array(z.looseObject({ id: z.string(), name: z.string(), art: z.string(), a: z.string(), b: z.string(), wert: Zahl })).optional(),
+  explosion: z.looseObject({ art: z.string(), faktor: Zahl, teile: Ganz }).optional(),
+  stueckliste: z.looseObject({ teileGesamt: Ganz, volumenGesamtCm3: Zahl, masseGesamtG: Zahl.nullable().optional(), positionen: z.array(z.looseObject({ pos: Ganz, name: z.string(), anzahl: Ganz })) }).optional(),
+  neu: z.array(ObjektOderId).optional(),
+  geaendert: z.array(ObjektOderId).optional(),
+  entfernt: Texte.optional(),
+  daten: z.record(z.string(), z.unknown()).optional(),
+});

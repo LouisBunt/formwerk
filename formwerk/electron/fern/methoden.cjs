@@ -47,6 +47,8 @@ const FAEHIGKEITEN = Object.freeze([
   "live.uebergabe.wahl",
   "teile.suchen.regeln", // 0.9.2: Bedingungen/Maße suchen, parameter für messen.mass und skizze.getrieben
   "objekt.aendern.darstellung", // 1.1: Hüllkörper zeigen (große Baugruppen)
+  "objekt.aendern.werkstoff", // 1.4: Werkstoff direkt setzen/entfernen
+  "export.datei.zeichnung", // 1.4: Technische 2D-Zeichnung (PDF/SVG/DXF + Schnitt A–A)
 ]);
 
 const MiB = 1024 * 1024;
@@ -224,6 +226,11 @@ const METHODEN = Object.freeze({
   "live.uebergabe": eintrag("renderer", false, 130 * s, 150 * s, { param: "pfad", zweck: "projekt", art: "lesen", pflicht: true }),
   // 1.1: Kollisionen ganzer Szenen (lesend und frei)
   "kollisionen.pruefen": eintrag("renderer", false, 120 * s, 600 * s),
+  // 1.4 Voll-CAD: Globale Parameter & Baugruppen (Komponenten, Gelenke, Stückliste)
+  "parameter.lesen": eintrag("renderer", false, 15 * s, 60 * s),
+  "parameter.setzen": eintrag("renderer", true, 60 * s, 300 * s),
+  "parameter.entfernen": eintrag("renderer", true, 30 * s, 120 * s),
+  "baugruppe.lesen": eintrag("renderer", false, 30 * s, 120 * s),
 });
 
 // Nur echte Einträge – „toString“, „__proto__“ oder „_intern.*“ fallen durch

@@ -13,9 +13,11 @@
 // (ueberschreibenKlaeren; „Speichern unter …“ lässt das Original stehen). Still verworfen wird nichts.
 
 import { signal } from "@preact/signals";
-import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
+import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from "fflate";
 import { migrationsText, projektMigrieren } from "../daten/migration.ts";
 import { neuerHinweis } from "../daten/projektformat.ts";
+import { HAUT_FORMAT, HAUT_FORMAT_GETEILT, hautDekodieren, hautKodieren, hautKodierenGeteilt, hautSkelettVerweise, skelettDekodieren, skelettKodieren } from "../netz/haut-format.ts";
+import { hautPruefen, hautSetzen, hautVon, type Knochen, skelettPruefen } from "../netz/haut.ts";
 import { masseOhneBezug, type NetzRef, Objekt, ohneAltlasten, type Projekt, PROJEKT_VERSION, projektPruefen, type ShapeRef, VERWORFEN_GRENZE, verworfeneFelder } from "../daten/schema.ts";
 import { erzeugerDef } from "../erzeuger/registry.ts";
 import { type ZipArchiv, ZipFehler, zipOeffnen } from "../import/zip.ts";
@@ -45,6 +47,7 @@ export const gespeicherterZustand = signal<Zustand | null>(null); // für „ung
 const APP = `Formwerk ${VERSION}`;
 const SHAPES = "Formwerk/shapes/"; // sprache: fest
 const NETZE = "Formwerk/netze/"; // Netzkörper (Schema 2.1), inhaltsadressiert wie die Shapes · sprache: fest
+const HAEUTE = "Formwerk/haut/"; // Skelett und Hautgewichte eines Netzes (NetzRef.haut), ebenso inhaltsadressiert · sprache: fest
 
 async function sha256(d: Uint8Array): Promise<string> {
   const h = await crypto.subtle.digest("SHA-256", d as BufferSource);
@@ -149,6 +152,32 @@ export async function projektSchreiben(z: Zustand = zustand.peek(), erstellt?: s
     }
     return ref;
   };
+  // Skelette (netz/haut-format.ts): eines, das mehrere Netze der Szene tragen (die Teile einer FBX), steht nur einmal
+  // im Projekt („haut-fwh2“ mit eigener Skelett-Datei) – sonst wüchse jede Datei und jeder Autosave mit Teile × Knochen.
+  // Das Skelett eines einzelnen Netzes bleibt in dessen Haut-Datei („haut-fwh1“, wie bisher). Gezählt werden die Netze
+  // der Szene und aller Verlaufsschritte – netzRef schreibt auch diese, sonst stünde ein Skelett, das nur noch im Verlauf
+  // mehrere Teile trägt, dort wieder in jeder Haut-Datei.
+  const skelette = new Map<readonly Knochen[], { hash: string; daten: Uint8Array }>();
+  const skelett = async (ks: readonly Knochen[]) => {
+    let s = skelette.get(ks);
+    if (!s) {
+      const daten = skelettKodieren(ks);
+      skelette.set(ks, (s = { hash: await sha256(daten), daten }));
+    }
+    return s;
+  };
+  const skelettNutzer = new Map<string, number>();
+  const gezaehlt = new Set<NetzDaten>();
+  const szenen = [z.szene, ...(verlauf?.eintraege.map((e) => e.zustand.szene) ?? [])];
+  for (const sz of szenen)
+    for (const o of sz.objekte.values()) {
+      if (o.art !== "netz" || gezaehlt.has(o.netz)) continue;
+      gezaehlt.add(o.netz);
+      const h = hautVon(o.netz);
+      if (!h || hautPruefen(h, o.netz.positionen.length / 3)) continue;
+      const { hash } = await skelett(h.knochen);
+      skelettNutzer.set(hash, (skelettNutzer.get(hash) ?? 0) + 1);
+    }
   const netzRefs = new Map<NetzDaten, NetzRef>();
   const netzRef = async (n: NetzDaten): Promise<NetzRef> => {
     let ref = netzRefs.get(n);
@@ -157,6 +186,22 @@ export async function projektSchreiben(z: Zustand = zustand.peek(), erstellt?: s
       const hash = await sha256(d);
       dateien[`${NETZE}${hash}.bin`] = d;
       ref = { hash, format: "netz-f32", punkte: n.positionen.length / 3, dreiecke: n.indizes.length / 3 };
+      // Haut (netz/haut.ts): hautSetzen lässt nur Stimmiges zu; sonst bliebe sie weg, statt das Speichern scheitern zu lassen
+      const h = hautVon(n);
+      if (h && !hautPruefen(h, ref.punkte)) {
+        const s = await skelett(h.knochen);
+        const geteilt = (skelettNutzer.get(s.hash) ?? 0) >= 2 && (!h.ursprung || !skelettPruefen(h.ursprung.knochen));
+        let hd: Uint8Array;
+        if (geteilt) {
+          dateien[`${HAEUTE}${s.hash}.bin`] = s.daten;
+          const u = h.ursprung && (await skelett(h.ursprung.knochen));
+          if (u) dateien[`${HAEUTE}${u.hash}.bin`] = u.daten;
+          hd = hautKodierenGeteilt(h, s.hash, u?.hash);
+        } else hd = hautKodieren(h);
+        const hh = await sha256(hd);
+        dateien[`${HAEUTE}${hh}.bin`] = hd;
+        ref = { ...ref, haut: { hash: hh, format: geteilt ? HAUT_FORMAT_GETEILT : HAUT_FORMAT, knochen: h.knochen.length, punkte: ref.punkte } };
+      }
       netzRefs.set(n, ref);
     }
     return ref;
@@ -209,6 +254,8 @@ export async function projektSchreiben(z: Zustand = zustand.peek(), erstellt?: s
     komponenten: [...komponenten],
     variablen: [...z.szene.variablen],
     ...(z.szene.rezepte?.length && { rezepte: [...z.szene.rezepte] }),
+    ...(z.szene.gelenke?.length && { gelenke: [...z.szene.gelenke] }),
+    ...(z.szene.explosion && { explosion: z.szene.explosion }),
   };
   projektPruefen(projekt); // nie etwas schreiben, das wir selbst nicht wieder lesen könnten
   // Verlauf im Projekt (szene/verlauf-datei.ts) – Shapes und Netze inhaltsadressiert bei denen der Szene
@@ -225,7 +272,11 @@ export async function projektSchreiben(z: Zustand = zustand.peek(), erstellt?: s
   // Vorschaubild (Metadata/thumbnail.png wie bei den Slicern – Startfenster, Slicer und Dateimanager zeigen es)
   const bild = await vorschaubildHolen();
   if (bild) vorschaubildEintragen(basis, bild);
-  const aus = zipSync({ ...basis, ...dateien, "Metadata/formwerk.json": strToU8(JSON.stringify(projekt, null, 1)) });
+  // Häute ungepackt: Gewichte sind so gleichförmig (meist 1 und 0), dass sie gepackt über die Aufblähgrenze beim Lesen
+  // (import/zip.ts, 100-fach) kämen – die Haut ginge dann beim Öffnen verloren
+  const eintraege: Zippable = { ...basis, ...dateien, "Metadata/formwerk.json": strToU8(JSON.stringify(projekt, null, 1)) };
+  for (const name of Object.keys(dateien)) if (name.startsWith(HAEUTE)) eintraege[name] = [dateien[name], { level: 0 }];
+  const aus = zipSync(eintraege);
   projektDaten.add(aus); // plattform.speichern legt dafür Sicherungskopien an
   if (ohne.length) weggelassen.set(aus, ohne.map((o) => ({ id: o.id, name: o.name })));
   return aus;
@@ -255,9 +306,9 @@ beiSchritt((e) => {
   neuereVersion.value = text ? { text } : null;
 });
 // Container-Einträge, die projektSchreiben selbst (neu) schreibt: Slicer-Netz (daten/dreimf.ts), Vorschaubild, Projekt,
-// Shapes, Netze und Verlauf – ihr Inhalt kommt beim Speichern aus der Szene, das ist kein Verlust. Alles andere im
+// Shapes, Netze, Häute und Verlauf – ihr Inhalt kommt beim Speichern aus der Szene, das ist kein Verlust. Alles andere im
 // Container (auch außerhalb von Formwerk/, etwa Metadata/zusatz.json) schriebe Speichern nicht zurück.
-const SELBST_GESCHRIEBEN = /^(\[Content_Types\]\.xml|_rels\/\.rels|3D\/3dmodel\.model|Metadata\/(formwerk\.json|thumbnail\.png)|Formwerk\/(verlauf\.json|shapes\/[0-9a-f]{64}\.brep|netze\/[0-9a-f]{64}\.bin))$/;
+const SELBST_GESCHRIEBEN = /^(\[Content_Types\]\.xml|_rels\/\.rels|3D\/3dmodel\.model|Metadata\/(formwerk\.json|thumbnail\.png)|Formwerk\/(verlauf\.json|shapes\/[0-9a-f]{64}\.brep|netze\/[0-9a-f]{64}\.bin|haut\/[0-9a-f]{64}\.bin))$/;
 // Namen aus dem Inhaltsverzeichnis – dafür wird nichts entpackt
 const fremdeDateien = (namen: readonly string[]): string[] => [...new Set(namen.filter((n) => !n.endsWith("/") && !SELBST_GESCHRIEBEN.test(n)))].sort();
 // Was am Verlauf der Datei (Formwerk/verlauf.json, szene/verlauf-datei.ts) beim Speichern verloren ginge: was sein
@@ -340,17 +391,87 @@ export async function projektLesen(daten: Uint8Array, o: { verlauf?: boolean } =
   // bekannten Altlasten, die sie bewusst verwirft
   const unbekannt = verworfeneFelder(ohneAltlasten(m.roh), p);
   // Netze zuerst (ohne Kern): Prüfsumme, Format, Zahlen wie im NetzRef. Gleicher Hash → dieselben Netzdaten.
-  const netze = new Map<string, NetzDaten>();
+  // Die Haut (NetzRef.haut) ist ein Zusatz: ist ihre Datei kaputt, zu kurz, zu groß, von einem unbekannten Format oder
+  // passt nicht zum Netz, lädt das Netz trotzdem – ohne Haut und mit einer Meldung (hautMeldungen), nie mit einer Ausnahme.
+  const hautMeldungen: string[] = [];
+  const netzRoh = new Map<string, NetzDaten>(); // Netz-Hash → Punkte und Dreiecke
+  const netze = new Map<string, NetzDaten>(); // Netz-Hash + Haut-Hash → Netzdaten (gleiche Haut ⇒ dieselben Netzdaten)
+  const netzHolen = async (r: NetzRef, name?: string): Promise<NetzDaten> => {
+    let roh = netzRoh.get(r.hash);
+    if (!roh) {
+      const d = teil(`${NETZE}${r.hash}.bin`);
+      if (!d) throw new Error(tr`Netz ${r.hash.slice(0, 8)} fehlt im Projekt`);
+      if ((await sha256(d)) !== r.hash) throw new Error(tr`Netz ${r.hash.slice(0, 8)} ist beschädigt (Prüfsumme)`);
+      roh = netzDekodieren(d);
+      netzRoh.set(r.hash, roh);
+    }
+    const schluessel = `${r.hash}|${r.haut?.hash ?? ""}`;
+    let n = netze.get(schluessel);
+    if (!n) {
+      // eigene Netzdaten je Haut: die Haut hängt an ihrer Identität (netz/haut.ts), ein Netz ohne Haut darf keine erben
+      n = { positionen: roh.positionen, indizes: roh.indizes };
+      if (r.haut) {
+        const grund = await hautLesen(r.haut, n);
+        if (grund && name !== undefined) hautMeldungen.push(tr`Skelett und Hautgewichte von „${name}“ fehlen: ${grund} – das Netz ist unverändert da`);
+      }
+      netze.set(schluessel, n);
+    }
+    return n;
+  };
+  // Skelette nach dem Hash ihrer Skelett-Datei, je Projekt einmal gelesen: Häute mit gleichem Skelett teilen danach eine
+  // Knochenliste – auch die aus „haut-fwh1“, die es je Netz einzeln mitbringen (Projekte vor dem geteilten Skelett)
+  const skelette = new Map<string, Promise<readonly Knochen[] | string>>();
+  const skelettHolen = (hash: string) => {
+    let s = skelette.get(hash);
+    if (!s) {
+      s = (async () => {
+        const d = teil(`${HAEUTE}${hash}.bin`);
+        if (!d) return tr("Skelett fehlt im Projekt");
+        if ((await sha256(d)) !== hash) return tr("Prüfsumme des Skeletts stimmt nicht (Datei beschädigt)");
+        const r = skelettDekodieren(d);
+        return "fehler" in r ? tr`Skelett beschädigt (${r.fehler})` : r.knochen;
+      })();
+      skelette.set(hash, s);
+    }
+    return s;
+  };
+  // Haut aus der Datei an die Netzdaten hängen; Rückgabe: der Grund, falls sie fehlt (nie eine Ausnahme)
+  const hautLesen = async (r: NonNullable<NetzRef["haut"]>, n: NetzDaten): Promise<string | null> => {
+    try {
+      if (r.format !== HAUT_FORMAT && r.format !== HAUT_FORMAT_GETEILT) return tr`Format „${r.format.slice(0, 32)}“ kennt diese Version nicht`;
+      const d = teil(`${HAEUTE}${r.hash}.bin`);
+      if (!d) return tr("Datei fehlt im Projekt");
+      if ((await sha256(d)) !== r.hash) return tr("Prüfsumme stimmt nicht (Datei beschädigt)");
+      const verweise = hautSkelettVerweise(d);
+      if ((r.format === HAUT_FORMAT_GETEILT) !== verweise.length > 0) return tr("Angaben im Projekt passen nicht zur Datei");
+      const geladen = new Map<string, readonly Knochen[]>();
+      for (const v of verweise) {
+        const k = await skelettHolen(v);
+        if (typeof k === "string") return k;
+        geladen.set(v, k);
+      }
+      const h = hautDekodieren(d, n.positionen.length / 3, (x) => geladen.get(x));
+      if ("fehler" in h) return tr`Datei beschädigt (${h.fehler})`;
+      if (h.haut.knochen.length !== r.knochen || r.punkte !== n.positionen.length / 3) return tr("Angaben im Projekt passen nicht zur Datei");
+      let haut = h.haut;
+      if (!verweise.length) {
+        // „haut-fwh1“: gleiches Skelett wie ein schon gelesenes ⇒ dessen Knochenliste
+        const hash = await sha256(skelettKodieren(haut.knochen));
+        const da = skelette.get(hash);
+        if (da) {
+          const k = await da;
+          if (typeof k !== "string") haut = { ...haut, knochen: k };
+        } else skelette.set(hash, Promise.resolve(haut.knochen));
+      }
+      hautSetzen(n, haut);
+      return null;
+    } catch (e) {
+      return e instanceof Error ? e.message : tr("nicht lesbar");
+    }
+  };
   for (const o of p.objekte) {
     if (o.art !== "netz") continue;
-    let n = netze.get(o.netz.hash);
-    if (!n) {
-      const d = teil(`${NETZE}${o.netz.hash}.bin`);
-      if (!d) throw new Error(tr`Netz ${o.netz.hash.slice(0, 8)} fehlt im Projekt`);
-      if ((await sha256(d)) !== o.netz.hash) throw new Error(tr`Netz ${o.netz.hash.slice(0, 8)} ist beschädigt (Prüfsumme)`);
-      n = netzDekodieren(d);
-      netze.set(o.netz.hash, n);
-    }
+    const n = await netzHolen(o.netz, o.name);
     if (n.positionen.length !== 3 * o.netz.punkte || n.indizes.length !== 3 * o.netz.dreiecke) throw new Error(tr`Netz ${o.netz.hash.slice(0, 8)} passt nicht zu ${o.id} (Punkt- oder Dreieckszahl)`);
   }
   // Erst jedes Shape prüfen, dann alle auf einmal an den Kern: zwischen zwei „lesen“ darf keine Lücke ohne offene
@@ -382,10 +503,8 @@ export async function projektLesen(daten: Uint8Array, o: { verlauf?: boolean } =
       : await verlaufVormerken(teil(VERLAUF_DATEI), {
           vormerken: (r) => vormerken(r).then(() => true, () => false),
           netz: async (r) => {
-            const d = teil(`${NETZE}${r.hash}.bin`);
-            if (!d || (await sha256(d)) !== r.hash) return null;
             try {
-              return netze.get(r.hash) ?? netzDekodieren(d);
+              return await netzHolen(r); // Netz kaputt: der Schritt fällt weg; Haut kaputt: der Schritt bleibt ohne Haut
             } catch {
               return null;
             }
@@ -420,7 +539,7 @@ export async function projektLesen(daten: Uint8Array, o: { verlauf?: boolean } =
   const objekte = new Map<string, SzObjekt>();
   for (const o of p.objekte) {
     if (o.art === "netz") {
-      objekte.set(o.id, { ...o, netz: netze.get(o.netz.hash)! });
+      objekte.set(o.id, { ...o, netz: netze.get(`${o.netz.hash}|${o.netz.haut?.hash ?? ""}`)! });
     } else if (o.art === "koerper") {
       const { shape, basis, ...rest } = o;
       objekte.set(o.id, { ...rest, handle: handle(shape), ...(basis && { basisHandle: handle(basis) }) });
@@ -429,9 +548,9 @@ export async function projektLesen(daten: Uint8Array, o: { verlauf?: boolean } =
       objekte.set(o.id, { ...rest, handle: handle(shape) } as SzObjekt);
     } else objekte.set(o.id, o as SzObjekt);
   }
-  const szene: Szene = { ...leereSzene(), objekte, gruppen: p.gruppen, komponenten: p.komponenten, variablen: p.variablen, ...(p.rezepte?.length && { rezepte: p.rezepte }) };
+  const szene: Szene = { ...leereSzene(), objekte, gruppen: p.gruppen, komponenten: p.komponenten, variablen: p.variablen, ...(p.rezepte?.length && { rezepte: p.rezepte }), ...(p.gelenke?.length && { gelenke: p.gelenke }), ...(p.explosion && { explosion: p.explosion }) };
   if (verlaufPlan) verlaufVermerken(szene, verlaufPlan.bauen(szene, handle)); // laden() übernimmt ihn
-  const text = migrationsText(m.bericht);
+  const text = [migrationsText(m.bericht), ...hautMeldungen].filter(Boolean).join(" · ");
   if (text) dateiMeldung.set(szene, text);
   if (neuer) dateiNeuer.set(szene, neuer.text);
   letztesBild = bild;

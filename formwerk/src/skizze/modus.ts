@@ -155,6 +155,8 @@ const UMLEITUNG: Readonly<Record<string, { id: string; parameter?: unknown }>> =
   "bearbeiten.rundung": { id: "kurven.ecke", parameter: { art: "rundung" } },
   "bearbeiten.fase": { id: "kurven.ecke", parameter: { art: "fase" } },
   "bearbeiten.versatz": { id: "kurven.versatz" },
+  "transform.spiegeln": { id: "skizze.spiegeln" },
+  "transform.muster": { id: "skizze.muster" },
 };
 export function skizzenUmleitung(id: string): { id: string; parameter?: unknown } | null {
   return skizzeAktiv.peek() && zustand.peek().szene.objekte.get(skizzeAktiv.peek()!)?.art === "skizze" ? (UMLEITUNG[id] ?? null) : null;

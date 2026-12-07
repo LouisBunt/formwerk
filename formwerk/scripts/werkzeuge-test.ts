@@ -1067,6 +1067,36 @@ await test("Greifen: Zug übernehmen (1 Schritt), Vereinen und Abziehen per Ein-
     const rs = masse("durchgang").schaft.d / 2;
     assert.ok(nahe(await volumen(koerper()[0]), 16000 - Math.PI * rs * rs * 10));
   });
+
+  await test("Grundkörper: Mauszug weit Richtung Horizont deckelt auf 10000 mm, getippte Werte > 10000 bleiben abgewiesen", async () => {
+    await bedienen("datei.neu");
+    await bedienen("koerper.zylinder", klick([0, 0, 0]), klick([25000, 0, 0]), klick([0, 0, 20]));
+    const zyl = koerper()[0];
+    assert.equal(zyl.erzeuger?.art, "zylinder");
+    assert.equal(zyl.erzeuger?.parameter.radius, 10000);
+    assert.equal(zyl.erzeuger?.parameter.hoehe, 20);
+    await bedienen("datei.neu");
+    await bedienen("koerper.kugel", klick([0, 0, 0]), klick([40000, 0, 0]));
+    const kug = koerper()[0];
+    assert.equal(kug.erzeuger?.art, "kugel");
+    assert.equal(kug.erzeuger?.parameter.radius, 10000);
+    await bedienen("datei.neu");
+    await bedienen("koerper.quader", klick([0, 0, 0]), klick([25000, 30000, 0]), klick([0, 0, 15000]));
+    const qua = koerper()[0];
+    assert.equal(qua.erzeuger?.art, "quader");
+    assert.equal(qua.erzeuger?.parameter.breite, 10000);
+    assert.equal(qua.erzeuger?.parameter.tiefe, 10000);
+    assert.equal(qua.erzeuger?.parameter.hoehe, 10000);
+    // Getippte Zahl > 10000 wird weiterhin durch das Schema abgelehnt
+    await bedienen("datei.neu");
+    const lauf = starten("koerper.kugel");
+    let f = await warteAuf(() => anforderung.value, "Kugel Mitte");
+    f = await weiter(f, klick([0, 0, 0]));
+    antworten(tippen(25000));
+    const erg = await lauf;
+    assert.equal(erg.status, "fehler");
+    assert.match(erg.meldung ?? "", /höchstens 10000 mm/);
+  });
 }
 
 console.log(`\nAlle ${n} Werkzeug-Tests bestanden (Kern: ${kernArt}).`);

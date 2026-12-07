@@ -2,17 +2,9 @@
 // trifft nur diesen Worker – dienst.ts startet dann einen frischen.
 
 import wasmUrl from "manifold-3d/manifold.wasm?url";
-import { ausfuehren, fortschrittDrossel, type NetzAnfragen, type NetzArt } from "./logik.ts";
+import { nachrichtBearbeiten, type NetzNachricht } from "./logik.ts";
 import { manifoldLaden } from "./manifold.ts";
-import { fehlerDaten } from "./typen.ts";
 import { gefuehrtQuelle } from "../befehle/fassung.ts";
-
-interface Nachricht {
-  id: number;
-  art: NetzArt;
-  daten: NetzAnfragen[NetzArt];
-  gefuehrt?: boolean; // Anordnung „Geführt“ im Fenster: Meldungen in Alltagssprache (befehle/fassung.ts)
-}
 
 // Texte in zwei Fassungen: es gilt die Anordnung der jüngsten Anfrage
 let gefuehrt = false;
@@ -24,14 +16,7 @@ const modul = () => manifoldLaden(wasmUrl);
 // ganzen Worker (dienst.ts)
 const FORTSCHRITT_MS = 100;
 
-self.onmessage = async (ev: MessageEvent<Nachricht>) => {
-  const { id, art, daten } = ev.data;
+self.onmessage = async (ev: MessageEvent<NetzNachricht>) => {
   gefuehrt = ev.data.gefuehrt === true;
-  const fortschritt = fortschrittDrossel((anteil, text) => (self as unknown as Worker).postMessage({ id, fortschritt: anteil, text }), FORTSCHRITT_MS);
-  try {
-    const { ergebnis, transfer } = await ausfuehren(art, daten, modul, fortschritt);
-    (self as unknown as Worker).postMessage({ id, ok: true, ergebnis }, transfer);
-  } catch (e) {
-    (self as unknown as Worker).postMessage({ id, ok: false, fehler: fehlerDaten(e) });
-  }
+  await nachrichtBearbeiten(ev.data, modul, (antwort, transfer) => (self as unknown as Worker).postMessage(antwort, transfer ?? []), FORTSCHRITT_MS);
 };

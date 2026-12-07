@@ -293,6 +293,7 @@ export function zerlegenRechnen(M: ManifoldModul, netz: NetzDaten, plan: Zerlege
     if (o.signal?.aborted) throw new NetzFehler("abgebrochen", tr("Abgebrochen"), { reparierbar: false });
   };
   try {
+    // Verschweißen für manifold-3d; aufgetrennte Kanten eines reparierten Netzes bleiben getrennt (netz.ts aufbereiten)
     let original = neu(alsManifold(M, aufbereiten(netz.positionen, netz.indizes).netz, { operand: 0, nahVerschweissen: !!o.koerper }));
     // Schalen, die sich durchdringen: vereinen statt überlappender Teile (der Befehl tut das schon vor dem Planen –
     // hier das Netz für alle anderen Aufrufer)
