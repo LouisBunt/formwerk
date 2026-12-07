@@ -197,6 +197,7 @@ test("1.1 Esc ohne Fokus in der Hilfe: ohne Werkzeug schließt es die Hilfe; lä
   await s.seite.keyboard.press("F1");
   const h = id("hilfe-fenster");
   await expect(h).toBeVisible();
+  await expect(id("hilfe-suche")).toBeFocused(); // die Hilfe setzt den Fokus verzögert; erst wenn er da ist, wirkt der Klick weg davon
   await s.seite.mouse.click(700, 520); // in die Ansicht: der Fokus verlässt die Hilfe, sie bleibt offen (nicht modal)
   await expect(id("hilfe-suche")).not.toBeFocused();
   await expect(h).toBeVisible();

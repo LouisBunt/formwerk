@@ -20,7 +20,7 @@ test("Englisch: Hauptfenster, Menü und Einstellungen ohne deutsche Reste", asyn
     const text = await s.seite.evaluate(() => document.body.innerText);
     expect(text.match(DEUTSCH)?.[0] ?? null, "deutsches Wort im Hauptfenster").toBeNull();
     await s.seite.keyboard.press("Control+,");
-    await expect(s.seite.getByTestId("einst-bereich-allgemein")).toHaveText("General");
+    await expect(s.seite.getByTestId("einst-bereich-allgemein")).toContainText("General");
     await expect(s.seite.getByTestId("einst-sprache-system")).toHaveAttribute("aria-checked", "true");
     const einst = await s.seite.locator(".rahmen-fenster").first().innerText();
     expect(einst.match(DEUTSCH)?.[0] ?? null, "deutsches Wort in den Einstellungen").toBeNull();

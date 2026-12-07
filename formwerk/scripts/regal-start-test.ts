@@ -181,6 +181,7 @@ const bruecke = {
   pluginTeilen: leer,
   pluginCodeZeigen: leer,
 };
+(globalThis as Record<string, unknown>).formwerkSprache = process.env.FORMWERK_SPRACHE ?? "de";
 (globalThis as Record<string, unknown>).window = { formwerk: bruecke, addEventListener: () => {}, removeEventListener: () => {} };
 
 // iframe der Zelle (wie electron/zelle/zelle.js), die Laufzeit der Zelle echt
