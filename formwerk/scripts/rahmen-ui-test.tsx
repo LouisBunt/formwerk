@@ -1374,7 +1374,7 @@ await test("Dateien: Speichern, während die Antwort auf das Wiederherstellen au
     assert.ok(existsSync(laufend(nutzer)), "mit der alten Marke abgewiesen");
     t.auf();
     assert.equal(await wieder, true);
-    await warte(() => !existsSync(laufend(nutzer)), "mit der neuen Marke aufgeräumt");
+    await warte(() => !existsSync(laufend(nutzer)) && P.autosaveStand.peek() === null, "mit der neuen Marke aufgeräumt");
     rahmen.stop();
     rahmen = null;
     await starten(nutzer); // Absturz: nichts anzubieten, der Stand ist gespeichert
@@ -1407,7 +1407,7 @@ await test("Dateien: Bearbeiten und Speichern, während die Antwort auf das Wied
     P.gespeicherterZustand.value = Z.zustand.peek();
     t.auf();
     assert.equal(await wieder, true);
-    await warte(() => !existsSync(laufend(nutzer)), "mit der neuen Marke aufgeräumt");
+    await warte(() => !existsSync(laufend(nutzer)) && P.autosaveStand.peek() === null, "mit der neuen Marke aufgeräumt");
     assert.equal(P.autosaveStand.peek(), null, "der überholte Wiederherstellungsstand ist kein Autosave");
     assert.equal(B.sicherungsZiel(), null, "kein Ziel, das älter ist als der gespeicherte Stand");
   } finally {
@@ -1766,7 +1766,7 @@ await test("Dateien: „Letzte Sicherung öffnen“ – sichert ein Autosave wä
     const oeffnen2 = P.autosaveOeffnen();
     await warte(() => P.nachfrage.value !== null, "Ungespeichert-Nachfrage");
     P.gespeicherterZustand.value = Z.zustand.peek();
-    await warte(() => !existsSync(laufend(nutzer)), "aufgeräumt");
+    await warte(() => !existsSync(laufend(nutzer)) && P.autosaveStand.peek() === null, "aufgeräumt");
     P.nachfrage.value!.antworten("verwerfen");
     assert.equal(await oeffnen2, true);
     assert.deepEqual([objektNamen(), P.ungespeichert.value], [["Ebene A"], true]);
