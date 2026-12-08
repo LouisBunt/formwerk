@@ -516,7 +516,7 @@ await test('Fund 7: einheitliche deutsche UI-Texte (Schritthöhe, Körperbereich
   assert.equal(s.parameter.oeffnungswinkel.name, 'Öffnungswinkel hinten');
   // Parameterschlüssel (gespeicherte Projekte) unverändert
   assert.deepEqual(Object.keys(f.parameter), [...Object.keys(C.MASS_FELDER), 'koerperbau', 'pose', 'poseAngewandt', ...Object.keys(C.POSE_FELDER)]);
-  assert.deepEqual(Object.keys(s.parameter), [...Object.keys(C.MASS_FELDER), 'koerperbau', 'pose', 'poseAngewandt', ...Object.keys(C.POSE_FELDER), 'zone', ...Object.keys(C.SCHALE_VORGABEN).filter(k => ['abstand', 'wandstaerke', 'untergrenze', 'obergrenze', 'oeffnungswinkel', 'bauraum'].includes(k)), 'offenHinten', 'teilen']);
+  assert.deepEqual(Object.keys(s.parameter), [...Object.keys(C.MASS_FELDER), 'koerperbau', 'pose', 'poseAngewandt', ...Object.keys(C.POSE_FELDER), 'zone', ...Object.keys(C.SCHALE_VORGABEN).filter(k => ['abstand', 'wandstaerke', 'untergrenze', 'obergrenze', 'oeffnungswinkel', 'bauraum'].includes(k)), 'offenHinten', 'teilen', 'ausschnitte']);
   assert.equal(f.art, 'figur'); assert.equal(s.art, 'schale'); assert.equal(f.version, 1); assert.equal(s.version, 1);
   // Alle Meldungen der Absagen sind deutsch und nennen den Anzeigenamen des Felds
   for (const [k, [, min, , name]] of Object.entries(C.MASS_FELDER)) assert.ok(absage('figur', { [k]: min - 1 }, k).startsWith(name), k);
@@ -709,7 +709,7 @@ await test('Loft: Kernauswahl per Merkmalserkennung – Loft mit, Drehkörper oh
   const [aussen, innen] = [m.von('loft')[0].a[0] as Sek[], m.von('loft')[1].a[0] as Sek[]];
   assert.equal(aussen.length, innen.length);
   aussen.forEach((s, i) => { nahe(s.mitte[2], innen[i].mitte[2]); if (i) assert.ok(s.mitte[2] > aussen[i - 1].mitte[2]); });
-  const ref = C.loftSchnitte(mitSchnitte, { von: 10, bis: 200, zwischen: 3 }) as Sek[];
+  const ref = C.loftSchnitte(mitSchnitte, { von: 10, bis: 200, gleichmaessig: true }) as Sek[];
   aussen.forEach((s, i) => { nahe(s.a, ref[i].a + 14.4); nahe(s.b, ref[i].b + 14.4); });
   nahe(innen[0].a, ref[0].a + 12); nahe(innen[0].mitte[2], 10); nahe(innen.at(-1)!.mitte[2], 200);
   // Offene Schale (300°): Keil schneiden; Rückfall: ein Drehkörper mit Winkel
@@ -886,15 +886,22 @@ try {
     const r = await bauen('schale', { zone: 'oberschenkel-rechts', teilen: false, offenHinten: true, oeffnungswinkel: 60 });
     assert.equal(r.infos.length, 1); assert.ok(r.infos[0].gueltig); assert.equal(r.infos[0].koerper, 1);
   });
-  await test('Kern: glatte Rüstungsschalen ohne Querring-Streifen und geschlossener Helm mit glatter Kalotte', async () => {
+  await test('Kern: glatte Rüstungsschalen ohne Querring-Streifen und geschlossener Helm mit glatter Kalotte & Rüstungsausschnitten', async () => {
+    assert.equal(plan('figur').querschnitte.kopf[0].hoehe, 0, 'Kopf beginnt direkt auf Kinnhöhe (z = 0)');
     for (const [zone, offen] of [['unterarm-links', true], ['brust', false], ['helm', false]] as const) {
-      const r = await bauen('schale', { zone, teilen: false, offenHinten: offen, obergrenze: 100 });
-      assert.equal(r.infos.length, 1);
-      assert.ok(r.infos[0].gueltig && r.infos[0].koerper === 1, zone);
-      assert.ok(r.infos[0].flaechen.length <= (zone === 'helm' ? 10 : 20), `${zone}: ${r.infos[0].flaechen.length} Flächen (zu viele Querringe)`);
+      const rOhne = await bauen('schale', { zone, teilen: false, offenHinten: offen, obergrenze: 100, ausschnitte: false });
+      assert.equal(rOhne.infos.length, 1);
+      assert.ok(rOhne.infos[0].gueltig && rOhne.infos[0].koerper === 1, zone);
+      assert.ok(rOhne.infos[0].flaechen.length <= (zone === 'helm' ? 10 : 20), `${zone}: ${rOhne.infos[0].flaechen.length} Flächen (zu viele Querringe)`);
       if (zone === 'helm') {
-        const sollHoehe = (r.p.zone.z1 - r.p.zone.z0) + r.p.abstand! + (C.SCHALE_VORGABEN.wandstaerke as number);
-        nahe(r.infos[0].max[2] - r.infos[0].min[2], sollHoehe, 0.5);
+        const sollHoehe = (rOhne.p.zone.z1 - rOhne.p.zone.z0) + rOhne.p.abstand! + (C.SCHALE_VORGABEN.wandstaerke as number);
+        nahe(rOhne.infos[0].max[2] - rOhne.infos[0].min[2], sollHoehe, 0.5);
+      }
+      if (zone === 'brust' || zone === 'helm') {
+        const rMit = await bauen('schale', { zone, teilen: false, offenHinten: offen, obergrenze: 100, ausschnitte: true });
+        assert.equal(rMit.infos.length, 1);
+        assert.ok(rMit.infos[0].gueltig && rMit.infos[0].koerper === 1, `${zone} mit Ausschnitten`);
+        assert.ok(rMit.infos[0].volumen < rOhne.infos[0].volumen * 0.92, `${zone}: Rüstungsausschnitte tragen Material ab`);
       }
     }
   });

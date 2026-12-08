@@ -130,7 +130,7 @@ export const ZONEN = Object.freeze([
 ]);
 export const MASS_VORGABEN = Object.freeze({ ...Object.fromEntries(Object.entries(MASS_FELDER).map(([k, v]) => [k, v[0]])), koerperbau: 'neutral' });
 export const FIGUR_VORGABEN = Object.freeze({ ...MASS_VORGABEN, ...HALTUNG_RUHE, pose: 'a-pose', poseAngewandt: 'a-pose' });
-export const SCHALE_VORGABEN = Object.freeze({ ...FIGUR_VORGABEN, ...Object.fromEntries(Object.entries(SCHALEN_FELDER).map(([k, v]) => [k, v[0]])), zone: 'unterarm-links', offenHinten: true, teilen: true });
+export const SCHALE_VORGABEN = Object.freeze({ ...FIGUR_VORGABEN, ...Object.fromEntries(Object.entries(SCHALEN_FELDER).map(([k, v]) => [k, v[0]])), zone: 'unterarm-links', offenHinten: true, teilen: true, ausschnitte: true });
 const rad = (grad) => grad * Math.PI / 180;
 const mm = (x) => String(Math.round(x * 10) / 10).replace('.', ',');
 
@@ -289,7 +289,7 @@ function lesen(eingabe, art) {
   if (!KOERPERBAU.includes(p.koerperbau)) throw new PlanFehler('Körperbau: bitte neutral, männlich oder weiblich wählen', 'koerperbau');
   if (art === 'schale') {
     if (!ZONEN.some(([z]) => z === p.zone)) throw new PlanFehler('Bitte wähle einen Körperbereich', 'zone');
-    for (const k of ['offenHinten', 'teilen']) if (typeof p[k] !== 'boolean') throw new PlanFehler('Bitte an oder aus wählen', k);
+    for (const k of ['offenHinten', 'teilen', 'ausschnitte']) if (typeof p[k] !== 'boolean') throw new PlanFehler('Bitte an oder aus wählen', k);
   }
   return p;
 }
@@ -366,35 +366,40 @@ export function koerperRechnen(p) {
   // Anatomische Stützhöhen; −Y ist vorne. S-Kurve in mm aus H, keine zusätzlichen Maßfelder.
   const a = (z, u, v, art, y = 0) => anatomieSchnitt(z, u, v, art, y);
   querschnitte.rumpf = [
-    // Unterkante schmal und flach, damit sie zwischen den Oberschenkeln verschwindet statt als Klotz zu stehen
-    a(0, p.hueftumfang * 0.58, 1.7, 'becken', H * 0.004),
-    a(rumpf * zf(A.troch) * 0.45, p.hueftumfang * 0.88, K.huefte, 'becken', H * 0.006),
+    // Unterkante schmal und gerundet, damit das Becken sauber zwischen den Oberschenkeln sitzt
+    a(0, p.hueftumfang * 0.38, 0.95, 'becken', H * 0.003),
+    a(rumpf * zf(A.troch) * 0.45, p.hueftumfang * 0.82, K.huefte, 'becken', H * 0.006),
     a(rumpf * zf(A.troch), p.hueftumfang, K.huefte, 'becken', H * 0.008),
     a(rumpf * zf(A.troch + 0.035), p.hueftumfang * 0.96, K.huefte, 'becken', H * 0.008),
     a(rumpf * zf(A.taille), p.taillenumfang, K.taille, 'bauch', -H * 0.006),
     a(rumpf * zf((A.taille + A.brust) / 2), (p.taillenumfang + p.brustumfang) / 2, (K.taille + K.brust) / 2, 'bauch', -H * 0.005),
     a(rumpf * zf(A.brust), p.brustumfang, K.brust, 'brust', -H * 0.002),
-    a(rumpf * zf(A.schulter - 0.035), p.brustumfang * 0.94, K.brust * 1.2, 'brust'),
-    a(rumpf * zf(A.schulter), p.brustumfang * 0.79, 2.0, 'brust', H * 0.003),
-    // Trapezschräge Schulter → Hals statt einer flachen Schulterplatte
-    a(rumpf * (zf(A.schulter) + 1) / 2, (p.brustumfang * 0.79 + m.halsumfang * 1.18) / 2 * 0.92, 1.55, 'rund', H * 0.004),
+    a(rumpf * zf(A.schulter - 0.035), p.brustumfang * 0.94, K.brust * 1.14, 'brust'),
+    a(rumpf * zf(A.schulter), p.brustumfang * 0.79, 1.42, 'brust', H * 0.003),
+    // Natürliche Trapezschräge Schulter → Hals ohne gequetschte Brusttiefe
+    a(rumpf * (zf(A.schulter) + 1) / 2, (p.brustumfang * 0.79 + m.halsumfang * 1.18) / 2 * 0.94, 1.22, 'rund', H * 0.004),
     a(rumpf, m.halsumfang * 1.18, K.hals, 'rund', H * 0.004),
   ];
-  querschnitte.hals = [a(0, m.halsumfang * 1.2, 1.12, 'rund', H * 0.004), a(hals * 0.45, m.halsumfang, 1, 'rund'), a(hals, m.halsumfang * 0.88, 1, 'rund', -H * 0.006), a(hals + kopf * 0.2, m.halsumfang * 0.7, 1, 'rund', -H * 0.008)];
+  querschnitte.hals = [a(0, m.halsumfang * 1.2, 1.12, 'rund', H * 0.004), a(hals * 0.45, m.halsumfang, 1, 'rund'), a(hals, m.halsumfang * 0.92, 0.98, 'rund', -H * 0.005), a(hals + kopf * 0.18, m.halsumfang * 0.76, 0.96, 'rund', -H * 0.008)];
   querschnitte.kopf = [
-    // Der Kopf beginnt unter dem Kinn mit dem Kiefer-Querschnitt: ein kleinerer Kinnspitzen-Querschnitt bringt den
-    // glatten Loft in beiden Kernen aus dem Tritt (WASM: Speicherfehler, fwkern: IsDone false bzw. Absturz).
-    a(kopf * 0.10, p.kopfumfang * 0.65, 0.9, 'kiefer', -H * 0.014),
-    a(kopf * 0.28, p.kopfumfang * 0.88, K.kopf, 'kopf', -H * 0.010),
-    a(kopf * 0.50, p.kopfumfang, K.kopf, 'kopf', -H * 0.008),
-    a(kopf * 0.72, p.kopfumfang * 0.95, K.kopf, 'kopf', -H * 0.003),
+    // Gerundetes Kinn direkt auf Kinnhöhe (z = 0) mit sanftem Übergang über den Halsansatz zum Schädel und Scheitel
+    a(0, p.kopfumfang * 0.44, 0.92, 'kiefer', -H * 0.010),
+    a(kopf * 0.12, p.kopfumfang * 0.68, 0.90, 'kiefer', -H * 0.013),
+    a(kopf * 0.30, p.kopfumfang * 0.89, K.kopf, 'kopf', -H * 0.010),
+    a(kopf * 0.50, p.kopfumfang, K.kopf, 'kopf', -H * 0.007),
+    a(kopf * 0.73, p.kopfumfang * 0.93, K.kopf, 'kopf', -H * 0.003),
     a(kopf * 0.90, p.kopfumfang * 0.63, K.kopf, 'kopf'),
     a(kopf, Math.PI, K.kopf, 'kopf'),
   ];
   for (const [name, art, maximum] of [['oberarm', 'oberarm', 0.40], ['unterarm', 'unterarm', 0.25], ['oberschenkel', 'schenkel', 0.25], ['unterschenkel', 'wade', 0.32]]) {
     const alt = querschnitte[name], L = laengen[name], u = name === 'oberarm' ? m.oberarmumfang : name === 'unterarm' ? m.unterarmumfang : name === 'oberschenkel' ? m.oberschenkelumfang : m.wadenumfang;
-    const v = name.includes('schenkel') ? 1.15 : 1.1;
-    querschnitte[name] = [a(0, alt[0].umfang, v, art), a(L * maximum, u, v, art), a(L * 0.65, u * (name === 'oberschenkel' ? 0.78 : 0.83), v, art), a(L, alt.at(-1).umfang, v, 'rund')];
+    if (name === 'oberschenkel') {
+      // Am Hüftgelenk vorn/hinten voller als seitlich (v = 0,96), damit die Oberschenkel bündig in die Hüfte übergehen
+      querschnitte[name] = [a(0, alt[0].umfang, 0.96, art), a(L * maximum, u, 0.96, art), a(L * 0.65, u * 0.78, 1.04, art), a(L, alt.at(-1).umfang, 1.02, 'rund')];
+    } else {
+      const v = name.includes('schenkel') ? 1.15 : 1.1;
+      querschnitte[name] = [a(0, alt[0].umfang, v, art), a(L * maximum, u, v, art), a(L * 0.65, u * 0.83, v, art), a(L, alt.at(-1).umfang, v, 'rund')];
+    }
   }
   // Querprüfungen mit Feld (Fund 3): Schultern zum Rumpf, Arm samt Hand über dem Boden, Gliedmaßen nicht dicker als lang.
   const rumpfR = radiusBei(querschnitte.rumpf, gelenk.schulterZ - p.beinlaenge), kugelR = querschnitte.oberarm[0].radius;
@@ -493,10 +498,10 @@ export function figurPlanen(eingabe) {
       lage = mal(lage, verschiebung([0, 0, l.unterarm]));
       gelenke[`handgelenk-${seite}`] = punktDrehen(lage, [0, 0, 0]);
       kugel(`handgelenk-${seite}`, `Handgelenk ${seite}`, q.unterarm.at(-1).radius, lage);
-      const hb = k.masse.handlaenge * 0.45, ht = k.masse.handlaenge * 0.22;
-      const hand = [[-0.04, 0.65], [0.18, 0.9], [0.5, 1], [0.84, 0.9], [1, 0.16]].map(([z, f]) => anatomieSchnitt(z * k.masse.handlaenge, umfangEllipse(hb * f, ht * f), hb / ht, 'hand'));
+      const hb = k.masse.handlaenge * 0.43, ht = k.masse.handlaenge * 0.19;
+      const hand = [[-0.04, 0.64], [0.18, 0.92], [0.5, 0.98], [0.84, 0.82], [1, 0.22]].map(([z, f]) => anatomieSchnitt(z * k.masse.handlaenge, umfangEllipse(hb * f, ht * f), hb / ht, 'hand'));
       profil(`hand-${seite}`, `Hand ${seite}`, hand, lage);
-      teile.at(-1).daumen = [[0.18, 0.14, 0.85], [0.38, 0.28, 1], [0.56, 0.32, 0.12]].map(([z, x, f]) => ({ ...anatomieSchnitt(z * k.masse.handlaenge, hb * 1.05 * f, 0.85, 'rund'), versatzX: vorzeichen * x * k.masse.handlaenge }));
+      teile.at(-1).daumen = [[0.10, 0.10, 0.04, 0.82], [0.32, 0.21, 0.08, 0.90], [0.52, 0.26, 0.11, 0.35]].map(([z, x, y, f]) => ({ ...anatomieSchnitt(z * k.masse.handlaenge, hb * 0.95 * f, 0.88, 'rund', -y * k.masse.handlaenge), versatzX: vorzeichen * x * k.masse.handlaenge }));
       // Beine an den Hüftgelenkzentren (g.huefteX, Recherche §4); koerperRechnen hat Überlappung und Überstand geprüft.
       lage = mal(mal(verschiebung([vorzeichen * g.huefteX, 0, g.huefteZ]), drehY(vorzeichen * (180 - p[`huefte${ende}`]))), drehX(p[`huefteVor${ende}`]));
       gelenke[`huefte-${seite}`] = punktDrehen(lage, [0, 0, 0]);
@@ -519,6 +524,64 @@ export function figurPlanen(eingabe) {
   } catch (e) { return absage(e); }
 }
 
+// Analytische Rüstungsausschnitte (Visier/Nacken am Helm, Arm-/Hals-/Taillenausschnitte am Brust-/Rückenpanzer,
+// Spann-/Kniekehlenbogen am Schienbein): eine gemeinsame Quelle für 3D-Werkzeuge und Dübellager-Prüfung.
+function ausschnittPlanen(p, k, zBasis) {
+  if (!p.ausschnitte) return [];
+  const { schnitte, z0, z1 } = zBasis;
+  const aus = [];
+  if (p.zone === 'helm') {
+    const L = k.laengen.kopf;
+    const kb = Math.max(...schnitte.map((s) => s.breite)) + 2 * (p.abstand + p.wandstaerke);
+    if (z1 > L * 0.42 && z1 - z0 > L * 0.35) {
+      const zVisier = Math.min(L * 0.50, z1 - L * 0.16);
+      aus.push({ typ: 'rundquaderY', seiteY: 'vorne', gruppe: 'tvisier', cx: 0, cz: zVisier, breite: kb * 0.72, hoeheZ: L * 0.18, radius: L * 0.055 });
+      if (z0 < L * 0.40) {
+        const hMund = (zVisier - z0) + 28;
+        aus.push({ typ: 'rundquaderY', seiteY: 'vorne', gruppe: 'tvisier', cx: 0, cz: z0 + (zVisier - z0) / 2 - 12, breite: kb * 0.39, hoeheZ: hMund, radius: L * 0.075 });
+      }
+    }
+    if (!p.offenHinten && z0 < L * 0.22 && z1 - z0 > L * 0.45) {
+      aus.push({ typ: 'rundquaderY', seiteY: 'hinten', cx: 0, cz: z0 - 10, breite: kb * 0.72, hoeheZ: L * 0.36, radius: L * 0.14 });
+    }
+  } else if (p.zone === 'brust' || p.zone === 'ruecken') {
+    const Lr = k.laengen.rumpf, sx = k.gelenk.schulterX, sz = k.gelenk.schulterZ - p.beinlaenge;
+    const rHals = k.masse.halsumfang / (2 * Math.PI);
+    const seiteY = p.zone === 'brust' ? 'vorne' : 'hinten';
+    if (z1 > sz - 0.12 * Lr) {
+      for (const vz of [1, -1]) aus.push({ typ: 'zylinderY', seiteY, cx: vz * (sx + 0.08 * sx), cz: sz - 0.03 * Lr, radius: 0.40 * sx + p.abstand });
+    }
+    if (z1 > Lr - 0.10 * Lr) {
+      aus.push({ typ: 'zylinderY', seiteY, cx: 0, cz: Lr + (p.zone === 'brust' ? 0.32 : 0.65) * rHals, radius: 1.15 * rHals + p.abstand });
+    }
+    if (z1 - z0 > 0.30 * Lr) {
+      for (const vz of [1, -1]) aus.push({ typ: 'zylinderY', seiteY, cx: vz * (sx * 0.98), cz: z0 - 0.24 * sx, radius: 0.34 * sx });
+    }
+  } else if (p.zone.startsWith('schienbein-')) {
+    const Ls = k.laengen.unterschenkel, rK = k.masse.knoechelumfang / (2 * Math.PI);
+    if (z1 > Ls * 0.85 && z1 - z0 > Ls * 0.30) {
+      aus.push({ typ: 'zylinderY', seiteY: 'vorne', cx: 0, cz: z1 + 0.45 * rK, radius: 0.95 * rK + p.abstand });
+    }
+    if (!p.offenHinten && z0 < Ls * 0.12 && z1 - z0 > Ls * 0.30) {
+      aus.push({ typ: 'zylinderY', seiteY: 'hinten', cx: 0, cz: z0 - 0.35 * rK, radius: 0.90 * rK + p.abstand });
+    }
+  }
+  return aus;
+}
+function imAusschnitt(ausschnitte, x, y, z, rand = 11) {
+  if (!ausschnitte?.length) return false;
+  for (const c of ausschnitte) {
+    if (c.seiteY === 'vorne' && y > 15) continue;
+    if (c.seiteY === 'hinten' && y < -15) continue;
+    if (c.typ === 'zylinderY') {
+      if (Math.hypot(x - c.cx, z - c.cz) < c.radius + rand) return true;
+    } else if (c.typ === 'rundquaderY') {
+      if (Math.abs(x - c.cx) < c.breite / 2 + rand && Math.abs(z - c.cz) < c.hoeheZ / 2 + rand) return true;
+    }
+  }
+  return false;
+}
+
 function zoneRechnen(p, k) {
   let schluessel = p.zone.split('-')[0];
   if (schluessel === 'schienbein') schluessel = 'unterschenkel';
@@ -537,7 +600,9 @@ function zoneRechnen(p, k) {
   if (p.zone === 'brust' || p.zone === 'bauch') { start = 180; winkel = 180; }
   else if (p.zone === 'ruecken') { start = 0; winkel = 180; }
   else if (p.offenHinten) { start = 90 + p.oeffnungswinkel / 2; winkel = 360 - p.oeffnungswinkel; }
-  return { schnitte, z0, z1, start, winkel, decke: p.zone === 'helm' && p.obergrenze === 100 };
+  const decke = p.zone === 'helm' && p.obergrenze === 100;
+  const ausschnitte = ausschnittPlanen(p, k, { schnitte, z0, z1, start, winkel, decke });
+  return { schnitte, z0, z1, start, winkel, decke, ausschnitte };
 }
 
 /**
@@ -554,12 +619,12 @@ export function sektorBox(start, winkel, rAussen, rInnen = 0) {
 }
 // Radius vom globalen Segmentursprung bis zur tatsächlichen versetzten Kontur.
 // Die Lager bleiben auf den radialen Teilungsebenen, auch bei gekrümmter Körperachse.
-export function konturRadius(schnitte, z, winkel, versatz = 0) {
+export function konturRadius(schnitte, z, winkel, versatz = 0, decke = false) {
   if (!schnitte[0].profil) {
     const m = ovalBei(schnitte, z);
     return 1 / Math.hypot(Math.cos(winkel) / (m.breite / 2 + versatz), Math.sin(winkel) / (m.tiefe / 2 + versatz));
   }
-  const punkte = loftSchnitte(schnitte, { von: z, bis: z, versatz })[0].punkte;
+  const punkte = loftSchnitte(schnitte, { von: z, bis: z, versatz, ...(decke ? { oben: versatz } : {}) })[0].punkte;
   const dx = Math.cos(winkel), dy = Math.sin(winkel);
   let radius = 0;
   for (let i = 0; i < punkte.length; i++) {
@@ -596,8 +661,8 @@ export function teilenPlanen(zone, p) {
   // Padmitte: Grundlage rBei(z) + 3,6 − Wandmitte; bei steilem Profil bis zu die halbe Wandmitte nach außen, damit das Loch
   // nicht in der wachsenden Wand liegt, der Pad aber an der Schnittebene noch mit mindestens Wandmitte/2 in der Wand sitzt.
   const lagerRadius = (z, halbe, winkel) => {
-    // Lager müssen an der ovalen Wand sitzen, nicht am Kreis gleichen Umfangs.
-    const radius = (h) => konturRadius(zone.schnitte, h, winkel, p.abstand + p.wandstaerke);
+    // Lager müssen an der ovalen Wand (inkl. 3D-Helmkalotte) sitzen, nicht am Kreis gleichen Umfangs.
+    const radius = (h) => konturRadius(zone.schnitte, h, winkel, p.abstand + p.wandstaerke, zone.decke);
     const rz = radius(z), hi = Math.max(...Array.from({ length: 9 }, (_, j) => radius(z + halbe * (j - 4) / 4)));
     return rz + Math.min(hi - rz, wandMitte / 2) + 3.6 - wandMitte;
   };
@@ -605,7 +670,7 @@ export function teilenPlanen(zone, p) {
     const richtungen = [start, start + winkel];
     for (let a = Math.ceil(start / 90) * 90; a < start + winkel; a += 90) richtungen.push(a);
     const rs = [z0, z1, ...zone.schnitte.filter((q) => q.hoehe > z0 && q.hoehe < z1).map((q) => q.hoehe)].flatMap((z) => {
-      return richtungen.map((w) => konturRadius(zone.schnitte, z, rad(w), p.abstand + p.wandstaerke));
+      return richtungen.map((w) => konturRadius(zone.schnitte, z, rad(w), p.abstand + p.wandstaerke, zone.decke));
     });
     return { min: Math.max(0, Math.min(...rs) - p.wandstaerke - reserve), max: Math.max(...rs) + reserve + lager };
   };
@@ -618,7 +683,7 @@ export function teilenPlanen(zone, p) {
     for (const z of hoehen) {
       if (jeHoehe) { xMin = yMin = Infinity; xMax = yMax = -Infinity; }
       for (let j = 0; j <= schritte; j++) {
-      const t = rad(start + winkel * j / schritte), r = konturRadius(zone.schnitte, z, t, p.abstand + p.wandstaerke);
+      const t = rad(start + winkel * j / schritte), r = konturRadius(zone.schnitte, z, t, p.abstand + p.wandstaerke, zone.decke);
       for (const rr of [r + reserve + lager, Math.max(0, r - p.wandstaerke - reserve)]) {
         const x = rr * Math.cos(t - mitte), y = rr * Math.sin(t - mitte);
         xMin = Math.min(xMin, x); xMax = Math.max(xMax, x); yMin = Math.min(yMin, y); yMax = Math.max(yMax, y);
@@ -643,13 +708,19 @@ export function teilenPlanen(zone, p) {
   const passt = (n) => Array.from({ length: n }, (_, i) => sektorAusdehnung(zone.z0, zone.z1, zone.start + i * zone.winkel / n, zone.winkel / n, true))
     .every(([x, y]) => x <= p.bauraum && y <= p.bauraum);
   let winkelZahl = 1;
+  const hatAusschnitte = (zone.ausschnitte?.length ?? 0) > 0;
+  const symmetrischTeilen = hatAusschnitte && zone.winkel > 180;
+  const sekBasis = (n) => (zone.winkel === 360 && n > 1 && hatAusschnitte ? 90 : zone.start);
   if (volleBreite > p.bauraum) {
     winkelZahl = Math.max(1, Math.ceil(zone.winkel / 180));
-    while (!passt(winkelZahl) && winkelZahl < 64) winkelZahl++;
+    if (symmetrischTeilen && winkelZahl % 2 === 1) winkelZahl++;
+    while (!passt(winkelZahl) && winkelZahl < 64) winkelZahl += (symmetrischTeilen ? 2 : 1);
   }
-  const w = zone.winkel / winkelZahl, halb = rad(w / 2);
-  const baender = [];
   const hoeheBis = (z0, z1) => z1 - z0 + (zone.decke && z1 === zone.z1 ? aufsatz : 0);
+  // Bei symmetrischen Frontausschnitten (z. B. Helm-Visier) mindestens links/rechts teilen, damit ein horizontaler Schnitt keinen Frontsektor zertrennt.
+  if (symmetrischTeilen && winkelZahl === 1 && hoeheBis(zone.z0, zone.z1) > p.bauraum) winkelZahl = 2;
+  const w = zone.winkel / winkelZahl, basisStart = sekBasis(winkelZahl);
+  const baender = [];
   // Schnitthöhe: Mitte, sofern kein flacherer Schnitt innerhalb ±30 % bei gleich eingehaltener Druckstückhöhe existiert.
   const schnittHoehe = (z0, z1) => {
     const mitte = (z0 + z1) / 2;
@@ -667,7 +738,7 @@ export function teilenPlanen(zone, p) {
     const hoehe = hoeheBis(z0, z1);
     const huellen = Array.from({ length: winkelZahl }, (_, i) => {
       if (winkelZahl === 1) return sektorBox(zone.start, zone.winkel, band(z0, z1, zone.start, w).max);
-      return sektorAusdehnung(z0, z1, zone.start + i * w, w);
+      return sektorAusdehnung(z0, z1, basisStart + i * w, w);
     });
     const breite = Math.max(...huellen.map((h) => h[0])), tiefeY = Math.max(...huellen.map((h) => h[1]));
     if (hoehe > p.bauraum || breite > p.bauraum || tiefeY > p.bauraum) {
@@ -697,18 +768,48 @@ export function teilenPlanen(zone, p) {
   for (let i = 0; i < baenderZahl; i++) zerlegen(grenzen[i], grenzen[i + 1]);
   const teile = [];
   for (let j = 0; j < baender.length; j++) for (let i = 0; i < winkelZahl; i++) {
-    const b = baender[j], start = zone.start + i * w;
+    const b = baender[j], start = basisStart + i * w;
     const lagerpunkte = [];
-    // Ein Lochpaar je Höhenschnitt und Sektor, immer außerhalb der Hautfläche.
+    // Ein Lochpaar je Höhenschnitt und Sektor, immer außerhalb der Hautfläche und außerhalb von Rüstungsausschnitten.
     for (const z of [b.z0, b.z1]) if (z !== zone.z0 && z !== zone.z1) {
-      const a = rad(start + w / 2), r = lagerRadius(z, 8, a);
-      lagerpunkte.push({ mitte: [r * Math.cos(a), r * Math.sin(a), z], achse: [0, 0, 1], steil: spanne(z, 8)[1] - rBei(z) > wandMitte / 2 });
+      for (const u of [0.5, 0.36, 0.64, 0.24, 0.76, 0.15, 0.85]) {
+        const a = rad(start + w * u), r = lagerRadius(z, 8, a);
+        const lx = r * Math.cos(a), ly = r * Math.sin(a);
+        if (imAusschnitt(zone.ausschnitte, lx, ly, z, 11)) continue;
+        lagerpunkte.push({ mitte: [lx, ly, z], achse: [0, 0, 1], steil: spanne(z, 8)[1] - rBei(z) > wandMitte / 2 });
+        break;
+      }
     }
-    // Radiale Ebenen: zwei Verbindungen, weit genug von waagrechten Schnitten entfernt.
+    // Radiale Ebenen: zwei Verbindungen auf dem ungeschnittenen Wandabschnitt, weit genug von waagrechten Schnitten und Ausschnitten.
     for (const [a, innen] of [[start, i > 0 || zone.winkel === 360], [start + w, i < winkelZahl - 1 || zone.winkel === 360]]) if (innen && winkelZahl > 1) {
-      for (const z of [b.z0 + (b.z1 - b.z0) * 0.3, b.z0 + (b.z1 - b.z0) * 0.7]) {
-        const t = rad(a), r = lagerRadius(z, 3.6, t);
-        lagerpunkte.push({ mitte: [r * Math.cos(t), r * Math.sin(t), z], achse: [-Math.sin(t), Math.cos(t), 0], steil: spanne(z, 3.6)[1] - rBei(z) > wandMitte / 2 });
+      const t = rad(a);
+      if (!hatAusschnitte) {
+        for (const z of [b.z0 + (b.z1 - b.z0) * 0.3, b.z0 + (b.z1 - b.z0) * 0.7]) {
+          const r = lagerRadius(z, 3.6, t);
+          lagerpunkte.push({ mitte: [r * Math.cos(t), r * Math.sin(t), z], achse: [-Math.sin(t), Math.cos(t), 0], steil: spanne(z, 3.6)[1] - rBei(z) > wandMitte / 2 });
+        }
+      } else {
+        const zMin = b.z0 + 8;
+        const zMax = zone.decke && b.z1 === zone.z1 ? Math.min(b.z1 - 8, zone.z1 * 0.84) : b.z1 - 8;
+        if (zMax > zMin) {
+          let best = [0, -1], curStart = -1;
+          for (let s = 0; s <= 24; s++) {
+            const zh = zMin + (zMax - zMin) * s / 24, r = lagerRadius(zh, 3.6, t);
+            const frei = !imAusschnitt(zone.ausschnitte, r * Math.cos(t), r * Math.sin(t), zh, 10);
+            if (frei && curStart < 0) curStart = zh;
+            if ((!frei || s === 24) && curStart >= 0) {
+              const ende = frei ? zh : zMin + (zMax - zMin) * (s - 1) / 24;
+              if (ende - curStart > best[1] - best[0]) best = [curStart, ende];
+              curStart = -1;
+            }
+          }
+          const span = best[1] - best[0];
+          const zs = span >= 22 ? [best[0] + span * 0.28, best[0] + span * 0.72] : span >= 8 ? [(best[0] + best[1]) / 2] : [];
+          for (const z of zs) {
+            const r = lagerRadius(z, 3.6, t);
+            lagerpunkte.push({ mitte: [r * Math.cos(t), r * Math.sin(t), z], achse: [-Math.sin(t), Math.cos(t), 0], steil: spanne(z, 3.6)[1] - rBei(z) > wandMitte / 2 });
+          }
+        }
       }
     }
     teile.push({ ...b, start, winkel: w, drehung: winkelZahl === 1 ? 0 : -(start + w / 2), lager: lagerpunkte });
@@ -770,58 +871,114 @@ function loftBasis(schnitte) {
   const a = schnitte[n - 2], b = schnitte[n - 1], t = 0.7, f = Math.sqrt(1 - t * t);
   return [...schnitte.slice(0, -1), { hoehe: a.hoehe + t * (b.hoehe - a.hoehe), breite: a.breite * f, tiefe: a.tiefe * f, umfang: a.umfang * f }, b];
 }
+// Monotone kubische Hermite-Interpolation (Fritsch–Carlson PCHIP): glatte Steigungen über Messhöhen ohne
+// Nullsteigungs-Stufen (keine Querwülste) und ohne Überschwingen an Übergängen.
+function pchipSteigungen(zs, ys) {
+  const n = zs.length;
+  if (n < 2) return [0];
+  const d = [];
+  for (let i = 0; i < n - 1; i++) d.push((ys[i + 1] - ys[i]) / (zs[i + 1] - zs[i]));
+  const m = new Array(n);
+  m[0] = d[0];
+  m[n - 1] = d[n - 2];
+  for (let i = 1; i < n - 1; i++) {
+    if (d[i - 1] * d[i] <= 0) m[i] = 0;
+    else {
+      const h0 = zs[i] - zs[i - 1], h1 = zs[i + 1] - zs[i];
+      const w1 = 2 * h1 + h0, w2 = h1 + 2 * h0;
+      m[i] = (w1 + w2) / (w1 / d[i - 1] + w2 / d[i]);
+    }
+  }
+  return m;
+}
+function pchipWert(zs, ys, ms, z) {
+  if (z <= zs[0]) return ys[0];
+  if (z >= zs[zs.length - 1]) return ys[ys.length - 1];
+  let i = 1;
+  while (i < zs.length - 1 && zs[i] < z) i++;
+  const h = zs[i] - zs[i - 1], t = (z - zs[i - 1]) / h;
+  return (1 + 2 * t) * (1 - t) * (1 - t) * ys[i - 1] + t * (1 - t) * (1 - t) * h * ms[i - 1] + t * t * (3 - 2 * t) * ys[i] + t * t * (t - 1) * h * ms[i];
+}
 /** Anatomische Spline-Querschnitte in starrer Weltlage; alte Daten ohne Profil bleiben Ellipsen.
- * Zwischen Messhöhen glatt interpolieren, Zugaben radial vom jeweiligen Profilzentrum.
+ * Zwischen Messhöhen monoton kubisch (PCHIP) interpolieren, Zugaben radial vom jeweiligen Profilzentrum.
  * mitte/normale/xAchse/a/b bleiben diagnostische Referenzmaße; der Kern nutzt ausschließlich punkte.
  */
 export function loftSchnitte(schnitte, o = {}) {
   const basis = schnitte[0].profil ? schnitte : o.zwischen ? schnitte : loftBasis(schnitte);
-  const von = o.von ?? schnitte[0].hoehe, bis = o.bis ?? schnitte.at(-1).hoehe, versatz = o.versatz ?? 0, lage = o.lage ?? EINHEIT;
+  const bisVoll = schnitte.at(-1).hoehe;
+  const von = o.von ?? schnitte[0].hoehe, bis = o.bis ?? bisVoll, versatz = o.versatz ?? 0, lage = o.lage ?? EINHEIT;
+  const einzel = Math.abs(bis - von) < 1e-9;
   const stuetzen = basis.flatMap((s, i) => i === 0 ? [s.hoehe] : Array.from({ length: (o.zwischen ?? 0) + 1 }, (_, j) => basis[i - 1].hoehe + (s.hoehe - basis[i - 1].hoehe) * (j + 1) / ((o.zwischen ?? 0) + 1)));
   const normale = spaltenRichtung(lage, 2), xAchse = spaltenRichtung(lage, 0);
   const kuppel = o.oben > 0 && !!basis[0].profil && basis.length >= 2 && basis.at(-1).radius < 2;
-  const kappeStart = kuppel ? Math.max(von, basis.at(-2).hoehe) : bis;
-  const hoehen = kuppel
-    ? [...(von < kappeStart - 1e-7 ? [von] : []), ...stuetzen.filter((h) => h > von + 1e-7 && h < kappeStart - 1e-7), kappeStart]
-    : [von, ...stuetzen.filter((h) => h > von + 1e-7 && h < bis - 1e-7), bis];
-  if (o.unten > 0) hoehen.unshift(von - o.unten);
-  if (o.oben > 0 && !kuppel) hoehen.push(bis + o.oben);
-  const schnittBei = (z) => {
+  // Helm-Kalotte bereits oberhalb der Stirn (vor der 90-%-Einschnürung) als echte 3D-Ellipsoid-Kuppel starten.
+  const idxKuppel = Math.max(1, basis.length - 4);
+  const kappeStart = kuppel ? basis[idxKuppel].hoehe : bis;
+  const hKuppel = kuppel ? (bisVoll - kappeStart) + o.oben : 0;
+  let pchip;
+  if (basis[0].profil) {
+    const zs = basis.map((s) => s.hoehe);
+    const vxs = basis.map((s) => s.versatzX ?? 0), vys = basis.map((s) => s.versatzY ?? 0);
+    const nP = basis[0].profil.length;
+    pchip = {
+      zs, vxs, vys, mvx: pchipSteigungen(zs, vxs), mvy: pchipSteigungen(zs, vys),
+      pxs: Array.from({ length: nP }, (_, j) => { const ys = basis.map((s) => s.profil[j][0]); return [ys, pchipSteigungen(zs, ys)]; }),
+      pys: Array.from({ length: nP }, (_, j) => { const ys = basis.map((s) => s.profil[j][1]); return [ys, pchipSteigungen(zs, ys)]; }),
+    };
+  }
+  const schnittRoh = (z) => {
     const m = ovalBei(basis, z), beschreibung = { mitte: punktDrehen(lage, [0, 0, z]), normale, xAchse, a: Math.max(m.breite / 2 + versatz, 1e-3), b: Math.max(m.tiefe / 2 + versatz, 1e-3) };
-    if (!basis[0].profil) return { art: 'ellipse', ...beschreibung };
-    let i = 1;
-    while (i < basis.length - 1 && basis[i].hoehe < z) i++;
-    const a = basis[i - 1], b = basis[i], t = Math.max(0, Math.min(1, (z - a.hoehe) / (b.hoehe - a.hoehe))), g = t * t * (3 - 2 * t);
-    const mischen = (a, b) => a + (b - a) * g;
-    const vx = mischen(a.versatzX ?? 0, b.versatzX ?? 0), vy = mischen(a.versatzY ?? 0, b.versatzY ?? 0);
-    const lokal = a.profil.map((p, j) => {
-      let x = mischen(p[0], b.profil[j][0]), y = mischen(p[1], b.profil[j][1]);
+    if (!pchip) return { art: 'ellipse', ...beschreibung };
+    const { zs, vxs, vys, mvx, mvy, pxs, pys } = pchip;
+    const vx = pchipWert(zs, vxs, mvx, z), vy = pchipWert(zs, vys, mvy, z);
+    const lokal = pxs.map(([xs, mxs], j) => {
+      let x = pchipWert(zs, xs, mxs, z), y = pchipWert(zs, pys[j][0], pys[j][1], z);
       const r = Math.hypot(x, y);
-      x += versatz * x / r; y += versatz * y / r;
+      if (r > 1e-9) { x += versatz * x / r; y += versatz * y / r; }
       return [x, y];
     });
     const punkte = lokal.map(([x, y]) => punktDrehen(lage, [x + vx, y + vy, z]));
     return { art: 'spline', punkte, ...beschreibung, _lokal: lokal, _vx: vx, _vy: vy };
   };
-  const ergebnis = hoehen.map((z) => {
-    const s = schnittBei(z);
-    delete s._lokal; delete s._vx; delete s._vy;
-    return s;
-  });
-  if (kuppel) {
-    // Geschlossene Helm-Kalotte über dem letzten Schädelring: viertel-elliptisch zum Scheitel (bis + o.oben) schließen,
-    // statt den 0,5-mm-Pol radial um +versatz auf einen 43-mm-Zylinder aufzublasen.
-    const ring = schnittBei(kappeStart);
-    const hKuppel = (bis + o.oben) - kappeStart;
-    for (const u of [0.35, 0.68, 0.90, 1.0]) {
-      const theta = u * Math.PI / 2;
-      const f = u === 1.0 ? 0.015 : Math.cos(theta);
-      const z = kappeStart + hKuppel * Math.sin(theta);
-      const punkte = ring._lokal.map(([lx, ly]) => punktDrehen(lage, [ring._vx + lx * f, ring._vy + ly * f, z]));
-      ergebnis.push({ art: 'spline', punkte, mitte: punktDrehen(lage, [0, 0, z]), normale, xAchse, a: Math.max(ring.a * f, 1e-3), b: Math.max(ring.b * f, 1e-3) });
+  const kappeRing = kuppel ? schnittRoh(kappeStart) : null;
+  const schnittBei = (z) => {
+    if (kuppel && z > kappeStart + 1e-9) {
+      // Geschlossene Helm-Kalotte mit echter 3D-Normalen-Zugabe: r(θ) = (R + d)·cos(θ), z(θ) = zStart + (H + d)·sin(θ).
+      const s = Math.max(0, Math.min(1, (z - kappeStart) / hKuppel));
+      const c = s >= 1 - 1e-6 ? 0.012 : Math.sqrt(Math.max(0, 1 - s * s)), cf = c * c;
+      const punkte = kappeRing._lokal.map(([lx, ly]) => punktDrehen(lage, [kappeRing._vx * cf + lx * c, kappeRing._vy * cf + ly * c, z]));
+      return { art: 'spline', punkte, mitte: punktDrehen(lage, [0, 0, z]), normale, xAchse, a: Math.max(kappeRing.a * c, 1e-3), b: Math.max(kappeRing.b * c, 1e-3) };
+    }
+    const r = schnittRoh(z);
+    delete r._lokal; delete r._vx; delete r._vy;
+    return r;
+  };
+  let hoehen;
+  if (einzel) {
+    hoehen = [von];
+  } else {
+    const endeUnten = kuppel ? Math.min(bis, kappeStart) : bis;
+    if (o.gleichmaessig) {
+      const stufen = kuppel ? 4 : 6;
+      hoehen = endeUnten > von + 1e-7
+        ? Array.from({ length: stufen + 1 }, (_, k) => von + (endeUnten - von) * k / stufen)
+        : [von];
+    } else {
+      hoehen = endeUnten > von + 1e-7
+        ? [von, ...stuetzen.filter((h) => h > von + 1e-7 && h < endeUnten - 1e-7), endeUnten]
+        : [von];
+    }
+    if (o.unten > 0) hoehen.unshift(von - o.unten);
+    if (kuppel) {
+      for (const u of [0.22, 0.44, 0.66, 0.85, 1.0]) {
+        const z = kappeStart + hKuppel * Math.sin(u * Math.PI / 2);
+        if (z > von + 1e-7) hoehen.push(z);
+      }
+    } else if (o.oben > 0) {
+      hoehen.push(bis + o.oben);
     }
   }
-  return ergebnis;
+  return hoehen.map(schnittBei);
 }
 // Keil (Sektor start…start+winkel um die Z-Achse) als Prisma: Polygon mit Bogenpunkten alle ≤ 30°, Radius so, dass die Sehnen außerhalb des Teils liegen.
 async function keilBauen(kern, start, winkel, radius, z0, z1) {
@@ -847,8 +1004,8 @@ async function segmentLoft(kern, schnitte, o) {
   // Bei Teilsektoren die Naht in die Öffnung legen: +Y hinten, bei der Rückenschale −Y vorne.
   // Die bisherige +X-Naht macht den Keilschnitt am glatten Loft ungültig (bei Halbschalen liegt sie sogar
   // auf der Schnittebene). Achsen UND Halbachsen tauschen erhält die Ellipse, auch bei wechselndem Ovalverhältnis.
-  const bau = (versatz, unten, oben, zwischen, ruled) => {
-    const liste = loftSchnitte(schnitte, { von, bis, versatz, unten, oben, zwischen });
+  const bau = (versatz, unten, oben, zwischen, ruled, gleichmaessig = false) => {
+    const liste = loftSchnitte(schnitte, { von, bis, versatz, unten, oben, zwischen, gleichmaessig });
     const nahtY = (o.start ?? 0) === 0 && winkel <= 180 ? -1 : 1;
     const querschnitte = winkel < 360 - 1e-9 ? liste.map((s) => s.art === 'spline' ? splineNaht(s, nahtY) : ({ ...s, xAchse: [0, nahtY, 0], a: s.b, b: s.a })) : liste;
     return kern.loft(querschnitte, { solid: true, ruled });
@@ -865,11 +1022,12 @@ async function segmentLoft(kern, schnitte, o) {
     }
     return h;
   }
-  const schaleRoh = async (zwischen, ruled) => {
-    const aussen = await bau(o.aussen, 0, o.decke ? o.aussen : 0, zwischen, ruled);
+  const schaleRoh = async (ruled) => {
+    const zwischen = ruled ? 3 : 0, gleich = !ruled;
+    const aussen = await bau(o.aussen, 0, o.decke ? o.aussen : 0, zwischen, ruled, gleich);
     let innen;
     try {
-      innen = await bau(o.innen, 0, o.decke ? o.innen : 0, zwischen, ruled);
+      innen = await bau(o.innen, 0, o.decke ? o.innen : 0, zwischen, ruled, gleich);
     } catch (e) {
       await kern.freigeben(aussen);
       throw e;
@@ -894,14 +1052,13 @@ async function segmentLoft(kern, schnitte, o) {
     }
     return h;
   };
-  // Glatte B-Spline-Schale (1 Zwischenschnitt für eng gestützten Rumpf, 3 für Gliedmaßen/Helm); bei o.gerade oder Fehler Rückfall auf gerade Ringe (zwischen=3).
-  if (o.gerade) return schaleRoh(3, true);
-  const zwGlatt = schnitte.length > 6 ? 1 : 3;
+  // Glatte B-Spline-Schale über gleichmäßig verteilte PCHIP-Querschnitte; bei o.gerade oder Fehler Rückfall auf gerade Ringe.
+  if (o.gerade) return schaleRoh(true);
   try {
-    return await schaleRoh(zwGlatt, false);
+    return await schaleRoh(false);
   } catch (e) {
     if (loftFehlt(e)) throw e;
-    return schaleRoh(3, true);
+    return schaleRoh(true);
   }
 }
 
@@ -1016,11 +1173,75 @@ async function schnittBauen(kern, t, radius, decke, ganzerWinkel) {
   await kern.freigeben([kurve, ...regionen]);
   return h;
 }
+// 3D-Werkzeuge für Rüstungsausschnitte bauen und abziehen; Werkzeuge derselben Gruppe werden vorab vereint.
+async function ausschnitteAbziehen(kern, schale, ausschnitte, rMax) {
+  if (!ausschnitte?.length || !loftVerfuegbar(kern)) return schale;
+  const gruppen = new Map();
+  const einzeln = [];
+  const alle = [];
+  try {
+    for (const c of ausschnitte) {
+      const vorne = c.seiteY === 'vorne';
+      const yStart = vorne ? -(rMax + 60) : (rMax + 60);
+      const yDir = vorne ? 1 : -1;
+      const yLen = rMax + 55;
+      let h;
+      if (c.typ === 'zylinderY') {
+        h = await kern.zylinder({ basis: [c.cx, yStart, c.cz], achse: [0, yDir, 0], radius: c.radius, hoehe: yLen });
+      } else if (c.typ === 'rundquaderY' && typeof kern.werkzeug === 'function') {
+        const rad = Math.max(0.5, Math.min(c.radius, c.breite / 2 - 0.5, c.hoeheZ / 2 - 0.5));
+        // Rechtshändige Ebene: normale × xRichtung muss +Z ergeben (vorne: +Y × −X = +Z; hinten: −Y × +X = +Z).
+        const xDir = vorne ? [-1, 0, 0] : [1, 0, 0];
+        h = await kern.werkzeug({
+          art: 'rundquader',
+          ebene: { ursprung: [0, yStart, 0], normale: [0, yDir, 0], xRichtung: xDir },
+          mitte: [vorne ? -c.cx : c.cx, c.cz],
+          breite: c.breite,
+          tiefe: c.hoeheZ,
+          radius: rad,
+          hoehe: yLen,
+        });
+      }
+      if (h === undefined) continue;
+      alle.push(h);
+      if (c.gruppe) {
+        const list = gruppen.get(c.gruppe) ?? [];
+        list.push(h);
+        gruppen.set(c.gruppe, list);
+      } else einzeln.push(h);
+    }
+    const werkzeuge = [...einzeln];
+    for (const list of gruppen.values()) {
+      if (list.length === 1) werkzeuge.push(list[0]);
+      else {
+        const vereint = await kern.vereinen(list[0], list.slice(1));
+        alle.push(vereint);
+        werkzeuge.push(vereint);
+      }
+    }
+    if (!werkzeuge.length) return schale;
+    const neu = await kern.abziehen(schale, werkzeuge);
+    await kern.freigeben([schale, ...alle]);
+    return neu;
+  } catch (e) {
+    if (alle.length) await kern.freigeben(alle).catch(() => {});
+    throw e;
+  }
+}
+
 async function schaleBauen(kern, plan, o) {
   const z = plan.zone, wand = plan.wandstaerke;
   const maxR = konturMaxRadius(z.schnitte) + plan.abstand + wand;
   const versuch = async (gerade) => {
-    const schale = await segmentBauen(kern, z.schnitte, { von: z.z0, bis: z.z1, aussen: plan.abstand + wand, innen: plan.abstand, decke: z.decke, start: z.start, winkel: z.winkel, gerade });
+    let schale = await segmentBauen(kern, z.schnitte, { von: z.z0, bis: z.z1, aussen: plan.abstand + wand, innen: plan.abstand, decke: z.decke, start: z.start, winkel: z.winkel, gerade });
+    if (z.ausschnitte?.length) {
+      try {
+        schale = await ausschnitteAbziehen(kern, schale, z.ausschnitte, maxR);
+      } catch (e) {
+        await kern.freigeben(schale).catch(() => {});
+        throw e;
+      }
+    }
     const teile = [];
     try {
       for (const t of plan.teile) {
@@ -1092,11 +1313,8 @@ async function schaleBauen(kern, plan, o) {
       throw e;
     }
   };
-  // Geteilte Brust-/Rückenschalen über die steile Schulterkante laufen direkt über gerade Ringe (zwischen=3),
-  // ungeteilte Schalen (Rückfall bereits in segmentLoft) sowie alle Gliedmaßen, Bauch und Helm bauen glatt (ruled=false).
+  // Alle Schalen (auch mehrteilige) zuerst glatt über PCHIP + gleichmäßige Schnitte bauen; nur bei Fehler Rückfall auf gerade Ringe.
   if (plan.teile.length === 1) return versuch(false);
-  const steileSchulterTeilung = z.schnitte.length > 6 && z.z1 > z.schnitte.at(-3).hoehe;
-  if (steileSchulterTeilung) return versuch(true);
   try {
     return await versuch(false);
   } catch (e) {
@@ -1146,6 +1364,7 @@ export default function (fw) {
       ...Object.fromEntries(Object.entries(SCHALEN_FELDER).map(([k, [start, min, max, name]]) => [k, fw[k === 'oeffnungswinkel' ? 'grad' : ['untergrenze', 'obergrenze'].includes(k) ? 'zahl' : 'mm'](start, { name, min, max, ort: 'seite', abschnitt: k === 'bauraum' ? 'Druckstücke' : 'Schale', schritt: k === 'wandstaerke' ? 0.1 : 1 })])),
       offenHinten: fw.schalter(true, { name: 'Hinten offen', abschnitt: 'Schale' }),
       teilen: fw.schalter(true, { name: 'In Druckstücke teilen', abschnitt: 'Druckstücke' }),
+      ausschnitte: fw.schalter(true, { name: 'Rüstungsausschnitte', abschnitt: 'Schale' }),
     },
     hinweis,
     katalog: { symbol: '◖', suchbegriffe: ['cosplay', 'rüstung', 'schale', 'schiene', 'helm', 'armor'], beschreibung: 'Rüstungsschale für Arm, Bein, Rumpf oder Kopf mit Abstand zur Haut, Wand und verbindbaren Druckstücken' },
