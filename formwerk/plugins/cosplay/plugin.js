@@ -131,6 +131,31 @@ export const ZONEN = Object.freeze([
 export const MASS_VORGABEN = Object.freeze({ ...Object.fromEntries(Object.entries(MASS_FELDER).map(([k, v]) => [k, v[0]])), koerperbau: 'neutral' });
 export const FIGUR_VORGABEN = Object.freeze({ ...MASS_VORGABEN, ...HALTUNG_RUHE, pose: 'a-pose', poseAngewandt: 'a-pose' });
 export const SCHALE_VORGABEN = Object.freeze({ ...FIGUR_VORGABEN, ...Object.fromEntries(Object.entries(SCHALEN_FELDER).map(([k, v]) => [k, v[0]])), zone: 'unterarm-links', offenHinten: true, teilen: true, ausschnitte: true });
+export const RUESTUNG_AUSWAHL = Object.freeze([
+  ['komplett', 'Komplette Plattenrüstung (14 Teile)'],
+  ['helm', 'Kronenhelm'],
+  ['brust', 'Brust- und Rückenpanzer'],
+  ['schultern', 'Stachel-Schulterplatten'],
+  ['guertel', 'Runengürtel und Hüftplatten'],
+  ['arme', 'Stulpen-Armschienen'],
+  ['beine', 'Beinpanzer und Kniekacheln'],
+]);
+export const RUESTUNG_AUSLAGE = Object.freeze([
+  ['puppe', 'An der Figur'],
+  ['druckbett', 'Auf dem Druckbett'],
+]);
+export const RUESTUNG_FELDER = Object.freeze({
+  abstand: [14, 4, 30, 'Abstand zur Haut'],
+  wandstaerke: [3.6, 1.6, 10, 'Wandstärke'],
+  dornen: [100, 0, 150, 'Stachel- und Kronenhöhe (%)'],
+});
+export const RUESTUNG_VORGABEN = Object.freeze({
+  ...FIGUR_VORGABEN,
+  ...Object.fromEntries(Object.entries(RUESTUNG_FELDER).map(([k, v]) => [k, v[0]])),
+  auswahl: 'komplett',
+  auslage: 'puppe',
+  runen: true,
+});
 const rad = (grad) => grad * Math.PI / 180;
 const mm = (x) => String(Math.round(x * 10) / 10).replace('.', ',');
 
@@ -279,8 +304,13 @@ class PlanFehler extends Error {
 }
 function lesen(eingabe, art) {
   if (!eingabe || typeof eingabe !== 'object') throw new PlanFehler('Bitte gib Körpermaße ein', 'koerpergroesse');
-  const felder = { ...MASS_FELDER, ...POSE_FELDER, ...(art === 'schale' ? SCHALEN_FELDER : {}) };
-  const p = { ...(art === 'figur' ? FIGUR_VORGABEN : SCHALE_VORGABEN), ...eingabe, pose: eingabe.pose === undefined ? 'eigene' : eingabe.pose };
+  const felder = {
+    ...MASS_FELDER,
+    ...POSE_FELDER,
+    ...(art === 'schale' ? SCHALEN_FELDER : art === 'ruestung' ? RUESTUNG_FELDER : {}),
+  };
+  const vorgaben = art === 'figur' ? FIGUR_VORGABEN : art === 'ruestung' ? RUESTUNG_VORGABEN : SCHALE_VORGABEN;
+  const p = { ...vorgaben, ...eingabe, pose: eingabe.pose === undefined ? 'eigene' : eingabe.pose };
   Object.assign(p, poseNormalisieren(p));
   for (const [k, [, min, max, name]] of Object.entries(felder)) {
     if (typeof p[k] !== 'number' || !Number.isFinite(p[k]) || p[k] < min || p[k] > max)
@@ -290,6 +320,11 @@ function lesen(eingabe, art) {
   if (art === 'schale') {
     if (!ZONEN.some(([z]) => z === p.zone)) throw new PlanFehler('Bitte wähle einen Körperbereich', 'zone');
     for (const k of ['offenHinten', 'teilen', 'ausschnitte']) if (typeof p[k] !== 'boolean') throw new PlanFehler('Bitte an oder aus wählen', k);
+  }
+  if (art === 'ruestung') {
+    if (!RUESTUNG_AUSWAHL.some(([z]) => z === p.auswahl)) throw new PlanFehler('Bitte wähle einen Rüstungsbereich', 'auswahl');
+    if (!RUESTUNG_AUSLAGE.some(([z]) => z === p.auslage)) throw new PlanFehler('Bitte wähle Figur oder Druckbett', 'auslage');
+    if (typeof p.runen !== 'boolean') throw new PlanFehler('Bitte an oder aus wählen', 'runen');
   }
   return p;
 }
@@ -1323,6 +1358,644 @@ async function schaleBauen(kern, plan, o) {
   }
 }
 
+// ── Cosplay-Schattenrüstung (14-teilige Plattenrüstung aus Körpermaßen) ──
+const SCHATTEN_TEILE = Object.freeze([
+  { rolle: 'schatten-helm', name: 'Kronenhelm', typ: 'helm', seg: 'kopf', gruppe: 'helm' },
+  { rolle: 'schatten-brust', name: 'Runen-Brustharnisch', typ: 'brust', seg: 'rumpf', gruppe: 'brust' },
+  { rolle: 'schatten-ruecken', name: 'Rückenpanzer', typ: 'ruecken', seg: 'rumpf', gruppe: 'brust' },
+  { rolle: 'schatten-schulter-links', name: 'Stachel-Schulterplatte links', typ: 'schulter', seite: 'links', vz: 1, seg: 'oberarm-links', gruppe: 'schultern' },
+  { rolle: 'schatten-schulter-rechts', name: 'Stachel-Schulterplatte rechts', typ: 'schulter', seite: 'rechts', vz: -1, seg: 'oberarm-rechts', gruppe: 'schultern' },
+  { rolle: 'schatten-guertel', name: 'Runengürtel', typ: 'guertel', seg: 'rumpf', gruppe: 'guertel' },
+  { rolle: 'schatten-huefte-links', name: 'Hüftplatte links', typ: 'hueftplatte', seite: 'links', vz: 1, seg: 'oberschenkel-links', gruppe: 'guertel' },
+  { rolle: 'schatten-huefte-rechts', name: 'Hüftplatte rechts', typ: 'hueftplatte', seite: 'rechts', vz: -1, seg: 'oberschenkel-rechts', gruppe: 'guertel' },
+  { rolle: 'schatten-arm-links', name: 'Stulpen-Armschiene links', typ: 'armschiene', seite: 'links', vz: 1, seg: 'unterarm-links', gruppe: 'arme' },
+  { rolle: 'schatten-arm-rechts', name: 'Stulpen-Armschiene rechts', typ: 'armschiene', seite: 'rechts', vz: -1, seg: 'unterarm-rechts', gruppe: 'arme' },
+  { rolle: 'schatten-schenkel-links', name: 'Oberschenkelplatte links', typ: 'oberschenkel', seite: 'links', vz: 1, seg: 'oberschenkel-links', gruppe: 'beine' },
+  { rolle: 'schatten-schenkel-rechts', name: 'Oberschenkelplatte rechts', typ: 'oberschenkel', seite: 'rechts', vz: -1, seg: 'oberschenkel-rechts', gruppe: 'beine' },
+  { rolle: 'schatten-bein-links', name: 'Kniekachel-Beinschiene links', typ: 'beinschiene', seite: 'links', vz: 1, seg: 'unterschenkel-links', gruppe: 'beine' },
+  { rolle: 'schatten-bein-rechts', name: 'Kniekachel-Beinschiene rechts', typ: 'beinschiene', seite: 'rechts', vz: -1, seg: 'unterschenkel-rechts', gruppe: 'beine' },
+]);
+
+export function schattenruestungPlanen(eingabe) {
+  try {
+    const p = lesen(eingabe, 'ruestung');
+    const fig = figurPlanen(p);
+    if (!fig.ok) return fig;
+    const segMap = new Map(fig.plan.teile.map((t) => [t.rolle, t]));
+    const teile = SCHATTEN_TEILE
+      .filter((t) => p.auswahl === 'komplett' || t.gruppe === p.auswahl)
+      .map((t) => {
+        const seg = segMap.get(t.seg);
+        return { ...t, lage: seg.lage, schnitte: seg.schnitte };
+      });
+    const auswahlName = RUESTUNG_AUSWAHL.find(([w]) => w === p.auswahl)[1];
+    const auslageName = RUESTUNG_AUSLAGE.find(([w]) => w === p.auslage)[1];
+    return {
+      ok: true,
+      plan: {
+        art: 'ruestung',
+        p,
+        boden: fig.plan.boden,
+        laengen: fig.plan.laengen,
+        masse: fig.plan.masse,
+        gelenk: fig.plan.gelenk,
+        bereiche: fig.plan.bereiche,
+        querschnitte: fig.plan.querschnitte,
+        teile,
+      },
+      info: [
+        { name: 'Rüstungsteile', wert: `${teile.length} (${auswahlName})` },
+        { name: 'Auslage', wert: auslageName },
+        { name: 'Maße', wert: `Abstand ${mm(p.abstand)} mm, Wand ${mm(p.wandstaerke)} mm, Stacheln ${mm(p.dornen)} %` },
+      ],
+      hinweise: [
+        'Alle Rüstungsteile skalieren automatisch mit deinen Körpermaßen und sitzen in der gewählten Pose exakt auf der Gliederpuppe.',
+        'Für den 3D-Druck auf „Auf dem Druckbett“ umschalten: alle Teile werden mit flacher Kante nach unten auf Z = 0 abgelegt; bei Überhängen Stützen vorsehen.',
+        ...romHinweise(p),
+      ],
+    };
+  } catch (e) { return absage(e); }
+}
+
+function panzerRing(z, rx, ry, o = {}) {
+  const { kiel = 0, rueckenKiel = 0, seitenKiel = 0, seitenDir = 1, eckig = 0, cx = 0, cy = 0 } = o;
+  const pExp = 1 - 0.18 * eckig;
+  const punkte = Array.from({ length: 32 }, (_, i) => {
+    const w = Math.PI / 2 + 2 * Math.PI * i / 32;
+    const c = Math.cos(w), s = Math.sin(w);
+    const sx = Math.abs(c) > 1e-12 ? Math.sign(c) * Math.abs(c) ** pExp : 0;
+    const sy = Math.abs(s) > 1e-12 ? Math.sign(s) * Math.abs(s) ** pExp : 0;
+    let x = cx + sx * rx;
+    let y = cy + sy * ry;
+    if (kiel > 0 && s < 0) y -= kiel * ((-s) ** 3);
+    if (rueckenKiel > 0 && s > 0) y += rueckenKiel * (s ** 3);
+    if (seitenKiel > 0 && c * seitenDir > 0) x += seitenDir * seitenKiel * ((c * seitenDir) ** 3);
+    return [x, y, z];
+  });
+  return { art: 'spline', punkte };
+}
+
+async function prismaY(kern, pts2d, yStart, yLen) {
+  const yDir = yLen >= 0 ? 1 : -1;
+  const punkte = pts2d.map(([x, z]) => [x, yStart, z]);
+  const kurve = await kern.kurve({ art: 'polylinie', geschlossen: true, punkte });
+  const regionen = await kern.regionen({ ursprung: [0, yStart, 0], normale: [0, 1, 0], xRichtung: [-1, 0, 0] }, [kurve]);
+  if (regionen.length !== 1) {
+    await kern.freigeben([kurve, ...regionen]).catch(() => {});
+    throw new Error(`PrismaY: ${regionen.length} Bereiche statt einem`);
+  }
+  const h = await kern.hochziehen(regionen[0], Math.abs(yLen), { richtung: [0, yDir, 0] });
+  await kern.freigeben([kurve, ...regionen]);
+  return h;
+}
+
+async function prismaX(kern, pts2d, xStart, xLen) {
+  const xDir = xLen >= 0 ? 1 : -1;
+  const punkte = pts2d.map(([y, z]) => [xStart, y, z]);
+  const kurve = await kern.kurve({ art: 'polylinie', geschlossen: true, punkte });
+  const regionen = await kern.regionen({ ursprung: [xStart, 0, 0], normale: [1, 0, 0], xRichtung: [0, 1, 0] }, [kurve]);
+  if (regionen.length !== 1) {
+    await kern.freigeben([kurve, ...regionen]).catch(() => {});
+    throw new Error(`PrismaX: ${regionen.length} Bereiche statt einem`);
+  }
+  const h = await kern.hochziehen(regionen[0], Math.abs(xLen), { richtung: [xDir, 0, 0] });
+  await kern.freigeben([kurve, ...regionen]);
+  return h;
+}
+
+function ellipsenQuerschnitt(mitte, richtung, rx, ry, refV = [0, 1, 0]) {
+  const nl = Math.hypot(...richtung);
+  const n = richtung.map((c) => c / nl);
+  let rxv = [refV[1] * n[2] - refV[2] * n[1], refV[2] * n[0] - refV[0] * n[2], refV[0] * n[1] - refV[1] * n[0]];
+  let rl = Math.hypot(...rxv);
+  if (rl < 1e-5) {
+    const alt = [1, 0, 0];
+    rxv = [alt[1] * n[2] - alt[2] * n[1], alt[2] * n[0] - alt[0] * n[2], alt[0] * n[1] - alt[1] * n[0]];
+    rl = Math.hypot(...rxv);
+  }
+  const xAchse = rxv.map((c) => c / rl);
+  return { art: 'ellipse', mitte, normale: n, xAchse, a: rx, b: ry };
+}
+
+async function hornBauen(kern, basis, spitze, rx, ry, o = {}) {
+  const { krumm = null, refV = [0, 1, 0], rTop = 1.6 } = o;
+  const d = spitze.map((v, i) => v - basis[i]);
+  const rTopY = Math.max(1.0, rTop * (ry / rx));
+  if (krumm) {
+    try {
+      const m = basis.map((v, i) => v + d[i] * 0.52 + krumm[i]);
+      const d1 = m.map((v, i) => v - basis[i]);
+      const d2 = spitze.map((v, i) => v - m[i]);
+      return await kern.loft([
+        ellipsenQuerschnitt(basis, d1, rx, ry, refV),
+        ellipsenQuerschnitt(m, d, rx * 0.58, ry * 0.58, refV),
+        ellipsenQuerschnitt(spitze, d2, rTop, rTopY, refV),
+      ], { solid: true, ruled: false });
+    } catch {
+      // Rückfall auf gerade Klinge bei extremen Maßen
+    }
+  }
+  return kern.loft([
+    ellipsenQuerschnitt(basis, d, rx, ry, refV),
+    ellipsenQuerschnitt(spitze, d, rTop, rTopY, refV),
+  ], { solid: true, ruled: true });
+}
+
+async function panzerSchale(kern, aussenRinge, innenRinge, o = {}) {
+  const { start = 0, winkel = 360, rKeil = 400, zMin = -500, zMax = 800, ruled = false } = o;
+  const nahtWinkel = winkel < 360 - 1e-9 ? rad(start + winkel / 2 + 180) : null;
+  const drehenNaht = (ringe) => {
+    if (nahtWinkel === null) return ringe;
+    const dx = Math.cos(nahtWinkel), dy = Math.sin(nahtWinkel);
+    return ringe.map((r) => {
+      const idx = r.punkte.reduce((best, p, j, arr) => (p[0] * dx + p[1] * dy > arr[best][0] * dx + arr[best][1] * dy ? j : best), 0);
+      return { ...r, punkte: [...r.punkte.slice(idx), ...r.punkte.slice(0, idx)] };
+    });
+  };
+  const a = await kern.loft(drehenNaht(aussenRinge), { solid: true, ruled });
+  let i;
+  try {
+    i = await kern.loft(drehenNaht(innenRinge), { solid: true, ruled });
+  } catch (e) {
+    await kern.freigeben(a).catch(() => {});
+    throw e;
+  }
+  let h;
+  try {
+    h = await kern.abziehen(a, i);
+  } finally {
+    await kern.freigeben([a, i]).catch(() => {});
+  }
+  if (winkel < 360 - 1e-9) {
+    const keil = await keilBauen(kern, start, winkel, rKeil, zMin - 20, zMax + 20);
+    try {
+      const neu = await kern.schneiden(h, keil);
+      await kern.freigeben([h, keil]);
+      h = neu;
+    } catch (e) {
+      await kern.freigeben([h, keil]).catch(() => {});
+      throw e;
+    }
+  }
+  return h;
+}
+
+async function helmSchattenBauen(kern, plan, t) {
+  const { abstand: d, wandstaerke: w, dornen, runen } = plan.p;
+  const dorn = dornen / 100;
+  const L = plan.laengen.kopf;
+  const mMid = ovalBei(t.schnitte, L * 0.50);
+  const rxBase = mMid.breite / 2, ryBase = mMid.tiefe / 2;
+  const ringSatz = (versatz, kappeOben) => {
+    const stufen = [
+      [0.04, 0.90, 0.94, 4, -6],
+      [0.24, 0.98, 1.00, 9, -4],
+      [0.48, 1.02, 1.02, 12, -2],
+      [0.68, 1.00, 1.01, 10, 0],
+    ];
+    const ringe = stufen.map(([f, fx, fy, kl, cy]) => panzerRing(L * f, rxBase * fx + versatz, ryBase * fy + versatz, { kiel: kl, eckig: 0.25, cy }));
+    const zStart = L * 0.68, hKup = L * 0.32 + kappeOben;
+    for (const u of [0.28, 0.55, 0.78, 0.93, 1.0]) {
+      const c = u >= 1 ? 0.015 : Math.sqrt(Math.max(0, 1 - u * u));
+      const z = zStart + hKup * Math.sin(u * Math.PI / 2);
+      ringe.push(panzerRing(z, Math.max(1.2, (rxBase + versatz) * c), Math.max(1.2, (ryBase * 1.01 + versatz) * c), { kiel: 10 * c * c, eckig: 0.2 * c }));
+    }
+    return ringe;
+  };
+  let h = await panzerSchale(kern, ringSatz(d + w, d + w), ringSatz(d, d), { ruled: false });
+  const rMax = Math.max(rxBase, ryBase) + d + w + 25;
+  // Scharfes V-Visier mit Wangenzacken und Atem-Schlitz als ein geschlossenes Polygon
+  const zEye = L * 0.49, wEye = (rxBase + d) * 0.76, wMouth = (rxBase + d) * 0.20, zChin = L * 0.13;
+  const visier = await prismaY(kern, [
+    [0, zEye - 0.048 * L],
+    [wEye, zEye + 0.072 * L],
+    [wEye * 0.93, zEye - 0.018 * L],
+    [wMouth * 1.25, zEye - 0.095 * L],
+    [wMouth * 0.72, zChin],
+    [-wMouth * 0.72, zChin],
+    [-wMouth * 1.25, zEye - 0.095 * L],
+    [-wEye * 0.93, zEye - 0.018 * L],
+    [-wEye, zEye + 0.072 * L],
+  ], -(rMax + 35), rMax + 25);
+  const wNape = (rxBase + d) * 0.74;
+  const nacken = await prismaY(kern, [
+    [-wNape, -10],
+    [wNape, -10],
+    [wNape * 0.80, L * 0.22],
+    [0, L * 0.27],
+    [-wNape * 0.80, L * 0.22],
+  ], rMax + 35, -(rMax + 25));
+  const geschnitten = await kern.abziehen(h, [visier, nacken]);
+  await kern.freigeben([h, visier, nacken]);
+  h = geschnitten;
+  // 5-zackige Herrschafts-Krone am Stirnrand
+  if (dorn > 0.05) {
+    const zKrone = L * 0.72;
+    const zacken = [
+      [0, 68 * dorn, 12.5, 6.5, 16 * dorn],
+      [-28, 52 * dorn, 10.5, 5.5, 14 * dorn],
+      [28, 52 * dorn, 10.5, 5.5, 14 * dorn],
+      [-56, 40 * dorn, 9.0, 5.0, 12 * dorn],
+      [56, 40 * dorn, 9.0, 5.0, 12 * dorn],
+    ];
+    const hoerner = [];
+    for (const [deg, hoehe, rx, ry, neig] of zacken) {
+      const a = rad(deg);
+      const sx = Math.sin(a), sy = -Math.cos(a);
+      const rxK = (rxBase + d + w * 0.35) * 0.96, ryK = (ryBase + d + w * 0.35) * 0.96;
+      const basis = [sx * (rxK - 4), sy * (ryK - 4) - (deg === 0 ? 7 : 2), zKrone];
+      const spitze = [sx * (rxK + neig), sy * (ryK + neig * 0.4) - (deg === 0 ? 6 : 0), zKrone + hoehe];
+      const krumm = [sx * neig * 0.35, -sy * neig * 0.22, hoehe * 0.08];
+      hoerner.push(await hornBauen(kern, basis, spitze, rx, ry, { krumm, refV: [-sy, sx, 0], rTop: 1.5 }));
+    }
+    const vereint = await kern.vereinen(h, hoerner);
+    await kern.freigeben([h, ...hoerner]);
+    h = vereint;
+  }
+  if (runen) {
+    try {
+      const guard = await kern.loft(ringSatz(d + w - 1.6, d + w - 1.6), { solid: true, ruled: false });
+      const zR = L * 0.61, rB = 11, rH = 19;
+      const rRoh = await prismaY(kern, [
+        [0, zR + rH], [rB, zR], [0, zR - rH], [-rB, zR],
+      ], -(rMax + 30), rMax + 20);
+      const rTrim = await kern.abziehen(rRoh, guard);
+      await kern.freigeben([rRoh, guard]);
+      const graviert = await kern.abziehen(h, rTrim);
+      await kern.freigeben([h, rTrim]);
+      h = graviert;
+    } catch { /* unverziert lassen, falls extreme Kopfmaße kollidieren */ }
+  }
+  return h;
+}
+
+async function brustSchattenBauen(kern, plan, t, istRuecken) {
+  const { abstand: d, wandstaerke: w, dornen, runen } = plan.p;
+  const dorn = dornen / 100;
+  const Lr = plan.laengen.rumpf;
+  const z0 = Lr * Math.max(0.18, plan.bereiche.brust[0] - 0.06);
+  const z1 = Lr * 0.96;
+  const stufen = [0, 0.18, 0.40, 0.62, 0.82, 1.0];
+  const ringSatz = (versatz) => stufen.map((f) => {
+    const z = z0 + (z1 - z0) * f;
+    const m = ovalBei(t.schnitte, z);
+    const kiel = istRuecken ? 0 : 10 + 13 * Math.sin(f * Math.PI * 0.85);
+    const rKiel = istRuecken ? 8 + 9 * Math.sin(f * Math.PI * 0.85) : 0;
+    return panzerRing(z, m.breite / 2 + versatz, m.tiefe / 2 + versatz, { kiel, rueckenKiel: rKiel, eckig: 0.32 });
+  });
+  const start = istRuecken ? 0 : 180;
+  const rMax = Math.max(...t.schnitte.map((s) => Math.max(s.breite, s.tiefe) / 2)) + d + w + 35;
+  let h = await panzerSchale(kern, ringSatz(d + w), ringSatz(d), { start, winkel: 180, rKeil: rMax + 40, zMin: z0, zMax: z1, ruled: false });
+  // Armlöcher, V-Kragen und spitzer Hüftsaum
+  const sx = plan.gelenk.schulterX, sz = plan.gelenk.schulterZ - plan.p.beinlaenge;
+  const rHals = plan.masse.halsumfang / (2 * Math.PI);
+  const yStart = istRuecken ? (rMax + 45) : -(rMax + 45);
+  const yDir = istRuecken ? -1 : 1;
+  const yLen = rMax + 35;
+  const schnitte = [];
+  for (const vz of [1, -1]) {
+    schnitte.push(await kern.zylinder({ basis: [vz * (sx + 0.08 * sx), yStart, sz - 0.03 * Lr], achse: [0, yDir, 0], radius: 0.39 * sx + d, hoehe: yLen }));
+    schnitte.push(await kern.zylinder({ basis: [vz * (sx * 0.96), yStart, z0 - 0.22 * sx], achse: [0, yDir, 0], radius: 0.36 * sx, hoehe: yLen }));
+  }
+  schnitte.push(await kern.zylinder({ basis: [0, yStart, Lr + (istRuecken ? 0.62 : 0.28) * rHals], achse: [0, yDir, 0], radius: 1.15 * rHals + d, hoehe: yLen }));
+  const beschnitten = await kern.abziehen(h, schnitte);
+  await kern.freigeben([h, ...schnitte]);
+  h = beschnitten;
+  // Eingravierte Runen-Raute & Brust-Chevrons auf dem Brustharnisch
+  if (!istRuecken && runen) {
+    try {
+      const guard = await kern.loft(ringSatz(d + w - 1.8), { solid: true, ruled: false });
+      const zC = z0 + (z1 - z0) * 0.62;
+      const runenRoh = [
+        // Zentrale Herrschafts-Raute auf dem Brustbein
+        await prismaY(kern, [[0, zC + 34], [22, zC], [0, zC - 34], [-22, zC]], -(rMax + 35), rMax + 25),
+        // Obere linke/rechte V-Rippen
+        await prismaY(kern, [[34, zC + 20], [92, zC + 46], [96, zC + 34], [38, zC + 8]], -(rMax + 35), rMax + 25),
+        await prismaY(kern, [[-34, zC + 20], [-92, zC + 46], [-96, zC + 34], [-38, zC + 8]], -(rMax + 35), rMax + 25),
+        // Untere linke/rechte V-Rippen
+        await prismaY(kern, [[28, zC - 26], [82, zC + 4], [86, zC - 8], [32, zC - 38]], -(rMax + 35), rMax + 25),
+        await prismaY(kern, [[-28, zC - 26], [-82, zC + 4], [-86, zC - 8], [-32, zC - 38]], -(rMax + 35), rMax + 25),
+      ];
+      const runenTrim = [];
+      for (const r of runenRoh) {
+        runenTrim.push(await kern.abziehen(r, guard));
+        await kern.freigeben(r);
+      }
+      await kern.freigeben(guard);
+      const graviert = await kern.abziehen(h, runenTrim);
+      await kern.freigeben([h, ...runenTrim]);
+      h = graviert;
+    } catch { /* unverziert lassen bei extremen Maßen */ }
+  }
+  // Zwei kleine Rücken-Kammzacken am oberen Rückenpanzer
+  if (istRuecken && dorn > 0.05) {
+    const mTop = ovalBei(t.schnitte, z0 + (z1 - z0) * 0.70);
+    const yBack = mTop.tiefe / 2 + d + w + 8;
+    const zacken = [
+      await hornBauen(kern, [0, yBack - 6, z0 + (z1 - z0) * 0.76], [0, yBack + 24 * dorn, z0 + (z1 - z0) * 0.88 + 14 * dorn], 10, 5.5, { refV: [1, 0, 0], rTop: 1.5 }),
+      await hornBauen(kern, [0, yBack - 5, z0 + (z1 - z0) * 0.56], [0, yBack + 20 * dorn, z0 + (z1 - z0) * 0.66 + 10 * dorn], 9, 5, { refV: [1, 0, 0], rTop: 1.5 }),
+    ];
+    const vereint = await kern.vereinen(h, zacken);
+    await kern.freigeben([h, ...zacken]);
+    h = vereint;
+  }
+  return h;
+}
+
+async function schulterSchattenBauen(kern, plan, t) {
+  const { abstand: d, wandstaerke: w, dornen } = plan.p;
+  const dorn = dornen / 100;
+  const outX = -t.vz; // KRITISCH: -vz zeigt bei beiden Armen lateral nach außen/oben!
+  const L = plan.laengen.oberarm;
+  const rArm = t.schnitte[0].radius;
+  const z0 = -rArm * 1.12, z1 = L * 0.54;
+  const ringSatz = (versatz) => [
+    [0.0, 0.62, 0.68, 4, 0],
+    [0.24, 1.06, 1.05, 16, 12],
+    [0.56, 1.24, 1.16, 22, 18],
+    [0.82, 1.32, 1.20, 20, 22],
+    [1.0, 1.26, 1.14, 14, 18],
+  ].map(([f, fx, fy, sKiel, shift]) => {
+    const z = z0 + (z1 - z0) * f;
+    const m = ovalBei(t.schnitte, Math.max(0, z));
+    return panzerRing(z, m.breite / 2 * fx + versatz + 8, m.tiefe / 2 * fy + versatz + 8, {
+      seitenKiel: sKiel, seitenDir: outX, eckig: 0.35, cx: outX * shift * 0.35,
+    });
+  });
+  const start = (outX < 0 ? 180 : 0) - 102;
+  const rMax = rArm * 1.8 + d + w + 55;
+  let h = await panzerSchale(kern, ringSatz(d + w + 4), ringSatz(d + 4), { start, winkel: 204, rKeil: rMax + 40, zMin: z0, zMax: z1, ruled: false });
+  if (dorn > 0.05) {
+    const mMid = ovalBei(t.schnitte, L * 0.16);
+    const rxOut = mMid.breite / 2 * 1.22 + d + w + 22;
+    const ryOut = mMid.tiefe / 2 * 1.12 + d + w + 10;
+    const hoerner = [
+      // Großes geschwungenes Haupt-Schulterhorn (nach außen & oben)
+      await hornBauen(
+        kern,
+        [outX * (rxOut - 8), 0, z0 + (z1 - z0) * 0.34],
+        [outX * (rxOut + 58 * dorn), 0, z0 + (z1 - z0) * 0.34 - 46 * dorn],
+        15, 8.5,
+        { krumm: [outX * 14 * dorn, 0, -18 * dorn], refV: [0, 1, 0], rTop: 1.8 },
+      ),
+      // Vorderer Schulterdorn
+      await hornBauen(
+        kern,
+        [outX * (rxOut * 0.72), -ryOut * 0.62, z0 + (z1 - z0) * 0.54],
+        [outX * (rxOut * 0.72 + 42 * dorn), -ryOut * 0.62 - 22 * dorn, z0 + (z1 - z0) * 0.54 - 24 * dorn],
+        11, 6.5,
+        { refV: [0, 0, 1], rTop: 1.5 },
+      ),
+      // Hinterer Schulterdorn
+      await hornBauen(
+        kern,
+        [outX * (rxOut * 0.72), ryOut * 0.62, z0 + (z1 - z0) * 0.54],
+        [outX * (rxOut * 0.72 + 42 * dorn), ryOut * 0.62 + 22 * dorn, z0 + (z1 - z0) * 0.54 - 24 * dorn],
+        11, 6.5,
+        { refV: [0, 0, 1], rTop: 1.5 },
+      ),
+    ];
+    const vereint = await kern.vereinen(h, hoerner);
+    await kern.freigeben([h, ...hoerner]);
+    h = vereint;
+  }
+  return h;
+}
+
+async function guertelSchattenBauen(kern, plan, t) {
+  const { abstand: d, wandstaerke: w, runen } = plan.p;
+  const Lr = plan.laengen.rumpf;
+  const z0 = Lr * Math.max(0.08, plan.bereiche.bauch[0] - 0.02);
+  const z1 = Lr * Math.min(0.46, plan.bereiche.brust[0] + 0.05);
+  const ringSatz = (versatz) => [0, 0.5, 1.0].map((f) => {
+    const z = z0 + (z1 - z0) * f;
+    const m = ovalBei(t.schnitte, z);
+    return panzerRing(z, m.breite / 2 + versatz + 3, m.tiefe / 2 + versatz + 3, { kiel: 8, eckig: 0.3 });
+  });
+  let h = await panzerSchale(kern, ringSatz(d + w + 1.4), ringSatz(d + 1.4), { ruled: false });
+  // Sechseckige Schnalle + spitzer Schurz vorn (-Y)
+  const mMid = ovalBei(t.schnitte, (z0 + z1) / 2);
+  const yFront = -(mMid.tiefe / 2 + d + w + 9);
+  const bSchn = 44, zM = (z0 + z1) / 2, hSchn = (z1 - z0) * 0.56;
+  const schnalle = await prismaY(kern, [
+    [-bSchn, zM + hSchn * 0.45],
+    [0, zM + hSchn],
+    [bSchn, zM + hSchn * 0.45],
+    [bSchn * 0.88, zM - hSchn * 0.55],
+    [0, z0 - Lr * 0.14],
+    [-bSchn * 0.88, zM - hSchn * 0.55],
+  ], yFront - 10, 26);
+  const vereint = await kern.vereinen(h, schnalle);
+  await kern.freigeben([h, schnalle]);
+  h = vereint;
+  if (runen) {
+    try {
+      const rCut = await prismaY(kern, [
+        [0, zM + 20], [15, zM], [0, zM - 20], [-15, zM],
+      ], yFront - 14, 7);
+      const grav = await kern.abziehen(h, rCut);
+      await kern.freigeben([h, rCut]);
+      h = grav;
+    } catch { /* weiter ohne Gravur */ }
+  }
+  return h;
+}
+
+async function hueftplatteSchattenBauen(kern, plan, t) {
+  const { abstand: d, wandstaerke: w } = plan.p;
+  const outX = -t.vz;
+  const L = plan.laengen.oberschenkel;
+  const rH = Math.max(...t.schnitte.map((s) => s.radius));
+  const z0 = -rH * 0.30, z1 = L * 0.44;
+  const ringSatz = (versatz) => [0, 0.45, 1.0].map((f) => {
+    const z = z0 + (z1 - z0) * f;
+    const m = ovalBei(t.schnitte, Math.max(0, z));
+    const aus = 6 + 18 * f;
+    return panzerRing(z, m.breite / 2 + versatz + aus, m.tiefe / 2 + versatz + aus * 0.65, {
+      seitenKiel: 10 * (0.4 + 0.6 * f), seitenDir: outX, eckig: 0.35,
+    });
+  });
+  const start = (outX < 0 ? 180 : 0) - 82;
+  const rMax = Math.max(...t.schnitte.map((s) => Math.max(s.breite, s.tiefe) / 2)) + d + w + 80;
+  return panzerSchale(kern, ringSatz(d + w + 5), ringSatz(d + 5), { start, winkel: 164, rKeil: rMax + 40, zMin: z0, zMax: z1, ruled: false });
+}
+
+async function armschieneSchattenBauen(kern, plan, t) {
+  const { abstand: d, wandstaerke: w, dornen } = plan.p;
+  const dorn = dornen / 100;
+  const outX = -t.vz;
+  const L = plan.laengen.unterarm;
+  const z0 = L * 0.06, z1 = L * 0.92;
+  const ringSatz = (versatz) => [0, 0.22, 0.58, 1.0].map((f) => {
+    const z = z0 + (z1 - z0) * f;
+    const m = ovalBei(t.schnitte, z);
+    const stulpe = f < 0.25 ? (1 - f / 0.25) * 11 : 0;
+    return panzerRing(z, m.breite / 2 + versatz + stulpe, m.tiefe / 2 + versatz + stulpe * 0.7, {
+      seitenKiel: 9 + stulpe * 0.5, seitenDir: outX, eckig: 0.3,
+    });
+  });
+  const start = (outX < 0 ? 180 : 0) - 142;
+  const rMax = Math.max(...t.schnitte.map((s) => Math.max(s.breite, s.tiefe) / 2)) + d + w + 60;
+  let h = await panzerSchale(kern, ringSatz(d + w), ringSatz(d), { start, winkel: 284, rKeil: rMax + 40, zMin: z0, zMax: z1, ruled: false });
+  if (dorn > 0.05) {
+    const mOben = ovalBei(t.schnitte, z0 + L * 0.14);
+    const xOut = outX * (mOben.breite / 2 + d + w + 8);
+    const flosse = await hornBauen(
+      kern,
+      [xOut - outX * 4, 0, z0 + L * 0.26],
+      [xOut + outX * (32 * dorn), 0, z0 - 24 * dorn],
+      10, 5.5,
+      { refV: [0, 1, 0], rTop: 1.5 },
+    );
+    const vereint = await kern.vereinen(h, flosse);
+    await kern.freigeben([h, flosse]);
+    h = vereint;
+  }
+  return h;
+}
+
+async function oberschenkelSchattenBauen(kern, plan, t) {
+  const { abstand: d, wandstaerke: w } = plan.p;
+  const outX = -t.vz;
+  const L = plan.laengen.oberschenkel;
+  const z0 = L * 0.34, z1 = L * 0.90;
+  const ringSatz = (versatz) => [0, 0.35, 0.70, 1.0].map((f) => {
+    const z = z0 + (z1 - z0) * f;
+    const m = ovalBei(t.schnitte, z);
+    return panzerRing(z, m.breite / 2 + versatz, m.tiefe / 2 + versatz, { kiel: 14, seitenKiel: 6, seitenDir: outX, eckig: 0.32 });
+  });
+  const mitteWinkel = outX < 0 ? 245 : 295;
+  const rMax = Math.max(...t.schnitte.map((s) => Math.max(s.breite, s.tiefe) / 2)) + d + w + 60;
+  return panzerSchale(kern, ringSatz(d + w), ringSatz(d), { start: mitteWinkel - 105, winkel: 210, rKeil: rMax + 40, zMin: z0, zMax: z1, ruled: false });
+}
+
+async function beinschieneSchattenBauen(kern, plan, t) {
+  const { abstand: d, wandstaerke: w, dornen } = plan.p;
+  const dorn = dornen / 100;
+  const L = plan.laengen.unterschenkel;
+  const rKnie = Math.max(...t.schnitte.map((s) => s.radius));
+  const z0 = -rKnie * 0.65, z1 = L * 0.94;
+  const ringSatz = (versatz) => [
+    [0.0, 0.94, 0.94, 14, 8],
+    [0.18, 1.12, 1.12, 20, 12],
+    [0.42, 1.04, 1.04, 14, 4],
+    [0.75, 1.00, 1.00, 11, 2],
+    [1.0, 1.06, 1.06, 12, 6],
+  ].map(([f, fx, fy, kl, aus]) => {
+    const z = z0 + (z1 - z0) * f;
+    const m = ovalBei(t.schnitte, Math.max(0, z));
+    return panzerRing(z, m.breite / 2 * fx + versatz + aus * 0.4, m.tiefe / 2 * fy + versatz + aus * 0.4, { kiel: kl, eckig: 0.32 });
+  });
+  const rMax = Math.max(...t.schnitte.map((s) => Math.max(s.breite, s.tiefe) / 2)) + d + w + 70;
+  let h = await panzerSchale(kern, ringSatz(d + w), ringSatz(d), { start: 152, winkel: 236, rKeil: rMax + 40, zMin: z0, zMax: z1, ruled: false });
+  // Spannbogen am Knöchel
+  const rKn = plan.masse.knoechelumfang / (2 * Math.PI);
+  const spann = await kern.zylinder({ basis: [0, -(rMax + 30), z1 + 0.42 * rKn], achse: [0, 1, 0], radius: 0.90 * rKn + d, hoehe: rMax + 25 });
+  const ausgeschnitten = await kern.abziehen(h, spann);
+  await kern.freigeben([h, spann]);
+  h = ausgeschnitten;
+  // Aufragender Kniekachel-Dorn
+  if (dorn > 0.05) {
+    const mKnie = ovalBei(t.schnitte, 0);
+    const yKnie = -(mKnie.tiefe / 2 + d + w + 16);
+    const knieDorn = await hornBauen(
+      kern,
+      [0, yKnie + 7, z0 + (z1 - z0) * 0.14],
+      [0, yKnie - 22 * dorn, z0 - 44 * dorn],
+      13, 7,
+      { krumm: [0, -10 * dorn, -12 * dorn], refV: [1, 0, 0], rTop: 1.6 },
+    );
+    const vereint = await kern.vereinen(h, knieDorn);
+    await kern.freigeben([h, knieDorn]);
+    h = vereint;
+  }
+  return h;
+}
+
+export async function schattenruestungBauen(kern, plan, o) {
+  const roh = [];
+  const aufBett = plan.p.auslage === 'druckbett';
+  const drehenFuerBett = new Set(['schulter', 'hueftplatte', 'armschiene', 'oberschenkel', 'beinschiene', 'guertel']);
+  try {
+    for (const t of plan.teile) {
+      o.signal.throwIfAborted();
+      let h;
+      if (!loftVerfuegbar(kern)) {
+        h = await segmentRevolve(kern, t.schnitte, { aussen: plan.p.abstand + plan.p.wandstaerke, innen: plan.p.abstand });
+      } else if (t.typ === 'helm') h = await helmSchattenBauen(kern, plan, t);
+      else if (t.typ === 'brust') h = await brustSchattenBauen(kern, plan, t, false);
+      else if (t.typ === 'ruecken') h = await brustSchattenBauen(kern, plan, t, true);
+      else if (t.typ === 'schulter') h = await schulterSchattenBauen(kern, plan, t);
+      else if (t.typ === 'guertel') h = await guertelSchattenBauen(kern, plan, t);
+      else if (t.typ === 'hueftplatte') h = await hueftplatteSchattenBauen(kern, plan, t);
+      else if (t.typ === 'armschiene') h = await armschieneSchattenBauen(kern, plan, t);
+      else if (t.typ === 'oberschenkel') h = await oberschenkelSchattenBauen(kern, plan, t);
+      else if (t.typ === 'beinschiene') h = await beinschieneSchattenBauen(kern, plan, t);
+      else throw new Error(`Unbekanntes Rüstungsteil: ${t.typ}`);
+
+      if (aufBett) {
+        if (drehenFuerBett.has(t.typ)) {
+          const gedreht = await kern.einbacken(h, drehY(180));
+          await kern.freigeben(h);
+          h = gedreht;
+        }
+        const info = await kern.info(h);
+        const zentriert = await kern.einbacken(h, verschiebung([-(info.min[0] + info.max[0]) / 2, -(info.min[1] + info.max[1]) / 2, -info.min[2]]));
+        await kern.freigeben(h);
+        h = zentriert;
+        const infoNeu = await kern.info(h);
+        roh.push({ t, handle: h, dx: infoNeu.max[0] - infoNeu.min[0], dy: infoNeu.max[1] - infoNeu.min[1] });
+      } else {
+        roh.push({ t, handle: h });
+      }
+      o.fortschritt(roh.length / plan.teile.length);
+    }
+    if (!aufBett) {
+      const bodenShift = verschiebung([0, 0, -plan.boden]);
+      return {
+        teile: roh.map(({ t, handle }) => ({
+          rolle: t.rolle,
+          name: t.name,
+          handle,
+          anordnung: mal(bodenShift, t.lage),
+          druckOben: [0, 0, 1],
+        })),
+      };
+    }
+    // Sauberes 4-Spalten-Raster auf dem Druckbett (Z = 0) ohne Überlappung
+    const spalten = Math.min(4, roh.length), luecke = 32;
+    const zeilen = Math.ceil(roh.length / spalten);
+    const spBreite = Array.from({ length: spalten }, () => 0);
+    const zTiefe = Array.from({ length: zeilen }, () => 0);
+    roh.forEach((r, idx) => {
+      const c = idx % spalten, row = Math.floor(idx / spalten);
+      spBreite[c] = Math.max(spBreite[c], r.dx);
+      zTiefe[row] = Math.max(zTiefe[row], r.dy);
+    });
+    const xMitte = [], yMitte = [];
+    let accX = 0;
+    for (let c = 0; c < spalten; c++) { xMitte.push(accX + spBreite[c] / 2); accX += spBreite[c] + luecke; }
+    let accY = 0;
+    for (let row = 0; row < zeilen; row++) { yMitte.push(accY + zTiefe[row] / 2); accY += zTiefe[row] + luecke; }
+    const gesamtX = accX - luecke, gesamtY = accY - luecke;
+    return {
+      teile: roh.map(({ t, handle }, idx) => {
+        const c = idx % spalten, row = Math.floor(idx / spalten);
+        return {
+          rolle: t.rolle,
+          name: t.name,
+          handle,
+          anordnung: verschiebung([xMitte[c] - gesamtX / 2, yMitte[row] - gesamtY / 2, 0]),
+          druckOben: [0, 0, 1],
+        };
+      }),
+    };
+  } catch (e) {
+    if (roh.length) await kern.freigeben(roh.map((r) => r.handle)).catch(() => {});
+    throw e;
+  }
+}
+
 /** Gemeinsame Parameterdefinition: gleiche Schlüssel, Startwerte und Grenzen in Figur und Schale. */
 export function massParameter(fw) {
   return {
@@ -1373,5 +2046,29 @@ export default function (fw) {
     fragen(p) { const halb = ['brust', 'ruecken', 'bauch'].includes(p.zone); return { verstecken: [...(halb ? ['offenHinten', 'oeffnungswinkel'] : p.offenHinten ? [] : ['oeffnungswinkel']), ...(p.teilen ? [] : ['bauraum'])] }; },
     normalisieren: poseNormalisieren,
     plan: (p) => planen(schalePlanen(p)), bauen: (plan, kern, o) => schaleBauen(kern, plan, o),
+  });
+  fw.erzeuger({
+    art: 'schattenruestung', version: 1, name: 'Cosplay-Schattenrüstung', mehrteilVorschau: true,
+    parameter: {
+      ...massParameter(fw), ...poseParameter(fw),
+      auswahl: fw.wahl('komplett', RUESTUNG_AUSWAHL.map(([wert, name]) => ({ wert, name })), { name: 'Rüstungsbereich', abschnitt: 'Rüstung' }),
+      auslage: fw.wahl('puppe', RUESTUNG_AUSLAGE.map(([wert, name]) => ({ wert, name })), { name: 'Auslage', abschnitt: 'Rüstung' }),
+      ...Object.fromEntries(Object.entries(RUESTUNG_FELDER).map(([k, [start, min, max, name]]) => [k, fw[k === 'dornen' ? 'zahl' : 'mm'](start, { name, min, max, ort: 'seite', abschnitt: 'Rüstung', schritt: k === 'wandstaerke' ? 0.1 : 1 })])),
+      runen: fw.schalter(true, { name: 'Runengravur', abschnitt: 'Rüstung' }),
+    },
+    normalisieren: poseNormalisieren,
+    hinweis,
+    katalog: { symbol: '♛', suchbegriffe: ['cosplay', 'rüstung', 'plattenrüstung', 'schattenrüstung', 'helm', 'armor', 'plate'], beschreibung: '14-teilige dunkle Plattenrüstung nach deinen Körpermaßen – direkt an der Gliederpuppe oder druckfertig auf Z = 0' },
+    hilfe: {
+      ablauf: ['Körpermaße und Pose wie bei der Gliederpuppe wählen, Rüstungsbereich sowie „An der Figur“ oder „Auf dem Druckbett“ festlegen; fertig baut alle gewählten Rüstungsteile.'],
+      hinweise: [
+        'Die Schattenrüstung passt exakt auf die Cosplay-Gliederpuppe mit denselben Körpermaßen und derselben Pose.',
+        'Im Modus „Auf dem Druckbett“ werden alle gewählten Teile mit flacher Kante nach unten auf Z = 0 abgelegt.',
+        'Stachel- und Kronenhöhe (0–150 %) steuert die Größe aller Hörner, Zacken und Kniekacheln; Runengravur prägt Brust- und Helmornamente ein.',
+      ],
+    },
+    beispiele: [{ antworten: ['auswahl=helm', 'auslage=druckbett', 'fertig'], ergebnis: 'Kronenhelm der Schattenrüstung in Drucklage auf Z = 0', erwartet: { neu: 1 } }],
+    plan: (p) => planen(schattenruestungPlanen(p)),
+    bauen: (plan, kern, o) => schattenruestungBauen(kern, plan, o),
   });
 }

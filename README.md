@@ -31,9 +31,9 @@ Code identifiers are German. The handbooks are in English; the German originals 
 |---|---|
 | ![Enclosure, Gridfinity bin, Eurorack panel and rotary knob with parameter editor](docs/bilder/generators-lavender.png) | ![Four-view A4 drawing with outer dimensions and section A-A](docs/bilder/technical-drawing.png) |
 
-**Cosplay armor & posable mannequin (175 cm):** body-fitted helmet, cuirass, bracers and greaves worn on the mannequin alongside split 3D-printable pieces with dowel connectors
+**Cosplay shadow plate armor & posable mannequin (175 cm):** 14-piece body-fitted plate suit (spiked crown helm, runic cuirass, spiked pauldrons, war belt, tassets, vambraces, cuisses and knee-cop greaves) worn on the mannequin alongside print-bed pieces on Z = 0
 
-![Body-fitted Cosplay armor suit on posable 175 cm mannequin alongside split 3D-printable pieces](docs/bilder/cosplay-workshop.png)
+![14-piece body-fitted Cosplay shadow plate armor on posable 175 cm mannequin alongside print-bed pieces on Z = 0](docs/bilder/cosplay-workshop.png)
 
 ## What Formwerk can do
 
@@ -65,8 +65,8 @@ values.
 
 - **[Changelog](CHANGELOG.md)** and **[Roadmap](ROADMAP.md):** what's new in which version, what's coming and where
   help is wanted.
-- **[Examples](beispiele/README.md):** five finished projects to try – box with hole, bracket, box as a recipe,
-  enclosure, Gridfinity bin.
+- **[Examples](beispiele/README.md):** six finished projects to try – box with hole, bracket, box as a recipe,
+  enclosure, Gridfinity bin, shadow plate armor.
 - **[User manual](formwerk/MANUAL.md):** tools, keys, installation and what each version brought.
 - **[Remote control](docs/remote-control.md):** drive Formwerk from the terminal and from AI agents – `formwerk-cli`,
   the MCP server and the protocol for your own programs.

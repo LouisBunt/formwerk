@@ -505,8 +505,9 @@ await test('Fund 7: einheitliche deutsche UI-Texte (Schritthöhe, Körperbereich
     text: (start: string, o: object) => ({ typ: 'text', start, ...o }), schalter: (start: boolean, o: object) => ({ typ: 'schalter', start, ...o }), wahl: (start: string, werte: unknown, o: object) => ({ typ: 'wahl', start, werte, ...o }),
     fehler: (text: string, feld?: string) => Object.assign(new Error(text), { feld }), erzeuger: (d: unknown) => { erz.push(d); return () => {}; } };
   C.default(fw);
-  assert.equal(erz.length, 2);
-  const [f, s] = erz, alles = (d: any) => JSON.stringify([d.hinweis, d.hilfe, d.katalog, d.beispiele]);
+  assert.equal(erz.length, 3);
+  const [f, s, r] = erz, alles = (d: any) => JSON.stringify([d.hinweis, d.hilfe, d.katalog, d.beispiele]);
+  assert.equal(r.art, 'schattenruestung'); assert.equal(r.version, 1);
   assert.equal(C.MASS_FELDER.beinlaenge[3], 'Schritthöhe');
   assert.ok(!alles(f).includes('Beinlänge') && !alles(s).includes('Beinlänge'));
   assert.ok(alles(f).includes('Schritthöhe'));
@@ -968,7 +969,7 @@ try {
     } catch (e) { abbrechen(); await lauf; throw e; }
   }
   const befehlFuer = (art: string) => zellenBefehlFuer({ id: 'cosplay', mitgeliefert: true }, art);
-  for (const art of ['figur', 'schale']) {
+  for (const art of ['figur', 'schale', 'schattenruestung']) {
     await test(`Befehl: ${art}-Beispiele bauen gültige Teile und sind ein Rückgängig-Schritt`, async () => {
       const id = befehlFuer(art), beispiele = befehl(id)?.skript?.beispiele;
       assert.ok(beispiele?.length);
@@ -1018,6 +1019,27 @@ try {
       for (const [name, gelenk] of [['Knöchel links', 'knoechel-links'], ['Knöchel rechts', 'knoechel-rechts'], ['Knie rechts', 'knie-rechts'], ['Handgelenk links', 'handgelenk-links']]) {
         const i = bau.teile.findIndex(t => t.name === name); assert.ok(i >= 0, name);
         for (let a = 0; a < 3; a++) nahe((infos[i].min[a] + infos[i].max[a]) / 2, g[gelenk][a], 1);
+      }
+    }
+  });
+  await test('Kern: Cosplay-Schattenrüstung baut alle 14 Teile gültig an der Figur und auf dem Druckbett (Z = 0)', async () => {
+    const ruestung = erzeugerDef(zellenArt({ id: 'cosplay', mitgeliefert: true }, 'schattenruestung'))!;
+    assert.ok(ruestung);
+    for (const auslage of ['puppe', 'druckbett'] as const) {
+      const r = await ruestung.plan({ ...C.RUESTUNG_VORGABEN, auswahl: 'komplett', auslage });
+      if (!r.ok) assert.fail(`${r.fehler} @${r.feld}`);
+      const bau = await ruestung.bauen(kern, r.plan, { signal: new AbortController().signal, cache: sitzung, belegen: () => {} });
+      assert.equal(bau.teile.length, 14, auslage);
+      try {
+        for (const t of bau.teile) {
+          const i = await kern.anfrage('info', { handle: t.handle });
+          assert.ok(i.gueltig, `${auslage} ${t.name} ungültig`);
+          assert.equal(i.koerper, 1, `${auslage} ${t.name} Körper=${i.koerper}`);
+          assert.ok(i.volumen > 0, `${auslage} ${t.name} Volumen=${i.volumen}`);
+          if (auslage === 'druckbett') nahe(i.min[2], 0, 0.5);
+        }
+      } finally {
+        await kern.anfrage('freigeben', { handles: bau.teile.map((t: any) => t.handle) });
       }
     }
   });

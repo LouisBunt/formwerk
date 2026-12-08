@@ -15,9 +15,15 @@ Brust/Rücken umfassen den oberen Rumpf, Bauch den mittleren Rumpf. Brust und Ba
 Rücken hinten. Arm-/Beinschalen und Helm können hinten offen sein. Der Helm ist oben geschlossen,
 die übrigen Schalen sind oben und unten offen. „Hinten offen“ wirkt bei Brust/Rücken/Bauch nicht.
 
-Die Formen sind vorerst rund. Geplante ovale Querschnitte stehen bereits im Rechenplan, benötigen aber
-eine spätere Loft-Operation des Kerns. Abstand und Wand sind radiale Zugaben; an schrägen Stellen ist
-der senkrechte Abstand kleiner. Die Vorlage ersetzt keine Passprobe am Körper.
+Die Formen entstehen als glatte anatomische Spline-Lofts (mit rundem Drehkörper als Rückfall für ältere Kerne).
+Abstand und Wand sind radiale Zugaben; an schrägen Stellen ist der senkrechte Abstand kleiner. Die Vorlage ersetzt
+keine Passprobe am Körper.
+
+„Cosplay-Schattenrüstung“ baut eine 14-teilige dunkle Plattenrüstung (Kronenhelm, Runen-Brustharnisch, Rückenpanzer,
+Stachel-Schulterplatten, Runengürtel, Hüftplatten, Stulpen-Armschienen, Oberschenkelplatten und Kniekachel-Beinschienen)
+direkt aus denselben Körpermaßen und Gelenkwinkeln. Über „Auslage“ schaltest du zwischen „An der Figur“ (exakt auf der
+Gliederpuppe) und „Auf dem Druckbett“ (flache Kanten auf Z = 0, Stacheln nach oben) um; „Stachel- und Kronenhöhe (%)“
+und „Runengravur“ steuern Zacken und Verzierungen.
 
 „In Druckstücke teilen“ schneidet zu große Schalen an waagrechten und radialen Ebenen. Jede Kante
 eines Druckstücks bleibt innerhalb der eingestellten Größe, jedes Stück liegt auf Z=0. Die Schnittseiten
