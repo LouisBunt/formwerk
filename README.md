@@ -23,11 +23,11 @@ Code identifiers are German. The handbooks are in English; the German originals 
 
 ## Screenshots
 
-| CoreXY assembly (Midnight theme) | Radial exploded view |
+| CoreXY assembly (Workbench + Lavender theme) | Radial exploded view |
 |---|---|
-| ![CoreXY assembly in Formwerk Midnight theme](docs/bilder/corexy-assembly.png) | ![CoreXY exploded view with explosion slider](docs/bilder/corexy-exploded.png) |
+| ![CoreXY assembly in Formwerk Workbench layout with Lavender theme](docs/bilder/corexy-assembly.png) | ![CoreXY exploded view with floating Workbench UI](docs/bilder/corexy-exploded.png) |
 
-| Parametric generators (Lavender theme) | 2D engineering drawing (PDF / SVG / DXF) |
+| Parametric generators with live parameter editor | 2D engineering drawing (PDF / SVG / DXF) |
 |---|---|
 | ![Enclosure, Gridfinity bin, Eurorack panel and rotary knob with parameter editor](docs/bilder/generators-lavender.png) | ![Four-view A4 drawing with outer dimensions and section A-A](docs/bilder/technical-drawing.png) |
 

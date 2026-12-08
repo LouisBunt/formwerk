@@ -235,7 +235,8 @@ export function umfangEllipse(breite, tiefe) {
 // 32 Stützpunkte: Polygonumfang und interpolierte Spline unterscheiden sich um < 0,3 %.
 export function anatomieSchnitt(hoehe, umfang, verhaeltnis, art = 'rund', versatzY = 0) {
   const punkte = Array.from({ length: 32 }, (_, i) => {
-    const w = 2 * Math.PI * i / 32, x = Math.cos(w), y = Math.sin(w);
+    // Start bei +Y (Rückenmitte), damit die periodische Loft-Naht auf dem Rücken statt seitlich im Gesicht/Rumpf liegt.
+    const w = Math.PI / 2 + 2 * Math.PI * i / 32, x = Math.cos(w), y = Math.sin(w);
     let px = x * verhaeltnis, py = y;
     if (art === 'brust') py *= y < 0 ? 1.12 : 0.92 + 0.08 * x * x;
     if (art === 'becken') py *= y > 0 ? 1.12 : 0.92;
@@ -777,25 +778,50 @@ export function loftSchnitte(schnitte, o = {}) {
   const basis = schnitte[0].profil ? schnitte : o.zwischen ? schnitte : loftBasis(schnitte);
   const von = o.von ?? schnitte[0].hoehe, bis = o.bis ?? schnitte.at(-1).hoehe, versatz = o.versatz ?? 0, lage = o.lage ?? EINHEIT;
   const stuetzen = basis.flatMap((s, i) => i === 0 ? [s.hoehe] : Array.from({ length: (o.zwischen ?? 0) + 1 }, (_, j) => basis[i - 1].hoehe + (s.hoehe - basis[i - 1].hoehe) * (j + 1) / ((o.zwischen ?? 0) + 1)));
-  const hoehen = [von, ...stuetzen.filter((h) => h > von + 1e-7 && h < bis - 1e-7), bis];
-  if (o.unten > 0) hoehen.unshift(von - o.unten);
-  if (o.oben > 0) hoehen.push(bis + o.oben);
   const normale = spaltenRichtung(lage, 2), xAchse = spaltenRichtung(lage, 0);
-  return hoehen.map((z) => {
+  const kuppel = o.oben > 0 && !!basis[0].profil && basis.length >= 2 && basis.at(-1).radius < 2;
+  const kappeStart = kuppel ? Math.max(von, basis.at(-2).hoehe) : bis;
+  const hoehen = kuppel
+    ? [...(von < kappeStart - 1e-7 ? [von] : []), ...stuetzen.filter((h) => h > von + 1e-7 && h < kappeStart - 1e-7), kappeStart]
+    : [von, ...stuetzen.filter((h) => h > von + 1e-7 && h < bis - 1e-7), bis];
+  if (o.unten > 0) hoehen.unshift(von - o.unten);
+  if (o.oben > 0 && !kuppel) hoehen.push(bis + o.oben);
+  const schnittBei = (z) => {
     const m = ovalBei(basis, z), beschreibung = { mitte: punktDrehen(lage, [0, 0, z]), normale, xAchse, a: Math.max(m.breite / 2 + versatz, 1e-3), b: Math.max(m.tiefe / 2 + versatz, 1e-3) };
     if (!basis[0].profil) return { art: 'ellipse', ...beschreibung };
     let i = 1;
     while (i < basis.length - 1 && basis[i].hoehe < z) i++;
     const a = basis[i - 1], b = basis[i], t = Math.max(0, Math.min(1, (z - a.hoehe) / (b.hoehe - a.hoehe))), g = t * t * (3 - 2 * t);
     const mischen = (a, b) => a + (b - a) * g;
-    const punkte = a.profil.map((p, j) => {
+    const vx = mischen(a.versatzX ?? 0, b.versatzX ?? 0), vy = mischen(a.versatzY ?? 0, b.versatzY ?? 0);
+    const lokal = a.profil.map((p, j) => {
       let x = mischen(p[0], b.profil[j][0]), y = mischen(p[1], b.profil[j][1]);
       const r = Math.hypot(x, y);
       x += versatz * x / r; y += versatz * y / r;
-      return punktDrehen(lage, [x + mischen(a.versatzX ?? 0, b.versatzX ?? 0), y + mischen(a.versatzY ?? 0, b.versatzY ?? 0), z]);
+      return [x, y];
     });
-    return { art: 'spline', punkte, ...beschreibung };
+    const punkte = lokal.map(([x, y]) => punktDrehen(lage, [x + vx, y + vy, z]));
+    return { art: 'spline', punkte, ...beschreibung, _lokal: lokal, _vx: vx, _vy: vy };
+  };
+  const ergebnis = hoehen.map((z) => {
+    const s = schnittBei(z);
+    delete s._lokal; delete s._vx; delete s._vy;
+    return s;
   });
+  if (kuppel) {
+    // Geschlossene Helm-Kalotte über dem letzten Schädelring: viertel-elliptisch zum Scheitel (bis + o.oben) schließen,
+    // statt den 0,5-mm-Pol radial um +versatz auf einen 43-mm-Zylinder aufzublasen.
+    const ring = schnittBei(kappeStart);
+    const hKuppel = (bis + o.oben) - kappeStart;
+    for (const u of [0.35, 0.68, 0.90, 1.0]) {
+      const theta = u * Math.PI / 2;
+      const f = u === 1.0 ? 0.015 : Math.cos(theta);
+      const z = kappeStart + hKuppel * Math.sin(theta);
+      const punkte = ring._lokal.map(([lx, ly]) => punktDrehen(lage, [ring._vx + lx * f, ring._vy + ly * f, z]));
+      ergebnis.push({ art: 'spline', punkte, mitte: punktDrehen(lage, [0, 0, z]), normale, xAchse, a: Math.max(ring.a * f, 1e-3), b: Math.max(ring.b * f, 1e-3) });
+    }
+  }
+  return ergebnis;
 }
 // Keil (Sektor start…start+winkel um die Z-Achse) als Prisma: Polygon mit Bogenpunkten alle ≤ 30°, Radius so, dass die Sehnen außerhalb des Teils liegen.
 async function keilBauen(kern, start, winkel, radius, z0, z1) {
@@ -821,31 +847,62 @@ async function segmentLoft(kern, schnitte, o) {
   // Bei Teilsektoren die Naht in die Öffnung legen: +Y hinten, bei der Rückenschale −Y vorne.
   // Die bisherige +X-Naht macht den Keilschnitt am glatten Loft ungültig (bei Halbschalen liegt sie sogar
   // auf der Schnittebene). Achsen UND Halbachsen tauschen erhält die Ellipse, auch bei wechselndem Ovalverhältnis.
-  const bau = (versatz, unten, oben) => {
-    const liste = loftSchnitte(schnitte, { von, bis, versatz, unten, oben, zwischen: o.innen !== undefined ? 15 : schnitte[0].profil ? schnitte[0].geradeVerbinden ? 7 : 3 : 0 });
+  const bau = (versatz, unten, oben, zwischen, ruled) => {
+    const liste = loftSchnitte(schnitte, { von, bis, versatz, unten, oben, zwischen });
     const nahtY = (o.start ?? 0) === 0 && winkel <= 180 ? -1 : 1;
     const querschnitte = winkel < 360 - 1e-9 ? liste.map((s) => s.art === 'spline' ? splineNaht(s, nahtY) : ({ ...s, xAchse: [0, nahtY, 0], a: s.b, b: s.a })) : liste;
-    // Eng gesetzte Schalenquerschnitte gerade verbinden: kein globales Überschwingen und stabile Schnitte/Lager.
-    return kern.loft(querschnitte, { solid: true, ruled: o.innen !== undefined || !!schnitte[0].profil });
+    return kern.loft(querschnitte, { solid: true, ruled });
   };
-  let h;
-  if (o.innen === undefined) h = await bau(o.aussen ?? 0, 0, 0);
-  else {
-    // Gleiche Stützhöhen erhalten die Wand: zusätzliche Innenschnitte würden den gesamten glatten Loft
-    // verformen (Ringvolumen um über 20 % falsch). Die ebenen Endflächen dürfen beim Abziehen zusammenfallen.
-    // Beim Helm schließt der über die Zugaben verlängerte Scheitel mit Wand.
-    const aussen = await bau(o.aussen, 0, o.decke ? o.aussen : 0), innen = await bau(o.innen, 0, o.decke ? o.innen : 0);
-    h = await kern.abziehen(aussen, innen);
-    await kern.freigeben([aussen, innen]);
+  if (o.innen === undefined) {
+    const zwischen = schnitte[0].profil ? schnitte[0].geradeVerbinden ? 7 : 3 : 0;
+    let h = await bau(o.aussen ?? 0, 0, 0, zwischen, !!schnitte[0].profil);
+    if (winkel < 360 - 1e-9) {
+      const rMax = konturMaxRadius(schnitte) + (o.aussen ?? 0);
+      const keil = await keilBauen(kern, o.start ?? 0, winkel, 2 * rMax + 20, von - 2, bis + 2);
+      const neu = await kern.schneiden(h, keil);
+      await kern.freigeben([h, keil]);
+      h = neu;
+    }
+    return h;
   }
-  if (winkel < 360 - 1e-9) {
-    const rMax = konturMaxRadius(schnitte) + (o.aussen ?? 0);
-    const keil = await keilBauen(kern, o.start ?? 0, winkel, 2 * rMax + 20, von - 2, bis + (o.decke ? o.aussen : 0) + 2);
-    const neu = await kern.schneiden(h, keil);
-    await kern.freigeben([h, keil]);
-    h = neu;
+  const schaleRoh = async (zwischen, ruled) => {
+    const aussen = await bau(o.aussen, 0, o.decke ? o.aussen : 0, zwischen, ruled);
+    let innen;
+    try {
+      innen = await bau(o.innen, 0, o.decke ? o.innen : 0, zwischen, ruled);
+    } catch (e) {
+      await kern.freigeben(aussen);
+      throw e;
+    }
+    let h;
+    try {
+      h = await kern.abziehen(aussen, innen);
+    } finally {
+      await kern.freigeben([aussen, innen]);
+    }
+    if (winkel < 360 - 1e-9) {
+      const rMax = konturMaxRadius(schnitte) + (o.aussen ?? 0);
+      const keil = await keilBauen(kern, o.start ?? 0, winkel, 2 * rMax + 20, von - 2, bis + (o.decke ? o.aussen : 0) + 2);
+      try {
+        const neu = await kern.schneiden(h, keil);
+        await kern.freigeben([h, keil]);
+        h = neu;
+      } catch (e) {
+        await kern.freigeben([h, keil]);
+        throw e;
+      }
+    }
+    return h;
+  };
+  // Glatte B-Spline-Schale (1 Zwischenschnitt für eng gestützten Rumpf, 3 für Gliedmaßen/Helm); bei o.gerade oder Fehler Rückfall auf gerade Ringe (zwischen=3).
+  if (o.gerade) return schaleRoh(3, true);
+  const zwGlatt = schnitte.length > 6 ? 1 : 3;
+  try {
+    return await schaleRoh(zwGlatt, false);
+  } catch (e) {
+    if (loftFehlt(e)) throw e;
+    return schaleRoh(3, true);
   }
-  return h;
 }
 
 // Rückfall (bisheriger Weg): rundes Drehprofil mit r = U/(2π).
@@ -961,59 +1018,91 @@ async function schnittBauen(kern, t, radius, decke, ganzerWinkel) {
 }
 async function schaleBauen(kern, plan, o) {
   const z = plan.zone, wand = plan.wandstaerke;
-  const schale = await segmentBauen(kern, z.schnitte, { von: z.z0, bis: z.z1, aussen: plan.abstand + wand, innen: plan.abstand, decke: z.decke, start: z.start, winkel: z.winkel });
-  const teile = [], maxR = konturMaxRadius(z.schnitte) + plan.abstand + wand;
-  for (const t of plan.teile) {
-    o.signal.throwIfAborted();
-    let h = schale;
-    const zwischen = [], loecher = [], pads = [];
-    let werkzeug;
-    if (plan.teile.length > 1) {
-      werkzeug = await schnittBauen(kern, t, maxR + 20, z.decke && t.z1 === z.z1 ? plan.abstand + wand : 0, t.winkel >= z.winkel - 1e-9);
-      h = await kern.schneiden(schale, werkzeug);
-      zwischen.push(werkzeug);
-    }
-    // Erst beschneiden: kleine Lager an kleinen Teilflächen statt an der gesamten Schale vereinigen.
-    // Bohrung symmetrisch zur Schnittebene; nach dem Beschneiden 6 mm je Seite.
-    for (const lager of t.lager) {
-      let mitte = lager.mitte;
-      if (!loftVerfuegbar(kern)) {
-        // Beim runden Rückfall müssen auch die Lager am Kreis sitzen; Teilgrenzen und Gegenlöcher bleiben gleich.
-        const z = mitte[2], a = Math.atan2(mitte[1], mitte[0]), halbe = lager.achse[2] === 1 ? 8 : 3.6;
-        const radius = (h) => radiusBei(plan.zone.schnitte, h) + plan.abstand + wand;
-        const rz = radius(z), hi = Math.max(...Array.from({ length: 9 }, (_, j) => radius(z + halbe * (j - 4) / 4))), wandMitte = Math.min(wand / 2, 1.6);
-        const r = rz + Math.min(hi - rz, wandMitte / 2) + 3.6 - wandMitte;
-        mitte = [r * Math.cos(a), r * Math.sin(a), z];
+  const maxR = konturMaxRadius(z.schnitte) + plan.abstand + wand;
+  const versuch = async (gerade) => {
+    const schale = await segmentBauen(kern, z.schnitte, { von: z.z0, bis: z.z1, aussen: plan.abstand + wand, innen: plan.abstand, decke: z.decke, start: z.start, winkel: z.winkel, gerade });
+    const teile = [];
+    try {
+      for (const t of plan.teile) {
+        o.signal.throwIfAborted();
+        let h = schale;
+        const zwischen = [], loecher = [], pads = [];
+        let werkzeug;
+        try {
+          if (plan.teile.length > 1) {
+            werkzeug = await schnittBauen(kern, t, maxR + 20, z.decke && t.z1 === z.z1 ? plan.abstand + wand : 0, t.winkel >= z.winkel - 1e-9);
+            h = await kern.schneiden(schale, werkzeug);
+            zwischen.push(werkzeug);
+          }
+          // Erst beschneiden: kleine Lager an kleinen Teilflächen statt an der gesamten Schale vereinigen.
+          // Bohrung symmetrisch zur Schnittebene; nach dem Beschneiden 6 mm je Seite.
+          for (const lager of t.lager) {
+            let mitte = lager.mitte;
+            if (!loftVerfuegbar(kern)) {
+              // Beim runden Rückfall müssen auch die Lager am Kreis sitzen; Teilgrenzen und Gegenlöcher bleiben gleich.
+              const z = mitte[2], a = Math.atan2(mitte[1], mitte[0]), halbe = lager.achse[2] === 1 ? 8 : 3.6;
+              const radius = (h) => radiusBei(plan.zone.schnitte, h) + plan.abstand + wand;
+              const rz = radius(z), hi = Math.max(...Array.from({ length: 9 }, (_, j) => radius(z + halbe * (j - 4) / 4))), wandMitte = Math.min(wand / 2, 1.6);
+              const r = rz + Math.min(hi - rz, wandMitte / 2) + 3.6 - wandMitte;
+              mitte = [r * Math.cos(a), r * Math.sin(a), z];
+            }
+            const basis = mitte.map((x, i) => x - lager.achse[i] * 8);
+            const roh = await kern.zylinder({ basis, achse: lager.achse, radius: 3.6, hoehe: 16 });
+            const pad = werkzeug ? await kern.schneiden(roh, werkzeug) : roh;
+            if (pad !== roh) zwischen.push(roh);
+            pads.push(pad);
+            loecher.push(await kern.zylinder({ basis: mitte.map((x, i) => x - lager.achse[i] * 6), achse: lager.achse, radius: 1.6, hoehe: 12 }));
+          }
+          if (pads.length) {
+            const neu = await kern.vereinen(h, pads);
+            if (h !== schale) zwischen.push(h);
+            zwischen.push(...pads); h = neu;
+          }
+          if (loecher.length) { const neu = await kern.abziehen(h, loecher); zwischen.push(h, ...loecher); h = neu; }
+          // Jede Druckstück-Mitte zeigt nach +X. Ausschließlich drehen und verschieben.
+          let neu = await kern.einbacken(h, drehZ(t.drehung));
+          if (h !== schale) zwischen.push(h);
+          const info = await kern.info(neu);
+          if (!info.gueltig || info.koerper !== 1 || info.volumen <= 0) {
+            zwischen.push(neu);
+            throw new Error('Die Schale ergab kein zusammenhängendes Druckstück');
+          }
+          // Sicherheitsnetz: der Plan prüft den Bauraum bereits (bauraumPruefen, Feld bauraum); hier nur die gebaute Hülle.
+          if (plan.bauraum && info.max.some((x, i) => x - info.min[i] > plan.bauraum + 0.01)) {
+            zwischen.push(neu);
+            throw new Error(`Das gebaute Druckstück überschreitet den Bauraum von ${mm(plan.bauraum)} mm (gebaut ${info.max.map((x, i) => mm(x - info.min[i])).join(' × ')} mm, geplant ${t.groesse.map(mm).join(' × ')} mm): Bauraum vergrößern`);
+          }
+          h = await kern.einbacken(neu, verschiebung([-(info.min[0] + info.max[0]) / 2, -(info.min[1] + info.max[1]) / 2, -info.min[2]]));
+          zwischen.push(neu);
+          await kern.freigeben([...new Set(zwischen)]);
+          const i = teile.length;
+          teile.push({ rolle: t.rolle, name: t.name, handle: h, anordnung: verschiebung([i * (Math.min(plan.bauraum ?? 2 * maxR, 2 * maxR) + 20), 0, 0]), druckOben: [0, 0, 1] });
+          o.fortschritt((i + 1) / plan.teile.length);
+        } catch (e) {
+          const weg = [...new Set([...zwischen, ...pads, ...loecher, ...(h !== schale ? [h] : [])])];
+          if (weg.length) await kern.freigeben(weg).catch(() => {});
+          throw e;
+        }
       }
-      const basis = mitte.map((x, i) => x - lager.achse[i] * 8);
-      const roh = await kern.zylinder({ basis, achse: lager.achse, radius: 3.6, hoehe: 16 });
-      const pad = werkzeug ? await kern.schneiden(roh, werkzeug) : roh;
-      if (pad !== roh) zwischen.push(roh);
-      pads.push(pad);
-      loecher.push(await kern.zylinder({ basis: mitte.map((x, i) => x - lager.achse[i] * 6), achse: lager.achse, radius: 1.6, hoehe: 12 }));
+      await kern.freigeben(schale);
+      return { teile };
+    } catch (e) {
+      const weg = [...new Set([schale, ...teile.map((t) => t.handle)])];
+      if (weg.length) await kern.freigeben(weg).catch(() => {});
+      throw e;
     }
-    if (pads.length) {
-      const neu = await kern.vereinen(h, pads);
-      if (h !== schale) zwischen.push(h);
-      zwischen.push(...pads); h = neu;
-    }
-    if (loecher.length) { const neu = await kern.abziehen(h, loecher); zwischen.push(h, ...loecher); h = neu; }
-    // Jede Druckstück-Mitte zeigt nach +X. Ausschließlich drehen und verschieben.
-    let neu = await kern.einbacken(h, drehZ(t.drehung));
-    if (h !== schale) zwischen.push(h);
-    const info = await kern.info(neu);
-    if (!info.gueltig || info.koerper !== 1 || info.volumen <= 0) throw new Error('Die Schale ergab kein zusammenhängendes Druckstück');
-    // Sicherheitsnetz: der Plan prüft den Bauraum bereits (bauraumPruefen, Feld bauraum); hier nur die gebaute Hülle.
-    if (plan.bauraum && info.max.some((x, i) => x - info.min[i] > plan.bauraum + 0.01)) throw new Error(`Das gebaute Druckstück überschreitet den Bauraum von ${mm(plan.bauraum)} mm (gebaut ${info.max.map((x, i) => mm(x - info.min[i])).join(' × ')} mm, geplant ${t.groesse.map(mm).join(' × ')} mm): Bauraum vergrößern`);
-    h = await kern.einbacken(neu, verschiebung([-(info.min[0] + info.max[0]) / 2, -(info.min[1] + info.max[1]) / 2, -info.min[2]]));
-    zwischen.push(neu);
-    await kern.freigeben([...new Set(zwischen)]);
-    const i = teile.length;
-    teile.push({ rolle: t.rolle, name: t.name, handle: h, anordnung: verschiebung([i * (Math.min(plan.bauraum ?? 2 * maxR, 2 * maxR) + 20), 0, 0]), druckOben: [0, 0, 1] });
-    o.fortschritt((i + 1) / plan.teile.length);
+  };
+  // Geteilte Brust-/Rückenschalen über die steile Schulterkante laufen direkt über gerade Ringe (zwischen=3),
+  // ungeteilte Schalen (Rückfall bereits in segmentLoft) sowie alle Gliedmaßen, Bauch und Helm bauen glatt (ruled=false).
+  if (plan.teile.length === 1) return versuch(false);
+  const steileSchulterTeilung = z.schnitte.length > 6 && z.z1 > z.schnitte.at(-3).hoehe;
+  if (steileSchulterTeilung) return versuch(true);
+  try {
+    return await versuch(false);
+  } catch (e) {
+    o.signal.throwIfAborted();
+    return versuch(true);
   }
-  await kern.freigeben(schale);
-  return { teile };
 }
 
 /** Gemeinsame Parameterdefinition: gleiche Schlüssel, Startwerte und Grenzen in Figur und Schale. */

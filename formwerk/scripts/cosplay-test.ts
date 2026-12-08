@@ -701,14 +701,15 @@ await test('Loft: Kernauswahl per Merkmalserkennung – Loft mit, Drehkörper oh
   m = mockKern(true); await C.segmentWelt(m.kern, kopfProfil, lage);
   assert.deepEqual(m.von('loft')[0].a[1], { solid: true, ruled: false });
   assert.equal((m.von('loft')[0].a[0] as Sek[]).length, kopfProfil.length);
-  // Schale 360°: zwei Lofts mit gleichen Stützhöhen (außen, innen), abziehen, kein Sektorschnitt
+  // Schale 360°: zwei glatte Lofts mit gleichen Stützhöhen (außen, innen), abziehen, kein Sektorschnitt
   const o = { von: 10, bis: 200, aussen: 14.4, innen: 12, decke: false, start: 0, winkel: 360 };
   m = mockKern(true); await C.segmentBauen(m.kern, mitSchnitte, o);
   assert.equal(m.zahl('loft'), 2); assert.equal(m.zahl('abziehen'), 1); assert.equal(m.zahl('schneiden'), 0); assert.equal(m.zahl('drehen'), 0);
+  assert.deepEqual(m.von('loft')[0].a[1], { solid: true, ruled: false });
   const [aussen, innen] = [m.von('loft')[0].a[0] as Sek[], m.von('loft')[1].a[0] as Sek[]];
   assert.equal(aussen.length, innen.length);
   aussen.forEach((s, i) => { nahe(s.mitte[2], innen[i].mitte[2]); if (i) assert.ok(s.mitte[2] > aussen[i - 1].mitte[2]); });
-  const ref = C.loftSchnitte(mitSchnitte, { von: 10, bis: 200, zwischen: 15 }) as Sek[];
+  const ref = C.loftSchnitte(mitSchnitte, { von: 10, bis: 200, zwischen: 3 }) as Sek[];
   aussen.forEach((s, i) => { nahe(s.a, ref[i].a + 14.4); nahe(s.b, ref[i].b + 14.4); });
   nahe(innen[0].a, ref[0].a + 12); nahe(innen[0].mitte[2], 10); nahe(innen.at(-1)!.mitte[2], 200);
   // Offene Schale (300°): Keil schneiden; Rückfall: ein Drehkörper mit Winkel
@@ -884,6 +885,18 @@ try {
     // Die gespiegelte Punktreihenfolge muss ihre Loftnaht weiterhin in der Öffnung haben.
     const r = await bauen('schale', { zone: 'oberschenkel-rechts', teilen: false, offenHinten: true, oeffnungswinkel: 60 });
     assert.equal(r.infos.length, 1); assert.ok(r.infos[0].gueltig); assert.equal(r.infos[0].koerper, 1);
+  });
+  await test('Kern: glatte Rüstungsschalen ohne Querring-Streifen und geschlossener Helm mit glatter Kalotte', async () => {
+    for (const [zone, offen] of [['unterarm-links', true], ['brust', false], ['helm', false]] as const) {
+      const r = await bauen('schale', { zone, teilen: false, offenHinten: offen, obergrenze: 100 });
+      assert.equal(r.infos.length, 1);
+      assert.ok(r.infos[0].gueltig && r.infos[0].koerper === 1, zone);
+      assert.ok(r.infos[0].flaechen.length <= (zone === 'helm' ? 10 : 20), `${zone}: ${r.infos[0].flaechen.length} Flächen (zu viele Querringe)`);
+      if (zone === 'helm') {
+        const sollHoehe = (r.p.zone.z1 - r.p.zone.z0) + r.p.abstand! + (C.SCHALE_VORGABEN.wandstaerke as number);
+        nahe(r.infos[0].max[2] - r.infos[0].min[2], sollHoehe, 0.5);
+      }
+    }
   });
   await test('Kern: jede Schalen-Zone gültig; Druckstücke mit Lagern ≤ Bauraum (deckt auch den Sektorschnitt über regionen ab, Fund 4)', async () => {
     for (const [zone] of C.ZONEN) {
