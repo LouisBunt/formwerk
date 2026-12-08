@@ -19,7 +19,21 @@ from the terminal and by AI agents over MCP.
 Code identifiers are German. The handbooks are in English; the German originals are kept next to them
 ([Bedienung](formwerk/LIESMICH.md), [Fernsteuerung](docs/fernsteuerung.md), [Plugins](docs/plugins.md)).
 
-<!-- Images: docs/bilder/ will be filled later (screenshots of the UI). Only embed them once the files exist. -->
+![Formwerk 1.4.0 – Interactive CoreXY assembly and exploded view](docs/bilder/demo-corexy.gif)
+
+## Screenshots
+
+| CoreXY assembly (Midnight theme) | Radial exploded view |
+|---|---|
+| ![CoreXY assembly in Formwerk Midnight theme](docs/bilder/corexy-assembly.png) | ![CoreXY exploded view with explosion slider](docs/bilder/corexy-exploded.png) |
+
+| Parametric generators (Lavender theme) | 2D engineering drawing (PDF / SVG / DXF) |
+|---|---|
+| ![Enclosure, Gridfinity bin, Eurorack panel and rotary knob with parameter editor](docs/bilder/generators-lavender.png) | ![Four-view A4 drawing with outer dimensions and section A-A](docs/bilder/technical-drawing.png) |
+
+**Cosplay workshop (175 cm standard proportions):** posable mannequin alongside chestplate, helmet, forearm guard and split shin guard
+
+![Posable Cosplay mannequin alongside chestplate, helmet, forearm guard and split shin guard](docs/bilder/cosplay-workshop.png)
 
 ## What Formwerk can do
 
