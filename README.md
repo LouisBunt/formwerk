@@ -31,10 +31,6 @@ Code identifiers are German. The handbooks are in English; the German originals 
 |---|---|
 | ![Enclosure, Gridfinity bin, Eurorack panel and rotary knob with parameter editor](docs/bilder/generators-lavender.png) | ![Four-view A4 drawing with outer dimensions and section A-A](docs/bilder/technical-drawing.png) |
 
-**Cosplay workshop (175 cm standard proportions):** posable mannequin alongside chestplate, helmet, forearm guard and split shin guard
-
-![Posable Cosplay mannequin alongside chestplate, helmet, forearm guard and split shin guard](docs/bilder/cosplay-workshop.png)
-
 ## What Formwerk can do
 
 - **Direct modelling**: boxes, cylinders & co., extrude, revolve, loft, sweep, split body, push/pull, variable fillet,
