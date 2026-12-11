@@ -35,7 +35,7 @@ interface Plan {
 type Rechnung = { ok: true; plan: Plan; hinweise?: string[] } | { ok: false; fehler: string; feld: string };
 const C = await import('../plugins/cosplay/plugin.js' as string) as {
   default(fw: unknown): void;
-  MASS_VORGABEN: Werte; FIGUR_VORGABEN: Werte; SCHALE_VORGABEN: Werte;
+  MASS_VORGABEN: Werte; FIGUR_VORGABEN: Werte; SCHALE_VORGABEN: Werte; RUESTUNG_VORGABEN: Werte;
   ovalBei(s: Schnitt[], z: number): { breite: number; tiefe: number };
   mal(a: number[], b: number[]): number[]; verschiebung(v: number[]): number[];
   loftSchnitte(s: Schnitt[], o?: Record<string, unknown>): Sek[];
