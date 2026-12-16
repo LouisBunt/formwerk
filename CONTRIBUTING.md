@@ -23,8 +23,8 @@ your questions in the matching issue or in the PR.
    (the PR's "Files changed" tab on GitHub) before the PR leaves draft and say in the PR what you checked yourself.
    At most one claimed issue without a PR and three open PRs per person – no mass PRs.
 
-Code identifiers, comments and commit messages are German; issues, PRs and reviews can be written in English or
-German. Contributions are licensed under MIT OR Apache-2.0, like the project.
+Code identifiers stay German; commit messages, PRs, issues and reviews are written in English (German in issues or
+discussions is also understood). Contributions are licensed under MIT OR Apache-2.0, like the project.
 
 ## What's needed right now
 - Issues labeled `good first issue` (small, well described) and `help wanted`.
@@ -87,8 +87,8 @@ the release. Time limits are more generous in CI (`FORMWERK_ZEITFAKTOR=3`), and 
 
 ## Sending a PR
 1. One branch per topic, **one topic per PR**. Two small ones are better than one big one.
-2. German identifiers, comments and commit messages (the app UI is bilingual, German/English); issues and PR
-   descriptions can be in English or German.
+2. German code identifiers (the app UI is bilingual, English/German); commit messages, PR titles and PR descriptions in
+   English.
 3. Change existing behavior – defaults, keys, what a command normally does, what a saved project produces – only if
    the issue asks for it; otherwise add a new option whose default keeps the old behavior.
 4. Fill in the template: what it is about (understandable without prior knowledge), how it was checked

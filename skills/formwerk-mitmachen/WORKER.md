@@ -86,7 +86,7 @@ node node_modules/electron/install.js                         # only for E2E: fe
    flows `e2e/<bereich>.spec.ts` (only a new plugin brings its own test file). You compute expected values (formula in
    the test). Only fixed text (typo, wording, docs) needs no test; if a computed number or unit is in the text, a test
    belongs there. For anything visible you now, before the change, take the before picture (step 5).
-3. Change as little as necessary, in the style of the neighboring lines: German identifiers, comments and commits; no
+3. Change as little as necessary, in the style of the neighboring lines: German code identifiers, English commit messages and PRs; no
    tidying on the side. Afterwards the test is green – because the bug is gone, not because you adjusted the test.
 4. **Old expected value that the issue changes:** If an existing test pins down exactly the state the issue changes (a
    count like "six sliders", an expected value with the reported bug), you update this one place – recomputed – and name
@@ -138,15 +138,15 @@ FORMWERK_OHNE_NATIV=1 npm run e2e -- e2e/<x>.spec.ts    # for UI or flows: build
 cd "$(git rev-parse --show-toplevel)"                                        # repo root (.github/, .pruef/); paths from here with formwerk/ in front
 git status && git diff                                                       # working tree: everything you changed – read it with the checklist below
 git add <dateien> && git diff --staged                                       # index: exactly what goes into the commit; never git add -A
-git commit -m "<Teil>: <was sich für Nutzer ändert>"
+git commit -m "<area>: <what changes for users>"
 git diff upstream/main...HEAD                                                # after the commit: everything the PR will bring
 git push -u origin <zweig> && mkdir -p .pruef && cp .github/pull_request_template.md .pruef/pr-N.md   # fill it in
-gh pr create -R LouisBunt/formwerk --draft --head <konto>:<zweig> --body-file .pruef/pr-N.md --title "<Teil>: <was Nutzer jetzt können> (#N)"
+gh pr create -R LouisBunt/formwerk --draft --head <konto>:<zweig> --body-file .pruef/pr-N.md --title "<Area>: <what users can now do> (#N)"
 ```
 - **Reading before the commit:** `git diff upstream/main...HEAD` shows only what is already committed – before that it is
   empty or incomplete. So before the commit read the working tree and the index (lines 2 and 3), afterwards the whole
   branch.
-- Title and first sentence are understandable without prior knowledge, German or English. All sections of the template
+- Title and first sentence are in English and understandable without prior knowledge. All sections of the template
   stay (only "Screenshots or video" is dropped without a visible change), with `Issue: Fixes #N` – only the English words close
   the issue on merge – and the mandatory lines `Changes a default: no` (or `Changes a default: yes – …`, pattern
   in the template) and `Already red without this change: none` (or the stages
@@ -208,7 +208,7 @@ question into the notes and report (factual question about the issue: likewise o
       already red without your change (control check, named separately in the PR). For UI or flows also the affected
       spec (`npm run e2e -- e2e/<x>.spec.ts`). The whole E2E suite runs in CI.
 - [ ] Before the commit read `git status`, `git diff` and `git diff --staged`, afterwards `git diff upstream/main...HEAD`:
-      only what is intended, everything German (identifiers, comments, commits), no protected path, no build outputs,
+      only what is intended, German code identifiers and English commit message, no protected path, no build outputs,
       nothing private.
 - [ ] No default changed – or the mandatory line says "ja – …" (yes – …). For anything visible, a real picture is ready.
 - [ ] Anything newly visible (parameter, command, key) has a line in the topmost section "Neu in …" (New in …) of
@@ -241,7 +241,7 @@ Between two runs you know nothing. GitHub is the truth; the rest you note down �
 - **Traps** you stepped into here, and **one line per run** with the time (UTC), newest on top. Shorten old entries.
 
 ## Common mistakes
-- English identifiers, comments or commits; `enum`, parameter properties, `namespace`, imports without `.ts`.
+- English code identifiers (identifiers stay German; commits and PRs are in English); `enum`, parameter properties, `namespace`, imports without `.ts`.
 - Expected value copied from the result; a new test file instead of a case (except for a new plugin); `test:x` not hooked
   into `test:alle`.
 - Fixed colors or pixels instead of style tokens; `node scripts/stil-tokens.ts` without `--pruefen` (rewrites CSS files).

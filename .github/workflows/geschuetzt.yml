@@ -1,19 +1,19 @@
-# Geschützte Bereiche (CONTRIBUTING.md, „Geschützte Bereiche“): PRs, die den Skizzen-Löser
-# (formwerk/src/loeser/, drittanbieter/skizzenloeser/), den nativen Kern (native/) oder das Kern-Protokoll
-# (formwerk/src/kern2/protokoll.ts) ändern, bekommen das Label `geschuetzt` und einmal einen Hinweis: Änderungen dort
-# nur nach Absprache. Maintainer bleiben unberührt. Die Logik steht in scripts/geschuetzt/ (getestet in ci.yml).
-name: Geschützte Bereiche
+# Protected areas (CONTRIBUTING.md, "Protected areas"): PRs touching the sketch solver (formwerk/src/loeser/,
+# drittanbieter/skizzenloeser/), the native kernel (native/) or the kernel protocol (formwerk/src/kern2/protokoll.ts)
+# receive the `geschuetzt` label and a one-time notice that changes there require maintainer agreement. Maintainers are
+# untouched. Logic lives in scripts/geschuetzt/ (tested in ci.yml, job "Bot tests").
+name: Protected areas
 
 on:
-  # pull_request_target, damit auch PRs aus Forks beschriftet werden. Es läuft das scripts/geschuetzt des
-  # Basis-Branches und listet nur die geänderten Pfade des PRs; der Code des PRs wird nie ausgecheckt.
+  # pull_request_target so fork PRs can receive labels. Runs scripts/geschuetzt from the base branch and lists only
+  # changed file paths; PR code is never checked out.
   pull_request_target:
     types: [opened, reopened, synchronize]
 
 permissions:
-  contents: read # zum Auschecken von scripts/geschuetzt
-  issues: write # Label und Kommentar am PR laufen über die Issues-API
-  pull-requests: write # geänderte Pfade lesen, Label setzen
+  contents: read # check out scripts/geschuetzt
+  issues: write # label and PR comment use the issues API
+  pull-requests: write # list changed paths, set label
 
 concurrency:
   group: geschuetzt-${{ github.event.pull_request.number }}
@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   geschuetzt:
-    name: Geschützte Bereiche
+    name: Protected areas
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:

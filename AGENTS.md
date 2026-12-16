@@ -20,8 +20,8 @@ before the PR.
   `native/`, `formwerk/src/kern2/protokoll.ts` (kernel protocol v2 is frozen, grows only additively): bot `geschuetzt`.
 - Both kernels compute the same results; new kernel operations need WASM **and** native: `vertrag-test`
   (`--kern=nativ` locally).
-- **German identifiers, comments and commits** (the app UI is bilingual, German/English); English only in
-  `suchbegriffe` and in quotations.
+- **German code identifiers; English commits & PRs:** code identifiers stay German (the app UI is bilingual,
+  English/German via `tr()` + `en.json`); commit messages, PR titles and PR descriptions are in English.
 - TypeScript is *strip-only*: imports with `.ts`, no `enum`, no parameter properties, no `namespace`:
   `npm run typecheck`.
 - **No printer name in product text** (Formwerk is printer-free): `npm run test:druckerfrei`, `oberflaeche2-test`.

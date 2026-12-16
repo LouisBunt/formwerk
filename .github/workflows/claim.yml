@@ -1,22 +1,17 @@
-# Claim-Bot (CONTRIBUTING.md, „Claim“): `/claim` und `/unclaim` an Issues, ein PR mit Issue-Bezug
-# (`<Zusammenfassung> (#N)`, `Fixes #N`, `Closes #N`, `Behebt #N`) beansprucht das Issue – auch, wenn der Bezug erst
-# nachträglich in Titel oder Text kommt –, und eine tägliche Runde gibt Ansprüche frei, an denen niemand mehr arbeitet
-# (72 h ohne Entwurfs-PR, 14 Tage ohne Push). Die Logik steht in scripts/claim/claim.js (getestet in ci.yml, Job
-# „Bot-Tests“).
+# Claim bot (CONTRIBUTING.md, "Claims"): `/claim` and `/unclaim` on issues, a PR referencing an issue
+# (`<summary> (#N)`, `Fixes #N`, `Closes #N`, `Behebt #N`) claims it – even if the reference is added later in title or
+# body – and a daily sweep releases stale claims (72 h without a draft PR, 14 days without a push). Logic lives in
+# scripts/claim/claim.js (tested in ci.yml, job "Bot tests").
 #
-# Eine gemeinsame Sperre je Issue für alles, was vergibt oder freigibt: Der erste Job stellt fest, welche Issues ein
-# Ereignis betrifft; der zweite läuft je Issue in der Gruppe claim-<Nummer> – dieselbe für /claim, /unclaim, den
-# beanspruchenden PR und die Runde. So können ein /claim und ein PR nie gleichzeitig dasselbe freie Issue gewinnen.
-# Grenze von GitHub: Je Gruppe wartet höchstens ein Lauf; ein weiterer verdrängt den wartenden. Das betrifft nur
-# mehrere Ereignisse zum selben Issue innerhalb weniger Sekunden.
+# Shared per-issue concurrency lock: the first job resolves affected issues, the second runs per issue in group
+# claim-<number> so /claim, /unclaim, PR claims and the daily sweep cannot race on the same issue.
 name: Claim
 
 on:
   issue_comment:
     types: [created]
-  # pull_request_target, damit auch PRs aus Forks Labels und Zuweisungen bekommen. Es läuft das scripts/claim des
-  # Basis-Branches und liest nur Titel, Text und Autor des PRs; der Code des PRs wird nie ausgecheckt.
-  # edited: ein Bezug, der erst nachträglich dazukommt, beansprucht ebenfalls (nur der neue, siehe pullTargets).
+  # pull_request_target so fork PRs can receive labels and assignments. Runs scripts/claim from the base branch and
+  # reads only PR title, body and author; PR code is never checked out.
   pull_request_target:
     types: [opened, reopened, edited]
   schedule:
@@ -24,20 +19,19 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read # zum Auschecken von scripts/claim
+  contents: read # check out scripts/claim
   issues: write
-  pull-requests: write # Hinweis am PR, wenn das Issue schon vergeben ist (Kommentare an PRs brauchen dieses Recht)
+  pull-requests: write # comment on PRs when an issue is already claimed
 
 jobs:
   ziele:
-    name: Betroffene Issues
+    name: Affected issues
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: read
-      issues: read # die Runde listet die beanspruchten Issues
-    # Hier gefiltert, damit die häufigen Ereignisse (jeder Kommentar, jede Bearbeitung eines PRs durch einen Bot)
-    # keinen Runner starten.
+      issues: read # daily sweep lists claimed issues
+    # Pre-filter so high-frequency events do not start a runner unnecessarily.
     if: >-
       (github.event_name == 'issue_comment' && !github.event.issue.pull_request &&
       github.event.comment.user.type != 'Bot' &&
@@ -59,11 +53,11 @@ jobs:
           script: |
             const claim = require('./scripts/claim/claim.js');
             const issues = await claim.targets({ github, context });
-            core.info(`Betroffen: ${issues.map((n) => '#' + n).join(', ') || 'nichts'}`);
+            core.info(`Affected: ${issues.map((n) => '#' + n).join(', ') || 'none'}`);
             core.setOutput('issues', JSON.stringify(issues));
 
   claim:
-    name: Claim-Bot
+    name: Claim bot
     needs: ziele
     if: needs.ziele.outputs.issues != '' && needs.ziele.outputs.issues != '[]'
     runs-on: ubuntu-24.04
@@ -72,7 +66,7 @@ jobs:
       fail-fast: false
       matrix:
         issue: ${{ fromJSON(needs.ziele.outputs.issues) }}
-    # Die Sperre: ein Lauf je Issue gleichzeitig, wartende Läufe werden nicht abgebrochen
+    # Per-issue lock: one run per issue at a time; queued runs are not cancelled.
     concurrency:
       group: claim-${{ matrix.issue }}
       cancel-in-progress: false
@@ -92,8 +86,8 @@ jobs:
               core.info(`#${n}: ${await claim.handleComment({ github, context })}`);
             } else if (context.eventName === 'pull_request_target') {
               const claimed = await claim.handlePull({ github, context, only: n });
-              core.info(`Beansprucht: ${claimed.map((c) => '#' + c).join(', ') || 'nichts'}`);
+              core.info(`Claimed: ${claimed.map((c) => '#' + c).join(', ') || 'none'}`);
             } else {
               const released = await claim.sweepIssue({ github, context, number: n });
-              core.info(`#${n}: ${released ? 'freigegeben' : 'bleibt'}`);
+              core.info(`#${n}: ${released ? 'released' : 'kept'}`);
             }

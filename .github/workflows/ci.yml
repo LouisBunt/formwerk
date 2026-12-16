@@ -1,15 +1,14 @@
-# CI für Formwerk (CONTRIBUTING.md, „Tests“). Läuft bei jedem PR und jedem Push auf main.
+# CI for Formwerk (CONTRIBUTING.md, "Tests"). Runs on every PR and every push to main.
 #
-# Annahmen (Stand 1.0):
-# - Der OCCT-WASM-Kern kommt fertig aus npm (replicad-opencascadejs), der Skizzen-Löser liegt gebaut im Repo
-#   (formwerk/src/loeser/wasm/, neu bauen nur mit Rust: npm run build:loeser). Emscripten oder Rust braucht die CI
-#   also nicht; `npm ci` in formwerk/ genügt.
-# - Der native Kern (fwkern, native/, C++ gegen System-OCCT 7.9.3) wird hier NICHT gebaut. FORMWERK_OHNE_NATIV=1
-#   lässt alle `--kern=nativ`-Läufe weg (scripts/test-ci.mjs) und die E2E-Specs, die ihn voraussetzen, überspringen
-#   sich. Den nativen Kern prüft ein Maintainer lokal mit `npm run test:alle` vor jedem Release.
-# - Geteilte Runner sind langsamer als ein Desktop: FORMWERK_ZEITFAKTOR=3 macht die Zeitgrenzen der Unit-Tests
-#   großzügiger (scripts/zeitbudget.ts). In test:ci läuft jede Stufe genau einmal; nur Playwright bekommt hier
-#   einen zweiten Versuch (ein Test, der erst dann grün wird, steht im Bericht als „flaky“).
+# Assumptions:
+# - The OCCT WASM kernel comes prebuilt from npm (replicad-opencascadejs); the sketch solver is checked in under
+#   formwerk/src/loeser/wasm/ (rebuild with Rust only: npm run build:loeser). CI therefore needs neither Emscripten nor
+#   Rust; `npm ci` in formwerk/ is enough.
+# - The native kernel (fwkern, native/, C++ against system OCCT 7.9.3) is NOT built here. FORMWERK_OHNE_NATIV=1 skips
+#   all `--kern=nativ` runs (scripts/test-ci.mjs) and E2E specs that require it. Maintainers verify the native kernel
+#   locally with `npm run test:alle` before every release.
+# - Shared runners are slower than a desktop: FORMWERK_ZEITFAKTOR=3 relaxes unit-test timing budgets
+#   (scripts/zeitbudget.ts). Each stage in test:ci runs once; only Playwright retries once (reported as "flaky").
 name: CI
 
 on:
@@ -19,7 +18,7 @@ on:
   workflow_dispatch:
     inputs:
       e2e_specs:
-        description: 'Nur diese E2E-Specs laufen lassen (Pfade ab formwerk/, durch Leerzeichen getrennt); leer = alles'
+        description: 'Run only these E2E specs (paths relative to formwerk/, space-separated); empty = all'
         type: string
         default: ''
 
@@ -37,8 +36,8 @@ env:
 
 jobs:
   bots:
-    name: Bot-Tests
-    if: ${{ !inputs.e2e_specs }} # gezielter E2E-Lauf: nur der E2E-Job
+    name: Bot tests
+    if: ${{ !inputs.e2e_specs }} # targeted E2E run: only run the E2E job
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -48,12 +47,12 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
-      - name: Claim-, Triage- und Schutz-Bot (node --test, ohne Netz)
+      - name: Claim, triage and protection bots (node --test, offline)
         run: node --test scripts/claim/*.test.js scripts/triage/*.test.js scripts/geschuetzt/*.test.js
 
   pruefen:
-    name: Typprüfung und Unit-Tests (WASM)
-    if: ${{ !inputs.e2e_specs }} # gezielter E2E-Lauf: nur der E2E-Job
+    name: Typecheck and unit tests (WASM)
+    if: ${{ !inputs.e2e_specs }} # targeted E2E run: only run the E2E job
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     defaults:
@@ -70,16 +69,16 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
           cache-dependency-path: formwerk/package-lock.json
-      - name: Abhängigkeiten (npm ci)
+      - name: Install dependencies (npm ci)
         run: npm ci
-      - name: Typprüfung (tsc --noEmit)
+      - name: Typecheck (tsc --noEmit)
         run: npm run typecheck
-      - name: Unit-Tests ohne nativen Kern (npm run test:ci)
+      - name: Unit tests without native kernel (npm run test:ci)
         run: npm run test:ci -- --ohne-typecheck
 
   bauen:
     name: Build (vite)
-    if: ${{ !inputs.e2e_specs }} # gezielter E2E-Lauf: nur der E2E-Job
+    if: ${{ !inputs.e2e_specs }} # targeted E2E run: only run the E2E job
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     defaults:
@@ -96,15 +95,15 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
           cache-dependency-path: formwerk/package-lock.json
-      - name: Abhängigkeiten (npm ci)
+      - name: Install dependencies (npm ci)
         run: npm ci
-      - name: App bauen (vite build)
+      - name: Build app (vite build)
         run: npm run build
-      - name: Fern-CLI bündeln (vite build -c vite.fern.config.ts)
+      - name: Bundle remote CLI (vite build -c vite.fern.config.ts)
         run: npm run build:fern
 
   e2e:
-    name: E2E (Electron headless, WASM-Kern)
+    name: E2E (Electron headless, WASM kernel)
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     defaults:
@@ -119,28 +118,28 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
           cache-dependency-path: formwerk/package-lock.json
-      - name: Abhängigkeiten (npm ci)
+      - name: Install dependencies (npm ci)
         run: npm ci
-      - name: Electron-Binärdatei holen
-        # Electron 44 lädt die Binärdatei erst beim ersten Start; hier vorab, damit Fehler beim Laden früh auffallen.
+      - name: Download Electron binary
+        # Electron 44 downloads its binary on first launch; do it up front so download issues fail early.
         run: node node_modules/electron/install.js
-      - name: Pakete für Electron und xvfb
+      - name: Install system packages for Electron and xvfb
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends xvfb libnss3 libgbm1 libasound2t64 libgtk-3-0 fonts-dejavu-core
-      - name: Chromium-Sandbox erlauben (Ubuntu 24.04 sperrt unprivilegierte User-Namespaces)
+      - name: Allow Chromium sandbox (Ubuntu 24.04 user namespaces)
         working-directory: .
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - name: E2E (npm run e2e unter xvfb)
+      - name: Run E2E (npm run e2e under xvfb)
         env:
-          E2E_SPECS: ${{ inputs.e2e_specs }} # über die Umgebung, nicht in die Befehlszeile eingesetzt
+          E2E_SPECS: ${{ inputs.e2e_specs }} # passed via env, not interpolated into the shell command
         run: xvfb-run -a npm run e2e -- $E2E_SPECS
-      - name: Ergebnisse bei Fehlern hochladen (Traces)
+      - name: Upload failure artifacts (traces)
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e2e-ergebnisse
           path: formwerk/.e2e-ergebnisse/
           retention-days: 7
-          include-hidden-files: true # .e2e-ergebnisse beginnt mit einem Punkt
+          include-hidden-files: true # .e2e-ergebnisse starts with a dot
           if-no-files-found: ignore

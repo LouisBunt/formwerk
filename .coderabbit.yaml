@@ -40,9 +40,10 @@ reviews:
   path_instructions:
     - path: "**"
       instructions: |
-        Formwerk is a German-language project in its code: identifiers, comments and commit messages are German
-        (English only in the `suchbegriffe` of commands). UI text is written in German in the code and wrapped in
-        `tr()`; every new visible text needs an English catalogue entry. Point out English identifiers in new code.
+        Code identifiers in Formwerk stay German (English in `suchbegriffe` and `en.json`/`plugins-en.json`), while
+        commit messages, PR titles and PR descriptions are in English. UI text is written in German in the code and
+        wrapped in `tr()`; every new visible text needs an English catalogue entry. Point out English identifiers in
+        new source code, and do not ask for German commit messages or PR titles.
         Existing defaults (default values, keys, what a command normally does, what a saved project yields) may only
         change if the PR says so in the line "Changes a default:"; start such a note with "Changes a default:" and
         give before/after. Purely additional options are fine.

@@ -24,8 +24,8 @@ Humans read [CONTRIBUTING.md](../../CONTRIBUTING.md).
   details on short bug reports (`braucht-info`) and runs `/triage` for maintainers.
 - **Protection bot** (`scripts/geschuetzt/`, `.github/workflows/geschuetzt.yml`): label `geschuetzt` and a notice when
   a PR changes `formwerk/src/loeser/`, `drittanbieter/skizzenloeser/`, `native/` or `formwerk/src/kern2/protokoll.ts`.
-- **CI** (`.github/workflows/ci.yml`): jobs "Bot-Tests", "Typprüfung und Unit-Tests (WASM)", "Build (vite)" and
-  "E2E (Electron headless, WASM-Kern)" – without the native kernel (`FORMWERK_OHNE_NATIV=1`), with more generous time
+- **CI** (`.github/workflows/ci.yml`): jobs "Bot tests", "Typecheck and unit tests (WASM)", "Build (vite)" and
+  "E2E (Electron headless, WASM kernel)" – without the native kernel (`FORMWERK_OHNE_NATIV=1`), with more generous time
   limits (`FORMWERK_ZEITFAKTOR=3`). E2E red: the artifact `e2e-ergebnisse` contains Playwright traces
   (`npx playwright show-trace <trace.zip>`). More on tests: `skills/formwerk-tests/SKILL.md`.
 - **CodeRabbit** (`.coderabbit.yaml`): automatic AI review of every PR, in English; it skips drafts. It gives hints, not

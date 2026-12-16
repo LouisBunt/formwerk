@@ -5,11 +5,6 @@
 > programmer: I bring the ideas, decide, test and print – I did not write the code and can't review it line by line.
 > Hobby project, no warranty: use at your own risk and double-check important dimensions before printing. Logo and
 > artwork are my own work.
->
-> **Vibe-coded – mit KI geschrieben.** Den Code von Formwerk haben KI-Agenten geschrieben (Claude Code, Codex und Gemini).
-> Ich, Louis, bin Musiker, kein Programmierer: Ich bringe die Ideen, entscheide, teste und drucke – den Code habe ich
-> nicht selbst geschrieben und kann ihn nicht Zeile für Zeile prüfen. Formwerk ist ein Hobbyprojekt ohne Gewähr:
-> Nutzung auf eigenes Risiko, wichtige Maße vor dem Druck nachmessen. Logo und Grafiken sind meine eigene Arbeit.
 
 **CAD for 3D printing** – direct modelling on real solids (B-rep, OpenCascade), sketches with constraints, parametric
 templates such as enclosures, knobs or Gridfinity bins, and export for any slicer. Formwerk can also be remote-controlled
