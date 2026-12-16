@@ -3,6 +3,7 @@
 
 import { skizzenBefehleAnmelden } from "../skizze/befehle.ts";
 import { skizzenStarten } from "../skizze/modus.ts";
+import { freiformStarten } from "../freiform/modus.ts";
 import "@fontsource/ibm-plex-sans/400.css";
 import "@fontsource/ibm-plex-sans/500.css";
 import "@fontsource/ibm-plex-sans/600.css";
@@ -161,4 +162,5 @@ kernSetzen(kern);
 regionenStarten();
 ebenenStarten(); // Ebenen ableiten, anzeigen, nachführen
 skizzenStarten(); // Löser laden (WASM), Skizzenmodus verlassen bei fremden Befehlen
+freiformStarten(); // 1.6: Freiform-Modus mit der Szene synchronisieren
 updaterAnmelden(); // 0.96: „Nach Updates suchen“ und die stille Suche beim Start (app/update.ts)

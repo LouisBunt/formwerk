@@ -8,8 +8,8 @@
 import { type Kontext, meldung, type WahlGruppe } from "../befehle/rahmen.ts";
 import { ausfuehrungSetzen } from "../befehle/register.ts";
 import { explosionAnwenden, type Huelle3, szeneAufBasis } from "../baugruppe/explosion.ts";
-import { gelenkeNachfuehren } from "../baugruppe/gelenke.ts";
-import { EXPLOSION_ARTEN, type Explosion, GELENK_ARTEN, type Gelenk } from "../daten/schema.ts";
+import { gelenkeNachfuehren, gelenkUrsprungAusFlaeche } from "../baugruppe/gelenke.ts";
+import { EXPLOSION_ARTEN, type Explosion, GELENK_ARTEN, type Gelenk, type GelenkKopplung } from "../daten/schema.ts";
 import type { Matrix4, Vec3 } from "../kern2/protokoll.ts";
 import { tr } from "../sprache/sprache.ts";
 import { instanzBlaetter, type InstanzObjekt } from "../szene/komponenten.ts";
@@ -21,6 +21,7 @@ export const INSTANZ_ID = "baugruppe.instanz";
 export const AUFLOESEN_ID = "baugruppe.aufloesen";
 export const GELENK_ID = "baugruppe.gelenk";
 export const BEWEGEN_ID = "baugruppe.bewegen";
+export const KOPPELN_ID = "baugruppe.koppeln";
 export const GELENK_LOESCHEN_ID = "baugruppe.gelenkLoeschen";
 export const EXPLOSION_ID = "baugruppe.explosion";
 
@@ -239,6 +240,9 @@ async function gelenkBefehl(k: Kontext) {
         art?: (typeof GELENK_ARTEN)[number];
         a?: string;
         b?: string;
+        flaecheA?: number;
+        flaecheB?: number;
+        umdrehen?: boolean;
         ursprungA?: Vec3;
         achseA?: Vec3;
         ursprungB?: Vec3;
@@ -247,6 +251,7 @@ async function gelenkBefehl(k: Kontext) {
         versatz?: number;
         min?: number;
         max?: number;
+        kopplung?: { quelle: string; faktor: number; versatz?: number };
         name?: string;
       }
     | undefined;
@@ -254,26 +259,58 @@ async function gelenkBefehl(k: Kontext) {
   const findeObj = (ref?: string) =>
     ref ? (z.szene.objekte.get(ref) ?? [...z.szene.objekte.values()].find((x) => x.name === ref)) : undefined;
 
-  let objA = findeObj(par?.a) ?? (z.auswahl.objekte[0] ? z.szene.objekte.get(z.auswahl.objekte[0]) : undefined);
-  let objB = findeObj(par?.b) ?? (z.auswahl.objekte[1] ? z.szene.objekte.get(z.auswahl.objekte[1]) : undefined);
+  // Zwei gewählte Teilflächen an verschiedenen Objekten unterstützen (Loch-auf-Loch / Fläche-auf-Fläche)
+  const fTeile = z.auswahl.teile.filter((t) => t.art === "flaeche");
+  const flaecheTeilA = fTeile[0];
+  const flaecheTeilB = fTeile.find((t) => flaecheTeilA && t.objekt !== flaecheTeilA.objekt);
+
+  let objA = findeObj(par?.a) ?? (flaecheTeilA && flaecheTeilB ? z.szene.objekte.get(flaecheTeilA.objekt) : undefined) ?? (z.auswahl.objekte[0] ? z.szene.objekte.get(z.auswahl.objekte[0]) : undefined);
+  let objB = findeObj(par?.b) ?? (flaecheTeilA && flaecheTeilB ? z.szene.objekte.get(flaecheTeilB.objekt) : undefined) ?? (z.auswahl.objekte[1] ? z.szene.objekte.get(z.auswahl.objekte[1]) : undefined);
   if (!objA || !objB || objA.id === objB.id) {
     throw fehler(tr("Zwei verschiedene Objekte wählen (erst Bezugsobjekt, dann bewegliches Kindobjekt)"));
   }
 
   let art: (typeof GELENK_ARTEN)[number] = par?.art ?? "dreh";
-  const ursprungA: Vec3 = par?.ursprungA ? [...par.ursprungA] : [0, 0, 0];
-  const achseA: Vec3 = par?.achseA ? [...par.achseA] : [0, 0, 1];
+  const flaecheATag = par?.flaecheA ?? (flaecheTeilA?.objekt === objA.id ? flaecheTeilA.tag : undefined);
+  const flaecheBTag = par?.flaecheB ?? (flaecheTeilB?.objekt === objB.id ? flaecheTeilB.tag : undefined);
+
+  let uAInfo: { ursprung: Vec3; achse: Vec3; art: "zylinder" | "eben" } | null = null;
+  let uBInfo: { ursprung: Vec3; achse: Vec3; art: "zylinder" | "eben" } | null = null;
+  if (flaecheATag !== undefined && objA.art === "koerper" && !par?.ursprungA && !par?.achseA) {
+    const infoA = await k.kern.anfrage("info", { handle: objA.handle }, { signal: k.signal });
+    uAInfo = gelenkUrsprungAusFlaeche(infoA, flaecheATag);
+    if (!uAInfo) throw fehler(tr("Gewählte Fläche A muss eben oder zylindrisch sein"));
+  }
+  if (flaecheBTag !== undefined && objB.art === "koerper" && !par?.ursprungB && !par?.achseB) {
+    const infoB = await k.kern.anfrage("info", { handle: objB.handle }, { signal: k.signal });
+    uBInfo = gelenkUrsprungAusFlaeche(infoB, flaecheBTag);
+    if (!uBInfo) throw fehler(tr("Gewählte Fläche B muss eben oder zylindrisch sein"));
+  }
+
+  const ursprungA: Vec3 = par?.ursprungA ? [...par.ursprungA] : uAInfo ? uAInfo.ursprung : [0, 0, 0];
+  const achseA: Vec3 = par?.achseA ? [...par.achseA] : uAInfo ? uAInfo.achse : [0, 0, 1];
   const pWelt = anwenden(objA.platzierung, ursprungA);
   const a0Welt = anwenden(objA.platzierung, [0, 0, 0]);
   const aWelt = einheit(minus(anwenden(objA.platzierung, achseA), a0Welt));
   const invB = invers(objB.platzierung);
   const b0Lokal = anwenden(invB, [0, 0, 0]);
-  const ursprungB: Vec3 = par?.ursprungB ? [...par.ursprungB] : anwenden(invB, pWelt);
-  const achseB: Vec3 = par?.achseB ? [...par.achseB] : einheit(minus(anwenden(invB, aWelt), b0Lokal));
+  const ursprungB: Vec3 = par?.ursprungB ? [...par.ursprungB] : uBInfo ? uBInfo.ursprung : anwenden(invB, pWelt);
+  let achseB: Vec3;
+  if (par?.achseB) {
+    achseB = [...par.achseB];
+  } else if (uBInfo) {
+    // Zwei ebene Auflageflächen liegen standardmäßig gegeneinander (bündig); Zylinderachsen gleichsinnig
+    const beideEben = uAInfo?.art === "eben" && uBInfo.art === "eben";
+    const spiegeln = beideEben ? !par?.umdrehen : !!par?.umdrehen;
+    achseB = spiegeln ? [-uBInfo.achse[0], -uBInfo.achse[1], -uBInfo.achse[2]] : uBInfo.achse;
+  } else {
+    achseB = einheit(minus(anwenden(invB, aWelt), b0Lokal));
+  }
+  const ausFlaechen = !!(uAInfo && uBInfo);
   let wert = par?.wert ?? 0;
   // War Teil B bereits um die Gelenkachse vorgedreht und wurden ursprungB/achseB automatisch abgeleitet,
   // diesen aktuellen Drehwinkel als Startwert übernehmen (nur wenn wert nicht ausdrücklich vorgegeben wurde)
-  if (par?.wert === undefined && !par?.ursprungB && !par?.achseB && (art === "dreh" || art === "zylindrisch")) {
+  if (!ausFlaechen && par?.wert === undefined && !par?.ursprungB && !par?.achseB && (art === "dreh" || art === "zylindrisch")) {
     const aNorm = einheit(achseA);
     const bNorm = einheit(achseB);
     const mRel = matMal(invers(objA.platzierung), objB.platzierung);
@@ -344,6 +381,18 @@ async function gelenkBefehl(k: Kontext) {
     schiebe: tr("Schiebegelenk"),
     zylindrisch: tr("Zylindrisch"),
   };
+  let kopplung: GelenkKopplung | undefined;
+  let koppelQuelleId: string | null = null;
+  if (par?.kopplung) {
+    const q = (z.szene.gelenke ?? []).find((x) => x.id === par.kopplung!.quelle || x.name === par.kopplung!.quelle);
+    if (!q) throw fehler(tr`Quellgelenk „${par.kopplung.quelle}“ gibt es nicht`);
+    if (!Number.isFinite(par.kopplung.faktor) || par.kopplung.faktor === 0) {
+      throw fehler(tr("Kopplungsfaktor darf nicht 0 sein"));
+    }
+    kopplung = { quelle: q.id, faktor: par.kopplung.faktor, versatz: par.kopplung.versatz ?? 0 };
+    koppelQuelleId = q.id;
+  }
+
   const name = par?.name?.trim() || `${artLabel[art]} ${objA.name} – ${objB.name}`;
   const neuGelenk: Gelenk = {
     id: neueId("j"),
@@ -359,10 +408,13 @@ async function gelenkBefehl(k: Kontext) {
     versatz,
     ...(par?.min !== undefined && { min: par.min }),
     ...(par?.max !== undefined && { max: par.max }),
+    ...(kopplung && { kopplung }),
   };
 
   const mitGelenk: Szene = { ...z.szene, gelenke: [...(z.szene.gelenke ?? []), neuGelenk] };
-  const erg = gelenkeNachfuehren(mitGelenk, neuGelenk.id, wert, versatz);
+  const erg = koppelQuelleId
+    ? gelenkeNachfuehren(mitGelenk, koppelQuelleId)
+    : gelenkeNachfuehren(mitGelenk, neuGelenk.id, wert, versatz);
   const szene = erg ? erg.szene : mitGelenk;
   k.uebernehmen(tr`Gelenk „${name}“`, { szene, auswahl: { objekte: [objB.id], teile: [] } });
   meldung.value = { text: tr`Gelenk „${name}“ angelegt`, art: "info" };
@@ -539,6 +591,69 @@ async function explosionBefehl(k: Kontext) {
   };
 }
 
+// ── Bewegungskopplung (baugruppe.koppeln) ────────────────────────────────────────────────────────────────
+async function koppelnBefehl(k: Kontext) {
+  const z = k.zustand();
+  const liste = z.szene.gelenke ?? [];
+  if (liste.length < 2) throw fehler(tr("Für eine Bewegungskopplung werden mindestens zwei Gelenke benötigt"));
+  const par = k.parameter as { gelenk?: string; quelle: string | null; faktor?: number; versatz?: number } | undefined;
+
+  const findeGelenk = (ref?: string) => (ref ? liste.find((x) => x.id === ref || x.name === ref) : undefined);
+  const ziel = par?.gelenk !== undefined
+    ? findeGelenk(par.gelenk)
+    : liste.find((x) => z.auswahl.objekte.includes(x.b)) ?? liste[liste.length - 1];
+  if (!ziel) throw fehler(par?.gelenk ? tr`Gelenk „${par.gelenk}“ gibt es nicht` : tr("Kein Zielgelenk gefunden"));
+
+  if (par?.quelle === null) {
+    const neueGelenke = liste.map((x) => {
+      if (x.id !== ziel.id) return x;
+      const { kopplung: _weg, ...rest } = x;
+      return rest;
+    });
+    k.uebernehmen(tr`Kopplung an „${ziel.name}“ gelöst`, { szene: { ...z.szene, gelenke: neueGelenke }, auswahl: z.auswahl });
+    meldung.value = { text: tr`Bewegungskopplung an „${ziel.name}“ gelöst`, art: "info" };
+    return;
+  }
+
+  let quelle = par?.quelle !== undefined ? findeGelenk(par.quelle) : liste.find((x) => x.id !== ziel.id);
+  let faktor = par?.faktor ?? 1;
+  const versatz = par?.versatz ?? 0;
+
+  if (k.quelle === "nutzer" && !par) {
+    const r = await k.frage({
+      hinweis: tr`Bewegungskopplung für „${ziel.name}“ – Übersetzungsfaktor eingeben`,
+      punkt: false,
+      felder: [{ name: tr("Faktor"), wert: faktor }],
+      fertigErlaubt: true,
+    });
+    if (r.art === "werte" && r.werte[0] !== undefined) faktor = r.werte[0];
+  }
+
+  if (!quelle) throw fehler(tr`Quellgelenk „${par?.quelle ?? ""}“ gibt es nicht`);
+  if (quelle.id === ziel.id) throw fehler(tr("Ein Gelenk kann nicht mit sich selbst gekoppelt werden"));
+  if (!Number.isFinite(faktor) || faktor === 0) throw fehler(tr("Kopplungsfaktor darf nicht 0 sein"));
+
+  // Zyklusprüfung entlang kopplung.quelle
+  let pruef: Gelenk | undefined = quelle;
+  const gesehen = new Set<string>([ziel.id]);
+  while (pruef?.kopplung) {
+    if (gesehen.has(pruef.kopplung.quelle)) {
+      throw fehler(tr("Diese Bewegungskopplung würde einen Zyklus erzeugen"));
+    }
+    gesehen.add(pruef.id);
+    pruef = liste.find((x) => x.id === pruef!.kopplung!.quelle);
+  }
+
+  const neueGelenke = liste.map((x) =>
+    x.id === ziel.id ? { ...x, kopplung: { quelle: quelle!.id, faktor, versatz } } : x,
+  );
+  const mitKopplung: Szene = { ...z.szene, gelenke: neueGelenke };
+  const erg = gelenkeNachfuehren(mitKopplung, quelle.id);
+  const szene = erg ? erg.szene : mitKopplung;
+  k.uebernehmen(tr`Kopplung ${quelle.name} → ${ziel.name}`, { szene, auswahl: { objekte: [ziel.b], teile: [] } });
+  meldung.value = { text: tr`Gelenk „${ziel.name}“ mit „${quelle.name}“ gekoppelt (Faktor ${faktor})`, art: "info" };
+}
+
 let angemeldet = false;
 export function baugruppeAnmelden() {
   if (angemeldet) return;
@@ -548,6 +663,7 @@ export function baugruppeAnmelden() {
   ausfuehrungSetzen(AUFLOESEN_ID, aufloesenBefehl);
   ausfuehrungSetzen(GELENK_ID, gelenkBefehl);
   ausfuehrungSetzen(BEWEGEN_ID, bewegenBefehl);
+  ausfuehrungSetzen(KOPPELN_ID, koppelnBefehl);
   ausfuehrungSetzen(GELENK_LOESCHEN_ID, gelenkLoeschenBefehl);
   ausfuehrungSetzen(EXPLOSION_ID, explosionBefehl);
 }

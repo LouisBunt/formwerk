@@ -765,6 +765,13 @@ erweitert wird nichts.
 - **Unsichtbar heißt unsichtbar:** Du siehst nichts, bis der Client übergibt; Ungespeichertes sichert nur der
   MCP-Server beim Ende seiner Sitzung.
 
+## Voll-CAD-Werkzeuge (seit 1.5)
+
+Über `befehl.ausfuehren` bzw. `formwerk_befehl` stehen zusätzlich die vollständigen Voll-CAD-Werkzeuge bereit:
+- **Blech:** `blech.basis`, `blech.flansch`, `blech.abwickeln` (1:1-Abwicklung mit K-Faktor als 3D-Körper und Multi-Layer-DXF/SVG).
+- **Direktbearbeitung & Freiform:** `bearbeiten.flaecheEntfernen`, `bearbeiten.rundungAendern`, `bearbeiten.flaecheTeilen`, `bearbeiten.verdicken`, `kurven.ellipse`, `kurven.spline`, `kurven.helix`, `koerper.aufwickeln`.
+- **Baugruppen & Analyse:** `baugruppe.koppeln`, Loch-auf-Loch-Ausrichtung in `baugruppe.gelenk`, `messen.eigenschaften` (Masse, 3D-Schwerpunkt & Trägheitsmomente) sowie 2D-Zeichnungen v4 (`datei.zeichnung` mit Winkel-/Radienmaßen, ISO-Passungen, Allgemeintoleranz & Oberfläche). Details liefert `formwerk_hilfe {thema: "vollcad"}`.
+
 ## Weiterlesen
 
 - **Eingebaute Hilfe für Agenten:** `formwerk_hilfe {thema}` – dieselben Texte liegen in
@@ -780,3 +787,11 @@ erweitert wird nichts.
 - **Installation und Bedienung der App:** [formwerk/LIESMICH.md](../formwerk/LIESMICH.md).
 - **Plugins:** [plugins.md](plugins.md).
 - **Sicherheitslücken melden:** [SECURITY.md](../SECURITY.md).
+
+## Freiform & organisches 3D-Modellieren (seit 1.6)
+
+Formwerk 1.6 ergänzt 17 deterministische `freiform.*`-Befehle mit genau einem Rückgängig-Schritt (skriptbar über `befehl.ausfuehren` und `stapel.ausfuehren` mit `$id`-Verweisen sowie MCP-Hilfethema `freiform`):
+
+- **SubD-Käfige & Box-Modeling:** `freiform.grundform` (`quadkugel`, `quader`, `zylinder`, `torus`, `schale`, `schaedel`), `freiform.auswahl`, `freiform.extrudieren`, `freiform.innenversatz`, `freiform.schleife`, `freiform.fase`, `freiform.bruecke`, `freiform.loeschen`, `freiform.schaerfe` (Kantenschärfe `0..1`), `freiform.unterteilen` (Catmull-Clark-Stufen `0..4` oder Einbacken), `freiform.verformen` (Weicher Zug sowie `biegen`, `verjuengen`, `verdrehen`).
+- **Echtzeit-Sculpting & Neuvernetzen:** `freiform.pinsel` (`ziehen`, `haken`, `auftragen`, `falte`, `abflachen`, `aufblasen`, `glaetten` entlang `bahn: [[x,y,z], ...]` mit optionalem Catmull-Rom-`spline: true`, Live-X/Y/Z-Symmetrie und Live-Modus-Pinselbahn), `freiform.neuVernetzen` (wasserdichtes isotropes Neuvernetzen), `freiform.vereinfachen` (QEM-Vereinfachung).
+- **Brücke CAD ↔ Freiform:** `freiform.ausKoerper` (wandelt jeden CAD-Körper in ein gleichmäßiges Freiform-Netz um), `freiform.boolesch` (`vereinen`, `abziehen`, `schnitt` zwischen Freiform- und CAD-Körpern inkl. `spielraumMm`-Freischnitt), `freiform.verdicken`.

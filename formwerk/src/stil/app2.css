@@ -653,3 +653,29 @@ button.gefahr:hover { border-color: var(--danger); color: #f87171; }
 .pm-vorschau.fehler { color: var(--danger); font-weight: 600; }
 .pm-plus { padding: 5px 11px; border-radius: var(--r-7); border: 1px solid var(--accent-border); cursor: pointer; white-space: nowrap; }
 .p-fx, .sk-fx { display: inline-block; font-family: var(--font-mono); font-size: var(--text-7); color: var(--accent-hi); background: var(--accent-bg); border: 1px solid var(--accent-border); border-radius: var(--r-4); padding: 0 var(--space-2); margin-right: var(--space-2); line-height: 1.3; }
+
+/* Freiform-Modellierleiste (1.6) im ModelViewer-Midnight-Stil – ausschließlich Stil-Tokens */
+.fw-freiform-einstieg { position: absolute; left: 50%; bottom: var(--space-8); transform: translateX(-50%); z-index: 28; display: flex; gap: var(--space-2); }
+.fw-freiform-panel { position: absolute; left: var(--space-5); top: 64px; z-index: 28; width: 264px; display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-4); background: var(--panel); border: 1px solid var(--border); border-radius: var(--r-10); box-shadow: 0 16px 40px color-mix(in srgb, var(--void) 70%, transparent); color: var(--text); }
+.fw-freiform-kopf { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); border-bottom: 1px solid var(--border-2); padding-bottom: var(--space-3); }
+.fw-freiform-tabs { display: flex; gap: var(--space-1); background: var(--card); padding: var(--space-1); border-radius: var(--r-7); border: 1px solid var(--border-2); }
+.fw-freiform-tab { background: transparent; border: 0; border-radius: var(--r-6); padding: var(--space-1) var(--space-3); color: var(--muted); font-size: var(--text-7); font-weight: 500; cursor: pointer; }
+.fw-freiform-tab.an { background: var(--accent-bg); color: var(--accent-hi); }
+.fw-freiform-tab:disabled { opacity: 0.45; cursor: not-allowed; }
+.fw-freiform-fertig { background: var(--card); border: 1px solid var(--border); border-radius: var(--r-6); padding: var(--space-1) var(--space-3); color: var(--text); font-size: var(--text-7); cursor: pointer; }
+.fw-freiform-fertig:hover { border-color: var(--accent-hi); color: var(--accent-hi); }
+.fw-freiform-inhalt { display: flex; flex-direction: column; gap: var(--space-4); }
+.fw-freiform-zeile { display: flex; flex-direction: column; gap: var(--space-2); }
+.fw-freiform-label { display: flex; align-items: center; justify-content: space-between; font-size: var(--text-7); color: var(--muted); }
+.fw-freiform-gruppe { display: flex; gap: var(--space-2); flex-wrap: wrap; }
+.fw-freiform-gitter { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); }
+.fw-freiform-pinsel-gitter { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); }
+.fw-freiform-knopf, .fw-freiform-stufe, .fw-freiform-pinsel-kachel { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); background: var(--card); border: 1px solid var(--border); border-radius: var(--r-6); padding: var(--space-2) var(--space-3); color: var(--text); font-size: var(--text-7); cursor: pointer; }
+.fw-freiform-knopf:hover, .fw-freiform-stufe:hover, .fw-freiform-pinsel-kachel:hover { background: var(--row-hover); border-color: var(--accent-border); }
+.fw-freiform-knopf.an, .fw-freiform-stufe.an, .fw-freiform-pinsel-kachel.an { background: var(--accent-bg); border-color: var(--accent-border); color: var(--accent-hi); }
+.fw-freiform-stufe { flex: 1; font-family: var(--font-mono); }
+.fw-freiform-pinsel-kachel { justify-content: flex-start; }
+.fw-freiform-symbol { font-size: var(--text-8); color: var(--accent-hi); }
+.fw-freiform-regler { width: 100%; accent-color: var(--accent-hi); cursor: pointer; }
+.fw-freiform-schalter { flex-direction: row; flex-wrap: wrap; }
+.fw-freiform-hinweis { margin: 0; font-size: var(--text-7); color: var(--dim); line-height: var(--leading-tight); }

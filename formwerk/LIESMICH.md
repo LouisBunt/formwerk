@@ -32,6 +32,38 @@ Weitere Handbücher: [Plugins](../docs/plugins.md) und [Fernsteuerung: Terminal 
 | A · X (Skizze) | Bogen (a schaltet 3-Punkt / Mittelpunkt / tangential) · Trimmen (Schere, nur im Skizzenmodus) – siehe „Neu in 0.9 (Teil 1)“ |
 | Umschalt+M · B/C/O (Skizze) | Maß – in einer Skizze das Skizzenmaß, sonst das Körpermaß · im Skizzenmodus: Ecke runden / fasen, Kurvenversatz – siehe „Neu in 0.9 (Teil 2)“ |
 
+### Neu in 1.6 – Freiform & organisches 3D-Modellieren
+
+- **Käfig formen (SubD):** Reine Quad-Grundformen (`freiform.grundform`: Quad-Kugel, Quader, Zylinder, Torus, Rüstungs-Schale, Schädel-Rohling) mit exakter Catmull-Clark-Glättung (Stufe 0–4) und stufenloser **Kantenschärfe (0–100 %)** (`freiform.schaerfe`) für weiche Übergänge und scharfe Grate. Enthält Herausziehen (`freiform.extrudieren`), Innenrand (`freiform.innenversatz`), Schleifenschnitt (`freiform.schleife`), Kante abschrägen (`freiform.fase`), Brücke/Durchbruch (`freiform.bruecke`), Weichen Zug sowie Biegen, Verjüngen und Verdrehen (`freiform.verformen`).
+- **Pinsel (3D-Sculpting) & Neuvernetzen:** Sechs BVH-beschleunigte Modellierpinsel (`freiform.pinsel`: Ziehen, Schlangenhaken, Auftragen, Falte, Abflachen, Aufblasen) plus Glätten (`Umschalt`, Umkehren per `Strg`), Live-X/Y/Z-Symmetrie, 3D-Pinselring, speicherschonende Delta-Rückgängig-Schritte, wasserdichtes isotropes **Neu vernetzen** (`freiform.neuVernetzen`) und formtreues **QEM-Vereinfachen** (`freiform.vereinfachen`).
+- **Brücke zu CAD & Fernsteuerung:** Bestehende CAD-Körper direkt in bearbeitbare Freiform-Netze umwandeln (`freiform.ausKoerper`), Schalen verdicken (`freiform.verdicken`) und wasserdichte Boolesche Operationen (`freiform.boolesch`: Vereinen, Abziehen, Schnitt inkl. Spielraum-Freischnitt `spielraumMm`) zwischen Freiform und CAD ausführen. Alle 17 `freiform.*`-Befehle sind über `befehl.ausfuehren`, `stapel.ausfuehren` und das MCP-Hilfethema `freiform` skriptbar.
+
+### Neu in 1.5 – Voll-CAD-Abschluss: Blech, Direktbearbeitung, Freiform, Werkstatt-Zeichnungen & Kinematik
+
+- **Blech-Werkzeuge (Sheet Metal):** **Basisblech** (`blech.basis`) mit Metall-Werkstoff, **Kanten-Flansch**
+  (`blech.flansch`) mit exaktem Biegeradius, Winkel (`−180°…+180°`), Position (`biegungAussen`/`innen`/`aussen`),
+  Teilbreite und Freistich sowie analytische **1:1-Abwicklung** (`blech.abwickeln`) mit K-Faktor als 3D-Flachkörper
+  und maßhaltiges Multi-Layer-DXF (`AUSSENKONTUR`, `INNENKONTUR` mit `CIRCLE`, `BIEGELINIE_OBEN`/`UNTEN`) & Millimeter-SVG –
+  inklusive Übernahme von Bohrungen auf abgekanteten Schenkeln.
+- **Direktbearbeitung & Flächen-Profi:** Bohrungen, Taschen, Rundungen und Fasen direkt entfernen und heilen
+  (`bearbeiten.flaecheEntfernen`), bestehende Rundungen/Fasen direkt ändern (`bearbeiten.rundungAendern`), Flächen
+  entlang einer Ebene teilen (`bearbeiten.flaecheTeilen`) und Flächen oder offene Schalen verdicken (`bearbeiten.verdicken`).
+- **Freiform-Kurven & Zylinder-Gravur:** Exakte 2D-**Ellipse** (`kurven.ellipse`), offene und geschlossene **Splines**
+  (`kurven.spline`), **3D-Helix** (`kurven.helix`) als Sweep-Pfad sowie **Auf Zylinder wickeln** (`koerper.aufwickeln`)
+  zum Prägen und Gravieren von Texten und 2D-Konturen (inkl. Innenlöchern) auf Zylinderflächen.
+- **Baugruppen-Profi & Normteile 2.0:** Loch-auf-Loch- und Flächenausrichtung direkt in `baugruppe.gelenk`, zyklussichere
+  **Bewegungskopplung** (`baugruppe.koppeln`) für Zahnrad- und Spindel-Übersetzungen sowie 5 neue Maschinenbau-Normteile
+  in `normteil.einfuegen` (Einschmelzmuttern M2–M6, Schrittmotoren NEMA14/17/23, Linearführungen MGN9H–15H,
+  GT2-Riemenscheiben 16T–60T und T-Nut-Hammermuttern 2020–4040).
+- **2D-Zeichnungen v4 & Masseneigenschaften:** Automatische DIN-ISO-128-Mittellinien, gruppierte Bohrungs-Ø,
+  Detail-Ausschnitt `Detail Z`, DIN-Stücklisten-Tabelle + Positions-Ballons, benutzerdefinierte Abstands-, Winkel- und
+  Radien-/Ø-Maße mit ISO-Passungen/Toleranzen (z. B. `H7`, `±0,1`) sowie Allgemeintoleranz und Oberflächengüte im
+  Schriftfeld (SVG, DXF & Vektor-PDF). **Masseneigenschaften** (`messen.eigenschaften`) berechnet Volumen, Oberfläche,
+  Masse, 3D-Schwerpunkt und Massenträgheitsmomente (`Ixx`, `Iyy`, `Izz`) inklusive Satz von Steiner über ganze Baugruppen.
+- **Voll-CAD in der Oberfläche:** Alle neuen Werkzeuge stehen in `Werkstatt`, `Werkbank` und `Klassisch` direkt in den
+  Reiter-Abschnitten (`Blech`, `Direktbearbeitung`, `Baugruppe`, `Normteile`, `Messen`); die Einsteiger-Anordnung
+  `Geführt` bleibt unverändert schlank.
+
 ### Neu in 1.4 – Voll-CAD, Baugruppen und Cosplay
 
 - **Neue 3D-Werkzeuge:** **Drehkörper** (`koerper.drehen`), **Übergang/Loft** (`koerper.loft`), **Austragen/Sweep**

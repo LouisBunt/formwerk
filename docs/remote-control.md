@@ -762,6 +762,13 @@ app reports them. Nothing is renamed, renumbered, or extended with required fiel
 - **Invisible means invisible:** You see nothing until the client hands over; only the MCP server saves unsaved work when
   its session ends.
 
+## Full-CAD commands (since 1.5)
+
+The full set of mechanical CAD commands is available via `befehl.ausfuehren` / `formwerk_befehl`:
+- **Sheet metal:** `blech.basis`, `blech.flansch`, `blech.abwickeln` (1:1 flat pattern with K-factor as 3D solid and multi-layer DXF/SVG).
+- **Direct editing & freeform:** `bearbeiten.flaecheEntfernen`, `bearbeiten.rundungAendern`, `bearbeiten.flaecheTeilen`, `bearbeiten.verdicken`, `kurven.ellipse`, `kurven.spline`, `kurven.helix`, `koerper.aufwickeln`.
+- **Assemblies & engineering analysis:** `baugruppe.koppeln`, hole-to-hole alignment in `baugruppe.gelenk`, `messen.eigenschaften` (mass, 3D center of mass & moments of inertia), and 2D drawings v4 (`datei.zeichnung` with angular/radius dimensions, ISO fits, general tolerance & surface finish). See `formwerk_hilfe {thema: "vollcad"}` for parameter examples.
+
 ## Further reading
 
 - **Built-in help for agents:** `formwerk_hilfe {thema}` – the same texts are in
@@ -777,3 +784,12 @@ app reports them. Nothing is renamed, renumbered, or extended with required fiel
 - **Installing and using the app:** [formwerk/MANUAL.md](../formwerk/MANUAL.md).
 - **Plugins:** [plugin-guide.md](plugin-guide.md).
 - **Reporting security vulnerabilities:** [SECURITY.md](../SECURITY.md).
+
+
+## Freeform & Organic 3D Modeling (v1.6)
+
+Formwerk 1.6 adds 17 deterministic, single-undo `freiform.*` commands (all scriptable via `befehl.ausfuehren` and `stapel.ausfuehren` with `$id` aliases, plus MCP help topic `freiform`):
+
+- **SubD Control Cages & Box-Modeling**: `freiform.grundform` (`quadkugel`, `quader`, `zylinder`, `torus`, `schale`, `schaedel`), `freiform.auswahl`, `freiform.extrudieren`, `freiform.innenversatz`, `freiform.schleife`, `freiform.fase`, `freiform.bruecke`, `freiform.loeschen`, `freiform.schaerfe` (semi-sharp creases `0..1`), `freiform.unterteilen` (Catmull-Clark levels `0..4` or bake), `freiform.verformen` (proportional editing + `biegen`, `verjuengen`, `verdrehen`).
+- **Real-time Sculpting & Remeshing**: `freiform.pinsel` (`ziehen`, `haken`, `auftragen`, `falte`, `abflachen`, `aufblasen`, `glaetten` along `bahn: [[x,y,z], ...]` with optional Catmull-Rom `spline: true`, live X/Y/Z symmetry, and Live-mode cursor animation), `freiform.neuVernetzen` (isotropic watertight remesh), `freiform.vereinfachen` (QEM decimation).
+- **CAD ↔ Freeform Bridge**: `freiform.ausKoerper` (tessellates & remeshes any CAD body), `freiform.boolesch` (`vereinen`, `abziehen`, `schnitt` across freeform & CAD bodies via `manifold-3d`, including `spielraumMm` clearance cutout mode), `freiform.verdicken`.

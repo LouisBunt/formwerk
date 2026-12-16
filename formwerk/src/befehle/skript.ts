@@ -25,6 +25,7 @@ import { ZERLEGER_SKRIPT } from "../zerleger/skript.ts";
 import { KOLLISION_SKRIPT } from "../werkzeuge/kollision-skript.ts";
 import { UMWANDELN_SKRIPT } from "../umwandeln/skript.ts";
 import { DRUCKFERTIG_SKRIPT } from "../netz/druckfertig-skript.ts";
+import { FREIFORM_SKRIPT } from "../fern/freiform-skript.ts";
 
 // Wiederkehrende Zeilen
 const ERSTER_PUNKT = "„@x,y,z“ auf der Konstruktionsebene (Boden, Z = 0) – auf einer ebenen Körperfläche „@x,y,z|objekt|tag“ (der Rest des Befehls liegt dann in dieser Fläche) – oder „X Y“ getippt";
@@ -225,6 +226,122 @@ const BESTAND: Record<string, SkriptHilfe> = {
       },
     ],
   },
+  "bearbeiten.flaecheEntfernen": {
+    vorher: "Körper mit Bohrung, Rundung oder Fase und markierter(n) Fläche(n)",
+    ablauf: ["Parameter {ziel?, flaechen?: number[]}"],
+    beispiele: [
+      {
+        aufbau: [
+          quader("@0,0,0", "20 20", "10"),
+          { id: "bearbeiten.rundung", auswahl: { teile: [{ objekt: "Quader 1", ...OBERE_VORDERKANTE }] }, antworten: ["2"] },
+        ],
+        teile: { art: "flaeche", filter: { typ: "zylinder" } },
+        antworten: [],
+        ergebnis: "Gerundete Kante wird direkt wieder zu einem 20×20×10-Quader geheilt",
+        erwartet: { geaendert: 1, volumen: 4000, min: [0, 0, 0], max: [20, 20, 10] },
+      },
+    ],
+  },
+  "bearbeiten.rundungAendern": {
+    vorher: "Körper mit markierter Rundungs- oder Fasenfläche",
+    ablauf: ["Parameter {mass, art?: \"rundung\"|\"fase\", ziel?, flaechen?: number[]}"],
+    beispiele: [
+      {
+        aufbau: [
+          quader("@0,0,0", "20 20", "10"),
+          { id: "bearbeiten.rundung", auswahl: { teile: [{ objekt: "Quader 1", ...OBERE_VORDERKANTE }] }, antworten: ["2"] },
+        ],
+        teile: { art: "flaeche", filter: { typ: "zylinder" } },
+        antworten: [],
+        parameter: { art: "fase", mass: 3 },
+        ergebnis: "2-mm-Rundung wird direkt in eine 3-mm-Fase geändert (V = 4000 − 0,5·3·3·20 = 3910)",
+        erwartet: { geaendert: 1, volumen: 3910, min: [0, 0, 0], max: [20, 20, 10] },
+      },
+    ],
+  },
+  "bearbeiten.flaecheTeilen": {
+    vorher: "Körper oder Fläche(n) auswählen",
+    ablauf: ["Parameter {punkt?, normale?, achse?: \"x\"|\"y\"|\"z\", position?, ziel?, flaechen?: number[]}"],
+    beispiele: [
+      {
+        aufbau: [quader("@0,0,0", "20 10", "10")],
+        teile: { art: "flaeche", filter: { extrem: "oben" } },
+        antworten: [],
+        parameter: { achse: "x", position: 8 },
+        ergebnis: "Oberseite des Quaders bei X = 8 geteilt, Volumen unverändert",
+        erwartet: { geaendert: 1, volumen: 2000, min: [0, 0, 0], max: [20, 10, 10] },
+      },
+    ],
+  },
+  "bearbeiten.verdicken": {
+    vorher: "Eine oder mehrere Flächen eines Körpers auswählen",
+    ablauf: ["Parameter {dicke, richtung?: \"aussen\"|\"innen\"|\"mitte\", ziel?, flaechen?: number[]}"],
+    beispiele: [
+      {
+        aufbau: [quader("@0,0,0", "20 10", "10")],
+        teile: { art: "flaeche", filter: { extrem: "oben" } },
+        antworten: [],
+        parameter: { dicke: 3, richtung: "aussen" },
+        ergebnis: "Oberseite 20×10 um 3 mm nach außen zu eigenem Körper verdickt (V = 600)",
+        erwartet: { neu: 1, volumen: 600, min: [0, 0, 10], max: [20, 10, 13] },
+      },
+    ],
+  },
+  "kurven.ellipse": {
+    ablauf: ["Parameter {mitte?, a, b, winkel?, normale?, xAchse?}"],
+    beispiele: [
+      {
+        antworten: [],
+        parameter: { mitte: [0, 0, 0], a: 20, b: 10 },
+        ergebnis: "Geschlossene Ellipse mit Halbachsen 20 × 10 mm und abgeleiteter Fläche",
+        erwartet: { neu: 2, regionen: 1, min: [-20, -10, 0], max: [20, 10, 0] },
+      },
+    ],
+  },
+  "kurven.spline": {
+    ablauf: ["Parameter {punkte: [x,y,z][], geschlossen?: boolean}"],
+    beispiele: [
+      {
+        antworten: [],
+        parameter: { punkte: [[0, 0, 0], [10, 5, 0], [20, 0, 0]], geschlossen: false },
+        ergebnis: "Glatter offener Spline durch drei Punkte",
+        erwartet: { neu: 1, regionen: 0, min: [0, 0, 0], max: [20, 5, 0] },
+      },
+    ],
+  },
+  "kurven.helix": {
+    ablauf: ["Parameter {radius, steigung, windungen, basis?, achse?, links?}"],
+    beispiele: [
+      {
+        antworten: [],
+        parameter: { radius: 10, steigung: 5, windungen: 2 },
+        ergebnis: "3D-Helix mit Radius 10 mm, Steigung 5 mm und 2 Windungen (Höhe 10 mm)",
+        erwartet: { neu: 1, regionen: 0, min: [-10, -10, 0], max: [10, 10, 10] },
+      },
+    ],
+  },
+  "koerper.aufwickeln": {
+    vorher: "Optional zylindrische Fläche eines Körpers markieren",
+    ablauf: ["Parameter {zylinder?, konturen?, text?, schrift?, hoehe?, versatzU?, versatzV?, tiefe, modus?: \"neu\"|\"vereinen\"|\"abziehen\", ziel?, flaeche?}"],
+    beispiele: [
+      {
+        antworten: [],
+        parameter: {
+          zylinder: { basis: [0, 0, 0], achse: [0, 0, 1], radius: 15 },
+          konturen: [[[0, 4], [10, 4], [10, 10], [0, 10]]],
+          tiefe: 2,
+          modus: "neu",
+        },
+        ergebnis: "10 × 6 mm Rechteck um 2 mm erhaben auf Zylinder R = 15 gewickelt (V = 128)",
+        erwartet: {
+          neu: 1,
+          volumen: 128,
+          min: [15 * Math.cos(10 / 15), 0, 4],
+          max: [17, 17 * Math.sin(10 / 15), 10],
+        },
+      },
+    ],
+  },
   "objekt.werkstoff": {
     vorher: "Einen oder mehrere Körper auswählen",
     ablauf: ["Werkstoff per parameter {werkstoff: \"alu\"|\"pla\"|\"stahl\"|...|null} zuweisen oder entfernen"],
@@ -297,8 +414,8 @@ const BESTAND: Record<string, SkriptHilfe> = {
     ],
   },
   "baugruppe.gelenk": {
-    vorher: "Zwei Objekte in der Szene (Bezugsobjekt a und Kindobjekt b)",
-    ablauf: ["Parameter {art: \"starr\"|\"dreh\"|\"schiebe\"|\"zylindrisch\", a, b, ursprungA?, achseA?, ursprungB?, achseB?, wert?, min?, max?, name?}"],
+    vorher: "Zwei Objekte in der Szene (Bezugsobjekt a und Kindobjekt b) oder zwei markierte Flächen",
+    ablauf: ["Parameter {art: \"starr\"|\"dreh\"|\"schiebe\"|\"zylindrisch\", a?, b?, flaecheA?, flaecheB?, umdrehen?, ursprungA?, achseA?, ursprungB?, achseB?, wert?, min?, max?, kopplung?, name?}"],
     beispiele: [
       {
         aufbau: [
@@ -326,6 +443,25 @@ const BESTAND: Record<string, SkriptHilfe> = {
         parameter: { wert: 90 },
         ergebnis: "Drehgelenk auf 90° gefahren",
         erwartet: { geaendert: 1, volumen: 1000, min: [0, 0, 0], max: [10, 10, 10] },
+      },
+    ],
+  },
+  "baugruppe.koppeln": {
+    vorher: "Mindestens zwei Gelenke im Projekt",
+    ablauf: ["Parameter {gelenk?, quelle: string|null, faktor?, versatz?}"],
+    beispiele: [
+      {
+        aufbau: [
+          { id: "koerper.quader", antworten: ["@0,0,0", "10 10", "10"] },
+          { id: "koerper.quader", antworten: ["@20,0,0", "10 10", "10"] },
+          { id: "koerper.quader", antworten: ["@40,0,0", "10 10", "10"] },
+          { id: "baugruppe.gelenk", antworten: [], auswahl: { objekte: ["Quader 1", "Quader 2"] } },
+          { id: "baugruppe.gelenk", antworten: [], auswahl: { objekte: ["Quader 1", "Quader 3"] } },
+        ],
+        antworten: [],
+        parameter: { gelenk: "Drehgelenk Quader 1 – Quader 3", quelle: "Drehgelenk Quader 1 – Quader 2", faktor: -0.5 },
+        ergebnis: "Zweites Drehgelenk gegenläufig 1:2 an das erste gekoppelt",
+        erwartet: { neu: 0, meldung: "gekoppelt" },
       },
     ],
   },
@@ -363,7 +499,7 @@ const BESTAND: Record<string, SkriptHilfe> = {
     ],
   },
   "normteil.einfuegen": {
-    ablauf: ["Parameter {art: \"schraube_zylinder\"|\"schraube_senkkopf\"|\"mutter\"|\"scheibe\"|\"kugellager\"|\"aluprofil\", groesse?, laenge?, mitGewinde?, position?, alsKomponente?}"],
+    ablauf: ["Parameter {art: \"schraube_zylinder\"|\"schraube_senkkopf\"|\"mutter\"|\"scheibe\"|\"kugellager\"|\"aluprofil\"|\"einschmelzmutter\"|\"nema\"|\"linearfuehrung\"|\"gt2_riemenscheibe\"|\"hammermutter\", groesse?, laenge?, mitGewinde?, position?, alsKomponente?}"],
     beispiele: [
       {
         antworten: [],
@@ -375,7 +511,7 @@ const BESTAND: Record<string, SkriptHilfe> = {
   },
   "datei.zeichnung": {
     vorher: "Mindestens ein sichtbarer Körper in der Szene",
-    ablauf: ["Optional parameter {format: \"pdf\"|\"svg\"|\"dxf\", blatt: \"a4\"|\"a3\", ansicht: \"alle4\"|\"vorne\"|\"oben\"|\"rechts\"|\"iso\", schnitt?: \"x\"|\"y\"|\"z\"|null, schnittPos?, verdeckt?, masse?}"],
+    ablauf: ["Optional parameter {format: \"pdf\"|\"svg\"|\"dxf\", blatt: \"a4\"|\"a3\", ansicht: \"alle4\"|\"vorne\"|\"oben\"|\"rechts\"|\"iso\", schnitt?: \"x\"|\"y\"|\"z\"|null, schnittPos?, verdeckt?, masse?, mittellinien?, bohrungen?, stueckliste?, ballons?, eigeneMasse?, detail?}"],
     beispiele: [
       {
         aufbau: [quader("@0,0,0", "20 10", "15")],
@@ -914,6 +1050,31 @@ const BESTAND: Record<string, SkriptHilfe> = {
   "app.parameter": fern(undefined, "Parameter-Fenster öffnet der Nutzer selbst (Bearbeiten → Parameter …) – per Fern nicht"),
   "druck.zerleger": ZERLEGER_SKRIPT, // 0.95 STL-Zerleger
   "messen.kollisionen": KOLLISION_SKRIPT, // 1.1 Kollisionen prüfen
+  "messen.eigenschaften": {
+    vorher: "Optional Körper oder Instanzen wählen (sonst alle sichtbaren Teile)",
+    ablauf: ["parameter: { umfang?: \"auswahl\" | \"sichtbar\" | \"alle\" } – berechnet Volumen, Oberfläche, Masse, 3D-Schwerpunkt und Massenträgheitsmomente (Ixx, Iyy, Izz) inkl. Satz von Steiner"],
+    beispiele: [],
+    ohneBeispiel: "ändert keine Geometrie – geprüft in scripts/vollcad-marathon-test.ts",
+  },
+  "blech.basis": {
+    vorher: "Keine Auswahl nötig (oder eine geschlossene Kurve/Region wählen)",
+    ablauf: ["parameter: { breite?, tiefe?, dicke?, werkstoff? } – legt ein neues Basisblech mit Metall-Werkstoff an (Standard 80 × 50 × 1,5 mm, Alu)"],
+    beispiele: [
+      { antworten: [], parameter: { breite: 60, tiefe: 40, dicke: 2, werkstoff: "alu" }, ergebnis: "Basisblech 60 × 40 × 2 mm aus Aluminium", erwartet: { neu: 1, volumen: 4800, min: [0, 0, 0], max: [60, 40, 2] } },
+    ],
+  },
+  "blech.flansch": {
+    vorher: "Eine oder mehrere gerade Kanten an einem Blechkörper wählen (oder koerper + kante/kanten als parameter)",
+    ablauf: ["parameter: { koerper?, kante?, kanten?, laenge?, winkel?, radius?, position?, breite?, freistich? } – biegt einen Kanten-Flansch mit exaktem Biegeradius an"],
+    beispiele: [],
+    ohneBeispiel: "Kanten-Tag-Auswahl und analytisches Volumen geprüft in scripts/vertrag-test.ts und scripts/vollcad-marathon-test.ts",
+  },
+  "blech.abwickeln": {
+    vorher: "Einen Blechkörper wählen (optional eine ebene Fläche als feste Referenzfläche)",
+    ablauf: ["parameter: { koerper?, referenzFlaeche?, kFaktor?, alsKoerper?, format?: \"dxf\" | \"svg\" } – wickelt das Blech mit K-Faktor 1:1 ab"],
+    beispiele: [],
+    ohneBeispiel: "1:1-Abwicklung (gestreckte Länge, Löcher, Biegelinien, DXF/SVG) geprüft in scripts/vertrag-test.ts und scripts/vollcad-marathon-test.ts",
+  },
   "netz.umwandeln": UMWANDELN_SKRIPT, // 0.96 STL → echter Körper
   "netz.druckfertig": DRUCKFERTIG_SKRIPT, // Rüstung druckfertig
 } satisfies Record<string, SkriptHilfe>;
@@ -949,6 +1110,7 @@ BESTAND["netz.schneiden"] = { vorher:"Ein Netzkörper auswählen", ablauf:["Achs
 ] };
 BESTAND["netz.anGliederpuppe"] = { vorher:"Ein Netzteil mit Skelett (FBX mit Knochen) und ein Teil der Cosplay-Gliederpuppe auswählen: auswahl {objekte: [netz, figurteil]}", ablauf:["Heldenhaftigkeit in % (0 = deine Maße, 100 = Spiel-Look, Standard 50), dann fertig – legt ein neues Netzteil an"], ohneBeispiel:"braucht ein importiertes Netz mit Skelett, das kein Befehl erzeugt – geprüft in scripts/skelett-test.ts", beispiele:[] };
 for (const [id, beispiele] of Object.entries(PARAMETER_BEISPIELE)) BESTAND[id] = { ...BESTAND[id], beispiele:[...BESTAND[id].beispiele,...beispiele] };
+Object.assign(BESTAND, FREIFORM_SKRIPT);
 export const SKRIPTE: Readonly<Record<string,SkriptHilfe>> = tief(BESTAND);
 
 // Alle Beispiele mit ihrem Befehl (für Tests und Dokumentation): die des Kerns und dahinter die der gerade

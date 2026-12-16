@@ -15,6 +15,8 @@ import { type SchaleErgebnis, type SchalePlan, schaleVorbereiten, type SchaleVor
 import type { UmwandelnOptionen } from "../umwandeln/analyse.ts";
 import { type UmwandelnErgebnis, umwandelnRechnen } from "../umwandeln/rechnen.ts";
 import { tr } from "../sprache/sprache.ts";
+import type { KontrollKaefig, SubdStufe } from "../freiform/typen.ts";
+import { workerFreiformBoolesch, workerFreiformNeuVernetzen, workerFreiformSubd, workerFreiformVereinfachen } from "../freiform/worker-helfer.ts";
 
 // Die Werkstatt behält ihr Wort, „Geführt“ sagt es in Alltagssprache (befehle/fassung.ts) – der Wächter für die
 // Alltagssprache liest diese Konstante nicht
@@ -41,6 +43,11 @@ export interface NetzAnfragen {
   // Druckfertig, Vorwahl der Richtung: Anteil der Vorlage unter der Mindestwand (Stichprobe, druckfertig.ts vorlageMessen).
   // massstab ≠ 1: das Netz erst ins Weltmaß bringen (wie netzImWeltmass – hier, damit auch das nicht im Hauptthread rechnet)
   vorlage: { netz: NetzDaten; mindest: number; massstab?: number };
+  // 1.6 Freiform: schwere Operationen (SubD ab Stufe 3, Neuvernetzen, Vereinfachen, Boolesch) im Worker
+  freiformSubd: { kaefig: KontrollKaefig; stufe: SubdStufe };
+  freiformNeuVernetzen: { netz: NetzDaten; zielKantenLaengeMm: number; iterationen?: number };
+  freiformVereinfachen: { netz: NetzDaten; zielDreiecke?: number; faktor?: number };
+  freiformBoolesch: { art: BooleanNetzArt; operanden: NetzOperand[]; koerper?: boolean[] };
 }
 export interface NetzErgebnisse {
   anlegen: { netz: NetzDaten; bericht: NetzBericht };
@@ -57,6 +64,10 @@ export interface NetzErgebnisse {
   schaleVorbereiten: SchaleVorbereitung;
   schaleZuschnitt: SchaleErgebnis;
   vorlage: { anteil: number | null; dreiecke: number }; // anteil null: nicht messbar (nur ein Hinweis, nie ein Fehler)
+  freiformSubd: { netz: NetzDaten };
+  freiformNeuVernetzen: { netz: NetzDaten; pruefung: NetzPruefung };
+  freiformVereinfachen: { netz: NetzDaten; pruefung: NetzPruefung };
+  freiformBoolesch: { netz: NetzDaten; pruefung: NetzPruefung };
 }
 export type NetzArt = keyof NetzAnfragen;
 
@@ -168,6 +179,26 @@ export async function ausfuehren<A extends NetzArt>(
       const anteil = vorlageMessen({ positions: n.positionen, indices: n.indizes }, a.mindest);
       fortschritt?.(1, tr("Wand der Vorlage messen"));
       return fertig<"vorlage">({ anteil, dreiecke: n.indizes.length / 3 });
+    }
+    case "freiformSubd": {
+      const a = d as NetzAnfragen["freiformSubd"];
+      const netz = workerFreiformSubd(a.kaefig, a.stufe);
+      return fertig<"freiformSubd">({ netz }, puffer(netz));
+    }
+    case "freiformNeuVernetzen": {
+      const a = d as NetzAnfragen["freiformNeuVernetzen"];
+      const netz = workerFreiformNeuVernetzen(a.netz, a.zielKantenLaengeMm, a.iterationen);
+      return fertig<"freiformNeuVernetzen">({ netz, pruefung: pruefen(netz) }, puffer(netz));
+    }
+    case "freiformVereinfachen": {
+      const a = d as NetzAnfragen["freiformVereinfachen"];
+      const netz = workerFreiformVereinfachen(a.netz, a.zielDreiecke, a.faktor);
+      return fertig<"freiformVereinfachen">({ netz, pruefung: pruefen(netz) }, puffer(netz));
+    }
+    case "freiformBoolesch": {
+      const a = d as NetzAnfragen["freiformBoolesch"];
+      const netz = workerFreiformBoolesch(await modul(), a.art, a.operanden, a.koerper);
+      return fertig<"freiformBoolesch">({ netz, pruefung: pruefen(netz) }, puffer(netz));
     }
   }
   throw new Error(inGefuehrt() ? tr`Unbekannte Anfrage an die Rechnung mit STL-Teilen: ${String(art)}` : WERKSTATT_TEXTE.unbekannt(String(art)));

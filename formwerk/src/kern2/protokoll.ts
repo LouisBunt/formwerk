@@ -73,7 +73,9 @@ export type KurvenDef =
   | { art: "polylinie"; punkte: Vec3[]; geschlossen: boolean }
   | { art: "kreis"; mitte: Vec3; normale: Vec3; radius: number }
   | { art: "bogen3"; a: Vec3; m: Vec3; b: Vec3 } // Bogen durch drei Punkte
-  | { art: "spline"; punkte: Vec3[] }; // interpolierend
+  | { art: "spline"; punkte: Vec3[]; geschlossen?: boolean } // interpolierend (optional geschlossen)
+  | { art: "ellipse"; mitte: Vec3; normale: Vec3; xAchse: Vec3; a: number; b: number } // geschlossene Ellipse (Halbachsen a, b)
+  | { art: "helix"; basis: Vec3; achse: Vec3; radius: number; steigung: number; windungen: number; links?: boolean }; // 3D-Helix-Pfad
 
 export type BooleanArt = "vereinen" | "abziehen" | "schneiden";
 
@@ -303,6 +305,40 @@ export interface Anfragen {
     links?: boolean;
     koerper?: Handle;
   };
+  // Additiv (Etappe 6a Voll-CAD): Direkt-Heilen / Flächen entfernen (Bohrungen, Taschen, Kanten-Rundungen & -Fasen)
+  flaecheEntfernen: { koerper: Handle; flaechen: Tag[] };
+  // Additiv (Etappe 6b Voll-CAD): Gewählte Flächen (oder alle geschnittenen Flächen) an einer Ebene teilen,
+  // ohne den Volumenkörper in zwei Körper zu zerschneiden.
+  flaecheTeilen: { koerper: Handle; flaechen?: Tag[]; ebene: { punkt: Vec3; normale: Vec3 } };
+  // Additiv (Etappe 6b Voll-CAD): Extrahierte Körperflächen oder offene Schalen zu einem Volumenkörper verdicken.
+  verdicken: { koerper: Handle; flaechen?: Tag[]; dicke: number; richtung?: "aussen" | "innen" | "mitte" };
+  // Additiv (Etappe 7b Voll-CAD): 2D-Konturen (u = Bogenlänge in mm, v = Höhe in mm) auf einen Zylinder wickeln
+  // und radial um `tiefe` prägen (+) oder gravieren (−); optional direkt mit `koerper` vereinen oder abziehen.
+  aufwickeln: {
+    koerper?: Handle;
+    zylinder: { basis: Vec3; achse: Vec3; xRichtung?: Vec3; radius: number };
+    konturen: [number, number][][];
+    tiefe: number;
+    modus?: "neu" | "vereinen" | "abziehen";
+  };
+  // Additiv (Etappe 10 Voll-CAD): Blech-Kantenflansch an einer geraden Kante anbiegen (exakter Biegeradius + Schenkel)
+  blechFlansch: {
+    koerper: Handle;
+    kante: Tag;
+    laenge: number;
+    winkel?: number;
+    radius?: number;
+    position?: "biegungAussen" | "innen" | "aussen";
+    breite?: number;
+    freistich?: number;
+  };
+  // Additiv (Etappe 10 Voll-CAD): Blechkörper analytisch mit K-Faktor in 1:1-Abwicklung (Konturen, Löcher, Biegelinien, optional 3D-Körper) abwickeln
+  blechAbwickeln: {
+    koerper: Handle;
+    referenzFlaeche?: Tag;
+    kFaktor?: number;
+    alsKoerper?: boolean;
+  };
 }
 
 // Grenzen für „drehen“ – beide Kerne prüfen identisch (fwkern: native/src/fwkern/geometry.cpp).
@@ -367,6 +403,28 @@ export interface Ergebnisse {
   entformen: KoerperErgebnis;
   projektion2d: { sichtbar: [number, number][][]; verdeckt: [number, number][][] };
   gewinde: KoerperErgebnis;
+  flaecheEntfernen: KoerperErgebnis;
+  flaecheTeilen: KoerperErgebnis;
+  verdicken: KoerperErgebnis;
+  aufwickeln: KoerperErgebnis;
+  blechFlansch: KoerperErgebnis;
+  blechAbwickeln: {
+    dicke: number;
+    kFaktor: number;
+    flaechenAnzahl: number;
+    breite: number;
+    hoehe: number;
+    aussen: [number, number][][];
+    loecher: [number, number][][];
+    biegelinien: {
+      a: [number, number];
+      b: [number, number];
+      winkel: number;
+      radius: number;
+      gestreckteLaenge: number;
+    }[];
+    koerper?: Handle;
+  };
 }
 
 export type Art = keyof Anfragen;

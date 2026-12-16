@@ -1538,10 +1538,77 @@ export class WasmKern implements KernV2 {
       case "bogen3":
         form = makeThreePointArc(def.a, def.m, def.b);
         break;
-      case "spline":
-        if (def.punkte.length < 2) throw fehler("ungueltige_eingabe", tr("Ein Spline braucht mindestens zwei Punkte"));
-        form = makeBSplineApproximation(def.punkte, { tolerance: 1e-4, smoothing: null, degMax: 5, degMin: 3 } as never);
+      case "spline": {
+        if (def.punkte.length < (def.geschlossen ? 3 : 2))
+          throw fehler("ungueltige_eingabe", def.geschlossen ? tr("Ein geschlossener Spline braucht mindestens drei Punkte") : tr("Ein Spline braucht mindestens zwei Punkte"));
+        if (def.geschlossen) {
+          const oc = this.oc;
+          const [r, gc] = lokalGC();
+          try {
+            const basisArr = r(new oc.NCollection_Array1_gp_Pnt(1, def.punkte.length));
+            for (let i = 0; i < def.punkte.length; i++) {
+              const p = def.punkte[i];
+              basisArr.SetValue(i + 1, r(new oc.gp_Pnt(p[0], p[1], p[2])));
+            }
+            const arr = r(new oc.NCollection_HArray1_gp_Pnt(basisArr));
+            const interp = r(new oc.GeomAPI_Interpolate(arr, true, 1e-7));
+            interp.Perform();
+            if (!interp.IsDone()) throw fehler("geometrie_fehlgeschlagen", tr("Der geschlossene Spline konnte nicht interpoliert werden."));
+            const ed = r(new oc.BRepBuilderAPI_MakeEdge(r(interp.Curve()))).Edge();
+            form = alsForm(ed);
+          } finally {
+            gc();
+          }
+        } else {
+          form = makeBSplineApproximation(def.punkte, { tolerance: 1e-4, smoothing: null, degMax: 5, degMin: 3 } as never);
+        }
         break;
+      }
+      case "ellipse": {
+        if (!(def.a > 0) || !(def.b > 0)) throw fehler("ungueltige_eingabe", tr("Beide Halbachsen der Ellipse müssen größer als 0 sein."));
+        const oc = this.oc;
+        const n = norm(def.normale);
+        const xRoh = norm(def.xAchse);
+        // xAchse orthogonal zu n projizieren
+        const dnx = skalar(xRoh, n);
+        const xOrt = norm([xRoh[0] - dnx * n[0], xRoh[1] - dnx * n[1], xRoh[2] - dnx * n[2]]);
+        const yOrt = kreuz(n, xOrt);
+        const major = def.a >= def.b ? def.a : def.b;
+        const minor = def.a >= def.b ? def.b : def.a;
+        const majDir = def.a >= def.b ? xOrt : yOrt;
+        const [r, gc] = lokalGC();
+        try {
+          const ax2 = r(new oc.gp_Ax2(r(new oc.gp_Pnt(def.mitte[0], def.mitte[1], def.mitte[2])), r(new oc.gp_Dir(n[0], n[1], n[2])), r(new oc.gp_Dir(majDir[0], majDir[1], majDir[2]))));
+          const el = r(new oc.gp_Elips(ax2, major, minor));
+          const ed = r(new oc.BRepBuilderAPI_MakeEdge(el)).Edge();
+          form = alsForm(ed);
+        } finally {
+          gc();
+        }
+        break;
+      }
+      case "helix": {
+        if (!(def.radius > 0) || !(def.steigung > 0) || !(def.windungen > 0))
+          throw fehler("ungueltige_eingabe", tr("Radius, Steigung und Windungen der Helix müssen positiv sein."));
+        const oc = this.oc;
+        const ez = norm(def.achse);
+        const ref: Vec3 = Math.abs(ez[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
+        const e1 = norm(kreuz(ref, ez));
+        const gesamtL = def.steigung * def.windungen;
+        const [r, gc] = lokalGC();
+        try {
+          const ax3 = r(new oc.gp_Ax3(r(new oc.gp_Pnt(def.basis[0], def.basis[1], def.basis[2])), r(new oc.gp_Dir(ez[0], ez[1], ez[2])), r(new oc.gp_Dir(e1[0], e1[1], e1[2]))));
+          const cyl = r(new oc.Geom_CylindricalSurface(ax3, def.radius));
+          const line2d = r(new oc.Geom2d_Line(r(new oc.gp_Pnt2d(0, 0)), r(new oc.gp_Dir2d(def.links ? -2 * Math.PI : 2 * Math.PI, def.steigung))));
+          const segLen = Math.hypot(2 * Math.PI * def.windungen, gesamtL);
+          const ed = r(new oc.BRepBuilderAPI_MakeEdge(line2d, cyl, 0, segLen)).Edge();
+          oc.BRepLib.BuildCurve3d(ed);
+          form = alsForm(ed);
+        } finally {
+          gc();
+        }
+        break;
+      }
     }
     return { kurve: this.neu(form) };
   }
@@ -4140,6 +4207,1377 @@ export class WasmKern implements KernV2 {
       return { koerper: b.handle, historie: b.historie };
     } finally {
       for (const h of zwischen) this.freigeben(h);
+      gc();
+    }
+  }
+
+  op_flaecheEntfernen({ koerper, flaechen }: Anfragen["flaecheEntfernen"]): Ergebnisse["flaecheEntfernen"] {
+    const oc = this.oc;
+    const T = oc.TopAbs_ShapeEnum;
+    if (!flaechen?.length) throw fehler("ungueltige_eingabe", tr("Mindestens eine Fläche zum Entfernen angeben."));
+    const e = this.eintrag(koerper);
+    const tagZuIdx = new Map<Tag, number>();
+    for (let i = 0; i < e.flaeche.tags.length; i++) tagZuIdx.set(e.flaeche.tags[i], i);
+    const zielTags = new Set<Tag>();
+    for (const tag of flaechen) {
+      if (!tagZuIdx.has(tag)) throw fehler("nicht_gefunden", tr`Fläche ${tag} existiert im Körper nicht.`);
+      zielTags.add(tag);
+    }
+    if (e.flaeche.unter.length - zielTags.size < 1)
+      throw fehler("ungueltige_eingabe", tr("Es muss mindestens eine Fläche am Körper verbleiben."));
+
+    const [r, gc] = lokalGC();
+    const kopie = kopieVon(oc, [e.form.wrapped]);
+    try {
+      const formKopie = kopie.form(e.form.wrapped);
+      const alleFlaechen: { tag: Tag; face: TopoShape; rev: boolean }[] = [];
+      for (let i = 0; i < e.flaeche.unter.length; i++) {
+        const orig = e.flaeche.unter[i];
+        const mapped = kopie.teil(orig);
+        const rev = orig.Orientation() === oc.TopAbs_Orientation.TopAbs_REVERSED;
+        const face = rev ? r(oc.TopoDS.Face(r(mapped.Reversed()))) : r(oc.TopoDS.Face(mapped));
+        alleFlaechen.push({ tag: e.flaeche.tags[i], face, rev });
+      }
+      const entfFlaechen = alleFlaechen.filter((f) => zielTags.has(f.tag));
+      const bleibFlaechen = alleFlaechen.filter((f) => !zielTags.has(f.tag));
+
+      // Kanten-Hashes aller zu entfernenden Flächen sammeln
+      const hash = (s: TopoShape) => oc.ReplicadShapeHasher.HashCode(s, HASH_MAX) as number;
+      const entfKanten = new Set<number>();
+      for (const ef of entfFlaechen) {
+        const ex = explorerHolen(oc, ef.face, T.TopAbs_EDGE);
+        try {
+          for (; ex.More(); ex.Next()) entfKanten.add(hash(r(ex.Current())));
+        } finally {
+          explorerZurueck(oc, ex);
+        }
+      }
+
+      // Prüfen ob alle geteilten Kanten ausschließlich in inneren Wires der verbleibenden Flächen liegen (Weg A: Bohrung/Tasche)
+      let beruehrtAussen = false;
+      for (const bf of bleibFlaechen) {
+        const outer = r(oc.BRepTools.OuterWire(bf.face));
+        const ex = explorerHolen(oc, outer, T.TopAbs_EDGE);
+        try {
+          for (; ex.More(); ex.Next()) {
+            if (entfKanten.has(hash(r(ex.Current())))) {
+              beruehrtAussen = true;
+              break;
+            }
+          }
+        } finally {
+          explorerZurueck(oc, ex);
+        }
+        if (beruehrtAussen) break;
+      }
+
+      const pruefeUndSpeichere = (roh: TopoShape): Ergebnisse["flaecheEntfernen"] => {
+        const unify = r(new oc.ShapeUpgrade_UnifySameDomain(roh, true, true, false));
+        unify.Build();
+        const vereint = unify.Shape();
+        const gProps = r(new oc.GProp_GProps());
+        oc.BRepGProp.VolumeProperties(vereint, gProps, false, false, false);
+        const vol = gProps.Mass() as number;
+        const pruef = new oc.BRepCheck_Analyzer(vereint, true);
+        const ok = (pruef.IsValid() as boolean) && vol > 1e-6;
+        analyseLeeren(oc, pruef);
+        loesen(pruef);
+        if (!ok) {
+          loesen(vereint);
+          throw fehler("geometrie_fehlgeschlagen", tr("Geheilter Körper ist ungültig."));
+        }
+        const h = this.neu(alsForm(vereint));
+        this.eintrag(h).gueltig = true;
+        return { koerper: h, historie: { abbildung: [], erzeugtAus: [] } };
+      };
+
+      // Weg A: Bohrungen, Sacklöcher & Taschen durch Entfernen innerer Wires heilen
+      if (!beruehrtAussen) {
+        const sew = r(new oc.BRepBuilderAPI_Sewing(1e-5, true, true, true, false));
+        for (const bf of bleibFlaechen) {
+          const outer = r(oc.BRepTools.OuterWire(bf.face));
+          const behaltenWires: TopoShape[] = [];
+          let hatLochEntfernt = false;
+          const exW = explorerHolen(oc, bf.face, T.TopAbs_WIRE);
+          try {
+            for (; exW.More(); exW.Next()) {
+              const w = r(oc.TopoDS.Wire(r(exW.Current())));
+              if (w.IsSame(outer)) continue;
+              let trifft = false;
+              const exE = explorerHolen(oc, w, T.TopAbs_EDGE);
+              try {
+                for (; exE.More(); exE.Next()) {
+                  if (entfKanten.has(hash(r(exE.Current())))) {
+                    trifft = true;
+                    break;
+                  }
+                }
+              } finally {
+                explorerZurueck(oc, exE);
+              }
+              if (trifft) hatLochEntfernt = true;
+              else behaltenWires.push(w);
+            }
+          } finally {
+            explorerZurueck(oc, exW);
+          }
+
+          if (!hatLochEntfernt) {
+            sew.Add(bf.face);
+          } else {
+            const surf = r(oc.BRep_Tool.Surface(bf.face));
+            const mf = r(new oc.BRepBuilderAPI_MakeFace(surf, outer, true));
+            for (const iw of behaltenWires) mf.Add(iw);
+            if (!mf.IsDone()) throw fehler("geometrie_fehlgeschlagen", tr("Nachbarfläche konnte nicht geheilt werden."));
+            let neueFace = r(mf.Face());
+            if (bf.face.Orientation() === oc.TopAbs_Orientation.TopAbs_REVERSED) {
+              neueFace = r(oc.TopoDS.Face(r(neueFace.Reversed())));
+            }
+            sew.Add(neueFace);
+          }
+        }
+        sew.Perform(r(new oc.Message_ProgressRange()));
+        const genaeht = r(sew.SewedShape());
+        if (genaeht.ShapeType() !== T.TopAbs_SHELL)
+          throw fehler("geometrie_fehlgeschlagen", tr("Flächen ließen sich nicht zu einer geschlossenen Hülle vernähen."));
+        const ms = r(new oc.BRepBuilderAPI_MakeSolid(r(oc.TopoDS.Shell(genaeht))));
+        if (!ms.IsDone()) throw fehler("geometrie_fehlgeschlagen", tr("Geheilte Hülle bildet keinen gültigen Volumenkörper."));
+        const fix = r(new oc.ShapeFix_Solid(r(ms.Solid())));
+        fix.Perform(r(new oc.Message_ProgressRange()));
+        return pruefeUndSpeichere(r(fix.Solid()));
+      }
+
+      // Weg B: Kanten-Rundung oder Kanten-Fase zwischen zwei ebenen Nachbarflächen heilen
+      const flaechenEbene = (face: TopoShape): { p: Vec3; n: Vec3 } | null => {
+        const ad = r(new oc.BRepAdaptor_Surface(face, true));
+        if (ad.GetType() !== oc.GeomAbs_SurfaceType.GeomAbs_Plane) return null;
+        const pln = r(ad.Plane());
+        const loc = r(pln.Location());
+        const dir = r(pln.Axis().Direction());
+        const rev = face.Orientation() === oc.TopAbs_Orientation.TopAbs_REVERSED ? -1 : 1;
+        return { p: [loc.X(), loc.Y(), loc.Z()], n: [dir.X() * rev, dir.Y() * rev, dir.Z() * rev] };
+      };
+      const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+      const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+
+      let aktuell = formKopie;
+      for (const ef of entfFlaechen) {
+        const efKanten = new Set<number>();
+        const exEF = explorerHolen(oc, ef.face, T.TopAbs_EDGE);
+        try {
+          for (; exEF.More(); exEF.Next()) efKanten.add(hash(r(exEF.Current())));
+        } finally {
+          explorerZurueck(oc, exEF);
+        }
+
+        // Schwerpunkt & Eckpunkte der entfernten Fläche bestimmen
+        const fProps = r(new oc.GProp_GProps());
+        oc.BRepGProp.SurfaceProperties(ef.face, fProps, false, false);
+        const cm = r(fProps.CentreOfMass());
+        const mitte: Vec3 = [cm.X(), cm.Y(), cm.Z()];
+        const eckpunkte: Vec3[] = [];
+        const exV = explorerHolen(oc, ef.face, T.TopAbs_VERTEX);
+        try {
+          for (; exV.More(); exV.Next()) {
+            const p = r(oc.BRep_Tool.Pnt(r(oc.TopoDS.Vertex(r(exV.Current())))));
+            eckpunkte.push([p.X(), p.Y(), p.Z()]);
+          }
+        } finally {
+          explorerZurueck(oc, exV);
+        }
+
+        // Ebene Nachbarflächen und ihre gemeinsame Kante (Mitte + Endpunkte) sammeln
+        const nachbarn: { p: Vec3; n: Vec3; kantenMitte: Vec3; kantenDir: Vec3 }[] = [];
+        for (const bf of bleibFlaechen) {
+          const eb = flaechenEbene(bf.face);
+          if (!eb) continue;
+          let gemKante: TopoShape | null = null;
+          const exB = explorerHolen(oc, bf.face, T.TopAbs_EDGE);
+          try {
+            for (; exB.More(); exB.Next()) {
+              const ed = r(exB.Current());
+              if (efKanten.has(hash(ed))) {
+                gemKante = ed;
+                break;
+              }
+            }
+          } finally {
+            explorerZurueck(oc, exB);
+          }
+          if (!gemKante) continue;
+          const eProps = r(new oc.GProp_GProps());
+          oc.BRepGProp.LinearProperties(gemKante, eProps, false, false);
+          const ecm = r(eProps.CentreOfMass());
+          const evs: Vec3[] = [];
+          const exEV = explorerHolen(oc, gemKante, T.TopAbs_VERTEX);
+          try {
+            for (; exEV.More(); exEV.Next()) {
+              const vp = r(oc.BRep_Tool.Pnt(r(oc.TopoDS.Vertex(r(exEV.Current())))));
+              evs.push([vp.X(), vp.Y(), vp.Z()]);
+            }
+          } finally {
+            explorerZurueck(oc, exEV);
+          }
+          let kDir: Vec3 = [0, 0, 0];
+          if (evs.length >= 2) {
+            const dx = evs[evs.length - 1][0] - evs[0][0], dy = evs[evs.length - 1][1] - evs[0][1], dz = evs[evs.length - 1][2] - evs[0][2];
+            const dl = Math.hypot(dx, dy, dz);
+            if (dl > 1e-6) kDir = [dx / dl, dy / dl, dz / dl];
+          }
+          nachbarn.push({ ...eb, kantenMitte: [ecm.X(), ecm.Y(), ecm.Z()], kantenDir: kDir });
+        }
+
+        // Passendes Flankenpaar (P1, P2) suchen: nicht parallel, beide gemeinsamen Kanten verlaufen entlang der Schnittlinie d
+        let geheilt = false;
+        for (let i = 0; i < nachbarn.length && !geheilt; i++) {
+          for (let j = i + 1; j < nachbarn.length && !geheilt; j++) {
+            const a = nachbarn[i], b = nachbarn[j];
+            const dRoh = cross(a.n, b.n);
+            const dLen = Math.hypot(dRoh[0], dRoh[1], dRoh[2]);
+            if (dLen < 1e-4) continue;
+            const d: Vec3 = [dRoh[0] / dLen, dRoh[1] / dLen, dRoh[2] / dLen];
+            if (Math.abs(dot(a.kantenDir, d)) < 0.99 || Math.abs(dot(b.kantenDir, d)) < 0.99) continue;
+
+            // Schnittlinie L = P1 ∩ P2: Punkt p0 auf beiden Ebenen senkrecht zu d
+            const d1 = dot(a.n, a.p), d2 = dot(b.n, b.p);
+            const n12 = dot(a.n, b.n);
+            const det = 1 - n12 * n12;
+            if (Math.abs(det) < 1e-7) continue;
+            const c1 = (d1 - d2 * n12) / det;
+            const c2 = (d2 - d1 * n12) / det;
+            const p0: Vec3 = [c1 * a.n[0] + c2 * b.n[0], c1 * a.n[1] + c2 * b.n[1], c1 * a.n[2] + c2 * b.n[2]];
+
+            // Prüfen, ob Mitte der entfernten Fläche auf derselben Vorzeichenseite beider Ebenen liegt
+            const s1 = dot([mitte[0] - p0[0], mitte[1] - p0[1], mitte[2] - p0[2]], a.n);
+            const s2 = dot([mitte[0] - p0[0], mitte[1] - p0[1], mitte[2] - p0[2]], b.n);
+            const konvex = s1 < -1e-4 && s2 < -1e-4;
+            const konkav = s1 > 1e-4 && s2 > 1e-4;
+            if (!konvex && !konkav) continue;
+
+            // Ausdehnung entlang d aus den Eckpunkten der entfernten Fläche
+            let tMin = Infinity, tMax = -Infinity;
+            for (const v of eckpunkte) {
+              const t = dot([v[0] - p0[0], v[1] - p0[1], v[2] - p0[2]], d);
+              if (t < tMin) tMin = t;
+              if (t > tMax) tMax = t;
+            }
+            const laenge = tMax - tMin;
+            if (!(laenge > 1e-4)) continue;
+
+            // Querschnittspunkte bei tMin in der Ebene senkrecht zu d
+            const projAufTMin = (pt: Vec3): Vec3 => {
+              const t = dot([pt[0] - p0[0], pt[1] - p0[1], pt[2] - p0[2]], d);
+              return [pt[0] + (tMin - t) * d[0], pt[1] + (tMin - t) * d[1], pt[2] + (tMin - t) * d[2]];
+            };
+            const q0: Vec3 = [p0[0] + tMin * d[0], p0[1] + tMin * d[1], p0[2] + tMin * d[2]];
+            const q1 = projAufTMin(a.kantenMitte);
+            const q2 = projAufTMin(b.kantenMitte);
+            const sehnenLen = Math.hypot(q2[0] - q1[0], q2[1] - q1[1], q2[2] - q1[2]);
+            if (!(sehnenLen > 1e-4)) continue;
+            const bisRoh: Vec3 = [a.n[0] + b.n[0], a.n[1] + b.n[1], a.n[2] + b.n[2]];
+            const bisLen = Math.hypot(bisRoh[0], bisRoh[1], bisRoh[2]);
+            if (bisLen < 1e-6) continue;
+            const sgn = konvex ? -1 : 1;
+            const ueberlapp = 0.25 * sehnenLen;
+            const qInnen: Vec3 = [
+              (q1[0] + q2[0]) * 0.5 + (sgn * ueberlapp * bisRoh[0]) / bisLen,
+              (q1[1] + q2[1]) * 0.5 + (sgn * ueberlapp * bisRoh[1]) / bisLen,
+              (q1[2] + q2[2]) * 0.5 + (sgn * ueberlapp * bisRoh[2]) / bisLen,
+            ];
+
+            const mw = r(new oc.BRepBuilderAPI_MakeWire());
+            const qPts = [q0, q1, qInnen, q2].map((q) => r(new oc.gp_Pnt(q[0], q[1], q[2])));
+            for (let k = 0; k < 4; k++) mw.Add(r(r(new oc.BRepBuilderAPI_MakeEdge(qPts[k], qPts[(k + 1) % 4])).Edge()));
+            if (!mw.IsDone()) continue;
+            const faceKeil = r(new oc.BRepBuilderAPI_MakeFace(r(mw.Wire()), true));
+            if (!faceKeil.IsDone()) continue;
+            const keil = r(r(new oc.BRepPrimAPI_MakePrism(r(faceKeil.Face()), r(new oc.gp_Vec(d[0] * laenge, d[1] * laenge, d[2] * laenge)), false, true)).Shape());
+
+            const op = konvex ? r(new oc.BRepAlgoAPI_Fuse(aktuell, keil)) : r(new oc.BRepAlgoAPI_Cut(aktuell, keil));
+            op.Build(r(new oc.Message_ProgressRange()));
+            if (op.IsDone()) {
+              aktuell = r(op.Shape());
+              geheilt = true;
+            }
+          }
+        }
+        if (!geheilt)
+          throw fehler("geometrie_fehlgeschlagen", tr("Diese Fläche konnte nicht automatisch geheilt werden (unterstützt werden Bohrungen, Taschen sowie Rundungen/Fasen zwischen ebenen Flächen)."));
+      }
+      return pruefeUndSpeichere(aktuell);
+    } finally {
+      kopie.ende();
+      gc();
+    }
+  }
+
+  op_flaecheTeilen({ koerper, flaechen, ebene }: Anfragen["flaecheTeilen"]): Ergebnisse["flaecheTeilen"] {
+    const oc = this.oc;
+    const T = oc.TopAbs_ShapeEnum;
+    const e = this.eintrag(koerper);
+    const nLen = Math.hypot(ebene.normale[0], ebene.normale[1], ebene.normale[2]);
+    if (!(nLen > 1e-6)) throw fehler("ungueltige_eingabe", tr("Normale der Schnittebene darf nicht 0 sein."));
+    const n: Vec3 = [ebene.normale[0] / nLen, ebene.normale[1] / nLen, ebene.normale[2] / nLen];
+
+    const tagZuIdx = new Map<Tag, number>();
+    for (let i = 0; i < e.flaeche.tags.length; i++) tagZuIdx.set(e.flaeche.tags[i], i);
+    let zielTags: Set<Tag> | null = null;
+    if (flaechen && flaechen.length > 0) {
+      zielTags = new Set<Tag>();
+      for (const tag of flaechen) {
+        if (!tagZuIdx.has(tag)) throw fehler("nicht_gefunden", tr`Fläche ${tag} existiert im Körper nicht.`);
+        zielTags.add(tag);
+      }
+    }
+
+    const [r, gc] = lokalGC();
+    const kopie = kopieVon(oc, [e.form.wrapped]);
+    try {
+      const box = e.form.boundingBox;
+      const [bmin, bmax] = box.bounds as [Vec3, Vec3];
+      loesen(box);
+      const diag = Math.hypot(bmax[0] - bmin[0], bmax[1] - bmin[1], bmax[2] - bmin[2]);
+      const span = Math.max(diag * 2.5, 100);
+      // Werkzeugfläche auf die Projektion des Körper-Mittelpunkts auf die Schnittebene zentrieren
+      const c: Vec3 = [(bmin[0] + bmax[0]) * 0.5, (bmin[1] + bmax[1]) * 0.5, (bmin[2] + bmax[2]) * 0.5];
+      const distC = (c[0] - ebene.punkt[0]) * n[0] + (c[1] - ebene.punkt[1]) * n[1] + (c[2] - ebene.punkt[2]) * n[2];
+      const cProj: Vec3 = [c[0] - distC * n[0], c[1] - distC * n[1], c[2] - distC * n[2]];
+      const pln = r(new oc.gp_Pln(r(new oc.gp_Pnt(cProj[0], cProj[1], cProj[2])), r(new oc.gp_Dir(n[0], n[1], n[2]))));
+      const schnitt = r(r(new oc.BRepBuilderAPI_MakeFace(pln, -span, span, -span, span)).Face());
+
+      const sew = r(new oc.BRepBuilderAPI_Sewing(1e-5, true, true, true, false));
+      let geteilt = 0;
+      for (let i = 0; i < e.flaeche.unter.length; i++) {
+        const tag = e.flaeche.tags[i];
+        const orig = e.flaeche.unter[i];
+        const mapped = kopie.teil(orig);
+        const face = orig.Orientation() === oc.TopAbs_Orientation.TopAbs_REVERSED
+          ? r(oc.TopoDS.Face(r(mapped.Reversed())))
+          : r(oc.TopoDS.Face(mapped));
+        if (zielTags && !zielTags.has(tag)) {
+          sew.Add(face);
+          continue;
+        }
+        const splitter = r(new oc.BRepAlgoAPI_Splitter());
+        splitter.SetArguments(r(arrayZuListe(oc, [face])));
+        splitter.SetTools(r(arrayZuListe(oc, [schnitt])));
+        splitter.Build(r(new oc.Message_ProgressRange()));
+        if (!splitter.IsDone()) {
+          sew.Add(face);
+          continue;
+        }
+        const teile: TopoShape[] = [];
+        const ex = explorerHolen(oc, r(splitter.Shape()), T.TopAbs_FACE);
+        try {
+          for (; ex.More(); ex.Next()) teile.push(r(ex.Current()));
+        } finally {
+          explorerZurueck(oc, ex);
+        }
+        if (teile.length > 1) {
+          geteilt++;
+          for (const tf of teile) sew.Add(tf);
+        } else {
+          sew.Add(face);
+        }
+      }
+      if (geteilt === 0) throw fehler("ungueltige_eingabe", tr("Die Schnittebene schneidet keine der gewählten Flächen."));
+
+      sew.Perform(r(new oc.Message_ProgressRange()));
+      const genaeht = r(sew.SewedShape());
+      if (genaeht.ShapeType() !== T.TopAbs_SHELL)
+        throw fehler("geometrie_fehlgeschlagen", tr("Geteilte Flächen ließen sich nicht zu einem geschlossenen Körper vernähen."));
+      const ms = r(new oc.BRepBuilderAPI_MakeSolid(r(oc.TopoDS.Shell(genaeht))));
+      if (!ms.IsDone()) throw fehler("geometrie_fehlgeschlagen", tr("Geteilter Körper ist kein gültiger Volumenkörper."));
+      const fix = r(new oc.ShapeFix_Solid(r(ms.Solid())));
+      fix.Perform(r(new oc.Message_ProgressRange()));
+      const roh = fix.Solid();
+      const pruef = new oc.BRepCheck_Analyzer(roh, true);
+      const ok = pruef.IsValid() as boolean;
+      analyseLeeren(oc, pruef);
+      loesen(pruef);
+      if (!ok) {
+        loesen(roh);
+        throw fehler("geometrie_fehlgeschlagen", tr("Flächenteilung ergab keinen gültigen Körper."));
+      }
+
+      const h = this.neu(alsForm(roh));
+      this.eintrag(h).gueltig = true;
+      return { koerper: h, historie: { abbildung: [], erzeugtAus: [] } };
+    } finally {
+      kopie.ende();
+      gc();
+    }
+  }
+
+  op_verdicken({ koerper, flaechen, dicke, richtung = "aussen" }: Anfragen["verdicken"]): Ergebnisse["verdicken"] {
+    const oc = this.oc;
+    const T = oc.TopAbs_ShapeEnum;
+    if (!Number.isFinite(dicke) || dicke <= 1e-4 || dicke > 1000)
+      throw fehler("ungueltige_eingabe", tr("Wanddicke zum Verdicken muss zwischen 0,001 und 1000 mm liegen."));
+    if (richtung !== "aussen" && richtung !== "innen" && richtung !== "mitte")
+      throw fehler("ungueltige_eingabe", tr("Richtung muss „aussen“, „innen“ oder „mitte“ sein."));
+
+    const e = this.eintrag(koerper);
+    const tagZuIdx = new Map<Tag, number>();
+    for (let i = 0; i < e.flaeche.tags.length; i++) tagZuIdx.set(e.flaeche.tags[i], i);
+    const [r, gc] = lokalGC();
+    const kopie = kopieVon(oc, [e.form.wrapped]);
+    try {
+      const formKopie = kopie.form(e.form.wrapped);
+      let basis: TopoShape;
+      let einzelEbene: { face: TopoShape; n: Vec3 } | null = null;
+
+      if (flaechen && flaechen.length > 0) {
+        const gewaehlt: TopoShape[] = [];
+        for (const tag of flaechen) {
+          const idx = tagZuIdx.get(tag);
+          if (idx === undefined) throw fehler("nicht_gefunden", tr`Fläche ${tag} existiert im Körper nicht.`);
+          const orig = e.flaeche.unter[idx];
+          const mapped = kopie.teil(orig);
+          const face = orig.Orientation() === oc.TopAbs_Orientation.TopAbs_REVERSED
+            ? r(oc.TopoDS.Face(r(mapped.Reversed())))
+            : r(oc.TopoDS.Face(mapped));
+          gewaehlt.push(face);
+        }
+        if (gewaehlt.length === 1) {
+          basis = gewaehlt[0];
+          const ad = r(new oc.BRepAdaptor_Surface(basis, true));
+          if (ad.GetType() === oc.GeomAbs_SurfaceType.GeomAbs_Plane) {
+            const dir = r(r(ad.Plane()).Axis().Direction());
+            const rev = basis.Orientation() === oc.TopAbs_Orientation.TopAbs_REVERSED ? -1 : 1;
+            einzelEbene = { face: basis, n: [dir.X() * rev, dir.Y() * rev, dir.Z() * rev] };
+          }
+        } else {
+          const sew = r(new oc.BRepBuilderAPI_Sewing(1e-5, true, true, true, false));
+          for (const f of gewaehlt) sew.Add(f);
+          sew.Perform(r(new oc.Message_ProgressRange()));
+          basis = r(sew.SewedShape());
+        }
+      } else {
+        const exS = explorerHolen(oc, formKopie, T.TopAbs_SOLID);
+        const hatSolid = exS.More() as boolean;
+        explorerZurueck(oc, exS);
+        if (hatSolid) throw fehler("ungueltige_eingabe", tr("Wähle mindestens eine Fläche zum Verdicken."));
+        basis = formKopie;
+        if (basis.ShapeType() === T.TopAbs_FACE) {
+          const ad = r(new oc.BRepAdaptor_Surface(r(oc.TopoDS.Face(basis)), true));
+          if (ad.GetType() === oc.GeomAbs_SurfaceType.GeomAbs_Plane) {
+            const dir = r(r(ad.Plane()).Axis().Direction());
+            const rev = basis.Orientation() === oc.TopAbs_Orientation.TopAbs_REVERSED ? -1 : 1;
+            einzelEbene = { face: basis, n: [dir.X() * rev, dir.Y() * rev, dir.Z() * rev] };
+          }
+        }
+      }
+
+      let roh: TopoShape;
+      if (einzelEbene) {
+        const { face, n } = einzelEbene;
+        if (richtung === "mitte") {
+          const trsf = r(new oc.gp_Trsf());
+          trsf.SetTranslation(r(new oc.gp_Vec(-0.5 * dicke * n[0], -0.5 * dicke * n[1], -0.5 * dicke * n[2])));
+          const verschoben = r(r(new oc.BRepBuilderAPI_Transform(face, trsf, true, false)).Shape());
+          roh = r(new oc.BRepPrimAPI_MakePrism(verschoben, r(new oc.gp_Vec(dicke * n[0], dicke * n[1], dicke * n[2])), false, true)).Shape();
+        } else {
+          const sgn = richtung === "aussen" ? 1 : -1;
+          roh = r(new oc.BRepPrimAPI_MakePrism(face, r(new oc.gp_Vec(sgn * dicke * n[0], sgn * dicke * n[1], sgn * dicke * n[2])), false, true)).Shape();
+        }
+      } else {
+        const dickeOp = (offset: number, registrieren: boolean): TopoShape => {
+          const mk = r(new oc.BRepOffsetAPI_MakeThickSolid());
+          mk.MakeThickSolidBySimple(basis, offset);
+          mk.Build(r(new oc.Message_ProgressRange()));
+          if (!mk.IsDone()) throw fehler("geometrie_fehlgeschlagen", tr("Fläche konnte nicht verdickt werden."));
+          return registrieren ? r(mk.Shape()) : mk.Shape();
+        };
+        if (richtung === "aussen") {
+          roh = dickeOp(dicke, false);
+        } else if (richtung === "innen") {
+          roh = dickeOp(-dicke, false);
+        } else {
+          const s1 = dickeOp(dicke * 0.5, true);
+          const s2 = dickeOp(-dicke * 0.5, true);
+          const fuse = r(new oc.BRepAlgoAPI_Fuse(s1, s2));
+          fuse.Build(r(new oc.Message_ProgressRange()));
+          if (!fuse.IsDone()) throw fehler("geometrie_fehlgeschlagen", tr("Mittiges Verdicken fehlgeschlagen."));
+          const unify = r(new oc.ShapeUpgrade_UnifySameDomain(r(fuse.Shape()), true, true, false));
+          unify.Build();
+          roh = unify.Shape();
+        }
+      }
+
+      const gProps = r(new oc.GProp_GProps());
+      oc.BRepGProp.VolumeProperties(roh, gProps, false, false, false);
+      let vol = gProps.Mass() as number;
+      if (vol < -1e-6) {
+        const rev = roh.Reversed();
+        loesen(roh);
+        roh = rev;
+        vol = -vol;
+      }
+      const pruef = new oc.BRepCheck_Analyzer(roh, true);
+      const ok = (pruef.IsValid() as boolean) && vol > 1e-6;
+      analyseLeeren(oc, pruef);
+      loesen(pruef);
+      if (!ok) {
+        loesen(roh);
+        throw fehler("geometrie_fehlgeschlagen", tr("Verdicken hat keinen gültigen Volumenkörper erzeugt."));
+      }
+
+      const h = this.neu(alsForm(roh));
+      this.eintrag(h).gueltig = true;
+      return { koerper: h, historie: { abbildung: [], erzeugtAus: [] } };
+    } finally {
+      kopie.ende();
+      gc();
+    }
+  }
+
+  op_aufwickeln({ koerper, zylinder, konturen, tiefe, modus = "neu" }: Anfragen["aufwickeln"]): Ergebnisse["aufwickeln"] {
+    const oc = this.oc;
+    if (!Number.isFinite(zylinder.radius) || zylinder.radius <= 0.2)
+      throw fehler("ungueltige_eingabe", tr("Zylinderradius muss größer als 0,2 mm sein."));
+    if (!Number.isFinite(tiefe) || Math.abs(tiefe) < 0.05 || Math.abs(tiefe) > zylinder.radius * 0.95)
+      throw fehler("ungueltige_eingabe", tr("Präge-/Gravurtiefe ungültig oder größer als der Zylinderradius."));
+    if (!konturen || konturen.length === 0)
+      throw fehler("ungueltige_eingabe", tr("Mindestens eine geschlossene 2D-Kontur erforderlich."));
+    if (modus !== "neu" && koerper === undefined)
+      throw fehler("ungueltige_eingabe", tr("Für Vereinen/Abziehen muss ein Zielkörper angegeben werden."));
+
+    const ez = norm(zylinder.achse);
+    const ref: Vec3 = zylinder.xRichtung
+      ? norm(zylinder.xRichtung)
+      : Math.abs(ez[2]) < 0.9
+        ? [0, 0, 1]
+        : [1, 0, 0];
+    const dRef = skalar(ref, ez);
+    const e1 = norm([ref[0] - dRef * ez[0], ref[1] - dRef * ez[1], ref[2] - dRef * ez[2]]);
+
+    // 2D-Polygone bereinigen, Fläche (Vorzeichen) und Enthaltensein (Löcher) bestimmen
+    const flaeche2d = (pts: [number, number][]) => {
+      let s = 0;
+      for (let i = 0; i < pts.length; i++) {
+        const a = pts[i], b = pts[(i + 1) % pts.length];
+        s += a[0] * b[1] - b[0] * a[1];
+      }
+      return s * 0.5;
+    };
+    const punktInPoly = (p: [number, number], poly: [number, number][]) => {
+      let innen = false;
+      for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+        const xi = poly[i][0], yi = poly[i][1], xj = poly[j][0], yj = poly[j][1];
+        if (yi > p[1] !== yj > p[1] && p[0] < ((xj - xi) * (p[1] - yi)) / (yj - yi) + xi) innen = !innen;
+      }
+      return innen;
+    };
+
+    const bereinigt: [number, number][][] = [];
+    for (const k of konturen) {
+      const p: [number, number][] = [];
+      for (const pt of k) {
+        if (p.length === 0 || Math.hypot(pt[0] - p[p.length - 1][0], pt[1] - p[p.length - 1][1]) > 1e-4) p.push([pt[0], pt[1]]);
+      }
+      if (p.length > 1 && Math.hypot(p[0][0] - p[p.length - 1][0], p[0][1] - p[p.length - 1][1]) <= 1e-4) p.pop();
+      if (p.length >= 3 && Math.abs(flaeche2d(p)) > 1e-5) bereinigt.push(p);
+    }
+    if (bereinigt.length === 0) throw fehler("ungueltige_eingabe", tr("Keine gültige geschlossene 2D-Kontur gefunden."));
+
+    // Sortieren nach absteigendem Flächeninhalt; Löcher ihren direkten Eltern zuordnen
+    const sortiert = bereinigt.map((pts) => ({ pts, absA: Math.abs(flaeche2d(pts)) })).sort((a, b) => b.absA - a.absA);
+    const gruppen: { aussen: [number, number][]; loecher: [number, number][][] }[] = [];
+    const eltern = new Array<number>(sortiert.length).fill(-1);
+    for (let i = 0; i < sortiert.length; i++) {
+      let tiefeEltern = 0;
+      let direkterElter = -1;
+      for (let j = i - 1; j >= 0; j--) {
+        if (punktInPoly(sortiert[i].pts[0], sortiert[j].pts)) {
+          tiefeEltern++;
+          if (direkterElter === -1) direkterElter = j;
+        }
+      }
+      if (tiefeEltern % 2 === 1 && direkterElter >= 0) eltern[i] = direkterElter;
+    }
+    const idxZuGruppe = new Map<number, number>();
+    for (let i = 0; i < sortiert.length; i++) {
+      if (eltern[i] === -1) {
+        idxZuGruppe.set(i, gruppen.length);
+        gruppen.push({ aussen: sortiert[i].pts, loecher: [] });
+      }
+    }
+    for (let i = 0; i < sortiert.length; i++) {
+      if (eltern[i] !== -1) {
+        const gIdx = idxZuGruppe.get(eltern[i]);
+        if (gIdx !== undefined) gruppen[gIdx].loecher.push(sortiert[i].pts);
+      }
+    }
+
+    const ueberlapp = modus === "neu" ? 0 : 0.15;
+    const rBasis = modus === "vereinen" ? Math.max(0.1, zylinder.radius - ueberlapp) : modus === "abziehen" ? zylinder.radius + ueberlapp : zylinder.radius;
+    const dickeEff = modus === "vereinen" ? Math.abs(tiefe) + ueberlapp : modus === "abziehen" ? -(Math.abs(tiefe) + ueberlapp) : tiefe;
+
+    const zielEintrag = koerper !== undefined ? this.eintrag(koerper) : null;
+    const [r, gc] = lokalGC();
+    const zwischen: Handle[] = [];
+    try {
+      const ax3 = r(new oc.gp_Ax3(r(new oc.gp_Pnt(zylinder.basis[0], zylinder.basis[1], zylinder.basis[2])), r(new oc.gp_Dir(ez[0], ez[1], ez[2])), r(new oc.gp_Dir(e1[0], e1[1], e1[2]))));
+      const cyl = r(new oc.Geom_CylindricalSurface(ax3, rBasis));
+
+      const drahtAufZylinder = (poly: [number, number][], ccw: boolean): TopoShape => {
+        const a = flaeche2d(poly);
+        const pts = (ccw ? a < 0 : a > 0) ? [...poly].reverse() : poly;
+        const mw = r(new oc.BRepBuilderAPI_MakeWire());
+        for (let i = 0; i < pts.length; i++) {
+          const p0 = pts[i], p1 = pts[(i + 1) % pts.length];
+          const u0 = p0[0] / zylinder.radius, v0 = p0[1];
+          const u1 = p1[0] / zylinder.radius, v1 = p1[1];
+          const du = u1 - u0, dv = v1 - v0;
+          const len = Math.hypot(du, dv);
+          if (len < 1e-7) continue;
+          const l2d = r(new oc.Geom2d_Line(r(new oc.gp_Pnt2d(u0, v0)), r(new oc.gp_Dir2d(du, dv))));
+          const ed = r(r(new oc.BRepBuilderAPI_MakeEdge(l2d, cyl, 0, len)).Edge());
+          oc.BRepLib.BuildCurve3d(ed);
+          mw.Add(ed);
+        }
+        if (!mw.IsDone()) throw fehler("geometrie_fehlgeschlagen", tr("Kontur ließ sich nicht auf den Zylinder projizieren."));
+        return r(mw.Wire());
+      };
+
+      const koerperHandles: Handle[] = [];
+      for (const g of gruppen) {
+        const wAussen = drahtAufZylinder(g.aussen, true);
+        const mf = r(new oc.BRepBuilderAPI_MakeFace(cyl, wAussen, true));
+        for (const loch of g.loecher) mf.Add(drahtAufZylinder(loch, false));
+        if (!mf.IsDone()) throw fehler("geometrie_fehlgeschlagen", tr("Aufgewickelte Zylinderfläche konnte nicht gebildet werden."));
+        const mk = r(new oc.BRepOffsetAPI_MakeThickSolid());
+        mk.MakeThickSolidBySimple(r(mf.Face()), dickeEff);
+        mk.Build(r(new oc.Message_ProgressRange()));
+        if (!mk.IsDone()) throw fehler("geometrie_fehlgeschlagen", tr("Aufgewickelte Kontur konnte nicht verdickt werden."));
+        let roh = mk.Shape();
+        const gProps = r(new oc.GProp_GProps());
+        oc.BRepGProp.VolumeProperties(roh, gProps, false, false, false);
+        let vol = gProps.Mass() as number;
+        if (vol < -1e-6) {
+          const rev = roh.Reversed();
+          loesen(roh);
+          roh = rev;
+          vol = -vol;
+        }
+        if (!(vol > 1e-6)) {
+          loesen(roh);
+          throw fehler("geometrie_fehlgeschlagen", tr("Aufgewickelter Körper hat kein gültiges Volumen."));
+        }
+        const h = this.neu(alsForm(roh));
+        this.eintrag(h).gueltig = true;
+        koerperHandles.push(h);
+      }
+
+      if (modus === "neu" || !zielEintrag) {
+        if (koerperHandles.length === 1) return { koerper: koerperHandles[0], historie: { abbildung: [], erzeugtAus: [] } };
+        zwischen.push(...koerperHandles);
+        const b = this.boolesch("vereinen", this.eintrag(koerperHandles[0]), koerperHandles.slice(1).map((h) => this.eintrag(h)));
+        return { koerper: b.handle, historie: { abbildung: [], erzeugtAus: [] } };
+      }
+
+      zwischen.push(...koerperHandles);
+      const b = this.boolesch(modus, zielEintrag, koerperHandles.map((h) => this.eintrag(h)));
+      return { koerper: b.handle, historie: b.historie };
+    } finally {
+      for (const h of zwischen) this.freigeben(h);
+      gc();
+    }
+  }
+
+  op_blechFlansch({ koerper, kante, laenge, winkel = 90, radius, position = "biegungAussen", breite, freistich }: Anfragen["blechFlansch"]): Ergebnisse["blechFlansch"] {
+    const oc = this.oc;
+    const T = oc.TopAbs_ShapeEnum;
+    if (!Number.isFinite(laenge) || laenge <= 1e-3) throw fehler("ungueltige_eingabe", tr("Schenkellänge muss > 0 sein."));
+    if (!Number.isFinite(winkel) || Math.abs(winkel) < 1 || Math.abs(winkel) > 180)
+      throw fehler("ungueltige_eingabe", tr("Biegewinkel muss zwischen −180° und +180° (ungleich 0°) liegen."));
+    if (radius !== undefined && (!Number.isFinite(radius) || radius < 0.05))
+      throw fehler("ungueltige_eingabe", tr("Biegeradius muss mindestens 0,05 mm betragen."));
+    if (position !== "biegungAussen" && position !== "innen" && position !== "aussen")
+      throw fehler("ungueltige_eingabe", tr("Unbekannte Flansch-Position."));
+
+    const e = this.eintrag(koerper);
+    const kIdx = e.kante.tags.indexOf(kante);
+    if (kIdx < 0) throw fehler("nicht_gefunden", tr`Kante ${kante} existiert im Körper nicht.`);
+
+    const sub3 = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    const add3 = (a: Vec3, b: Vec3): Vec3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+    const mul3 = (a: Vec3, s: number): Vec3 => [a[0] * s, a[1] * s, a[2] * s];
+    const len3 = (a: Vec3) => Math.hypot(a[0], a[1], a[2]);
+    const norm3 = (a: Vec3): Vec3 => { const l = len3(a); return l > 1e-12 ? [a[0] / l, a[1] / l, a[2] / l] : [0, 0, 0]; };
+    const kreuz3 = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+
+    const [r, gc] = lokalGC();
+    const kopie = kopieVon(oc, [e.form.wrapped]);
+    try {
+      const formKopie = kopie.form(e.form.wrapped);
+      const origEdge = e.kante.unter[kIdx];
+      const mappedEdge = r(oc.TopoDS.Edge(kopie.teil(origEdge)));
+      const cad = r(new oc.BRepAdaptor_Curve(mappedEdge));
+      if (cad.GetType() !== oc.GeomAbs_CurveType.GeomAbs_Line)
+        throw fehler("ungueltige_eingabe", tr("Kanten-Flansch erfordert eine gerade Blechkante."));
+      const pA = r(cad.Value(cad.FirstParameter()));
+      const pB = r(cad.Value(cad.LastParameter()));
+      const A: Vec3 = [pA.X(), pA.Y(), pA.Z()];
+      const B: Vec3 = [pB.X(), pB.Y(), pB.Z()];
+      const L = len3(sub3(B, A));
+      if (L <= 1e-3) throw fehler("ungueltige_eingabe", tr("Gewählte Kante ist zu kurz."));
+      const eDir = norm3(sub3(B, A));
+      const M: Vec3 = [(A[0] + B[0]) * 0.5, (A[1] + B[1]) * 0.5, (A[2] + B[2]) * 0.5];
+
+      const hash = (s: TopoShape) => oc.ReplicadShapeHasher.HashCode(s, HASH_MAX) as number;
+      const kHash = hash(mappedEdge);
+
+      interface EbenenF {
+        idx: number;
+        n: Vec3;
+        p: Vec3;
+        mitte: Vec3;
+        flaeche: number;
+        hatKante: boolean;
+      }
+      const ebenen: EbenenF[] = [];
+      for (let i = 0; i < e.flaeche.unter.length; i++) {
+        const origF = e.flaeche.unter[i];
+        const rev = origF.Orientation() === oc.TopAbs_Orientation.TopAbs_REVERSED;
+        const mappedF = kopie.teil(origF);
+        const face = rev ? r(oc.TopoDS.Face(r(mappedF.Reversed()))) : r(oc.TopoDS.Face(mappedF));
+        const ad = r(new oc.BRepAdaptor_Surface(face, true));
+        if (ad.GetType() !== oc.GeomAbs_SurfaceType.GeomAbs_Plane) continue;
+        const pln = r(ad.Plane());
+        const d = r(pln.Axis().Direction());
+        const loc = r(pln.Location());
+        const sgn = rev ? -1 : 1;
+        const n: Vec3 = norm3([d.X() * sgn, d.Y() * sgn, d.Z() * sgn]);
+        const props = r(new oc.GProp_GProps());
+        oc.BRepGProp.SurfaceProperties(face, props, false, false);
+        const cm = r(props.CentreOfMass());
+        let hatKante = false;
+        const exE = explorerHolen(oc, face, T.TopAbs_EDGE);
+        try {
+          for (; exE.More(); exE.Next()) {
+            if (hash(r(exE.Current())) === kHash) { hatKante = true; break; }
+          }
+        } finally {
+          explorerZurueck(oc, exE);
+        }
+        ebenen.push({ idx: i, n, p: [loc.X(), loc.Y(), loc.Z()], mitte: [cm.X(), cm.Y(), cm.Z()], flaeche: props.Mass() as number, hatKante });
+      }
+
+      const nachbarn = ebenen.filter((f) => f.hatKante);
+      if (nachbarn.length < 2) throw fehler("ungueltige_eingabe", tr("Kante muss zwischen zwei ebenen Blechflächen liegen."));
+      nachbarn.sort((a, b) => b.flaeche - a.flaeche);
+      const fMain = nachbarn[0];
+      const fSide = nachbarn[1];
+      const n1 = fMain.n;
+
+      // Auswärtsrichtung t in der Blechebene senkrecht zu eDir
+      let tVec: Vec3 = sub3(fSide.n, mul3(n1, skalar(fSide.n, n1)));
+      if (len3(tVec) < 0.1) tVec = kreuz3(n1, eDir);
+      tVec = norm3(tVec);
+      if (skalar(tVec, sub3(M, fMain.mitte)) < 0) tVec = mul3(tVec, -1);
+
+      // Blechdicke s aus paralleler Gegenfläche zu fMain
+      let dicke = Infinity;
+      for (const f of ebenen) {
+        if (f.idx === fMain.idx) continue;
+        if (skalar(f.n, n1) > -0.999) continue;
+        const ab = skalar(sub3(M, f.p), n1);
+        if (ab > 0.05 && ab < dicke) dicke = ab;
+      }
+      if (!Number.isFinite(dicke) || dicke > 100) {
+        const sCand = fSide.flaeche / Math.max(L, 1e-6);
+        if (sCand > 0.05 && sCand <= 100) dicke = sCand;
+      }
+      if (!Number.isFinite(dicke) || dicke < 0.05 || dicke > 100)
+        throw fehler("ungueltige_eingabe", tr("Blechdicke konnte nicht bestimmt werden."));
+
+      const rInnen = radius ?? dicke;
+      const W = breite !== undefined ? breite : L;
+      if (!Number.isFinite(W) || W <= 1e-3 || W > L + 1e-4)
+        throw fehler("ungueltige_eingabe", tr("Flanschbreite muss zwischen 0 und der Kantenlänge liegen."));
+      const wEff = Math.min(W, L);
+
+      const sigma = winkel >= 0 ? 1 : -1;
+      const alpha = (Math.abs(winkel) * Math.PI) / 180;
+      const tanHalf = Math.tan(Math.min(alpha, 2.35619449) * 0.5);
+      const setback = position === "innen" ? (rInnen + dicke) * tanHalf : 0;
+      const legLen = position === "aussen" ? Math.max(0.1, laenge - (rInnen + dicke) * tanHalf) : laenge;
+      const rel = wEff < L - 1e-3 ? (freistich !== undefined ? Math.max(0, freistich) : dicke) : 0;
+
+      const rechteckFace = (p0: Vec3, p1: Vec3, p2: Vec3, p3: Vec3): TopoShape => {
+        const pts = [p0, p1, p2, p3];
+        const mw = r(new oc.BRepBuilderAPI_MakeWire());
+        for (let i = 0; i < 4; i++) {
+          const a0 = pts[i], a1 = pts[(i + 1) % 4];
+          const ed = r(new oc.BRepBuilderAPI_MakeEdge(r(new oc.gp_Pnt(a0[0], a0[1], a0[2])), r(new oc.gp_Pnt(a1[0], a1[1], a1[2]))));
+          mw.Add(r(ed.Edge()));
+        }
+        const mf = r(new oc.BRepBuilderAPI_MakeFace(r(mw.Wire()), true));
+        return r(mf.Face());
+      };
+
+      const quaderZwischen = (eMin: number, eMax: number, tMin: number, tMax: number, nMin: number, nMax: number): TopoShape => {
+        const pt = (ee: number, tt: number, nn: number): Vec3 => add3(add3(add3(M, mul3(eDir, ee)), mul3(tVec, tt)), mul3(n1, nn));
+        const base = rechteckFace(pt(eMin, tMin, nMin), pt(eMax, tMin, nMin), pt(eMax, tMax, nMin), pt(eMin, tMax, nMin));
+        const v = mul3(n1, nMax - nMin);
+        return r(r(new oc.BRepPrimAPI_MakePrism(base, r(new oc.gp_Vec(v[0], v[1], v[2])), false, true)).Shape());
+      };
+
+      let basis: TopoShape = formKopie;
+      if (setback > 1e-5) {
+        const cutBox = quaderZwischen(-wEff * 0.5 - rel, wEff * 0.5 + rel, -setback, 0.5, -dicke - 0.5, 0.5);
+        const cut = r(new oc.BRepAlgoAPI_Cut(basis, cutBox));
+        cut.Build(r(new oc.Message_ProgressRange()));
+        if (!cut.IsDone()) throw fehler("geometrie_fehlgeschlagen", tr("Blech-Rückschnitt fehlgeschlagen."));
+        basis = r(cut.Shape());
+      }
+      if (rel > 1e-4) {
+        const tiefe = Math.max(setback, rInnen + dicke);
+        const eLim = L * 0.5 + 0.1;
+        const slots: [number, number][] = [
+          [Math.max(-eLim, -wEff * 0.5 - rel), -wEff * 0.5],
+          [wEff * 0.5, Math.min(eLim, wEff * 0.5 + rel)],
+        ];
+        for (const [s0, s1] of slots) {
+          if (s1 - s0 <= 1e-4) continue;
+          const slotBox = quaderZwischen(s0, s1, -tiefe, 0.5, -dicke - 0.5, 0.5);
+          const cut = r(new oc.BRepAlgoAPI_Cut(basis, slotBox));
+          cut.Build(r(new oc.Message_ProgressRange()));
+          if (cut.IsDone()) basis = r(cut.Shape());
+        }
+      }
+
+      const M0 = sub3(M, mul3(tVec, setback));
+      const C = sigma > 0 ? add3(M0, mul3(n1, rInnen)) : sub3(M0, mul3(n1, dicke + rInnen));
+      const u0 = sigma > 0 ? mul3(n1, -1) : n1;
+      const aDir = norm3(mul3(kreuz3(tVec, n1), sigma));
+
+      const profilBei = (u: Vec3): TopoShape => {
+        const pIn0 = add3(add3(C, mul3(u, rInnen)), mul3(eDir, -wEff * 0.5));
+        const pIn1 = add3(add3(C, mul3(u, rInnen)), mul3(eDir, wEff * 0.5));
+        const pOut1 = add3(add3(C, mul3(u, rInnen + dicke)), mul3(eDir, wEff * 0.5));
+        const pOut0 = add3(add3(C, mul3(u, rInnen + dicke)), mul3(eDir, -wEff * 0.5));
+        return rechteckFace(pIn0, pIn1, pOut1, pOut0);
+      };
+
+      const startFace = profilBei(u0);
+      const ax1 = r(new oc.gp_Ax1(r(new oc.gp_Pnt(C[0], C[1], C[2])), r(new oc.gp_Dir(aDir[0], aDir[1], aDir[2]))));
+      const bendSolid = r(r(new oc.BRepPrimAPI_MakeRevol(startFace, ax1, alpha, true)).Shape());
+
+      const ca = Math.cos(alpha), sa = Math.sin(alpha);
+      const u1 = add3(mul3(u0, ca), mul3(tVec, sa));
+      const v1 = add3(mul3(u0, -sa), mul3(tVec, ca));
+      const endFace = profilBei(u1);
+      const legVec = mul3(v1, legLen);
+      const legSolid = r(r(new oc.BRepPrimAPI_MakePrism(endFace, r(new oc.gp_Vec(legVec[0], legVec[1], legVec[2])), false, true)).Shape());
+
+      const fuse1 = r(new oc.BRepAlgoAPI_Fuse(basis, bendSolid));
+      fuse1.Build(r(new oc.Message_ProgressRange()));
+      if (!fuse1.IsDone()) throw fehler("geometrie_fehlgeschlagen", tr("Biegung konnte nicht mit dem Blech vereint werden."));
+      const fuse2 = r(new oc.BRepAlgoAPI_Fuse(r(fuse1.Shape()), legSolid));
+      fuse2.Build(r(new oc.Message_ProgressRange()));
+      if (!fuse2.IsDone()) throw fehler("geometrie_fehlgeschlagen", tr("Flansch-Schenkel konnte nicht vereint werden."));
+
+      const unify = r(new oc.ShapeUpgrade_UnifySameDomain(r(fuse2.Shape()), true, true, false));
+      unify.Build();
+      const vereint = unify.Shape();
+      const gProps = r(new oc.GProp_GProps());
+      oc.BRepGProp.VolumeProperties(vereint, gProps, false, false, false);
+      const vol = gProps.Mass() as number;
+      const pruef = new oc.BRepCheck_Analyzer(vereint, true);
+      const ok = (pruef.IsValid() as boolean) && vol > 1e-6;
+      analyseLeeren(oc, pruef);
+      loesen(pruef);
+      if (!ok) {
+        loesen(vereint);
+        throw fehler("geometrie_fehlgeschlagen", tr("Blech-Flansch ergab keinen gültigen Volumenkörper."));
+      }
+      const h = this.neu(alsForm(vereint));
+      this.eintrag(h).gueltig = true;
+      return { koerper: h, historie: { abbildung: [], erzeugtAus: [] } };
+    } finally {
+      kopie.ende();
+      gc();
+    }
+  }
+
+  op_blechAbwickeln({ koerper, referenzFlaeche, kFaktor = 0.44, alsKoerper = false }: Anfragen["blechAbwickeln"]): Ergebnisse["blechAbwickeln"] {
+    const oc = this.oc;
+    const T = oc.TopAbs_ShapeEnum;
+    if (!Number.isFinite(kFaktor) || kFaktor < 0 || kFaktor > 1)
+      throw fehler("ungueltige_eingabe", tr("K-Faktor muss zwischen 0 und 1 liegen."));
+    const e = this.eintrag(koerper);
+
+    const sub3 = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    const add3 = (a: Vec3, b: Vec3): Vec3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+    const mul3 = (a: Vec3, s: number): Vec3 => [a[0] * s, a[1] * s, a[2] * s];
+    const len3 = (a: Vec3) => Math.hypot(a[0], a[1], a[2]);
+    const norm3 = (a: Vec3): Vec3 => { const l = len3(a); return l > 1e-12 ? [a[0] / l, a[1] / l, a[2] / l] : [0, 0, 0]; };
+    const kreuz3 = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+
+    const [r, gc] = lokalGC();
+    const kopie = kopieVon(oc, [e.form.wrapped]);
+    try {
+      const hash = (s: TopoShape) => oc.ReplicadShapeHasher.HashCode(s, HASH_MAX) as number;
+      interface FInfo {
+        idx: number;
+        tag: Tag;
+        face: TopoShape;
+        rev: boolean;
+        typ: "eben" | "zylinder" | "sonstige";
+        flaeche: number;
+        mitte: Vec3;
+        n?: Vec3;
+        p?: Vec3;
+        xDir?: Vec3;
+        cylP?: Vec3;
+        cylA?: Vec3;
+        cylR?: number;
+        kantenHashes: Set<number>;
+      }
+      interface KInfo {
+        hash: number;
+        edge: TopoShape;
+        gerade: boolean;
+        a: Vec3;
+        b: Vec3;
+        dir: Vec3;
+        mitte: Vec3;
+        flaechen: number[];
+      }
+
+      const flaechen: FInfo[] = [];
+      const kantenMap = new Map<number, KInfo>();
+
+      for (let i = 0; i < e.flaeche.unter.length; i++) {
+        const origF = e.flaeche.unter[i];
+        const rev = origF.Orientation() === oc.TopAbs_Orientation.TopAbs_REVERSED;
+        const mappedF = kopie.teil(origF);
+        const face = rev ? r(oc.TopoDS.Face(r(mappedF.Reversed()))) : r(oc.TopoDS.Face(mappedF));
+        const ad = r(new oc.BRepAdaptor_Surface(face, true));
+        const st = ad.GetType();
+        const props = r(new oc.GProp_GProps());
+        oc.BRepGProp.SurfaceProperties(face, props, false, false);
+        const cm = r(props.CentreOfMass());
+        const fi: FInfo = {
+          idx: i,
+          tag: e.flaeche.tags[i],
+          face,
+          rev,
+          typ: st === oc.GeomAbs_SurfaceType.GeomAbs_Plane ? "eben" : st === oc.GeomAbs_SurfaceType.GeomAbs_Cylinder ? "zylinder" : "sonstige",
+          flaeche: props.Mass() as number,
+          mitte: [cm.X(), cm.Y(), cm.Z()],
+          kantenHashes: new Set<number>(),
+        };
+        if (fi.typ === "eben") {
+          const pln = r(ad.Plane());
+          const d = r(pln.Axis().Direction());
+          const xd = r(pln.XAxis().Direction());
+          const loc = r(pln.Location());
+          const sgn = rev ? -1 : 1;
+          fi.n = norm3([d.X() * sgn, d.Y() * sgn, d.Z() * sgn]);
+          fi.p = [loc.X(), loc.Y(), loc.Z()];
+          fi.xDir = norm3([xd.X(), xd.Y(), xd.Z()]);
+        } else if (fi.typ === "zylinder") {
+          const cyl = r(ad.Cylinder());
+          const ax = r(cyl.Axis());
+          const loc = r(ax.Location());
+          const dir = r(ax.Direction());
+          fi.cylP = [loc.X(), loc.Y(), loc.Z()];
+          fi.cylA = norm3([dir.X(), dir.Y(), dir.Z()]);
+          fi.cylR = cyl.Radius() as number;
+        }
+        const exE = explorerHolen(oc, face, T.TopAbs_EDGE);
+        try {
+          for (; exE.More(); exE.Next()) {
+            const ed = r(oc.TopoDS.Edge(r(exE.Current())));
+            const h = hash(ed);
+            fi.kantenHashes.add(h);
+            let ki = kantenMap.get(h);
+            if (!ki) {
+              const cad = r(new oc.BRepAdaptor_Curve(ed));
+              const gerade = cad.GetType() === oc.GeomAbs_CurveType.GeomAbs_Line;
+              const p0 = r(cad.Value(cad.FirstParameter()));
+              const p1 = r(cad.Value(cad.LastParameter()));
+              const a: Vec3 = [p0.X(), p0.Y(), p0.Z()];
+              const b: Vec3 = [p1.X(), p1.Y(), p1.Z()];
+              ki = {
+                hash: h,
+                edge: ed,
+                gerade,
+                a,
+                b,
+                dir: norm3(sub3(b, a)),
+                mitte: [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5, (a[2] + b[2]) * 0.5],
+                flaechen: [],
+              };
+              kantenMap.set(h, ki);
+            }
+            if (!ki.flaechen.includes(i)) ki.flaechen.push(i);
+          }
+        } finally {
+          explorerZurueck(oc, exE);
+        }
+        flaechen.push(fi);
+      }
+
+      // Gegenflächen-Abstand für jede ebene Fläche bestimmen
+      const gegenAbstand = (f: FInfo): number | null => {
+        if (f.typ !== "eben" || !f.n || !f.p) return null;
+        let best = Infinity;
+        for (const g of flaechen) {
+          if (g.idx === f.idx || g.typ !== "eben" || !g.n || !g.p) continue;
+          if (skalar(f.n, g.n) > -0.999) continue;
+          const d = skalar(sub3(f.mitte, g.p), f.n);
+          if (d <= 0.05 || d > 100) continue;
+          // Grobe Überlappung: Projektionsabstand der Schwerpunkte darf nicht größer als typische Ausdehnung sein
+          const diff = sub3(f.mitte, g.mitte);
+          const inEbene = len3(sub3(diff, mul3(f.n, skalar(diff, f.n))));
+          const maxR = Math.sqrt(Math.max(f.flaeche, g.flaeche)) * 2.5 + 10;
+          if (inEbene > maxR) continue;
+          if (d < best) best = d;
+        }
+        return Number.isFinite(best) ? best : null;
+      };
+
+      let refF: FInfo | undefined;
+      if (referenzFlaeche !== undefined) {
+        refF = flaechen.find((f) => f.tag === referenzFlaeche);
+        if (!refF) throw fehler("nicht_gefunden", tr`Referenzfläche ${referenzFlaeche} existiert nicht.`);
+        if (refF.typ !== "eben") throw fehler("ungueltige_eingabe", tr("Referenzfläche muss eben sein."));
+      } else {
+        let bestArea = -1;
+        let bestNz = -2;
+        for (const f of flaechen) {
+          if (f.typ !== "eben" || !f.n) continue;
+          const d = gegenAbstand(f);
+          if (d === null) continue;
+          const tol = 1e-3 * Math.max(1, bestArea, f.flaeche);
+          if (f.flaeche > bestArea + tol || (Math.abs(f.flaeche - bestArea) <= tol && f.n[2] > bestNz + 1e-6)) {
+            bestArea = f.flaeche;
+            bestNz = f.n[2];
+            refF = f;
+          }
+        }
+      }
+      if (!refF || !refF.n || !refF.xDir) throw fehler("ungueltige_eingabe", tr("Keine geeignete ebene Blechfläche gefunden."));
+      const dicke = gegenAbstand(refF);
+      if (dicke === null) throw fehler("ungueltige_eingabe", tr("Keine parallele Blech-Gegenfläche gefunden."));
+
+      interface Rahmen2D {
+        o3: Vec3;
+        u3: Vec3;
+        v3: Vec3;
+        o2: [number, number];
+        u2: [number, number];
+        v2: [number, number];
+      }
+      const mapP = (fm: Rahmen2D, p: Vec3): [number, number] => {
+        const d = sub3(p, fm.o3);
+        const du = skalar(d, fm.u3), dv = skalar(d, fm.v3);
+        return [fm.o2[0] + du * fm.u2[0] + dv * fm.v2[0], fm.o2[1] + du * fm.u2[1] + dv * fm.v2[1]];
+      };
+
+      const v0_3 = norm3(kreuz3(refF.n, refF.xDir));
+      const u0_3 = norm3(kreuz3(v0_3, refF.n));
+      const besuchtEbene = new Map<number, Rahmen2D>();
+      const besuchtZyl = new Set<number>();
+      besuchtEbene.set(refF.idx, { o3: refF.mitte, u3: u0_3, v3: v0_3, o2: [0, 0], u2: [1, 0], v2: [0, 1] });
+      const warteschlange: number[] = [refF.idx];
+      const biegelinien: Ergebnisse["blechAbwickeln"]["biegelinien"] = [];
+      const biegeStreifen: [number, number][][] = [];
+
+      while (warteschlange.length > 0) {
+        const pIdx = warteschlange.shift()!;
+        const fp = flaechen[pIdx];
+        const fm = besuchtEbene.get(pIdx)!;
+        if (!fp.n) continue;
+
+        for (const eh of fp.kantenHashes) {
+          const e1 = kantenMap.get(eh);
+          if (!e1) continue;
+          // Koplanare Nachbarflächen (z. B. nach Fläche teilen) im selben 2D-Rahmen mitnehmen
+          for (const coIdx of e1.flaechen) {
+            if (coIdx === pIdx || besuchtEbene.has(coIdx)) continue;
+            const fc = flaechen[coIdx];
+            if (fc.typ === "eben" && fc.n && fc.p && fp.p && skalar(fp.n, fc.n) > 0.999 && Math.abs(skalar(sub3(fc.p, fp.p), fp.n)) < 1e-3) {
+              besuchtEbene.set(coIdx, fm);
+              warteschlange.push(coIdx);
+            }
+          }
+          if (!e1.gerade) continue;
+          const zIdx = e1.flaechen.find((fi) => fi !== pIdx && flaechen[fi].typ === "zylinder");
+          if (zIdx === undefined || besuchtZyl.has(zIdx)) continue;
+          const fb = flaechen[zIdx];
+          if (!fb.cylP || !fb.cylA || fb.cylR === undefined) continue;
+          if (Math.abs(skalar(fb.cylA, e1.dir)) < 0.995) continue;
+
+          // Prüfe Biegerichtung (konkav = UP / +1, konvex = DOWN / -1)
+          const uv = oc.BRepTools.UVBounds(fb.face, 0, 0, 0, 0) as { UMin: number; UMax: number; VMin: number; VMax: number };
+          const uMid = (uv.UMin + uv.UMax) * 0.5;
+          const vMid = (uv.VMin + uv.VMax) * 0.5;
+          const adZ = r(new oc.BRepAdaptor_Surface(fb.face, false));
+          const pMid = r(new oc.gp_Pnt());
+          const d1u = r(new oc.gp_Vec());
+          const d1v = r(new oc.gp_Vec());
+          adZ.D1(uMid, vMid, pMid, d1u, d1v);
+          const pm: Vec3 = [pMid.X(), pMid.Y(), pMid.Z()];
+          const nZRaw = kreuz3([d1u.X(), d1u.Y(), d1u.Z()], [d1v.X(), d1v.Y(), d1v.Z()]);
+          const nZ = mul3(norm3(nZRaw), fb.rev ? -1 : 1);
+          const toM = sub3(pm, fb.cylP);
+          const radVec = sub3(toM, mul3(fb.cylA, skalar(toM, fb.cylA)));
+          const konkav = skalar(nZ, radVec) < 0;
+          const vorzeichen = konkav ? 1 : -1;
+          const rInnen = konkav ? fb.cylR : Math.max(0, fb.cylR - dicke);
+          const alpha = Math.abs(uv.UMax - uv.UMin);
+          if (alpha < 1e-3 || alpha > Math.PI + 0.05) continue;
+
+          // Zweite gerade Mantelkante E2 von fb suchen
+          let e2: KInfo | undefined;
+          let nextIdx: number | undefined;
+          for (const zh of fb.kantenHashes) {
+            if (zh === eh) continue;
+            const cand = kantenMap.get(zh);
+            if (!cand || !cand.gerade) continue;
+            if (Math.abs(skalar(fb.cylA, cand.dir)) < 0.995) continue;
+            const nFi = cand.flaechen.find((fi) => fi !== zIdx && flaechen[fi].typ === "eben");
+            if (nFi !== undefined) { e2 = cand; nextIdx = nFi; break; }
+          }
+          if (!e2 || nextIdx === undefined) continue;
+          besuchtZyl.add(zIdx);
+
+          const ba = alpha * (rInnen + kFaktor * dicke);
+          const inGrad = vorzeichen * (alpha * 180) / Math.PI;
+
+          // Richtung der Achse entlang e1 in 3D & 2D
+          const a1_2 = mapP(fm, e1.a);
+          const b1_2 = mapP(fm, e1.b);
+          const d2Raw: [number, number] = [b1_2[0] - a1_2[0], b1_2[1] - a1_2[1]];
+          const d2Len = Math.hypot(d2Raw[0], d2Raw[1]);
+          if (d2Len < 1e-6) continue;
+          const d2: [number, number] = [d2Raw[0] / d2Len, d2Raw[1] / d2Len];
+          const e1AxisDir = norm3(sub3(e1.b, e1.a));
+
+          // Auswärtsrichtung t1 in Ebene fp in Richtung der Biegung fb
+          let t1 = norm3(kreuz3(fp.n, e1AxisDir));
+          if (skalar(t1, sub3(pm, e1.mitte)) < 0) t1 = mul3(t1, -1);
+          const m1_2 = mapP(fm, e1.mitte);
+          const m1Plus_2 = mapP(fm, add3(e1.mitte, t1));
+          const q2Raw: [number, number] = [m1Plus_2[0] - m1_2[0], m1Plus_2[1] - m1_2[1]];
+          const q2Len = Math.hypot(q2Raw[0], q2Raw[1]);
+          const q2: [number, number] = q2Len > 1e-6 ? [q2Raw[0] / q2Len, q2Raw[1] / q2Len] : [-d2[1], d2[0]];
+
+          // Biegelinie in der Mitte des Streifens (BA / 2)
+          const blA: [number, number] = [a1_2[0] + q2[0] * (ba * 0.5), a1_2[1] + q2[1] * (ba * 0.5)];
+          const blB: [number, number] = [b1_2[0] + q2[0] * (ba * 0.5), b1_2[1] + q2[1] * (ba * 0.5)];
+          biegelinien.push({ a: blA, b: blB, winkel: inGrad, radius: rInnen, gestreckteLaenge: ba });
+
+          // Streifen-Polygone mit 1e-3 Überlappung an beiden Kanten für sauberes Fuse
+          const eps = 1e-3;
+          const pS0: [number, number] = [a1_2[0] - q2[0] * eps, a1_2[1] - q2[1] * eps];
+          const pS1: [number, number] = [b1_2[0] - q2[0] * eps, b1_2[1] - q2[1] * eps];
+          const pS2: [number, number] = [b1_2[0] + q2[0] * (ba + eps), b1_2[1] + q2[1] * (ba + eps)];
+          const pS3: [number, number] = [a1_2[0] + q2[0] * (ba + eps), a1_2[1] + q2[1] * (ba + eps)];
+          biegeStreifen.push([pS0, pS1, pS2, pS3]);
+
+          if (!besuchtEbene.has(nextIdx)) {
+            const fn = flaechen[nextIdx];
+            if (!fn.n) continue;
+            const axShift = skalar(sub3(e2.mitte, e1.mitte), e1AxisDir);
+            const o2Next: [number, number] = [
+              m1_2[0] + d2[0] * axShift + q2[0] * ba,
+              m1_2[1] + d2[1] * axShift + q2[1] * ba,
+            ];
+            let t2 = norm3(kreuz3(fn.n, e1AxisDir));
+            if (skalar(t2, sub3(fn.mitte, e2.mitte)) < 0) t2 = mul3(t2, -1);
+            besuchtEbene.set(nextIdx, { o3: e2.mitte, u3: e1AxisDir, v3: t2, o2: o2Next, u2: d2, v2: q2 });
+            warteschlange.push(nextIdx);
+          }
+        }
+      }
+
+      // Hilfsfunktionen: 2D-Wire aus Kanten einer 3D-Fläche extrahieren & verketten
+      const flaeche2d = (pts: readonly [number, number][]): number => {
+        let s = 0;
+        for (let i = 0; i < pts.length; i++) {
+          const p = pts[i], q = pts[(i + 1) % pts.length];
+          s += p[0] * q[1] - q[0] * p[1];
+        }
+        return s * 0.5;
+      };
+
+      const wireZu2D = (wire: TopoShape, proj: (p: Vec3) => [number, number]): [number, number][] => {
+        const segs: [number, number][][] = [];
+        const exE = explorerHolen(oc, wire, T.TopAbs_EDGE);
+        try {
+          for (; exE.More(); exE.Next()) {
+            const ed = r(oc.TopoDS.Edge(r(exE.Current())));
+            const cad = r(new oc.BRepAdaptor_Curve(ed));
+            const t0 = cad.FirstParameter() as number;
+            const t1 = cad.LastParameter() as number;
+            const nSeg = cad.GetType() === oc.GeomAbs_CurveType.GeomAbs_Line ? 1 : 32;
+            const poly: [number, number][] = [];
+            for (let k = 0; k <= nSeg; k++) {
+              const tt = t0 + ((t1 - t0) * k) / nSeg;
+              const p = r(cad.Value(tt));
+              poly.push(proj([p.X(), p.Y(), p.Z()]));
+            }
+            segs.push(poly);
+          }
+        } finally {
+          explorerZurueck(oc, exE);
+        }
+        if (!segs.length) return [];
+        const dist = (a: [number, number], b: [number, number]) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+        const zug: [number, number][] = [...segs.shift()!];
+        while (segs.length) {
+          const ende = zug[zug.length - 1];
+          let bestI = 0, bestD = Infinity, rev = false;
+          for (let i = 0; i < segs.length; i++) {
+            const s = segs[i];
+            const d0 = dist(ende, s[0]);
+            const d1 = dist(ende, s[s.length - 1]);
+            if (d0 < bestD) { bestD = d0; bestI = i; rev = false; }
+            if (d1 < bestD) { bestD = d1; bestI = i; rev = true; }
+          }
+          const next = segs.splice(bestI, 1)[0];
+          if (rev) next.reverse();
+          zug.push(...next.slice(1));
+        }
+        const erg: [number, number][] = [];
+        for (const p of zug) {
+          if (!erg.length || dist(erg[erg.length - 1], p) > 1e-5) erg.push(p);
+        }
+        if (erg.length >= 2 && dist(erg[0], erg[erg.length - 1]) < 1e-4) erg.pop();
+        return erg;
+      };
+
+      const polyZuWireXY = (poly: readonly [number, number][], ccw: boolean): TopoShape => {
+        const pts = [...poly];
+        const a = flaeche2d(pts);
+        if (ccw ? a < 0 : a > 0) pts.reverse();
+        const mw = r(new oc.BRepBuilderAPI_MakeWire());
+        for (let i = 0; i < pts.length; i++) {
+          const p0 = pts[i], p1 = pts[(i + 1) % pts.length];
+          if (Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) < 1e-6) continue;
+          const ed = r(new oc.BRepBuilderAPI_MakeEdge(r(new oc.gp_Pnt(p0[0], p0[1], 0)), r(new oc.gp_Pnt(p1[0], p1[1], 0))));
+          mw.Add(r(ed.Edge()));
+        }
+        return r(mw.Wire());
+      };
+
+      const zVec = r(new oc.gp_Vec(0, 0, dicke));
+      const plattenSolids: TopoShape[] = [];
+
+      for (const [fIdx, fm] of besuchtEbene.entries()) {
+        const fp = flaechen[fIdx];
+        const outer = r(oc.BRepTools.OuterWire(fp.face));
+        const aussen2 = wireZu2D(outer, (p) => mapP(fm, p));
+        if (aussen2.length < 3) continue;
+        const mf = r(new oc.BRepBuilderAPI_MakeFace(polyZuWireXY(aussen2, true), true));
+        const exW = explorerHolen(oc, fp.face, T.TopAbs_WIRE);
+        try {
+          for (; exW.More(); exW.Next()) {
+            const w = r(oc.TopoDS.Wire(r(exW.Current())));
+            if (w.IsSame(outer)) continue;
+            const loch2 = wireZu2D(w, (p) => mapP(fm, p));
+            if (loch2.length >= 3) mf.Add(polyZuWireXY(loch2, false));
+          }
+        } finally {
+          explorerZurueck(oc, exW);
+        }
+        if (mf.IsDone()) {
+          plattenSolids.push(r(r(new oc.BRepPrimAPI_MakePrism(r(mf.Face()), zVec, false, true)).Shape()));
+        }
+      }
+      for (const st of biegeStreifen) {
+        const mf = r(new oc.BRepBuilderAPI_MakeFace(polyZuWireXY(st, true), true));
+        if (mf.IsDone()) {
+          plattenSolids.push(r(r(new oc.BRepPrimAPI_MakePrism(r(mf.Face()), zVec, false, true)).Shape()));
+        }
+      }
+      if (!plattenSolids.length) throw fehler("geometrie_fehlgeschlagen", tr("Blech ließ sich nicht abwickeln."));
+
+      let gesamt: TopoShape = plattenSolids[0];
+      for (let i = 1; i < plattenSolids.length; i++) {
+        const fuse = r(new oc.BRepAlgoAPI_Fuse(gesamt, plattenSolids[i]));
+        fuse.Build(r(new oc.Message_ProgressRange()));
+        if (!fuse.IsDone()) throw fehler("geometrie_fehlgeschlagen", tr("Abwicklungs-Flächen konnten nicht vereint werden."));
+        gesamt = r(fuse.Shape());
+      }
+      const unify = r(new oc.ShapeUpgrade_UnifySameDomain(gesamt, true, true, false));
+      unify.Build();
+      const vereint = unify.Shape();
+
+      // Konturen & Löcher von der oberen Deckfläche (Z ≈ dicke, n ≈ +Z) auslesen
+      const aussen: [number, number][][] = [];
+      const loecher: [number, number][][] = [];
+      const exF = explorerHolen(oc, vereint, T.TopAbs_FACE);
+      try {
+        for (; exF.More(); exF.Next()) {
+          const f = r(oc.TopoDS.Face(r(exF.Current())));
+          const ad = r(new oc.BRepAdaptor_Surface(f, true));
+          if (ad.GetType() !== oc.GeomAbs_SurfaceType.GeomAbs_Plane) continue;
+          const pln = r(ad.Plane());
+          const d = r(pln.Axis().Direction());
+          const rev = f.Orientation() === oc.TopAbs_Orientation.TopAbs_REVERSED;
+          const nz = d.Z() * (rev ? -1 : 1);
+          const loc = r(pln.Location());
+          if (nz < 0.99 || Math.abs(loc.Z() - dicke) > 0.05) continue;
+          const ow = r(oc.BRepTools.OuterWire(f));
+          const op = wireZu2D(ow, (p) => [p[0], p[1]]);
+          if (op.length >= 3) aussen.push(op);
+          const exW = explorerHolen(oc, f, T.TopAbs_WIRE);
+          try {
+            for (; exW.More(); exW.Next()) {
+              const w = r(oc.TopoDS.Wire(r(exW.Current())));
+              if (w.IsSame(ow)) continue;
+              const lp = wireZu2D(w, (p) => [p[0], p[1]]);
+              if (lp.length >= 3) loecher.push(lp);
+            }
+          } finally {
+            explorerZurueck(oc, exW);
+          }
+        }
+      } finally {
+        explorerZurueck(oc, exF);
+      }
+
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      for (const poly of aussen) {
+        for (const [x, y] of poly) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+      const breite = Number.isFinite(minX) ? maxX - minX : 0;
+      const hoehe = Number.isFinite(minY) ? maxY - minY : 0;
+
+      let outHandle: Handle | undefined;
+      if (alsKoerper) {
+        outHandle = this.neu(alsForm(vereint));
+        this.eintrag(outHandle).gueltig = true;
+      } else {
+        loesen(vereint);
+      }
+
+      return {
+        dicke,
+        kFaktor,
+        flaechenAnzahl: besuchtEbene.size + besuchtZyl.size,
+        breite,
+        hoehe,
+        aussen,
+        loecher,
+        biegelinien,
+        ...(outHandle !== undefined && { koerper: outHandle }),
+      };
+    } finally {
+      kopie.ende();
       gc();
     }
   }

@@ -33,18 +33,25 @@ Code identifiers are German. The handbooks are in English; the German originals 
 
 ## What Formwerk can do
 
-- **Direct modelling**: boxes, cylinders & co., extrude, revolve, loft, sweep, split body, push/pull, variable fillet,
-  asymmetric/angle chamfer, draft angle, shell, ribs, modeled 3D ISO threads, holes with standard parts (screws, nuts,
-  heat-set inserts), booleans, arrange, mirror – every change is one undo step, and you type dimensions directly.
+- **Direct modelling & sheet metal**: boxes, cylinders & co., extrude, revolve, loft, sweep, split body, push/pull,
+  variable fillet, asymmetric/angle chamfer, draft angle, shell, ribs, modeled 3D ISO threads, direct face editing &
+  healing (remove holes/fillets, edit fillet radius, split/thicken faces), ellipses, splines, 3D helix, cylindrical wrap,
+  sheet metal flanges & K-factor 1:1 flat-pattern DXF/SVG unfold, booleans, arrange, mirror – every change is one undo
+  step, and you type dimensions directly.
+- **Freeform SubD & 3D sculpting**: Catmull-Clark quad cages with continuous edge crease sharpness, box-modeling tools
+  (extrude, inset, loop cut, bevel, bridge, deformers), six BVH sculpting brushes + smooth with live symmetry, watertight
+  isotropic remesh, QEM simplify, and CAD ↔ Freeform booleans with clearance cutouts.
 - **Sketches & global parameters (`fx`)**: constraints and dimensions held together by a solver; arcs, slots, polygons,
   patterns, mirroring, construction lines, 3D edge projection, trim, corners, curve offset; project-wide variables and
   formulas that recalculate linked sketches, generators and 3D dimensions in one undo step.
-- **Assemblies & kinematics**: linked components and instances, built-in DIN/ISO standard parts (screws, nuts, washers,
-  ball bearings, T-slot profiles), rigid/revolute/slider/cylindrical joints with live motion sliders, and non-destructive
-  exploded views.
-- **2D drawings, materials & BOM**: technical A4/A3 drawings (4 views, section `A–A` with 45° hatching, hidden &
-  explosion lines, dimensions, title block) as vector PDF, SVG and DXF; material catalog with live mass and center of
-  gravity; CSV and Markdown bill of materials.
+- **Assemblies & kinematics**: linked components and instances, built-in DIN/ISO & mechanical standard parts (screws,
+  nuts, washers, heat-set inserts, ball bearings, T-slot profiles & nuts, NEMA steppers, MGN rails, GT2 pulleys),
+  rigid/revolute/slider/cylindrical joints with hole-to-hole alignment, live motion sliders, gear/leadscrew motion links,
+  and non-destructive exploded views.
+- **2D drawings, materials & mass properties**: technical A4/A3 drawings (4 views, section `A–A` with 45° hatching,
+  `Detail Z`, DIN centerlines, BOM table & balloons, ISO fits/tolerances, angular/radius/diameter dimensions, title block)
+  as vector PDF, SVG and DXF; material catalog with live mass, 3D center of gravity and moments of inertia; CSV and
+  Markdown bill of materials.
 - **Generators & plugins**: parametric templates (enclosures, Eurorack panels, knobs, Gridfinity, magnet/bayonet/hinge
   joints, vases, text, stamps, relief, stacking boxes, pegboard, decor, Cosplay mannequin & armor) running sandboxed as
   plugins with replayable recipes.

@@ -24,6 +24,8 @@ export const ANFRAGE_HANDLES: Pfade = {
   flaechenVersetzen: ["koerper"], schale: ["koerper"],
   teilen: ["koerper"], sweep: ["profil", "pfad", "pfadKurven[]"],
   entformen: ["koerper"], projektion2d: ["handles[]"], gewinde: ["koerper"],
+  flaecheEntfernen: ["koerper"], flaecheTeilen: ["koerper"], verdicken: ["koerper"], aufwickeln: ["koerper"],
+  blechFlansch: ["koerper"], blechAbwickeln: ["koerper"],
   einbacken: ["handle"], tessellieren: ["handle"], info: ["handle"], huelle: ["handle"], schreiben: ["handle"],
   messen: ["a.handle", "b.handle"],
   exportieren: ["handles[]"], sichern: ["handles[]"],
@@ -35,6 +37,8 @@ export const ERGEBNIS_HANDLES: Pfade = {
   primitiv: ["koerper"], kurve: ["kurve"], regionen: ["regionen[]"], importieren: ["koerper[]"],
   hochziehen: ["koerper"], boolean: ["koerper"], rundung: ["koerper"], fase: ["koerper"], drehen: ["koerper"],
   flaechenVersetzen: ["koerper"], schale: ["koerper"], loft: ["koerper"], sweep: ["koerper"], teilen: ["koerper[]"], entformen: ["koerper"], gewinde: ["koerper"],
+  flaecheEntfernen: ["koerper"], flaecheTeilen: ["koerper"], verdicken: ["koerper"], aufwickeln: ["koerper"],
+  blechFlansch: ["koerper"], blechAbwickeln: ["koerper"],
   einbacken: ["handle"], lesen: ["handle"],
 };
 

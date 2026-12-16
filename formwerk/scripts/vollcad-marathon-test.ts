@@ -15,7 +15,8 @@ import { exportAnmelden, exportErstellen } from "../src/werkzeuge/export.ts";
 import { formenAnmelden } from "../src/werkzeuge/formen.ts";
 import { weltHuelle } from "../src/werkzeuge/masse.ts";
 import { grundwerkzeugeAnmelden } from "../src/werkzeuge/grundwerkzeuge.ts";
-import { stuecklisteBerechnen, stuecklisteCsv, stuecklisteMarkdown } from "../src/werkzeuge/stueckliste.ts";
+import { blechAbwicklungDateien } from "../src/werkzeuge/blech.ts";
+import { massenEigenschaftenBerechnen, stuecklisteBerechnen, stuecklisteCsv, stuecklisteMarkdown } from "../src/werkzeuge/stueckliste.ts";
 
 const kernArt = process.argv.find((a) => a.startsWith("--kern="))?.split("=")[1] ?? "wasm";
 async function kernLaden(): Promise<KernV2> {
@@ -354,6 +355,287 @@ await test("10/10-Paket: Edelstahl-Normteile mit Masse, 45°-Dreiecksrippe, Gele
   const zeitFaktor = Number(process.env.FORMWERK_ZEITFAKTOR) || 1;
   assert.ok(dauerMs < 15_000 * zeitFaktor, `2D-Zeichnung mit 3D-Gewinde schnell (${dauerMs.toFixed(0)} ms)`);
   assert.ok(new TextDecoder("latin1").decode(zPdf.pdf).startsWith("%PDF-1.4\n"), "Gültiges PDF mit 3D-Gewinde");
+});
+
+await test("8) 2D-Zeichnung v3 (Werkstatt-Profi): Mittellinien, Bohrungs-Ø, eigene Maße, Detail Z, Stückliste & Ballons", async () => {
+  await schlaf(50);
+  // Platte 60×40×10 mit 2 Durchgangsbohrungen Ø6 + zweiter Block daneben (für Stückliste & Ballons)
+  const q1 = (await kern.anfrage("primitiv", { def: { art: "quader", ecke: [0, 0, 0], groesse: [60, 40, 10] } })).koerper;
+  const bohr1 = (await kern.anfrage("primitiv", { def: { art: "zylinder", basis: [15, 20, -2], achse: [0, 0, 1], radius: 3, hoehe: 14 } })).koerper;
+  const bohr2 = (await kern.anfrage("primitiv", { def: { art: "zylinder", basis: [45, 20, -2], achse: [0, 0, 1], radius: 3, hoehe: 14 } })).koerper;
+  const gelocht = (await kern.anfrage("boolean", { art: "abziehen", ziel: q1, werkzeuge: [bohr1, bohr2] })).koerper;
+  const q2 = (await kern.anfrage("primitiv", { def: { art: "quader", ecke: [70, 10, 0], groesse: [15, 15, 20] } })).koerper;
+  await kern.anfrage("freigeben", { handles: [q1, bohr1, bohr2] });
+  const eins = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  const sz = {
+    ...leereSzene(),
+    objekte: new Map<string, SzObjekt>([
+      ["p1", { id: "p1", name: "Grundplatte", art: "koerper", handle: gelocht, platzierung: [...eins], sichtbar: true, gesperrt: false, druckbar: true, flaechenFarben: [] }],
+      ["p2", { id: "p2", name: "Anschlagblock", art: "koerper", handle: q2, platzierung: [...eins], sichtbar: true, gesperrt: false, druckbar: true, flaechenFarben: [] }],
+    ]),
+  };
+
+  // a) 4-Tafel-Zeichnung mit automatischen Mittellinien, Bohrungs-Ø (2× Ø6), eigenen Maßen, Stückliste & Ballons
+  const z1 = await zeichnungErstellen(kern, sz, {
+    blatt: "a4",
+    ansicht: "alle4",
+    stueckliste: true,
+    ballons: true,
+    eigeneMasse: [
+      { art: "abstand", ansicht: "oben", von: [-15, 0], bis: [15, 0], versatz: 8 },
+      { art: "hinweis", ansicht: "oben", punkt: [15, 0], text: "Passung H7" },
+    ],
+  });
+  assert.ok(z1.hatStueckliste, "Stücklisten-Tabelle auf Blatt");
+  assert.ok(z1.ballonsAnzahl >= 2, `Mindestens 2 Positions-Ballons (ist ${z1.ballonsAnzahl})`);
+  assert.ok(z1.bohrungenAnzahl >= 2, `Mindestens 2 erkannte Bohrungen (ist ${z1.bohrungenAnzahl})`);
+  assert.ok(z1.svg.includes('class="mittellinien"'), "SVG enthält Mittellinien");
+  assert.ok(z1.svg.includes("2× Ø6"), "SVG gruppiert die beiden Ø6-Bohrungen als 2× Ø6");
+  assert.ok(z1.svg.includes("Passung H7"), "SVG enthält eigenen Werkstatt-Hinweis");
+  assert.ok(z1.svg.includes('id="stueckliste"'), "SVG enthält Stücklisten-Tabelle");
+  assert.ok(z1.svg.includes('class="ballons"'), "SVG enthält Positions-Ballons");
+  assert.ok(z1.dxf.includes("MITTELLINIE") && z1.dxf.includes("STUECKLISTE") && z1.dxf.includes("CIRCLE"), "DXF enthält Layer MITTELLINIE, STUECKLISTE und CIRCLE");
+  const pdfTxt = new TextDecoder("latin1").decode(z1.pdf);
+  assert.ok(pdfTxt.startsWith("%PDF-1.4\n") && pdfTxt.includes("Passung H7"), "Vektor-PDF enthält Hinweis und ist gültig");
+
+  // b) Detail-Ausschnitt Detail Z (2:1)
+  const zDet = await zeichnungErstellen(kern, sz, {
+    blatt: "a4",
+    ansicht: "alle4",
+    detail: { ansicht: "oben", mitte: [-15, 0], radius: 10, faktor: 2, titel: "Z" },
+  });
+  assert.ok(zDet.hatDetail, "Detail-Ausschnitt aktiv");
+  assert.ok(zDet.svg.includes('class="detail-marke"') && zDet.svg.includes('class="detail-rahmen"'), "SVG enthält Detail-Markierung und Detail-Kreisrahmen");
+  assert.ok(zDet.svg.includes("Detail Z ("), "SVG enthält Detail-Titel mit echtem Maßstab");
+  assert.ok(zDet.dxf.includes("DETAIL"), "DXF enthält Layer DETAIL");
+  await kern.anfrage("freigeben", { handles: [gelocht, q2] });
+});
+
+await test("9) Etappe 9 Baugruppen-Profi (Loch-auf-Loch, Bewegungskopplung) & Normteile 2.0", async () => {
+  await schlaf(50);
+  // a) Loch-auf-Loch-Ausrichtung über flaecheA / flaecheB
+  const eins = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  const pARoh = (await kern.anfrage("primitiv", { def: { art: "quader", ecke: [0, 0, 0], groesse: [30, 30, 10] } })).koerper;
+  const lA = (await kern.anfrage("primitiv", { def: { art: "zylinder", basis: [10, 10, -2], achse: [0, 0, 1], radius: 3, hoehe: 14 } })).koerper;
+  const pA = (await kern.anfrage("boolean", { art: "abziehen", ziel: pARoh, werkzeuge: [lA] })).koerper;
+  const pBRoh = (await kern.anfrage("primitiv", { def: { art: "quader", ecke: [0, 0, 0], groesse: [30, 30, 10] } })).koerper;
+  const lB = (await kern.anfrage("primitiv", { def: { art: "zylinder", basis: [15, 15, -2], achse: [0, 0, 1], radius: 3, hoehe: 14 } })).koerper;
+  const pB = (await kern.anfrage("boolean", { art: "abziehen", ziel: pBRoh, werkzeuge: [lB] })).koerper;
+  await kern.anfrage("freigeben", { handles: [pARoh, lA, pBRoh, lB] });
+
+  const iA = await kern.anfrage("info", { handle: pA });
+  const iB = await kern.anfrage("info", { handle: pB });
+  const zylA = iA.flaechen.find((f) => f.typ === "zylinder")!;
+  const zylB = iB.flaechen.find((f) => f.typ === "zylinder")!;
+  const mBStart = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 60, 30, 25, 1];
+  laden({
+    szene: {
+      ...leereSzene(),
+      objekte: new Map<string, SzObjekt>([
+        ["plA", { id: "plA", name: "Platte A", art: "koerper", handle: pA, platzierung: [...eins], sichtbar: true, gesperrt: false, druckbar: true, flaechenFarben: [] }],
+        ["plB", { id: "plB", name: "Platte B", art: "koerper", handle: pB, platzierung: mBStart, sichtbar: true, gesperrt: false, druckbar: true, flaechenFarben: [] }],
+      ]),
+    },
+    auswahl: LEERE_AUSWAHL,
+  });
+
+  await bedienen("baugruppe.gelenk", {
+    parameter: { art: "dreh", a: "plA", b: "plB", flaecheA: zylA.tag, flaecheB: zylB.tag },
+    quelle: "fern",
+  });
+  const plBNach = zustand.value.szene.objekte.get("plB")!;
+  // Bohrung in B war lokal bei [15, 15, 5]; nach Loch-auf-Loch muss sie in Welt bei [10, 10, 5] liegen
+  const m = plBNach.platzierung;
+  const bxW = m[0] * 15 + m[4] * 15 + m[8] * 5 + m[12];
+  const byW = m[1] * 15 + m[5] * 15 + m[9] * 5 + m[13];
+  const bzW = m[2] * 15 + m[6] * 15 + m[10] * 5 + m[14];
+  assert.ok(Math.hypot(bxW - 10, byW - 10, bzW - 5) < 1e-4, `Loch-auf-Loch ausgerichtet: [${bxW}, ${byW}, ${bzW}] vs [10, 10, 5]`);
+
+  // b) Bewegungskopplung (Zahnrad 1:2 gegenläufig & Spindel 8 mm/360°) + 1-Undo
+  const qC = (await kern.anfrage("primitiv", { def: { art: "quader", ecke: [0, 0, 0], groesse: [10, 10, 10] } })).koerper;
+  const qD = (await kern.anfrage("primitiv", { def: { art: "quader", ecke: [0, 0, 0], groesse: [10, 10, 10] } })).koerper;
+  const mapCD = new Map(zustand.value.szene.objekte);
+  mapCD.set("zC", { id: "zC", name: "Zahnrad 2", art: "koerper", handle: qC, platzierung: [...eins], sichtbar: true, gesperrt: false, druckbar: true, flaechenFarben: [] });
+  mapCD.set("sD", { id: "sD", name: "Schlitten", art: "koerper", handle: qD, platzierung: [...eins], sichtbar: true, gesperrt: false, druckbar: true, flaechenFarben: [] });
+  laden({ szene: { ...zustand.value.szene, objekte: mapCD }, auswahl: LEERE_AUSWAHL });
+
+  const g1 = zustand.value.szene.gelenke![0];
+  await bedienen("baugruppe.gelenk", {
+    parameter: { art: "dreh", a: "plA", b: "zC", ursprungA: [30, 0, 0], achseA: [0, 0, 1], ursprungB: [0, 0, 0], achseB: [0, 0, 1], name: "G2" },
+    quelle: "fern",
+  });
+  await bedienen("baugruppe.gelenk", {
+    parameter: { art: "schiebe", a: "plA", b: "sD", ursprungA: [0, 0, 0], achseA: [1, 0, 0], ursprungB: [0, 0, 0], achseB: [1, 0, 0], kopplung: { quelle: g1.id, faktor: 8 / 360 }, name: "G3" },
+    quelle: "fern",
+  });
+  await bedienen("baugruppe.koppeln", {
+    parameter: { gelenk: "G2", quelle: g1.id, faktor: -0.5 },
+    quelle: "fern",
+  });
+  await bedienen("baugruppe.bewegen", { parameter: { gelenk: g1.id, wert: 90 }, quelle: "fern" });
+  const gListe = zustand.value.szene.gelenke!;
+  assert.equal(gListe.find((x) => x.name === "G2")!.wert, -45, "Zahnrad-Kopplung -0.5 × 90° = -45°");
+  assert.ok(Math.abs(gListe.find((x) => x.name === "G3")!.wert - 2) < 1e-6, "Spindel-Kopplung 90° × 8/360 = 2 mm");
+  assert.ok(Math.abs(zustand.value.szene.objekte.get("sD")!.platzierung[12] - 2) < 1e-6, "Schlitten um 2 mm verschoben");
+  rueckgaengig();
+  assert.equal(zustand.value.szene.gelenke!.find((x) => x.name === "G2")!.wert, 0, "1-Undo setzt gekoppeltes Gelenk zurück");
+
+  // c) Normteile 2.0: alle 5 neuen Arten + Komponenten-Instanzierung + 0 Handle-Leaks
+  laden({ szene: leereSzene(), auswahl: LEERE_AUSWAHL });
+  await schlaf(50);
+  const hStart = (await kern.anfrage("status", {})).handles;
+  await bedienen("normteil.einfuegen", { parameter: { art: "einschmelzmutter", groesse: "M3", position: [0, 0, 0] }, quelle: "fern" });
+  await bedienen("normteil.einfuegen", { parameter: { art: "einschmelzmutter", groesse: "M3", position: [20, 0, 0] }, quelle: "fern" });
+  await bedienen("normteil.einfuegen", { parameter: { art: "nema", groesse: "NEMA17", laenge: 40, position: [60, 0, 0] }, quelle: "fern" });
+  await bedienen("normteil.einfuegen", { parameter: { art: "linearfuehrung", groesse: "MGN12H", laenge: 150, position: [120, 0, 0] }, quelle: "fern" });
+  await bedienen("normteil.einfuegen", { parameter: { art: "gt2_riemenscheibe", groesse: "20T", position: [160, 0, 0] }, quelle: "fern" });
+  await bedienen("normteil.einfuegen", { parameter: { art: "hammermutter", groesse: "2020-M4", position: [200, 0, 0] }, quelle: "fern" });
+
+  const alleObj = [...zustand.value.szene.objekte.values()];
+  const kListe = alleObj.filter((o): o is Extract<SzObjekt, { art: "koerper" }> => o.art === "koerper");
+  const iListe = alleObj.filter((o) => o.art === "instanz");
+  assert.equal(kListe.length, 5, "5 verschiedene Normteil-Körper erzeugt");
+  assert.equal(iListe.length, 1, "Zweite Einschmelzmutter als verknüpfte Instanz erzeugt");
+  const nemaObj = kListe.find((o) => o.name === "NEMA17×40")!;
+  const mgnObj = kListe.find((o) => o.name === "MGN12H×150")!;
+  const gt2Obj = kListe.find((o) => o.name === "GT2 20T")!;
+  const emObj = kListe.find((o) => o.name.startsWith("Heat-Set M3"))!;
+  assert.equal(emObj.werkstoff?.id, "messing", "Einschmelzmutter hat Werkstoff Messing");
+  const iNema = await kern.anfrage("info", { handle: nemaObj.handle });
+  assert.ok(Math.abs(iNema.max[0] - iNema.min[0] - 42.3) < 0.05, "NEMA17 Breite 42,3 mm");
+  const iMgn = await kern.anfrage("info", { handle: mgnObj.handle });
+  assert.ok(Math.abs(iMgn.max[2] - iMgn.min[2] - 13) < 0.05, "MGN12H Gesamthöhe 13 mm");
+  const iGt2 = await kern.anfrage("info", { handle: gt2Obj.handle });
+  assert.ok(iGt2.gueltig && iGt2.volumen > 500, "GT2 20T gültiger Körper");
+
+  const hEnde = (await kern.anfrage("status", {})).handles;
+  assert.equal(hEnde - hStart, 5, `Exakt 5 neue Handles (0 Zwischen-Leaks): ${hEnde - hStart}`);
+});
+
+// 10. Etappe 10: Blech-Profi (Basisblech, Kanten-Flansch 90° + Bohrung, 1:1-Abwicklung mit K-Faktor, 3D-Flachkörper, DXF/SVG, 1-Undo)
+await test("10) Etappe 10 Blech-Profi: Basisblech, Kanten-Flansch, Loch im Schenkel & 1:1-Abwicklung (DXF/SVG + 3D + 1-Undo)", async () => {
+  laden({ szene: leereSzene(), auswahl: LEERE_AUSWAHL });
+  await schlaf(50);
+
+  await bedienen("blech.basis", { parameter: { breite: 80, tiefe: 50, dicke: 2, werkstoff: "alu" }, quelle: "fern" });
+  const blech1 = [...zustand.value.szene.objekte.values()][0] as Extract<SzObjekt, { art: "koerper" }>;
+  assert.ok(blech1 && blech1.werkstoff?.id === "alu", "Basisblech in Alu erstellt");
+
+  const info0 = await kern.anfrage("info", { handle: blech1.handle });
+  const kRechts = info0.kanten.find((e) => e.typ === "linie" && Math.abs(e.mitte[0] - 80) < 1e-3 && Math.abs(e.mitte[2] - 2) < 1e-3 && Math.abs(e.laenge - 50) < 1e-3)!;
+  const kLinks = info0.kanten.find((e) => e.typ === "linie" && Math.abs(e.mitte[0]) < 1e-3 && Math.abs(e.mitte[2] - 2) < 1e-3 && Math.abs(e.laenge - 50) < 1e-3)!;
+  assert.ok(kRechts && kLinks, "Beide gegenüberliegende Blechkanten gefunden");
+
+  // Zwei Kanten-Flansche in 1 Befehl (U-Bügel: 2 × 90°, R=2, Schenkel=20)
+  await bedienen("blech.flansch", {
+    parameter: { koerper: blech1.id, kanten: [kRechts.tag, kLinks.tag], laenge: 20, winkel: 90, radius: 2, position: "biegungAussen" },
+    quelle: "fern",
+  });
+  const uBuegel = zustand.value.szene.objekte.get(blech1.id) as Extract<SzObjekt, { art: "koerper" }>;
+  const infoU = await kern.anfrage("info", { handle: uBuegel.handle });
+  assert.ok(infoU.gueltig && Math.abs(infoU.max[2] - 24) < 0.05, `U-Bügel Höhe=${infoU.max[2]} erwartet 24`);
+
+  // Bohrung Ø 8 mm quer durch den rechten 90°-Schenkel (bei Y=25, Z=14)
+  const bohrer = (await kern.anfrage("primitiv", { def: { art: "zylinder", basis: [75, 25, 14], achse: [1, 0, 0], radius: 4, hoehe: 15 } })).koerper;
+  const gelocht = (await kern.anfrage("boolean", { art: "abziehen", ziel: uBuegel.handle, werkzeuge: [bohrer] })).koerper;
+  await kern.anfrage("freigeben", { handles: [bohrer] });
+  const mapG = new Map(zustand.value.szene.objekte);
+  mapG.set(uBuegel.id, { ...uBuegel, handle: gelocht });
+  laden({ szene: { ...zustand.value.szene, objekte: mapG }, auswahl: { objekte: [uBuegel.id], teile: [] } });
+
+  // 1:1-Abwicklung (K = 0.44) als 3D-Körper + DXF/SVG
+  await bedienen("blech.abwickeln", { parameter: { koerper: uBuegel.id, kFaktor: 0.44, alsKoerper: true, format: "dxf" }, quelle: "fern" });
+  const alle = [...zustand.value.szene.objekte.values()];
+  assert.equal(alle.length, 2, "Original-U-Bügel + abgewickelter 3D-Flachkörper in Szene");
+  const abwErg = await kern.anfrage("blechAbwickeln", { koerper: gelocht, kFaktor: 0.44, alsKoerper: false });
+  const sollBA = (Math.PI / 2) * (2 + 0.44 * 2);
+  const sollLang = 80 + 2 * sollBA + 2 * 20;
+  assert.equal(abwErg.biegelinien.length, 2, "2 Biegelinien am U-Bügel");
+  assert.equal(abwErg.loecher.length, 1, "Bohrung im abgekanteten Schenkel in Abwicklung erhalten");
+  assert.ok(Math.abs(Math.max(abwErg.breite, abwErg.hoehe) - sollLang) < 0.1, `Gestreckte Länge=${Math.max(abwErg.breite, abwErg.hoehe)} vs ${sollLang}`);
+
+  const { dxf, svg } = blechAbwicklungDateien(abwErg, "U-Bügel");
+  assert.ok(dxf.includes("AUSSENKONTUR") && dxf.includes("INNENKONTUR") && dxf.includes("BIEGELINIE_OBEN") && dxf.includes("CIRCLE"), "1:1-DXF enthält Layer & CIRCLE");
+  assert.ok(svg.includes('id="aussenkontur"') && svg.includes('id="innenkontur"') && svg.includes('id="biegelinien"') && svg.includes("mm"), "1:1-SVG enthält Gruppen & Millimeter-Maßstab");
+
+  rueckgaengig();
+  assert.equal(zustand.value.szene.objekte.size, 1, "1-Undo entfernt 3D-Abwicklungskörper wieder");
+});
+
+// 11. Etappe 11: 2D-Zeichnungen v4 (Winkel, Radius + ISO-Passung H7, Allgemeintoleranz, Oberfläche) & Masseneigenschaften/Trägheitsmomente
+await test("11) Etappe 11 2D-Zeichnungen v4 & Masseneigenschaften (Trägheitsmomente + Satz von Steiner)", async () => {
+  laden({ szene: leereSzene(), auswahl: LEERE_AUSWAHL });
+  await schlaf(50);
+
+  // Alu-Quader 10 × 20 × 30 mm (ρ = 2,7 g/cm³ → m = 16,2 g; Ixx = 1755, Iyy = 1350, Izz = 675 g·mm²)
+  const q1 = (await kern.anfrage("primitiv", { def: { art: "quader", ecke: [0, 0, 0], groesse: [10, 20, 30] } })).koerper;
+  const eins = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  const map1 = new Map<string, SzObjekt>();
+  map1.set("q1", {
+    id: "q1",
+    name: "Alu-Block",
+    art: "koerper",
+    handle: q1,
+    platzierung: eins,
+    sichtbar: true,
+    gesperrt: false,
+    druckbar: true,
+    flaechenFarben: [],
+    werkstoff: { id: "alu", dichte: 2.7, name: "Aluminium (6061)" },
+  });
+  laden({ szene: { ...leereSzene(), objekte: map1 }, auswahl: { objekte: ["q1"], teile: [] } });
+
+  const eig1 = await massenEigenschaftenBerechnen(kern, zustand.value.szene, ["q1"]);
+  assert.ok(Math.abs(eig1.volumenMm3 - 6000) < 1e-3, `Volumen=${eig1.volumenMm3}`);
+  assert.ok(Math.abs(eig1.oberflaecheMm2 - 2200) < 1e-2, `Oberfläche=${eig1.oberflaecheMm2}`);
+  assert.ok(eig1.masseG !== null && Math.abs(eig1.masseG - 16.2) < 1e-3, `Masse=${eig1.masseG}`);
+  assert.ok(Math.abs(eig1.schwerpunkt[0] - 5) < 1e-3 && Math.abs(eig1.schwerpunkt[1] - 10) < 1e-3 && Math.abs(eig1.schwerpunkt[2] - 15) < 1e-3);
+  assert.ok(Math.abs(eig1.traegheitGMm2[0] - 1755) < 0.5, `Ixx=${eig1.traegheitGMm2[0]} erwartet 1755`);
+  assert.ok(Math.abs(eig1.traegheitGMm2[1] - 1350) < 0.5, `Iyy=${eig1.traegheitGMm2[1]} erwartet 1350`);
+  assert.ok(Math.abs(eig1.traegheitGMm2[2] - 675) < 0.5, `Izz=${eig1.traegheitGMm2[2]} erwartet 675`);
+
+  // Zweiten identischen Block bei +20 mm in X hinzufügen → Steiner-Anteil für Iyy & Izz: 2 × (16.2 × 10²) = +3240 g·mm²
+  const q2 = (await kern.anfrage("primitiv", { def: { art: "quader", ecke: [0, 0, 0], groesse: [10, 20, 30] } })).koerper;
+  const shiftX = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 20, 0, 0, 1];
+  const map2 = new Map(zustand.value.szene.objekte);
+  map2.set("q2", {
+    id: "q2",
+    name: "Alu-Block 2",
+    art: "koerper",
+    handle: q2,
+    platzierung: shiftX,
+    sichtbar: true,
+    gesperrt: false,
+    druckbar: true,
+    flaechenFarben: [],
+    werkstoff: { id: "alu", dichte: 2.7, name: "Aluminium (6061)" },
+  });
+  laden({ szene: { ...zustand.value.szene, objekte: map2 }, auswahl: LEERE_AUSWAHL });
+  const eig2 = await massenEigenschaftenBerechnen(kern, zustand.value.szene);
+  assert.ok(Math.abs(eig2.schwerpunkt[0] - 15) < 1e-3, `Gesamtschwerpunkt X=${eig2.schwerpunkt[0]} erwartet 15`);
+  assert.ok(Math.abs(eig2.traegheitGMm2[0] - 2 * 1755) < 1.0, `Gesamt-Ixx=${eig2.traegheitGMm2[0]} erwartet 3510`);
+  assert.ok(Math.abs(eig2.traegheitGMm2[1] - (2 * 1350 + 3240)) < 1.0, `Gesamt-Iyy=${eig2.traegheitGMm2[1]} erwartet 5940`);
+  assert.ok(Math.abs(eig2.traegheitGMm2[2] - (2 * 675 + 3240)) < 1.0, `Gesamt-Izz=${eig2.traegheitGMm2[2]} erwartet 4590`);
+
+  // Befehl messen.eigenschaften per Fern ausführen
+  await bedienen("messen.eigenschaften", { parameter: { umfang: "sichtbar" }, quelle: "fern" });
+
+  // 2D-Zeichnung v4: Toleranzen, Winkelmaß, Radius-/Ø-Maß mit H7, Allgemeintoleranz & Oberfläche
+  const z4 = await zeichnungErstellen(kern, zustand.value.szene, {
+    blatt: "a4",
+    ansicht: "vorne",
+    allgemeintoleranz: "ISO 2768-mK",
+    oberflaeche: "Ra 3,2",
+    eigeneMasse: [
+      { art: "abstand", ansicht: "vorne", von: [-15, -15], bis: [15, -15], versatz: -6, toleranz: "±0,1" },
+      { art: "winkel", ansicht: "vorne", scheitel: [0, 0], schenkelA: [10, 0], schenkelB: [7.071, 7.071], radius: 8 },
+      { art: "radius", ansicht: "vorne", mitte: [0, 0], punkt: [5, 0], typ: "D", toleranz: "H7" },
+    ],
+  });
+  assert.ok(z4.svg.includes("ISO 2768-mK") && z4.svg.includes("Ra 3,2"), "Schriftfeld zeigt Allgemeintoleranz & Oberfläche");
+  assert.ok(z4.svg.includes("±0,1") && z4.svg.includes("45°") && z4.svg.includes("Ø10 H7"), "SVG zeigt Abstandstoleranz, Winkel 45° & Passung Ø10 H7");
+  assert.ok(z4.dxf.includes("ISO 2768-mK") && z4.dxf.includes("Ø10 H7") && z4.dxf.includes("45°"), "DXF enthält Toleranzen & Winkel");
+  assert.ok(z4.pdf.length > 1500, "Vektor-PDF v4 erzeugt");
 });
 
 console.log(`\nAlle ${n} Voll-CAD-Marathon-Tests (${kernArt}) bestanden.`);

@@ -6,10 +6,14 @@ What is already in a version is listed in the [CHANGELOG](CHANGELOG.md).
 ## Works today
 
 - Direct modeling on real solids (OpenCascade): extrude, revolve, loft, sweep, split, draft, ribs, 3D ISO threads,
-  variable fillets, asymmetric/angle chamfers, shell, booleans, sketches with constraints and global parameters (`fx`).
-- Assemblies: linked components and instances, DIN/ISO standard parts, kinematic joints and exploded views.
-- Technical 2D drawings (vector PDF, SVG, DXF with 4 views and hatched section `A–A`), material mass/center of gravity
-  and CSV/Markdown bill of materials.
+  variable fillets, asymmetric/angle chamfers, direct face editing & healing, splines/3D helix/cylindrical wrap, sheet
+  metal flanges & 1:1 flat-pattern DXF/SVG unfold, shell, booleans, sketches with constraints and global parameters (`fx`).
+- Freeform & organic 3D modeling: Catmull-Clark SubD cages with edge creases, 6 BVH sculpting brushes, isotropic
+  remeshing, QEM decimation and watertight CAD ↔ Freeform booleans.
+- Assemblies: linked components and instances, DIN/ISO & mechanical standard parts, kinematic joints, motion links and
+  exploded views.
+- Technical 2D drawings (vector PDF, SVG, DXF with 4 views, hatched section `A–A`, `Detail Z`, BOM balloons and ISO
+  fits/tolerances), material mass, 3D center of gravity, moments of inertia and CSV/Markdown bill of materials.
 - Parametric generators as plugins (enclosures, Gridfinity, stacking boxes, pegboard, decor, Cosplay, vase, knob …).
 - Mesh workshop: check STL files, thicken open shells, split them, STL → body.
 - Import and export: 3MF (also as the project format), STL, STEP, OBJ, DXF, SVG, PDF and more.

@@ -32,6 +32,38 @@ Further manuals: [Plugins](../docs/plugin-guide.md) and [Remote control: termina
 | A · X (sketch) | Arc (a switches 3-point / center / tangent) · Trim (scissors, sketch mode only) – see “New in 0.9 (Part 1)” |
 | Shift+M · B/C/O (sketch) | Dimension – in a sketch the sketch dimension, otherwise the body dimension · in sketch mode: round / chamfer corner, curve offset – see “New in 0.9 (Part 2)” |
 
+### New in 1.6 – Freeform & organic 3D modeling
+
+- **SubD Control Cages & Box Modeling:** Quad primitives (`freiform.grundform`: quad sphere, box, cylinder, torus, armor shell, skull blank) with exact Catmull-Clark subdivision (levels 0–4) and continuous **edge crease sharpness (0–100 %)** (`freiform.schaerfe`) for smooth transitions and crisp ridges. Includes extrude (`freiform.extrudieren`), inset (`freiform.innenversatz`), loop cut (`freiform.schleife`), edge bevel (`freiform.fase`), bridge/tunnel (`freiform.bruecke`), proportional editing plus bend/taper/twist (`freiform.verformen`).
+- **3D Sculpting Brushes & Remeshing:** Six BVH-accelerated sculpting brushes (`freiform.pinsel`: Grab, Snake Hook, Clay Strips, Crease, Flatten, Inflate) plus Smooth (hold `Shift`, invert with `Ctrl`), live X/Y/Z symmetry, 3D brush cursor ring, compact delta undo steps, watertight isotropic **Remesh** (`freiform.neuVernetzen`) and shape-preserving **QEM Simplify** (`freiform.vereinfachen`).
+- **CAD ↔ Freeform Bridge & Remote Scripting:** Convert any CAD solid into an editable freeform mesh (`freiform.ausKoerper`), thicken shells (`freiform.verdicken`) and run watertight booleans (`freiform.boolesch`: union, subtract, intersect, including clearance cutouts `spielraumMm`) between freeform and CAD bodies. All 17 `freiform.*` commands work headlessly via `befehl.ausfuehren`, `stapel.ausfuehren` and MCP help topic `freiform`.
+
+### New in 1.5 – Full-CAD completion: sheet metal, direct editing, freeform, workshop drawings & motion links
+
+- **Sheet Metal:** **Base Flange** (`blech.basis`) with metal material presets, **Edge Flange** (`blech.flansch`) with
+  exact bend radius, angle (`−180°…+180°`), flange position (`biegungAussen`/`innen`/`aussen`), partial width and bend
+  reliefs, plus analytical **1:1 Unfold / Flat Pattern** (`blech.abwickeln`) using K-factor into a 3D flat solid and
+  1:1 multi-layer DXF (`AUSSENKONTUR`, `INNENKONTUR` with `CIRCLE`, `BIEGELINIE_OBEN`/`UNTEN`) & millimeter SVG –
+  preserving holes drilled through bent flanges.
+- **Direct Editing & Surface Tools:** Remove and heal holes, pockets, fillets and chamfers (`bearbeiten.flaecheEntfernen`),
+  edit existing fillet radii or chamfer widths directly (`bearbeiten.rundungAendern`), split faces along a plane without
+  splitting the solid (`bearbeiten.flaecheTeilen`), and thicken planar or curved faces/shells (`bearbeiten.verdicken`).
+- **Freeform Curves & Cylindrical Wrap:** Exact 2D **Ellipse** (`kurven.ellipse`), open and closed **Splines**
+  (`kurven.spline`), **3D Helix** (`kurven.helix`) as a sweep path, and **Wrap onto Cylinder** (`koerper.aufwickeln`) to
+  emboss or engrave text and 2D contours (including inner holes) onto cylindrical surfaces.
+- **Assembly Pro & Mechanical Standard Parts 2.0:** Hole-to-hole and face-to-face alignment in `baugruppe.gelenk`,
+  cycle-safe **Motion Links** (`baugruppe.koppeln`) for gear and leadscrew ratios, and 5 new mechanical standard parts
+  in `normteil.einfuegen` (M2–M6 heat-set inserts, NEMA14/17/23 stepper motors, MGN9H–15H linear rails, GT2 16T–60T
+  pulleys, and 2020–4040 T-slot nuts).
+- **Technical 2D Drawings v4 & Mass Properties:** Automatic DIN ISO 128 centerlines, grouped hole callouts, `Detail Z`
+  views, DIN BOM table with item balloons, custom distance/angular/radius/diameter dimensions with ISO fits & tolerances
+  (e.g. `H7`, `±0,1`), plus general tolerance and surface finish in the title block (SVG, DXF & vector PDF). **Mass
+  Properties** (`messen.eigenschaften`) computes volume, surface area, mass, 3D center of mass and moments of inertia
+  (`Ixx`, `Iyy`, `Izz`) across full assemblies using the parallel-axis theorem.
+- **Full-CAD UI Integration:** All new tools are directly accessible in the ribbon/toolbars of `Werkstatt`, `Werkbank`,
+  and `Klassisch` (`Sheet Metal`, `Direct Editing`, `Assembly`, `Standard Parts`, `Measure`), while `Guided` stays clean
+  and beginner-friendly.
+
 ### New in 1.4 – Full CAD, assemblies and cosplay
 
 - **3D modeling tools:** **Revolve** (`koerper.drehen`), **Loft** (`koerper.loft`), **Sweep** (`koerper.sweep`),

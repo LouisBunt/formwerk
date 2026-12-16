@@ -3,6 +3,17 @@
 One short entry per version. The detailed descriptions are in [formwerk/MANUAL.md](formwerk/MANUAL.md), for each
 version under "New in …". Ready-made packages: [Releases](https://github.com/LouisBunt/formwerk/releases).
 
+## 1.6.0
+
+Focus: **freeform & organic 3D modeling**, **sheet metal & 1:1 flat patterns**, **direct editing**, **2D workshop drawings v4** and **motion-coupled assemblies**.
+In detail: [New in 1.6](formwerk/MANUAL.md#new-in-16--freeform--organic-3d-modeling) and [New in 1.5](formwerk/MANUAL.md#new-in-15--full-cad-completion-sheet-metal-direct-editing-freeform-workshop-drawings--motion-links).
+
+- **Freeform SubD & 3D sculpting:** Catmull-Clark quad cages (levels 0–4) with continuous edge crease sharpness (0–100 %), extrude, inset, loop cut, bevel, bridge, proportional editing and bend/taper/twist deformers; six BVH-accelerated sculpting brushes plus smooth, live symmetry, compact delta undo, isotropic remeshing, QEM decimation and watertight CAD ↔ Freeform booleans with clearance cutouts (`spielraumMm`).
+- **Sheet metal & 1:1 unfold:** Base flange, edge flanges with bend radius/angle/reliefs, and analytical K-factor 1:1 flat patterns as 3D solids and multi-layer DXF (`AUSSENKONTUR`, `INNENKONTUR`, `BIEGELINIE_OBEN`/`UNTEN`) & millimeter SVG.
+- **Direct editing & freeform curves:** Remove & heal holes/fillets/chamfers, edit existing fillet/chamfer radii directly, split faces along a plane, thicken faces/shells, exact 2D ellipses, open/closed splines, 3D helix paths and cylindrical wrap embossing/engraving.
+- **2D drawings v4 & mass properties:** DIN centerlines, grouped hole callouts, `Detail Z` views, DIN BOM table with item balloons, angular/radius/diameter dimensions with ISO fits & tolerances, general tolerance and surface finish in the title block (PDF/SVG/DXF), plus assembly mass properties & moments of inertia (`Ixx`, `Iyy`, `Izz`).
+- **Assemblies & standard parts 2.0:** Hole-to-hole/face-to-face alignment, cycle-safe gear/leadscrew motion links, and 5 new standard part families (M2–M6 heat-set inserts, NEMA stepper motors, MGN linear rails, GT2 pulleys and T-slot nuts).
+
 ## 1.4.0
 
 Focus: **full CAD**, **assemblies & drawings** and **cosplay**.

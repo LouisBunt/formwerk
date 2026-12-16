@@ -12,8 +12,9 @@ import { gebiet, tr } from "../sprache/sprache.ts";
 import { instanzBlaetter } from "../szene/komponenten.ts";
 import type { Szene, SzObjekt } from "../szene/szene.ts";
 import { weltHuelle } from "../werkzeuge/masse.ts";
-import { matMal, verschiebung } from "../werkzeuge/mathe.ts";
-import { erzeugePdfZeichnung, type PdfLinie, type PdfRechteck, type PdfText } from "./pdf.ts";
+import { anwenden, matMal, richtungAnwenden, verschiebung } from "../werkzeuge/mathe.ts";
+import { stuecklisteBerechnen, type StuecklistenPosition } from "../werkzeuge/stueckliste.ts";
+import { erzeugePdfZeichnung, type PdfKreis, type PdfLinie, type PdfRechteck, type PdfText } from "./pdf.ts";
 
 export const ZEICHNUNG_ID = "datei.zeichnung";
 
@@ -22,14 +23,36 @@ export type ZeichnungAnsicht = "alle4" | "vorne" | "oben" | "rechts" | "iso";
 export type ZeichnungFormat = "svg" | "dxf" | "pdf";
 export type ZeichnungSchnitt = "x" | "y" | "z";
 
+export type ZeichnungMass =
+  | { art: "abstand"; ansicht: "vorne" | "oben" | "rechts"; von: [number, number]; bis: [number, number]; versatz?: number; text?: string; toleranz?: string }
+  | { art: "hinweis"; ansicht: "vorne" | "oben" | "rechts"; punkt: [number, number]; text: string; ziel?: [number, number] }
+  | { art: "winkel"; ansicht: "vorne" | "oben" | "rechts"; scheitel: [number, number]; schenkelA: [number, number]; schenkelB: [number, number]; radius?: number; text?: string; toleranz?: string }
+  | { art: "radius"; ansicht: "vorne" | "oben" | "rechts"; mitte: [number, number]; punkt: [number, number]; typ?: "R" | "D"; text?: string; toleranz?: string };
+
+export interface ZeichnungDetail {
+  ansicht?: "vorne" | "oben" | "rechts";
+  mitte: [number, number];
+  radius: number;
+  faktor?: number;
+  titel?: string;
+}
+
 export interface ZeichnungOptionen {
   blatt?: ZeichnungBlatt;
   ansicht?: ZeichnungAnsicht;
   verdeckt?: boolean;
   masse?: boolean;
+  mittellinien?: boolean;
+  bohrungen?: boolean;
+  stueckliste?: boolean;
+  ballons?: boolean;
+  eigeneMasse?: readonly ZeichnungMass[];
+  detail?: ZeichnungDetail | null;
   vereinfachen?: boolean;
   schnitt?: ZeichnungSchnitt | null;
   schnittPos?: number;
+  allgemeintoleranz?: string;
+  oberflaeche?: string;
   titel?: string;
   ziele?: readonly string[];
   signal?: AbortSignal;
@@ -40,6 +63,10 @@ export interface ZeichnungErgebnis {
   dxf: string;
   pdf: Uint8Array;
   hatSchnitt: boolean;
+  hatDetail: boolean;
+  hatStueckliste: boolean;
+  bohrungenAnzahl: number;
+  ballonsAnzahl: number;
   blattMm: [number, number];
   massstab: number;
   massstabText: string;
@@ -62,15 +89,63 @@ const NORM_MASSSTAEBE: readonly [number, string][] = [
 ];
 
 interface AnsichtDaten {
-  id: "vorne" | "oben" | "rechts" | "iso" | "schnitt";
+  id: "vorne" | "oben" | "rechts" | "iso" | "schnitt" | "detail";
   titel: string;
   sichtbar: [number, number][][];
   verdeckt: [number, number][][];
   schraffur?: [number, number][][];
+  detailKreis?: { cx: number; cy: number; r: number; faktor: number };
   minX: number;
   maxX: number;
   minY: number;
   maxY: number;
+}
+
+interface ZylinderMerkmal {
+  punkt: Vec3;
+  achse: Vec3;
+  radius: number;
+  laenge: number;
+  bohrung: boolean;
+}
+
+// Exaktes analytisches Clipping einer Polylinie auf einen Kreis (cx, cy, r) für Detail-Ausschnitte
+function clipPolylinieAufKreis(pts: readonly [number, number][], cx: number, cy: number, r: number): [number, number][][] {
+  const erg: [number, number][][] = [];
+  const r2Val = r * r;
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const [x1, y1] = pts[i], [x2, y2] = pts[i + 1];
+    const dx = x2 - x1, dy = y2 - y1;
+    const fx = x1 - cx, fy = y1 - cy;
+    const a = dx * dx + dy * dy;
+    if (a < 1e-12) continue;
+    const b = 2 * (fx * dx + fy * dy);
+    const c = fx * fx + fy * fy - r2Val;
+    const disc = b * b - 4 * a * c;
+    if (disc < 0) continue;
+    const sq = Math.sqrt(disc);
+    const t0 = Math.max(0, (-b - sq) / (2 * a));
+    const t1 = Math.min(1, (-b + sq) / (2 * a));
+    if (t1 - t0 > 1e-6) {
+      erg.push([
+        [x1 + t0 * dx, y1 + t0 * dy],
+        [x1 + t1 * dx, y1 + t1 * dy],
+      ]);
+    }
+  }
+  return erg;
+}
+
+function ansichtBasis(richtung: Vec3, oben: Vec3): { r: Vec3; u: Vec3; n: Vec3 } {
+  const nl = Math.hypot(...richtung) || 1;
+  const n: Vec3 = [richtung[0] / nl, richtung[1] / nl, richtung[2] / nl];
+  const rx = oben[1] * n[2] - oben[2] * n[1];
+  const ry = oben[2] * n[0] - oben[0] * n[2];
+  const rz = oben[0] * n[1] - oben[1] * n[0];
+  const rl = Math.hypot(rx, ry, rz) || 1;
+  const r: Vec3 = [rx / rl, ry / rl, rz / rl];
+  const u: Vec3 = [n[1] * r[2] - n[2] * r[1], n[2] * r[0] - n[0] * r[2], n[0] * r[1] - n[1] * r[0]];
+  return { r, u, n };
 }
 
 const SCHNITT_DEF: Record<ZeichnungSchnitt, { normale: Vec3; oben: Vec3; achseIdx: 0 | 1 | 2 }> = {
@@ -248,6 +323,8 @@ export async function zeichnungErstellen(kern: KernV2, szene: Szene, o: Zeichnun
   const ansichtWahl = o.ansicht ?? "alle4";
   const mitVerdeckt = o.verdeckt !== false;
   const mitMasse = o.masse !== false;
+  const mitMittellinien = o.mittellinien !== false;
+  const mitBohrungen = o.bohrungen !== false;
   const mitVereinfachung = o.vereinfachen !== false;
   const [W, H] = BLATT_MM[blatt];
 
@@ -255,27 +332,31 @@ export async function zeichnungErstellen(kern: KernV2, szene: Szene, o: Zeichnun
     ? o.ziele.map((id) => szene.objekte.get(id)).filter((x): x is SzObjekt => !!x)
     : [...szene.objekte.values()].filter((x) => x.sichtbar);
 
-  const koerper: { handle: Handle; platzierung: Matrix4; name: string; werkstoffName?: string; dichte?: number }[] = [];
+  const koerper: { id: string; handle: Handle; platzierung: Matrix4; name: string; werkstoffName?: string; dichte?: number; schwerpunktWelt?: Vec3 }[] = [];
   for (const obj of quelleListe) {
     if (obj.art === "koerper") {
-      koerper.push({ handle: obj.handle, platzierung: obj.platzierung, name: obj.name, werkstoffName: obj.werkstoff?.name, dichte: obj.werkstoff?.dichte });
+      koerper.push({ id: obj.id, handle: obj.handle, platzierung: obj.platzierung, name: obj.name, werkstoffName: obj.werkstoff?.name, dichte: obj.werkstoff?.dichte });
     } else if (obj.art === "instanz") {
       for (const b of instanzBlaetter(szene, obj)) {
         if (b.objekt.art === "koerper") {
-          koerper.push({ handle: b.objekt.handle, platzierung: b.platzierung, name: b.objekt.name, werkstoffName: b.werkstoff?.name, dichte: b.werkstoff?.dichte });
+          koerper.push({ id: b.objekt.id, handle: b.objekt.handle, platzierung: b.platzierung, name: b.objekt.name, werkstoffName: b.werkstoff?.name, dichte: b.werkstoff?.dichte });
         }
       }
     }
   }
   if (!koerper.length) throw fehler(tr("Für eine 2D-Zeichnung wird mindestens ein sichtbarer Körper benötigt"));
 
-  // Gesamthülle + Masse aus den echten Körpern berechnen; für 2D-HLR komplexe Gewinde optional vereinfachen
+  const mitStueckliste = o.stueckliste ?? koerper.length > 1;
+  const mitBallons = o.ballons ?? mitStueckliste;
+
+  // Gesamthülle, Masse, Zylinder-Merkmale (Bohrungen/Achsen) & Schwerpunkte aus den echten Körpern sammeln
   const min: Vec3 = [Infinity, Infinity, Infinity], max: Vec3 = [-Infinity, -Infinity, -Infinity];
   let masseG = 0;
   let hatMasse = false;
   const werkstoffe = new Set<string>();
   const ersatzHandles: Handle[] = [];
   const projHandles: Handle[] = [];
+  const zylinderMerkmale: ZylinderMerkmal[] = [];
   try {
     for (const x of koerper) {
       const info = await kern.anfrage("info", { handle: x.handle }, { signal: o.signal });
@@ -283,6 +364,34 @@ export async function zeichnungErstellen(kern: KernV2, szene: Szene, o: Zeichnun
       for (let i = 0; i < 3; i++) {
         if (h.min[i] < min[i]) min[i] = h.min[i];
         if (h.max[i] > max[i]) max[i] = h.max[i];
+      }
+      x.schwerpunktWelt = [(h.min[0] + h.max[0]) / 2, (h.min[1] + h.max[1]) / 2, (h.min[2] + h.max[2]) / 2];
+      const skala = Math.cbrt(detAbs(x.platzierung)) || 1;
+      const diagK = Math.hypot(h.max[0] - h.min[0], h.max[1] - h.min[1], h.max[2] - h.min[2]) || 10;
+      for (const f of info.flaechen) {
+        if (f.typ !== "zylinder" || !f.achse || !(f.achse.radius > 0.15)) continue;
+        const rW = f.achse.radius * skala;
+        const pW = anwenden(x.platzierung, f.mitte);
+        const dRoh = richtungAnwenden(x.platzierung, f.achse.richtung);
+        const dl = Math.hypot(dRoh[0], dRoh[1], dRoh[2]);
+        if (!(dl > 1e-6)) continue;
+        const dirW: Vec3 = [dRoh[0] / dl, dRoh[1] / dl, dRoh[2] / dl];
+        // Exakte Achsposition: Projektion von f.mitte auf die Welt-Zylinderachse
+        const a0 = anwenden(x.platzierung, f.achse.punkt);
+        const t = (pW[0] - a0[0]) * dirW[0] + (pW[1] - a0[1]) * dirW[1] + (pW[2] - a0[2]) * dirW[2];
+        const aMitte: Vec3 = [a0[0] + t * dirW[0], a0[1] + t * dirW[1], a0[2] + t * dirW[2]];
+        const flaecheW = f.flaeche * skala * skala;
+        const laenge = Math.max(1, Math.min(diagK, flaecheW / (2 * Math.PI * rW)));
+        // Nur Vollzylinder / signifikante Bögen (> 25 % Umfang) als Bohrung/Achse führen (keine kleinen Eckrundungen)
+        if (flaecheW < 0.25 * 2 * Math.PI * rW * Math.min(laenge, 1)) continue;
+        const doppelt = zylinderMerkmale.some(
+          (z) =>
+            Math.abs(z.radius - rW) < 0.08 &&
+            Math.hypot(z.punkt[0] - aMitte[0], z.punkt[1] - aMitte[1], z.punkt[2] - aMitte[2]) < 0.2,
+        );
+        if (!doppelt) {
+          zylinderMerkmale.push({ punkt: aMitte, achse: dirW, radius: rW, laenge, bohrung: f.achse.bohrung === true });
+        }
       }
       if (x.werkstoffName) werkstoffe.add(x.werkstoffName);
       if (x.dichte && info.volumen > 0) {
@@ -447,16 +556,66 @@ export async function zeichnungErstellen(kern: KernV2, szene: Szene, o: Zeichnun
     else ansichten[0] = schnittAnsicht;
   }
 
-  // Blatt-Layout (Rahmen 10 mm, Schriftfeld unten rechts 110 × 28 mm)
+  // Optionaler Detail-Ausschnitt (Detail Z, analytisches Kreis-Clipping)
+  let hatDetail = false;
+  let detailQuelleId: "vorne" | "oben" | "rechts" | null = null;
+  let detailKreisQuell: { cx: number; cy: number; r: number; label: string } | null = null;
+  let detailAnsicht: AnsichtDaten | null = null;
+  if (o.detail && o.detail.radius > 0.2) {
+    const qId = o.detail.ansicht ?? (ansichten.find((a) => a.id === "vorne" || a.id === "oben" || a.id === "rechts")?.id as "vorne" | "oben" | "rechts" | undefined) ?? "vorne";
+    const quell = ansichten.find((a) => a.id === qId);
+    if (quell) {
+      const [dcx, dcy] = o.detail.mitte;
+      const dr = o.detail.radius;
+      const faktor = Math.max(1.2, Math.min(10, o.detail.faktor ?? 2));
+      const label = (o.detail.titel?.trim() || "Z").slice(0, 6);
+      const dSichtbar: [number, number][][] = [];
+      const dVerdeckt: [number, number][][] = [];
+      for (const poly of quell.sichtbar) dSichtbar.push(...clipPolylinieAufKreis(poly, dcx, dcy, dr));
+      for (const poly of quell.verdeckt) dVerdeckt.push(...clipPolylinieAufKreis(poly, dcx, dcy, dr));
+      detailQuelleId = qId;
+      detailKreisQuell = { cx: dcx, cy: dcy, r: dr, label };
+      detailAnsicht = {
+        id: "detail",
+        titel: label,
+        sichtbar: dSichtbar,
+        verdeckt: dVerdeckt,
+        detailKreis: { cx: dcx, cy: dcy, r: dr, faktor },
+        minX: dcx - dr,
+        maxX: dcx + dr,
+        minY: dcy - dr,
+        maxY: dcy + dr,
+      };
+      hatDetail = true;
+      if (ansichten.length === 4 && !schnittAnsicht) ansichten[3] = detailAnsicht;
+      else ansichten.push(detailAnsicht);
+    }
+  }
+
+  // Optionale Stückliste für Tabelle & Positions-Ballons
+  let bomPositionen: StuecklistenPosition[] = [];
+  let hatStueckliste = false;
+  if (mitStueckliste) {
+    const bericht = await stuecklisteBerechnen(kern, szene, o.ziele, o.signal);
+    bomPositionen = bericht.positionen;
+    hatStueckliste = bomPositionen.length > 0;
+  }
+
+  // Blatt-Layout (Rahmen 10 mm, Schriftfeld unten rechts 110 × 28 mm + reservierter Platz für Stückliste)
   const rand = 10;
   const sfW = 110, sfH = 28;
+  const bomZeilenAnz = hatStueckliste ? Math.min(bomPositionen.length, 10) + (bomPositionen.length > 10 ? 1 : 0) : 0;
+  const bomH = hatStueckliste ? 6 + bomZeilenAnz * 5.2 : 0;
   const nutzW = W - 2 * rand - 24;
-  const nutzH = H - 2 * rand - sfH - 22;
-  const feldW = ansichtIds.length === 4 ? nutzW / 2 : nutzW;
-  const feldH = ansichtIds.length === 4 ? nutzH / 2 : nutzH;
+  const nutzH = Math.max(48, H - 2 * rand - sfH - (hatStueckliste ? Math.min(bomH + 4, H * 0.35) : 0) - 22);
+  const spaltenAnz = ansichten.length >= 5 ? 3 : ansichten.length >= 2 ? 2 : 1;
+  const zeilenAnz = ansichten.length >= 4 ? 2 : 1;
+  const feldW = nutzW / spaltenAnz;
+  const feldH = nutzH / zeilenAnz;
 
   let maxSpanX = 1, maxSpanY = 1;
   for (const a of ansichten) {
+    if (a.id === "detail") continue;
     maxSpanX = Math.max(maxSpanX, a.maxX - a.minX);
     maxSpanY = Math.max(maxSpanY, a.maxY - a.minY);
   }
@@ -470,20 +629,42 @@ export async function zeichnungErstellen(kern: KernV2, szene: Szene, o: Zeichnun
     }
   }
 
+  // Echten gerenderten Detail-Maßstab im Titel setzen (nach Blatt-Maßstab & Zellengröße)
+  if (detailAnsicht?.detailKreis) {
+    const dk = detailAnsicht.detailKreis;
+    const effM = Math.min(massstab * dk.faktor, (Math.min(feldW, feldH) * 0.36) / Math.max(0.5, dk.r));
+    const mStr = effM >= 1 ? `${fmtMm(effM)}:1` : `1:${fmtMm(1 / effM)}`;
+    detailAnsicht.titel = tr`Detail ${detailAnsicht.titel} (${mStr})`;
+  }
+
   // Mittelpunkt je Ansicht auf dem Blatt (Blatt-Koordinaten: Ursprung oben links für SVG, Y nach oben für DXF)
   const zellen: { a: AnsichtDaten; cx: number; cy: number }[] =
-    ansichten.length === 4
+    ansichten.length === 5
       ? [
-          { a: ansichten[0], cx: rand + 12 + feldW * 0.5, cy: rand + 10 + feldH * 0.5 }, // Vorne (oben links)
-          { a: ansichten[2], cx: rand + 12 + feldW * 1.5, cy: rand + 10 + feldH * 0.5 }, // Rechts (oben rechts)
-          { a: ansichten[1], cx: rand + 12 + feldW * 0.5, cy: rand + 14 + feldH * 1.5 }, // Oben (unten links)
-          { a: ansichten[3], cx: rand + 12 + feldW * 1.5, cy: rand + 14 + feldH * 1.5 }, // Iso (unten rechts)
+          { a: ansichten[0], cx: rand + 12 + feldW * 0.5, cy: rand + 10 + feldH * 0.5 }, // Vorne
+          { a: ansichten[2], cx: rand + 12 + feldW * 1.5, cy: rand + 10 + feldH * 0.5 }, // Rechts
+          { a: ansichten[4], cx: rand + 12 + feldW * 2.5, cy: rand + 10 + feldH * 0.5 }, // Detail Z
+          { a: ansichten[1], cx: rand + 12 + feldW * 0.5, cy: rand + 14 + feldH * 1.5 }, // Oben
+          { a: ansichten[3], cx: rand + 12 + feldW * 1.5, cy: rand + 14 + feldH * 1.5 }, // Schnitt A–A
         ]
-      : [{ a: ansichten[0], cx: W / 2, cy: rand + 10 + nutzH / 2 }];
+      : ansichten.length === 4
+        ? [
+            { a: ansichten[0], cx: rand + 12 + feldW * 0.5, cy: rand + 10 + feldH * 0.5 }, // Vorne (oben links)
+            { a: ansichten[2], cx: rand + 12 + feldW * 1.5, cy: rand + 10 + feldH * 0.5 }, // Rechts (oben rechts)
+            { a: ansichten[1], cx: rand + 12 + feldW * 0.5, cy: rand + 14 + feldH * 1.5 }, // Oben (unten links)
+            { a: ansichten[3], cx: rand + 12 + feldW * 1.5, cy: rand + 14 + feldH * 1.5 }, // Iso / Schnitt / Detail (unten rechts)
+          ]
+        : ansichten.length === 2
+          ? [
+              { a: ansichten[0], cx: rand + 12 + feldW * 0.5, cy: rand + 10 + nutzH * 0.5 },
+              { a: ansichten[1], cx: rand + 12 + feldW * 1.5, cy: rand + 10 + nutzH * 0.5 },
+            ]
+          : [{ a: ansichten[0], cx: W / 2, cy: rand + 10 + nutzH / 2 }];
 
   const titel = o.titel || (koerper.length === 1 ? koerper[0].name : tr`Baugruppe (${koerper.length} Teile)`);
   const werkstoffStr = werkstoffe.size === 1 ? [...werkstoffe][0] : werkstoffe.size > 1 ? tr("Gemischt") : "—";
   const datum = new Date().toLocaleDateString(gebiet());
+  const normZusatz = [o.allgemeintoleranz?.trim(), o.oberflaeche?.trim()].filter(Boolean).join(" · ");
 
   // ── SVG bauen ────────────────────────────────────────────────────────────────────────────────────────────
   const svgTeile: string[] = [
@@ -499,6 +680,7 @@ export async function zeichnungErstellen(kern: KernV2, szene: Szene, o: Zeichnun
     `</g>`,
     `<g id="schriftfeld" font-family="sans-serif" fill="#111111">`,
     `<text x="${W - rand - sfW + 3}" y="${H - rand - sfH + 7}" font-size="4.2" font-weight="bold">${escXml(titel)}</text>`,
+    ...(normZusatz ? [`<text x="${W - rand - 3}" y="${H - rand - sfH + 7}" font-size="2.5" text-anchor="end">${escXml(normZusatz)}</text>`] : []),
     `<text x="${W - rand - sfW + 3}" y="${H - rand - sfH + 16}" font-size="3">${escXml(tr`Maßstab: ${massstabText}`)} · ${blatt.toUpperCase()}</text>`,
     `<text x="${W - rand - 52}" y="${H - rand - sfH + 16}" font-size="3">${escXml(tr`Werkstoff: ${werkstoffStr}`)}</text>`,
     `<text x="${W - rand - sfW + 3}" y="${H - rand - 3}" font-size="2.8">${escXml(datum)} · Formwerk CAD</text>`,
@@ -508,6 +690,7 @@ export async function zeichnungErstellen(kern: KernV2, szene: Szene, o: Zeichnun
 
   // ── PDF-Sammler (exakte Vektorgrafik wie SVG/DXF) ───────────────────────────────────────────────────────
   const pdfLinien: PdfLinie[] = [];
+  const pdfKreise: PdfKreis[] = [];
   const pdfRechtecke: PdfRechteck[] = [
     { x: rand, y: rand, w: W - 2 * rand, h: H - 2 * rand, breiteMm: 0.35 },
     { x: W - rand - sfW, y: H - rand - sfH, w: sfW, h: sfH, breiteMm: 0.35 },
@@ -519,6 +702,7 @@ export async function zeichnungErstellen(kern: KernV2, szene: Szene, o: Zeichnun
   );
   const pdfTexte: PdfText[] = [
     { x: W - rand - sfW + 3, y: H - rand - sfH + 7, text: titel, groesseMm: 4.2, fett: true },
+    ...(normZusatz ? [{ x: W - rand - 3, y: H - rand - sfH + 7, text: normZusatz, groesseMm: 2.5, ausrichtung: "rechts" as const }] : []),
     { x: W - rand - sfW + 3, y: H - rand - sfH + 16, text: `${tr`Maßstab: ${massstabText}`} · ${blatt.toUpperCase()}`, groesseMm: 3 },
     { x: W - rand - 52, y: H - rand - sfH + 16, text: tr`Werkstoff: ${werkstoffStr}`, groesseMm: 3 },
     { x: W - rand - sfW + 3, y: H - rand - 3, text: `${datum} · Formwerk CAD`, groesseMm: 2.8 }, // sprache: fest
@@ -538,18 +722,29 @@ export async function zeichnungErstellen(kern: KernV2, szene: Szene, o: Zeichnun
   const dxfText = (layer: string, x: number, y: number, h: number, txt: string) => {
     dxfEnts.push(`0\nTEXT\n8\n${layer}\n10\n${r2(x)}\n20\n${r2(H - y)}\n40\n${r2(h)}\n1\n${txt.replaceAll("\n", " ")}`);
   };
+  const dxfCircle = (layer: string, cxVal: number, cyVal: number, rad: number) => {
+    dxfEnts.push(`0\nCIRCLE\n8\n${layer}\n10\n${r2(cxVal)}\n20\n${r2(H - cyVal)}\n40\n${r2(rad)}`);
+  };
   // Rahmen in DXF
   dxfLine("RAHMEN", rand, rand, W - rand, rand);
   dxfLine("RAHMEN", W - rand, rand, W - rand, H - rand);
   dxfLine("RAHMEN", W - rand, H - rand, rand, H - rand);
   dxfLine("RAHMEN", rand, H - rand, rand, rand);
-  dxfText("RAHMEN", W - rand - sfW + 3, H - rand - sfH + 7, 3.8, `${titel} (${massstabText})`);
+  dxfText("RAHMEN", W - rand - sfW + 3, H - rand - sfH + 7, 3.8, `${titel} (${massstabText})${normZusatz ? ` · ${normZusatz}` : ""}`);
+
+  let bohrungenAnzahl = 0;
+  let ballonsAnzahl = 0;
+  const ballonZielId = zellen.find((z) => z.a.id === "iso")?.a.id ?? zellen[0]?.a.id;
 
   for (const { a, cx, cy } of zellen) {
     const mx = (a.minX + a.maxX) / 2;
     const my = (a.minY + a.maxY) / 2;
-    const sx = (x: number) => cx + (x - mx) * massstab;
-    const sy = (y: number) => cy - (y - my) * massstab; // SVG +Y zeigt nach unten
+    const zellMassstab =
+      a.id === "detail" && a.detailKreis
+        ? Math.min(massstab * a.detailKreis.faktor, (Math.min(feldW, feldH) * 0.36) / Math.max(0.5, a.detailKreis.r))
+        : massstab;
+    const sx = (x: number) => cx + (x - mx) * zellMassstab;
+    const sy = (y: number) => cy - (y - my) * zellMassstab; // SVG +Y zeigt nach unten
 
     const polyZuSvg = (
       liste: readonly [number, number][][],
@@ -577,6 +772,278 @@ export async function zeichnungErstellen(kern: KernV2, szene: Szene, o: Zeichnun
     if (a.schraffur?.length) polyZuSvg(a.schraffur, "schraffur", 0.16, "SCHRAFFUR", "#555555", [0.35, 0.35, 0.35]);
     polyZuSvg(a.verdeckt, "verdeckt", 0.25, "VERDECKT", "#666666", [0.4, 0.4, 0.4], [2.5, 1.5]);
     polyZuSvg(a.sichtbar, "sichtbar", 0.5, "SICHTBAR", "#111111", [0.07, 0.07, 0.07]);
+
+    // Detail-Ansicht: umschließender Kreisrahmen
+    if (a.id === "detail" && a.detailKreis) {
+      const rBlatt = a.detailKreis.r * zellMassstab;
+      const gruen: readonly [number, number, number] = [0.06, 0.46, 0.43];
+      svgTeile.push(`<circle class="detail-rahmen" cx="${r2(cx)}" cy="${r2(cy)}" r="${r2(rBlatt)}" fill="none" stroke="#0f766e" stroke-width="0.35" stroke-dasharray="4,1.5"/>`);
+      pdfKreise.push({ cx, cy, r: rBlatt, breiteMm: 0.35, farbeRgb: gruen, strichelMm: [4, 1.5] });
+      dxfCircle("DETAIL", cx, cy, rBlatt);
+    }
+
+    // Detail-Ausschnitt-Kreis in der Quell-Ansicht markieren
+    if (hatDetail && detailQuelleId === a.id && detailKreisQuell) {
+      const dxC = sx(detailKreisQuell.cx), dyC = sy(detailKreisQuell.cy), drB = detailKreisQuell.r * zellMassstab;
+      const gruen: readonly [number, number, number] = [0.06, 0.46, 0.43];
+      svgTeile.push(`<circle class="detail-marke" cx="${r2(dxC)}" cy="${r2(dyC)}" r="${r2(drB)}" fill="none" stroke="#0f766e" stroke-width="0.35" stroke-dasharray="4,1.5"/>`);
+      svgTeile.push(`<text x="${r2(dxC + drB * 0.75)}" y="${r2(dyC - drB * 0.75 - 1)}" font-family="sans-serif" font-size="3.2" font-weight="bold" fill="#0f766e">${escXml(detailKreisQuell.label)}</text>`);
+      pdfKreise.push({ cx: dxC, cy: dyC, r: drB, breiteMm: 0.35, farbeRgb: gruen, strichelMm: [4, 1.5] });
+      pdfTexte.push({ x: dxC + drB * 0.75, y: dyC - drB * 0.75 - 1, text: detailKreisQuell.label, groesseMm: 3.2, fett: true, farbeRgb: gruen });
+      dxfCircle("DETAIL", dxC, dyC, drB);
+      dxfText("DETAIL", dxC + drB * 0.75, dyC - drB * 0.75 - 1, 3, detailKreisQuell.label);
+    }
+
+    // Mittellinien & automatische Bohrungs-Ø-Bemaßung in orthographischen Ansichten (DIN ISO 128/129)
+    if ((a.id === "vorne" || a.id === "oben" || a.id === "rechts") && zylinderMerkmale.length > 0 && (mitMittellinien || (mitBohrungen && mitMasse))) {
+      const def = ANSICHT_DEF[a.id];
+      const { r: rV, u: uV, n: nV } = ansichtBasis(def.richtung, def.oben);
+      const proj = (pt: Vec3): [number, number] => {
+        const dx = pt[0] - mitte[0], dy = pt[1] - mitte[1], dz = pt[2] - mitte[2];
+        return [dx * rV[0] + dy * rV[1] + dz * rV[2], dx * uV[0] + dy * uV[1] + dz * uV[2]];
+      };
+      const rotMitte: readonly [number, number, number] = [0.78, 0.18, 0.18];
+      const blau: readonly [number, number, number] = [0.13, 0.33, 0.67];
+      const mittelSegs: [[number, number], [number, number]][] = [];
+      const kreiseInAnsicht: { cxM: number; cyM: number; rM: number; bohrung: boolean }[] = [];
+
+      for (const zyl of zylinderMerkmale) {
+        const dotN = Math.abs(zyl.achse[0] * nV[0] + zyl.achse[1] * nV[1] + zyl.achse[2] * nV[2]);
+        const [pmx, pmy] = proj(zyl.punkt);
+        if (dotN > 0.98) {
+          // Blick direkt in die Bohrung / auf den Bolzen → Mittellinien-Fadenkreuz
+          if (mitMittellinien) {
+            const ext = zyl.radius * zellMassstab + 2.2;
+            const bx = sx(pmx), by = sy(pmy);
+            mittelSegs.push([[bx - ext, by], [bx + ext, by]], [[bx, by - ext], [bx, by + ext]]);
+          }
+          kreiseInAnsicht.push({ cxM: pmx, cyM: pmy, rM: zyl.radius, bohrung: zyl.bohrung });
+        } else if (dotN < 0.05 && mitMittellinien) {
+          // Seitenansicht auf Bohrung / Zylinder → Längs-Mittellinie
+          const dr = zyl.achse[0] * rV[0] + zyl.achse[1] * rV[1] + zyl.achse[2] * rV[2];
+          const du = zyl.achse[0] * uV[0] + zyl.achse[1] * uV[1] + zyl.achse[2] * uV[2];
+          const dl = Math.hypot(dr, du);
+          if (dl > 0.5) {
+            const half = zyl.laenge * 0.5 + 2 / zellMassstab;
+            const p0: [number, number] = [sx(pmx - (dr / dl) * half), sy(pmy - (du / dl) * half)];
+            const p1: [number, number] = [sx(pmx + (dr / dl) * half), sy(pmy + (du / dl) * half)];
+            mittelSegs.push([p0, p1]);
+          }
+        }
+      }
+
+      if (mittelSegs.length) {
+        svgTeile.push(`<g class="mittellinien" stroke="#c72e2e" stroke-width="0.2" stroke-dasharray="4,1.2,0.8,1.2" fill="none">`);
+        for (const [p0, p1] of mittelSegs) {
+          svgTeile.push(`<line x1="${r2(p0[0])}" y1="${r2(p0[1])}" x2="${r2(p1[0])}" y2="${r2(p1[1])}"/>`);
+          pdfLinien.push({ punkte: [p0, p1], breiteMm: 0.2, farbeRgb: rotMitte, strichelMm: [4, 1.2, 0.8, 1.2] });
+          dxfLine("MITTELLINIE", p0[0], p0[1], p1[0], p1[1]);
+        }
+        svgTeile.push(`</g>`);
+      }
+
+      // Automatische Durchmesser-Bemaßung (gruppiert nach Ø auf 0,1 mm, z. B. „2× Ø 6“ oder „Ø 10“)
+      if (mitBohrungen && mitMasse && kreiseInAnsicht.length > 0) {
+        const gruppen = new Map<string, typeof kreiseInAnsicht>();
+        for (const kr of kreiseInAnsicht) {
+          const dKey = `${kr.bohrung ? "B" : "Z"}:${(Math.round(kr.rM * 20) / 10).toFixed(1)}`;
+          const arr = gruppen.get(dKey) ?? [];
+          arr.push(kr);
+          gruppen.set(dKey, arr);
+        }
+        let calloutIdx = 0;
+        svgTeile.push(`<g class="bohrungsmasse" stroke="#2255aa" stroke-width="0.22" fill="#2255aa" font-family="sans-serif" font-size="2.6">`);
+        for (const arr of gruppen.values()) {
+          if (calloutIdx >= 6) break;
+          // Den am weitesten außen liegenden Kreis als Anker wählen
+          let anker = arr[0];
+          let maxDist = -1;
+          for (const kr of arr) {
+            const d = Math.hypot(kr.cxM - mx, kr.cyM - my);
+            if (d > maxDist) {
+              maxDist = d;
+              anker = kr;
+            }
+          }
+          const bx = sx(anker.cxM), by = sy(anker.cyM), br = anker.rM * zellMassstab;
+          const winkel = ((calloutIdx % 2 === 0 ? -35 : 35) * Math.PI) / 180;
+          const sgnX = bx >= cx ? 1 : -1;
+          const xRand = bx + sgnX * Math.cos(winkel) * br;
+          const yRand = by + Math.sin(winkel) * br;
+          const xKnick = bx + sgnX * (br + 7 + (calloutIdx % 3) * 3);
+          const yKnick = by + Math.sin(winkel) * (br + 7 + (calloutIdx % 3) * 3);
+          const xFahne = xKnick + sgnX * 9;
+          const dText = arr.length > 1 ? `${arr.length}× Ø${fmtMm(anker.rM * 2)}` : `Ø${fmtMm(anker.rM * 2)}`;
+          svgTeile.push(`<polyline points="${r2(xRand)},${r2(yRand)} ${r2(xKnick)},${r2(yKnick)} ${r2(xFahne)},${r2(yKnick)}" fill="none"/>`);
+          svgTeile.push(`<text x="${r2(sgnX > 0 ? xKnick + 1 : xFahne)}" y="${r2(yKnick - 1)}" stroke="none">${escXml(dText)}</text>`);
+          pdfLinien.push({ punkte: [[xRand, yRand], [xKnick, yKnick], [xFahne, yKnick]], breiteMm: 0.22, farbeRgb: blau });
+          pdfTexte.push({ x: sgnX > 0 ? xKnick + 1 : xFahne, y: yKnick - 1, text: dText, groesseMm: 2.6, farbeRgb: blau });
+          dxfLine("BEMASSUNG", xRand, yRand, xKnick, yKnick);
+          dxfLine("BEMASSUNG", xKnick, yKnick, xFahne, yKnick);
+          dxfText("BEMASSUNG", sgnX > 0 ? xKnick + 1 : xFahne, yKnick - 1, 2.4, dText);
+          bohrungenAnzahl += arr.length;
+          calloutIdx++;
+        }
+        svgTeile.push(`</g>`);
+      }
+    }
+
+    // Eigene Benutzer-Bemaßungen & Werkstatt-Hinweise für diese Ansicht
+    if (o.eigeneMasse?.length && (a.id === "vorne" || a.id === "oben" || a.id === "rechts")) {
+      const blau: readonly [number, number, number] = [0.13, 0.33, 0.67];
+      const eigene = o.eigeneMasse.filter((m) => m.ansicht === a.id);
+      if (eigene.length) {
+        svgTeile.push(`<g class="eigene-masse" stroke="#2255aa" stroke-width="0.24" fill="#2255aa" font-family="sans-serif" font-size="2.7">`);
+        for (const m of eigene) {
+          if (m.art === "abstand") {
+            const p1x = sx(m.von[0]), p1y = sy(m.von[1]), p2x = sx(m.bis[0]), p2y = sy(m.bis[1]);
+            const dx = p2x - p1x, dy = p2y - p1y;
+            const lenB = Math.hypot(dx, dy) || 1;
+            const nx = -dy / lenB, ny = dx / lenB;
+            const v = m.versatz ?? 6;
+            const q1x = p1x + nx * v, q1y = p1y + ny * v, q2x = p2x + nx * v, q2y = p2y + ny * v;
+            const wertMm = Math.hypot(m.bis[0] - m.von[0], m.bis[1] - m.von[1]);
+            const basis = m.text?.trim() || fmtMm(wertMm);
+            const label = m.toleranz?.trim() ? `${basis} ${m.toleranz.trim()}` : basis;
+            svgTeile.push(`<line x1="${r2(p1x)}" y1="${r2(p1y)}" x2="${r2(q1x)}" y2="${r2(q1y)}"/>`);
+            svgTeile.push(`<line x1="${r2(p2x)}" y1="${r2(p2y)}" x2="${r2(q2x)}" y2="${r2(q2y)}"/>`);
+            svgTeile.push(`<line x1="${r2(q1x)}" y1="${r2(q1y)}" x2="${r2(q2x)}" y2="${r2(q2y)}"/>`);
+            svgTeile.push(`<text x="${r2((q1x + q2x) / 2)}" y="${r2((q1y + q2y) / 2 - 1.2)}" text-anchor="middle" stroke="none">${escXml(label)}</text>`);
+            pdfLinien.push(
+              { punkte: [[p1x, p1y], [q1x, q1y]], breiteMm: 0.24, farbeRgb: blau },
+              { punkte: [[p2x, p2y], [q2x, q2y]], breiteMm: 0.24, farbeRgb: blau },
+              { punkte: [[q1x, q1y], [q2x, q2y]], breiteMm: 0.24, farbeRgb: blau },
+            );
+            pdfTexte.push({ x: (q1x + q2x) / 2, y: (q1y + q2y) / 2 - 1.2, text: label, groesseMm: 2.7, ausrichtung: "mitte", farbeRgb: blau });
+            dxfLine("BEMASSUNG", p1x, p1y, q1x, q1y);
+            dxfLine("BEMASSUNG", p2x, p2y, q2x, q2y);
+            dxfLine("BEMASSUNG", q1x, q1y, q2x, q2y);
+            dxfText("BEMASSUNG", (q1x + q2x) / 2, (q1y + q2y) / 2 - 1.2, 2.5, label);
+          } else if (m.art === "winkel") {
+            const vx = sx(m.scheitel[0]), vy = sy(m.scheitel[1]);
+            const ax = sx(m.schenkelA[0]), ay = sy(m.schenkelA[1]);
+            const bx = sx(m.schenkelB[0]), by = sy(m.schenkelB[1]);
+            const angA = Math.atan2(ay - vy, ax - vx);
+            const angB = Math.atan2(by - vy, bx - vx);
+            let diff = angB - angA;
+            while (diff <= -Math.PI) diff += 2 * Math.PI;
+            while (diff > Math.PI) diff -= 2 * Math.PI;
+            const grad = Math.abs((diff * 180) / Math.PI);
+            const rBogen = m.radius ?? 10;
+            const eAx = vx + Math.cos(angA) * (rBogen + 2), eAy = vy + Math.sin(angA) * (rBogen + 2);
+            const eBx = vx + Math.cos(angB) * (rBogen + 2), eBy = vy + Math.sin(angB) * (rBogen + 2);
+            const bogenPts: [number, number][] = [];
+            const segs = 16;
+            for (let k = 0; k <= segs; k++) {
+              const t = angA + (diff * k) / segs;
+              bogenPts.push([vx + Math.cos(t) * rBogen, vy + Math.sin(t) * rBogen]);
+            }
+            const angMid = angA + diff * 0.5;
+            const tx = vx + Math.cos(angMid) * (rBogen + 3.2);
+            const ty = vy + Math.sin(angMid) * (rBogen + 3.2);
+            const basis = m.text?.trim() || `${fmtMm(grad)}°`;
+            const label = m.toleranz?.trim() ? `${basis} ${m.toleranz.trim()}` : basis;
+            svgTeile.push(`<line x1="${r2(vx)}" y1="${r2(vy)}" x2="${r2(eAx)}" y2="${r2(eAy)}"/>`);
+            svgTeile.push(`<line x1="${r2(vx)}" y1="${r2(vy)}" x2="${r2(eBx)}" y2="${r2(eBy)}"/>`);
+            svgTeile.push(`<polyline points="${bogenPts.map(([x, y]) => `${r2(x)},${r2(y)}`).join(" ")}" fill="none"/>`);
+            svgTeile.push(`<text x="${r2(tx)}" y="${r2(ty)}" text-anchor="middle" stroke="none">${escXml(label)}</text>`);
+            pdfLinien.push(
+              { punkte: [[vx, vy], [eAx, eAy]], breiteMm: 0.24, farbeRgb: blau },
+              { punkte: [[vx, vy], [eBx, eBy]], breiteMm: 0.24, farbeRgb: blau },
+              { punkte: bogenPts, breiteMm: 0.24, farbeRgb: blau },
+            );
+            pdfTexte.push({ x: tx, y: ty, text: label, groesseMm: 2.7, ausrichtung: "mitte", farbeRgb: blau });
+            dxfLine("BEMASSUNG", vx, vy, eAx, eAy);
+            dxfLine("BEMASSUNG", vx, vy, eBx, eBy);
+            for (let k = 0; k + 1 < bogenPts.length; k++) {
+              dxfLine("BEMASSUNG", bogenPts[k][0], bogenPts[k][1], bogenPts[k + 1][0], bogenPts[k + 1][1]);
+            }
+            dxfText("BEMASSUNG", tx, ty, 2.5, label);
+          } else if (m.art === "radius") {
+            const mx = sx(m.mitte[0]), my = sy(m.mitte[1]);
+            const px = sx(m.punkt[0]), py = sy(m.punkt[1]);
+            const dx = px - mx, dy = py - my;
+            const l = Math.hypot(dx, dy) || 1;
+            const ux = dx / l, uy = dy / l;
+            const zx = px + ux * 7, zy = py + uy * 7;
+            const fx = zx + (ux >= 0 ? 10 : -10);
+            const rMm = Math.hypot(m.punkt[0] - m.mitte[0], m.punkt[1] - m.mitte[1]);
+            const typ = m.typ ?? "R";
+            const basis = m.text?.trim() || (typ === "D" ? `Ø${fmtMm(rMm * 2)}` : `R${fmtMm(rMm)}`);
+            const label = m.toleranz?.trim() ? `${basis} ${m.toleranz.trim()}` : basis;
+            svgTeile.push(`<polyline points="${r2(mx)},${r2(my)} ${r2(px)},${r2(py)} ${r2(zx)},${r2(zy)} ${r2(fx)},${r2(zy)}" fill="none"/>`);
+            svgTeile.push(`<circle cx="${r2(px)}" cy="${r2(py)}" r="0.55" stroke="none"/>`);
+            svgTeile.push(`<text x="${r2(ux >= 0 ? zx + 1 : fx)}" y="${r2(zy - 1)}" stroke="none">${escXml(label)}</text>`);
+            pdfLinien.push({ punkte: [[mx, my], [px, py], [zx, zy], [fx, zy]], breiteMm: 0.24, farbeRgb: blau });
+            pdfTexte.push({ x: ux >= 0 ? zx + 1 : fx, y: zy - 1, text: label, groesseMm: 2.7, farbeRgb: blau });
+            dxfLine("BEMASSUNG", mx, my, px, py);
+            dxfLine("BEMASSUNG", px, py, zx, zy);
+            dxfLine("BEMASSUNG", zx, zy, fx, zy);
+            dxfText("BEMASSUNG", ux >= 0 ? zx + 1 : fx, zy - 1, 2.5, label);
+          } else {
+            const px = sx(m.punkt[0]), py = sy(m.punkt[1]);
+            const zx = m.ziel ? sx(m.ziel[0]) : px + 10;
+            const zy = m.ziel ? sy(m.ziel[1]) : py - 8;
+            const fx = zx + (zx >= px ? 10 : -10);
+            svgTeile.push(`<polyline points="${r2(px)},${r2(py)} ${r2(zx)},${r2(zy)} ${r2(fx)},${r2(zy)}" fill="none"/>`);
+            svgTeile.push(`<circle cx="${r2(px)}" cy="${r2(py)}" r="0.6" stroke="none"/>`);
+            svgTeile.push(`<text x="${r2(zx >= px ? zx + 1 : fx)}" y="${r2(zy - 1)}" stroke="none">${escXml(m.text)}</text>`);
+            pdfLinien.push({ punkte: [[px, py], [zx, zy], [fx, zy]], breiteMm: 0.24, farbeRgb: blau });
+            pdfTexte.push({ x: zx >= px ? zx + 1 : fx, y: zy - 1, text: m.text, groesseMm: 2.7, farbeRgb: blau });
+            dxfLine("BEMASSUNG", px, py, zx, zy);
+            dxfLine("BEMASSUNG", zx, zy, fx, zy);
+            dxfText("BEMASSUNG", zx >= px ? zx + 1 : fx, zy - 1, 2.5, m.text);
+          }
+        }
+        svgTeile.push(`</g>`);
+      }
+    }
+
+    // Positions-Ballons (1, 2, 3 …) für Stückliste in der Zielansicht
+    if (mitBallons && hatStueckliste && a.id === ballonZielId && (a.id === "vorne" || a.id === "oben" || a.id === "rechts" || a.id === "iso")) {
+      const def = ANSICHT_DEF[a.id];
+      const { r: rV, u: uV } = ansichtBasis(def.richtung, def.oben);
+      const proj = (pt: Vec3): [number, number] => {
+        const dx = pt[0] - mitte[0], dy = pt[1] - mitte[1], dz = pt[2] - mitte[2];
+        return [dx * rV[0] + dy * rV[1] + dz * rV[2], dx * uV[0] + dy * uV[1] + dz * uV[2]];
+      };
+      const posZuId = new Map<string, number>();
+      const posZuName = new Map<string, number>();
+      for (const p of bomPositionen) {
+        if (p.objektIds?.length) for (const oid of p.objektIds) posZuId.set(oid, p.pos);
+        if (!posZuName.has(p.name)) posZuName.set(p.name, p.pos);
+      }
+      const gesehenPos = new Set<number>();
+      const rBallon = 3.2;
+      const boxHalfW = ((a.maxX - a.minX) * zellMassstab) * 0.5 + 8;
+      const boxHalfH = ((a.maxY - a.minY) * zellMassstab) * 0.5 + 8;
+      const schwarz: readonly [number, number, number] = [0.08, 0.08, 0.08];
+      const weiss: readonly [number, number, number] = [1, 1, 1];
+
+      svgTeile.push(`<g class="ballons" stroke="#111111" stroke-width="0.28" font-family="sans-serif" font-size="2.8" font-weight="bold">`);
+      for (const kObj of koerper) {
+        const posNr = posZuId.get(kObj.id) ?? posZuName.get(kObj.name);
+        if (posNr === undefined || gesehenPos.has(posNr) || !kObj.schwerpunktWelt) continue;
+        gesehenPos.add(posNr);
+        const [pmx, pmy] = proj(kObj.schwerpunktWelt);
+        const ax = sx(pmx), ay = sy(pmy);
+        const winkel = ((ballonsAnzahl * 37 - 45) * Math.PI) / 180;
+        const bx = cx + Math.cos(winkel) * (boxHalfW + 3);
+        const by = cy + Math.sin(winkel) * (boxHalfH + 3);
+        svgTeile.push(`<line x1="${r2(ax)}" y1="${r2(ay)}" x2="${r2(bx)}" y2="${r2(by)}"/>`);
+        svgTeile.push(`<circle cx="${r2(ax)}" cy="${r2(ay)}" r="0.65" fill="#111111" stroke="none"/>`);
+        svgTeile.push(`<circle cx="${r2(bx)}" cy="${r2(by)}" r="${r2(rBallon)}" fill="#ffffff"/>`);
+        svgTeile.push(`<text x="${r2(bx)}" y="${r2(by + 1)}" text-anchor="middle" fill="#111111" stroke="none">${posNr}</text>`);
+        pdfLinien.push({ punkte: [[ax, ay], [bx, by]], breiteMm: 0.25, farbeRgb: schwarz });
+        pdfKreise.push({ cx: bx, cy: by, r: rBallon, breiteMm: 0.28, farbeRgb: schwarz, fuellRgb: weiss });
+        pdfTexte.push({ x: bx, y: by + 1, text: String(posNr), groesseMm: 2.8, fett: true, ausrichtung: "mitte", farbeRgb: schwarz });
+        dxfLine("STUECKLISTE", ax, ay, bx, by);
+        dxfCircle("STUECKLISTE", bx, by, rBallon);
+        dxfText("STUECKLISTE", bx - 1.1, by + 1, 2.5, String(posNr));
+        ballonsAnzahl++;
+      }
+      svgTeile.push(`</g>`);
+    }
 
     // Schnittlinie A–A in der Bezugsansicht anzeigen
     const x0 = sx(a.minX), x1 = sx(a.maxX), yTop = sy(a.maxY), yBot = sy(a.minY);
@@ -606,7 +1073,7 @@ export async function zeichnungErstellen(kern: KernV2, szene: Szene, o: Zeichnun
     pdfTexte.push({ x: cx, y: yBot + 8, text: a.titel, groesseMm: 3.2, ausrichtung: "mitte", farbeRgb: [0.2, 0.2, 0.2] });
     dxfText("BEMASSUNG", cx - 8, yBot + 8, 3, a.titel);
 
-    if (mitMasse && a.id !== "iso") {
+    if (mitMasse && a.id !== "iso" && a.id !== "detail") {
       const spanX = a.maxX - a.minX;
       const spanY = a.maxY - a.minY;
       const yDim = yTop - 5;
@@ -643,22 +1110,95 @@ export async function zeichnungErstellen(kern: KernV2, szene: Szene, o: Zeichnun
     }
   }
 
+  // ── Stücklisten-Tabelle (BOM) direkt oberhalb des Schriftfelds ──────────────────────────────────────────
+  if (hatStueckliste && bomH > 0) {
+    const bx0 = W - rand - sfW;
+    const by0 = H - rand - sfH - bomH;
+    const spalten = [0, 11, 68, 80, sfW]; // Pos | Bezeichnung | Anz | Werkstoff
+    const zH = 5.2;
+    const kopfH = 6;
+    const zeilen = bomPositionen.slice(0, 10);
+    const dunkel: readonly [number, number, number] = [0.1, 0.1, 0.1];
+
+    svgTeile.push(`<g id="stueckliste" stroke="#111111" stroke-width="0.28" fill="#ffffff" font-family="sans-serif">`);
+    svgTeile.push(`<rect x="${r2(bx0)}" y="${r2(by0)}" width="${sfW}" height="${r2(bomH)}" fill="#ffffff"/>`);
+    pdfRechtecke.push({ x: bx0, y: by0, w: sfW, h: bomH, breiteMm: 0.28 });
+    // Spaltenlinien
+    for (let s = 1; s < spalten.length - 1; s++) {
+      const lx = bx0 + spalten[s];
+      svgTeile.push(`<line x1="${r2(lx)}" y1="${r2(by0)}" x2="${r2(lx)}" y2="${r2(by0 + bomH)}"/>`);
+      pdfLinien.push({ punkte: [[lx, by0], [lx, by0 + bomH]], breiteMm: 0.22, farbeRgb: dunkel });
+      dxfLine("STUECKLISTE", lx, by0, lx, by0 + bomH);
+    }
+    // Rahmen DXF
+    dxfLine("STUECKLISTE", bx0, by0, bx0 + sfW, by0);
+    dxfLine("STUECKLISTE", bx0, by0, bx0, by0 + bomH);
+    dxfLine("STUECKLISTE", bx0 + sfW, by0, bx0 + sfW, by0 + bomH);
+
+    // Kopfzeile
+    const kopfY = by0 + kopfH;
+    svgTeile.push(`<line x1="${r2(bx0)}" y1="${r2(kopfY)}" x2="${r2(bx0 + sfW)}" y2="${r2(kopfY)}" stroke-width="0.35"/>`);
+    pdfLinien.push({ punkte: [[bx0, kopfY], [bx0 + sfW, kopfY]], breiteMm: 0.35, farbeRgb: dunkel });
+    dxfLine("STUECKLISTE", bx0, kopfY, bx0 + sfW, kopfY);
+    const kopfTexte = [tr("Pos"), tr("Bezeichnung"), tr("Anz"), tr("Werkstoff")];
+    for (let i = 0; i < kopfTexte.length; i++) {
+      const tx = bx0 + spalten[i] + 1.8;
+      const ty = by0 + 4.2;
+      svgTeile.push(`<text x="${r2(tx)}" y="${r2(ty)}" font-size="2.6" font-weight="bold" fill="#111111" stroke="none">${escXml(kopfTexte[i])}</text>`);
+      pdfTexte.push({ x: tx, y: ty, text: kopfTexte[i], groesseMm: 2.6, fett: true, farbeRgb: dunkel });
+      dxfText("STUECKLISTE", tx, ty, 2.4, kopfTexte[i]);
+    }
+    // Datenzeilen
+    const kuerzen = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
+    for (let i = 0; i < zeilen.length; i++) {
+      const p = zeilen[i];
+      const ry = kopfY + (i + 1) * zH;
+      if (i > 0) {
+        svgTeile.push(`<line x1="${r2(bx0)}" y1="${r2(kopfY + i * zH)}" x2="${r2(bx0 + sfW)}" y2="${r2(kopfY + i * zH)}" stroke-width="0.2"/>`);
+        pdfLinien.push({ punkte: [[bx0, kopfY + i * zH], [bx0 + sfW, kopfY + i * zH]], breiteMm: 0.2, farbeRgb: dunkel });
+        dxfLine("STUECKLISTE", bx0, kopfY + i * zH, bx0 + sfW, kopfY + i * zH);
+      }
+      const werte = [String(p.pos), kuerzen(p.name, 26), String(p.anzahl), kuerzen(p.werkstoffName, 12)];
+      for (let c = 0; c < werte.length; c++) {
+        const tx = bx0 + spalten[c] + 1.8;
+        const ty = ry - 1.4;
+        svgTeile.push(`<text x="${r2(tx)}" y="${r2(ty)}" font-size="2.5" fill="#111111" stroke="none">${escXml(werte[c])}</text>`);
+        pdfTexte.push({ x: tx, y: ty, text: werte[c], groesseMm: 2.5, farbeRgb: dunkel });
+        dxfText("STUECKLISTE", tx, ty, 2.2, werte[c]);
+      }
+    }
+    if (bomPositionen.length > 10) {
+      const rest = bomPositionen.length - 10;
+      const ry = kopfY + 10 * zH;
+      const hinweis = tr`… +${rest} weitere Positionen`;
+      svgTeile.push(`<line x1="${r2(bx0)}" y1="${r2(ry)}" x2="${r2(bx0 + sfW)}" y2="${r2(ry)}" stroke-width="0.2"/>`);
+      svgTeile.push(`<text x="${r2(bx0 + 2)}" y="${r2(ry + zH - 1.4)}" font-size="2.4" fill="#555555" stroke="none">${escXml(hinweis)}</text>`);
+      pdfTexte.push({ x: bx0 + 2, y: ry + zH - 1.4, text: hinweis, groesseMm: 2.4, farbeRgb: [0.35, 0.35, 0.35] });
+      dxfText("STUECKLISTE", bx0 + 2, ry + zH - 1.4, 2.2, hinweis);
+    }
+    svgTeile.push(`</g>`);
+  }
+
   svgTeile.push(`</svg>\n`);
   const svg = svgTeile.join("\n");
-  const pdf = erzeugePdfZeichnung({ breiteMm: W, hoeheMm: H, linien: pdfLinien, rechtecke: pdfRechtecke, texte: pdfTexte });
+  const pdf = erzeugePdfZeichnung({ breiteMm: W, hoeheMm: H, linien: pdfLinien, rechtecke: pdfRechtecke, kreise: pdfKreise, texte: pdfTexte });
 
   const dxf = [
     "0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC",
     "0\nSECTION\n2\nTABLES",
-    "0\nTABLE\n2\nLTYPE\n70\n2",
+    "0\nTABLE\n2\nLTYPE\n70\n3",
     "0\nLTYPE\n2\nCONTINUOUS\n70\n0\n3\nSolid line\n72\n65\n73\n0\n40\n0.0", // sprache: fest
     "0\nLTYPE\n2\nDASHED\n70\n0\n3\nDashed\n72\n65\n73\n2\n40\n4.0\n49\n2.5\n49\n-1.5",
+    "0\nLTYPE\n2\nCENTER\n70\n0\n3\nCenter\n72\n65\n73\n4\n40\n7.2\n49\n4.0\n49\n-1.2\n49\n0.8\n49\n-1.2",
     "0\nENDTAB",
-    "0\nTABLE\n2\nLAYER\n70\n5",
+    "0\nTABLE\n2\nLAYER\n70\n8",
     "0\nLAYER\n2\nSICHTBAR\n70\n0\n62\n7\n6\nCONTINUOUS",
     "0\nLAYER\n2\nVERDECKT\n70\n0\n62\n8\n6\nDASHED",
     "0\nLAYER\n2\nSCHRAFFUR\n70\n0\n62\n9\n6\nCONTINUOUS",
+    "0\nLAYER\n2\nMITTELLINIE\n70\n0\n62\n1\n6\nCENTER",
     "0\nLAYER\n2\nBEMASSUNG\n70\n0\n62\n5\n6\nCONTINUOUS",
+    "0\nLAYER\n2\nDETAIL\n70\n0\n62\n3\n6\nDASHED",
+    "0\nLAYER\n2\nSTUECKLISTE\n70\n0\n62\n7\n6\nCONTINUOUS",
     "0\nLAYER\n2\nRAHMEN\n70\n0\n62\n7\n6\nCONTINUOUS",
     "0\nENDTAB\n0\nENDSEC",
     "0\nSECTION\n2\nENTITIES",
@@ -666,7 +1206,21 @@ export async function zeichnungErstellen(kern: KernV2, szene: Szene, o: Zeichnun
     "0\nENDSEC\n0\nEOF\n",
   ].join("\n");
 
-    return { svg, dxf, pdf, hatSchnitt, blattMm: [W, H], massstab, massstabText, ansichten: ansichten.length, modellMasseMm };
+    return {
+      svg,
+      dxf,
+      pdf,
+      hatSchnitt,
+      hatDetail,
+      hatStueckliste,
+      bohrungenAnzahl,
+      ballonsAnzahl,
+      blattMm: [W, H],
+      massstab,
+      massstabText,
+      ansichten: ansichten.length,
+      modellMasseMm,
+    };
   } finally {
     if (ersatzHandles.length) await kern.anfrage("freigeben", { handles: ersatzHandles }).catch(() => {});
   }
@@ -681,9 +1235,17 @@ async function zeichnungBefehl(k: Kontext) {
         ansicht?: ZeichnungAnsicht;
         verdeckt?: boolean;
         masse?: boolean;
+        mittellinien?: boolean;
+        bohrungen?: boolean;
+        stueckliste?: boolean;
+        ballons?: boolean;
+        eigeneMasse?: readonly ZeichnungMass[];
+        detail?: ZeichnungDetail | null;
         vereinfachen?: boolean;
         schnitt?: ZeichnungSchnitt | null;
         schnittPos?: number;
+        allgemeintoleranz?: string;
+        oberflaeche?: string;
         titel?: string;
       }
     | undefined;
@@ -692,12 +1254,33 @@ async function zeichnungBefehl(k: Kontext) {
   let ansicht: ZeichnungAnsicht = par?.ansicht ?? "alle4";
   let verdeckt = par?.verdeckt !== false;
   let masse = par?.masse !== false;
+  let mittellinien = par?.mittellinien !== false;
+  let stueckliste: boolean | undefined = par?.stueckliste;
   let schnitt: ZeichnungSchnitt | null = par?.schnitt ?? null;
 
   const ausfuehren = async () => {
     const z = k.zustand();
     const ziele = z.auswahl.objekte.length ? z.auswahl.objekte : undefined;
-    const erg = await zeichnungErstellen(k.kern, z.szene, { blatt, ansicht, verdeckt, masse, vereinfachen: par?.vereinfachen, schnitt, schnittPos: par?.schnittPos, titel: par?.titel, ziele, signal: k.signal });
+    const erg = await zeichnungErstellen(k.kern, z.szene, {
+      blatt,
+      ansicht,
+      verdeckt,
+      masse,
+      mittellinien,
+      bohrungen: par?.bohrungen,
+      stueckliste,
+      ballons: par?.ballons,
+      eigeneMasse: par?.eigeneMasse,
+      detail: par?.detail,
+      vereinfachen: par?.vereinfachen,
+      schnitt,
+      schnittPos: par?.schnittPos,
+      allgemeintoleranz: par?.allgemeintoleranz,
+      oberflaeche: par?.oberflaeche,
+      titel: par?.titel,
+      ziele,
+      signal: k.signal,
+    });
     const bytes = format === "pdf" ? erg.pdf : new TextEncoder().encode(format === "dxf" ? erg.dxf : erg.svg);
     if (k.quelle === "nutzer") {
       const pfad = await plattform.speichern(`zeichnung.${format}`, bytes, null);
@@ -709,7 +1292,7 @@ async function zeichnungBefehl(k: Kontext) {
     meldung.value = { text: tr`2D-Zeichnung erstellt (${blatt.toUpperCase()}, Maßstab ${erg.massstabText}, ${erg.ansichten} Ansichten)`, art: "info" };
   };
 
-  if (par?.format || par?.blatt || par?.ansicht || par?.schnitt || k.quelle !== "nutzer") return ausfuehren();
+  if (par?.format || par?.blatt || par?.ansicht || par?.schnitt || par?.detail || par?.stueckliste !== undefined || par?.eigeneMasse?.length || k.quelle !== "nutzer") return ausfuehren();
 
   for (;;) {
     const r = await k.frage({

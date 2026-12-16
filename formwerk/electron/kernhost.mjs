@@ -277,8 +277,8 @@ function eingabe(art, d) {
     case 'drehen': return { ...d, profil: intern(d.profil) };
     case 'sweep': return { ...d, profil: intern(d.profil), pfad: intern(d.pfad), ...(d.pfadKurven ? { pfadKurven: d.pfadKurven.map(intern) } : {}) };
     case 'boolean': return { ...d, ziel: intern(d.ziel), werkzeuge: d.werkzeuge.map(intern) };
-    case 'rundung': case 'fase': case 'flaechenVersetzen': case 'schale': case 'teilen': case 'entformen': return { ...d, koerper: intern(d.koerper) };
-    case 'gewinde': return d.koerper !== undefined ? { ...d, koerper: intern(d.koerper) } : d;
+    case 'rundung': case 'fase': case 'flaechenVersetzen': case 'schale': case 'teilen': case 'entformen': case 'flaecheEntfernen': case 'flaecheTeilen': case 'verdicken': case 'blechFlansch': case 'blechAbwickeln': return { ...d, koerper: intern(d.koerper) };
+    case 'gewinde': case 'aufwickeln': return d.koerper !== undefined ? { ...d, koerper: intern(d.koerper) } : d;
     case 'einbacken': case 'tessellieren': case 'info': case 'huelle': case 'schreiben': return { ...d, handle: intern(d.handle) };
     case 'messen': return Object.fromEntries(['a', 'b'].map(k => [k, 'handle' in d[k] ? { ...d[k], handle: intern(d[k].handle) } : d[k]]));
     case 'exportieren': case 'projektion2d': return { ...d, handles: d.handles.map(intern) };
@@ -293,7 +293,8 @@ function ausgabe(art, r, neue) {
   const vorher = journal.next;
   const ablegen = h => { const e = journal.next++; handles.set(e, h); neue.push(e); return e; };
   switch (art) {
-    case 'primitiv': case 'loft': case 'hochziehen': case 'drehen': case 'sweep': case 'boolean': case 'rundung': case 'fase': case 'flaechenVersetzen': case 'schale': case 'entformen': case 'gewinde': r.koerper = ablegen(r.koerper); break;
+    case 'primitiv': case 'loft': case 'hochziehen': case 'drehen': case 'sweep': case 'boolean': case 'rundung': case 'fase': case 'flaechenVersetzen': case 'schale': case 'entformen': case 'gewinde': case 'flaecheEntfernen': case 'flaecheTeilen': case 'verdicken': case 'aufwickeln': case 'blechFlansch': r.koerper = ablegen(r.koerper); break;
+    case 'blechAbwickeln': if (r.koerper !== undefined) r.koerper = ablegen(r.koerper); break;
     case 'kurve': r.kurve = ablegen(r.kurve); break;
     case 'einbacken': case 'lesen': r.handle = ablegen(r.handle); break;
     case 'regionen': r.regionen = r.regionen.map(ablegen); break;

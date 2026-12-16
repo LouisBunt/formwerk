@@ -29,11 +29,22 @@ export interface PdfText {
   ausrichtung?: "links" | "mitte" | "rechts";
 }
 
+export interface PdfKreis {
+  cx: number;
+  cy: number;
+  r: number;
+  breiteMm?: number;
+  farbeRgb?: readonly [number, number, number];
+  fuellRgb?: readonly [number, number, number];
+  strichelMm?: readonly number[];
+}
+
 export interface PdfBlatt {
   breiteMm: number;
   hoeheMm: number;
   linien: readonly PdfLinie[];
   rechtecke: readonly PdfRechteck[];
+  kreise?: readonly PdfKreis[];
   texte: readonly PdfText[];
 }
 
@@ -94,6 +105,26 @@ export function erzeugePdfZeichnung(blatt: PdfBlatt): Uint8Array {
       ops.push(`${p2(sx(l.punkte[i][0]))} ${p2(sy(l.punkte[i][1]))} l`);
     }
     ops.push("S");
+  }
+
+  for (const k of blatt.kreise ?? []) {
+    if (!(k.r > 0)) continue;
+    const [cr, cg, cb] = k.farbeRgb ?? [0.1, 0.1, 0.1];
+    ops.push(`${p2(cr)} ${p2(cg)} ${p2(cb)} RG`);
+    ops.push(`${p2((k.breiteMm ?? 0.3) * MM_ZU_PT)} w`);
+    if (k.strichelMm?.length) {
+      ops.push(`[${k.strichelMm.map((d) => p2(d * MM_ZU_PT)).join(" ")}] 0 d`);
+    } else {
+      ops.push("[] 0 d");
+    }
+    if (k.fuellRgb) ops.push(`${p2(k.fuellRgb[0])} ${p2(k.fuellRgb[1])} ${p2(k.fuellRgb[2])} rg`);
+    const cx = sx(k.cx), cy = sy(k.cy), r = k.r * MM_ZU_PT, c = r * 0.55228475;
+    ops.push(`${p2(cx + r)} ${p2(cy)} m`);
+    ops.push(`${p2(cx + r)} ${p2(cy + c)} ${p2(cx + c)} ${p2(cy + r)} ${p2(cx)} ${p2(cy + r)} c`);
+    ops.push(`${p2(cx - c)} ${p2(cy + r)} ${p2(cx - r)} ${p2(cy + c)} ${p2(cx - r)} ${p2(cy)} c`);
+    ops.push(`${p2(cx - r)} ${p2(cy - c)} ${p2(cx - c)} ${p2(cy - r)} ${p2(cx)} ${p2(cy - r)} c`);
+    ops.push(`${p2(cx + c)} ${p2(cy - r)} ${p2(cx + r)} ${p2(cy - c)} ${p2(cx + r)} ${p2(cy)} c`);
+    ops.push(k.fuellRgb ? "B" : "S");
   }
 
   for (const t of blatt.texte) {

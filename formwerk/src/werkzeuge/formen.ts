@@ -15,6 +15,8 @@ import { baugruppeAnmelden } from "./baugruppe.ts";
 import { stuecklisteAnmelden } from "./stueckliste.ts";
 import { normteileBauAnmelden } from "./normteile-bau.ts";
 import { vollcadFormenAnmelden } from "./vollcad-formen.ts";
+import { blechAnmelden } from "./blech.ts";
+import { freiformBefehleAnmelden } from "../freiform/befehle.ts";
 import { type Region, regionenAktuell } from "../app/regionen.ts";
 import { type Anforderung, type Antwort, type Feld, type InfoZeile, type Kontext, meldung, type WahlGruppe } from "../befehle/rahmen.ts";
 import { ausfuehrungSetzen } from "../befehle/register.ts";
@@ -1331,4 +1333,6 @@ export function formenAnmelden() {
   zeichnungAnmelden();
   vollcadFormenAnmelden();
   normteileBauAnmelden();
+  blechAnmelden();
+  freiformBefehleAnmelden();
 }

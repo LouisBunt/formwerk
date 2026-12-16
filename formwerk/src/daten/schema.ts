@@ -759,6 +759,33 @@ export type Herkunft = z.infer<typeof Herkunft>;
 export const DARSTELLUNGEN = ["quader", "konvex"] as const;
 export const Darstellung = z.enum(DARSTELLUNGEN);
 
+// 1.6 (additiv): Freiform-Metadaten (SubD-Kontrollkäfig, Creases, Symmetrie, Auswahl) – rückwärtskompatibel zu Projektformat 3
+export const FreiformSymmetrie = z.object({
+  x: z.boolean(),
+  y: z.boolean(),
+  z: z.boolean(),
+  mittenClipping: z.boolean().optional(),
+});
+export const FreiformKaefig = z.object({
+  positionen: z.array(zahl).refine((p) => p.length % 3 === 0, { message: tr("Positionen müssen 3er-Tripel sein") }),
+  flaechen: z.array(z.array(z.number().int().nonnegative()).min(3)),
+  kantenSchaerfe: z.array(z.tuple([z.number().int().nonnegative(), z.number().int().nonnegative(), zahl.min(0).max(1)])),
+  punktSchaerfe: z.array(z.tuple([z.number().int().nonnegative(), zahl.min(0).max(1)])),
+});
+export const FreiformAuswahlSchema = z.object({
+  art: z.enum(["punkt", "kante", "flaeche"]),
+  elemente: z.array(z.number().int().nonnegative()),
+  kantenPaare: z.array(z.tuple([z.number().int().nonnegative(), z.number().int().nonnegative()])).optional(),
+});
+export const Freiform = z.object({
+  modus: z.enum(["kaefig", "pinsel"]),
+  subdStufe: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3), z.literal(4)]),
+  symmetrie: FreiformSymmetrie,
+  schwellenWinkel: zahl.min(0).max(180).optional(),
+  kaefig: FreiformKaefig.optional(),
+  auswahl: FreiformAuswahlSchema.optional(),
+});
+
 export const Objekt = z.discriminatedUnion("art", [
   z.object({
     ...gemeinsam,
@@ -801,8 +828,8 @@ export const Objekt = z.discriminatedUnion("art", [
     bewegt: z.enum(["a", "b", "beide"]).optional(), // Abstand zweier Flächen – welche beim Ändern wandert (fehlt: b)
     formel: z.string().max(500).optional(), // 1.4 (additiv): gebundene Parameter-Formel am Körpermaß
   }),
-  // Netzkörper: Dreiecksnetz statt B-Rep – STL/3MF-Import, Bild-Relief, STL-Zerleger
-  z.object({ ...gemeinsam, art: z.literal("netz"), netz: NetzRef, erzeuger: Erzeuger.optional(), ...druckFelder, darstellung: Darstellung.optional() }),
+  // Netzkörper: Dreiecksnetz statt B-Rep – STL/3MF-Import, Bild-Relief, STL-Zerleger, Freiform (1.6)
+  z.object({ ...gemeinsam, art: z.literal("netz"), netz: NetzRef, erzeuger: Erzeuger.optional(), ...druckFelder, darstellung: Darstellung.optional(), freiform: Freiform.optional() }),
 ]);
 export type Objekt = z.infer<typeof Objekt>;
 
@@ -813,6 +840,13 @@ export const Variable = z.object({ name: z.string().regex(/^[A-Za-zÄÖÜäöü�
 // 1.4 (additiv): Baugruppen-Gelenke (Starr, Dreh-, Schiebe-, Zylindrisch) für Kinematik & Bewegungstests
 export const GELENK_ARTEN = ["starr", "dreh", "schiebe", "zylindrisch"] as const;
 export const GelenkArt = z.enum(GELENK_ARTEN);
+export const GelenkKopplung = z.object({
+  quelle: Id, // ID des antreibenden Gelenks
+  faktor: zahl, // Übersetzung (z. B. -0.5 Zahnrad 2:1 gegenläufig, 8/360 Spindel TR8×8)
+  versatz: zahl.default(0), // optionaler Nullpunkt-Versatz
+});
+export type GelenkKopplung = z.infer<typeof GelenkKopplung>;
+
 export const Gelenk = z.object({
   id: Id,
   name: z.string().max(200),
@@ -827,6 +861,7 @@ export const Gelenk = z.object({
   versatz: zahl.default(0),
   min: zahl.optional(),
   max: zahl.optional(),
+  kopplung: GelenkKopplung.optional(),
 });
 export type Gelenk = z.infer<typeof Gelenk>;
 

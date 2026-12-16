@@ -39,7 +39,9 @@ import { testmodus } from "../../diagnose/testschnittstelle.ts";
 import type { Handle, Info, Matrix4, Netz, Vec3 } from "../../kern2/protokoll.ts";
 import { type Auswahl, auswahlErweitern, type Szene, type SzObjekt, type Teilauswahl, unterschied, verbundKarte } from "../../szene/szene.ts";
 import { betroffeneKomponenten, instanzBlaetter, type InstanzObjekt } from "../../szene/komponenten.ts";
-import { anwenden, EINS, matMal, normaleAnwenden } from "../../werkzeuge/mathe.ts";
+import { anwenden, EINS, invers, matMal, normaleAnwenden } from "../../werkzeuge/mathe.ts";
+import { freiformAktiv, freiformPinselVorschau } from "../../freiform/modus.ts";
+import { sculptNetzLesend } from "../../freiform/bvh-sculpt.ts";
 import { einstellungen, thema } from "../../zustand/einstellungen.ts";
 import { linealAn, linksImLeeren, mausPreset, orthoAn, rasterAn } from "./navigation.ts";
 import {
@@ -614,6 +616,28 @@ export function ansichtBinden2(a: Ansicht2): () => void {
     }),
     effect(() => a.hilfslinienSetzen(hilfslinien.value)),
     effect(() => a.farbigeLinienSetzen?.(hilfslinienFarbig.value)),
+    effect(() => {
+      const s = freiformAktiv.value;
+      const pv = freiformPinselVorschau.value;
+      const sz = zustand.value.szene;
+      if (!s) {
+        a.freiformOverlaySetzen?.(null);
+        return;
+      }
+      const o = sz.objekte.get(s.objektId);
+      if (!o || o.art !== "netz") {
+        a.freiformOverlaySetzen?.(null);
+        return;
+      }
+      const kaefig = s.untermodus === "kaefig" ? o.freiform?.kaefig : undefined;
+      const pinselRing = s.untermodus === "pinsel" && pv && pv.objektId === s.objektId
+        ? { punkt: pv.punkt, normale: pv.normale, radius: pv.radius, symmetrieX: pv.symmetrieX }
+        : undefined;
+      const weicherZug = s.untermodus === "kaefig" && s.weicherZugAktiv
+        ? { zentrum: [0, 0, 0] as Vec3, radius: s.weicherZugRadius }
+        : undefined;
+      a.freiformOverlaySetzen?.({ matrix: o.platzierung, kaefig, weicherZug, pinselRing });
+    }),
     effect(() => a.sektorSetzen?.(drehSektor.value)),
     effect(() => {
       const p = meldung.value?.punkt;
@@ -798,10 +822,38 @@ export function ansichtBinden2(a: Ansicht2): () => void {
 
   // Zeigerstelle für den Greifpunkt von G (fang.ts greifpunkt): die letzte Mausstelle über der Ansicht
   let letzteMaus: { x: number; y: number; mod?: ZeigerMod } | null = null;
+  let pinselStrich: { objektId: string; punkte: Vec3[]; mod: ZeigerMod } | null = null;
   greifpunktFangenSetzen((ids) => (letzteMaus ? greifpunkt(a, letzteMaus, ids, letzteMaus.mod) : null));
   a.onZeigen = (t) => {
     letzteMaus = { ...t.bildschirm, ...(t.mod && { mod: t.mod }) };
-    if (!aktiverBefehl.peek() && !ferngesteuert()) wandUnterZeiger(t);
+    if (!aktiverBefehl.peek() && !ferngesteuert()) {
+      const ffSitzung = freiformAktiv.peek();
+      if (ffSitzung?.untermodus === "pinsel") {
+        const ffObj = zustand.peek().szene.objekte.get(ffSitzung.objektId);
+        if (ffObj?.art === "netz" && t.objekt === ffSitzung.objektId) {
+          const lokal = anwenden(invers(ffObj.platzierung), t.p);
+          const treffer = sculptNetzLesend(ffObj.netz).naechsterPunkt(lokal);
+          if (treffer) {
+            freiformPinselVorschau.value = {
+              objektId: ffSitzung.objektId,
+              punkt: treffer.punkt,
+              normale: treffer.normale,
+              radius: ffSitzung.pinselRadius,
+              symmetrieX: ffSitzung.symmetrieX,
+            };
+            if (pinselStrich && pinselStrich.objektId === ffSitzung.objektId) {
+              const l = pinselStrich.punkte.at(-1);
+              if (!l || Math.hypot(treffer.punkt[0] - l[0], treffer.punkt[1] - l[1], treffer.punkt[2] - l[2]) >= Math.max(1, ffSitzung.pinselRadius * 0.2)) {
+                pinselStrich.punkte.push(treffer.punkt);
+              }
+            }
+          }
+        } else {
+          freiformPinselVorschau.value = null;
+        }
+      }
+      wandUnterZeiger(t);
+    }
     const f = anforderung.peek();
     if (!f?.zugEbene) {
       // Wo die Maus ist (G: Basis bzw. der Körper darunter, wenn nichts gewählt ist)
@@ -861,6 +913,23 @@ export function ansichtBinden2(a: Ansicht2): () => void {
       }
       if (skizzeAktiv.peek() && (t.art === "leer" || t.art === "bett")) return void skizzeVerlassen();
       return void doppelklickHaken?.(t, mod);
+    }
+    // Freiform-Käfigmodus: Klick auf das aktive Freiform-Objekt wählt Punkt, Kante oder Fläche über freiform.auswahl
+    const ffSitzung = freiformAktiv.peek();
+    if (ffSitzung?.untermodus === "kaefig" && t.objekt === ffSitzung.objektId && !aktiverBefehl.peek()) {
+      const ffObj = zustand.peek().szene.objekte.get(ffSitzung.objektId);
+      if (ffObj?.art === "netz" && ffObj.freiform?.kaefig) {
+        const lokal = anwenden(invers(ffObj.platzierung), t.p);
+        void starten("freiform.auswahl", {
+          parameter: {
+            ziel: ffSitzung.objektId,
+            elementArt: ffSitzung.auswahlArt,
+            treffer: lokal,
+            modus: mod.umschalt ? "dazu" : mod.strg ? "abziehen" : "ersetzen",
+          },
+        });
+        return;
+      }
     }
     auswahlKlick(t, mod);
   };
@@ -1024,6 +1093,16 @@ export function ansichtBinden2(a: Ansicht2): () => void {
     const sk = skizzeAktiv.peek();
     if (sk && z.treffer.objekt === sk && z.treffer.kante !== undefined && !z.mod.umschalt && !z.mod.strg)
       return zugStarten({ skizze: sk, element: z.treffer.kante, start: z.treffer.p } satisfies SkizzeZiehenParameter as unknown as ZugParameter, SKIZZE_ZIEHEN_ID);
+    // Freiform-Pinselmodus: Ziehen auf dem aktiven Freiform-Objekt sammelt eine Pinselbahn (1 Delta-Undo-Schritt beim Loslassen)
+    const ffSitzung = freiformAktiv.peek();
+    if (ffSitzung?.untermodus === "pinsel" && t.objekt === ffSitzung.objektId && !b) {
+      const ffObj = zustand.peek().szene.objekte.get(ffSitzung.objektId);
+      if (ffObj?.art === "netz") {
+        const lokal = anwenden(invers(ffObj.platzierung), t.p);
+        pinselStrich = { objektId: ffSitzung.objektId, punkte: [lokal], mod: z.mod };
+        return "zug";
+      }
+    }
     if (z.mod.umschalt || z.mod.strg) return "rechteck"; // Auswahl ändern: Rechteck hinzufügen/entfernen, auch über Körpern
     const m = a.modus;
     if ((m !== "koerper" && m !== "kurve") || !t.objekt || t.art !== m) return "rechteck";
@@ -1042,6 +1121,28 @@ export function ansichtBinden2(a: Ansicht2): () => void {
       if (punkte && !ferngesteuert()) antworten({ art: "strich", punkte });
       return;
     }
+    if (pinselStrich) {
+      const strich = pinselStrich;
+      pinselStrich = null;
+      const ffSitzung = freiformAktiv.peek();
+      if (ffSitzung && strich.punkte.length > 0) {
+        const pinsel = strich.mod.umschalt || mod.umschalt ? "glaetten" : ffSitzung.pinselArt;
+        const staerke = (strich.mod.strg || mod.strg ? -1 : 1) * ffSitzung.pinselStaerke;
+        // Einheitlicher Befehlsweg: Viewport-Pinselstrich läuft über den registrierten Befehl freiform.pinsel
+        void starten("freiform.pinsel", {
+          parameter: {
+            ziel: strich.objektId,
+            pinsel,
+            radius: ffSitzung.pinselRadius,
+            staerke,
+            kurve: ffSitzung.kurve,
+            symmetrieX: ffSitzung.symmetrieX,
+            bahn: strich.punkte,
+          },
+        });
+      }
+      return;
+    }
     const z = zugJetzt;
     if (!z || ferngesteuert()) return;
     if (getippt.peek()) return; // nach dem Tippen übernimmt das Loslassen nicht – Enter oder ein Klick
@@ -1050,6 +1151,7 @@ export function ansichtBinden2(a: Ansicht2): () => void {
     else z.ende = { t, mod }; // die erste Frage steht noch aus
   };
   a.onZugAbbruch = () => {
+    pinselStrich = null;
     if (strichAbbrechen()) return;
     if (zugJetzt && aktiverBefehl.peek()?.id === zugJetzt.id) abbrechen("nutzer");
   };

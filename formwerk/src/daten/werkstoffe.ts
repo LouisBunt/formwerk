@@ -78,3 +78,34 @@ export function netzVolumenUndSchwerpunkt(
     schwerpunkt: [ref[0] + cx * inv, ref[1] + cy * inv, ref[2] + cz * inv],
   };
 }
+
+// Exakte Massenträgheitsmomente [Ixx, Iyy, Izz] in g·mm² um den gegebenen Schwerpunkt über das
+// vorzeichenbehaftete Tetraeder-Integral 2. Ordnung (dichteGCm3 in g/cm³; 1 g/cm³ = 0,001 g/mm³).
+export function netzMassentraegheit(
+  positionen: ArrayLike<number>,
+  indizes: ArrayLike<number>,
+  platzierung: Matrix4,
+  schwerpunkt: Vec3,
+  dichteGCm3 = 1,
+): Vec3 {
+  if (indizes.length < 12 || positionen.length < 9) return [0, 0, 0];
+  const p = (idx: number): Vec3 => anwenden(platzierung, [positionen[idx * 3], positionen[idx * 3 + 1], positionen[idx * 3 + 2]]);
+  let sxx = 0, syy = 0, szz = 0;
+  for (let i = 0; i + 2 < indizes.length; i += 3) {
+    const a = p(indizes[i]);
+    const b = p(indizes[i + 1]);
+    const c = p(indizes[i + 2]);
+    const ax = a[0] - schwerpunkt[0], ay = a[1] - schwerpunkt[1], az = a[2] - schwerpunkt[2];
+    const bx = b[0] - schwerpunkt[0], by = b[1] - schwerpunkt[1], bz = b[2] - schwerpunkt[2];
+    const cx = c[0] - schwerpunkt[0], cy = c[1] - schwerpunkt[1], cz = c[2] - schwerpunkt[2];
+    const v6 = ax * (by * cz - bz * cy) + ay * (bz * cx - bx * cz) + az * (bx * cy - by * cx);
+    sxx += v6 * (ax * ax + bx * bx + cx * cx + ax * bx + ax * cx + bx * cx);
+    syy += v6 * (ay * ay + by * by + cy * cy + ay * by + ay * cy + by * cy);
+    szz += v6 * (az * az + bz * bz + cz * cz + az * bz + az * cz + bz * cz);
+  }
+  const faktor = (dichteGCm3 / 1000) / 60;
+  const intX2 = Math.abs(sxx) * faktor;
+  const intY2 = Math.abs(syy) * faktor;
+  const intZ2 = Math.abs(szz) * faktor;
+  return [intY2 + intZ2, intX2 + intZ2, intX2 + intY2];
+}

@@ -39,6 +39,7 @@ import { gleicherStand, type LinealStand, linealStand, orthoHoehe, perspektivAbs
 import { Schnittkappe } from "./schnittkappe.ts";
 import { bereichAusHuellen, ersterUnterhalb, gleicherBereich, oberhalb, type SchnittBereich, strahlAufSchnitt } from "./schnitt.ts";
 import { rasterFarbenSetzen, rasterNachfuehren, rasterNetz, rasterStufe, sichtTiefe } from "./raster.ts";
+import { FreiformOverlay, type FreiformOverlayDaten } from "./freiform-anzeige.ts";
 
 export const RAND_ALLES = 1.4; // Rahmung „Alles zeigen“ (Blender)
 export const RAND_AUSWAHL = 1.1; // Rahmung F „Auswahl zeigen“
@@ -412,6 +413,7 @@ export class Ansicht2 {
   private befehlLaeuft = false;
   private gizmo = new Gizmo();
   private direkt = new DirektGriffe(); // Wandpfeil, Kantengriff
+  private freiformOverlay = new FreiformOverlay(); // 1.6: Kontrollkäfig, Crease-Kanten & 3D-Pinselring
   zeigerAufDirekt: DirektArt | null = null; // Hover über einem direkten Griff (die Bindung hält ihn dann fest)
   // Szenenstand je Objekt, wie ihn die Bindung zuletzt gesetzt hat, und die Anzeige-Lagen darüber (Ziehen, wartende
   // Übernahmen): gezeigt wird die Anzeige-Lage, sonst der Szenenstand
@@ -520,6 +522,7 @@ export class Ansicht2 {
 
     this.hilfen.add(this.gizmo.gruppe);
     this.hilfen.add(this.direkt.gruppe);
+    this.hilfen.add(this.freiformOverlay.gruppe);
     // Gesperrte Achse beim Ziehen (x/y/z): Linie durch die Basis in der Achsfarbe
     this.achsLinie = this.linien([], this.farben.achseX, 1.6, true);
     this.achsLinie.renderOrder = 7;
@@ -2694,11 +2697,16 @@ export class Ansicht2 {
     });
   }
 
+  freiformOverlaySetzen(daten: FreiformOverlayDaten | null) {
+    this.freiformOverlay.aktualisieren(daten, this.farben);
+  }
+
   beenden() {
     this.beendet = true;
     this.renderer.setAnimationLoop(null);
     this.umriss.entsorgen();
     this.kappe.entsorgen();
+    this.freiformOverlay.entsorgen();
     window.removeEventListener("keydown", this.modTaste);
     window.removeEventListener("keyup", this.modTaste);
     window.removeEventListener("blur", this.fensterWeg);

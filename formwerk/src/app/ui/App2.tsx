@@ -4,6 +4,7 @@
 
 import { MessenPanel } from "./MessenPanel.tsx";
 import { SkizzenChip, SkizzenStatus, SkizzenZeichen } from "./Skizze.tsx";
+import { FreiformPanel } from "./Freiform.tsx";
 import { type RefObject } from "preact";
 import { useEffect, useRef } from "preact/hooks";
 import { aktiv, anforderung, meldung, MELDUNG_DAUER } from "../../befehle/rahmen.ts";
@@ -390,6 +391,7 @@ function Ansichtsbereich2() {
       <Meldung />
       <BerechnungsBand />
       <SkizzenChip />
+      <FreiformPanel />
       <LeistungsHud />
       <ReliefVorschau />
       {leer && !anforderung.value && kernBereit.value && <LeerHinweis />}

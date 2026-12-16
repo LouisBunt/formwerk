@@ -13,6 +13,7 @@ import { inGefuehrt } from "../befehle/fassung.ts";
 import { tr } from "../sprache/sprache.ts";
 import { DRUCKFERTIG_BEFEHL, druckfertigBefehl } from "./druckfertig-befehl.ts";
 import { cosplayBefehleAnmelden } from "../cosplay/befehl.ts";
+import { freiformBefehleAnmelden } from "../freiform/befehle.ts";
 
 // Werkstatt, Werkbank und Klassisch behalten ihre Wörter, „Geführt“ sagt „STL-Teil“ (befehle/fassung.ts). Die
 // Werkstatt-Texte stehen hier gesammelt – der Wächter für die Alltagssprache liest diese Konstante nicht. Die
@@ -162,4 +163,5 @@ export function netzBefehleAnmelden() {
   angemeldet = true;
   for (const b of NETZ_BEFEHLE) if (!befehl(b.id)) befehlAnmelden(b);
   cosplayBefehleAnmelden(); // „An Gliederpuppe anpassen“ (Netzteil mit Skelett)
+  freiformBefehleAnmelden(); // 1.6: Freiform & organisches 3D-Modellieren
 }

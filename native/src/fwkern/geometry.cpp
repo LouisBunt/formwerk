@@ -41,6 +41,8 @@
 #include <BRepBuilderAPI_TransitionMode.hxx>
 #include <BRepOffset_MakeOffset.hxx>
 #include <BRepBuilderAPI_MakeSolid.hxx>
+#include <BRepBuilderAPI_Sewing.hxx>
+#include <ShapeFix_Solid.hxx>
 #include <BRepLib.hxx>
 #include <BRepTools.hxx>
 #include <GProp_GProps.hxx>
@@ -1091,23 +1093,61 @@ Json Kernel::geometry(const std::string &art, const Json &data) {
         op = std::make_unique<BRepBuilderAPI_MakeEdge>(arc.Value());
       } else if (kind == "spline") {
         const auto &pts = def.at("punkte");
-        if (!pts.is_array() || pts.size() < 2)
+        const bool geschlossen = def.value("geschlossen", false);
+        if (!pts.is_array() || pts.size() < (geschlossen ? 3u : 2u))
           throw Error("ungueltige_eingabe",
-                      "Ein Spline benötigt mindestens zwei Punkte.");
+                      geschlossen ? "Ein geschlossener Spline benötigt mindestens drei Punkte."
+                                  : "Ein Spline benötigt mindestens zwei Punkte.");
         Handle(TColgp_HArray1OfPnt) points =
             new TColgp_HArray1OfPnt(1, static_cast<int>(pts.size()));
         for (size_t i = 0; i < pts.size(); ++i)
           points->SetValue(static_cast<int>(i + 1), point(pts[i]));
-        GeomAPI_Interpolate interp(points, false, 1e-7);
+        GeomAPI_Interpolate interp(points, geschlossen ? Standard_True : Standard_False, 1e-7);
         interp.Perform();
         if (!interp.IsDone())
           throw Error("geometrie_fehlgeschlagen",
                       "Der Spline konnte nicht interpoliert werden.");
         op = std::make_unique<BRepBuilderAPI_MakeEdge>(interp.Curve());
+      } else if (kind == "ellipse") {
+        const double a = number(def, "a", true);
+        const double b = number(def, "b", true);
+        const gp_Pnt mitte = point(def.at("mitte"));
+        const gp_Dir n = direction(def.at("normale"));
+        const gp_Vec xRoh = vector(def.at("xAchse"));
+        const gp_Vec nVec(n.X(), n.Y(), n.Z());
+        const gp_Vec xProj = xRoh - nVec * xRoh.Dot(nVec);
+        if (xProj.Magnitude() < 1e-9)
+          throw Error("ungueltige_eingabe", "xAchse darf nicht parallel zur Normalen sein.");
+        const gp_Dir xOrt(xProj);
+        const gp_Dir yOrt(nVec.Crossed(gp_Vec(xOrt.X(), xOrt.Y(), xOrt.Z())));
+        const double major = a >= b ? a : b;
+        const double minor = a >= b ? b : a;
+        const gp_Dir majDir = a >= b ? xOrt : yOrt;
+        op = std::make_unique<BRepBuilderAPI_MakeEdge>(gp_Elips(gp_Ax2(mitte, n, majDir), major, minor));
+      } else if (kind == "helix") {
+        const double radius = number(def, "radius", true);
+        const double steigung = number(def, "steigung", true);
+        const double windungen = number(def, "windungen", true);
+        const bool links = def.value("links", false);
+        const gp_Pnt basis = point(def.at("basis"));
+        const gp_Dir ez = direction(def.at("achse"));
+        const gp_Vec ezVec(ez.X(), ez.Y(), ez.Z());
+        const gp_Vec ref = std::abs(ez.Z()) < 0.9 ? gp_Vec(0, 0, 1) : gp_Vec(1, 0, 0);
+        const gp_Dir e1(ref.Crossed(ezVec));
+        const double gesamtL = steigung * windungen;
+        gp_Ax3 ax3(basis, ez, e1);
+        Handle(Geom_CylindricalSurface) cyl = new Geom_CylindricalSurface(ax3, radius);
+        Handle(Geom2d_Line) line2d = new Geom2d_Line(gp_Pnt2d(0.0, 0.0), gp_Dir2d(links ? -2.0 * M_PI : 2.0 * M_PI, steigung));
+        const double segLen = std::hypot(2.0 * M_PI * windungen, gesamtL);
+        TopoDS_Edge ed = BRepBuilderAPI_MakeEdge(line2d, cyl, 0.0, segLen).Edge();
+        BRepLib::BuildCurve3d(ed);
+        shape = ed;
       } else
         throw Error("ungueltige_eingabe", "Unbekannte Kurvenart.");
-      done(*op);
-      shape = op->Shape();
+      if (op) {
+        done(*op);
+        shape = op->Shape();
+      }
     }
     return {{"kurve", add(shape)}};
   }
@@ -2592,6 +2632,1350 @@ Json Kernel::geometry(const std::string &art, const Json &data) {
       Id result = add(op.Shape(), {{zielId, &op}}, &history);
       return {{"koerper", result}, {"historie", history}};
     }
+  }
+
+  // Direkt-Heilen / Flächen entfernen – Zwilling von op_flaecheEntfernen in wasmkern.ts
+  if (art == "flaecheEntfernen") {
+    const Id koerperId = handleId(data.at("koerper"));
+    const auto &flaechenJson = data.at("flaechen");
+    if (!flaechenJson.is_array() || flaechenJson.empty())
+      throw Error("ungueltige_eingabe", "Mindestens eine Fläche zum Entfernen angeben.");
+    const Entry &e = get(koerperId);
+    std::map<Id, int> tagZuIdx;
+    for (int i = 1; i <= e.faces.Extent(); ++i)
+      tagZuIdx[e.faceTags[i - 1]] = i;
+    std::set<Id> zielTags;
+    for (const auto &v : flaechenJson) {
+      const Id t = v.get<Id>();
+      if (tagZuIdx.find(t) == tagZuIdx.end())
+        throw Error("nicht_gefunden", "Fläche existiert im Körper nicht.");
+      zielTags.insert(t);
+    }
+    if (e.faces.Extent() - static_cast<int>(zielTags.size()) < 1)
+      throw Error("ungueltige_eingabe", "Es muss mindestens eine Fläche am Körper verbleiben.");
+
+    std::vector<std::pair<Id, TopoDS_Face>> entfFlaechen, bleibFlaechen;
+    for (int i = 1; i <= e.faces.Extent(); ++i) {
+      const Id t = e.faceTags[i - 1];
+      const TopoDS_Face f = TopoDS::Face(e.faces(i));
+      if (zielTags.count(t)) entfFlaechen.push_back({t, f});
+      else bleibFlaechen.push_back({t, f});
+    }
+
+    auto enthaeltKante = [](const std::vector<TopoDS_Edge> &liste, const TopoDS_Edge &ed) {
+      for (const auto &x : liste)
+        if (x.IsSame(ed)) return true;
+      return false;
+    };
+    std::vector<TopoDS_Edge> entfKanten;
+    for (const auto &ef : entfFlaechen) {
+      for (TopExp_Explorer ex(ef.second, TopAbs_EDGE); ex.More(); ex.Next()) {
+        const TopoDS_Edge ed = TopoDS::Edge(ex.Current());
+        if (!enthaeltKante(entfKanten, ed)) entfKanten.push_back(ed);
+      }
+    }
+
+    bool beruehrtAussen = false;
+    for (const auto &bf : bleibFlaechen) {
+      const TopoDS_Wire outer = BRepTools::OuterWire(bf.second);
+      for (TopExp_Explorer ex(outer, TopAbs_EDGE); ex.More(); ex.Next()) {
+        if (enthaeltKante(entfKanten, TopoDS::Edge(ex.Current()))) {
+          beruehrtAussen = true;
+          break;
+        }
+      }
+      if (beruehrtAussen) break;
+    }
+
+    auto pruefeUndSpeichere = [&](const TopoDS_Shape &roh) -> Json {
+      ShapeUpgrade_UnifySameDomain unify(roh, Standard_True, Standard_True, Standard_False);
+      unify.Build();
+      const TopoDS_Shape vereint = unify.Shape();
+      GProp_GProps props;
+      BRepGProp::VolumeProperties(vereint, props, Standard_False);
+      BRepCheck_Analyzer pruef(vereint, Standard_True);
+      if (!pruef.IsValid() || !(props.Mass() > 1e-6))
+        throw Error("geometrie_fehlgeschlagen", "Geheilter Körper ist ungültig.");
+      Json history = {{"abbildung", Json::array()}, {"erzeugtAus", Json::array()}};
+      Id result = add(vereint);
+      return {{"koerper", result}, {"historie", history}};
+    };
+
+    if (!beruehrtAussen) {
+      BRepBuilderAPI_Sewing sew(1e-5, Standard_True, Standard_True, Standard_True, Standard_False);
+      for (const auto &bf : bleibFlaechen) {
+        const TopoDS_Wire outer = BRepTools::OuterWire(bf.second);
+        std::vector<TopoDS_Wire> behaltenWires;
+        bool hatLochEntfernt = false;
+        for (TopExp_Explorer exW(bf.second, TopAbs_WIRE); exW.More(); exW.Next()) {
+          const TopoDS_Wire w = TopoDS::Wire(exW.Current());
+          if (w.IsSame(outer)) continue;
+          bool trifft = false;
+          for (TopExp_Explorer exE(w, TopAbs_EDGE); exE.More(); exE.Next()) {
+            if (enthaeltKante(entfKanten, TopoDS::Edge(exE.Current()))) {
+              trifft = true;
+              break;
+            }
+          }
+          if (trifft) hatLochEntfernt = true;
+          else behaltenWires.push_back(w);
+        }
+        if (!hatLochEntfernt) {
+          sew.Add(bf.second);
+        } else {
+          Handle(Geom_Surface) surf = BRep_Tool::Surface(bf.second);
+          BRepBuilderAPI_MakeFace mf(surf, outer, Standard_True);
+          for (const auto &iw : behaltenWires) mf.Add(iw);
+          if (!mf.IsDone())
+            throw Error("geometrie_fehlgeschlagen", "Nachbarfläche konnte nicht geheilt werden.");
+          TopoDS_Face neueFace = mf.Face();
+          if (bf.second.Orientation() == TopAbs_REVERSED)
+            neueFace = TopoDS::Face(neueFace.Reversed());
+          sew.Add(neueFace);
+        }
+      }
+      sew.Perform();
+      const TopoDS_Shape genaeht = sew.SewedShape();
+      if (genaeht.ShapeType() != TopAbs_SHELL)
+        throw Error("geometrie_fehlgeschlagen", "Flächen ließen sich nicht zu einer geschlossenen Hülle vernähen.");
+      BRepBuilderAPI_MakeSolid ms(TopoDS::Shell(genaeht));
+      if (!ms.IsDone())
+        throw Error("geometrie_fehlgeschlagen", "Geheilte Hülle bildet keinen gültigen Volumenkörper.");
+      ShapeFix_Solid fix(ms.Solid());
+      fix.Perform();
+      return pruefeUndSpeichere(fix.Solid());
+    }
+
+    // Weg B: Kanten-Rundung oder Kanten-Fase zwischen zwei ebenen Nachbarflächen heilen
+    auto dot = [](const std::array<double, 3> &a, const std::array<double, 3> &b) {
+      return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    };
+    auto cross = [](const std::array<double, 3> &a, const std::array<double, 3> &b) -> std::array<double, 3> {
+      return {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
+    };
+    struct NachbarEbene {
+      std::array<double, 3> p;
+      std::array<double, 3> n;
+      std::array<double, 3> kantenMitte;
+      std::array<double, 3> kantenDir;
+    };
+
+    TopoDS_Shape aktuell = BRepBuilderAPI_Copy(e.shape).Shape();
+    for (const auto &ef : entfFlaechen) {
+      std::vector<TopoDS_Edge> efKanten;
+      for (TopExp_Explorer ex(ef.second, TopAbs_EDGE); ex.More(); ex.Next())
+        efKanten.push_back(TopoDS::Edge(ex.Current()));
+
+      GProp_GProps fProps;
+      BRepGProp::SurfaceProperties(ef.second, fProps);
+      const gp_Pnt cm = fProps.CentreOfMass();
+      const std::array<double, 3> mitte = {cm.X(), cm.Y(), cm.Z()};
+
+      std::vector<std::array<double, 3>> eckpunkte;
+      for (TopExp_Explorer exV(ef.second, TopAbs_VERTEX); exV.More(); exV.Next()) {
+        const gp_Pnt vp = BRep_Tool::Pnt(TopoDS::Vertex(exV.Current()));
+        eckpunkte.push_back({vp.X(), vp.Y(), vp.Z()});
+      }
+
+      std::vector<NachbarEbene> nachbarn;
+      for (const auto &bf : bleibFlaechen) {
+        BRepAdaptor_Surface ad(bf.second, Standard_True);
+        if (ad.GetType() != GeomAbs_Plane) continue;
+        bool gefunden = false;
+        TopoDS_Edge gemKante;
+        for (TopExp_Explorer exB(bf.second, TopAbs_EDGE); exB.More(); exB.Next()) {
+          const TopoDS_Edge ed = TopoDS::Edge(exB.Current());
+          if (enthaeltKante(efKanten, ed)) {
+            gemKante = ed;
+            gefunden = true;
+            break;
+          }
+        }
+        if (!gefunden) continue;
+        const gp_Pln pln = ad.Plane();
+        const gp_Pnt loc = pln.Location();
+        const gp_Dir dir = pln.Axis().Direction();
+        const double rev = bf.second.Orientation() == TopAbs_REVERSED ? -1.0 : 1.0;
+        GProp_GProps eProps;
+        BRepGProp::LinearProperties(gemKante, eProps);
+        const gp_Pnt ecm = eProps.CentreOfMass();
+        std::vector<std::array<double, 3>> evs;
+        for (TopExp_Explorer exEV(gemKante, TopAbs_VERTEX); exEV.More(); exEV.Next()) {
+          const gp_Pnt vp = BRep_Tool::Pnt(TopoDS::Vertex(exEV.Current()));
+          evs.push_back({vp.X(), vp.Y(), vp.Z()});
+        }
+        std::array<double, 3> kDir = {0, 0, 0};
+        if (evs.size() >= 2) {
+          const double dx = evs.back()[0] - evs.front()[0];
+          const double dy = evs.back()[1] - evs.front()[1];
+          const double dz = evs.back()[2] - evs.front()[2];
+          const double dl = std::hypot(dx, dy, dz);
+          if (dl > 1e-6) kDir = {dx / dl, dy / dl, dz / dl};
+        }
+        nachbarn.push_back({
+            {loc.X(), loc.Y(), loc.Z()},
+            {dir.X() * rev, dir.Y() * rev, dir.Z() * rev},
+            {ecm.X(), ecm.Y(), ecm.Z()},
+            kDir,
+        });
+      }
+
+      bool geheilt = false;
+      for (size_t i = 0; i < nachbarn.size() && !geheilt; ++i) {
+        for (size_t j = i + 1; j < nachbarn.size() && !geheilt; ++j) {
+          const auto &a = nachbarn[i];
+          const auto &b = nachbarn[j];
+          const auto dRoh = cross(a.n, b.n);
+          const double dLen = std::hypot(dRoh[0], dRoh[1], dRoh[2]);
+          if (dLen < 1e-4) continue;
+          const std::array<double, 3> d = {dRoh[0] / dLen, dRoh[1] / dLen, dRoh[2] / dLen};
+          if (std::abs(dot(a.kantenDir, d)) < 0.99 || std::abs(dot(b.kantenDir, d)) < 0.99) continue;
+
+          const double d1 = dot(a.n, a.p), d2 = dot(b.n, b.p);
+          const double n12 = dot(a.n, b.n);
+          const double det = 1.0 - n12 * n12;
+          if (std::abs(det) < 1e-7) continue;
+          const double c1 = (d1 - d2 * n12) / det;
+          const double c2 = (d2 - d1 * n12) / det;
+          const std::array<double, 3> p0 = {
+              c1 * a.n[0] + c2 * b.n[0],
+              c1 * a.n[1] + c2 * b.n[1],
+              c1 * a.n[2] + c2 * b.n[2],
+          };
+
+          const std::array<double, 3> mp = {mitte[0] - p0[0], mitte[1] - p0[1], mitte[2] - p0[2]};
+          const double s1 = dot(mp, a.n), s2 = dot(mp, b.n);
+          const bool konvex = s1 < -1e-4 && s2 < -1e-4;
+          const bool konkav = s1 > 1e-4 && s2 > 1e-4;
+          if (!konvex && !konkav) continue;
+
+          double tMin = std::numeric_limits<double>::infinity();
+          double tMax = -std::numeric_limits<double>::infinity();
+          for (const auto &v : eckpunkte) {
+            const double t = dot({v[0] - p0[0], v[1] - p0[1], v[2] - p0[2]}, d);
+            if (t < tMin) tMin = t;
+            if (t > tMax) tMax = t;
+          }
+          const double laenge = tMax - tMin;
+          if (!(laenge > 1e-4)) continue;
+
+          auto projAufTMin = [&](const std::array<double, 3> &pt) -> std::array<double, 3> {
+            const double t = dot({pt[0] - p0[0], pt[1] - p0[1], pt[2] - p0[2]}, d);
+            return {pt[0] + (tMin - t) * d[0], pt[1] + (tMin - t) * d[1], pt[2] + (tMin - t) * d[2]};
+          };
+          const std::array<double, 3> q0 = {p0[0] + tMin * d[0], p0[1] + tMin * d[1], p0[2] + tMin * d[2]};
+          const auto q1 = projAufTMin(a.kantenMitte);
+          const auto q2 = projAufTMin(b.kantenMitte);
+          const double sehnenLen = std::hypot(q2[0] - q1[0], q2[1] - q1[1], q2[2] - q1[2]);
+          if (!(sehnenLen > 1e-4)) continue;
+          const std::array<double, 3> bisRoh = {a.n[0] + b.n[0], a.n[1] + b.n[1], a.n[2] + b.n[2]};
+          const double bisLen = std::hypot(bisRoh[0], bisRoh[1], bisRoh[2]);
+          if (bisLen < 1e-6) continue;
+          const double sgn = konvex ? -1.0 : 1.0;
+          const double ueberlapp = 0.25 * sehnenLen;
+          const std::array<double, 3> qInnen = {
+              (q1[0] + q2[0]) * 0.5 + (sgn * ueberlapp * bisRoh[0]) / bisLen,
+              (q1[1] + q2[1]) * 0.5 + (sgn * ueberlapp * bisRoh[1]) / bisLen,
+              (q1[2] + q2[2]) * 0.5 + (sgn * ueberlapp * bisRoh[2]) / bisLen,
+          };
+
+          BRepBuilderAPI_MakePolygon poly;
+          poly.Add(gp_Pnt(q0[0], q0[1], q0[2]));
+          poly.Add(gp_Pnt(q1[0], q1[1], q1[2]));
+          poly.Add(gp_Pnt(qInnen[0], qInnen[1], qInnen[2]));
+          poly.Add(gp_Pnt(q2[0], q2[1], q2[2]));
+          poly.Close();
+          if (!poly.IsDone()) continue;
+          BRepBuilderAPI_MakeFace faceKeil(poly.Wire(), Standard_True);
+          if (!faceKeil.IsDone()) continue;
+          TopoDS_Shape keil = BRepPrimAPI_MakePrism(faceKeil.Face(), gp_Vec(d[0] * laenge, d[1] * laenge, d[2] * laenge), Standard_False, Standard_True).Shape();
+
+          if (konvex) {
+            BRepAlgoAPI_Fuse op(aktuell, keil);
+            op.Build();
+            if (op.IsDone()) {
+              aktuell = op.Shape();
+              geheilt = true;
+            }
+          } else {
+            BRepAlgoAPI_Cut op(aktuell, keil);
+            op.Build();
+            if (op.IsDone()) {
+              aktuell = op.Shape();
+              geheilt = true;
+            }
+          }
+        }
+      }
+      if (!geheilt)
+        throw Error("geometrie_fehlgeschlagen", "Diese Fläche konnte nicht automatisch geheilt werden (unterstützt werden Bohrungen, Taschen sowie Rundungen/Fasen zwischen ebenen Flächen).");
+    }
+    return pruefeUndSpeichere(aktuell);
+  }
+
+  // Fläche teilen – Zwilling von op_flaecheTeilen in wasmkern.ts
+  if (art == "flaecheTeilen") {
+    const Id koerperId = handleId(data.at("koerper"));
+    const Entry &e = get(koerperId);
+    const auto &ebJson = data.at("ebene");
+    const gp_Pnt pPt = point(ebJson.at("punkt"));
+    const gp_Vec nVec = vector(ebJson.at("normale"));
+    const std::array<double, 3> punkt = {pPt.X(), pPt.Y(), pPt.Z()};
+    const std::array<double, 3> nRoh = {nVec.X(), nVec.Y(), nVec.Z()};
+    const double nLen = std::hypot(nRoh[0], nRoh[1], nRoh[2]);
+    if (!(nLen > 1e-6))
+      throw Error("ungueltige_eingabe", "Normale der Schnittebene darf nicht 0 sein.");
+    const std::array<double, 3> n = {nRoh[0] / nLen, nRoh[1] / nLen, nRoh[2] / nLen};
+
+    std::map<Id, int> tagZuIdx;
+    for (int i = 1; i <= e.faces.Extent(); ++i)
+      tagZuIdx[e.faceTags[i - 1]] = i;
+
+    bool hatZiel = false;
+    std::set<Id> zielTags;
+    if (data.contains("flaechen") && !data.at("flaechen").is_null() && data.at("flaechen").is_array() && !data.at("flaechen").empty()) {
+      hatZiel = true;
+      for (const auto &v : data.at("flaechen")) {
+        const Id t = v.get<Id>();
+        if (tagZuIdx.find(t) == tagZuIdx.end())
+          throw Error("nicht_gefunden", "Fläche existiert im Körper nicht.");
+        zielTags.insert(t);
+      }
+    }
+
+    Bnd_Box box;
+    BRepBndLib::Add(e.shape, box);
+    double xmin, ymin, zmin, xmax, ymax, zmax;
+    box.Get(xmin, ymin, zmin, xmax, ymax, zmax);
+    const double diag = std::hypot(xmax - xmin, ymax - ymin, zmax - zmin);
+    const double span = std::max(diag * 2.5, 100.0);
+    // Werkzeugfläche auf die Projektion des Körper-Mittelpunkts auf die Schnittebene zentrieren
+    const double cx = (xmin + xmax) * 0.5, cy = (ymin + ymax) * 0.5, cz = (zmin + zmax) * 0.5;
+    const double distC = (cx - punkt[0]) * n[0] + (cy - punkt[1]) * n[1] + (cz - punkt[2]) * n[2];
+    gp_Pln pln(gp_Pnt(cx - distC * n[0], cy - distC * n[1], cz - distC * n[2]), gp_Dir(n[0], n[1], n[2]));
+    TopoDS_Face schnitt = BRepBuilderAPI_MakeFace(pln, -span, span, -span, span).Face();
+
+    BRepBuilderAPI_Sewing sew(1e-5, Standard_True, Standard_True, Standard_True, Standard_False);
+    int geteilt = 0;
+    for (int i = 1; i <= e.faces.Extent(); ++i) {
+      const Id t = e.faceTags[i - 1];
+      const TopoDS_Face face = TopoDS::Face(BRepBuilderAPI_Copy(e.faces(i)).Shape());
+      if (hatZiel && !zielTags.count(t)) {
+        sew.Add(face);
+        continue;
+      }
+      BRepAlgoAPI_Splitter splitter;
+      TopTools_ListOfShape args, tools;
+      args.Append(face);
+      tools.Append(schnitt);
+      splitter.SetArguments(args);
+      splitter.SetTools(tools);
+      splitter.Build();
+      if (!splitter.IsDone()) {
+        sew.Add(face);
+        continue;
+      }
+      std::vector<TopoDS_Shape> teile;
+      for (TopExp_Explorer ex(splitter.Shape(), TopAbs_FACE); ex.More(); ex.Next())
+        teile.push_back(ex.Current());
+      if (teile.size() > 1) {
+        ++geteilt;
+        for (const auto &tf : teile) sew.Add(tf);
+      } else {
+        sew.Add(face);
+      }
+    }
+    if (geteilt == 0)
+      throw Error("ungueltige_eingabe", "Die Schnittebene schneidet keine der gewählten Flächen.");
+
+    sew.Perform();
+    const TopoDS_Shape genaeht = sew.SewedShape();
+    if (genaeht.ShapeType() != TopAbs_SHELL)
+      throw Error("geometrie_fehlgeschlagen", "Geteilte Flächen ließen sich nicht zu einem geschlossenen Körper vernähen.");
+    BRepBuilderAPI_MakeSolid ms(TopoDS::Shell(genaeht));
+    if (!ms.IsDone())
+      throw Error("geometrie_fehlgeschlagen", "Geteilter Körper ist kein gültiger Volumenkörper.");
+    ShapeFix_Solid fix(ms.Solid());
+    fix.Perform();
+    const TopoDS_Shape roh = fix.Solid();
+    BRepCheck_Analyzer pruef(roh, Standard_True);
+    if (!pruef.IsValid())
+      throw Error("geometrie_fehlgeschlagen", "Flächenteilung ergab keinen gültigen Körper.");
+    Json history = {{"abbildung", Json::array()}, {"erzeugtAus", Json::array()}};
+    Id result = add(roh);
+    return {{"koerper", result}, {"historie", history}};
+  }
+
+  // Fläche / Schale verdicken – Zwilling von op_verdicken in wasmkern.ts
+  if (art == "verdicken") {
+    const Id koerperId = handleId(data.at("koerper"));
+    const double dicke = data.at("dicke").get<double>();
+    const std::string richtung = data.value("richtung", std::string("aussen"));
+    if (!std::isfinite(dicke) || dicke <= 1e-4 || dicke > 1000.0)
+      throw Error("ungueltige_eingabe", "Wanddicke zum Verdicken muss zwischen 0,001 und 1000 mm liegen.");
+    if (richtung != "aussen" && richtung != "innen" && richtung != "mitte")
+      throw Error("ungueltige_eingabe", "Richtung muss „aussen“, „innen“ oder „mitte“ sein.");
+
+    const Entry &e = get(koerperId);
+    TopoDS_Shape basis;
+    bool istEinzelEbene = false;
+    TopoDS_Face einzelFace;
+    std::array<double, 3> einzelN = {0, 0, 1};
+
+    if (data.contains("flaechen") && !data.at("flaechen").is_null() && data.at("flaechen").is_array() && !data.at("flaechen").empty()) {
+      std::map<Id, int> tagZuIdx;
+      for (int i = 1; i <= e.faces.Extent(); ++i)
+        tagZuIdx[e.faceTags[i - 1]] = i;
+      std::vector<TopoDS_Face> gewaehlt;
+      for (const auto &v : data.at("flaechen")) {
+        const Id t = v.get<Id>();
+        auto it = tagZuIdx.find(t);
+        if (it == tagZuIdx.end())
+          throw Error("nicht_gefunden", "Fläche existiert im Körper nicht.");
+        gewaehlt.push_back(TopoDS::Face(BRepBuilderAPI_Copy(e.faces(it->second)).Shape()));
+      }
+      if (gewaehlt.size() == 1) {
+        basis = gewaehlt[0];
+        BRepAdaptor_Surface ad(gewaehlt[0], Standard_True);
+        if (ad.GetType() == GeomAbs_Plane) {
+          const gp_Dir dir = ad.Plane().Axis().Direction();
+          const double rev = gewaehlt[0].Orientation() == TopAbs_REVERSED ? -1.0 : 1.0;
+          istEinzelEbene = true;
+          einzelFace = gewaehlt[0];
+          einzelN = {dir.X() * rev, dir.Y() * rev, dir.Z() * rev};
+        }
+      } else {
+        BRepBuilderAPI_Sewing sew(1e-5, Standard_True, Standard_True, Standard_True, Standard_False);
+        for (const auto &f : gewaehlt) sew.Add(f);
+        sew.Perform();
+        basis = sew.SewedShape();
+      }
+    } else {
+      TopExp_Explorer exS(e.shape, TopAbs_SOLID);
+      if (exS.More())
+        throw Error("ungueltige_eingabe", "Wähle mindestens eine Fläche zum Verdicken.");
+      basis = BRepBuilderAPI_Copy(e.shape).Shape();
+      if (basis.ShapeType() == TopAbs_FACE) {
+        TopoDS_Face f = TopoDS::Face(basis);
+        BRepAdaptor_Surface ad(f, Standard_True);
+        if (ad.GetType() == GeomAbs_Plane) {
+          const gp_Dir dir = ad.Plane().Axis().Direction();
+          const double rev = f.Orientation() == TopAbs_REVERSED ? -1.0 : 1.0;
+          istEinzelEbene = true;
+          einzelFace = f;
+          einzelN = {dir.X() * rev, dir.Y() * rev, dir.Z() * rev};
+        }
+      }
+    }
+
+    TopoDS_Shape roh;
+    if (istEinzelEbene) {
+      if (richtung == "mitte") {
+        gp_Trsf trsf;
+        trsf.SetTranslation(gp_Vec(-0.5 * dicke * einzelN[0], -0.5 * dicke * einzelN[1], -0.5 * dicke * einzelN[2]));
+        TopoDS_Shape verschoben = BRepBuilderAPI_Transform(einzelFace, trsf, Standard_True).Shape();
+        roh = BRepPrimAPI_MakePrism(verschoben, gp_Vec(dicke * einzelN[0], dicke * einzelN[1], dicke * einzelN[2]), Standard_False, Standard_True).Shape();
+      } else {
+        const double sgn = richtung == "aussen" ? 1.0 : -1.0;
+        roh = BRepPrimAPI_MakePrism(einzelFace, gp_Vec(sgn * dicke * einzelN[0], sgn * dicke * einzelN[1], sgn * dicke * einzelN[2]), Standard_False, Standard_True).Shape();
+      }
+    } else {
+      auto dickeOp = [&](double offset) -> TopoDS_Shape {
+        BRepOffsetAPI_MakeThickSolid mk;
+        mk.MakeThickSolidBySimple(basis, offset);
+        mk.Build();
+        if (!mk.IsDone())
+          throw Error("geometrie_fehlgeschlagen", "Fläche konnte nicht verdickt werden.");
+        return mk.Shape();
+      };
+      if (richtung == "aussen") {
+        roh = dickeOp(dicke);
+      } else if (richtung == "innen") {
+        roh = dickeOp(-dicke);
+      } else {
+        TopoDS_Shape s1 = dickeOp(dicke * 0.5);
+        TopoDS_Shape s2 = dickeOp(-dicke * 0.5);
+        BRepAlgoAPI_Fuse fuse(s1, s2);
+        done(fuse);
+        ShapeUpgrade_UnifySameDomain unify(fuse.Shape(), Standard_True, Standard_True, Standard_False);
+        unify.Build();
+        roh = unify.Shape();
+      }
+    }
+
+    GProp_GProps props;
+    BRepGProp::VolumeProperties(roh, props, Standard_False);
+    double vol = props.Mass();
+    if (vol < -1e-6) {
+      roh.Reverse();
+      vol = -vol;
+    }
+    BRepCheck_Analyzer pruef(roh, Standard_True);
+    if (!pruef.IsValid() || !(vol > 1e-6))
+      throw Error("geometrie_fehlgeschlagen", "Verdicken hat keinen gültigen Volumenkörper erzeugt.");
+    Json history = {{"abbildung", Json::array()}, {"erzeugtAus", Json::array()}};
+    Id result = add(roh);
+    return {{"koerper", result}, {"historie", history}};
+  }
+
+  // 2D-Konturen auf Zylinder wickeln (Prägen / Gravieren) – Zwilling von op_aufwickeln in wasmkern.ts
+  if (art == "aufwickeln") {
+    const auto &zylJson = data.at("zylinder");
+    const double radius = zylJson.at("radius").get<double>();
+    const double tiefe = data.at("tiefe").get<double>();
+    const std::string modus = data.value("modus", std::string("neu"));
+    if (!std::isfinite(radius) || radius <= 0.2)
+      throw Error("ungueltige_eingabe", "Zylinderradius muss größer als 0,2 mm sein.");
+    if (!std::isfinite(tiefe) || std::abs(tiefe) < 0.05 || std::abs(tiefe) > radius * 0.95)
+      throw Error("ungueltige_eingabe", "Präge-/Gravurtiefe ungültig oder größer als der Zylinderradius.");
+    const auto &kontJson = data.at("konturen");
+    if (!kontJson.is_array() || kontJson.empty())
+      throw Error("ungueltige_eingabe", "Mindestens eine geschlossene 2D-Kontur erforderlich.");
+    const bool hatZiel = data.contains("koerper") && !data.at("koerper").is_null();
+    if (modus != "neu" && !hatZiel)
+      throw Error("ungueltige_eingabe", "Für Vereinen/Abziehen muss ein Zielkörper angegeben werden.");
+
+    const gp_Pnt basis = point(zylJson.at("basis"));
+    const gp_Dir ez = direction(zylJson.at("achse"));
+    const gp_Vec ezVec(ez.X(), ez.Y(), ez.Z());
+    gp_Vec ref = (zylJson.contains("xRichtung") && !zylJson.at("xRichtung").is_null())
+                     ? vector(zylJson.at("xRichtung"))
+                     : (std::abs(ez.Z()) < 0.9 ? gp_Vec(0, 0, 1) : gp_Vec(1, 0, 0));
+    gp_Vec e1Vec = ref - ezVec * ref.Dot(ezVec);
+    if (e1Vec.Magnitude() < 1e-9)
+      throw Error("ungueltige_eingabe", "xRichtung darf nicht parallel zur Zylinderachse sein.");
+    const gp_Dir e1(e1Vec);
+
+    using Pt2 = std::array<double, 2>;
+    using Poly2 = std::vector<Pt2>;
+    auto flaeche2d = [](const Poly2 &pts) {
+      double s = 0.0;
+      for (size_t i = 0; i < pts.size(); ++i) {
+        const auto &a = pts[i];
+        const auto &b = pts[(i + 1) % pts.size()];
+        s += a[0] * b[1] - b[0] * a[1];
+      }
+      return s * 0.5;
+    };
+    auto punktInPoly = [](const Pt2 &p, const Poly2 &poly) {
+      bool innen = false;
+      for (size_t i = 0, j = poly.size() - 1; i < poly.size(); j = i++) {
+        const double xi = poly[i][0], yi = poly[i][1], xj = poly[j][0], yj = poly[j][1];
+        if ((yi > p[1]) != (yj > p[1]) && p[0] < ((xj - xi) * (p[1] - yi)) / (yj - yi) + xi)
+          innen = !innen;
+      }
+      return innen;
+    };
+
+    std::vector<Poly2> bereinigt;
+    for (const auto &k : kontJson) {
+      if (!k.is_array()) continue;
+      Poly2 p;
+      for (const auto &pt : k) {
+        Pt2 cur = {pt.at(0).get<double>(), pt.at(1).get<double>()};
+        if (p.empty() || std::hypot(cur[0] - p.back()[0], cur[1] - p.back()[1]) > 1e-4)
+          p.push_back(cur);
+      }
+      if (p.size() > 1 && std::hypot(p.front()[0] - p.back()[0], p.front()[1] - p.back()[1]) <= 1e-4)
+        p.pop_back();
+      if (p.size() >= 3 && std::abs(flaeche2d(p)) > 1e-5)
+        bereinigt.push_back(std::move(p));
+    }
+    if (bereinigt.empty())
+      throw Error("ungueltige_eingabe", "Keine gültige geschlossene 2D-Kontur gefunden.");
+
+    std::sort(bereinigt.begin(), bereinigt.end(), [&](const Poly2 &a, const Poly2 &b) {
+      return std::abs(flaeche2d(a)) > std::abs(flaeche2d(b));
+    });
+
+    std::vector<int> eltern(bereinigt.size(), -1);
+    for (size_t i = 0; i < bereinigt.size(); ++i) {
+      int tiefeE = 0, direkt = -1;
+      for (int j = static_cast<int>(i) - 1; j >= 0; --j) {
+        if (punktInPoly(bereinigt[i][0], bereinigt[j])) {
+          ++tiefeE;
+          if (direkt == -1) direkt = j;
+        }
+      }
+      if (tiefeE % 2 == 1 && direkt >= 0) eltern[i] = direkt;
+    }
+
+    struct Gruppe {
+      Poly2 aussen;
+      std::vector<Poly2> loecher;
+    };
+    std::vector<Gruppe> gruppen;
+    std::map<size_t, size_t> idxZuGruppe;
+    for (size_t i = 0; i < bereinigt.size(); ++i) {
+      if (eltern[i] == -1) {
+        idxZuGruppe[i] = gruppen.size();
+        gruppen.push_back({bereinigt[i], {}});
+      }
+    }
+    for (size_t i = 0; i < bereinigt.size(); ++i) {
+      if (eltern[i] != -1) {
+        auto it = idxZuGruppe.find(static_cast<size_t>(eltern[i]));
+        if (it != idxZuGruppe.end()) gruppen[it->second].loecher.push_back(bereinigt[i]);
+      }
+    }
+
+    const double ueberlapp = modus == "neu" ? 0.0 : 0.15;
+    const double rBasis = modus == "vereinen" ? std::max(0.1, radius - ueberlapp)
+                          : (modus == "abziehen" ? radius + ueberlapp : radius);
+    const double dickeEff = modus == "vereinen" ? std::abs(tiefe) + ueberlapp
+                            : (modus == "abziehen" ? -(std::abs(tiefe) + ueberlapp) : tiefe);
+
+    gp_Ax3 ax3(basis, ez, e1);
+    Handle(Geom_CylindricalSurface) cyl = new Geom_CylindricalSurface(ax3, rBasis);
+
+    auto drahtAufZylinder = [&](const Poly2 &poly, bool ccw) -> TopoDS_Wire {
+      Poly2 pts = poly;
+      const double a = flaeche2d(pts);
+      if (ccw ? (a < 0.0) : (a > 0.0)) std::reverse(pts.begin(), pts.end());
+      BRepBuilderAPI_MakeWire mw;
+      for (size_t i = 0; i < pts.size(); ++i) {
+        const auto &p0 = pts[i];
+        const auto &p1 = pts[(i + 1) % pts.size()];
+        const double u0 = p0[0] / radius, v0 = p0[1];
+        const double u1 = p1[0] / radius, v1 = p1[1];
+        const double du = u1 - u0, dv = v1 - v0;
+        const double len = std::hypot(du, dv);
+        if (len < 1e-7) continue;
+        Handle(Geom2d_Line) l2d = new Geom2d_Line(gp_Pnt2d(u0, v0), gp_Dir2d(du, dv));
+        TopoDS_Edge ed = BRepBuilderAPI_MakeEdge(l2d, cyl, 0.0, len).Edge();
+        BRepLib::BuildCurve3d(ed);
+        mw.Add(ed);
+      }
+      if (!mw.IsDone())
+        throw Error("geometrie_fehlgeschlagen", "Kontur ließ sich nicht auf den Zylinder projizieren.");
+      return mw.Wire();
+    };
+
+    std::vector<TopoDS_Shape> teile;
+    for (const auto &g : gruppen) {
+      TopoDS_Wire wAussen = drahtAufZylinder(g.aussen, true);
+      BRepBuilderAPI_MakeFace mf(cyl, wAussen, Standard_True);
+      for (const auto &loch : g.loecher)
+        mf.Add(drahtAufZylinder(loch, false));
+      if (!mf.IsDone())
+        throw Error("geometrie_fehlgeschlagen", "Aufgewickelte Zylinderfläche konnte nicht gebildet werden.");
+      BRepOffsetAPI_MakeThickSolid mk;
+      mk.MakeThickSolidBySimple(mf.Face(), dickeEff);
+      mk.Build();
+      if (!mk.IsDone())
+        throw Error("geometrie_fehlgeschlagen", "Aufgewickelte Kontur konnte nicht verdickt werden.");
+      TopoDS_Shape roh = mk.Shape();
+      GProp_GProps props;
+      BRepGProp::VolumeProperties(roh, props, Standard_False);
+      double vol = props.Mass();
+      if (vol < -1e-6) {
+        roh.Reverse();
+        vol = -vol;
+      }
+      if (!(vol > 1e-6))
+        throw Error("geometrie_fehlgeschlagen", "Aufgewickelter Körper hat kein gültiges Volumen.");
+      teile.push_back(roh);
+    }
+
+    if (modus == "neu" || !hatZiel) {
+      TopoDS_Shape gesamt = teile[0];
+      for (size_t i = 1; i < teile.size(); ++i) {
+        BRepAlgoAPI_Fuse op(gesamt, teile[i]);
+        done(op);
+        gesamt = op.Shape();
+      }
+      Json history = {{"abbildung", Json::array()}, {"erzeugtAus", Json::array()}};
+      Id result = add(gesamt);
+      return {{"koerper", result}, {"historie", history}};
+    }
+
+    const Id zielId = handleId(data.at("koerper"));
+    TopoDS_Shape aktuell = get(zielId).shape;
+    for (const auto &t : teile) {
+      if (modus == "vereinen") {
+        BRepAlgoAPI_Fuse op(aktuell, t);
+        done(op);
+        aktuell = op.Shape();
+      } else {
+        BRepAlgoAPI_Cut op(aktuell, t);
+        done(op);
+        aktuell = op.Shape();
+      }
+    }
+    Json history = {{"abbildung", Json::array()}, {"erzeugtAus", Json::array()}};
+    Id result = add(aktuell);
+    return {{"koerper", result}, {"historie", history}};
+  }
+
+  if (art == "blechFlansch") {
+    const Id koerperId = handleId(data.at("koerper"));
+    const Id kanteTag = data.at("kante").get<Id>();
+    const double laenge = number(data, "laenge", true);
+    const double winkel = data.contains("winkel") ? number(data, "winkel") : 90.0;
+    if (std::abs(winkel) < 1.0 || std::abs(winkel) > 180.0)
+      throw Error("ungueltige_eingabe", "Biegewinkel muss zwischen −180° und +180° (ungleich 0°) liegen.");
+    const bool hatRadius = data.contains("radius") && !data.at("radius").is_null();
+    const double radiusOpt = hatRadius ? number(data, "radius") : 0.0;
+    if (hatRadius && radiusOpt < 0.05)
+      throw Error("ungueltige_eingabe", "Biegeradius muss mindestens 0,05 mm betragen.");
+    const std::string position = data.value("position", std::string("biegungAussen"));
+    if (position != "biegungAussen" && position != "innen" && position != "aussen")
+      throw Error("ungueltige_eingabe", "Unbekannte Flansch-Position.");
+
+    const Entry &e = get(koerperId);
+    int kIdx = -1;
+    for (int i = 1; i <= e.edges.Extent(); ++i) {
+      if (e.edgeTags[i - 1] == kanteTag) { kIdx = i; break; }
+    }
+    if (kIdx < 0) throw Error("nicht_gefunden", "Kante existiert im Körper nicht.");
+
+    auto sub3 = [](const std::array<double, 3> &a, const std::array<double, 3> &b) -> std::array<double, 3> {
+      return {a[0] - b[0], a[1] - b[1], a[2] - b[2]};
+    };
+    auto add3 = [](const std::array<double, 3> &a, const std::array<double, 3> &b) -> std::array<double, 3> {
+      return {a[0] + b[0], a[1] + b[1], a[2] + b[2]};
+    };
+    auto mul3 = [](const std::array<double, 3> &a, double s) -> std::array<double, 3> {
+      return {a[0] * s, a[1] * s, a[2] * s};
+    };
+    auto dot3 = [](const std::array<double, 3> &a, const std::array<double, 3> &b) -> double {
+      return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    };
+    auto len3 = [](const std::array<double, 3> &a) -> double {
+      return std::sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
+    };
+    auto norm3 = [&](const std::array<double, 3> &a) -> std::array<double, 3> {
+      const double l = len3(a);
+      return l > 1e-12 ? std::array<double, 3>{a[0] / l, a[1] / l, a[2] / l} : std::array<double, 3>{0, 0, 0};
+    };
+    auto kreuz3 = [](const std::array<double, 3> &a, const std::array<double, 3> &b) -> std::array<double, 3> {
+      return {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
+    };
+
+    const TopoDS_Edge edge = TopoDS::Edge(e.edges.FindKey(kIdx));
+    BRepAdaptor_Curve cad(edge);
+    if (cad.GetType() != GeomAbs_Line)
+      throw Error("ungueltige_eingabe", "Kanten-Flansch erfordert eine gerade Blechkante.");
+    gp_Pnt pA = cad.Value(cad.FirstParameter());
+    gp_Pnt pB = cad.Value(cad.LastParameter());
+    const std::array<double, 3> A{pA.X(), pA.Y(), pA.Z()};
+    const std::array<double, 3> B{pB.X(), pB.Y(), pB.Z()};
+    const double L = len3(sub3(B, A));
+    if (L <= 1e-3) throw Error("ungueltige_eingabe", "Gewählte Kante ist zu kurz.");
+    const std::array<double, 3> eDir = norm3(sub3(B, A));
+    const std::array<double, 3> M{(A[0] + B[0]) * 0.5, (A[1] + B[1]) * 0.5, (A[2] + B[2]) * 0.5};
+
+    TopTools_IndexedDataMapOfShapeListOfShape edgeToFaces;
+    TopExp::MapShapesAndAncestors(e.shape, TopAbs_EDGE, TopAbs_FACE, edgeToFaces);
+    struct EbenenF {
+      int idx;
+      std::array<double, 3> n;
+      std::array<double, 3> p;
+      std::array<double, 3> mitte;
+      double flaeche;
+      bool hatKante;
+    };
+    std::vector<EbenenF> ebenen;
+    for (int i = 1; i <= e.faces.Extent(); ++i) {
+      const TopoDS_Face face = TopoDS::Face(e.faces.FindKey(i));
+      BRepAdaptor_Surface ad(face, Standard_True);
+      if (ad.GetType() != GeomAbs_Plane) continue;
+      gp_Pln pln = ad.Plane();
+      gp_Dir d = pln.Axis().Direction();
+      gp_Pnt loc = pln.Location();
+      const double sgn = (face.Orientation() == TopAbs_REVERSED) ? -1.0 : 1.0;
+      const std::array<double, 3> n = norm3({d.X() * sgn, d.Y() * sgn, d.Z() * sgn});
+      GProp_GProps props;
+      BRepGProp::SurfaceProperties(face, props, Standard_False);
+      gp_Pnt cm = props.CentreOfMass();
+      bool hatKante = false;
+      if (edgeToFaces.Contains(edge)) {
+        for (TopTools_ListIteratorOfListOfShape it(edgeToFaces.FindFromKey(edge)); it.More(); it.Next()) {
+          if (it.Value().IsSame(face)) { hatKante = true; break; }
+        }
+      }
+      ebenen.push_back({i, n, {loc.X(), loc.Y(), loc.Z()}, {cm.X(), cm.Y(), cm.Z()}, props.Mass(), hatKante});
+    }
+
+    std::vector<EbenenF> nachbarn;
+    for (const auto &f : ebenen) if (f.hatKante) nachbarn.push_back(f);
+    if (nachbarn.size() < 2)
+      throw Error("ungueltige_eingabe", "Kante muss zwischen zwei ebenen Blechflächen liegen.");
+    std::sort(nachbarn.begin(), nachbarn.end(), [](const EbenenF &a, const EbenenF &b) { return a.flaeche > b.flaeche; });
+    const auto &fMain = nachbarn[0];
+    const auto &fSide = nachbarn[1];
+    const auto n1 = fMain.n;
+
+    std::array<double, 3> tVec = sub3(fSide.n, mul3(n1, dot3(fSide.n, n1)));
+    if (len3(tVec) < 0.1) tVec = kreuz3(n1, eDir);
+    tVec = norm3(tVec);
+    if (dot3(tVec, sub3(M, fMain.mitte)) < 0.0) tVec = mul3(tVec, -1.0);
+
+    double dicke = std::numeric_limits<double>::infinity();
+    for (const auto &f : ebenen) {
+      if (f.idx == fMain.idx) continue;
+      if (dot3(f.n, n1) > -0.999) continue;
+      const double ab = dot3(sub3(M, f.p), n1);
+      if (ab > 0.05 && ab < dicke) dicke = ab;
+    }
+    if (!std::isfinite(dicke) || dicke > 100.0) {
+      const double sCand = fSide.flaeche / std::max(L, 1e-6);
+      if (sCand > 0.05 && sCand <= 100.0) dicke = sCand;
+    }
+    if (!std::isfinite(dicke) || dicke < 0.05 || dicke > 100.0)
+      throw Error("ungueltige_eingabe", "Blechdicke konnte nicht bestimmt werden.");
+
+    const double rInnen = hatRadius ? radiusOpt : dicke;
+    const bool hatBreite = data.contains("breite") && !data.at("breite").is_null();
+    const double W = hatBreite ? number(data, "breite", true) : L;
+    if (W > L + 1e-4)
+      throw Error("ungueltige_eingabe", "Flanschbreite muss zwischen 0 und der Kantenlänge liegen.");
+    const double wEff = std::min(W, L);
+
+    const double sigma = winkel >= 0.0 ? 1.0 : -1.0;
+    const double alpha = std::abs(winkel) * M_PI / 180.0;
+    const double tanHalf = std::tan(std::min(alpha, 2.35619449) * 0.5);
+    const double setback = (position == "innen") ? (rInnen + dicke) * tanHalf : 0.0;
+    const double legLen = (position == "aussen") ? std::max(0.1, laenge - (rInnen + dicke) * tanHalf) : laenge;
+    const bool hatFreistich = data.contains("freistich") && !data.at("freistich").is_null();
+    const double rel = (wEff < L - 1e-3) ? (hatFreistich ? std::max(0.0, number(data, "freistich")) : dicke) : 0.0;
+
+    auto rechteckFace = [](const std::array<double, 3> &p0, const std::array<double, 3> &p1,
+                           const std::array<double, 3> &p2, const std::array<double, 3> &p3) -> TopoDS_Face {
+      std::array<std::array<double, 3>, 4> pts{p0, p1, p2, p3};
+      BRepBuilderAPI_MakeWire mw;
+      for (int i = 0; i < 4; ++i) {
+        const auto &a0 = pts[i];
+        const auto &a1 = pts[(i + 1) % 4];
+        mw.Add(BRepBuilderAPI_MakeEdge(gp_Pnt(a0[0], a0[1], a0[2]), gp_Pnt(a1[0], a1[1], a1[2])).Edge());
+      }
+      return BRepBuilderAPI_MakeFace(mw.Wire(), Standard_True).Face();
+    };
+
+    auto quaderZwischen = [&](double eMin, double eMax, double tMin, double tMax, double nMin, double nMax) -> TopoDS_Shape {
+      auto pt = [&](double ee, double tt, double nn) {
+        return add3(add3(add3(M, mul3(eDir, ee)), mul3(tVec, tt)), mul3(n1, nn));
+      };
+      TopoDS_Face base = rechteckFace(pt(eMin, tMin, nMin), pt(eMax, tMin, nMin), pt(eMax, tMax, nMin), pt(eMin, tMax, nMin));
+      const auto v = mul3(n1, nMax - nMin);
+      return BRepPrimAPI_MakePrism(base, gp_Vec(v[0], v[1], v[2]), Standard_False, Standard_True).Shape();
+    };
+
+    TopoDS_Shape basis = e.shape;
+    if (setback > 1e-5) {
+      TopoDS_Shape cutBox = quaderZwischen(-wEff * 0.5 - rel, wEff * 0.5 + rel, -setback, 0.5, -dicke - 0.5, 0.5);
+      BRepAlgoAPI_Cut cut(basis, cutBox);
+      done(cut);
+      basis = cut.Shape();
+    }
+    if (rel > 1e-4) {
+      const double tiefe = std::max(setback, rInnen + dicke);
+      const double eLim = L * 0.5 + 0.1;
+      std::array<std::pair<double, double>, 2> slots{{
+        {std::max(-eLim, -wEff * 0.5 - rel), -wEff * 0.5},
+        {wEff * 0.5, std::min(eLim, wEff * 0.5 + rel)},
+      }};
+      for (const auto &sl : slots) {
+        if (sl.second - sl.first <= 1e-4) continue;
+        TopoDS_Shape slotBox = quaderZwischen(sl.first, sl.second, -tiefe, 0.5, -dicke - 0.5, 0.5);
+        BRepAlgoAPI_Cut cut(basis, slotBox);
+        cut.Build();
+        if (cut.IsDone()) basis = cut.Shape();
+      }
+    }
+
+    const auto M0 = sub3(M, mul3(tVec, setback));
+    const auto C = sigma > 0.0 ? add3(M0, mul3(n1, rInnen)) : sub3(M0, mul3(n1, dicke + rInnen));
+    const auto u0 = sigma > 0.0 ? mul3(n1, -1.0) : n1;
+    const auto aDir = norm3(mul3(kreuz3(tVec, n1), sigma));
+
+    auto profilBei = [&](const std::array<double, 3> &u) -> TopoDS_Face {
+      const auto pIn0 = add3(add3(C, mul3(u, rInnen)), mul3(eDir, -wEff * 0.5));
+      const auto pIn1 = add3(add3(C, mul3(u, rInnen)), mul3(eDir, wEff * 0.5));
+      const auto pOut1 = add3(add3(C, mul3(u, rInnen + dicke)), mul3(eDir, wEff * 0.5));
+      const auto pOut0 = add3(add3(C, mul3(u, rInnen + dicke)), mul3(eDir, -wEff * 0.5));
+      return rechteckFace(pIn0, pIn1, pOut1, pOut0);
+    };
+
+    TopoDS_Face startFace = profilBei(u0);
+    gp_Ax1 ax1(gp_Pnt(C[0], C[1], C[2]), gp_Dir(aDir[0], aDir[1], aDir[2]));
+    TopoDS_Shape bendSolid = BRepPrimAPI_MakeRevol(startFace, ax1, alpha, Standard_True).Shape();
+
+    const double ca = std::cos(alpha), sa = std::sin(alpha);
+    const auto u1 = add3(mul3(u0, ca), mul3(tVec, sa));
+    const auto v1 = add3(mul3(u0, -sa), mul3(tVec, ca));
+    TopoDS_Face endFace = profilBei(u1);
+    const auto legVec = mul3(v1, legLen);
+    TopoDS_Shape legSolid = BRepPrimAPI_MakePrism(endFace, gp_Vec(legVec[0], legVec[1], legVec[2]), Standard_False, Standard_True).Shape();
+
+    BRepAlgoAPI_Fuse fuse1(basis, bendSolid);
+    done(fuse1);
+    BRepAlgoAPI_Fuse fuse2(fuse1.Shape(), legSolid);
+    done(fuse2);
+
+    ShapeUpgrade_UnifySameDomain unify(fuse2.Shape(), Standard_True, Standard_True, Standard_False);
+    unify.Build();
+    TopoDS_Shape vereint = unify.Shape();
+    GProp_GProps gProps;
+    BRepGProp::VolumeProperties(vereint, gProps, Standard_False);
+    if (!BRepCheck_Analyzer(vereint, Standard_True).IsValid() || gProps.Mass() <= 1e-6)
+      throw Error("geometrie_fehlgeschlagen", "Blech-Flansch ergab keinen gültigen Volumenkörper.");
+
+    Json history = {{"abbildung", Json::array()}, {"erzeugtAus", Json::array()}};
+    Id result = add(vereint);
+    return {{"koerper", result}, {"historie", history}};
+  }
+
+  if (art == "blechAbwickeln") {
+    const Id koerperId = handleId(data.at("koerper"));
+    const double kFaktor = data.contains("kFaktor") && !data.at("kFaktor").is_null() ? number(data, "kFaktor") : 0.44;
+    if (kFaktor < 0.0 || kFaktor > 1.0)
+      throw Error("ungueltige_eingabe", "K-Faktor muss zwischen 0 und 1 liegen.");
+    const bool alsKoerper = data.value("alsKoerper", false);
+    const bool hatRef = data.contains("referenzFlaeche") && !data.at("referenzFlaeche").is_null();
+    const Id refTag = hatRef ? data.at("referenzFlaeche").get<Id>() : 0;
+
+    const Entry &e = get(koerperId);
+
+    auto sub3 = [](const std::array<double, 3> &a, const std::array<double, 3> &b) -> std::array<double, 3> {
+      return {a[0] - b[0], a[1] - b[1], a[2] - b[2]};
+    };
+    auto add3 = [](const std::array<double, 3> &a, const std::array<double, 3> &b) -> std::array<double, 3> {
+      return {a[0] + b[0], a[1] + b[1], a[2] + b[2]};
+    };
+    auto mul3 = [](const std::array<double, 3> &a, double s) -> std::array<double, 3> {
+      return {a[0] * s, a[1] * s, a[2] * s};
+    };
+    auto dot3 = [](const std::array<double, 3> &a, const std::array<double, 3> &b) -> double {
+      return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    };
+    auto len3 = [](const std::array<double, 3> &a) -> double {
+      return std::sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
+    };
+    auto norm3 = [&](const std::array<double, 3> &a) -> std::array<double, 3> {
+      const double l = len3(a);
+      return l > 1e-12 ? std::array<double, 3>{a[0] / l, a[1] / l, a[2] / l} : std::array<double, 3>{0, 0, 0};
+    };
+    auto kreuz3 = [](const std::array<double, 3> &a, const std::array<double, 3> &b) -> std::array<double, 3> {
+      return {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
+    };
+
+    struct FInfo {
+      int idx;
+      Id tag;
+      TopoDS_Face face;
+      bool rev;
+      int typ; // 0 = sonst, 1 = eben, 2 = zylinder
+      double flaeche;
+      std::array<double, 3> mitte;
+      std::array<double, 3> n{};
+      std::array<double, 3> p{};
+      std::array<double, 3> xDir{};
+      std::array<double, 3> cylP{};
+      std::array<double, 3> cylA{};
+      double cylR = 0.0;
+      std::vector<int> kantenIdx;
+    };
+    struct KInfo {
+      int idx;
+      TopoDS_Edge edge;
+      bool gerade;
+      std::array<double, 3> a;
+      std::array<double, 3> b;
+      std::array<double, 3> dir;
+      std::array<double, 3> mitte;
+      std::vector<int> flaechen;
+    };
+
+    std::vector<KInfo> kanten;
+    kanten.reserve(e.edges.Extent());
+    for (int i = 1; i <= e.edges.Extent(); ++i) {
+      TopoDS_Edge ed = TopoDS::Edge(e.edges.FindKey(i));
+      BRepAdaptor_Curve cad(ed);
+      const bool gerade = cad.GetType() == GeomAbs_Line;
+      gp_Pnt p0 = cad.Value(cad.FirstParameter());
+      gp_Pnt p1 = cad.Value(cad.LastParameter());
+      std::array<double, 3> a{p0.X(), p0.Y(), p0.Z()};
+      std::array<double, 3> b{p1.X(), p1.Y(), p1.Z()};
+      kanten.push_back({i - 1, ed, gerade, a, b, norm3(sub3(b, a)), {(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5, (a[2] + b[2]) * 0.5}, {}});
+    }
+
+    std::vector<FInfo> flaechen;
+    flaechen.reserve(e.faces.Extent());
+    for (int i = 1; i <= e.faces.Extent(); ++i) {
+      TopoDS_Face face = TopoDS::Face(e.faces.FindKey(i));
+      const bool rev = face.Orientation() == TopAbs_REVERSED;
+      BRepAdaptor_Surface ad(face, Standard_True);
+      const auto st = ad.GetType();
+      GProp_GProps props;
+      BRepGProp::SurfaceProperties(face, props, Standard_False);
+      gp_Pnt cm = props.CentreOfMass();
+      FInfo fi{};
+      fi.idx = i - 1;
+      fi.tag = e.faceTags[i - 1];
+      fi.face = face;
+      fi.rev = rev;
+      fi.typ = (st == GeomAbs_Plane) ? 1 : (st == GeomAbs_Cylinder ? 2 : 0);
+      fi.flaeche = props.Mass();
+      fi.mitte = {cm.X(), cm.Y(), cm.Z()};
+      if (fi.typ == 1) {
+        gp_Pln pln = ad.Plane();
+        gp_Dir d = pln.Axis().Direction();
+        gp_Dir xd = pln.XAxis().Direction();
+        gp_Pnt loc = pln.Location();
+        const double sgn = rev ? -1.0 : 1.0;
+        fi.n = norm3({d.X() * sgn, d.Y() * sgn, d.Z() * sgn});
+        fi.p = {loc.X(), loc.Y(), loc.Z()};
+        fi.xDir = norm3({xd.X(), xd.Y(), xd.Z()});
+      } else if (fi.typ == 2) {
+        gp_Cylinder cyl = ad.Cylinder();
+        gp_Pnt loc = cyl.Axis().Location();
+        gp_Dir dir = cyl.Axis().Direction();
+        fi.cylP = {loc.X(), loc.Y(), loc.Z()};
+        fi.cylA = norm3({dir.X(), dir.Y(), dir.Z()});
+        fi.cylR = cyl.Radius();
+      }
+      for (TopExp_Explorer ex(face, TopAbs_EDGE); ex.More(); ex.Next()) {
+        const int ei = e.edges.FindIndex(ex.Current());
+        if (ei <= 0) continue;
+        const int ki = ei - 1;
+        if (std::find(fi.kantenIdx.begin(), fi.kantenIdx.end(), ki) == fi.kantenIdx.end())
+          fi.kantenIdx.push_back(ki);
+        if (std::find(kanten[ki].flaechen.begin(), kanten[ki].flaechen.end(), fi.idx) == kanten[ki].flaechen.end())
+          kanten[ki].flaechen.push_back(fi.idx);
+      }
+      flaechen.push_back(std::move(fi));
+    }
+
+    auto gegenAbstand = [&](const FInfo &f) -> double {
+      if (f.typ != 1) return -1.0;
+      double best = std::numeric_limits<double>::infinity();
+      for (const auto &g : flaechen) {
+        if (g.idx == f.idx || g.typ != 1) continue;
+        if (dot3(f.n, g.n) > -0.999) continue;
+        const double d = dot3(sub3(f.mitte, g.p), f.n);
+        if (d <= 0.05 || d > 100.0) continue;
+        const auto diff = sub3(f.mitte, g.mitte);
+        const double inEbene = len3(sub3(diff, mul3(f.n, dot3(diff, f.n))));
+        const double maxR = std::sqrt(std::max(f.flaeche, g.flaeche)) * 2.5 + 10.0;
+        if (inEbene > maxR) continue;
+        if (d < best) best = d;
+      }
+      return std::isfinite(best) ? best : -1.0;
+    };
+
+    int refIdx = -1;
+    if (hatRef) {
+      for (const auto &f : flaechen) {
+        if (f.tag == refTag) { refIdx = f.idx; break; }
+      }
+      if (refIdx < 0) throw Error("nicht_gefunden", "Referenzfläche existiert nicht.");
+      if (flaechen[refIdx].typ != 1) throw Error("ungueltige_eingabe", "Referenzfläche muss eben sein.");
+    } else {
+      double bestArea = -1.0;
+      double bestNz = -2.0;
+      for (const auto &f : flaechen) {
+        if (f.typ != 1) continue;
+        if (gegenAbstand(f) <= 0.0) continue;
+        const double tol = 1e-3 * std::max({1.0, bestArea, f.flaeche});
+        if (f.flaeche > bestArea + tol || (std::abs(f.flaeche - bestArea) <= tol && f.n[2] > bestNz + 1e-6)) {
+          bestArea = f.flaeche;
+          bestNz = f.n[2];
+          refIdx = f.idx;
+        }
+      }
+    }
+    if (refIdx < 0) throw Error("ungueltige_eingabe", "Keine geeignete ebene Blechfläche gefunden.");
+    const double dicke = gegenAbstand(flaechen[refIdx]);
+    if (dicke <= 0.0) throw Error("ungueltige_eingabe", "Keine parallele Blech-Gegenfläche gefunden.");
+
+    struct Rahmen2D {
+      std::array<double, 3> o3, u3, v3;
+      std::array<double, 2> o2, u2, v2;
+    };
+    auto mapP = [&](const Rahmen2D &fm, const std::array<double, 3> &p) -> std::array<double, 2> {
+      const auto d = sub3(p, fm.o3);
+      const double du = dot3(d, fm.u3), dv = dot3(d, fm.v3);
+      return {fm.o2[0] + du * fm.u2[0] + dv * fm.v2[0], fm.o2[1] + du * fm.u2[1] + dv * fm.v2[1]};
+    };
+
+    const auto &refF = flaechen[refIdx];
+    const auto v0_3 = norm3(kreuz3(refF.n, refF.xDir));
+    const auto u0_3 = norm3(kreuz3(v0_3, refF.n));
+    std::map<int, Rahmen2D> besuchtEbene;
+    std::set<int> besuchtZyl;
+    besuchtEbene[refIdx] = {refF.mitte, u0_3, v0_3, {0.0, 0.0}, {1.0, 0.0}, {0.0, 1.0}};
+    std::vector<int> warteschlange{refIdx};
+    size_t head = 0;
+
+    Json biegelinienJson = Json::array();
+    std::vector<std::vector<std::array<double, 2>>> biegeStreifen;
+
+    while (head < warteschlange.size()) {
+      const int pIdx = warteschlange[head++];
+      const auto &fp = flaechen[pIdx];
+      const auto fm = besuchtEbene.at(pIdx);
+
+      for (const int ki : fp.kantenIdx) {
+        const auto &e1 = kanten[ki];
+        // Koplanare Nachbarflächen (z. B. nach Fläche teilen) im selben 2D-Rahmen mitnehmen
+        for (const int coIdx : e1.flaechen) {
+          if (coIdx == pIdx || besuchtEbene.count(coIdx)) continue;
+          const auto &fc = flaechen[coIdx];
+          if (fc.typ == 1 && dot3(fp.n, fc.n) > 0.999 && std::abs(dot3(sub3(fc.p, fp.p), fp.n)) < 1e-3) {
+            besuchtEbene[coIdx] = fm;
+            warteschlange.push_back(coIdx);
+          }
+        }
+        if (!e1.gerade) continue;
+        int zIdx = -1;
+        for (const int fi : e1.flaechen) {
+          if (fi != pIdx && flaechen[fi].typ == 2) { zIdx = fi; break; }
+        }
+        if (zIdx < 0 || besuchtZyl.count(zIdx)) continue;
+        const auto &fb = flaechen[zIdx];
+        if (std::abs(dot3(fb.cylA, e1.dir)) < 0.995) continue;
+
+        Standard_Real uMin = 0, uMax = 0, vMin = 0, vMax = 0;
+        BRepTools::UVBounds(fb.face, uMin, uMax, vMin, vMax);
+        const double uMid = (uMin + uMax) * 0.5;
+        const double vMid = (vMin + vMax) * 0.5;
+        BRepAdaptor_Surface adZ(fb.face, Standard_False);
+        gp_Pnt pMid;
+        gp_Vec d1u, d1v;
+        adZ.D1(uMid, vMid, pMid, d1u, d1v);
+        const std::array<double, 3> pm{pMid.X(), pMid.Y(), pMid.Z()};
+        const auto nZRaw = kreuz3({d1u.X(), d1u.Y(), d1u.Z()}, {d1v.X(), d1v.Y(), d1v.Z()});
+        const auto nZ = mul3(norm3(nZRaw), fb.rev ? -1.0 : 1.0);
+        const auto toM = sub3(pm, fb.cylP);
+        const auto radVec = sub3(toM, mul3(fb.cylA, dot3(toM, fb.cylA)));
+        const bool konkav = dot3(nZ, radVec) < 0.0;
+        const double vorzeichen = konkav ? 1.0 : -1.0;
+        const double rInnen = konkav ? fb.cylR : std::max(0.0, fb.cylR - dicke);
+        const double alpha = std::abs(uMax - uMin);
+        if (alpha < 1e-3 || alpha > M_PI + 0.05) continue;
+
+        int e2Idx = -1, nextIdx = -1;
+        for (const int zki : fb.kantenIdx) {
+          if (zki == ki) continue;
+          const auto &cand = kanten[zki];
+          if (!cand.gerade) continue;
+          if (std::abs(dot3(fb.cylA, cand.dir)) < 0.995) continue;
+          for (const int fi : cand.flaechen) {
+            if (fi != zIdx && flaechen[fi].typ == 1) { e2Idx = zki; nextIdx = fi; break; }
+          }
+          if (e2Idx >= 0) break;
+        }
+        if (e2Idx < 0 || nextIdx < 0) continue;
+        besuchtZyl.insert(zIdx);
+
+        const auto &e2 = kanten[e2Idx];
+        const double ba = alpha * (rInnen + kFaktor * dicke);
+        const double inGrad = vorzeichen * alpha * 180.0 / M_PI;
+
+        const auto a1_2 = mapP(fm, e1.a);
+        const auto b1_2 = mapP(fm, e1.b);
+        const double d2x = b1_2[0] - a1_2[0], d2y = b1_2[1] - a1_2[1];
+        const double d2Len = std::hypot(d2x, d2y);
+        if (d2Len < 1e-6) continue;
+        const std::array<double, 2> d2{d2x / d2Len, d2y / d2Len};
+        const auto e1AxisDir = norm3(sub3(e1.b, e1.a));
+
+        auto t1 = norm3(kreuz3(fp.n, e1AxisDir));
+        if (dot3(t1, sub3(pm, e1.mitte)) < 0.0) t1 = mul3(t1, -1.0);
+        const auto m1_2 = mapP(fm, e1.mitte);
+        const auto m1Plus_2 = mapP(fm, add3(e1.mitte, t1));
+        const double q2x = m1Plus_2[0] - m1_2[0], q2y = m1Plus_2[1] - m1_2[1];
+        const double q2Len = std::hypot(q2x, q2y);
+        const std::array<double, 2> q2 = q2Len > 1e-6 ? std::array<double, 2>{q2x / q2Len, q2y / q2Len} : std::array<double, 2>{-d2[1], d2[0]};
+
+        biegelinienJson.push_back({
+          {"a", Json::array({a1_2[0] + q2[0] * (ba * 0.5), a1_2[1] + q2[1] * (ba * 0.5)})},
+          {"b", Json::array({b1_2[0] + q2[0] * (ba * 0.5), b1_2[1] + q2[1] * (ba * 0.5)})},
+          {"winkel", inGrad},
+          {"radius", rInnen},
+          {"gestreckteLaenge", ba},
+        });
+
+        const double eps = 1e-3;
+        biegeStreifen.push_back({
+          {a1_2[0] - q2[0] * eps, a1_2[1] - q2[1] * eps},
+          {b1_2[0] - q2[0] * eps, b1_2[1] - q2[1] * eps},
+          {b1_2[0] + q2[0] * (ba + eps), b1_2[1] + q2[1] * (ba + eps)},
+          {a1_2[0] + q2[0] * (ba + eps), a1_2[1] + q2[1] * (ba + eps)},
+        });
+
+        if (besuchtEbene.find(nextIdx) == besuchtEbene.end()) {
+          const auto &fn = flaechen[nextIdx];
+          const double axShift = dot3(sub3(e2.mitte, e1.mitte), e1AxisDir);
+          const std::array<double, 2> o2Next{
+            m1_2[0] + d2[0] * axShift + q2[0] * ba,
+            m1_2[1] + d2[1] * axShift + q2[1] * ba,
+          };
+          auto t2 = norm3(kreuz3(fn.n, e1AxisDir));
+          if (dot3(t2, sub3(fn.mitte, e2.mitte)) < 0.0) t2 = mul3(t2, -1.0);
+          besuchtEbene[nextIdx] = {e2.mitte, e1AxisDir, t2, o2Next, d2, q2};
+          warteschlange.push_back(nextIdx);
+        }
+      }
+    }
+
+    auto flaeche2d = [](const std::vector<std::array<double, 2>> &pts) -> double {
+      double s = 0.0;
+      for (size_t i = 0; i < pts.size(); ++i) {
+        const auto &p = pts[i];
+        const auto &q = pts[(i + 1) % pts.size()];
+        s += p[0] * q[1] - q[0] * p[1];
+      }
+      return s * 0.5;
+    };
+
+    auto wireZu2D = [&](const TopoDS_Wire &wire, const auto &proj) -> std::vector<std::array<double, 2>> {
+      std::vector<std::vector<std::array<double, 2>>> segs;
+      for (TopExp_Explorer ex(wire, TopAbs_EDGE); ex.More(); ex.Next()) {
+        TopoDS_Edge ed = TopoDS::Edge(ex.Current());
+        BRepAdaptor_Curve cad(ed);
+        const double t0 = cad.FirstParameter(), t1 = cad.LastParameter();
+        const int nSeg = (cad.GetType() == GeomAbs_Line) ? 1 : 32;
+        std::vector<std::array<double, 2>> poly;
+        poly.reserve(nSeg + 1);
+        for (int k = 0; k <= nSeg; ++k) {
+          const double tt = t0 + (t1 - t0) * k / nSeg;
+          gp_Pnt p = cad.Value(tt);
+          poly.push_back(proj({p.X(), p.Y(), p.Z()}));
+        }
+        segs.push_back(std::move(poly));
+      }
+      if (segs.empty()) return {};
+      auto dist = [](const std::array<double, 2> &a, const std::array<double, 2> &b) {
+        return std::hypot(a[0] - b[0], a[1] - b[1]);
+      };
+      auto zug = std::move(segs.front());
+      segs.erase(segs.begin());
+      while (!segs.empty()) {
+        const auto ende = zug.back();
+        size_t bestI = 0;
+        double bestD = std::numeric_limits<double>::infinity();
+        bool rev = false;
+        for (size_t i = 0; i < segs.size(); ++i) {
+          const double d0 = dist(ende, segs[i].front());
+          const double d1 = dist(ende, segs[i].back());
+          if (d0 < bestD) { bestD = d0; bestI = i; rev = false; }
+          if (d1 < bestD) { bestD = d1; bestI = i; rev = true; }
+        }
+        auto next = std::move(segs[bestI]);
+        segs.erase(segs.begin() + bestI);
+        if (rev) std::reverse(next.begin(), next.end());
+        for (size_t k = 1; k < next.size(); ++k) zug.push_back(next[k]);
+      }
+      std::vector<std::array<double, 2>> erg;
+      for (const auto &p : zug) {
+        if (erg.empty() || dist(erg.back(), p) > 1e-5) erg.push_back(p);
+      }
+      if (erg.size() >= 2 && dist(erg.front(), erg.back()) < 1e-4) erg.pop_back();
+      return erg;
+    };
+
+    auto polyZuWireXY = [&](std::vector<std::array<double, 2>> pts, bool ccw) -> TopoDS_Wire {
+      const double a = flaeche2d(pts);
+      if (ccw ? (a < 0.0) : (a > 0.0)) std::reverse(pts.begin(), pts.end());
+      BRepBuilderAPI_MakeWire mw;
+      for (size_t i = 0; i < pts.size(); ++i) {
+        const auto &p0 = pts[i];
+        const auto &p1 = pts[(i + 1) % pts.size()];
+        if (std::hypot(p1[0] - p0[0], p1[1] - p0[1]) < 1e-6) continue;
+        mw.Add(BRepBuilderAPI_MakeEdge(gp_Pnt(p0[0], p0[1], 0.0), gp_Pnt(p1[0], p1[1], 0.0)).Edge());
+      }
+      return mw.Wire();
+    };
+
+    const gp_Vec zVec(0.0, 0.0, dicke);
+    std::vector<TopoDS_Shape> plattenSolids;
+    for (const auto &[fIdx, fm] : besuchtEbene) {
+      const auto &fp = flaechen[fIdx];
+      TopoDS_Wire outer = BRepTools::OuterWire(fp.face);
+      auto proj = [&](const std::array<double, 3> &p) { return mapP(fm, p); };
+      auto aussen2 = wireZu2D(outer, proj);
+      if (aussen2.size() < 3) continue;
+      BRepBuilderAPI_MakeFace mf(polyZuWireXY(aussen2, true), Standard_True);
+      for (TopExp_Explorer exW(fp.face, TopAbs_WIRE); exW.More(); exW.Next()) {
+        TopoDS_Wire w = TopoDS::Wire(exW.Current());
+        if (w.IsSame(outer)) continue;
+        auto loch2 = wireZu2D(w, proj);
+        if (loch2.size() >= 3) mf.Add(polyZuWireXY(loch2, false));
+      }
+      if (mf.IsDone())
+        plattenSolids.push_back(BRepPrimAPI_MakePrism(mf.Face(), zVec, Standard_False, Standard_True).Shape());
+    }
+    for (const auto &st : biegeStreifen) {
+      BRepBuilderAPI_MakeFace mf(polyZuWireXY(st, true), Standard_True);
+      if (mf.IsDone())
+        plattenSolids.push_back(BRepPrimAPI_MakePrism(mf.Face(), zVec, Standard_False, Standard_True).Shape());
+    }
+    if (plattenSolids.empty())
+      throw Error("geometrie_fehlgeschlagen", "Blech ließ sich nicht abwickeln.");
+
+    TopoDS_Shape gesamt = plattenSolids[0];
+    for (size_t i = 1; i < plattenSolids.size(); ++i) {
+      BRepAlgoAPI_Fuse fuse(gesamt, plattenSolids[i]);
+      done(fuse);
+      gesamt = fuse.Shape();
+    }
+    ShapeUpgrade_UnifySameDomain unify(gesamt, Standard_True, Standard_True, Standard_False);
+    unify.Build();
+    TopoDS_Shape vereint = unify.Shape();
+
+    auto projXY = [](const std::array<double, 3> &p) -> std::array<double, 2> { return {p[0], p[1]}; };
+    Json aussenJson = Json::array();
+    Json loecherJson = Json::array();
+    double minX = std::numeric_limits<double>::infinity(), maxX = -std::numeric_limits<double>::infinity();
+    double minY = std::numeric_limits<double>::infinity(), maxY = -std::numeric_limits<double>::infinity();
+    for (TopExp_Explorer exF(vereint, TopAbs_FACE); exF.More(); exF.Next()) {
+      TopoDS_Face f = TopoDS::Face(exF.Current());
+      BRepAdaptor_Surface ad(f, Standard_True);
+      if (ad.GetType() != GeomAbs_Plane) continue;
+      gp_Pln pln = ad.Plane();
+      const double nz = pln.Axis().Direction().Z() * (f.Orientation() == TopAbs_REVERSED ? -1.0 : 1.0);
+      if (nz < 0.99 || std::abs(pln.Location().Z() - dicke) > 0.05) continue;
+      TopoDS_Wire ow = BRepTools::OuterWire(f);
+      auto op = wireZu2D(ow, projXY);
+      if (op.size() >= 3) {
+        Json arr = Json::array();
+        for (const auto &pt : op) {
+          arr.push_back(Json::array({pt[0], pt[1]}));
+          if (pt[0] < minX) minX = pt[0];
+          if (pt[0] > maxX) maxX = pt[0];
+          if (pt[1] < minY) minY = pt[1];
+          if (pt[1] > maxY) maxY = pt[1];
+        }
+        aussenJson.push_back(std::move(arr));
+      }
+      for (TopExp_Explorer exW(f, TopAbs_WIRE); exW.More(); exW.Next()) {
+        TopoDS_Wire w = TopoDS::Wire(exW.Current());
+        if (w.IsSame(ow)) continue;
+        auto lp = wireZu2D(w, projXY);
+        if (lp.size() >= 3) {
+          Json arr = Json::array();
+          for (const auto &pt : lp) arr.push_back(Json::array({pt[0], pt[1]}));
+          loecherJson.push_back(std::move(arr));
+        }
+      }
+    }
+
+    Json out = {
+      {"dicke", dicke},
+      {"kFaktor", kFaktor},
+      {"flaechenAnzahl", static_cast<int>(besuchtEbene.size() + besuchtZyl.size())},
+      {"breite", std::isfinite(minX) ? (maxX - minX) : 0.0},
+      {"hoehe", std::isfinite(minY) ? (maxY - minY) : 0.0},
+      {"aussen", aussenJson},
+      {"loecher", loecherJson},
+      {"biegelinien", biegelinienJson},
+    };
+    if (alsKoerper) {
+      out["koerper"] = add(vereint);
+    }
+    return out;
   }
 
   if (art == "einbacken") {

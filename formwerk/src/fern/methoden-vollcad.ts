@@ -136,6 +136,7 @@ export function vollcadMethodenAnmelden(): void {
       ...(g.versatz !== undefined && { versatz: g.versatz }),
       ...(g.min !== undefined && { min: g.min }),
       ...(g.max !== undefined && { max: g.max }),
+      ...(g.kopplung && { kopplung: g.kopplung }),
     }));
     let stueckliste: Awaited<ReturnType<typeof stuecklisteBerechnen>> | undefined;
     if (p.mitStueckliste !== false) {

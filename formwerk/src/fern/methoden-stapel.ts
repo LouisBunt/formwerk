@@ -67,14 +67,21 @@ export class Aliase {
   }
 }
 
-// Kurzschrift-Punkt „@x,y,z|$platte|7“: der Objekt-Teil darf ein Alias sein
+// Kurzschrift-Punkt „@x,y,z|$platte|7“ oder „key=$alias“: der Objekt-Teil darf ein Alias sein
 function antwortAufloesen(a: SkriptAntwort, al: Aliase): SkriptAntwort {
   if (typeof a === "string") {
     const t = a.trim();
-    if (!t.startsWith("@")) return a;
-    const teile = t.split("|");
-    if (teile[1] !== undefined && istAlias(teile[1].trim())) teile[1] = al.aufloesen(teile[1].trim());
-    return teile.join("|");
+    if (t.startsWith("@")) {
+      const teile = t.split("|");
+      if (teile[1] !== undefined && istAlias(teile[1].trim())) teile[1] = al.aufloesen(teile[1].trim());
+      return teile.join("|");
+    }
+    const eq = t.indexOf("=");
+    if (eq > 0) {
+      const rechts = t.slice(eq + 1).trim();
+      if (istAlias(rechts)) return `${t.slice(0, eq + 1)}${al.aufloesen(rechts)}`;
+    }
+    return a;
   }
   if (a && typeof a === "object" && "punkt" in a && istAlias(a.objekt)) return { ...a, objekt: al.aufloesen(a.objekt) };
   return a;

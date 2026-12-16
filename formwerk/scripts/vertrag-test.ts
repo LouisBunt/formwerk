@@ -3712,6 +3712,203 @@ await test("variable Rundung (radius2) & asymmetrische/Winkel-Fase (breite2, win
   await assert.rejects(() => k.anfrage("fase", { koerper: q, kanten: [kante.tag], breite: 1, breite2: 2, flaeche: boden.tag }), (e: { code?: string }) => e.code === "ungueltige_eingabe");
 });
 
+await test("flaecheEntfernen (Defeaturing): Bohrung, Kanten-Rundung und Kanten-Fase analytisch heilen", async () => {
+  // 1. Durchgangsbohrung Ø10 in Quader 40×30×20 → V = 24000 - π·25·20 → nach Heilen wieder exakt 24000
+  const q = await quader([0, 0, 0], [40, 30, 20]);
+  const loch = (await k.anfrage("primitiv", { def: { art: "zylinder", basis: [20, 15, -5], achse: [0, 0, 1], radius: 5, hoehe: 30 } })).koerper;
+  const mitLoch = (await k.anfrage("boolean", { art: "abziehen", ziel: q, werkzeuge: [loch] })).koerper;
+  const iLoch = await k.anfrage("info", { handle: mitLoch });
+  const bohrFace = iLoch.flaechen.find((f) => f.typ === "zylinder");
+  assert.ok(bohrFace, "Zylindrische Bohrungsfläche gefunden");
+  const geheiltLoch = await k.anfrage("flaecheEntfernen", { koerper: mitLoch, flaechen: [bohrFace.tag] });
+  const iGeheiltLoch = await k.anfrage("info", { handle: geheiltLoch.koerper });
+  assert.ok(iGeheiltLoch.gueltig && iGeheiltLoch.koerper === 1, "Geheilter Quader ohne Bohrung gültig");
+  assert.ok(nahe(iGeheiltLoch.volumen, 24000, 1e-4), `Volumen nach Loch-Heilen ${iGeheiltLoch.volumen} vs 24000`);
+  assert.equal(iGeheiltLoch.flaechen.length, 6, "Nach Loch-Heilen wieder 6 Quaderflächen");
+
+  // 2. Kanten-Rundung R=4 an Quader 40×30×20 → nach Heilen wieder exakt 24000
+  const iq = await k.anfrage("info", { handle: q });
+  const kante = iq.kanten.find((e) => Math.abs(e.mitte[0] - 40) < 1e-4 && Math.abs(e.mitte[2] - 20) < 1e-4);
+  assert.ok(kante, "Obere Kante gefunden");
+  const gerundet = (await k.anfrage("rundung", { koerper: q, kanten: [kante.tag], radius: 4 })).koerper;
+  const iGer = await k.anfrage("info", { handle: gerundet });
+  const rundFace = iGer.flaechen.find((f) => f.typ === "zylinder");
+  assert.ok(rundFace, "Rundungsfläche gefunden");
+  const geheiltRund = await k.anfrage("flaecheEntfernen", { koerper: gerundet, flaechen: [rundFace.tag] });
+  const iGeheiltRund = await k.anfrage("info", { handle: geheiltRund.koerper });
+  assert.ok(iGeheiltRund.gueltig && iGeheiltRund.koerper === 1, "Geheilter Quader ohne Rundung gültig");
+  assert.ok(nahe(iGeheiltRund.volumen, 24000, 1e-4), `Volumen nach Rundung-Heilen ${iGeheiltRund.volumen} vs 24000`);
+  assert.equal(iGeheiltRund.flaechen.length, 6, "Nach Rundung-Heilen wieder 6 Quaderflächen");
+
+  // 3. Kanten-Fase C=3 an Quader 40×30×20 → nach Heilen wieder exakt 24000
+  const gefast = (await k.anfrage("fase", { koerper: q, kanten: [kante.tag], breite: 3 })).koerper;
+  const iFas = await k.anfrage("info", { handle: gefast });
+  const fasFace = iFas.flaechen.find((f) => f.typ === "eben" && f.ebene && f.ebene.normale[0] > 0.5 && f.ebene.normale[2] > 0.5);
+  assert.ok(fasFace, "Fasenfläche gefunden");
+  const geheiltFas = await k.anfrage("flaecheEntfernen", { koerper: gefast, flaechen: [fasFace.tag] });
+  const iGeheiltFas = await k.anfrage("info", { handle: geheiltFas.koerper });
+  assert.ok(iGeheiltFas.gueltig && iGeheiltFas.koerper === 1, "Geheilter Quader ohne Fase gültig");
+  assert.ok(nahe(iGeheiltFas.volumen, 24000, 1e-4), `Volumen nach Fase-Heilen ${iGeheiltFas.volumen} vs 24000`);
+
+  // Fehlerfälle
+  await assert.rejects(() => k.anfrage("flaecheEntfernen", { koerper: q, flaechen: [] }), (e: { code?: string }) => e.code === "ungueltige_eingabe");
+  await assert.rejects(() => k.anfrage("flaecheEntfernen", { koerper: q, flaechen: [999999] }), (e: { code?: string }) => e.code === "nicht_gefunden");
+});
+
+await test("flaecheTeilen (Split Face) & verdicken (Thicken): analytisches Volumen & Parität", async () => {
+  // 1. Fläche teilen: Oberseite eines 20×10×10 Quaders bei x = 8 teilen → 7 Flächen, gleiches Volumen 2000
+  const q = await quader([0, 0, 0], [20, 10, 10]);
+  const iq = await k.anfrage("info", { handle: q });
+  const deckel = iq.flaechen.find((f) => f.typ === "eben" && f.ebene && f.ebene.normale[2] > 0.99);
+  assert.ok(deckel, "Deckelfläche gefunden");
+  const geteilt = await k.anfrage("flaecheTeilen", { koerper: q, flaechen: [deckel.tag], ebene: { punkt: [8, 0, 0], normale: [1, 0, 0] } });
+  const iGet = await k.anfrage("info", { handle: geteilt.koerper });
+  assert.ok(iGet.gueltig && iGet.koerper === 1, "Körper nach Flächenteilung gültig und 1 Solid");
+  assert.ok(nahe(iGet.volumen, 2000, 1e-5), `Volumen nach Flächenteilung unverändert: ${iGet.volumen}`);
+  assert.equal(iGet.flaechen.length, 7, `Deckel geteilt → 7 Flächen (ist ${iGet.flaechen.length})`);
+
+  // Fehler: Schnittebene verfehlt gewählte Fläche
+  await assert.rejects(
+    () => k.anfrage("flaecheTeilen", { koerper: q, flaechen: [deckel.tag], ebene: { punkt: [50, 0, 0], normale: [1, 0, 0] } }),
+    (e: { code?: string }) => e.code === "ungueltige_eingabe",
+  );
+
+  // 2. Verdicken: Ebene Deckelfläche (20×10 = 200 mm²) um 3 mm nach außen → V = 600 mm³
+  const vAussen = await k.anfrage("verdicken", { koerper: q, flaechen: [deckel.tag], dicke: 3, richtung: "aussen" });
+  const ivA = await k.anfrage("info", { handle: vAussen.koerper });
+  assert.ok(ivA.gueltig && ivA.koerper === 1, "Verdickte ebene Fläche gültig");
+  assert.ok(nahe(ivA.volumen, 600, 1e-4), `Verdickte Fläche Volumen ${ivA.volumen} vs 600`);
+  assert.ok(nahe(ivA.min[2], 10, 1e-4) && nahe(ivA.max[2], 13, 1e-4), "Richtung außen liegt in z ∈ [10, 13]");
+
+  // 3. Verdicken mittig: z ∈ [8.5, 11.5], V = 600
+  const vMitte = await k.anfrage("verdicken", { koerper: q, flaechen: [deckel.tag], dicke: 3, richtung: "mitte" });
+  const ivM = await k.anfrage("info", { handle: vMitte.koerper });
+  assert.ok(ivM.gueltig && nahe(ivM.volumen, 600, 1e-4), `Mittig verdickt V=${ivM.volumen}`);
+  assert.ok(nahe(ivM.min[2], 8.5, 1e-4) && nahe(ivM.max[2], 11.5, 1e-4), "Mittig liegt in z ∈ [8.5, 11.5]");
+
+  // 4. Gekrümmte Zylinder-Mantelfläche (R = 10, H = 20) um 2 mm nach außen verdicken → Hohlzylinder π·(12² - 10²)·20
+  const zyl = (await k.anfrage("primitiv", { def: { art: "zylinder", basis: [0, 0, 0], achse: [0, 0, 1], radius: 10, hoehe: 20 } })).koerper;
+  const iz = await k.anfrage("info", { handle: zyl });
+  const mantel = iz.flaechen.find((f) => f.typ === "zylinder");
+  assert.ok(mantel, "Zylindermantel gefunden");
+  const vZyl = await k.anfrage("verdicken", { koerper: zyl, flaechen: [mantel.tag], dicke: 2, richtung: "aussen" });
+  const ivZ = await k.anfrage("info", { handle: vZyl.koerper });
+  const sollZyl = Math.PI * (12 * 12 - 10 * 10) * 20;
+  assert.ok(ivZ.gueltig && ivZ.koerper === 1, "Verdickter Zylindermantel gültig");
+  assert.ok(nahe(ivZ.volumen, sollZyl, 1e-3), `Verdickter Zylindermantel Volumen ${ivZ.volumen} vs ${sollZyl}`);
+
+  // Fehler: Solid ohne gewählte Flächen
+  await assert.rejects(() => k.anfrage("verdicken", { koerper: q, dicke: 2 }), (e: { code?: string }) => e.code === "ungueltige_eingabe");
+  await assert.rejects(() => k.anfrage("verdicken", { koerper: q, flaechen: [deckel.tag], dicke: 0 }), (e: { code?: string }) => e.code === "ungueltige_eingabe");
+});
+
+await test("Freiform-Kurven (ellipse, spline geschlossen, helix) & Zylinder-Aufwickeln (aufwickeln): analytische Werte", async () => {
+  const eb: Ebene = { ursprung: [0, 0, 0], normale: [0, 0, 1], xRichtung: [1, 0, 0] };
+
+  // 1. Ellipse (Halbachsen 20 × 10) → Region → Hochziehen um 5 mm → V = π·20·10·5
+  const el = (await k.anfrage("kurve", { def: { art: "ellipse", mitte: [0, 0, 0], normale: [0, 0, 1], xAchse: [1, 0, 0], a: 20, b: 10 } })).kurve;
+  const regEl = (await k.anfrage("regionen", { ebene: eb, kurven: [el] })).regionen;
+  assert.equal(regEl.length, 1, "Ellipse bildet genau 1 Region");
+  const kEl = (await k.anfrage("hochziehen", { profil: regEl[0], hoehe: 5 })).koerper;
+  const iEl = await k.anfrage("info", { handle: kEl });
+  assert.ok(iEl.gueltig && nahe(iEl.volumen, Math.PI * 20 * 10 * 5, 1e-4), `Ellipsen-Zylinder V=${iEl.volumen}`);
+
+  // 2. Geschlossener interpolierender Spline → Region → Hochziehen (identisch in WASM + nativ)
+  const sp = (await k.anfrage("kurve", { def: { art: "spline", punkte: [[0, 0, 0], [10, 2, 0], [12, 10, 0], [2, 8, 0]], geschlossen: true } })).kurve;
+  const regSp = (await k.anfrage("regionen", { ebene: eb, kurven: [sp] })).regionen;
+  assert.equal(regSp.length, 1, "Geschlossener Spline bildet 1 Region");
+  const kSp = (await k.anfrage("hochziehen", { profil: regSp[0], hoehe: 5 })).koerper;
+  const iSp = await k.anfrage("info", { handle: kSp });
+  assert.ok(iSp.gueltig && iSp.volumen > 500 && iSp.volumen < 700, `Spline-Körper gültig V=${iSp.volumen}`);
+
+  // 3. 3D-Helix: R = 10, Steigung = 5, 2 Windungen → exakte Bogenlänge 2·√((2π·10)² + 5²)
+  const hx = (await k.anfrage("kurve", { def: { art: "helix", basis: [0, 0, 0], achse: [0, 0, 1], radius: 10, steigung: 5, windungen: 2 } })).kurve;
+  const iHx = await k.anfrage("info", { handle: hx });
+  const sollLen = 2 * Math.hypot(2 * Math.PI * 10, 5);
+  assert.equal(iHx.kanten.length, 1, "Helix besteht aus 1 Kante");
+  assert.ok(nahe(iHx.kanten[0].laenge, sollLen, 1e-3), `Helix-Länge ${iHx.kanten[0].laenge} vs ${sollLen}`);
+
+  // 4. Auf Zylinder wickeln (Prägen & Gravieren inkl. Innenloch)
+  const zyl = (await k.anfrage("primitiv", { def: { art: "zylinder", basis: [0, 0, 0], achse: [0, 0, 1], radius: 15, hoehe: 20 } })).koerper;
+  const konturen: [number, number][][] = [
+    [[0, 4], [10, 4], [10, 10], [0, 10]],
+    [[3, 6], [7, 6], [7, 8], [3, 8]],
+  ];
+  const wNeu = (await k.anfrage("aufwickeln", { zylinder: { basis: [0, 0, 0], achse: [0, 0, 1], radius: 15 }, konturen, tiefe: 2, modus: "neu" })).koerper;
+  const iwNeu = await k.anfrage("info", { handle: wNeu });
+  const sollNeu = 0.5 * (17 * 17 - 15 * 15) * ((10 / 15) * 6 - (4 / 15) * 2);
+  assert.ok(iwNeu.gueltig && nahe(iwNeu.volumen, sollNeu, 1e-3), `aufwickeln neu V=${iwNeu.volumen} vs ${sollNeu}`);
+
+  const wVer = (await k.anfrage("aufwickeln", { koerper: zyl, zylinder: { basis: [0, 0, 0], achse: [0, 0, 1], radius: 15 }, konturen, tiefe: 2, modus: "vereinen" })).koerper;
+  const iwVer = await k.anfrage("info", { handle: wVer });
+  assert.ok(iwVer.gueltig && nahe(iwVer.volumen, Math.PI * 225 * 20 + sollNeu, 1e-2), `aufwickeln vereinen V=${iwVer.volumen}`);
+
+  const wAbz = (await k.anfrage("aufwickeln", { koerper: zyl, zylinder: { basis: [0, 0, 0], achse: [0, 0, 1], radius: 15 }, konturen, tiefe: -2, modus: "abziehen" })).koerper;
+  const iwAbz = await k.anfrage("info", { handle: wAbz });
+  const sollAbz = 0.5 * (15 * 15 - 13 * 13) * ((10 / 15) * 6 - (4 / 15) * 2);
+  assert.ok(iwAbz.gueltig && nahe(iwAbz.volumen, Math.PI * 225 * 20 - sollAbz, 1e-2), `aufwickeln abziehen V=${iwAbz.volumen}`);
+
+  // Fehlerfälle
+  await assert.rejects(() => k.anfrage("kurve", { def: { art: "ellipse", mitte: [0, 0, 0], normale: [0, 0, 1], xAchse: [1, 0, 0], a: 0, b: 5 } }), (e: { code?: string }) => e.code === "ungueltige_eingabe");
+  await assert.rejects(() => k.anfrage("aufwickeln", { zylinder: { basis: [0, 0, 0], achse: [0, 0, 1], radius: 15 }, konturen: [], tiefe: 2 }), (e: { code?: string }) => e.code === "ungueltige_eingabe");
+});
+
+await test("Blech-Kernops (blechFlansch & blechAbwickeln): analytisches Volumen, gestreckte Länge mit K-Faktor & Loch-Erhalt", async () => {
+  // Basisblech 60 × 40 × 2 mm auf Z = 0..2
+  const blech = (await k.anfrage("primitiv", { def: { art: "quader", ecke: [0, 0, 0], groesse: [60, 40, 2] } })).koerper;
+  const info0 = await k.anfrage("info", { handle: blech });
+  // Obere Kante bei X = 60, Z = 2, Länge 40
+  const kanteRechts = info0.kanten.find((e) => e.typ === "linie" && Math.abs(e.mitte[0] - 60) < 1e-4 && Math.abs(e.mitte[2] - 2) < 1e-4 && Math.abs(e.laenge - 40) < 1e-4);
+  assert.ok(kanteRechts, "Kante rechts (X=60, Z=2) gefunden");
+
+  // 1) 90°-Flansch außen (R_i = 2 mm, s = 2 mm, gerade Schenkellänge = 20 mm)
+  const lWinkel = (await k.anfrage("blechFlansch", { koerper: blech, kante: kanteRechts.tag, laenge: 20, winkel: 90, radius: 2, position: "biegungAussen" })).koerper;
+  const infoL = await k.anfrage("info", { handle: lWinkel });
+  // Analytisches Volumen: Basis (60*40*2 = 4800) + 90°-Bogen (pi/4 * (4^2 - 2^2) * 40 = 120*pi) + Schenkel (20*2*40 = 1600)
+  const sollVolL = 60 * 40 * 2 + (Math.PI / 4) * (16 - 4) * 40 + 20 * 2 * 40;
+  assert.ok(infoL.gueltig && nahe(infoL.volumen, sollVolL, 0.5), `L-Winkel Volumen=${infoL.volumen} vs ${sollVolL}`);
+  assert.ok(nahe(infoL.max[0], 64, 0.05), `L-Winkel maxX=${infoL.max[0]} erwartet 64`);
+  assert.ok(nahe(infoL.max[2], 24, 0.05), `L-Winkel maxZ=${infoL.max[2]} erwartet 24`);
+
+  // 2) Bohrung Ø 6 mm quer durch den abgekanteten 90°-Schenkel (bei Y=20, Z=14)
+  const bohrer = (await k.anfrage("primitiv", { def: { art: "zylinder", basis: [55, 20, 14], achse: [1, 0, 0], radius: 3, hoehe: 15 } })).koerper;
+  const lGelocht = (await k.anfrage("boolean", { art: "abziehen", ziel: lWinkel, werkzeuge: [bohrer] })).koerper;
+
+  // 3) Abwicklung mit K = 0.44 und 3D-Flachkörper
+  const kF = 0.44;
+  const abw = await k.anfrage("blechAbwickeln", { koerper: lGelocht, kFaktor: kF, alsKoerper: true });
+  const sollBA = (Math.PI / 2) * (2 + kF * 2); // ~4.52389 mm
+  const sollGesamt = 60 + sollBA + 20; // ~84.52389 mm
+  assert.ok(nahe(abw.dicke, 2, 1e-3), `Abwicklung Dicke=${abw.dicke}`);
+  assert.equal(abw.biegelinien.length, 1, "genau 1 Biegelinie");
+  assert.ok(nahe(abw.biegelinien[0].winkel, 90, 0.1), `Biegewinkel=${abw.biegelinien[0].winkel}`);
+  assert.ok(nahe(abw.biegelinien[0].radius, 2, 1e-2), `Biegeradius=${abw.biegelinien[0].radius}`);
+  assert.ok(nahe(abw.biegelinien[0].gestreckteLaenge, sollBA, 0.02), `BA=${abw.biegelinien[0].gestreckteLaenge} vs ${sollBA}`);
+  assert.equal(abw.loecher.length, 1, "Bohrung im abgekanteten Schenkel bleibt als Loch in der Abwicklung erhalten");
+  const lang = Math.max(abw.breite, abw.hoehe);
+  const breit = Math.min(abw.breite, abw.hoehe);
+  assert.ok(nahe(lang, sollGesamt, 0.05), `Abwicklung Länge=${lang} vs ${sollGesamt}`);
+  assert.ok(nahe(breit, 40, 0.05), `Abwicklung Breite=${breit} vs 40`);
+  assert.ok(abw.koerper !== undefined, "3D-Flachkörper erzeugt");
+  const infoFlach = await k.anfrage("info", { handle: abw.koerper! });
+  const sollVolFlach = (sollGesamt * 40 - Math.PI * 9) * 2;
+  assert.ok(infoFlach.gueltig && nahe(infoFlach.volumen, sollVolFlach, 2.0), `Flachkörper V=${infoFlach.volumen} vs ${sollVolFlach}`);
+
+  // 4) Flansch innen bündig + Biegung nach unten (−90°)
+  const kanteLinks = info0.kanten.find((e) => e.typ === "linie" && Math.abs(e.mitte[0]) < 1e-4 && Math.abs(e.mitte[2] - 2) < 1e-4 && Math.abs(e.laenge - 40) < 1e-4);
+  assert.ok(kanteLinks, "Kante links gefunden");
+  const lInnen = (await k.anfrage("blechFlansch", { koerper: blech, kante: kanteLinks.tag, laenge: 15, winkel: -90, radius: 2, position: "innen" })).koerper;
+  const infoIn = await k.anfrage("info", { handle: lInnen });
+  assert.ok(infoIn.gueltig && nahe(infoIn.min[0], 0, 0.05), `Innen-Flansch bleibt bündig bei X=0 (minX=${infoIn.min[0]})`);
+  const abwUnten = await k.anfrage("blechAbwickeln", { koerper: lInnen, kFaktor: 0.44 });
+  assert.equal(abwUnten.biegelinien.length, 1);
+  assert.ok(nahe(abwUnten.biegelinien[0].winkel, -90, 0.1), `Biegung nach unten Winkel=${abwUnten.biegelinien[0].winkel}`);
+
+  // Fehlerfälle
+  await assert.rejects(() => k.anfrage("blechFlansch", { koerper: blech, kante: 987654321, laenge: 10 }), (e: { code?: string }) => e.code === "nicht_gefunden");
+  await assert.rejects(() => k.anfrage("blechAbwickeln", { koerper: blech, kFaktor: 1.5 }), (e: { code?: string }) => e.code === "ungueltige_eingabe");
+});
+
 await alleBeenden();
 if (nurBeiwerk.size) console.log(`\nNicht gewertet – nur Netz oder Kennzeichen einer Eingabe sind anders: ${[...nurBeiwerk].map(([was, n]) => `${was} ×${n}`).join(", ")}`);
 if (veraendert.length) {

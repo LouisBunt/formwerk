@@ -8,6 +8,9 @@ import type { Ebene, Handle, Vec3 } from "../kern2/protokoll.ts";
 import { punktLage } from "../skizze/skizze.ts";
 import { tr } from "../sprache/sprache.ts";
 import { mitObjekt, neueId, type Szene, type SzObjekt } from "../szene/szene.ts";
+import { schriftOeffnen } from "../text/schriften.ts";
+import { schriftFinden, standardSchrift } from "../text/text.ts";
+import { textKontur } from "../text/textkontur.ts";
 import { anwenden, EINS, invers, richtungAnwenden } from "./mathe.ts";
 
 function nummeriert(szene: Szene, basis: string): string {
@@ -29,6 +32,14 @@ function ebenenPunktWelt(e: Ebene, uv: readonly [number, number]): Vec3 {
 
 export const GEWINDE_ID = "koerper.gewinde";
 export const RIPPE_ID = "koerper.rippe";
+export const FLAECHE_ENTFERNEN_ID = "bearbeiten.flaecheEntfernen";
+export const RUNDUNG_AENDERN_ID = "bearbeiten.rundungAendern";
+export const FLAECHE_TEILEN_ID = "bearbeiten.flaecheTeilen";
+export const VERDICKEN_ID = "bearbeiten.verdicken";
+export const ELLIPSE_ID = "kurven.ellipse";
+export const SPLINE_ID = "kurven.spline";
+export const HELIX_ID = "kurven.helix";
+export const AUFWICKELN_ID = "koerper.aufwickeln";
 
 const fehler = (text: string) => Object.assign(new Error(text), { code: "ungueltige_eingabe" });
 
@@ -400,10 +411,634 @@ async function rippeBefehl(k: Kontext) {
   }
 }
 
+// ── Befehl: Fläche entfernen / Direkt-Heilen (bearbeiten.flaecheEntfernen) ───────────────────────────────
+function zielUndFlaechenAufloesen(
+  z: ReturnType<Kontext["zustand"]>,
+  par: { ziel?: string; flaechen?: number[] } | undefined,
+): { obj: Extract<SzObjekt, { art: "koerper" }>; tags: number[] } {
+  const fTeile = z.auswahl.teile.filter((t) => t.art === "flaeche");
+  const objId = par?.ziel ?? fTeile[0]?.objekt ?? z.auswahl.objekte[0];
+  if (!objId) throw fehler(tr("Wähle zuerst einen Körper oder eine Fläche aus."));
+  const obj = z.szene.objekte.get(objId);
+  if (!obj || obj.art !== "koerper") throw fehler(tr("Die Auswahl enthält keinen Volumenkörper."));
+  const tags =
+    par?.flaechen && par.flaechen.length > 0
+      ? [...new Set(par.flaechen)]
+      : [...new Set(fTeile.filter((t) => t.objekt === obj.id).map((t) => t.tag))];
+  return { obj, tags };
+}
+
+async function flaecheEntfernenBefehl(k: Kontext) {
+  const z = k.zustand();
+  const par = k.parameter as { ziel?: string; flaechen?: number[] } | undefined;
+  const { obj, tags } = zielUndFlaechenAufloesen(z, par);
+  if (tags.length === 0) throw fehler(tr("Markiere mindestens eine Fläche (z. B. Bohrung, Rundung oder Fase) zum Entfernen."));
+
+  const erg = await k.kern.anfrage("flaecheEntfernen", { koerper: obj.handle, flaechen: tags }, { signal: k.signal });
+  const neuObj: SzObjekt = { ...obj, handle: erg.koerper, erzeuger: undefined };
+  k.uebernehmen(tr`Fläche entfernen (${tags.length})`, { szene: mitObjekt(z.szene, neuObj), auswahl: { objekte: [obj.id], teile: [] } });
+  meldung.value = { text: tr`${tags.length} Fläche(n) an „${obj.name}“ geheilt`, art: "info" };
+}
+
+// ── Befehl: Rundung oder Fase nachträglich direkt ändern (bearbeiten.rundungAendern) ────────────────────
+async function rundungAendernBefehl(k: Kontext) {
+  const z = k.zustand();
+  const par = k.parameter as { ziel?: string; flaechen?: number[]; mass?: number; art?: "rundung" | "fase" } | undefined;
+  const { obj, tags } = zielUndFlaechenAufloesen(z, par);
+  if (tags.length !== 1) throw fehler(tr("Markiere genau eine Rundungs- oder Fasenfläche zum Ändern."));
+
+  const infoVorher = await k.kern.anfrage("info", { handle: obj.handle }, { signal: k.signal });
+  const fAlt = infoVorher.flaechen.find((f) => f.tag === tags[0]);
+  if (!fAlt) throw fehler(tr("Die gewählte Fläche existiert am Körper nicht."));
+
+  let art: "rundung" | "fase" = par?.art ?? (fAlt.typ === "zylinder" ? "rundung" : "fase");
+  let mass = par?.mass ?? (fAlt.achse?.radius ? Math.max(0.5, Math.round(fAlt.achse.radius * 10) / 10) : 2);
+
+  if (k.quelle === "nutzer" && par?.mass === undefined) {
+    for (;;) {
+      const gruppen: WahlGruppe[] = [
+        {
+          id: "art",
+          name: tr("Art"),
+          taste: "a",
+          optionen: [
+            { wert: "rundung", name: tr("Rundung"), an: art === "rundung" },
+            { wert: "fase", name: tr("Fase"), an: art === "fase" },
+          ],
+        },
+      ];
+      const r = await k.frage({
+        hinweis: art === "rundung" ? tr("Neuen Rundungsradius eingeben") : tr("Neue Fasenbreite eingeben"),
+        punkt: false,
+        felder: [{ name: art === "rundung" ? tr("Radius") : tr("Breite"), wert: mass, einheit: "mm", min: 0.1, max: 500 }],
+        gruppen,
+        fertigErlaubt: true,
+      });
+      if (r.art === "wahl" && (r.wert === "rundung" || r.wert === "fase")) {
+        art = r.wert;
+        continue;
+      }
+      if (r.art === "werte" && r.werte[0] !== undefined) {
+        mass = r.werte[0];
+        break;
+      }
+      if (r.art === "fertig") break;
+    }
+  }
+  if (!Number.isFinite(mass) || mass <= 0.05) throw fehler(tr("Das neue Maß muss größer als 0,05 mm sein."));
+
+  const geheilt = await k.kern.anfrage("flaecheEntfernen", { koerper: obj.handle, flaechen: [fAlt.tag] }, { signal: k.signal });
+  try {
+    const infoGeheilt = await k.kern.anfrage("info", { handle: geheilt.koerper }, { signal: k.signal });
+    // Wiederhergestellte Kante finden: kleinster Abstand ihrer Kantenmitte zur alten Rundungs-/Fasenmitte
+    let besteKante: number | null = null;
+    let besterAbstand = Infinity;
+    for (const e of infoGeheilt.kanten) {
+      const d = Math.hypot(e.mitte[0] - fAlt.mitte[0], e.mitte[1] - fAlt.mitte[1], e.mitte[2] - fAlt.mitte[2]);
+      if (d < besterAbstand) {
+        besterAbstand = d;
+        besteKante = e.tag;
+      }
+    }
+    if (besteKante === null) throw fehler(tr("Wiederhergestellte Kante konnte nicht gefunden werden."));
+
+    const neu =
+      art === "rundung"
+        ? await k.kern.anfrage("rundung", { koerper: geheilt.koerper, kanten: [besteKante], radius: mass }, { signal: k.signal })
+        : await k.kern.anfrage("fase", { koerper: geheilt.koerper, kanten: [besteKante], breite: mass }, { signal: k.signal });
+    const neuObj: SzObjekt = { ...obj, handle: neu.koerper, erzeuger: undefined };
+    k.uebernehmen(art === "rundung" ? tr`Rundung ändern (R ${mass} mm)` : tr`Fase ändern (${mass} mm)`, {
+      szene: mitObjekt(z.szene, neuObj),
+      auswahl: { objekte: [obj.id], teile: [] },
+    });
+    meldung.value = {
+      text: art === "rundung" ? tr`Rundung an „${obj.name}“ auf R ${mass} mm geändert` : tr`Fase an „${obj.name}“ auf ${mass} mm geändert`,
+      art: "info",
+    };
+  } finally {
+    await k.kern.anfrage("freigeben", { handles: [geheilt.koerper] }).catch(() => {});
+  }
+}
+
+// ── Befehl: Fläche teilen (bearbeiten.flaecheTeilen) ─────────────────────────────────────────────────────
+async function flaecheTeilenBefehl(k: Kontext) {
+  const z = k.zustand();
+  const par = k.parameter as { ziel?: string; flaechen?: number[]; punkt?: Vec3; normale?: Vec3; achse?: "x" | "y" | "z"; position?: number } | undefined;
+  const { obj, tags } = zielUndFlaechenAufloesen(z, par);
+
+  let achse: "x" | "y" | "z" = par?.achse ?? "x";
+  let punkt: Vec3 | null = par?.punkt ? [...par.punkt] : null;
+  let normale: Vec3 | null = par?.normale ? [...par.normale] : null;
+
+  if (!punkt || !normale) {
+    const info = await k.kern.anfrage("info", { handle: obj.handle }, { signal: k.signal });
+    const mitteLokal: Vec3 = [(info.min[0] + info.max[0]) / 2, (info.min[1] + info.max[1]) / 2, (info.min[2] + info.max[2]) / 2];
+    const mitte = anwenden(obj.platzierung, mitteLokal);
+    const idx = achse === "x" ? 0 : achse === "y" ? 1 : 2;
+    let pos = par?.position ?? mitte[idx];
+
+    if (k.quelle === "nutzer" && !par) {
+      for (;;) {
+        const gruppen: WahlGruppe[] = [
+          {
+            id: "achse",
+            name: tr("Schnittebene"),
+            taste: "a",
+            optionen: [
+              { wert: "x", name: "X", an: achse === "x" },
+              { wert: "y", name: "Y", an: achse === "y" },
+              { wert: "z", name: "Z", an: achse === "z" },
+            ],
+          },
+        ];
+        const r = await k.frage({
+          hinweis: tr("Fläche teilen – Position der Schnittebene"),
+          punkt: false,
+          felder: [{ name: tr("Position"), wert: Math.round(pos * 100) / 100, einheit: "mm" }],
+          gruppen,
+          fertigErlaubt: true,
+        });
+        if (r.art === "wahl" && (r.wert === "x" || r.wert === "y" || r.wert === "z")) {
+          achse = r.wert;
+          pos = mitte[achse === "x" ? 0 : achse === "y" ? 1 : 2];
+          continue;
+        }
+        if (r.art === "werte" && r.werte[0] !== undefined) {
+          pos = r.werte[0];
+          break;
+        }
+        if (r.art === "fertig") break;
+      }
+    }
+    punkt = achse === "x" ? [pos, 0, 0] : achse === "y" ? [0, pos, 0] : [0, 0, pos];
+    normale = achse === "x" ? [1, 0, 0] : achse === "y" ? [0, 1, 0] : [0, 0, 1];
+  }
+
+  // Welt → Lokal für die Schnittebene
+  const inv = invers(obj.platzierung);
+  const pLokal = anwenden(inv, punkt);
+  const nLokal = norm3(richtungAnwenden(inv, normale));
+  if (!nLokal) throw fehler(tr("Normale der Schnittebene darf nicht 0 sein."));
+
+  const erg = await k.kern.anfrage(
+    "flaecheTeilen",
+    { koerper: obj.handle, ...(tags.length > 0 ? { flaechen: tags } : {}), ebene: { punkt: pLokal, normale: nLokal } },
+    { signal: k.signal },
+  );
+  const neuObj: SzObjekt = { ...obj, handle: erg.koerper, erzeuger: undefined };
+  k.uebernehmen(tr("Fläche teilen"), { szene: mitObjekt(z.szene, neuObj), auswahl: { objekte: [obj.id], teile: [] } });
+  meldung.value = { text: tr`Fläche an „${obj.name}“ geteilt`, art: "info" };
+}
+
+// ── Befehl: Fläche / Schale verdicken (bearbeiten.verdicken) ─────────────────────────────────────────────
+async function verdickenBefehl(k: Kontext) {
+  const z = k.zustand();
+  const par = k.parameter as { ziel?: string; flaechen?: number[]; dicke?: number; richtung?: "aussen" | "innen" | "mitte" } | undefined;
+  const fTeile = z.auswahl.teile.filter((t) => t.art === "flaeche");
+  const objId = par?.ziel ?? fTeile[0]?.objekt ?? z.auswahl.objekte[0];
+  if (!objId) throw fehler(tr("Wähle zuerst einen Körper oder eine Fläche aus."));
+  const obj = z.szene.objekte.get(objId);
+  if (!obj || (obj.art !== "koerper" && obj.art !== "flaeche")) throw fehler(tr("Die Auswahl enthält keinen Volumenkörper."));
+  const tags =
+    obj.art === "flaeche"
+      ? []
+      : par?.flaechen && par.flaechen.length > 0
+        ? [...new Set(par.flaechen)]
+        : [...new Set(fTeile.filter((t) => t.objekt === obj.id).map((t) => t.tag))];
+
+  let dicke = par?.dicke ?? 2;
+  let richtung: "aussen" | "innen" | "mitte" = par?.richtung === "innen" || par?.richtung === "mitte" ? par.richtung : "aussen";
+
+  if (k.quelle === "nutzer" && par?.dicke === undefined) {
+    for (;;) {
+      const gruppen: WahlGruppe[] = [
+        {
+          id: "richtung",
+          name: tr("Richtung"),
+          taste: "r",
+          optionen: [
+            { wert: "aussen", name: tr("Außen"), an: richtung === "aussen" },
+            { wert: "innen", name: tr("Innen"), an: richtung === "innen" },
+            { wert: "mitte", name: tr("Mittig"), an: richtung === "mitte" },
+          ],
+        },
+      ];
+      const r = await k.frage({
+        hinweis: tr("Fläche verdicken – Wanddicke eingeben"),
+        punkt: false,
+        felder: [{ name: tr("Dicke"), wert: dicke, einheit: "mm", min: 0.1, max: 500 }],
+        gruppen,
+        fertigErlaubt: true,
+      });
+      if (r.art === "wahl" && (r.wert === "aussen" || r.wert === "innen" || r.wert === "mitte")) {
+        richtung = r.wert;
+        continue;
+      }
+      if (r.art === "werte" && r.werte[0] !== undefined) {
+        dicke = r.werte[0];
+        break;
+      }
+      if (r.art === "fertig") break;
+    }
+  }
+  if (!Number.isFinite(dicke) || dicke <= 1e-4) throw fehler(tr("Wanddicke muss positiv sein."));
+
+  const erg = await k.kern.anfrage(
+    "verdicken",
+    { koerper: obj.handle, ...(tags.length > 0 ? { flaechen: tags } : {}), dicke, richtung },
+    { signal: k.signal },
+  );
+  const id = neueId("o");
+  const name = nummeriert(z.szene, tr`${obj.name} (Verdickt)`);
+  const neuObj: SzObjekt = {
+    id,
+    name,
+    art: "koerper",
+    handle: erg.koerper,
+    platzierung: [...obj.platzierung],
+    sichtbar: true,
+    gesperrt: false,
+    druckbar: true,
+    flaechenFarben: [],
+  };
+  k.uebernehmen(tr`Fläche verdicken (${dicke} mm)`, { szene: mitObjekt(z.szene, neuObj), auswahl: { objekte: [id], teile: [] } });
+  meldung.value = { text: tr`Verdickter Körper „${name}“ (${dicke} mm) erzeugt`, art: "info" };
+}
+
+// ── Befehl: 2D-Ellipse (kurven.ellipse) ──────────────────────────────────────────────────────────────────
+async function ellipseBefehl(k: Kontext) {
+  const z = k.zustand();
+  const par = k.parameter as { mitte?: Vec3; a?: number; b?: number; winkel?: number; normale?: Vec3; xAchse?: Vec3 } | undefined;
+  let mitte: Vec3 = par?.mitte ? [...par.mitte] : [0, 0, 0];
+  let a = par?.a ?? 20;
+  let b = par?.b ?? 10;
+  let winkel = par?.winkel ?? 0;
+
+  if (k.quelle === "nutzer" && !par) {
+    const rP = await k.frage({ hinweis: tr("Ellipse – Mittelpunkt setzen (Enter = Ursprung)"), punkt: true, felder: [], fertigErlaubt: true });
+    if (rP.art === "punkt") mitte = [...rP.punkt.p];
+    const rM = await k.frage({
+      hinweis: tr("Ellipse – Halbachsen A und B eingeben"),
+      punkt: false,
+      felder: [
+        { name: tr("Halbachse A"), wert: a, einheit: "mm", min: 0.1, max: 5000 },
+        { name: tr("Halbachse B"), wert: b, einheit: "mm", min: 0.1, max: 5000 },
+        { name: tr("Winkel"), wert: winkel, einheit: "°", min: -360, max: 360 },
+      ],
+      fertigErlaubt: true,
+    });
+    if (rM.art === "werte") {
+      if (rM.werte[0] !== undefined) a = rM.werte[0];
+      if (rM.werte[1] !== undefined) b = rM.werte[1];
+      if (rM.werte[2] !== undefined) winkel = rM.werte[2];
+    }
+  }
+  if (!(a > 0) || !(b > 0)) throw fehler(tr("Beide Halbachsen der Ellipse müssen positiv sein."));
+
+  const normale: Vec3 = norm3(par?.normale ?? [0, 0, 1]) ?? [0, 0, 1];
+  const rad = (winkel * Math.PI) / 180;
+  const xBasis: Vec3 = norm3(par?.xAchse ?? [Math.cos(rad), Math.sin(rad), 0]) ?? [1, 0, 0];
+  const kurveErg = await k.kern.anfrage("kurve", { def: { art: "ellipse", mitte, normale, xAchse: xBasis, a, b } }, { signal: k.signal });
+  const ebene: Ebene = { ursprung: mitte, normale, xRichtung: xBasis };
+  const regErg = await k.kern.anfrage("regionen", { ebene, kurven: [kurveErg.kurve] }, { signal: k.signal });
+
+  const idK = neueId("k");
+  const nameK = nummeriert(z.szene, tr("Ellipse"));
+  let szene = mitObjekt(z.szene, {
+    id: idK,
+    name: nameK,
+    art: "kurve",
+    handle: kurveErg.kurve,
+    ebene,
+    platzierung: [...EINS],
+    sichtbar: true,
+    gesperrt: false,
+  });
+  const neueIds = [idK];
+  for (const rh of regErg.regionen) {
+    const idR = neueId("r");
+    szene = mitObjekt(szene, {
+      id: idR,
+      name: nummeriert(szene, tr("Fläche")),
+      art: "flaeche",
+      handle: rh,
+      platzierung: [...EINS],
+      sichtbar: true,
+      gesperrt: false,
+    });
+    neueIds.push(idR);
+  }
+  k.uebernehmen(tr`Ellipse (${a}×${b} mm)`, { szene, auswahl: { objekte: neueIds, teile: [] } });
+  meldung.value = { text: tr`Ellipse (${a} × ${b} mm) erzeugt`, art: "info" };
+}
+
+// ── Befehl: Freiform-Spline (kurven.spline) ──────────────────────────────────────────────────────────────
+async function splineBefehl(k: Kontext) {
+  const z = k.zustand();
+  const par = k.parameter as { punkte?: Vec3[]; geschlossen?: boolean } | undefined;
+  let punkte: Vec3[] = par?.punkte ? par.punkte.map((p) => [...p]) : [];
+  let geschlossen = par?.geschlossen === true;
+
+  if (k.quelle === "nutzer" && punkte.length < 2) {
+    for (;;) {
+      const gruppen: WahlGruppe[] = [
+        {
+          id: "geschlossen",
+          name: tr("Form"),
+          taste: "g",
+          optionen: [
+            { wert: "offen", name: tr("Offen"), an: !geschlossen },
+            { wert: "zu", name: tr("Geschlossen"), an: geschlossen },
+          ],
+        },
+      ];
+      const r = await k.frage({
+        hinweis: punkte.length < 2 ? tr`Spline – Punkt ${punkte.length + 1} setzen` : tr`Spline – weiteren Punkt setzen oder Enter zum Abschließen (${punkte.length} Punkte)`,
+        punkt: true,
+        felder: [],
+        gruppen,
+        fertigErlaubt: punkte.length >= (geschlossen ? 3 : 2),
+      });
+      if (r.art === "wahl" && (r.wert === "offen" || r.wert === "zu")) {
+        geschlossen = r.wert === "zu";
+        continue;
+      }
+      if (r.art === "punkt") {
+        punkte.push([...r.punkt.p]);
+        continue;
+      }
+      if (r.art === "fertig") break;
+    }
+  }
+  if (punkte.length < (geschlossen ? 3 : 2))
+    throw fehler(geschlossen ? tr("Ein geschlossener Spline braucht mindestens 3 Punkte.") : tr("Ein Spline braucht mindestens 2 Punkte."));
+
+  const kurveErg = await k.kern.anfrage("kurve", { def: { art: "spline", punkte, geschlossen } }, { signal: k.signal });
+  const ebenZ = punkte.every((p) => Math.abs(p[2] - punkte[0][2]) < 1e-4);
+  const ebene: Ebene = { ursprung: [0, 0, punkte[0][2]], normale: [0, 0, 1], xRichtung: [1, 0, 0] };
+
+  const idK = neueId("k");
+  let szene = mitObjekt(z.szene, {
+    id: idK,
+    name: nummeriert(z.szene, tr("Spline")),
+    art: "kurve",
+    handle: kurveErg.kurve,
+    ...(ebenZ ? { ebene } : {}),
+    platzierung: [...EINS],
+    sichtbar: true,
+    gesperrt: false,
+  });
+  const neueIds = [idK];
+  if (geschlossen && ebenZ) {
+    const regErg = await k.kern.anfrage("regionen", { ebene, kurven: [kurveErg.kurve] }, { signal: k.signal }).catch(() => ({ regionen: [] }));
+    for (const rh of regErg.regionen) {
+      const idR = neueId("r");
+      szene = mitObjekt(szene, {
+        id: idR,
+        name: nummeriert(szene, tr("Fläche")),
+        art: "flaeche",
+        handle: rh,
+        platzierung: [...EINS],
+        sichtbar: true,
+        gesperrt: false,
+      });
+      neueIds.push(idR);
+    }
+  }
+  k.uebernehmen(tr`Spline (${punkte.length} Punkte)`, { szene, auswahl: { objekte: neueIds, teile: [] } });
+  meldung.value = { text: tr`Spline mit ${punkte.length} Punkten erzeugt`, art: "info" };
+}
+
+// ── Befehl: 3D-Helix-Pfad (kurven.helix) ─────────────────────────────────────────────────────────────────
+async function helixBefehl(k: Kontext) {
+  const z = k.zustand();
+  const par = k.parameter as { basis?: Vec3; achse?: Vec3; radius?: number; steigung?: number; windungen?: number; links?: boolean } | undefined;
+  let basis: Vec3 = par?.basis ? [...par.basis] : [0, 0, 0];
+  const achse: Vec3 = norm3(par?.achse ?? [0, 0, 1]) ?? [0, 0, 1];
+  let radius = par?.radius ?? 10;
+  let steigung = par?.steigung ?? 5;
+  let windungen = par?.windungen ?? 3;
+  let links = par?.links === true;
+
+  if (k.quelle === "nutzer" && !par) {
+    for (;;) {
+      const gruppen: WahlGruppe[] = [
+        {
+          id: "drehsinn",
+          name: tr("Drehsinn"),
+          taste: "d",
+          optionen: [
+            { wert: "rechts", name: tr("Rechtsgängig"), an: !links },
+            { wert: "links", name: tr("Linksgängig"), an: links },
+          ],
+        },
+      ];
+      const r = await k.frage({
+        hinweis: tr("3D-Helix – Radius, Steigung und Windungen eingeben"),
+        punkt: true,
+        felder: [
+          { name: tr("Radius"), wert: radius, einheit: "mm", min: 0.2, max: 5000 },
+          { name: tr("Steigung"), wert: steigung, einheit: "mm", min: 0.1, max: 1000 },
+          { name: tr("Windungen"), wert: windungen, min: 0.1, max: 200 },
+        ],
+        gruppen,
+        fertigErlaubt: true,
+      });
+      if (r.art === "wahl" && (r.wert === "rechts" || r.wert === "links")) {
+        links = r.wert === "links";
+        continue;
+      }
+      if (r.art === "punkt") {
+        basis = [...r.punkt.p];
+        continue;
+      }
+      if (r.art === "werte") {
+        if (r.werte[0] !== undefined) radius = r.werte[0];
+        if (r.werte[1] !== undefined) steigung = r.werte[1];
+        if (r.werte[2] !== undefined) windungen = r.werte[2];
+        break;
+      }
+      if (r.art === "fertig") break;
+    }
+  }
+  if (!(radius > 0) || !(steigung > 0) || !(windungen > 0))
+    throw fehler(tr("Radius, Steigung und Windungen der Helix müssen positiv sein."));
+
+  const kurveErg = await k.kern.anfrage("kurve", { def: { art: "helix", basis, achse, radius, steigung, windungen, links } }, { signal: k.signal });
+  const idK = neueId("k");
+  const szene = mitObjekt(z.szene, {
+    id: idK,
+    name: nummeriert(z.szene, tr("3D-Helix")),
+    art: "kurve",
+    handle: kurveErg.kurve,
+    platzierung: [...EINS],
+    sichtbar: true,
+    gesperrt: false,
+  });
+  k.uebernehmen(tr`3D-Helix (R${radius}, ${windungen}×)`, { szene, auswahl: { objekte: [idK], teile: [] } });
+  meldung.value = { text: tr`3D-Helix (R ${radius} mm, Steigung ${steigung} mm, ${windungen} Windungen) erzeugt`, art: "info" };
+}
+
+// ── Befehl: Auf Zylinder wickeln / Gravieren (koerper.aufwickeln) ────────────────────────────────────────
+async function aufwickelnBefehl(k: Kontext) {
+  const z = k.zustand();
+  const par = k.parameter as
+    | {
+        ziel?: string;
+        flaeche?: number;
+        zylinder?: { basis: Vec3; achse: Vec3; xRichtung?: Vec3; radius: number };
+        konturen?: [number, number][][];
+        text?: string;
+        schrift?: string;
+        hoehe?: number;
+        versatzU?: number;
+        versatzV?: number;
+        tiefe?: number;
+        modus?: "neu" | "vereinen" | "abziehen";
+      }
+    | undefined;
+
+  // Zielkörper und zylindrische Fläche bestimmen
+  const fTeil = z.auswahl.teile.find((t) => t.art === "flaeche");
+  const zielId = par?.ziel ?? fTeil?.objekt ?? z.auswahl.objekte[0];
+  const zielObjRoh = zielId ? z.szene.objekte.get(zielId) : undefined;
+  const zielObj = zielObjRoh?.art === "koerper" ? zielObjRoh : null;
+
+  let zyl = par?.zylinder ? { ...par.zylinder } : null;
+  if (!zyl && zielObj) {
+    const info = await k.kern.anfrage("info", { handle: zielObj.handle }, { signal: k.signal });
+    const fTag = par?.flaeche ?? (fTeil?.objekt === zielObj.id ? fTeil.tag : undefined);
+    const zylFace =
+      (fTag !== undefined ? info.flaechen.find((f) => f.tag === fTag && f.typ === "zylinder" && f.achse) : undefined) ??
+      info.flaechen.find((f) => f.typ === "zylinder" && f.achse);
+    if (zylFace?.achse) {
+      zyl = { basis: [...zylFace.achse.punkt], achse: [...zylFace.achse.richtung], radius: zylFace.achse.radius };
+    }
+  }
+  if (!zyl) throw fehler(tr("Markiere eine zylindrische Fläche oder gib die Zylinderdaten (basis, achse, radius) an."));
+
+  let text = par?.text ?? "";
+  let hoehe = par?.hoehe ?? 8;
+  let tiefe = par?.tiefe ?? 1.2;
+  let modus: "neu" | "vereinen" | "abziehen" = par?.modus ?? (zielObj ? (tiefe >= 0 ? "vereinen" : "abziehen") : "neu");
+  const versatzU = par?.versatzU ?? 0;
+  const versatzV = par?.versatzV ?? 0;
+
+  if (k.quelle === "nutzer" && !par?.konturen && !par?.text) {
+    for (;;) {
+      const gruppen: WahlGruppe[] = [
+        {
+          id: "modus",
+          name: tr("Wirkung"),
+          taste: "w",
+          optionen: [
+            { wert: "vereinen", name: tr("Prägen (erhaben)"), an: modus === "vereinen" },
+            { wert: "abziehen", name: tr("Gravieren (vertieft)"), an: modus === "abziehen" },
+            { wert: "neu", name: tr("Eigener Körper"), an: modus === "neu" },
+          ],
+        },
+      ];
+      const r = await k.frage({
+        hinweis: tr("Auf Zylinder wickeln – Text, Schrifthöhe und Tiefe eingeben"),
+        punkt: false,
+        felder: [
+          { name: tr("Text"), text: text || "FORMWERK", art: "text" },
+          { name: tr("Höhe"), wert: hoehe, einheit: "mm", min: 1, max: 200 },
+          { name: tr("Tiefe"), wert: Math.abs(tiefe), einheit: "mm", min: 0.1, max: 50 },
+        ],
+        gruppen,
+        fertigErlaubt: true,
+      });
+      if (r.art === "wahl" && (r.wert === "vereinen" || r.wert === "abziehen" || r.wert === "neu")) {
+        modus = r.wert;
+        continue;
+      }
+      if (r.art === "text") {
+        text = r.text;
+        break;
+      }
+      if (r.art === "werte") {
+        if (r.werte[0] !== undefined) hoehe = r.werte[0];
+        if (r.werte[1] !== undefined) tiefe = modus === "abziehen" ? -Math.abs(r.werte[1]) : Math.abs(r.werte[1]);
+        if (!text) text = "FORMWERK";
+        break;
+      }
+      if (r.art === "fertig") {
+        if (!text) text = "FORMWERK";
+        break;
+      }
+    }
+  }
+
+  let konturen: [number, number][][] = par?.konturen ? par.konturen.map((c) => c.map((p) => [p[0] + versatzU, p[1] + versatzV] as [number, number])) : [];
+  if (konturen.length === 0 && text.trim().length > 0) {
+    const schriftEintrag = await schriftFinden({ schrift: par?.schrift || standardSchrift(), datei: "", index: 0 });
+    const font = await schriftOeffnen(schriftEintrag);
+    const tk = textKontur(font, text.trim(), { hoehe, toleranz: 0.2 });
+    const cx = tk.grenzen ? (tk.grenzen.min[0] + tk.grenzen.max[0]) / 2 : 0;
+    const cy = tk.grenzen ? (tk.grenzen.min[1] + tk.grenzen.max[1]) / 2 : 0;
+    for (const stueck of tk.kontur) {
+      konturen.push(stueck.aussen.map(([x, y]) => [x - cx + versatzU, y - cy + versatzV]));
+      for (const loch of stueck.loecher) konturen.push(loch.map(([x, y]) => [x - cx + versatzU, y - cy + versatzV]));
+    }
+  }
+  if (konturen.length === 0) throw fehler(tr("Gib entweder 2D-Konturen oder einen Text zum Aufwickeln an."));
+
+  const tiefeEff = modus === "abziehen" ? -Math.abs(tiefe) : modus === "vereinen" ? Math.abs(tiefe) : tiefe;
+  const erg = await k.kern.anfrage(
+    "aufwickeln",
+    {
+      ...(zielObj && modus !== "neu" ? { koerper: zielObj.handle } : {}),
+      zylinder: zyl,
+      konturen,
+      tiefe: tiefeEff,
+      modus,
+    },
+    { signal: k.signal },
+  );
+
+  if (zielObj && modus !== "neu") {
+    const neuObj: SzObjekt = { ...zielObj, handle: erg.koerper, erzeuger: undefined };
+    k.uebernehmen(modus === "abziehen" ? tr("Zylinder-Gravur") : tr("Zylinder-Prägung"), {
+      szene: mitObjekt(z.szene, neuObj),
+      auswahl: { objekte: [zielObj.id], teile: [] },
+    });
+    meldung.value = {
+      text: modus === "abziehen" ? tr`Gravur in „${zielObj.name}“ eingebracht` : tr`Prägung auf „${zielObj.name}“ aufgebracht`,
+      art: "info",
+    };
+    return;
+  }
+
+  const id = neueId("o");
+  const name = nummeriert(z.szene, tr("Zylinder-Prägung"));
+  const neuObj: SzObjekt = {
+    id,
+    name,
+    art: "koerper",
+    handle: erg.koerper,
+    platzierung: zielObj ? [...zielObj.platzierung] : [...EINS],
+    sichtbar: true,
+    gesperrt: false,
+    druckbar: true,
+    flaechenFarben: [],
+  };
+  k.uebernehmen(tr("Auf Zylinder wickeln"), { szene: mitObjekt(z.szene, neuObj), auswahl: { objekte: [id], teile: [] } });
+  meldung.value = { text: tr`Zylinder-Prägung „${name}“ erzeugt`, art: "info" };
+}
+
 let angemeldet = false;
 export function vollcadFormenAnmelden() {
   if (angemeldet) return;
   angemeldet = true;
   ausfuehrungSetzen(GEWINDE_ID, gewindeBefehl);
   ausfuehrungSetzen(RIPPE_ID, rippeBefehl);
+  ausfuehrungSetzen(FLAECHE_ENTFERNEN_ID, flaecheEntfernenBefehl);
+  ausfuehrungSetzen(RUNDUNG_AENDERN_ID, rundungAendernBefehl);
+  ausfuehrungSetzen(FLAECHE_TEILEN_ID, flaecheTeilenBefehl);
+  ausfuehrungSetzen(VERDICKEN_ID, verdickenBefehl);
+  ausfuehrungSetzen(ELLIPSE_ID, ellipseBefehl);
+  ausfuehrungSetzen(SPLINE_ID, splineBefehl);
+  ausfuehrungSetzen(HELIX_ID, helixBefehl);
+  ausfuehrungSetzen(AUFWICKELN_ID, aufwickelnBefehl);
 }

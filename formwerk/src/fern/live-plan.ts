@@ -11,7 +11,7 @@ import type { LiveLeuchten, LiveVorspielPlan } from "./verteiler.ts";
 
 const istVec3 = (x: unknown): x is Vec3 => Array.isArray(x) && x.length === 3 && x.every((v) => typeof v === "number" && Number.isFinite(v));
 // Parameter, die einen Ort in Welt-mm nennen (nicht „um“/„richtung“: das sind Verschiebungen)
-const ORT_SCHLUESSEL = /^(punkt|punkte|start|ende|ursprung|mitte|position|ort|eckpunkt|ecke|p|a|b|zentrum|ziel|von|bis)$/;
+const ORT_SCHLUESSEL = /^(punkt|punkte|start|ende|ursprung|mitte|position|ort|eckpunkt|ecke|p|a|b|zentrum|ziel|von|bis|bahn|anker|treffer|vonTreffer|nachTreffer)$/;
 
 // Orte aus Parametern (Listen von [x,y,z] und Einzelpunkte unter bekannten Schlüsseln) und aus „@x,y,z…“-Antworten
 export function orteAus(parameter: unknown, antworten?: readonly unknown[]): Vec3[] {

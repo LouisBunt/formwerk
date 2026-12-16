@@ -428,9 +428,27 @@ function SkizzenAbschnitt({ o, fern }: { o: Extract<SzObjekt, { art: "skizze" }>
         <dd data-testid="skizze-bezug">{bezug}</dd>
       </dl>
       {!fern && (
-        <button type="button" class="chip" data-testid="skizze-oeffnen" onClick={() => (offen ? skizzeVerlassen() : skizzeBetreten(o.id))}>
-          {offen ? tr("Fertig (Esc)") : tr("Skizze öffnen")}
-        </button>
+        <div class="e-knoepfe">
+          <button type="button" class="chip" data-testid="skizze-oeffnen" title={offen ? tr("Skizzenmodus verlassen") : tr("Skizze zum Bearbeiten öffnen")} onClick={() => (offen ? skizzeVerlassen() : skizzeBetreten(o.id))}>
+            {offen ? tr("Fertig (Esc)") : tr("Skizze öffnen")}
+          </button>
+          {offen && (
+            <>
+              <button type="button" class="chip" data-befehl="skizze.projizieren" title={tr("3D-Kanten in die aktive Skizze projizieren")} onClick={() => void starten("skizze.projizieren")}>
+                {tr("Projizieren")}
+              </button>
+              <button type="button" class="chip" data-befehl="skizze.konstruktion" title={tr("Gewählte Elemente als Hilfslinie umschalten")} onClick={() => void starten("skizze.konstruktion")}>
+                {tr("Hilfslinie")}
+              </button>
+              <button type="button" class="chip" data-befehl="skizze.spiegeln" title={tr("Gewählte Skizzenelemente spiegeln")} onClick={() => void starten("skizze.spiegeln")}>
+                {tr("Spiegeln")}
+              </button>
+              <button type="button" class="chip" data-befehl="skizze.muster" title={tr("Gewählte Skizzenelemente linear oder im Kreis mustern")} onClick={() => void starten("skizze.muster")}>
+                {tr("Muster")}
+              </button>
+            </>
+          )}
+        </div>
       )}
       <SkizzenRegeln o={o} fern={fern} />
     </div>
@@ -699,7 +717,7 @@ function GelenkeAbschnitt({ id, fern }: { id: string; fern: boolean }) {
         return (
           <div key={g.id} class="e-gelenk" data-testid={`gelenk-${g.id}`}>
             <div class="e-gelenk-kopf">
-              <span>{g.name}</span>
+              <span>{g.name}{g.kopplung ? ` · ⚙ ×${g.kopplung.faktor}${g.kopplung.versatz ? ` + ${g.kopplung.versatz}` : ""}` : ""}</span>
               {g.art !== "starr" && <strong>{Math.round(g.wert * 10) / 10} {einheit}</strong>}
             </div>
             {g.art !== "starr" && (

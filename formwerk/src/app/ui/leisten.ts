@@ -14,6 +14,7 @@
 
 import type { Einstellungen, JsonWert } from "../../daten/schema.ts";
 import { type Befehl, inAnordnung, type Kategorie, KATEGORIEN } from "../../befehle/register.ts";
+import { FREIFORM_BEFEHL_IDS } from "../../freiform/befehle.ts";
 import { tr } from "../../sprache/sprache.ts";
 
 export const LAYOUT_VERSION = 3;
@@ -189,7 +190,25 @@ export const REITER: readonly Reiter[] = [
     abschnitte: [
       { name: tr("Grundkörper"), kategorien: ["grundkoerper"] },
       { name: tr("Zeichnen"), kategorien: ["zeichnen"] },
-      { name: tr("Formen"), kategorien: ["formen"], ohne: ["bearbeiten.versatz"] },
+      {
+        name: tr("Formen"),
+        kategorien: ["formen"],
+        ohne: [
+          "bearbeiten.versatz",
+          "bearbeiten.flaecheEntfernen",
+          "bearbeiten.rundungAendern",
+          "bearbeiten.flaecheTeilen",
+          "bearbeiten.verdicken",
+          "bearbeiten.schraege",
+          "blech.basis",
+          "blech.flansch",
+          "blech.abwickeln",
+          "normteil.einfuegen",
+          ...FREIFORM_BEFEHL_IDS,
+        ],
+      },
+      { name: tr("Freiform"), ids: [...FREIFORM_BEFEHL_IDS] },
+      { name: tr("Blech"), ids: ["blech.basis", "blech.flansch", "blech.abwickeln"] },
       { name: tr("Konstruktion"), kategorien: ["konstruktion"] },
     ],
   },
@@ -197,6 +216,7 @@ export const REITER: readonly Reiter[] = [
     id: "bearbeiten", name: tr("Bearbeiten"), symbol: "◜",
     abschnitte: [
       { name: tr("Kanten & Flächen"), kategorien: ["kanten"], ids: ["bearbeiten.versatz"] },
+      { name: tr("Direktbearbeitung"), ids: ["bearbeiten.flaecheEntfernen", "bearbeiten.rundungAendern", "bearbeiten.flaecheTeilen", "bearbeiten.verdicken", "bearbeiten.schraege"] },
       { name: tr("Körper"), ids: ["bearbeiten.duplizieren", "bearbeiten.loeschen"] },
       { name: tr("Netz"), kategorien: ["netz"] },
       { name: tr("Auswahl"), auswahl: true },
@@ -208,6 +228,7 @@ export const REITER: readonly Reiter[] = [
       { name: tr("Bewegen"), ids: ["transform.verschieben", "transform.drehen", "transform.skalieren", "transform.aufBett"] },
       { name: tr("Vervielfältigen"), ids: ["transform.spiegeln", "transform.muster"] },
       { name: tr("Kombinieren"), kategorien: ["kombinieren"] },
+      { name: tr("Baugruppe"), ids: ["baugruppe.komponente", "baugruppe.instanz", "baugruppe.aufloesen", "baugruppe.gelenk", "baugruppe.bewegen", "baugruppe.koppeln", "baugruppe.gelenkLoeschen", "baugruppe.explosion"] },
     ],
   },
   { id: "messen", name: tr("Messen"), symbol: "↔", abschnitte: [{ name: tr("Messen"), kategorien: ["messen"] }] },
@@ -216,6 +237,7 @@ export const REITER: readonly Reiter[] = [
     abschnitte: [
       { name: tr("Vorlagen"), kategorien: ["vorlagen"] },
       { name: tr("Verbinden"), kategorien: ["verbinden"] },
+      { name: tr("Normteile"), ids: ["normteil.einfuegen"] },
     ],
   },
 ];

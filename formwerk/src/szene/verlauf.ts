@@ -11,6 +11,13 @@
 import type { Handle } from "../kern2/protokoll.ts";
 import { handlesVon, type NetzDaten, netzBytes, netzeVon, type Zustand } from "./szene.ts";
 import { tr } from "../sprache/sprache.ts";
+import {
+  deltaSpeicherBytes,
+  LEERES_NETZ,
+  type ZustandDelta,
+  zustandKomprimieren,
+  zustandMaterialisieren,
+} from "../freiform/delta.ts";
 
 export type SchrittQuelle = "nutzer" | "fern";
 // Wer einen Schritt gemacht hat: der Nutzer in der Oberfläche oder ein Fern-Client („formwerk-mcp/claude-code“ …)
@@ -36,6 +43,8 @@ export interface Eintrag {
   zeit?: number; // Date.now() beim Anlegen
   stand?: number; // Stand nach dem Schritt (app/zustand.ts); setzt standMerken()
   teil?: readonly Teilschritt[];
+  // 1.6 (intern): speicherschonendes Vertex-Delta relativ zum benachbarten Zustand Richtung `jetzt`
+  delta?: ZustandDelta;
 }
 export type SchrittMeta = Pick<Eintrag, "quelle" | "client" | "zeit" | "stand">;
 
@@ -124,10 +133,40 @@ export class Verlauf {
     return this.vor.at(-1)?.name ?? null;
   }
 
+  private eintragKomprimieren(e: Eintrag, basis: Zustand): Eintrag {
+    if (e.delta || this.istAnker(e)) return e;
+    const d = zustandKomprimieren(e.zustand, basis);
+    return d ? { ...e, zustand: d.schablone, delta: d } : e;
+  }
+
+  private eintragMaterialisieren(e: Eintrag, basis: Zustand): Eintrag {
+    if (!e.delta) return e;
+    const { delta, ...rest } = e;
+    return { ...rest, zustand: zustandMaterialisieren(delta, basis) };
+  }
+
+  private alleMaterialisiert(): Eintrag[] {
+    const zMat: Eintrag[] = new Array(this.zurueck.length);
+    let basis = this.jetzt.zustand;
+    for (let i = this.zurueck.length - 1; i >= 0; i--) {
+      const m = this.eintragMaterialisieren(this.zurueck[i]!, basis);
+      zMat[i] = m;
+      basis = m.zustand;
+    }
+    const vMat: Eintrag[] = [];
+    basis = this.jetzt.zustand;
+    for (let i = this.vor.length - 1; i >= 0; i--) {
+      const m = this.eintragMaterialisieren(this.vor[i]!, basis);
+      vMat.push(m);
+      basis = m.zustand;
+    }
+    return [...zMat, this.jetzt, ...vMat];
+  }
+
   // Alle Einträge in zeitlicher Reihenfolge (ältester zuerst) und die Stelle des jetzigen – zum Lesen (Fern
   // verlauf.liste, Verlauf im Projekt); die Einträge selbst nicht verändern
   eintraege(): { eintraege: readonly Eintrag[]; aktuell: number } {
-    return { eintraege: [...this.zurueck, this.jetzt, ...[...this.vor].reverse()], aktuell: this.zurueck.length };
+    return { eintraege: this.alleMaterialisiert(), aktuell: this.zurueck.length };
   }
 
   // Stand nach einer Änderung merken (app/zustand.ts spiegeln): nur beim ersten Mal – Undo/Redo zeigen wieder den alten
@@ -145,7 +184,7 @@ export class Verlauf {
     if (nurAuswahl && this.jetzt.nurAuswahl && this.zurueck.length > 0 && gleicheHerkunft && !this.istAnker(this.jetzt)) {
       this.jetzt = { name, zustand: neu, nurAuswahl, nr: this.jetzt.nr, ...meta };
     } else {
-      this.zurueck.push(this.jetzt);
+      this.zurueck.push(this.eintragKomprimieren(this.jetzt, neu));
       this.jetzt = { name, zustand: neu, nurAuswahl, nr: nurAuswahl ? this.jetzt.nr : this.naechsteNr++, ...meta };
     }
     this.vor = [];
@@ -160,6 +199,11 @@ export class Verlauf {
   ersetzen(name: string, neu: Zustand, meta: SchrittMeta = {}) {
     if (this.zurueck.length === 0 || this.istAnker(this.jetzt)) return this.ausfuehren(name, neu, false, meta);
     if (neu === this.jetzt.zustand && name === this.jetzt.name && !this.jetzt.nurAuswahl) return;
+    const oben = this.zurueck[this.zurueck.length - 1]!;
+    if (oben.delta) {
+      const mat = this.eintragMaterialisieren(oben, this.jetzt.zustand);
+      this.zurueck[this.zurueck.length - 1] = this.eintragKomprimieren(mat, neu);
+    }
     this.jetzt = { name, zustand: neu, nurAuswahl: false, nr: this.jetzt.nurAuswahl ? this.naechsteNr++ : this.jetzt.nr, ...meta };
     this.vor = [];
     this.epoche++;
@@ -173,14 +217,24 @@ export class Verlauf {
   }
 
   // Zurückspulen: springt in EINEM Zug zum Eintrag `index` von schritte().liste – wie so viele Rückgängig oder
-  // Wiederholen, aber mit einer einzigen Epoche. Ein Index außerhalb oder der aktuelle ist ein No-op (false).
+  // Wiederholen, aber mit einer einzigen Epoche und O(1) Spitzen-Speicher (ohne alle Deltas gleichzeitig zu materialisieren).
   springen(index: number): boolean {
     const n = this.zurueck.length + 1 + this.vor.length;
     if (!Number.isInteger(index) || index < 0 || index >= n || index === this.zurueck.length) return false;
-    const alle = [...this.zurueck, this.jetzt, ...this.vor.slice().reverse()];
-    this.zurueck = alle.slice(0, index);
-    this.jetzt = alle[index];
-    this.vor = alle.slice(index + 1).reverse();
+    while (this.zurueck.length > index) {
+      const e = this.zurueck.pop()!;
+      const altJetzt = this.jetzt;
+      const neuJetzt = this.eintragMaterialisieren(e, altJetzt.zustand);
+      this.vor.push(this.eintragKomprimieren(altJetzt, neuJetzt.zustand));
+      this.jetzt = neuJetzt;
+    }
+    while (this.zurueck.length < index) {
+      const e = this.vor.pop()!;
+      const altJetzt = this.jetzt;
+      const neuJetzt = this.eintragMaterialisieren(e, altJetzt.zustand);
+      this.zurueck.push(this.eintragKomprimieren(altJetzt, neuJetzt.zustand));
+      this.jetzt = neuJetzt;
+    }
     this.epoche++;
     return true;
   }
@@ -188,8 +242,10 @@ export class Verlauf {
   rueckgaengig(): boolean {
     const e = this.zurueck.pop();
     if (!e) return false;
-    this.vor.push(this.jetzt);
-    this.jetzt = e; // Momentaufnahmen sind in sich stimmig (Auswahl passt zur Szene) – unverändert zurück
+    const altJetzt = this.jetzt;
+    const neuJetzt = this.eintragMaterialisieren(e, altJetzt.zustand);
+    this.vor.push(this.eintragKomprimieren(altJetzt, neuJetzt.zustand));
+    this.jetzt = neuJetzt; // Momentaufnahmen sind in sich stimmig (Auswahl passt zur Szene) – unverändert zurück
     this.epoche++;
     return true;
   }
@@ -197,8 +253,10 @@ export class Verlauf {
   wiederholen(): boolean {
     const e = this.vor.pop();
     if (!e) return false;
-    this.zurueck.push(this.jetzt);
-    this.jetzt = e;
+    const altJetzt = this.jetzt;
+    const neuJetzt = this.eintragMaterialisieren(e, altJetzt.zustand);
+    this.zurueck.push(this.eintragKomprimieren(altJetzt, neuJetzt.zustand));
+    this.jetzt = neuJetzt;
     this.epoche++;
     return true;
   }
@@ -233,7 +291,16 @@ export class Verlauf {
   seitMarke(m: Marke): Eintrag[] | null {
     if (m.anker === this.jetzt) return [];
     const i = this.zurueck.indexOf(m.anker);
-    return i < 0 ? null : [...this.zurueck.slice(i + 1), this.jetzt];
+    if (i < 0) return null;
+    const roh = this.zurueck.slice(i + 1);
+    const mat: Eintrag[] = new Array(roh.length);
+    let basis = this.jetzt.zustand;
+    for (let j = roh.length - 1; j >= 0; j--) {
+      const e = this.eintragMaterialisieren(roh[j]!, basis);
+      mat[j] = e;
+      basis = e.zustand;
+    }
+    return [...mat, this.jetzt];
   }
 
   // Genau zurück zur Marke: Zustand, Undo- und Redo-Liste wie beim Setzen. false: Marke gehört nicht hierher.
@@ -298,6 +365,24 @@ export class Verlauf {
     this.gekuerzt++;
   }
 
+  // Geschätzter Undo-Speicher (Netze + Deltas, die nur noch im Verlauf liegen) – für Tests und Diagnose
+  undoSpeicherBytes(): number {
+    const netzeJetzt = new Set(netzeVon(this.jetzt.zustand.szene));
+    const nurUndoNetze = new Set<NetzDaten>();
+    let summe = 0;
+    const zustaende = (e: Eintrag) => [e.zustand, ...(e.teil ?? []).map((t) => t.zustand)];
+    for (const e of [...this.zurueck, ...this.vor]) {
+      if (e.delta) summe += deltaSpeicherBytes(e.delta);
+      for (const z of zustaende(e)) {
+        for (const n of netzeVon(z.szene)) {
+          if (n !== LEERES_NETZ && !netzeJetzt.has(n)) nurUndoNetze.add(n);
+        }
+      }
+    }
+    for (const n of nurUndoNetze) summe += netzBytes(n);
+    return summe;
+  }
+
   // Älteste Schritte fallen weg, bis Schrittzahl und Speicher (nur Undo-eigene Shapes und Netze) im Rahmen sind –
   // nie der Anker einer offenen Marke oder etwas danach
   private kuerzen() {
@@ -308,18 +393,20 @@ export class Verlauf {
     const groesse = this.grenzen.groesse;
     const netzeJetzt = new Set(netzeVon(this.jetzt.zustand.szene));
     const zustaende = (e: Eintrag) => [e.zustand, ...(e.teil ?? []).map((t) => t.zustand)];
-    // Ohne Größen-Schätzer und ohne Netze im Undo gibt es nichts zu wiegen (der übliche Fall: schnell zurück)
-    if (!groesse && !this.zurueck.some((e) => zustaende(e).some((z) => netzeVon(z.szene).some((n) => !netzeJetzt.has(n))))) return;
+    // Ohne Größen-Schätzer und ohne Netze/Deltas im Undo gibt es nichts zu wiegen (der übliche Fall: schnell zurück)
+    if (!groesse && !this.zurueck.some((e) => Boolean(e.delta) || zustaende(e).some((z) => netzeVon(z.szene).some((n) => n !== LEERES_NETZ && !netzeJetzt.has(n))))) return;
     const imJetzt = new Set(handlesVon(this.jetzt.zustand.szene));
     const bytes = () => {
       const nurUndo = new Set<Handle>();
       const nurUndoNetze = new Set<NetzDaten>();
-      for (const e of this.zurueck)
+      let summe = 0;
+      for (const e of this.zurueck) {
+        if (e.delta) summe += deltaSpeicherBytes(e.delta);
         for (const z of zustaende(e)) {
           if (groesse) for (const h of handlesVon(z.szene)) if (!imJetzt.has(h)) nurUndo.add(h);
-          for (const n of netzeVon(z.szene)) if (!netzeJetzt.has(n)) nurUndoNetze.add(n);
+          for (const n of netzeVon(z.szene)) if (n !== LEERES_NETZ && !netzeJetzt.has(n)) nurUndoNetze.add(n);
         }
-      let summe = 0;
+      }
       if (groesse) for (const h of nurUndo) summe += groesse(h);
       for (const n of nurUndoNetze) summe += netzBytes(n);
       return summe;
