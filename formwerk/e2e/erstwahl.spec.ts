@@ -56,7 +56,7 @@ test("Erstwahl ohne Willkommensschritt (wie nach einem Update): mitgelieferte Pl
       expect(await regalZustand(s, "gridfinity")).toBe("an");
       const z = JSON.parse(readFileSync(join(nutzer, "plugins.json"), "utf8")) as { aus: string[]; gesehen: string[] };
       expect(z.aus).toEqual(["vase"]);
-      expect([...z.gesehen].sort()).toEqual(["cosplay", "deko", "drehknopf", "gridfinity", "lochwand", "stapelboxen", "vase"]);
+      expect([...z.gesehen].sort()).toEqual(["cosplay", "deko", "drehknopf", "gridfinity", "kabelclip", "lochwand", "stapelboxen", "vase"]);
     } finally {
       await s.beenden();
     }

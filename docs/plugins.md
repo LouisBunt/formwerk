@@ -736,6 +736,7 @@ Plugins aus dem eigenen Bündel. Im reinen Browser (`npm run web`) gibt es keine
 | `stapelboxen` | Stapelbox und Regalkiste; Fach-Teiler aus dem Innenmaß eines Fachs | `stapelboxen--stapelbox`, `stapelboxen--einsatz` | `erzeuger.stapelboxen.stapelbox`, `erzeuger.stapelboxen.einsatz` |
 | `lochwand` | Lochwand-Platten (Schlitzraster, 38-mm-Vierkant, 1-Zoll-Rund, Französische Leiste) und Halter | `lochwand--platte`, `lochwand--haken`, `lochwand--becher`, `lochwand--ablage` | `erzeuger.lochwand.platte`, `.haken`, `.becher`, `.ablage` |
 | `deko` | Schneeflocke, Stern, Christbaumschmuck, Lampenschirm, Windlicht, Übertopf | `deko--schneeflocke`, `deko--stern`, `deko--christbaumschmuck`, `deko--lampenschirm`, `deko--windlicht`, `deko--uebertopf` | `erzeuger.deko.<art>` |
+| `kabelclip` | offener Kabelclip zum Kleben oder Schrauben | `kabelclip--kabelclip` | `erzeuger.kabelclip.kabelclip` |
 
 Ein neues mitgeliefertes Plugin bekommt hier eine Zeile. Paket, Regal und Erstwahl lesen den Ordner
 `formwerk/plugins/` selbst; was sonst einzutragen ist (Testkette, E2E-Listen), steht im

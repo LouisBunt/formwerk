@@ -736,6 +736,7 @@ bundle. In the plain browser (`npm run web`) there are no cells and thus no cell
 | `stapelboxen` | stackable box and shelf bin; compartment dividers from a compartment's inner dimensions | `stapelboxen--stapelbox`, `stapelboxen--einsatz` | `erzeuger.stapelboxen.stapelbox`, `erzeuger.stapelboxen.einsatz` |
 | `lochwand` | pegboard panels (slot grid, 38 mm square, 1-inch round, French cleat) and holders | `lochwand--platte`, `lochwand--haken`, `lochwand--becher`, `lochwand--ablage` | `erzeuger.lochwand.platte`, `.haken`, `.becher`, `.ablage` |
 | `deko` | snowflake, star, Christmas ornament, lampshade, hurricane lantern, planter | `deko--schneeflocke`, `deko--stern`, `deko--christbaumschmuck`, `deko--lampenschirm`, `deko--windlicht`, `deko--uebertopf` | `erzeuger.deko.<art>` |
+| `kabelclip` | open cable clip for adhesive or screw mounting | `kabelclip--kabelclip` | `erzeuger.kabelclip.kabelclip` |
 
 A new bundled plugin gets a row here. Package, shelf, and first-run selection read the folder `formwerk/plugins/`
 themselves; what else has to be entered (test chain, E2E lists) is in the [skill](../skills/formwerk-plugins/SKILL.md).
