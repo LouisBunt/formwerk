@@ -16,7 +16,8 @@ import type { NetzDaten, SzObjekt } from "../szene/szene.ts";
 import { EINS, invers, matMal } from "../werkzeuge/mathe.ts";
 import { tr } from "../sprache/sprache.ts";
 import { SculptNetz } from "./bvh-sculpt.ts";
-import { neuVernetzen } from "./remesh.ts";
+import { gitterAnlegen } from "./gitter.ts";
+import { nahtAufbereiten, neuVernetzen } from "./remesh.ts";
 import { type FreiformDaten, STANDARD_SYMMETRIE, type SymmetrieAchsen } from "./typen.ts";
 
 export type FormTeil = Extract<SzObjekt, { art: "koerper" | "netz" }>;
@@ -25,12 +26,15 @@ export interface AusKoerperOptionen {
   zielKantenLaengeMm?: number; // fehlt: automatisch aus Hüll-Diagonale (diag / 45, mind. 1.5 mm)
   iterationen?: number; // Standard 3 (0 = kein Remesh, nur fein tesselliert & verschweißt)
   symmetrie?: SymmetrieAchsen;
+  mitGitter?: boolean;
+  gitterAufloesung?: [number, number, number];
   signal?: AbortSignal;
 }
 
 export interface FreiformBooleschOptionen {
   art: BooleanNetzArt;
   spielraumMm?: number; // > 0 bei "abziehen": weitet Werkzeuge (z. B. Gliederpuppe) um spielraumMm nach außen auf
+  nahtGlaettenMm?: number; // > 0: bereinigt Splitterdreiecke entlang der Boolesch-Schnittnaht lokal (wasserdicht)
   symmetrie?: SymmetrieAchsen;
   signal?: AbortSignal;
 }
@@ -104,10 +108,12 @@ export async function koerperZuFreiformNetz(
     pr = pruefen(netz);
   }
 
+  const gitter = opt.mitGitter ? gitterAnlegen(netz.positionen, opt.gitterAufloesung ?? [3, 3, 3]) : undefined;
   const freiform: FreiformDaten = {
-    modus: "pinsel",
+    modus: gitter ? "gitter" : "pinsel",
     subdStufe: 0,
     symmetrie: opt.symmetrie ? { ...opt.symmetrie } : { ...STANDARD_SYMMETRIE },
+    ...(gitter && { gitter }),
   };
   return { netz, freiform, pruefung: pr };
 }
@@ -178,12 +184,18 @@ export async function freiformBooleschRechnen(
   const sym =
     opt.symmetrie ??
     (zielObjekt.art === "netz" && zielObjekt.freiform ? zielObjekt.freiform.symmetrie : STANDARD_SYMMETRIE);
+  let netzErgebnis = res.netz;
+  let pruefung = res.pruefung;
+  if ((opt.nahtGlaettenMm ?? 0) > 0) {
+    netzErgebnis = nahtAufbereiten(netzErgebnis, { breiteMm: opt.nahtGlaettenMm, symmetrie: sym });
+    pruefung = pruefen(netzErgebnis);
+  }
   const freiform: FreiformDaten = {
     modus: "pinsel",
     subdStufe: 0,
     symmetrie: { ...sym },
   };
-  return { netz: res.netz, freiform, pruefung: res.pruefung };
+  return { netz: netzErgebnis, freiform, pruefung };
 }
 
 // 3. Schalen-Verdickung & automatische Reparatur für 100 % wasserdichte Druckteile.

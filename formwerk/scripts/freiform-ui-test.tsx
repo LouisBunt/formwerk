@@ -55,18 +55,33 @@ test("FreiformPanel rendert im Käfig-Modus alle SubD-Werkzeuge auf Deutsch", ()
   }
 });
 
-test("FreiformPanel rendert im Pinsel-Modus alle 6 Kernpinsel + Glätten auf Deutsch und Englisch", () => {
+test("FreiformPanel rendert im Pinsel-Modus alle 9 Pinsel (inkl. Kanten-Schliff & Schützen) auf Deutsch und Englisch", () => {
   spracheSetzen("de");
   freiformAktualisieren({ untermodus: "pinsel" });
   const htmlDe = renderToString(<FreiformPanel />);
-  for (const text of ["Ziehen", "Schlangenhaken", "Auftragen", "Falte", "Abflachen", "Aufblasen", "Glätten", "Neu vernetzen"]) {
+  for (const text of ["Gummi-Gitter", "Ziehen", "Schlangenhaken", "Auftragen", "Falte", "Abflachen", "Kanten-Schliff", "Aufblasen", "Glätten", "Schützen", "Nähte glätten", "Neu vernetzen", "Formkern"]) {
     assert.ok(htmlDe.includes(text), `Fehlt im Pinsel-Panel (DE): ${text}`);
   }
 
   spracheSetzen("en");
   const htmlEn = renderToString(<FreiformPanel />);
-  for (const text of ["Shape cage", "Brush", "Snake hook", "Clay buildup", "Crease", "Flatten", "Inflate", "Remesh"]) {
+  for (const text of ["Shape cage", "Elastic lattice", "Brush", "Snake hook", "Clay buildup", "Crease", "Flatten", "Bevel edge", "Inflate", "Freeze", "Smooth seams", "Remesh", "Target form"]) {
     assert.ok(htmlEn.includes(text), `Fehlt im Pinsel-Panel (EN): ${text}`);
+  }
+});
+
+test("FreiformPanel rendert den Gummi-Gitter-Modus auf Deutsch und Englisch", () => {
+  spracheSetzen("de");
+  freiformAktualisieren({ untermodus: "gitter" });
+  const htmlDe = renderToString(<FreiformPanel />);
+  for (const text of ["Gitter-Feinheit", "Oben weiten", "Oben verjüngen", "Mitte einziehen", "Wölben", "Einbacken"]) {
+    assert.ok(htmlDe.includes(text), `Fehlt im Gummi-Gitter-Panel (DE): ${text}`);
+  }
+
+  spracheSetzen("en");
+  const htmlEn = renderToString(<FreiformPanel />);
+  for (const text of ["Lattice density", "Flare top", "Taper top", "Pinch middle", "Arch", "Bake"]) {
+    assert.ok(htmlEn.includes(text), `Fehlt im Gummi-Gitter-Panel (EN): ${text}`);
   }
   spracheSetzen("de");
   freiformVerlassen();

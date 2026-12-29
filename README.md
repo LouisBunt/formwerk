@@ -35,9 +35,10 @@ Code identifiers are German. The handbooks are in English; the German originals 
   healing (remove holes/fillets, edit fillet radius, split/thicken faces), ellipses, splines, 3D helix, cylindrical wrap,
   sheet metal flanges & K-factor 1:1 flat-pattern DXF/SVG unfold, booleans, arrange, mirror – every change is one undo
   step, and you type dimensions directly.
-- **Freeform SubD & 3D sculpting**: Catmull-Clark quad cages with continuous edge crease sharpness, box-modeling tools
-  (extrude, inset, loop cut, bevel, bridge, deformers), six BVH sculpting brushes + smooth with live symmetry, watertight
-  isotropic remesh, QEM simplify, and CAD ↔ Freeform booleans with clearance cutouts.
+- **Freeform SubD & 3D sculpting**: Catmull-Clark quad cages with continuous edge crease sharpness, direct 3D handle
+  dragging, elastic **3D FFD deformation lattices** (`2×2×2`–`5×5×5`) for any STL/mesh without losing fine details,
+  60-FPS live BVH sculpting brushes (including **Bevel Edge** and **Freeze** mask), **Conform to Form** with live
+  collision padding shield, watertight seam smoothing, isotropic remesh, QEM simplify, and CAD ↔ Freeform booleans.
 - **Sketches & global parameters (`fx`)**: constraints and dimensions held together by a solver; arcs, slots, polygons,
   patterns, mirroring, construction lines, 3D edge projection, trim, corners, curve offset; project-wide variables and
   formulas that recalculate linked sketches, generators and 3D dimensions in one undo step.

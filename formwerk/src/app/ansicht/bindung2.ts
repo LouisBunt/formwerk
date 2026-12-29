@@ -40,8 +40,15 @@ import type { Handle, Info, Matrix4, Netz, Vec3 } from "../../kern2/protokoll.ts
 import { type Auswahl, auswahlErweitern, type Szene, type SzObjekt, type Teilauswahl, unterschied, verbundKarte } from "../../szene/szene.ts";
 import { betroffeneKomponenten, instanzBlaetter, type InstanzObjekt } from "../../szene/komponenten.ts";
 import { anwenden, EINS, invers, matMal, normaleAnwenden } from "../../werkzeuge/mathe.ts";
-import { freiformAktiv, freiformPinselVorschau } from "../../freiform/modus.ts";
-import { sculptNetzLesend } from "../../freiform/bvh-sculpt.ts";
+import { freiformAktualisieren, freiformAktiv, freiformBetreten, freiformMaske, freiformPinselVorschau, freiformVerlassen, freiformZugAbbruchSetzen, hindernisIdsFuerSitzung, maskeHolen } from "../../freiform/modus.ts";
+import { type HindernisFeld, hindernisFeldAusNetzen } from "../../freiform/anschmiegen.ts";
+import { SculptNetz, sculptNetzBearbeitbar, sculptNetzLesend } from "../../freiform/bvh-sculpt.ts";
+import { gitterAuswerten, gitterBasisHolen, gitterVerformen } from "../../freiform/gitter.ts";
+import { kaefigKlonen } from "../../freiform/kaefig.ts";
+import { pinselTupfer, pinselZiehenBewegen, pinselZiehenStart, type ZiehenAnker } from "../../freiform/pinsel.ts";
+import { kaefigZuSubdNetz } from "../../freiform/subd.ts";
+import { STANDARD_SYMMETRIE, type KontrollKaefig, type PinselArt, type VerformungsGitter } from "../../freiform/typen.ts";
+import { weicherZugAnwenden } from "../../freiform/verformen.ts";
 import { einstellungen, thema } from "../../zustand/einstellungen.ts";
 import { linealAn, linksImLeeren, mausPreset, orthoAn, rasterAn } from "./navigation.ts";
 import {
@@ -110,6 +117,7 @@ export interface ZeigerFang {
 }
 export const zeiger = signal<{ x: number; y: number; p: Vec3 | null; fang: ZeigerFang | null } | null>(null);
 export const zeichnet = signal(0); // offene Tessellierungen
+const freiformHoverGriff = signal<number | null>(null);
 
 // Die Fernsteuerung bedient den laufenden Befehl: Maus beantwortet nichts (Kamera bleibt frei)
 const ferngesteuert = () => aktiverBefehl.peek()?.quelle === "fern";
@@ -619,6 +627,7 @@ export function ansichtBinden2(a: Ansicht2): () => void {
     effect(() => {
       const s = freiformAktiv.value;
       const pv = freiformPinselVorschau.value;
+      const hoverP = freiformHoverGriff.value;
       const sz = zustand.value.szene;
       if (!s) {
         a.freiformOverlaySetzen?.(null);
@@ -630,13 +639,51 @@ export function ansichtBinden2(a: Ansicht2): () => void {
         return;
       }
       const kaefig = s.untermodus === "kaefig" ? o.freiform?.kaefig : undefined;
+      const gitter = s.untermodus === "gitter" ? o.freiform?.gitter : undefined;
       const pinselRing = s.untermodus === "pinsel" && pv && pv.objektId === s.objektId
         ? { punkt: pv.punkt, normale: pv.normale, radius: pv.radius, symmetrieX: pv.symmetrieX }
         : undefined;
-      const weicherZug = s.untermodus === "kaefig" && s.weicherZugAktiv
-        ? { zentrum: [0, 0, 0] as Vec3, radius: s.weicherZugRadius }
+      let weichZentrum: Vec3 | null = null;
+      if (s.weicherZugAktiv) {
+        if (gitter) {
+          const idxs = gitter.auswahl?.length ? gitter.auswahl : hoverP !== null ? [hoverP] : [];
+          if (idxs.length > 0) {
+            let sx = 0, sy = 0, sz0 = 0;
+            for (const i of idxs) {
+              sx += gitter.punkte[i * 3] ?? 0;
+              sy += gitter.punkte[i * 3 + 1] ?? 0;
+              sz0 += gitter.punkte[i * 3 + 2] ?? 0;
+            }
+            weichZentrum = [sx / idxs.length, sy / idxs.length, sz0 / idxs.length];
+          }
+        } else if (kaefig) {
+          const idxs = o.freiform?.auswahl?.art === "punkt" && o.freiform.auswahl.elemente.length
+            ? o.freiform.auswahl.elemente
+            : hoverP !== null ? [hoverP] : [];
+          if (idxs.length > 0) {
+            let sx = 0, sy = 0, sz0 = 0;
+            for (const i of idxs) {
+              sx += kaefig.positionen[i * 3] ?? 0;
+              sy += kaefig.positionen[i * 3 + 1] ?? 0;
+              sz0 += kaefig.positionen[i * 3 + 2] ?? 0;
+            }
+            weichZentrum = [sx / idxs.length, sy / idxs.length, sz0 / idxs.length];
+          }
+        }
+      }
+      const weicherZug = s.weicherZugAktiv && (kaefig || gitter) && weichZentrum
+        ? { zentrum: weichZentrum, radius: s.weicherZugRadius }
         : undefined;
-      a.freiformOverlaySetzen?.({ matrix: o.platzierung, kaefig, weicherZug, pinselRing });
+      a.freiformOverlaySetzen?.({
+        matrix: o.platzierung,
+        kaefig,
+        kaefigAuswahl: kaefig ? o.freiform?.auswahl : undefined,
+        gitter,
+        hoverPunkt: hoverP,
+        symmetrieX: s.symmetrieX,
+        weicherZug,
+        pinselRing,
+      });
     }),
     effect(() => a.sektorSetzen?.(drehSektor.value)),
     effect(() => {
@@ -822,12 +869,315 @@ export function ansichtBinden2(a: Ansicht2): () => void {
 
   // Zeigerstelle für den Greifpunkt von G (fang.ts greifpunkt): die letzte Mausstelle über der Ansicht
   let letzteMaus: { x: number; y: number; mod?: ZeigerMod } | null = null;
-  let pinselStrich: { objektId: string; punkte: Vec3[]; mod: ZeigerMod } | null = null;
+
+  // Hilfsfunktionen für 60-FPS-Freiform-Live-Zug (Pinsel + Gummi-Gitter + Käfig)
+  const strahlAufEbene = (strahl: { ursprung: Vec3; richtung: Vec3 }, ebene: { ursprung: Vec3; normale: Vec3 }): Vec3 | null => {
+    const [ox, oy, oz] = strahl.ursprung;
+    const [dx, dy, dz] = strahl.richtung;
+    const [nx, ny, nz] = ebene.normale;
+    const denom = dx * nx + dy * ny + dz * nz;
+    if (Math.abs(denom) < 1e-6) return null;
+    const t = ((ebene.ursprung[0] - ox) * nx + (ebene.ursprung[1] - oy) * ny + (ebene.ursprung[2] - oz) * nz) / denom;
+    if (t < 0) return null;
+    return [ox + dx * t, oy + dy * t, oz + dz * t];
+  };
+
+  const liveHindernisFeld = (platzierung: Matrix4): { feld: HindernisFeld | null; ids: string[] } => {
+    const s = freiformAktiv.peek();
+    if (!s || !s.schutzAktiv) return { feld: null, ids: [] };
+    const sz = zustand.peek().szene;
+    const ids = hindernisIdsFuerSitzung(sz, s);
+    if (ids.length === 0) return { feld: null, ids: [] };
+    const teile: { netz: NetzDaten; platzierung: Matrix4 }[] = [];
+    for (const id of ids) {
+      const ho = sz.objekte.get(id);
+      if (!ho) continue;
+      if (ho.art === "netz") {
+        teile.push({ netz: ho.netz, platzierung: ho.platzierung });
+      } else if (ho.art === "koerper") {
+        const fn = fertigeNetze.get(`${ho.handle}|anzeige`) ?? fertigeNetze.get(`${ho.handle}|vorschau`);
+        if (fn) teile.push({ netz: { positionen: fn.positionen, indizes: fn.indizes }, platzierung: ho.platzierung });
+      }
+    }
+    return { feld: teile.length > 0 ? hindernisFeldAusNetzen(platzierung, teile) : null, ids };
+  };
+
+  const naechsterFreiformGriff = (
+    punkte: readonly number[],
+    matrix: Matrix4,
+    bildschirm: { x: number; y: number },
+    maxPx = 14,
+  ): number | null => {
+    const n = Math.floor(punkte.length / 3);
+    let best: number | null = null;
+    let bestD = maxPx;
+    for (let i = 0; i < n; i++) {
+      const o = i * 3;
+      const w = anwenden(matrix, [punkte[o]!, punkte[o + 1]!, punkte[o + 2]!]);
+      const bp = a.projizieren(w);
+      if (!bp) continue;
+      const d = Math.hypot(bp.x - bildschirm.x, bp.y - bildschirm.y);
+      if (d < bestD) {
+        bestD = d;
+        best = i;
+      }
+    }
+    return best;
+  };
+
+  let pinselStrich: {
+    objektId: string;
+    pinsel: PinselArt;
+    staerke: number;
+    punkte: Vec3[];
+    mod: ZeigerMod;
+    sculpt: SculptNetz;
+    anker: ZiehenAnker | null;
+    ebene: { ursprung: Vec3; normale: Vec3 };
+    startLokal: Vec3;
+    letzterLokal: Vec3;
+    invMatrix: Matrix4;
+    feld: HindernisFeld | null;
+    hindernisIds: string[];
+    schutzAbstandMm: number;
+    maske?: Float32Array;
+  } | null = null;
+
+  let griffZug: {
+    art: "gitter" | "kaefig";
+    objektId: string;
+    punkte: number[];
+    ebene: { ursprung: Vec3; normale: Vec3 };
+    startLokal: Vec3;
+    aktuellVersatz: Vec3;
+    invMatrix: Matrix4;
+    matrix: Matrix4;
+    basisPos: Float32Array;
+    startGitter?: VerformungsGitter;
+    startKaefig?: KontrollKaefig;
+    subdStufe: 0 | 1 | 2 | 3 | 4;
+    feld: HindernisFeld | null;
+    hindernisIds: string[];
+    schutzAbstandMm: number;
+  } | null = null;
+
+  const freiformLiveZugAbbrechen = () => {
+    if (griffZug) {
+      const id = griffZug.objektId;
+      griffZug = null;
+      freiformZugAbbruchSetzen(null);
+      a.netzLiveZuruecksetzen?.(id);
+      a.zugBeenden?.();
+    }
+    if (pinselStrich) {
+      const id = pinselStrich.objektId;
+      pinselStrich = null;
+      freiformZugAbbruchSetzen(null);
+      a.netzLiveZuruecksetzen?.(id);
+      a.zugBeenden?.();
+    }
+  };
+  aus.push(
+    () => freiformZugAbbruchSetzen(null),
+    effect(() => {
+      const s = freiformAktiv.value;
+      if (griffZug && (!s || s.objektId !== griffZug.objektId || s.untermodus !== griffZug.art)) {
+        freiformLiveZugAbbrechen();
+      }
+      if (pinselStrich && (!s || s.objektId !== pinselStrich.objektId || s.untermodus !== "pinsel")) {
+        freiformLiveZugAbbrechen();
+      }
+    }),
+  );
+
+  // Alt + Mausrad im Freiform-Modus: Radius direkt in der 3D-Ansicht vergrößern/verkleinern
+  const onFreiformRad = (e: WheelEvent) => {
+    if (!(e.target instanceof HTMLCanvasElement)) return;
+    const s = freiformAktiv.peek();
+    if (!s || !e.altKey) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const faktor = e.deltaY < 0 ? 1.12 : 0.89;
+    if (s.untermodus === "pinsel") {
+      freiformAktualisieren({ pinselRadius: Math.max(2, Math.min(200, Math.round(s.pinselRadius * faktor))) });
+    } else {
+      freiformAktualisieren({
+        weicherZugAktiv: true,
+        weicherZugRadius: Math.max(4, Math.min(200, Math.round(s.weicherZugRadius * faktor))),
+      });
+    }
+  };
+  if (typeof window !== "undefined") {
+    window.addEventListener("wheel", onFreiformRad, { capture: true, passive: false });
+    aus.push(() => window.removeEventListener("wheel", onFreiformRad, { capture: true }));
+  }
+
   greifpunktFangenSetzen((ids) => (letzteMaus ? greifpunkt(a, letzteMaus, ids, letzteMaus.mod) : null));
   a.onZeigen = (t) => {
     letzteMaus = { ...t.bildschirm, ...(t.mod && { mod: t.mod }) };
     if (!aktiverBefehl.peek() && !ferngesteuert()) {
       const ffSitzung = freiformAktiv.peek();
+      if (griffZug && ffSitzung && griffZug.objektId === ffSitzung.objektId) {
+        const weltP = strahlAufEbene(t.strahl, griffZug.ebene);
+        if (weltP) {
+          const aktuellLokal = anwenden(griffZug.invMatrix, weltP);
+          const versatz: Vec3 = [
+            aktuellLokal[0] - griffZug.startLokal[0],
+            aktuellLokal[1] - griffZug.startLokal[1],
+            aktuellLokal[2] - griffZug.startLokal[2],
+          ];
+          griffZug.aktuellVersatz = versatz;
+          const sym = { ...STANDARD_SYMMETRIE, x: ffSitzung.symmetrieX };
+          if (griffZug.art === "gitter" && griffZug.startGitter) {
+            const gNeu = gitterVerformen(griffZug.startGitter, {
+              punkte: griffZug.punkte,
+              versatz,
+              weicherRadius: ffSitzung.weicherZugAktiv ? ffSitzung.weicherZugRadius : undefined,
+              kurve: ffSitzung.kurve,
+              symmetrie: sym,
+            });
+            const posNeu = gitterAuswerten(griffZug.basisPos, gNeu);
+            if (griffZug.feld) griffZug.feld.punkteFreihaltenLokal(posNeu, griffZug.schutzAbstandMm);
+            const ffObj = zustand.peek().szene.objekte.get(griffZug.objektId);
+            if (ffObj?.art === "netz") {
+              const sc = new SculptNetz(posNeu, ffObj.netz.indizes, false);
+              a.netzLiveAktualisieren?.(griffZug.objektId, sc.positionen, sc.normalen);
+              a.freiformOverlaySetzen?.({
+                matrix: griffZug.matrix,
+                gitter: gNeu,
+                hoverPunkt: griffZug.punkte[0] ?? null,
+                symmetrieX: ffSitzung.symmetrieX,
+                ...(ffSitzung.weicherZugAktiv && { weicherZug: { zentrum: aktuellLokal, radius: ffSitzung.weicherZugRadius } }),
+              });
+            }
+          } else if (griffZug.art === "kaefig" && griffZug.startKaefig) {
+            const kNeu = kaefigKlonen(griffZug.startKaefig);
+            weicherZugAnwenden(kNeu.positionen, {
+              auswahlPunkte: griffZug.punkte,
+              versatz,
+              radius: ffSitzung.weicherZugAktiv ? ffSitzung.weicherZugRadius : 0.001,
+              kurve: ffSitzung.kurve,
+              symmetrie: sym,
+            });
+            const vorschauNetz = kaefigZuSubdNetz(kNeu, griffZug.subdStufe);
+            if (griffZug.feld) griffZug.feld.punkteFreihaltenLokal(vorschauNetz.positionen, griffZug.schutzAbstandMm);
+            const sc = new SculptNetz(vorschauNetz.positionen, vorschauNetz.indizes, false);
+            a.netzLiveAktualisieren?.(griffZug.objektId, sc.positionen, sc.normalen);
+            a.freiformOverlaySetzen?.({
+              matrix: griffZug.matrix,
+              kaefig: kNeu,
+              kaefigAuswahl: { art: "punkt", elemente: griffZug.punkte },
+              hoverPunkt: griffZug.punkte[0] ?? null,
+              symmetrieX: ffSitzung.symmetrieX,
+              ...(ffSitzung.weicherZugAktiv && { weicherZug: { zentrum: aktuellLokal, radius: ffSitzung.weicherZugRadius } }),
+            });
+          }
+        }
+        return;
+      }
+
+      if (pinselStrich && ffSitzung && pinselStrich.objektId === ffSitzung.objektId) {
+        const s = pinselStrich;
+        const sym = { ...STANDARD_SYMMETRIE, x: ffSitzung.symmetrieX };
+        const klemmen = s.feld
+          ? (pos: Float32Array, idx?: ArrayLike<number>, anz?: number) => {
+              s.feld!.punkteFreihaltenLokal(pos, s.schutzAbstandMm, idx, anz);
+            }
+          : undefined;
+        const opt = {
+          pinsel: s.pinsel,
+          radius: ffSitzung.pinselRadius,
+          staerke: s.staerke,
+          kurve: ffSitzung.kurve,
+          symmetrie: sym,
+          maske: s.maske,
+          klemmen,
+        };
+
+        if (s.pinsel === "ziehen" || s.pinsel === "haken") {
+          const weltP = strahlAufEbene(t.strahl, s.ebene);
+          if (weltP) {
+            const lokal = anwenden(s.invMatrix, weltP);
+            if (s.pinsel === "ziehen" && s.anker) {
+              const versatz: Vec3 = [lokal[0] - s.startLokal[0], lokal[1] - s.startLokal[1], lokal[2] - s.startLokal[2]];
+              pinselZiehenBewegen(s.sculpt, s.anker, versatz, opt);
+              if (s.punkte.length === 1) s.punkte.push(lokal);
+              else s.punkte[1] = lokal;
+              a.netzLiveAktualisieren?.(s.objektId, s.sculpt.positionen, s.sculpt.normalen);
+            } else {
+              const schritt = Math.max(0.5, ffSitzung.pinselRadius * 0.25);
+              let dx = lokal[0] - s.letzterLokal[0];
+              let dy = lokal[1] - s.letzterLokal[1];
+              let dz = lokal[2] - s.letzterLokal[2];
+              let rest = Math.hypot(dx, dy, dz);
+              if (rest >= schritt) {
+                while (rest >= schritt) {
+                  const f = schritt / rest;
+                  const bew: Vec3 = [dx * f, dy * f, dz * f];
+                  const neuP: Vec3 = [s.letzterLokal[0] + bew[0], s.letzterLokal[1] + bew[1], s.letzterLokal[2] + bew[2]];
+                  pinselTupfer(s.sculpt, s.letzterLokal, bew, opt);
+                  s.letzterLokal = neuP;
+                  dx = lokal[0] - s.letzterLokal[0];
+                  dy = lokal[1] - s.letzterLokal[1];
+                  dz = lokal[2] - s.letzterLokal[2];
+                  rest = Math.hypot(dx, dy, dz);
+                }
+                s.punkte.push(lokal);
+                a.netzLiveAktualisieren?.(s.objektId, s.sculpt.positionen, s.sculpt.normalen);
+              }
+            }
+            freiformPinselVorschau.value = {
+              objektId: s.objektId,
+              punkt: lokal,
+              normale: [0, 0, 1],
+              radius: ffSitzung.pinselRadius,
+              symmetrieX: ffSitzung.symmetrieX,
+            };
+          }
+        } else if (t.objekt === s.objektId) {
+          const lokal = anwenden(s.invMatrix, t.p);
+          const treffer = s.sculpt.naechsterPunkt(lokal);
+          if (treffer) {
+            freiformPinselVorschau.value = {
+              objektId: s.objektId,
+              punkt: treffer.punkt,
+              normale: treffer.normale,
+              radius: ffSitzung.pinselRadius,
+              symmetrieX: ffSitzung.symmetrieX,
+            };
+            const schritt = Math.max(0.5, ffSitzung.pinselRadius * 0.25);
+            const ziel = treffer.punkt;
+            let dx = ziel[0] - s.letzterLokal[0];
+            let dy = ziel[1] - s.letzterLokal[1];
+            let dz = ziel[2] - s.letzterLokal[2];
+            let rest = Math.hypot(dx, dy, dz);
+            if (rest >= schritt) {
+              while (rest >= schritt) {
+                const f = schritt / rest;
+                const zwischenRoh: Vec3 = [s.letzterLokal[0] + dx * f, s.letzterLokal[1] + dy * f, s.letzterLokal[2] + dz * f];
+                const zwischen = s.sculpt.naechsterPunkt(zwischenRoh)?.punkt ?? zwischenRoh;
+                const bew: Vec3 = [zwischen[0] - s.letzterLokal[0], zwischen[1] - s.letzterLokal[1], zwischen[2] - s.letzterLokal[2]];
+                pinselTupfer(s.sculpt, zwischen, bew, opt);
+                s.letzterLokal = zwischen;
+                dx = ziel[0] - s.letzterLokal[0];
+                dy = ziel[1] - s.letzterLokal[1];
+                dz = ziel[2] - s.letzterLokal[2];
+                const neuRest = Math.hypot(dx, dy, dz);
+                if (neuRest >= rest - 1e-4) break;
+                rest = neuRest;
+              }
+              s.punkte.push(ziel);
+              if (s.pinsel !== "maskieren") {
+                a.netzLiveAktualisieren?.(s.objektId, s.sculpt.positionen, s.sculpt.normalen);
+              } else {
+                freiformMaske.value = { objektId: s.objektId, werte: new Float32Array(s.maske!) };
+              }
+            }
+          }
+        }
+        return;
+      }
+
       if (ffSitzung?.untermodus === "pinsel") {
         const ffObj = zustand.peek().szene.objekte.get(ffSitzung.objektId);
         if (ffObj?.art === "netz" && t.objekt === ffSitzung.objektId) {
@@ -841,16 +1191,18 @@ export function ansichtBinden2(a: Ansicht2): () => void {
               radius: ffSitzung.pinselRadius,
               symmetrieX: ffSitzung.symmetrieX,
             };
-            if (pinselStrich && pinselStrich.objektId === ffSitzung.objektId) {
-              const l = pinselStrich.punkte.at(-1);
-              if (!l || Math.hypot(treffer.punkt[0] - l[0], treffer.punkt[1] - l[1], treffer.punkt[2] - l[2]) >= Math.max(1, ffSitzung.pinselRadius * 0.2)) {
-                pinselStrich.punkte.push(treffer.punkt);
-              }
-            }
           }
         } else {
           freiformPinselVorschau.value = null;
         }
+      } else if (ffSitzung && (ffSitzung.untermodus === "gitter" || ffSitzung.untermodus === "kaefig")) {
+        const ffObj = zustand.peek().szene.objekte.get(ffSitzung.objektId);
+        if (ffObj?.art === "netz") {
+          const liste = ffSitzung.untermodus === "gitter" ? ffObj.freiform?.gitter?.punkte : ffObj.freiform?.kaefig?.positionen;
+          freiformHoverGriff.value = liste ? naechsterFreiformGriff(liste, ffObj.platzierung, t.bildschirm) : null;
+        }
+      } else if (freiformHoverGriff.peek() !== null) {
+        freiformHoverGriff.value = null;
       }
       wandUnterZeiger(t);
     }
@@ -912,10 +1264,39 @@ export function ansichtBinden2(a: Ansicht2): () => void {
         return;
       }
       if (skizzeAktiv.peek() && (t.art === "leer" || t.art === "bett")) return void skizzeVerlassen();
+      // 1.7: Doppelklick auf ein beliebiges STL-/Freiform-Netz startet direkt das Modellieren; ins Leere beendet es
+      if (sk?.art === "netz") {
+        freiformBetreten(sk.id);
+        return;
+      }
+      if (freiformAktiv.peek() && (t.art === "leer" || t.art === "bett")) return void freiformVerlassen();
       return void doppelklickHaken?.(t, mod);
     }
-    // Freiform-Käfigmodus: Klick auf das aktive Freiform-Objekt wählt Punkt, Kante oder Fläche über freiform.auswahl
+    // Freiform-Gummi-Gitter: Klick auf einen Kontrollpunkt wählt ihn (Umschalt/Strg erweitert/entfernt)
     const ffSitzung = freiformAktiv.peek();
+    if (ffSitzung?.untermodus === "gitter" && !aktiverBefehl.peek()) {
+      const ffObj = zustand.peek().szene.objekte.get(ffSitzung.objektId);
+      const gitter = ffObj?.art === "netz" ? ffObj.freiform?.gitter : undefined;
+      if (ffObj?.art === "netz" && gitter) {
+        const griff = naechsterFreiformGriff(gitter.punkte, ffObj.platzierung, t.bildschirm);
+        if (griff !== null) {
+          const alt = new Set(gitter.auswahl ?? []);
+          if (mod.strg) alt.delete(griff);
+          else if (mod.umschalt) {
+            if (alt.has(griff)) alt.delete(griff);
+            else alt.add(griff);
+          } else {
+            alt.clear();
+            alt.add(griff);
+          }
+          const z = zustand.peek();
+          const ffNeu = { ...ffObj.freiform!, gitter: { ...gitter, auswahl: [...alt] } };
+          uebernehmen(tr("Gitter-Auswahl"), { ...z, szene: { ...z.szene, objekte: new Map(z.szene.objekte).set(ffObj.id, { ...ffObj, freiform: ffNeu }) } }, true);
+          return;
+        }
+      }
+    }
+    // Freiform-Käfigmodus: Klick auf das aktive Freiform-Objekt wählt Punkt, Kante oder Fläche über freiform.auswahl
     if (ffSitzung?.untermodus === "kaefig" && t.objekt === ffSitzung.objektId && !aktiverBefehl.peek()) {
       const ffObj = zustand.peek().szene.objekte.get(ffSitzung.objektId);
       if (ffObj?.art === "netz" && ffObj.freiform?.kaefig) {
@@ -1093,13 +1474,114 @@ export function ansichtBinden2(a: Ansicht2): () => void {
     const sk = skizzeAktiv.peek();
     if (sk && z.treffer.objekt === sk && z.treffer.kante !== undefined && !z.mod.umschalt && !z.mod.strg)
       return zugStarten({ skizze: sk, element: z.treffer.kante, start: z.treffer.p } satisfies SkizzeZiehenParameter as unknown as ZugParameter, SKIZZE_ZIEHEN_ID);
-    // Freiform-Pinselmodus: Ziehen auf dem aktiven Freiform-Objekt sammelt eine Pinselbahn (1 Delta-Undo-Schritt beim Loslassen)
+    // 1.7: Freiform-Gummi-Gitter & Käfig: direktes Greifen und 60-FPS-Ziehen von Kontrollpunkten im Viewport
     const ffSitzung = freiformAktiv.peek();
+    if (ffSitzung && (ffSitzung.untermodus === "gitter" || ffSitzung.untermodus === "kaefig") && !b && !z.mod.umschalt && !z.mod.strg) {
+      const ffObj = zustand.peek().szene.objekte.get(ffSitzung.objektId);
+      if (ffObj?.art === "netz") {
+        const gitter = ffSitzung.untermodus === "gitter" ? ffObj.freiform?.gitter : undefined;
+        const kaefig = ffSitzung.untermodus === "kaefig" ? ffObj.freiform?.kaefig : undefined;
+        const liste = gitter ? gitter.punkte : kaefig?.positionen;
+        const griff = liste ? naechsterFreiformGriff(liste, ffObj.platzierung, t.bildschirm) : null;
+        if (griff !== null && liste) {
+          const wahlAlt = gitter
+            ? (gitter.auswahl ?? [])
+            : ffObj.freiform?.auswahl?.art === "punkt"
+              ? ffObj.freiform.auswahl.elemente
+              : [];
+          const aktivePunkte = wahlAlt.includes(griff) ? wahlAlt : [griff];
+          const startLokal: Vec3 = [liste[griff * 3]!, liste[griff * 3 + 1]!, liste[griff * 3 + 2]!];
+          const startWelt = anwenden(ffObj.platzierung, startLokal);
+          const ebene = zugEbeneFuer(a.blickRichtung?.() ?? null, startWelt);
+          const { feld, ids } = liveHindernisFeld(ffObj.platzierung);
+          griffZug = {
+            art: gitter ? "gitter" : "kaefig",
+            objektId: ffObj.id,
+            punkte: aktivePunkte,
+            ebene,
+            startLokal,
+            aktuellVersatz: [0, 0, 0],
+            invMatrix: invers(ffObj.platzierung),
+            matrix: ffObj.platzierung,
+            basisPos: gitter ? gitterBasisHolen(ffObj.id, ffObj.netz.positionen, gitter) : ffObj.netz.positionen,
+            ...(gitter && { startGitter: gitter }),
+            ...(kaefig && { startKaefig: kaefig }),
+            subdStufe: ffObj.freiform?.subdStufe ?? 2,
+            feld,
+            hindernisIds: ids,
+            schutzAbstandMm: ffSitzung.schutzAbstandMm,
+          };
+          freiformZugAbbruchSetzen(freiformLiveZugAbbrechen);
+          return "zug";
+        }
+      }
+    }
+    // Freiform-Pinselmodus: 60-FPS-Live-Sculpting (1 Delta-Undo-Schritt beim Loslassen, inkl. Ziehen/Haken ins Leere!)
     if (ffSitzung?.untermodus === "pinsel" && t.objekt === ffSitzung.objektId && !b) {
       const ffObj = zustand.peek().szene.objekte.get(ffSitzung.objektId);
       if (ffObj?.art === "netz") {
-        const lokal = anwenden(invers(ffObj.platzierung), t.p);
-        pinselStrich = { objektId: ffSitzung.objektId, punkte: [lokal], mod: z.mod };
+        const invMatrix = invers(ffObj.platzierung);
+        const sculpt = sculptNetzBearbeitbar(ffObj.netz);
+        const lokalRoh = anwenden(invMatrix, t.p);
+        const startLokal = sculpt.naechsterPunkt(lokalRoh)?.punkt ?? lokalRoh;
+        const startWelt = anwenden(ffObj.platzierung, startLokal);
+        const ebene = zugEbeneFuer(a.blickRichtung?.() ?? null, startWelt);
+        const pinsel: PinselArt = z.mod.umschalt ? "glaetten" : ffSitzung.pinselArt;
+        const staerke = (z.mod.strg ? -1 : 1) * ffSitzung.pinselStaerke;
+        const { feld, ids } = liveHindernisFeld(ffObj.platzierung);
+        const maske =
+          pinsel === "maskieren"
+            ? maskeHolen(ffObj.id, sculpt.punktAnzahl)
+            : freiformMaske.peek()?.objektId === ffObj.id && freiformMaske.peek()?.werte.length === sculpt.punktAnzahl
+              ? freiformMaske.peek()!.werte
+              : undefined;
+        const sym = { ...STANDARD_SYMMETRIE, x: ffSitzung.symmetrieX };
+        const anker =
+          pinsel === "ziehen"
+            ? pinselZiehenStart(sculpt, startLokal, {
+                pinsel,
+                radius: ffSitzung.pinselRadius,
+                staerke,
+                kurve: ffSitzung.kurve,
+                symmetrie: sym,
+                maske,
+              })
+            : null;
+        if (pinsel !== "ziehen" && pinsel !== "haken") {
+          pinselTupfer(sculpt, startLokal, [0, 0, 0], {
+            pinsel,
+            radius: ffSitzung.pinselRadius,
+            staerke,
+            kurve: ffSitzung.kurve,
+            symmetrie: sym,
+            maske,
+            ...(feld && {
+              klemmen: (pos, idx, anz) => {
+                feld.punkteFreihaltenLokal(pos, ffSitzung.schutzAbstandMm, idx, anz);
+              },
+            }),
+          });
+          if (pinsel !== "maskieren") a.netzLiveAktualisieren?.(ffObj.id, sculpt.positionen, sculpt.normalen);
+          else freiformMaske.value = { objektId: ffObj.id, werte: new Float32Array(maske!) };
+        }
+        pinselStrich = {
+          objektId: ffSitzung.objektId,
+          pinsel,
+          staerke,
+          punkte: [startLokal],
+          mod: z.mod,
+          sculpt,
+          anker,
+          ebene,
+          startLokal,
+          letzterLokal: startLokal,
+          invMatrix,
+          feld,
+          hindernisIds: ids,
+          schutzAbstandMm: ffSitzung.schutzAbstandMm,
+          maske,
+        };
+        freiformZugAbbruchSetzen(freiformLiveZugAbbrechen);
         return "zug";
       }
     }
@@ -1121,25 +1603,76 @@ export function ansichtBinden2(a: Ansicht2): () => void {
       if (punkte && !ferngesteuert()) antworten({ art: "strich", punkte });
       return;
     }
+    if (griffZug) {
+      const gz = griffZug;
+      griffZug = null;
+      freiformZugAbbruchSetzen(null);
+      const ffSitzung = freiformAktiv.peek();
+      const bewegt = Math.hypot(gz.aktuellVersatz[0], gz.aktuellVersatz[1], gz.aktuellVersatz[2]) > 1e-4;
+      if (ffSitzung && bewegt) {
+        if (gz.art === "gitter") {
+          void starten("freiform.gitter", {
+            parameter: {
+              ziel: gz.objektId,
+              aktion: "ziehen",
+              punkte: gz.punkte,
+              versatz: gz.aktuellVersatz,
+              ...(ffSitzung.weicherZugAktiv && { weicherRadius: ffSitzung.weicherZugRadius }),
+              kurve: ffSitzung.kurve,
+              symmetrieX: ffSitzung.symmetrieX,
+              ...(gz.hindernisIds.length > 0 && { hindernisse: gz.hindernisIds, schutzAbstandMm: gz.schutzAbstandMm }),
+            },
+          }).finally(() => a.netzLiveZuruecksetzen?.(gz.objektId));
+        } else {
+          void starten("freiform.verformen", {
+            parameter: {
+              ziel: gz.objektId,
+              art: "weicherZug",
+              ...(gz.punkte.length === 0 && { anker: gz.startLokal }),
+              punkte: gz.punkte,
+              versatz: gz.aktuellVersatz,
+              radius: ffSitzung.weicherZugAktiv ? ffSitzung.weicherZugRadius : 0.001,
+              kurve: ffSitzung.kurve,
+              symmetrieX: ffSitzung.symmetrieX,
+              ...(gz.hindernisIds.length > 0 && { hindernisse: gz.hindernisIds, schutzAbstandMm: gz.schutzAbstandMm }),
+            },
+          }).finally(() => a.netzLiveZuruecksetzen?.(gz.objektId));
+        }
+      } else {
+        a.netzLiveZuruecksetzen?.(gz.objektId);
+      }
+      return;
+    }
     if (pinselStrich) {
       const strich = pinselStrich;
       pinselStrich = null;
+      freiformZugAbbruchSetzen(null);
       const ffSitzung = freiformAktiv.peek();
+      if (strich.pinsel === "maskieren") {
+        a.netzLiveZuruecksetzen?.(strich.objektId);
+        return;
+      }
       if (ffSitzung && strich.punkte.length > 0) {
-        const pinsel = strich.mod.umschalt || mod.umschalt ? "glaetten" : ffSitzung.pinselArt;
-        const staerke = (strich.mod.strg || mod.strg ? -1 : 1) * ffSitzung.pinselStaerke;
         // Einheitlicher Befehlsweg: Viewport-Pinselstrich läuft über den registrierten Befehl freiform.pinsel
         void starten("freiform.pinsel", {
           parameter: {
             ziel: strich.objektId,
-            pinsel,
+            pinsel: strich.pinsel,
             radius: ffSitzung.pinselRadius,
-            staerke,
+            staerke: strich.staerke,
             kurve: ffSitzung.kurve,
             symmetrieX: ffSitzung.symmetrieX,
+            aufOberflaecheProjizieren: strich.pinsel !== "ziehen" && strich.pinsel !== "haken",
             bahn: strich.punkte,
+            ...(strich.maske && { maske: strich.maske }),
+            ...(strich.hindernisIds.length > 0 && {
+              hindernisse: strich.hindernisIds,
+              schutzAbstandMm: strich.schutzAbstandMm,
+            }),
           },
-        });
+        }).finally(() => a.netzLiveZuruecksetzen?.(strich.objektId));
+      } else {
+        a.netzLiveZuruecksetzen?.(strich.objektId);
       }
       return;
     }
@@ -1151,7 +1684,9 @@ export function ansichtBinden2(a: Ansicht2): () => void {
     else z.ende = { t, mod }; // die erste Frage steht noch aus
   };
   a.onZugAbbruch = () => {
-    pinselStrich = null;
+    if (griffZug || pinselStrich) {
+      freiformLiveZugAbbrechen();
+    }
     if (strichAbbrechen()) return;
     if (zugJetzt && aktiverBefehl.peek()?.id === zugJetzt.id) abbrechen("nutzer");
   };
@@ -1180,6 +1715,47 @@ export function ansichtBinden2(a: Ansicht2): () => void {
 
   a.onRechteck = (p, q, mod) => {
     if (ferngesteuert()) return;
+    // 1.7: Freiform-Gummi-Gitter oder Käfig: Rechteck wählt alle Kontrollpunkte im Rahmen
+    const ffS = freiformAktiv.peek();
+    if (ffS && (ffS.untermodus === "gitter" || ffS.untermodus === "kaefig")) {
+      const ffObj = zustand.peek().szene.objekte.get(ffS.objektId);
+      if (ffObj?.art === "netz") {
+        const gitter = ffS.untermodus === "gitter" ? ffObj.freiform?.gitter : undefined;
+        const kaefig = ffS.untermodus === "kaefig" ? ffObj.freiform?.kaefig : undefined;
+        const liste = gitter ? gitter.punkte : kaefig?.positionen;
+        if (liste) {
+          const x0 = Math.min(p.x, q.x), x1 = Math.max(p.x, q.x), y0 = Math.min(p.y, q.y), y1 = Math.max(p.y, q.y);
+          const treffer: number[] = [];
+          const nP = Math.floor(liste.length / 3);
+          for (let i = 0; i < nP; i++) {
+            const w = anwenden(ffObj.platzierung, [liste[i * 3]!, liste[i * 3 + 1]!, liste[i * 3 + 2]!]);
+            const bp = a.projizieren(w);
+            if (bp && bp.x >= x0 && bp.x <= x1 && bp.y >= y0 && bp.y <= y1) treffer.push(i);
+          }
+          if (gitter) {
+            const alt = new Set(gitter.auswahl ?? []);
+            const neu = mod.strg
+              ? [...alt].filter((i) => !treffer.includes(i))
+              : mod.umschalt
+                ? [...new Set([...alt, ...treffer])]
+                : treffer;
+            const z = zustand.peek();
+            const ffNeu = { ...ffObj.freiform!, gitter: { ...gitter, auswahl: neu } };
+            uebernehmen(tr("Gitter-Auswahl"), { ...z, szene: { ...z.szene, objekte: new Map(z.szene.objekte).set(ffObj.id, { ...ffObj, freiform: ffNeu }) } }, true);
+          } else if (kaefig && treffer.length > 0) {
+            void starten("freiform.auswahl", {
+              parameter: {
+                ziel: ffObj.id,
+                elementArt: "punkt",
+                indizes: treffer,
+                modus: mod.strg ? "abziehen" : mod.umschalt ? "dazu" : "ersetzen",
+              },
+            });
+          }
+          return;
+        }
+      }
+    }
     // Skizzenmodus: das Rechteck wählt Elemente der aktiven Skizze, die ganz darin liegen
     const sk = skizzeAktiv.peek();
     const so = sk ? zustand.peek().szene.objekte.get(sk) : undefined;

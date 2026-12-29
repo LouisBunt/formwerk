@@ -19,7 +19,7 @@ import { FERN_PROTOKOLL, type Ergebnis, type Methode, type Vec3 } from "../src/f
 
 const FORMWERK_DIR = fileURLToPath(new URL("..", import.meta.url));
 const ZIEL_ORDNER = process.env.FORMWERK_SHOWCASE_ZIEL ?? join(tmpdir(), "formwerk-freiform-showcase");
-const PROJEKT_DATEI = join(ZIEL_ORDNER, "Freiform_Showcase_v1.6.3mf");
+const PROJEKT_DATEI = join(ZIEL_ORDNER, "Freiform_Showcase_v1.7.3mf");
 const BILD_ISO = join(ZIEL_ORDNER, "freiform_showcase_iso.png");
 const BILD_DETAIL = join(ZIEL_ORDNER, "freiform_showcase_detail.png");
 
@@ -126,7 +126,7 @@ try {
   const frist = Date.now() + 45_000;
   let bereit = false;
   while (Date.now() < frist) {
-    const h = await draht.rufen("hallo", { client: "formwerk-showcase/v1.6", protokoll: FERN_PROTOKOLL, cwd: ZIEL_ORDNER });
+    const h = await draht.rufen("hallo", { client: "formwerk-showcase/v1.7", protokoll: FERN_PROTOKOLL, cwd: ZIEL_ORDNER });
     if (h.bereit) {
       bereit = true;
       break;
@@ -176,9 +176,10 @@ try {
   const hals = finde(/Hals/i);
   const rumpf = finde(/Rumpf/i);
   const schulterAnsatzL = finde(/Schulteransatz links/i);
+  const schulterAnsatzR = finde(/Schulteransatz rechts/i);
   const schulterL = finde(/Schulter links/i);
   const oberarmL = finde(/Oberarm links/i);
-  if (!kopf || !hals || !rumpf || !schulterAnsatzL || !schulterL || !oberarmL) {
+  if (!kopf || !hals || !rumpf || !schulterAnsatzL || !schulterAnsatzR || !schulterL || !oberarmL) {
     throw new Error(`Gliederpuppen-Teile fehlen. Gefunden: ${sz.objekte.map((o) => o.name).join(", ")}`);
   }
 
@@ -282,10 +283,10 @@ try {
 
   // Obere Krone hochziehen, scharfen Mittelgrat setzen & nach oben verjüngen
   await befehl("freiform.extrudieren", { ziel: helmId, richtung: "+z", abstand: 42, skalierung: 0.62 });
-  await befehl("freiform.innenversatz", { ziel: helmId, richtung: "+z", abstand: 8, tiefe: -10 });
+  await befehl("freiform.innenversatz", { ziel: helmId, richtung: "+z", abstand: 8, tiefe: 6 });
   await befehl("freiform.schaerfe", { ziel: helmId, richtung: "+z", wert: 0.95 });
   await befehl("freiform.schaerfe", { ziel: helmId, richtung: "-y", wert: 0.85 });
-  await befehl("freiform.unterteilen", { ziel: helmId, stufe: 2, backen: true });
+  await befehl("freiform.unterteilen", { ziel: helmId, stufe: 3, backen: true });
 
   // 5 ikonische gotische Kronenzacken + markante Stirn- & Wangenplatten + gebrückter Stirnreif
   const zackeMitte = await gotikZacke({
@@ -383,9 +384,15 @@ try {
     art: "vereinen",
     ziel: helmId,
     werkzeuge: [zackeMitte, zackeL1, zackeR1, zackeL2, zackeR2, wangeL, wangeR, stirnGrat, braueL, braueR],
+    nahtGlaettenMm: 3.5,
   });
 
-  // Sculpting-Pinsel auf dem Helm: kräftige Brauenwülste (auftragen), geschmiedete Wangen-Facetten (abflachen), tiefe Eisrunen (falte)
+  // 1.7: Gummi-Gitter weitet die obere Kronen-Silhouette dramatisch aus, während scharfe Zacken & Grate erhalten bleiben
+  await befehl("freiform.gitter", { ziel: helmId, aktion: "anlegen", aufloesung: [3, 3, 3], symmetrieX: true });
+  await befehl("freiform.gitter", { ziel: helmId, aktion: "ziehen", filter: "+z", skalierung: [1.1, 1.05, 1], symmetrieX: true });
+  await befehl("freiform.gitter", { ziel: helmId, aktion: "backen" });
+
+  // Sculpting-Pinsel auf dem Helm: kräftige Brauenwülste (auftragen), geschmiedete Wangen-Grate (kante), tiefe Eisrunen (falte)
   for (let pass = 0; pass < 2; pass++) {
     await befehl("freiform.pinsel", {
       ziel: helmId,
@@ -403,9 +410,9 @@ try {
     });
     await befehl("freiform.pinsel", {
       ziel: helmId,
-      pinsel: "abflachen",
-      radius: 32,
-      staerke: 0.9,
+      pinsel: "kante",
+      radius: 26,
+      staerke: 0.85,
       symmetrieX: true,
       aufOberflaecheProjizieren: true,
       bahn: [
@@ -477,7 +484,7 @@ try {
   await befehl("freiform.boolesch", {
     art: "abziehen",
     ziel: helmId,
-    werkzeuge: [kopf.id, hals.id],
+    werkzeuge: [kopf.id, hals.id, schulterAnsatzL.id, schulterAnsatzR.id],
     spielraumMm: 4,
     werkzeugeBehalten: true,
   });
@@ -618,13 +625,18 @@ try {
     platzierung: matrixAusLage([sm[0] + seiteL * 18, sm[1], sm[2] + 12], [0, seiteL * 14, 0]),
   });
 
-  await befehl("freiform.boolesch", { art: "vereinen", ziel: pauldronId, werkzeuge: [schaedelId, horn1, horn2, kamm, randReif] });
+  await befehl("freiform.boolesch", {
+    art: "vereinen",
+    ziel: pauldronId,
+    werkzeuge: [schaedelId, horn1, horn2, kamm, randReif],
+    nahtGlaettenMm: 3.5,
+  });
 
-  // Geschmiedete Facetten & Runenfurchen auf der Schulterplatte
+  // 1.7: Geschmiedete Rüstungsgrate (kante) & Runenfurchen auf der Schulterplatte
   await befehl("freiform.pinsel", {
     ziel: pauldronId,
-    pinsel: "abflachen",
-    radius: 34,
+    pinsel: "kante",
+    radius: 30,
     staerke: 0.85,
     aufOberflaecheProjizieren: true,
     bahn: [
@@ -646,6 +658,14 @@ try {
       [seiteL * 68, 28, 72],
       [seiteL * 42, 62, 52],
     ],
+  });
+
+  // 1.7: Elastisches Anschmiegen mit 4 mm Polsterabstand an Schulter & Rumpf (erhält äußeres Relief!) + sauberer Freischnitt
+  await befehl("freiform.anschmiegen", {
+    ziel: pauldronId,
+    hindernisse: [schulterAnsatzL.id, schulterL.id, oberarmL.id, rumpf.id],
+    abstandMm: 4,
+    modus: "schutz",
   });
 
   // Exakter Freischnitt gegen Schulteransatz, Schulter, Oberarm & Rumpf (4 mm Spielraum → 0 Kollisionen!)

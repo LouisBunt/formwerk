@@ -12,6 +12,8 @@ import { kaefigPruefen, spiegelPartnerFinden } from "../src/freiform/kaefig.ts";
 import { pinselBahnAnwenden, pinselTupfer, pinselZiehenBewegen, pinselZiehenStart } from "../src/freiform/pinsel.ts";
 import { neuVernetzen, vereinfachen } from "../src/freiform/remesh.ts";
 import { kaefigZuSubdNetz } from "../src/freiform/subd.ts";
+import { freiformVerlassen, freiformZugAbbruchSetzen, maskeHatSchutz, maskeHolen, maskeLeeren } from "../src/freiform/modus.ts";
+import { weicherZugAnwenden } from "../src/freiform/verformen.ts";
 import { pruefen } from "../src/netz/netz.ts";
 import { leereSzene, leererZustand, mitObjekt, type NetzDaten, type SzObjekt } from "../src/szene/szene.ts";
 import { Verlauf } from "../src/szene/verlauf.ts";
@@ -249,6 +251,94 @@ await test("Verlustfreier .3mf-Speichern/Laden-Roundtrip (Kontrollkäfig, Crease
   assert.equal(kaefigPruefen(gObj.freiform.kaefig).geschlossen, true);
   assert.equal(gObj.netz.indizes.length, netz.indizes.length);
   assert.equal(pruefen(gObj.netz).offeneKanten, 0);
+});
+
+await test("1.7: Pinsel Kanten-Schliff (kante), Schützen-Maske (maskieren) & Live-Schutzschild (klemmen)", () => {
+  const k = grundformErzeugen({ art: "quadkugel", radius: 40, segmente: 4 });
+  const kugel = kaefigZuSubdNetz(k, 2);
+
+  // 1. Kanten-Schliff schmiedet entlang der Bahn einen erhöhten Grat (positiv) bzw. V-Fuge (negativ)
+  const grat = pinselBahnAnwenden(kugel, [[-12, 0, 40], [0, 0, 40], [12, 0, 40]], {
+    pinsel: "kante",
+    radius: 14,
+    staerke: 0.85,
+  });
+  assert.ok(grat.geaendertePunkte > 15, "Kanten-Schliff muss Punkte formen");
+  assert.equal(pruefen(grat.netz).offeneKanten, 0);
+
+  // 2. Schutzmaske friert geschützte Punkte zu 100 % ein (0 mm Bewegung!)
+  const sc = sculptNetzBearbeitbar(kugel);
+  const maske = new Float32Array(sc.punktAnzahl);
+  const gemalt = pinselTupfer(sc, [0, 0, 40], [0, 0, 0], { pinsel: "maskieren", radius: 14, staerke: 1, maske });
+  assert.ok(gemalt > 10, "Maskenpinsel muss Punkte schützen");
+  // Einen Punkt direkt im Zentrum (maske ≈ 0.6..1.0) auf exakt 1.0 setzen und prüfen, dass er sich 0 mm bewegt
+  let topIdx = 0;
+  let topZ = -Infinity;
+  for (let i = 0; i < sc.punktAnzahl; i++) {
+    if (sc.positionen[i * 3 + 2]! > topZ) {
+      topZ = sc.positionen[i * 3 + 2]!;
+      topIdx = i;
+    }
+  }
+  maske[topIdx] = 1;
+  const vorherZ = sc.positionen[topIdx * 3 + 2]!;
+  pinselTupfer(sc, [0, 0, 40], [0, 0, 5], { pinsel: "aufblasen", radius: 14, staerke: 0.9, maske });
+  assert.equal(sc.positionen[topIdx * 3 + 2]!, vorherZ, "Voll geschützter Punkt darf sich 0 mm bewegen");
+
+  // 3. Live-Klemmen-Callback (opt.klemmen) begrenzt maximale Z-Höhe hart
+  const scK = sculptNetzBearbeitbar(kugel);
+  pinselTupfer(scK, [0, 0, 40], [0, 0, 10], {
+    pinsel: "aufblasen",
+    radius: 16,
+    staerke: 1,
+    klemmen: (pos, idx, anz) => {
+      const len = idx ? (anz ?? idx.length) : pos.length / 3;
+      for (let i = 0; i < len; i++) {
+        const v = idx ? idx[i]! : i;
+        if (pos[v * 3 + 2]! > 40.5) pos[v * 3 + 2] = 40.5;
+      }
+    },
+  });
+  let maxZK = -Infinity;
+  for (let i = 2; i < scK.positionen.length; i += 3) if (scK.positionen[i]! > maxZK) maxZK = scK.positionen[i]!;
+  assert.ok(maxZK <= 40.51, `Schutzschild muss Z <= 40.5 mm erzwingen, ist ${maxZK}`);
+});
+
+await test("1.7-Härtung: Mehrfachauswahl-X-Symmetrie ohne Weichen Zug, Masken-Längenprüfung & Zug-Abbruchhaken", () => {
+  // 1. Mehrfachauswahl auf +X mit radius = 0.001 (Weicher Zug AUS) muss beide -X-Partner exakt gespiegelt mitziehen
+  const pos = [
+    20, -10, 10,   // 0: +X vorn
+    20, 10, 10,    // 1: +X hinten
+    -20, -10, 10,  // 2: -X Partner zu 0
+    -20, 10, 10,   // 3: -X Partner zu 1
+    0, 0, 10,      // 4: Mitte
+  ];
+  weicherZugAnwenden(pos, {
+    auswahlPunkte: [0, 1],
+    versatz: [6, 2, 4],
+    radius: 0.001,
+    symmetrie: { x: true, y: false, z: false, mittenClipping: true },
+  });
+  assert.ok(Math.abs(pos[0]! - 26) < 1e-6 && Math.abs(pos[1]! - -8) < 1e-6 && Math.abs(pos[2]! - 14) < 1e-6);
+  assert.ok(Math.abs(pos[3]! - 26) < 1e-6 && Math.abs(pos[4]! - 12) < 1e-6 && Math.abs(pos[5]! - 14) < 1e-6);
+  assert.ok(Math.abs(pos[6]! - -26) < 1e-6 && Math.abs(pos[7]! - -8) < 1e-6 && Math.abs(pos[8]! - 14) < 1e-6, "-X Partner 0 muss gespiegelt mitziehen");
+  assert.ok(Math.abs(pos[9]! - -26) < 1e-6 && Math.abs(pos[10]! - 12) < 1e-6 && Math.abs(pos[11]! - 14) < 1e-6, "-X Partner 1 muss gespiegelt mitziehen");
+  assert.ok(Math.abs(pos[12]!) < 1e-6, "Mittelpunkt bleibt auf X = 0");
+
+  // 2. Masken-Längenprüfung erkennt veraltete Masken nach Remesh/Topologie-Wechsel
+  maskeLeeren();
+  const m = maskeHolen("obj-maske-1", 100);
+  m[0] = 0.8;
+  assert.equal(maskeHatSchutz("obj-maske-1", 100), true);
+  assert.equal(maskeHatSchutz("obj-maske-1", 250), false, "Maske mit falscher Punktzahl darf nicht aktiv erscheinen");
+  maskeLeeren();
+
+  // 3. freiformVerlassen löst registrierten Live-Zug-Abbruchhaken aus
+  let abgebrochen = false;
+  freiformZugAbbruchSetzen(() => { abgebrochen = true; });
+  freiformVerlassen();
+  freiformZugAbbruchSetzen(null);
+  assert.equal(abgebrochen, true, "freiformVerlassen muss aktiven Live-Zug sauber abbrechen");
 });
 
 console.log(`\nAlle ${bestanden} Freiform-Pinsel-Tests bestanden.`);

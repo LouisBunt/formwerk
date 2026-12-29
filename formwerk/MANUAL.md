@@ -32,6 +32,13 @@ Further manuals: [Plugins](../docs/plugin-guide.md) and [Remote control: termina
 | A · X (sketch) | Arc (a switches 3-point / center / tangent) · Trim (scissors, sketch mode only) – see “New in 0.9 (Part 1)” |
 | Shift+M · B/C/O (sketch) | Dimension – in a sketch the sketch dimension, otherwise the body dimension · in sketch mode: round / chamfer corner, curve offset – see “New in 0.9 (Part 2)” |
 
+### New in 1.7 – Sculpting & Free-Deformation Workshop
+
+- **60-FPS Live Sculpting & New Armor Brushes:** Brush strokes deform the 3D surface live while dragging, including **Grab** and **Snake Hook** pulled freely out into empty space. Adds **Bevel Edge** (`kante`, crisp forged armor ridges with flat flanks; `Ctrl` for V-grooves), **Freeze** (`maskieren`, protects finished details), and direct radius sizing via `Alt + Wheel` or `[` / `]`.
+- **Elastic 3D Lattice (`freiform.gitter`):** Wraps any high-detail mesh (STL/OBJ/FBX/CAD) in a `2×2×2` to `5×5×5` Bernstein FFD control lattice – flare, taper, pinch, or pull whole silhouettes while keeping fine runes and sharp edges intact. Direct 3D handle dragging and marquee box-selection work for both Elastic Lattice and SubD cages.
+- **Target Form Shield & Conform (`freiform.anschmiegen`):** Keeps vertices clear of the mannequin or any target body by a configurable **padding clearance** (e.g. `4 mm`) live while deforming, and conforms armor shells in one click while preserving outer wall thickness and surface relief.
+- **Clean Boolean Seams & Instant Entry:** Local boolean seam smoothing (`nahtGlaettenMm` / **Smooth seams**) removes sliver triangles along intersections watertight. Double-clicking any mesh opens modeling directly; selected CAD solids offer a one-click **Free deform** entry.
+
 ### New in 1.6 – Freeform & organic 3D modeling
 
 - **SubD Control Cages & Box Modeling:** Quad primitives (`freiform.grundform`: quad sphere, box, cylinder, torus, armor shell, skull blank) with exact Catmull-Clark subdivision (levels 0–4) and continuous **edge crease sharpness (0–100 %)** (`freiform.schaerfe`) for smooth transitions and crisp ridges. Includes extrude (`freiform.extrudieren`), inset (`freiform.innenversatz`), loop cut (`freiform.schleife`), edge bevel (`freiform.fase`), bridge/tunnel (`freiform.bruecke`), proportional editing plus bend/taper/twist (`freiform.verformen`).

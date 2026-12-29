@@ -324,6 +324,8 @@ export const PARAMETER: Record<string, z.ZodType> = {
     iterationen: z.number().int().min(0).max(8).optional(),
     symmetrieX: z.boolean().optional(),
     behalten: z.boolean().optional(),
+    mitGitter: z.boolean().optional(),
+    gitterAufloesung: z.tuple([z.number().int().min(2).max(6), z.number().int().min(2).max(6), z.number().int().min(2).max(6)]).optional(),
   }),
   "freiform.auswahl": z.strictObject({
     ziel: z.string().min(1).optional(),
@@ -424,11 +426,14 @@ export const PARAMETER: Record<string, z.ZodType> = {
     faktorEnde: positiv.optional(),
     potenz: positiv.optional(),
     bereich: z.strictObject({ min: Vec3, max: Vec3 }).optional(),
+    punkte: z.array(z.number().int().nonnegative()).optional(),
     symmetrieX: z.boolean().optional(),
+    hindernisse: z.array(z.string().min(1)).optional(),
+    schutzAbstandMm: z.number().finite().min(0).max(30).optional(),
   }),
   "freiform.pinsel": z.strictObject({
     ziel: z.string().min(1).optional(),
-    pinsel: z.enum(["ziehen", "haken", "auftragen", "falte", "abflachen", "aufblasen", "glaetten"]),
+    pinsel: z.enum(["ziehen", "haken", "auftragen", "falte", "abflachen", "kante", "aufblasen", "glaetten", "maskieren"]),
     bahn: z.array(Vec3).min(1).max(2000),
     spline: z.boolean().optional(),
     radius: positiv,
@@ -439,12 +444,15 @@ export const PARAMETER: Record<string, z.ZodType> = {
     aufOberflaecheProjizieren: z.boolean().optional(),
     symmetrieX: z.boolean().optional(),
     symmetrie: z.strictObject({ x: z.boolean(), y: z.boolean(), z: z.boolean(), mittenClipping: z.boolean().optional() }).optional(),
+    hindernisse: z.array(z.string().min(1)).optional(),
+    schutzAbstandMm: z.number().finite().min(0).max(30).optional(),
   }),
   "freiform.neuVernetzen": z.strictObject({
     ziel: z.string().min(1).optional(),
-    zielKantenLaengeMm: z.number().finite().min(0.5).max(30),
+    zielKantenLaengeMm: z.number().finite().min(0.5).max(30).optional(),
     iterationen: z.number().int().min(1).max(8).optional(),
     symmetrieX: z.boolean().optional(),
+    nurNaehte: z.boolean().optional(),
   }),
   "freiform.vereinfachen": z.strictObject({
     ziel: z.string().min(1).optional(),
@@ -456,6 +464,7 @@ export const PARAMETER: Record<string, z.ZodType> = {
     ziel: z.string().min(1).optional(),
     werkzeuge: z.array(z.string().min(1)).min(1).optional(),
     spielraumMm: z.number().finite().min(0).max(30).optional(),
+    nahtGlaettenMm: z.number().finite().min(0).max(30).optional(),
     werkzeugeBehalten: z.boolean().optional(),
   }),
   "freiform.verdicken": z.strictObject({
@@ -463,6 +472,32 @@ export const PARAMETER: Record<string, z.ZodType> = {
     wandMm: z.number().finite().min(0.8).max(30),
     richtung: z.enum(["aussen", "innen", "mitte"]).optional(),
     reparieren: z.boolean().optional(),
+  }),
+  "freiform.gitter": z.strictObject({
+    ziel: z.string().min(1).optional(),
+    aktion: z.enum(["anlegen", "ziehen", "backen", "zuruecksetzen"]).optional(),
+    aufloesung: z.tuple([z.number().int().min(2).max(6), z.number().int().min(2).max(6), z.number().int().min(2).max(6)]).optional(),
+    bereich: z.strictObject({ min: Vec3, max: Vec3 }).optional(),
+    punkte: z.array(z.number().int().nonnegative()).optional(),
+    filter: z.enum(["+x", "-x", "+y", "-y", "+z", "-z", "mitteX", "mitteY", "mitteZ"]).optional(),
+    treffer: Vec3.optional(),
+    versatz: Vec3.optional(),
+    skalierung: z.union([positiv, z.tuple([positiv, positiv, positiv])]).optional(),
+    weicherRadius: positiv.optional(),
+    kurve: z.enum(["glatt", "kugel", "scharf", "linear", "kuppel"]).optional(),
+    symmetrieX: z.boolean().optional(),
+    hindernisse: z.array(z.string().min(1)).optional(),
+    schutzAbstandMm: z.number().finite().min(0).max(30).optional(),
+  }),
+  "freiform.anschmiegen": z.strictObject({
+    ziel: z.string().min(1).optional(),
+    hindernisse: z.array(z.string().min(1)).min(1).optional(),
+    abstandMm: z.number().finite().min(0).max(30).optional(),
+    modus: z.enum(["schale", "schutz", "oberflaeche"]).optional(),
+    staerke: z.number().finite().min(0.05).max(1).optional(),
+    reichweiteMm: positiv.optional(),
+    glattStufen: z.number().int().min(0).max(40).optional(),
+    symmetrieX: z.boolean().optional(),
   }),
 };
 export function parameterAnmelden() {
@@ -664,6 +699,7 @@ export async function parameterAufloesen(p: Params<"befehl.ausfuehren">, kx: Fer
         const obj = { ...(v as Record<string, unknown>) };
         if (typeof obj.ziel === "string") obj.ziel = objektId(obj.ziel);
         if (Array.isArray(obj.werkzeuge)) obj.werkzeuge = (obj.werkzeuge as string[]).map((w) => objektId(w));
+        if (Array.isArray(obj.hindernisse)) obj.hindernisse = (obj.hindernisse as string[]).map((h) => objektId(h));
         parameter = obj;
       }
       break;

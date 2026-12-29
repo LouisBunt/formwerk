@@ -69,9 +69,11 @@ function weicherZugEinzeln(
   skal: Vec3 | undefined,
   auswahlSet: Set<number> | null,
   sym: SymmetrieAchsen,
+  ueberspringen: Set<number> | null = null,
 ): void {
   const n = Math.floor(orig.length / 3);
   for (let i = 0; i < n; i++) {
+    if (ueberspringen?.has(i)) continue;
     const o = i * 3;
     const ox = orig[o]!;
     const oy = orig[o + 1]!;
@@ -157,14 +159,54 @@ export function weicherZugAnwenden(
 
   weicherZugEinzeln(positionen, orig, zentrum, radius, kurve, opt.versatz, dreh, skal, auswahlSet, sym);
 
-  // Bei aktiver X-Symmetrie und Anker abseits von X = 0: exakt gespiegelte Verformung auf -X anwenden!
-  if (sym.x && Math.abs(zentrum[0]) > 1e-4) {
-    const spiegelZentrum: Vec3 = [-zentrum[0], zentrum[1], zentrum[2]];
-    const spiegelVersatz: Vec3 | undefined = opt.versatz ? [-opt.versatz[0], opt.versatz[1], opt.versatz[2]] : undefined;
-    const spiegelDreh = dreh
-      ? { achse: [-dreh.achse[0], dreh.achse[1], dreh.achse[2]] as Vec3, winkelRad: -dreh.winkelRad }
-      : undefined;
-    weicherZugEinzeln(positionen, orig, spiegelZentrum, radius, kurve, spiegelVersatz, spiegelDreh, skal, null, sym);
+  // Bei aktiver X-Symmetrie: gespiegelte Partnerpunkte (auch bei Mehrfachauswahl ohne Weichen Zug!) + Falloff auf -X
+  if (sym.x) {
+    let spiegelAuswahlSet: Set<number> | null = null;
+    if (auswahlSet && auswahlSet.size > 0) {
+      const n = Math.floor(orig.length / 3);
+      spiegelAuswahlSet = new Set<number>();
+      for (const vi of auswahlSet) {
+        const vx = orig[vi * 3]!;
+        if (Math.abs(vx) <= 1e-4) continue;
+        const tx = -vx;
+        const ty = orig[vi * 3 + 1]!;
+        const tz = orig[vi * 3 + 2]!;
+        let best = -1;
+        let bestD2 = 0.5 * 0.5;
+        for (let vj = 0; vj < n; vj++) {
+          if (auswahlSet.has(vj)) continue;
+          const dx = orig[vj * 3]! - tx;
+          const dy = orig[vj * 3 + 1]! - ty;
+          const dz = orig[vj * 3 + 2]! - tz;
+          const d2 = dx * dx + dy * dy + dz * dz;
+          if (d2 < bestD2) {
+            bestD2 = d2;
+            best = vj;
+          }
+        }
+        if (best >= 0) spiegelAuswahlSet.add(best);
+      }
+    }
+    if ((spiegelAuswahlSet && spiegelAuswahlSet.size > 0) || Math.abs(zentrum[0]) > 1e-4) {
+      const spiegelZentrum: Vec3 = [-zentrum[0], zentrum[1], zentrum[2]];
+      const spiegelVersatz: Vec3 | undefined = opt.versatz ? [-opt.versatz[0], opt.versatz[1], opt.versatz[2]] : undefined;
+      const spiegelDreh = dreh
+        ? { achse: [-dreh.achse[0], dreh.achse[1], dreh.achse[2]] as Vec3, winkelRad: -dreh.winkelRad }
+        : undefined;
+      weicherZugEinzeln(
+        positionen,
+        orig,
+        spiegelZentrum,
+        radius,
+        kurve,
+        spiegelVersatz,
+        spiegelDreh,
+        skal,
+        spiegelAuswahlSet && spiegelAuswahlSet.size > 0 ? spiegelAuswahlSet : null,
+        sym,
+        auswahlSet,
+      );
+    }
   }
 
   mittenClippingAnwenden(positionen, sym, 1e-5);

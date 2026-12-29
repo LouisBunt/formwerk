@@ -6,13 +6,13 @@
 import type { Vec3 } from "../kern2/protokoll.ts";
 
 export type SubdStufe = 0 | 1 | 2 | 3 | 4;
-export type FreiformModus = "kaefig" | "pinsel";
+export type FreiformModus = "kaefig" | "gitter" | "pinsel";
 export type ElementArt = "punkt" | "kante" | "flaeche";
 
 export const FALLOFF_KURVEN = ["glatt", "kugel", "scharf", "linear", "kuppel"] as const;
 export type FalloffKurve = (typeof FALLOFF_KURVEN)[number];
 
-export const PINSEL_ARTEN = ["ziehen", "haken", "auftragen", "falte", "abflachen", "aufblasen", "glaetten"] as const;
+export const PINSEL_ARTEN = ["ziehen", "haken", "auftragen", "falte", "abflachen", "kante", "aufblasen", "glaetten", "maskieren"] as const;
 export type PinselArt = (typeof PINSEL_ARTEN)[number];
 
 export const GRUNDFORM_ARTEN = ["quadkugel", "quader", "zylinder", "torus", "schale", "schaedel"] as const;
@@ -45,12 +45,25 @@ export interface KontrollKaefig {
   punktSchaerfe: [number, number][];
 }
 
+// Elastisches 3D-Verformungsgitter (Bernstein-FFD im Objekt-Lokalraum, JSON-serialisierbar)
+export interface VerformungsGitter {
+  // Gitterauflösung [nx, ny, nz], je 2..6
+  aufloesung: [number, number, number];
+  // Ruhe-Hüllquader im Objekt-Lokalraum
+  bereich: { min: Vec3; max: Vec3 };
+  // Flache [x0, y0, z0, ...] Koordinaten (3 * nx * ny * nz Werte)
+  punkte: number[];
+  // Gewählte Gitterpunkt-Indizes
+  auswahl?: number[];
+}
+
 export interface FreiformDaten {
   modus: FreiformModus;
   subdStufe: SubdStufe;
   symmetrie: SymmetrieAchsen;
   schwellenWinkel?: number;
   kaefig?: KontrollKaefig;
+  gitter?: VerformungsGitter;
   auswahl?: FreiformAuswahl;
 }
 

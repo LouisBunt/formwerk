@@ -32,6 +32,13 @@ Weitere Handbücher: [Plugins](../docs/plugins.md) und [Fernsteuerung: Terminal 
 | A · X (Skizze) | Bogen (a schaltet 3-Punkt / Mittelpunkt / tangential) · Trimmen (Schere, nur im Skizzenmodus) – siehe „Neu in 0.9 (Teil 1)“ |
 | Umschalt+M · B/C/O (Skizze) | Maß – in einer Skizze das Skizzenmaß, sonst das Körpermaß · im Skizzenmodus: Ecke runden / fasen, Kurvenversatz – siehe „Neu in 0.9 (Teil 2)“ |
 
+### Neu in 1.7 – Skulptierungs- & Freiverformungs-Werkstatt
+
+- **60-FPS Live-Verformung & neue Rüstungs-Pinsel:** Pinselstriche verformen das 3D-Netz direkt live während des Ziehens (inkl. **Ziehen** und **Schlangenhaken** frei über die Silhouette hinaus ins Leere). Neu dazu: **Kanten-Schliff** (`kante`, scharfe Rüstungsgrate mit flachen Flanken; mit `Strg` V-Fugen) und **Schützen** (`maskieren`, friert fertige Details ein) sowie Radius-Anpassung per `Alt + Mausrad` und `[` / `]`.
+- **Gummi-Gitter (3D-Verformungsgitter, `freiform.gitter`):** Umhüllt beliebige hochdetaillierte Netze (STL/OBJ/FBX/CAD) mit einem elastischen `2×2×2` bis `5×5×5` Kontrollgitter – ganze Teile weiten, verjüngen, einziehen oder frei ziehen, während feine Runen und Kanten 100 % scharf bleiben. Direktes 3D-Greifen, Ziehen und Rechteck-Wählen für Gummi-Gitter und Kontrollkäfig.
+- **Formkern, Körper-Schutzschild & „An Form anschmiegen“ (`freiform.anschmiegen`):** Hält Teile beim Verformen live auf einstellbarem **Polster-Abstand** (z. B. `4 mm`) von der Gliederpuppe oder einem Formkern frei und passt Rüstungsschalen per 1-Klick-Anschmiegen elastisch an die Körperform an – Wandstärke und äußeres Relief bleiben erhalten.
+- **Saubere Nähte & 1-Klick-Einstieg:** Lokale Boolesch-Nahtglättung (`nahtGlaettenMm` / Knopf **Nähte glätten**) beseitigt Splitterdreiecke an Schnittnähten wasserdicht. Doppelklick auf jedes STL-/Freiform-Teil startet direkt das Modellieren; für CAD-Körper reicht ein Klick auf **Frei verformen**.
+
 ### Neu in 1.6 – Freiform & organisches 3D-Modellieren
 
 - **Käfig formen (SubD):** Reine Quad-Grundformen (`freiform.grundform`: Quad-Kugel, Quader, Zylinder, Torus, Rüstungs-Schale, Schädel-Rohling) mit exakter Catmull-Clark-Glättung (Stufe 0–4) und stufenloser **Kantenschärfe (0–100 %)** (`freiform.schaerfe`) für weiche Übergänge und scharfe Grate. Enthält Herausziehen (`freiform.extrudieren`), Innenrand (`freiform.innenversatz`), Schleifenschnitt (`freiform.schleife`), Kante abschrägen (`freiform.fase`), Brücke/Durchbruch (`freiform.bruecke`), Weichen Zug sowie Biegen, Verjüngen und Verdrehen (`freiform.verformen`).

@@ -8,8 +8,9 @@ What is already in a version is listed in the [CHANGELOG](CHANGELOG.md).
 - Direct modeling on real solids (OpenCascade): extrude, revolve, loft, sweep, split, draft, ribs, 3D ISO threads,
   variable fillets, asymmetric/angle chamfers, direct face editing & healing, splines/3D helix/cylindrical wrap, sheet
   metal flanges & 1:1 flat-pattern DXF/SVG unfold, shell, booleans, sketches with constraints and global parameters (`fx`).
-- Freeform & organic 3D modeling: Catmull-Clark SubD cages with edge creases, 6 BVH sculpting brushes, isotropic
-  remeshing, QEM decimation and watertight CAD ↔ Freeform booleans.
+- Freeform & organic 3D modeling: Catmull-Clark SubD cages with edge creases, elastic 3D FFD lattices, 60-FPS live BVH
+  sculpting brushes (including Bevel Edge & Freeze mask), target-form conforming with padding shield, isotropic
+  remeshing, seam smoothing, QEM decimation and watertight CAD ↔ Freeform booleans.
 - Assemblies: linked components and instances, DIN/ISO & mechanical standard parts, kinematic joints, motion links and
   exploded views.
 - Technical 2D drawings (vector PDF, SVG, DXF with 4 views, hatched section `A–A`, `Detail Z`, BOM balloons and ISO

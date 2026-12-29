@@ -786,10 +786,11 @@ The full set of mechanical CAD commands is available via `befehl.ausfuehren` / `
 - **Reporting security vulnerabilities:** [SECURITY.md](../SECURITY.md).
 
 
-## Freeform & Organic 3D Modeling (v1.6)
+## Freeform & Organic 3D Modeling (v1.6–v1.7)
 
-Formwerk 1.6 adds 17 deterministic, single-undo `freiform.*` commands (all scriptable via `befehl.ausfuehren` and `stapel.ausfuehren` with `$id` aliases, plus MCP help topic `freiform`):
+Formwerk 1.7 provides 19 deterministic, single-undo `freiform.*` commands (all scriptable via `befehl.ausfuehren` and `stapel.ausfuehren` with `$id` aliases, plus MCP help topic `freiform`):
 
 - **SubD Control Cages & Box-Modeling**: `freiform.grundform` (`quadkugel`, `quader`, `zylinder`, `torus`, `schale`, `schaedel`), `freiform.auswahl`, `freiform.extrudieren`, `freiform.innenversatz`, `freiform.schleife`, `freiform.fase`, `freiform.bruecke`, `freiform.loeschen`, `freiform.schaerfe` (semi-sharp creases `0..1`), `freiform.unterteilen` (Catmull-Clark levels `0..4` or bake), `freiform.verformen` (proportional editing + `biegen`, `verjuengen`, `verdrehen`).
-- **Real-time Sculpting & Remeshing**: `freiform.pinsel` (`ziehen`, `haken`, `auftragen`, `falte`, `abflachen`, `aufblasen`, `glaetten` along `bahn: [[x,y,z], ...]` with optional Catmull-Rom `spline: true`, live X/Y/Z symmetry, and Live-mode cursor animation), `freiform.neuVernetzen` (isotropic watertight remesh), `freiform.vereinfachen` (QEM decimation).
-- **CAD ↔ Freeform Bridge**: `freiform.ausKoerper` (tessellates & remeshes any CAD body), `freiform.boolesch` (`vereinen`, `abziehen`, `schnitt` across freeform & CAD bodies via `manifold-3d`, including `spielraumMm` clearance cutout mode), `freiform.verdicken`.
+- **Elastic 3D Lattice & Target-Form Conforming (v1.7)**: `freiform.gitter` (`2×2×2`–`5×5×5` Bernstein FFD deformation lattices with `anlegen`, `ziehen`, `zuruecksetzen`, `backen`, layer filters, symmetry and collision padding), `freiform.anschmiegen` (`schale`, `schutz`, `oberflaeche` with configurable `abstandMm` padding clearance).
+- **Real-time Sculpting & Remeshing**: `freiform.pinsel` (`ziehen`, `haken`, `auftragen`, `falte`, `abflachen`, `kante`, `aufblasen`, `glaetten`, `maskieren` along `bahn: [[x,y,z], ...]` with optional Catmull-Rom `spline: true`, live X/Y/Z symmetry, collision shield and Live-mode cursor animation), `freiform.neuVernetzen` (isotropic watertight remesh + local `nurNaehte` seam cleanup), `freiform.vereinfachen` (QEM decimation).
+- **CAD ↔ Freeform Bridge**: `freiform.ausKoerper` (tessellates & remeshes any CAD body, optionally with `mitGitter: true` in one undo step), `freiform.boolesch` (`vereinen`, `abziehen`, `schnitt` across freeform & CAD bodies via `manifold-3d`, including `spielraumMm` clearance cutout mode and `nahtGlaettenMm` seam smoothing), `freiform.verdicken`.

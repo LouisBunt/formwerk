@@ -2676,13 +2676,15 @@ export class Ansicht2 {
       const geo = m.geometry as (THREE.BufferGeometry & { boundsTree?: unknown }) | undefined;
       if (geo?.userData.geteilt) {
         // 1.1: gemeinsame Puffer gehören dem GeteiltesNetz (geteiltesFreigeben): Kantenlinien bleiben ganz, vom Körper-
-        // Netz geht nur der eigene Farbpuffer
+        // Netz geht nur der eigene Farbpuffer (und bei livePuffer die eigenen dynamischen Punkt-/Normalenpuffer)
         if (!(geo instanceof LineSegmentsGeometry)) {
           geo.boundsTree = undefined;
-          geo.deleteAttribute("position");
-          geo.deleteAttribute("normal");
+          if (!geo.userData.livePuffer) {
+            geo.deleteAttribute("position");
+            geo.deleteAttribute("normal");
+          }
           geo.setIndex(null); // auch der grobe Index gehört dem GeteiltesNetz
-          geo.dispose(); // der eigene Farbpuffer (die grobe Stufe teilt ihn mit dem Netz des Körpers)
+          geo.dispose(); // der eigene Farbpuffer (und ggf. die dynamischen Live-Puffer)
         }
       } else {
         if (geo?.boundsTree) geo.disposeBoundsTree();
@@ -2699,6 +2701,62 @@ export class Ansicht2 {
 
   freiformOverlaySetzen(daten: FreiformOverlayDaten | null) {
     this.freiformOverlay.aktualisieren(daten, this.farben);
+  }
+
+  // 1.7: 60-FPS-Live-Aktualisierung eines Netzes während Pinsel-/Gitter-Zug ohne Szenen-Neubau oder Shared-Puffer-Mutation
+  netzLiveAktualisieren(id: string, positionen: Float32Array, normalen: Float32Array) {
+    const d = this.objekte.get(id);
+    if (d?.art !== "koerper") return;
+    const g = d.mesh.geometry;
+    const bisherPos = g.getAttribute("position") as THREE.BufferAttribute | undefined;
+    if (!bisherPos || bisherPos.array.length !== positionen.length) return;
+
+    if (!g.userData.livePuffer) {
+      const dynPos = new THREE.BufferAttribute(new Float32Array(positionen), 3);
+      dynPos.setUsage(THREE.DynamicDrawUsage);
+      const dynNorm = new THREE.BufferAttribute(new Float32Array(normalen), 3);
+      dynNorm.setUsage(THREE.DynamicDrawUsage);
+      g.setAttribute("position", dynPos);
+      g.setAttribute("normal", dynNorm);
+      // Hüllkugel großzügig erweitern, damit herausgezogene Hörner/Zacken während des Zugs nie weggeclippt werden
+      if (g.boundingSphere) {
+        const k = g.boundingSphere.clone();
+        k.radius = Math.max(k.radius * 2.5, k.radius + 250);
+        g.boundingSphere = k;
+      }
+      g.userData.livePuffer = true;
+      d.kanten.visible = false;
+      return;
+    }
+
+    const posAttr = g.getAttribute("position") as THREE.BufferAttribute;
+    const normAttr = g.getAttribute("normal") as THREE.BufferAttribute;
+    (posAttr.array as Float32Array).set(positionen);
+    (normAttr.array as Float32Array).set(normalen);
+    posAttr.needsUpdate = true;
+    normAttr.needsUpdate = true;
+  }
+
+  // Stellt nach Abbruch eines Live-Zugs die geteilten Puffer sauber und GPU-leckfrei wieder her
+  netzLiveZuruecksetzen(id: string) {
+    const d = this.objekte.get(id);
+    if (d?.art !== "koerper") return;
+    const g = d.mesh.geometry;
+    if (!g.userData.livePuffer) return;
+    const altPos = g.getAttribute("position");
+    const altNorm = g.getAttribute("normal");
+    if (altPos || altNorm) {
+      this.friedhofDazu(
+        { ...(altPos && { position: altPos }), ...(altNorm && { normal: altNorm }) },
+        null,
+        g.boundingSphere,
+      );
+    }
+    g.setAttribute("position", d.geteilt.traeger.getAttribute("position"));
+    g.setAttribute("normal", d.geteilt.traeger.getAttribute("normal"));
+    g.boundingSphere = d.geteilt.traeger.boundingSphere;
+    g.userData.livePuffer = false;
+    d.kanten.visible = d.kantenDa;
   }
 
   beenden() {

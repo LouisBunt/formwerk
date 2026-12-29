@@ -777,12 +777,19 @@ export const FreiformAuswahlSchema = z.object({
   elemente: z.array(z.number().int().nonnegative()),
   kantenPaare: z.array(z.tuple([z.number().int().nonnegative(), z.number().int().nonnegative()])).optional(),
 });
+export const FreiformGitter = z.object({
+  aufloesung: z.tuple([z.number().int().min(2).max(6), z.number().int().min(2).max(6), z.number().int().min(2).max(6)]),
+  bereich: z.object({ min: Vec3, max: Vec3 }),
+  punkte: z.array(zahl).refine((p) => p.length >= 24 && p.length % 3 === 0, { message: tr("Positionen müssen 3er-Tripel sein") }),
+  auswahl: z.array(z.number().int().nonnegative()).optional(),
+});
 export const Freiform = z.object({
-  modus: z.enum(["kaefig", "pinsel"]),
+  modus: z.enum(["kaefig", "gitter", "pinsel"]),
   subdStufe: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3), z.literal(4)]),
   symmetrie: FreiformSymmetrie,
   schwellenWinkel: zahl.min(0).max(180).optional(),
   kaefig: FreiformKaefig.optional(),
+  gitter: FreiformGitter.optional(),
   auswahl: FreiformAuswahlSchema.optional(),
 });
 

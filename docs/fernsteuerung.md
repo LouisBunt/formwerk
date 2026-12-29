@@ -788,10 +788,11 @@ erweitert wird nichts.
 - **Plugins:** [plugins.md](plugins.md).
 - **Sicherheitslücken melden:** [SECURITY.md](../SECURITY.md).
 
-## Freiform & organisches 3D-Modellieren (seit 1.6)
+## Freiform & organisches 3D-Modellieren (seit 1.6 / 1.7)
 
-Formwerk 1.6 ergänzt 17 deterministische `freiform.*`-Befehle mit genau einem Rückgängig-Schritt (skriptbar über `befehl.ausfuehren` und `stapel.ausfuehren` mit `$id`-Verweisen sowie MCP-Hilfethema `freiform`):
+Formwerk 1.7 bietet 19 deterministische `freiform.*`-Befehle mit genau einem Rückgängig-Schritt (skriptbar über `befehl.ausfuehren` und `stapel.ausfuehren` mit `$id`-Verweisen sowie MCP-Hilfethema `freiform`):
 
 - **SubD-Käfige & Box-Modeling:** `freiform.grundform` (`quadkugel`, `quader`, `zylinder`, `torus`, `schale`, `schaedel`), `freiform.auswahl`, `freiform.extrudieren`, `freiform.innenversatz`, `freiform.schleife`, `freiform.fase`, `freiform.bruecke`, `freiform.loeschen`, `freiform.schaerfe` (Kantenschärfe `0..1`), `freiform.unterteilen` (Catmull-Clark-Stufen `0..4` oder Einbacken), `freiform.verformen` (Weicher Zug sowie `biegen`, `verjuengen`, `verdrehen`).
-- **Echtzeit-Sculpting & Neuvernetzen:** `freiform.pinsel` (`ziehen`, `haken`, `auftragen`, `falte`, `abflachen`, `aufblasen`, `glaetten` entlang `bahn: [[x,y,z], ...]` mit optionalem Catmull-Rom-`spline: true`, Live-X/Y/Z-Symmetrie und Live-Modus-Pinselbahn), `freiform.neuVernetzen` (wasserdichtes isotropes Neuvernetzen), `freiform.vereinfachen` (QEM-Vereinfachung).
-- **Brücke CAD ↔ Freiform:** `freiform.ausKoerper` (wandelt jeden CAD-Körper in ein gleichmäßiges Freiform-Netz um), `freiform.boolesch` (`vereinen`, `abziehen`, `schnitt` zwischen Freiform- und CAD-Körpern inkl. `spielraumMm`-Freischnitt), `freiform.verdicken`.
+- **Gummi-Gitter & Anschmiegen (1.7):** `freiform.gitter` (`2×2×2`–`5×5×5`-Bernstein-Verformungsgitter mit `anlegen`, `ziehen`, `zuruecksetzen`, `backen`, Schichtfiltern, Symmetrie und Polster-Schutzschild), `freiform.anschmiegen` (`schale`, `schutz`, `oberflaeche` mit einstellbarem `abstandMm`-Polsterabstand).
+- **Echtzeit-Sculpting & Neuvernetzen:** `freiform.pinsel` (`ziehen`, `haken`, `auftragen`, `falte`, `abflachen`, `kante`, `aufblasen`, `glaetten`, `maskieren` entlang `bahn: [[x,y,z], ...]` mit optionalem Catmull-Rom-`spline: true`, Live-X/Y/Z-Symmetrie, Schutzschild und Live-Modus-Pinselbahn), `freiform.neuVernetzen` (wasserdichtes isotropes Neuvernetzen + lokale `nurNaehte`-Nahtglättung), `freiform.vereinfachen` (QEM-Vereinfachung).
+- **Brücke CAD ↔ Freiform:** `freiform.ausKoerper` (wandelt jeden CAD-Körper in ein gleichmäßiges Freiform-Netz um, optional mit `mitGitter: true` in einem Undo-Schritt), `freiform.boolesch` (`vereinen`, `abziehen`, `schnitt` zwischen Freiform- und CAD-Körpern inkl. `spielraumMm`-Freischnitt und `nahtGlaettenMm`-Nahtglättung), `freiform.verdicken`.

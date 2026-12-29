@@ -23,6 +23,8 @@ export interface PinselOptionen {
   spline?: boolean; // Catmull-Rom-Glättung der Bahn-Stützpunkte
   abstandFaktor?: number; // Tupfer-Abstand als Anteil des Radius (Standard 0.25)
   aufOberflaecheProjizieren?: boolean; // Standard true (außer ziehen/haken ab Punkt 1)
+  maske?: Float32Array; // 0 = frei, 1 = geschützt/eingefroren je Eckpunkt
+  klemmen?: (positionen: Float32Array, geaendert?: ArrayLike<number>, anzahl?: number) => void; // Live-Körper-Schutzschild
 }
 
 export interface ZiehenAnker {
@@ -140,7 +142,10 @@ function tupferDeltasBerechnen(
     const rz = vz - mitte[2];
     const d = Math.hypot(rx, ry, rz);
     let w = falloffGewicht(d, radius, kurve);
-    if (w <= 0) continue;
+    if (opt.maske && opt.pinsel !== "maskieren") {
+      w *= 1 - Math.max(0, Math.min(1, opt.maske[v] ?? 0));
+    }
+    if (w <= 1e-6) continue;
 
     // Flächennormalen-Gewichtung (verhindert Durchdrücken dünner Schalen-Rückseiten)
     if (normGewicht > 0 && opt.pinsel !== "glaetten" && opt.pinsel !== "haken") {
@@ -174,6 +179,36 @@ function tupferDeltasBerechnen(
         const k = Math.min(1, w * absS * 0.85);
         const shift = -distEbene * k;
         addDelta(v, enx * shift, eny * shift, enz * shift);
+        break;
+      }
+      case "kante": {
+        // Kanten-Schliff (Trim-Pinch): schmiedet scharfe Rüstungsgrate mit zwei sauberen Flanken
+        // (bei s < 0 / Strg: scharfe V-Fuge für Plattenstöße und Runenrinnen)
+        const bDotN = bewegung[0] * enx + bewegung[1] * eny + bewegung[2] * enz;
+        let tx = bewegung[0] - bDotN * enx;
+        let ty = bewegung[1] - bDotN * eny;
+        let tz = bewegung[2] - bDotN * enz;
+        const tLen = Math.hypot(tx, ty, tz);
+        const istHoehe = (vx - epx) * enx + (vy - epy) * eny + (vz - epz) * enz;
+        if (tLen < 1e-5) {
+          // Ohne Bewegungsrichtung: definierter ebener Planschliff
+          const zielHoehe = s * radius * 0.08;
+          const shift = (zielHoehe - istHoehe) * Math.min(1, w * absS * 0.9);
+          addDelta(v, enx * shift, eny * shift, enz * shift);
+          break;
+        }
+        tx /= tLen;
+        ty /= tLen;
+        tz /= tLen;
+        // Seitliche Achse q = en × t senkrecht zur Gratlinie
+        const qx = eny * tz - enz * ty;
+        const qy = enz * tx - enx * tz;
+        const qz = enx * ty - eny * tx;
+        const seitlich = rx * qx + ry * qy + rz * qz;
+        const zielHoehe = s * (radius * 0.14 - Math.abs(seitlich) * 0.38);
+        const shiftN = (zielHoehe - istHoehe) * Math.min(1, w * absS * 0.85);
+        const pinchQ = -seitlich * 0.2 * absS * w;
+        addDelta(v, enx * shiftN + qx * pinchQ, eny * shiftN + qy * pinchQ, enz * shiftN + qz * pinchQ);
         break;
       }
       case "falte": {
@@ -254,6 +289,34 @@ export function pinselTupfer(
 ): number {
   const sym = opt.symmetrie ?? STANDARD_SYMMETRIE;
   const vorzeichen = symmetrieVorzeichen(sym, mitte);
+
+  // Schutzmaske malen/löschen (friert Details ein, ohne Geometrie zu verschieben)
+  if (opt.pinsel === "maskieren") {
+    const maske = opt.maske;
+    if (!maske) return 0;
+    const radius = Math.max(0.1, opt.radius);
+    const kurve = opt.kurve ?? "glatt";
+    const s = Math.max(-1, Math.min(1, opt.staerke));
+    if (Math.abs(s) < 1e-6) return 0;
+    const pos = sculpt.positionen;
+    const gesehen = new Set<number>();
+    for (const [sx, sy, sz] of vorzeichen) {
+      const m: Vec3 = [mitte[0] * sx, mitte[1] * sy, mitte[2] * sz];
+      const treffer = sculpt.kugelAbfrage(m, radius);
+      for (let i = 0; i < treffer.anzahl; i++) {
+        const v = treffer.punkte[i]!;
+        if (gesehen.has(v)) continue;
+        const o = v * 3;
+        const d = Math.hypot(pos[o]! - m[0], pos[o + 1]! - m[1], pos[o + 2]! - m[2]);
+        const w = falloffGewicht(d, radius, kurve);
+        if (w <= 0) continue;
+        gesehen.add(v);
+        maske[v] = Math.max(0, Math.min(1, (maske[v] ?? 0) + s * w * 0.6));
+      }
+    }
+    return gesehen.size;
+  }
+
   const deltas = new Map<number, [number, number, number]>();
   const alleKnoten = new Set<number>();
   const alleGeaendert: number[] = [];
@@ -279,6 +342,7 @@ export function pinselTupfer(
     pos[o + 2] = sym.z && clip && Math.abs(oz) < 1e-4 ? 0 : oz + dz;
   }
 
+  opt.klemmen?.(pos, alleGeaendert, alleGeaendert.length);
   sculpt.lokalAktualisieren(alleGeaendert, alleGeaendert.length, alleKnoten);
   return alleGeaendert.length;
 }
@@ -309,8 +373,11 @@ export function pinselZiehenStart(
       if (gesehen.has(v)) continue;
       const o = v * 3;
       const d = Math.hypot(pos[o]! - m[0], pos[o + 1]! - m[1], pos[o + 2]! - m[2]);
-      const w = falloffGewicht(d, radius, kurve);
-      if (w <= 0) continue;
+      let w = falloffGewicht(d, radius, kurve);
+      if (opt.maske) {
+        w *= 1 - Math.max(0, Math.min(1, opt.maske[v] ?? 0));
+      }
+      if (w <= 1e-6) continue;
       gesehen.add(v);
       punkteListe.push(v);
       gewichteListe.push(w);
@@ -357,6 +424,7 @@ export function pinselZiehenBewegen(
     pos[o + 1] = sym.y && clip && Math.abs(by) < 1e-4 ? 0 : by + gesamtVersatz[1] * sy * w;
     pos[o + 2] = sym.z && clip && Math.abs(bz) < 1e-4 ? 0 : bz + gesamtVersatz[2] * sz * w;
   }
+  opt.klemmen?.(pos, anker.punkte, n);
   sculpt.lokalAktualisieren(anker.punkte, n, anker.beruehrteKnoten);
 }
 
@@ -445,7 +513,18 @@ export function pinselBahnAnwenden(
   let gesamtGeaendert = 0;
 
   let vorher = projizieren ? (sculpt.naechsterPunkt(punkte[0]!)?.punkt ?? punkte[0]!) : punkte[0]!;
-  if (punkte.length === 1) {
+  let tupfer = 0;
+  if (opt.pinsel !== "haken") {
+    const initBew: Vec3 =
+      punkte.length > 1
+        ? [punkte[1]![0] - punkte[0]![0], punkte[1]![1] - punkte[0]![1], punkte[1]![2] - punkte[0]![2]]
+        : [0, 0, 0];
+    gesamtGeaendert += pinselTupfer(sculpt, vorher, initBew, opt);
+    tupfer++;
+    if (punkte.length === 1) {
+      return { netz: sculpt.alsNetzDaten(), tupfer, geaendertePunkte: gesamtGeaendert };
+    }
+  } else if (punkte.length === 1) {
     gesamtGeaendert += pinselTupfer(sculpt, vorher, [0, 0, 0], opt);
     return { netz: sculpt.alsNetzDaten(), tupfer: 1, geaendertePunkte: gesamtGeaendert };
   }
@@ -455,8 +534,9 @@ export function pinselBahnAnwenden(
     const ort = projizieren ? (sculpt.naechsterPunkt(roh)?.punkt ?? roh) : roh;
     const bew: Vec3 = [ort[0] - vorher[0], ort[1] - vorher[1], ort[2] - vorher[2]];
     gesamtGeaendert += pinselTupfer(sculpt, opt.pinsel === "haken" ? vorher : ort, bew, opt);
+    tupfer++;
     vorher = ort;
   }
 
-  return { netz: sculpt.alsNetzDaten(), tupfer: Math.max(1, punkte.length - 1), geaendertePunkte: gesamtGeaendert };
+  return { netz: sculpt.alsNetzDaten(), tupfer: Math.max(1, tupfer), geaendertePunkte: gesamtGeaendert };
 }

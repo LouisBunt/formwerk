@@ -1,6 +1,7 @@
 // Adjazenz-/Half-Edge-Topologie, Validierung, Symmetrie und Grund-Triangulierung für Kontrollkäfige.
 
 import type { NetzDaten } from "../szene/szene.ts";
+import { gitterKlonen } from "./gitter.ts";
 import {
   type FreiformDaten,
   type KaefigPruefung,
@@ -26,6 +27,7 @@ export function freiformKlonen(f: FreiformDaten): FreiformDaten {
     symmetrie: { ...f.symmetrie },
     ...(f.schwellenWinkel !== undefined && { schwellenWinkel: f.schwellenWinkel }),
     ...(f.kaefig && { kaefig: kaefigKlonen(f.kaefig) }),
+    ...(f.gitter && { gitter: gitterKlonen(f.gitter) }),
     ...(f.auswahl && {
       auswahl: {
         art: f.auswahl.art,

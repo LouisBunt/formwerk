@@ -17,11 +17,23 @@ import { EINS } from "../werkzeuge/mathe.ts";
 import { pruefen } from "../netz/netz.ts";
 import { tr } from "../sprache/sprache.ts";
 import { kaefigAuswaehlen, type RichtungAngabe } from "./auswahl.ts";
+import { anFormAnschmiegen, hindernisFeldBauen } from "./anschmiegen.ts";
 import { freiformBooleschRechnen, freiformVerdickenRechnen, koerperZuFreiformNetz, type FormTeil } from "./bruecke.ts";
+import {
+  gitterAnlegen,
+  gitterAuswerten,
+  gitterBasisHolen,
+  gitterBasisLeeren,
+  gitterBasisSetzen,
+  gitterRuhePunkte,
+  gitterVerformen,
+  type GitterFilter,
+} from "./gitter.ts";
 import { grundformErzeugen } from "./grundformen.ts";
 import { freiformKlonen, kaefigKlonen, topologieBauen } from "./kaefig.ts";
 import { pinselBahnAnwenden } from "./pinsel.ts";
-import { neuVernetzen, vereinfachen } from "./remesh.ts";
+import { freiformMaske } from "./modus.ts";
+import { nahtAufbereiten, neuVernetzen, vereinfachen } from "./remesh.ts";
 import { kaefigZuSubdNetz } from "./subd.ts";
 import {
   FALLOFF_KURVEN,
@@ -63,9 +75,35 @@ export const FREIFORM_BEFEHL_IDS = [
   "freiform.vereinfachen",
   "freiform.boolesch",
   "freiform.verdicken",
+  "freiform.gitter",
+  "freiform.anschmiegen",
 ] as const;
 
 type NetzSzObjekt = Extract<SzObjekt, { art: "netz" }>;
+
+function hindernisseAufloesen(z: Zustand, zielId: string, explizit?: readonly string[]): FormTeil[] {
+  const sammeln = (ids: readonly string[]): FormTeil[] => {
+    const aus: FormTeil[] = [];
+    for (const id of ids) {
+      if (id === zielId) continue;
+      const o = z.szene.objekte.get(id);
+      if (o && (o.art === "koerper" || o.art === "netz")) aus.push(o);
+    }
+    return aus;
+  };
+  if (explizit && explizit.length > 0) return sammeln(explizit);
+  const ausAuswahl = sammeln(z.auswahl.objekte);
+  if (ausAuswahl.length > 0) return ausAuswahl;
+  // Automatischer Rückfall: sichtbare Gliederpuppen-Teile (cosplay--figur) in der Szene erkennen
+  const puppe: FormTeil[] = [];
+  for (const o of z.szene.objekte.values()) {
+    if (o.id === zielId || !o.sichtbar) continue;
+    if ((o.art === "koerper" || o.art === "netz") && o.erzeuger?.art === "cosplay--figur") {
+      puppe.push(o);
+    }
+  }
+  return puppe;
+}
 
 function zielNetzHolen(z: Zustand, zielId?: string): NetzSzObjekt {
   const id = zielId ?? z.auswahl.objekte[0];
@@ -355,13 +393,23 @@ export function freiformBefehleAnmelden(): void {
         behalten = Boolean(w.behalten);
       }
 
+      const mitGitter = Boolean(p.mitGitter);
+      const gitterAufloesung = Array.isArray(p.gitterAufloesung) && p.gitterAufloesung.length === 3
+        ? ([Number(p.gitterAufloesung[0]), Number(p.gitterAufloesung[1]), Number(p.gitterAufloesung[2])] as [number, number, number])
+        : undefined;
+
       const res = await koerperZuFreiformNetz(ctx.kern, o, {
         zielKantenLaengeMm: kante > 0 ? kante : undefined,
         iterationen,
         symmetrie: { ...STANDARD_SYMMETRIE, x: symmetrieX },
+        mitGitter,
+        gitterAufloesung,
         signal: ctx.signal,
       });
       const neuId = behalten ? neueId("ff") : o.id;
+      if (res.freiform.gitter) {
+        gitterBasisSetzen(neuId, res.netz.positionen, res.freiform.gitter);
+      }
       const neuObj: NetzSzObjekt = {
         id: neuId,
         name: behalten ? tr`${o.name} (Freiform)` : o.name,
@@ -865,13 +913,15 @@ export function freiformBefehleAnmelden(): void {
         : new Float32Array(o.netz.positionen);
 
       const auswahlPunkte =
-        ff.kaefig && ff.auswahl?.art === "punkt" && ff.auswahl.elemente.length > 0
-          ? ff.auswahl.elemente
-          : undefined;
+        Array.isArray(p.punkte) && p.punkte.length > 0
+          ? (p.punkte as number[]).map((x) => Math.trunc(Number(x)))
+          : ff.kaefig && ff.auswahl?.art === "punkt" && ff.auswahl.elemente.length > 0
+            ? ff.auswahl.elemente
+            : undefined;
 
       if (art === "weicherZug") {
         weicherZugAnwenden(zielPos, {
-          anker: (p.anker as Vec3 | undefined) ?? [0, 0, 0],
+          anker: (p.anker as Vec3 | undefined) ?? (auswahlPunkte ? undefined : [0, 0, 0]),
           auswahlPunkte,
           versatz: (p.versatz as Vec3 | undefined) ?? [0, 0, 10],
           drehung: p.drehung as { achse: "x" | "y" | "z" | Vec3; winkelGrad: number } | undefined,
@@ -898,6 +948,25 @@ export function freiformBefehleAnmelden(): void {
       const netzNeu = ff.kaefig
         ? kaefigZuSubdNetz(ff.kaefig, ff.subdStufe)
         : { positionen: zielPos as Float32Array, indizes: o.netz.indizes };
+      const hindernisIds = Array.isArray(p.hindernisse) ? (p.hindernisse as string[]) : undefined;
+      if (hindernisIds && hindernisIds.length > 0) {
+        const hindernisse = hindernisseAufloesen(z, o.id, hindernisIds);
+        if (hindernisse.length > 0) {
+          const feld = await hindernisFeldBauen(ctx.kern, o.platzierung, hindernisse);
+          const pad = typeof p.schutzAbstandMm === "number" ? Math.max(0, p.schutzAbstandMm) : 4;
+          feld.punkteFreihaltenLokal(netzNeu.positionen, pad);
+          if (ff.kaefig) {
+            const kPos = new Float32Array(ff.kaefig.positionen);
+            feld.punkteFreihaltenLokal(kPos, pad);
+            ff.kaefig.positionen = Array.from(kPos);
+          }
+        }
+      }
+      if (ff.gitter) {
+        const gNeu = gitterAnlegen(netzNeu.positionen, ff.gitter.aufloesung);
+        gitterBasisSetzen(o.id, netzNeu.positionen, gNeu);
+        ff.gitter = gNeu;
+      }
       ctx.uebernehmen(tr("Freiform verformen"), mitFreiformAktualisiert(z, o, ff, netzNeu));
     },
   });
@@ -965,6 +1034,20 @@ export function freiformBefehleAnmelden(): void {
         }
       }
 
+      const hindernisIds = Array.isArray(p.hindernisse) ? (p.hindernisse as string[]) : undefined;
+      const schutzAbstandMm = typeof p.schutzAbstandMm === "number" ? Math.max(0, p.schutzAbstandMm) : 4;
+      const hindernisse = hindernisIds && hindernisIds.length > 0 ? hindernisseAufloesen(z, o.id, hindernisIds) : [];
+      const feld = hindernisse.length > 0 ? await hindernisFeldBauen(ctx.kern, o.platzierung, hindernisse) : null;
+      const punktAnzahl = Math.floor(o.netz.positionen.length / 3);
+      const sitzungsMaske =
+        p.maske instanceof Float32Array && p.maske.length === punktAnzahl
+          ? p.maske
+          : ctx.quelle !== "fern" &&
+              freiformMaske.peek()?.objektId === o.id &&
+              freiformMaske.peek()?.werte.length === punktAnzahl
+            ? freiformMaske.peek()!.werte
+            : undefined;
+
       const res = pinselBahnAnwenden(o.netz, bahn, {
         pinsel,
         radius,
@@ -975,6 +1058,12 @@ export function freiformBefehleAnmelden(): void {
         spline: Boolean(p.spline),
         abstandFaktor: typeof p.abstandFaktor === "number" ? p.abstandFaktor : undefined,
         aufOberflaecheProjizieren: p.aufOberflaecheProjizieren !== undefined ? Boolean(p.aufOberflaecheProjizieren) : undefined,
+        ...(sitzungsMaske && { maske: sitzungsMaske }),
+        ...(feld && {
+          klemmen: (pos, idx, anz) => {
+            feld.punkteFreihaltenLokal(pos, schutzAbstandMm, idx, anz);
+          },
+        }),
       });
 
       const ffNeu: FreiformDaten = {
@@ -1004,6 +1093,7 @@ export function freiformBefehleAnmelden(): void {
 
       let kante = typeof p.zielKantenLaengeMm === "number" ? p.zielKantenLaengeMm : 4;
       let iterationen = typeof p.iterationen === "number" ? p.iterationen : 4;
+      const nurNaehte = Boolean(p.nurNaehte);
       const sym = {
         ...STANDARD_SYMMETRIE,
         x: p.symmetrieX !== undefined ? Boolean(p.symmetrieX) : (o.freiform?.symmetrie.x ?? false),
@@ -1018,9 +1108,11 @@ export function freiformBefehleAnmelden(): void {
         iterationen = Math.round(Number(w.iterationen ?? iterationen));
       }
 
-      const netz = neuVernetzen(o.netz, { zielKantenLaengeMm: kante, iterationen, symmetrie: sym });
+      const netz = nurNaehte
+        ? nahtAufbereiten(o.netz, { breiteMm: kante, iterationen, symmetrie: sym })
+        : neuVernetzen(o.netz, { zielKantenLaengeMm: kante, iterationen, symmetrie: sym });
       const ffNeu: FreiformDaten = { modus: "pinsel", subdStufe: 0, symmetrie: sym };
-      ctx.uebernehmen(tr("Freiform neu vernetzen"), mitFreiformAktualisiert(z, o, ffNeu, netz));
+      ctx.uebernehmen(nurNaehte ? tr("Nähte glätten") : tr("Freiform neu vernetzen"), mitFreiformAktualisiert(z, o, ffNeu, netz));
     },
   });
 
@@ -1075,6 +1167,7 @@ export function freiformBefehleAnmelden(): void {
       const z = ctx.zustand();
       let art = (p.art as "vereinen" | "abziehen" | "schnitt") ?? "vereinen";
       let spielraumMm = typeof p.spielraumMm === "number" ? p.spielraumMm : 0;
+      const nahtGlaettenMm = typeof p.nahtGlaettenMm === "number" ? Math.max(0, p.nahtGlaettenMm) : 0;
       const werkzeugeBehalten = Boolean(p.werkzeugeBehalten);
 
       const zielId = typeof p.ziel === "string" ? p.ziel : z.auswahl.objekte[0];
@@ -1122,6 +1215,7 @@ export function freiformBefehleAnmelden(): void {
       const res = await freiformBooleschRechnen(ctx.kern, zielObj, werkzeuge, {
         art: art === "schnitt" ? "schneiden" : art,
         spielraumMm,
+        ...(nahtGlaettenMm > 0 && { nahtGlaettenMm }),
         signal: ctx.signal,
       });
 
@@ -1194,6 +1288,199 @@ export function freiformBefehleAnmelden(): void {
       const pr = pruefen(res.netz);
       if (pr.dreiecke === 0) throw new Error(tr("Verdicken ergab ein leeres Ergebnis"));
       ctx.uebernehmen(tr("Freiform-Schalendicke"), mitFreiformAktualisiert(z, o, ffNeu, res.netz));
+    },
+  });
+
+  // 18. freiform.gitter (Elastisches 3D-Verformungsgitter / Bernstein-FFD)
+  anmelden({
+    id: "freiform.gitter",
+    name: tr("Gummi-Gitter"),
+    alltag: tr("Ganzes Teil mit 3D-Gitter frei verformen"),
+    symbol: "▦",
+    gruppe: "koerper",
+    kategorie: "formen",
+    typ: "werkzeug",
+    suchbegriffe: ["freiform", "gitter", "lattice", "ffd", "gummigitter", "biegen", "weiten", "verformen"],
+    beschreibung: tr("Umhüllt ein beliebiges Modell mit einem 3D-Kontrollgitter für geschmeidige Verformungen ohne Detailverlust"),
+    ausfuehren: async (ctx) => {
+      const p = (ctx.parameter ?? {}) as Record<string, unknown>;
+      const z = ctx.zustand();
+      const o = zielNetzHolen(z, typeof p.ziel === "string" ? p.ziel : undefined);
+
+      let aktion = (p.aktion as "anlegen" | "ziehen" | "backen" | "zuruecksetzen" | undefined) ?? "anlegen";
+      const aufloesung = (Array.isArray(p.aufloesung) && p.aufloesung.length === 3
+        ? [Number(p.aufloesung[0]), Number(p.aufloesung[1]), Number(p.aufloesung[2])]
+        : [3, 3, 3]) as [number, number, number];
+
+      if (!ctx.parameter) {
+        const w = await frageWerte(
+          ctx,
+          tr("Gummi-Gitter"),
+          [],
+          [
+            {
+              id: "aktion",
+              name: tr("Aktion"),
+              optionen: [
+                { wert: "anlegen", name: tr("Gitter anlegen"), an: aktion === "anlegen" },
+                { wert: "backen", name: tr("Einbacken"), an: aktion === "backen" },
+                { wert: "zuruecksetzen", name: tr("Zurücksetzen"), an: aktion === "zuruecksetzen" },
+              ],
+            },
+          ],
+        );
+        aktion = (w.aktion as typeof aktion) ?? aktion;
+      }
+
+      const sym = {
+        ...(o.freiform?.symmetrie ?? STANDARD_SYMMETRIE),
+        ...(p.symmetrieX !== undefined && { x: Boolean(p.symmetrieX) }),
+      };
+      const ffNeu: FreiformDaten = o.freiform
+        ? freiformKlonen(o.freiform)
+        : { modus: "gitter", subdStufe: 0, symmetrie: sym };
+      ffNeu.symmetrie = sym;
+
+      if (aktion === "anlegen") {
+        const g = gitterAnlegen(o.netz.positionen, aufloesung, p.bereich as { min: Vec3; max: Vec3 } | undefined);
+        gitterBasisSetzen(o.id, o.netz.positionen, g);
+        ffNeu.gitter = g;
+        ffNeu.modus = "gitter";
+        ctx.uebernehmen(tr("Gummi-Gitter anlegen"), mitFreiformAktualisiert(z, o, ffNeu, o.netz));
+        return;
+      }
+
+      if (aktion === "backen") {
+        delete ffNeu.gitter;
+        ffNeu.modus = "pinsel";
+        gitterBasisLeeren(o.id);
+        ctx.uebernehmen(tr("Gummi-Gitter einbacken"), mitFreiformAktualisiert(z, o, ffNeu, o.netz));
+        return;
+      }
+
+      if (aktion === "zuruecksetzen") {
+        if (!ffNeu.gitter) {
+          ctx.uebernehmen(tr("Gummi-Gitter zurücksetzen"), mitFreiformAktualisiert(z, o, ffNeu, o.netz));
+          return;
+        }
+        const basis = gitterBasisHolen(o.id, o.netz.positionen, ffNeu.gitter);
+        ffNeu.gitter = {
+          ...ffNeu.gitter,
+          punkte: gitterRuhePunkte(ffNeu.gitter.aufloesung, ffNeu.gitter.bereich),
+          auswahl: [],
+        };
+        ffNeu.modus = "gitter";
+        const netzNeu = { positionen: new Float32Array(basis), indizes: o.netz.indizes };
+        ctx.uebernehmen(tr("Gummi-Gitter zurücksetzen"), mitFreiformAktualisiert(z, o, ffNeu, netzNeu));
+        return;
+      }
+
+      // aktion === "ziehen": Gitterpunkte bewegen/skalieren und Netz aus Basis-Positionen neu auswerten
+      let gitter = ffNeu.gitter;
+      if (!gitter) {
+        gitter = gitterAnlegen(o.netz.positionen, aufloesung, p.bereich as { min: Vec3; max: Vec3 } | undefined);
+        gitterBasisSetzen(o.id, o.netz.positionen, gitter);
+      }
+      const basis = gitterBasisHolen(o.id, o.netz.positionen, gitter);
+      const gNeu = gitterVerformen(gitter, {
+        punkte: Array.isArray(p.punkte) ? (p.punkte as number[]) : undefined,
+        filter: p.filter as GitterFilter | undefined,
+        treffer: p.treffer as Vec3 | undefined,
+        versatz: p.versatz as Vec3 | undefined,
+        skalierung: p.skalierung as number | Vec3 | undefined,
+        weicherRadius: typeof p.weicherRadius === "number" ? p.weicherRadius : undefined,
+        kurve: p.kurve as FalloffKurve | undefined,
+        symmetrie: sym,
+      });
+
+      const posNeu = gitterAuswerten(basis, gNeu);
+      const hindernisIds = Array.isArray(p.hindernisse) ? (p.hindernisse as string[]) : undefined;
+      if (hindernisIds && hindernisIds.length > 0) {
+        const hindernisse = hindernisseAufloesen(z, o.id, hindernisIds);
+        if (hindernisse.length > 0) {
+          const feld = await hindernisFeldBauen(ctx.kern, o.platzierung, hindernisse);
+          feld.punkteFreihaltenLokal(posNeu, typeof p.schutzAbstandMm === "number" ? p.schutzAbstandMm : 4);
+        }
+      }
+
+      ffNeu.gitter = gNeu;
+      ffNeu.modus = "gitter";
+      ctx.uebernehmen(tr("Gummi-Gitter verformen"), mitFreiformAktualisiert(z, o, ffNeu, { positionen: posNeu, indizes: o.netz.indizes }));
+    },
+  });
+
+  // 19. freiform.anschmiegen (An Formkern oder Gliederpuppe mit Polster-Abstand anpassen)
+  anmelden({
+    id: "freiform.anschmiegen",
+    name: tr("An Form anschmiegen"),
+    alltag: tr("Teil mit Polsterabstand an Form anpassen"),
+    symbol: "⌮",
+    gruppe: "koerper",
+    kategorie: "formen",
+    typ: "werkzeug",
+    suchbegriffe: ["freiform", "anschmiegen", "shrinkwrap", "anpassen", "formkern", "polster", "gliederpuppe", "rüstung"],
+    beschreibung: tr("Passt ein Freiform-Teil elastisch mit Polsterabstand an einen Formkern oder die Gliederpuppe an"),
+    ausfuehren: async (ctx) => {
+      const p = (ctx.parameter ?? {}) as Record<string, unknown>;
+      const z = ctx.zustand();
+      const o = zielNetzHolen(z, typeof p.ziel === "string" ? p.ziel : undefined);
+
+      let abstandMm = typeof p.abstandMm === "number" ? p.abstandMm : 4;
+      let modus = (p.modus as "schale" | "schutz" | "oberflaeche" | undefined) ?? "schale";
+      let staerke = typeof p.staerke === "number" ? p.staerke : 0.85;
+
+      if (!ctx.parameter) {
+        const w = await frageWerte(
+          ctx,
+          tr("An Form anschmiegen"),
+          [
+            { id: "abstandMm", name: tr("Polster-Abstand"), einheit: "mm", wert: abstandMm, min: 0, max: 30 },
+            { id: "staerke", name: tr("Stärke"), wert: staerke, min: 0.1, max: 1, schritt: 0.05, ort: "seite" },
+          ],
+          [
+            {
+              id: "modus",
+              name: tr("Modus"),
+              optionen: [
+                { wert: "schale", name: tr("Schale (Dicke erhalten)"), an: modus === "schale" },
+                { wert: "schutz", name: tr("Nur freihalten"), an: modus === "schutz" },
+                { wert: "oberflaeche", name: tr("Direkt anlegen"), an: modus === "oberflaeche" },
+              ],
+            },
+          ],
+        );
+        abstandMm = Number(w.abstandMm ?? abstandMm);
+        modus = (w.modus as typeof modus) ?? modus;
+        staerke = Number(w.staerke ?? staerke);
+      }
+
+      const hindernisIds = Array.isArray(p.hindernisse) ? (p.hindernisse as string[]) : undefined;
+      const hindernisse = hindernisseAufloesen(z, o.id, hindernisIds);
+      if (hindernisse.length === 0) {
+        throw new Error(tr("Kein Formkern gewählt – bitte zweites Teil wählen oder Gliederpuppe einfügen"));
+      }
+
+      const feld = await hindernisFeldBauen(ctx.kern, o.platzierung, hindernisse);
+      const sym = {
+        ...(o.freiform?.symmetrie ?? STANDARD_SYMMETRIE),
+        ...(p.symmetrieX !== undefined && { x: Boolean(p.symmetrieX) }),
+      };
+      const res = anFormAnschmiegen(o.netz, feld, {
+        abstandMm,
+        modus,
+        staerke,
+        reichweiteMm: typeof p.reichweiteMm === "number" ? p.reichweiteMm : undefined,
+        glattStufen: typeof p.glattStufen === "number" ? p.glattStufen : undefined,
+        symmetrie: sym,
+      });
+
+      const ffNeu: FreiformDaten = {
+        modus: "pinsel",
+        subdStufe: 0,
+        symmetrie: sym,
+      };
+      gitterBasisLeeren(o.id);
+      ctx.uebernehmen(tr("An Form anschmiegen"), mitFreiformAktualisiert(z, o, ffNeu, res.netz));
     },
   });
 

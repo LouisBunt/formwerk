@@ -141,4 +141,26 @@ export const FREIFORM_SKRIPT: Record<string, SkriptHilfe> = {
       { aufbau: FF_QUADER, antworten: ["wandMm=3", "innen", "fertig"], ergebnis: "Freiform-Modell wasserdicht um 3 mm nach innen verdickt", erwartet: { geaendert: 1, min: BOX_MIN, max: BOX_MAX } },
     ],
   },
+  "freiform.gitter": {
+    vorher: "Freiform-Objekt wählen",
+    ablauf: ["Aktion (anlegen, ziehen, backen, zuruecksetzen), Auflösung [nx, ny, nz] sowie Filter/Punkte und Versatz oder Skalierung setzen."],
+    beispiele: [
+      { aufbau: FF_QUADER, antworten: ["anlegen", "fertig"], ergebnis: "Elastisches 3×3×3-Verformungsgitter um das Objekt angelegt", erwartet: { geaendert: 1, min: BOX_MIN, max: BOX_MAX } },
+    ],
+  },
+  "freiform.anschmiegen": {
+    vorher: "Freiform-Objekt und mindestens ein Formkern-Objekt wählen (oder Gliederpuppe in der Szene)",
+    ablauf: ["Polster-Abstand in mm und Modus (schale, schutz, oberflaeche) wählen, um das Teil kollisionsfrei an den Formkern anzupassen."],
+    beispiele: [
+      {
+        aufbau: [
+          ...FF_QUADER,
+          { id: "koerper.kugel", antworten: ["@0,0,-45", "15"], auswaehlen: true },
+        ],
+        antworten: ["abstandMm=4", "schutz", "fertig"],
+        ergebnis: "Freiform-Modell mit 4 mm Polsterabstand um den Formkern freigehalten",
+        erwartet: { geaendert: 1, min: BOX_MIN, max: BOX_MAX },
+      },
+    ],
+  },
 };

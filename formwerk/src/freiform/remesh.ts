@@ -709,3 +709,246 @@ export function vereinfachen(eingang: NetzDaten, opt: VereinfachenOptionen = {})
   }
   return aus;
 }
+
+// ── 3. Lokale Boolesch-Nahtglättung (entfernt Splitterdreiecke an Schnittnähten, 100 % wasserdicht) ──
+
+export interface NahtOptionen {
+  breiteMm?: number; // Breite des Nahtbands um Splitterdreiecke (Standard 3.5 mm)
+  iterationen?: number; // Entspannungs-Durchläufe (Standard 3)
+  symmetrie?: SymmetrieAchsen;
+}
+
+export function nahtAufbereiten(eingang: NetzDaten, opt: NahtOptionen = {}): NetzDaten {
+  const breiteMm = Math.max(0.5, opt.breiteMm ?? 3.5);
+  const iterationen = Math.max(1, Math.min(8, Math.round(opt.iterationen ?? 3)));
+  const sym = opt.symmetrie ?? STANDARD_SYMMETRIE;
+
+  const dyn = new DynamischesNetz(eingang);
+  const nahtPunkte = new Set<number>();
+  let kantenSumme = 0;
+  let kantenZaehler = 0;
+
+  // 1. Splitterdreiecke (typisch an manifold-3d-Boolesch-Schnittkanten) erkennen
+  for (let t = 0; t < dyn.tris.length; t++) {
+    if (!dyn.aktivTri[t]) continue;
+    const [a, b, c] = dyn.tris[t]!;
+    const lab = Math.sqrt(dyn.abstand2(a, b));
+    const lbc = Math.sqrt(dyn.abstand2(b, c));
+    const lca = Math.sqrt(dyn.abstand2(c, a));
+    const maxL = Math.max(lab, lbc, lca);
+    const minL = Math.min(lab, lbc, lca);
+    kantenSumme += lab + lbc + lca;
+    kantenZaehler += 3;
+    if (maxL < 1e-6) continue;
+
+    // 2 * Dreiecksfläche = |AB × AC|
+    const abx = dyn.pos[b * 3]! - dyn.pos[a * 3]!;
+    const aby = dyn.pos[b * 3 + 1]! - dyn.pos[a * 3 + 1]!;
+    const abz = dyn.pos[b * 3 + 2]! - dyn.pos[a * 3 + 2]!;
+    const acx = dyn.pos[c * 3]! - dyn.pos[a * 3]!;
+    const acy = dyn.pos[c * 3 + 1]! - dyn.pos[a * 3 + 1]!;
+    const acz = dyn.pos[c * 3 + 2]! - dyn.pos[a * 3 + 2]!;
+    const doppeltFlaeche = Math.hypot(aby * acz - abz * acy, abz * acx - abx * acz, abx * acy - aby * acx);
+    const qualitaet = doppeltFlaeche / (maxL * maxL);
+
+    if (minL / maxL < 0.22 || qualitaet < 0.08) {
+      nahtPunkte.add(a);
+      nahtPunkte.add(b);
+      nahtPunkte.add(c);
+    }
+  }
+
+  if (nahtPunkte.size === 0) {
+    return { positionen: new Float32Array(eingang.positionen), indizes: new Uint32Array(eingang.indizes) };
+  }
+
+  // Band um 2 Nachbarringe im Bereich `breiteMm` erweitern, damit Übergänge geschmeidig sind
+  const mittlereKante = kantenZaehler > 0 ? kantenSumme / kantenZaehler : breiteMm;
+  const band = new Set<number>(nahtPunkte);
+  const b2 = breiteMm * breiteMm;
+  const ring1: number[] = [];
+  for (const v of nahtPunkte) {
+    for (const nb of dyn.nachbarn(v)) {
+      if (!band.has(nb) && dyn.abstand2(v, nb) <= b2) {
+        band.add(nb);
+        ring1.push(nb);
+      }
+    }
+  }
+  for (const v of ring1) {
+    for (const nb of dyn.nachbarn(v)) {
+      if (!band.has(nb) && dyn.abstand2(v, nb) <= b2) band.add(nb);
+    }
+  }
+
+  const referenz = new SculptNetz(eingang.positionen, eingang.indizes, false);
+  const kurz2 = Math.pow(Math.min(breiteMm * 0.36, mittlereKante * 0.36), 2);
+  const lang2 = Math.pow(Math.max(breiteMm * 1.4, mittlereKante * 1.8), 2);
+
+  const gratNachbarnBauen = (): Map<number, Set<number>> => {
+    const gMap = new Map<number, Set<number>>();
+    for (const [u, v] of dyn.alleKanten()) {
+      if (!band.has(u) && !band.has(v)) continue;
+      const adj = dyn.kanteDreiecke(u, v);
+      if (adj.length !== 2) continue;
+      const [a0, b0, c0] = dyn.tris[adj[0]!]!;
+      const [a1, b1, c1] = dyn.tris[adj[1]!]!;
+      const n0 = dyn.dreieckNormale(a0, b0, c0);
+      const n1 = dyn.dreieckNormale(a1, b1, c1);
+      if (n0[0] * n1[0] + n0[1] * n1[1] + n0[2] * n1[2] < 0.72) {
+        let su = gMap.get(u);
+        if (!su) { su = new Set<number>(); gMap.set(u, su); }
+        su.add(v);
+        let sv = gMap.get(v);
+        if (!sv) { sv = new Set<number>(); gMap.set(v, sv); }
+        sv.add(u);
+      }
+    }
+    return gMap;
+  };
+
+  for (let it = 0; it < iterationen; it++) {
+    // a) Zu lange Kanten an Splitterdreiecken teilen
+    for (const [u, v] of dyn.alleKanten()) {
+      if (!band.has(u) || !band.has(v)) continue;
+      if (dyn.abstand2(u, v) > lang2) {
+        const m = dyn.kanteTeilen(u, v);
+        if (m >= 0) band.add(m);
+      }
+    }
+    // b) Winzige Splitter-Kanten kollabieren (Gratkanten bleiben exakt auf der Schnittkurve!)
+    let gratNachbarn = gratNachbarnBauen();
+    for (const [u, v] of dyn.alleKanten()) {
+      if (!band.has(u) || !band.has(v)) continue;
+      if (!dyn.aktivVert[u] || !dyn.aktivVert[v]) continue;
+      if (dyn.abstand2(u, v) < kurz2) {
+        const uGrat = (gratNachbarn.get(u)?.size ?? 0) >= 1;
+        const vGrat = (gratNachbarn.get(v)?.size ?? 0) >= 1;
+        if (uGrat && !vGrat) {
+          dyn.kanteKollabieren(u, v, dyn.pos[u * 3]!, dyn.pos[u * 3 + 1]!, dyn.pos[u * 3 + 2]!);
+        } else if (vGrat && !uGrat) {
+          dyn.kanteKollabieren(v, u, dyn.pos[v * 3]!, dyn.pos[v * 3 + 1]!, dyn.pos[v * 3 + 2]!);
+        } else {
+          const mx = 0.5 * (dyn.pos[u * 3]! + dyn.pos[v * 3]!);
+          const my = 0.5 * (dyn.pos[u * 3 + 1]! + dyn.pos[v * 3 + 1]!);
+          const mz = 0.5 * (dyn.pos[u * 3 + 2]! + dyn.pos[v * 3 + 2]!);
+          dyn.kanteKollabieren(u, v, mx, my, mz);
+        }
+      }
+    }
+    // c) Kanten-Flips zur Valenz-Verbesserung im Nahtband (Gratkanten selbst nie flippen!)
+    gratNachbarn = gratNachbarnBauen();
+    for (const [u, v] of dyn.alleKanten()) {
+      if (!band.has(u) || !band.has(v)) continue;
+      if (!dyn.aktivVert[u] || !dyn.aktivVert[v]) continue;
+      if (gratNachbarn.get(u)?.has(v)) continue;
+      dyn.kanteDrehen(u, v);
+    }
+    // d) Entspannung im Nahtband: 1D-Kurvenglättung auf Schnittgraten + 2D-tangential daneben
+    gratNachbarn = gratNachbarnBauen();
+    const altPos = dyn.pos.slice();
+    for (const v of band) {
+      if (!dyn.aktivVert[v] || dyn.istRandPunkt(v)) continue;
+      const nbs = dyn.nachbarn(v);
+      if (nbs.size === 0) continue;
+
+      const tris = [...dyn.vTris[v]!].filter((t) => dyn.aktivTri[t]);
+      const gNbs = gratNachbarn.get(v);
+      const gAnzahl = gNbs?.size ?? 0;
+      if (gAnzahl >= 3) continue; // Echte Ecke/Spitze mit >= 3 Graten fest verankern
+
+      const ox = altPos[v * 3]!;
+      const oy = altPos[v * 3 + 1]!;
+      const oz = altPos[v * 3 + 2]!;
+      let px = ox;
+      let py = oy;
+      let pz = oz;
+
+      if (gAnzahl === 2) {
+        // Regulärer Punkt auf der Boolesch-Schnittkurve: 1D-Entspannung entlang der beiden Gratnachbarn
+        const [g1, g2] = [...gNbs!];
+        const mx = 0.5 * (altPos[g1! * 3]! + altPos[g2! * 3]!);
+        const my = 0.5 * (altPos[g1! * 3 + 1]! + altPos[g2! * 3 + 1]!);
+        const mz = 0.5 * (altPos[g1! * 3 + 2]! + altPos[g2! * 3 + 2]!);
+        px = ox + (mx - ox) * 0.38;
+        py = oy + (my - oy) * 0.38;
+        pz = oz + (mz - oz) * 0.38;
+        if (sym.x && sym.mittenClipping !== false && Math.abs(ox) < 1e-4) px = 0;
+
+        // Normalen-Umklapp-Schutz für alle angrenzenden Dreiecke
+        const alteNormen = tris.map((t) => {
+          const [a, b, c] = dyn.tris[t]!;
+          return dyn.dreieckNormale(a, b, c);
+        });
+        dyn.pos[v * 3] = px;
+        dyn.pos[v * 3 + 1] = py;
+        dyn.pos[v * 3 + 2] = pz;
+        let ok = true;
+        for (let k = 0; k < tris.length; k++) {
+          const [a, b, c] = dyn.tris[tris[k]!]!;
+          const neuN = dyn.dreieckNormale(a, b, c);
+          const altN = alteNormen[k]!;
+          if (altN[0] * neuN[0] + altN[1] * neuN[1] + altN[2] * neuN[2] <= 0.2) {
+            ok = false;
+            break;
+          }
+        }
+        if (!ok) {
+          dyn.pos[v * 3] = ox;
+          dyn.pos[v * 3 + 1] = oy;
+          dyn.pos[v * 3 + 2] = oz;
+        }
+        continue;
+      }
+
+      if (gAnzahl === 1) continue; // Offenes Grat-Ende stabil halten
+
+      let cx = 0, cy = 0, cz = 0;
+      for (const nb of nbs) {
+        cx += altPos[nb * 3]!;
+        cy += altPos[nb * 3 + 1]!;
+        cz += altPos[nb * 3 + 2]!;
+      }
+      cx /= nbs.size;
+      cy /= nbs.size;
+      cz /= nbs.size;
+
+      let nx = 0, ny = 0, nz = 0;
+      for (const t of tris) {
+        const [a, b, c] = dyn.tris[t]!;
+        const tn = dyn.dreieckNormale(a, b, c);
+        nx += tn[0];
+        ny += tn[1];
+        nz += tn[2];
+      }
+      const nLen = Math.hypot(nx, ny, nz) || 1;
+      nx /= nLen;
+      ny /= nLen;
+      nz /= nLen;
+
+      const dx = cx - ox;
+      const dy = cy - oy;
+      const dz = cz - oz;
+      const dot = dx * nx + dy * ny + dz * nz;
+      px = ox + (dx - dot * nx) * 0.45;
+      py = oy + (dy - dot * ny) * 0.45;
+      pz = oz + (dz - dot * nz) * 0.45;
+
+      const hit = referenz.naechsterPunkt([px, py, pz]);
+      if (hit) {
+        px = hit.punkt[0];
+        py = hit.punkt[1];
+        pz = hit.punkt[2];
+      }
+      dyn.pos[v * 3] = px;
+      dyn.pos[v * 3 + 1] = py;
+      dyn.pos[v * 3 + 2] = pz;
+    }
+  }
+
+  const aus = dyn.alsNetzDaten();
+  if (sym.x || sym.y || sym.z) {
+    symmetriePositionenErzwingen(aus.positionen, sym, 0.05);
+  }
+  return aus;
+}

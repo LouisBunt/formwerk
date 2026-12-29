@@ -113,4 +113,37 @@ await test("freiform.verdicken verdickt Schale wasserdicht (0 offene Kanten)", a
   assert.ok(res.pruefung.volumen > pruefen(schale).volumen);
 });
 
+await test("freiform.boolesch mit nahtGlaettenMm bereinigt Schnittnähte lokal und bleibt 100 % wasserdicht", async () => {
+  const basis = kaefigZuSubdNetz(grundformErzeugen({ art: "quadkugel", radius: 36, segmente: 4 }), 2);
+  const horn = kaefigZuSubdNetz(grundformErzeugen({ art: "zylinder", radius: 12, hoehe: 45, segmente: 4 }), 2);
+  const basisObj: Extract<SzObjekt, { art: "netz" }> = {
+    id: "naht-basis", name: "Basis", art: "netz", netz: basis, platzierung: EINS, sichtbar: true, gesperrt: false, druckbar: true,
+  };
+  const hornObj: Extract<SzObjekt, { art: "netz" }> = {
+    id: "naht-horn", name: "Horn", art: "netz", netz: horn, platzierung: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 20, 0, 24, 1], sichtbar: true, gesperrt: false, druckbar: true,
+  };
+  const zaehleSplitter = (pos: Float32Array, ind: Uint32Array): number => {
+    let c = 0;
+    for (let i = 0; i < ind.length; i += 3) {
+      const a = ind[i]! * 3, b = ind[i + 1]! * 3, d = ind[i + 2]! * 3;
+      const lab = Math.hypot(pos[b]! - pos[a]!, pos[b + 1]! - pos[a + 1]!, pos[b + 2]! - pos[a + 2]!);
+      const lbc = Math.hypot(pos[d]! - pos[b]!, pos[d + 1]! - pos[b + 1]!, pos[d + 2]! - pos[b + 2]!);
+      const lca = Math.hypot(pos[a]! - pos[d]!, pos[a + 1]! - pos[d + 1]!, pos[a + 2]! - pos[d + 2]!);
+      const maxL = Math.max(lab, lbc, lca);
+      const minL = Math.min(lab, lbc, lca);
+      if (maxL > 1e-6 && minL / maxL < 0.12) c++;
+    }
+    return c;
+  };
+  const roh = await freiformBooleschRechnen(kern, basisObj, [hornObj], { art: "vereinen", nahtGlaettenMm: 0 });
+  const res = await freiformBooleschRechnen(kern, basisObj, [hornObj], { art: "vereinen", nahtGlaettenMm: 4 });
+  const splitterVorher = zaehleSplitter(roh.netz.positionen, roh.netz.indizes);
+  const splitterNachher = zaehleSplitter(res.netz.positionen, res.netz.indizes);
+  assert.equal(res.pruefung.offeneKanten, 0, "Nahtgeglättetes Boolesch-Ergebnis muss 0 offene Kanten haben");
+  assert.equal(res.pruefung.mehrfachKanten, 0, "Keine Mehrfachkanten nach Nahtglättung");
+  assert.equal(res.pruefung.geschlossen, true);
+  assert.ok(res.pruefung.volumen > pruefen(basis).volumen);
+  assert.ok(splitterNachher < splitterVorher, `Nahtglättung muss Splitterdreiecke abbauen (${splitterNachher} < ${splitterVorher})`);
+});
+
 console.log(`\nAlle ${bestanden} Freiform-Boolesch-Tests bestanden.`);

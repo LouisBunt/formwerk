@@ -3,6 +3,16 @@
 One short entry per version. The detailed descriptions are in [formwerk/MANUAL.md](formwerk/MANUAL.md), for each
 version under "New in …". Ready-made packages: [Releases](https://github.com/LouisBunt/formwerk/releases).
 
+## 1.7.0
+
+Focus: **60-FPS live sculpting**, **elastic 3D FFD lattices**, **target-form padding shield & conforming** and **clean boolean seams**.
+In detail: [New in 1.7](formwerk/MANUAL.md#new-in-17--sculpting--free-deformation-workshop).
+
+- **60-FPS live sculpting & armor brushes:** Brush strokes update the 3D mesh live while dragging, including **Grab** and **Snake Hook** pulled freely into empty space; new **Bevel Edge** (`kante`, forged ridges with flat flanks or `Ctrl` V-grooves) and **Freeze** (`maskieren`) brushes; quick radius sizing via `Alt + Wheel` or `[` / `]`.
+- **Elastic 3D FFD lattice (`freiform.gitter`):** Wrap any high-detail STL/OBJ/FBX/CAD mesh in a `2×2×2`–`5×5×5` Bernstein deformation lattice to flare, taper, pinch or pull silhouettes while keeping fine runes and crisp edges sharp; direct 3D handle dragging and box selection for both lattices and SubD cages.
+- **Target-form shield & one-click conform (`freiform.anschmiegen`):** Live collision shield keeps deformed vertices at a configurable padding clearance (e.g. `4 mm`) around the mannequin or any target solid/mesh, and one-click shell conforming transfers curvature while preserving outer wall thickness and surface relief.
+- **Clean boolean seams & instant entry:** Local boolean seam smoothing (`nahtGlaettenMm` / `nurNaehte`) collapses sliver triangles along intersection curves watertight; double-clicking any mesh opens modeling directly, and selected CAD solids offer a single-undo **Free deform** entry.
+
 ## 1.6.0
 
 Focus: **freeform & organic 3D modeling**, **sheet metal & 1:1 flat patterns**, **direct editing**, **2D workshop drawings v4** and **motion-coupled assemblies**.
