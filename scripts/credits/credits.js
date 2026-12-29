@@ -13,6 +13,7 @@ const END_MARKE = '<!-- CREDITS:END -->';
 const STANDARD_OWNER = 'LouisBunt';
 const STANDARD_REPO = 'formwerk';
 const STANDARD_PAGES_URL = 'https://louisbunt.github.io/formwerk/';
+const STANDARD_WEBSITE_URL = 'https://louisbuntprojektsite.com/';
 
 const WORKER_PROMPT = `You are my worker for the open-source project Formwerk: https://github.com/LouisBunt/formwerk
 If there is no clone yet, get one first (fork and clone, for example: gh repo fork LouisBunt/formwerk --clone).
@@ -357,9 +358,13 @@ function aktualisiereReadmeText(altText, block) {
   return altText.replace(/\s*$/, '\n\n') + abschnitt;
 }
 
-function baueProjektSeite(daten, { repoOwner = STANDARD_OWNER, repoName = STANDARD_REPO } = {}) {
+function baueProjektSeite(
+  daten,
+  { repoOwner = STANDARD_OWNER, repoName = STANDARD_REPO, websiteUrl = STANDARD_WEBSITE_URL } = {},
+) {
   const repoFull = `${repoOwner}/${repoName}`;
   const repoUrl = `https://github.com/${repoFull}`;
+  const sichereWebsiteUrl = sichereUrl(websiteUrl, STANDARD_WEBSITE_URL);
   const release = daten.gesamt && daten.gesamt.latestRelease;
   const releaseUrl = (release && release.url) || `${repoUrl}/releases/latest`;
   const releaseLabel = release && release.tagName ? `Download ${release.tagName}` : 'Download latest release';
@@ -417,7 +422,7 @@ function baueProjektSeite(daten, { repoOwner = STANDARD_OWNER, repoName = STANDA
         <img class="avatar avatar-lg" src="${escHtml(daten.maintainer.avatarUrl)}" alt="${escHtml(daten.maintainer.login)}" width="56" height="56" />
         <div class="maintainer-info">
           <div class="badge">Creator &amp; Maintainer</div>
-          <a class="login login-lg" href="${escHtml(sichereUrl(daten.maintainer.profileUrl))}">@${escHtml(daten.maintainer.login)}</a>
+          <a class="login login-lg" href="${escHtml(sichereUrl(daten.maintainer.profileUrl))}">@${escHtml(daten.maintainer.login)}</a> · <a href="${escHtml(sichereWebsiteUrl)}" rel="noopener">louisbuntprojektsite.com</a>
           <p class="muted">Ideas, design decisions, testing and printing — Formwerk is built together with AI agents and contributors.</p>
         </div>
         <div class="maintainer-stats">
@@ -691,6 +696,7 @@ function baueProjektSeite(daten, { repoOwner = STANDARD_OWNER, repoName = STANDA
         <a href="#credits">Credits</a>
         <a href="#contribute">Contribute</a>
         <a href="${escHtml(repoUrl)}">GitHub</a>
+        <a href="${escHtml(sichereWebsiteUrl)}" rel="noopener">Louis Bunt</a>
       </nav>
     </div>
   </header>
@@ -791,7 +797,7 @@ function baueProjektSeite(daten, { repoOwner = STANDARD_OWNER, repoName = STANDA
 
   <footer>
     <div class="wrap foot-in">
-      <span>Licensed under MIT OR Apache-2.0 · Zero trackers, zero external scripts.</span>
+      <span><a href="${escHtml(sichereWebsiteUrl)}" rel="noopener">louisbuntprojektsite.com</a> · Licensed under MIT OR Apache-2.0 · Zero trackers, zero external scripts.</span>
       <span>${stand ? `Last updated: ${escHtml(stand)}` : ''}</span>
     </div>
   </footer>
@@ -998,6 +1004,7 @@ module.exports = {
   STANDARD_OWNER,
   STANDARD_REPO,
   STANDARD_PAGES_URL,
+  STANDARD_WEBSITE_URL,
   escHtml,
   escMd,
   sichereUrl,
