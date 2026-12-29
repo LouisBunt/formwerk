@@ -5135,7 +5135,7 @@
   "Teile wählen – Achse wird automatisch gelegt – Enter übernimmt": "Select parts – the axis is placed automatically – Enter applies",
   "Teile wählen: {0}": "Select parts: {0}",
   "Teile zweier Körper – nur gemessen, ein Maß gehört zu einem Körper": "Parts of two bodies – measured only, a dimension belongs to one body",
-  "Teileliste mit Stückzahl, Maßen, Werkstoff und Gesamtmasse als CSV oder Markdown erstellen": "Generate a parts list with quantities, dimensions, material and total mass as CSV or Markdown",
+  "Teileliste mit Stückzahl, Maßen, Werkstoff und Gesamtmasse als CSV, Markdown oder JSON erstellen": "Generate a parts list with quantities, dimensions, material and total mass as CSV, Markdown or JSON",
   "Teilen": "Split",
   "Teilen …": "Share …",
   "Teilen an {0} – Enter teilt, Konstruktionsebene oder ebene Fläche anklicken": "Split at {0} – Enter splits, click a construction plane or planar face",

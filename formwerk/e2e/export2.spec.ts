@@ -10,7 +10,8 @@
 //   npx vite build --outDir /tmp/…/dist-export2 && FORMWERK_DIST=/tmp/…/dist-export2 npx playwright test -c e2e/playwright.config.ts e2e/export2.spec.ts
 import { expect, test } from "@playwright/test";
 import { strFromU8, unzipSync } from "fflate";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { appStarten, fw, type Sitzung } from "./app.ts";
 
 test.describe.configure({ mode: "serial" });
@@ -66,6 +67,42 @@ test("Körper 40 × 20 × 10 anlegen (Rechteck, E 10)", async () => {
   await s.seite.keyboard.press("Enter");
   await ruhig();
   expect((await szene()).objekte.filter((o) => o.art === "koerper")).toHaveLength(1);
+});
+
+test("Stückliste: CSV bleibt Vorgabe, JSON enthält die Maße des Quaders", async () => {
+  const ordner = await s.app.evaluate(({ app }) => app.getPath("userData"));
+  const format = (name: string) => s.seite.getByTestId(`wahl-format-${name}`);
+  const oeffnen = async () => {
+    await s.seite.locator(".ansicht2-canvas").hover();
+    await s.seite.keyboard.press("Space");
+    await s.seite.keyboard.type("stueckliste");
+    await s.seite.keyboard.press("Enter");
+    await expect(format("csv")).toHaveAttribute("aria-pressed", "true");
+  };
+  await oeffnen();
+  await s.seite.keyboard.press("Enter");
+  await expect.poll(async () => (await szene()).befehl).toBeNull();
+  await expect.poll(() => existsSync(join(ordner, "stueckliste.csv"))).toBe(true);
+
+  await oeffnen();
+  await s.seite.keyboard.press("f");
+  await expect(format("markdown")).toHaveAttribute("aria-pressed", "true");
+  await s.seite.keyboard.press("f");
+  await expect(format("json")).toHaveAttribute("aria-pressed", "true");
+  await s.seite.keyboard.press("Enter");
+  await expect.poll(async () => (await szene()).befehl).toBeNull();
+  const pfad = join(ordner, "stueckliste.json");
+  await expect.poll(() => existsSync(pfad)).toBe(true);
+  const inhalt = readFileSync(pfad, "utf8");
+  const bericht = JSON.parse(inhalt);
+  expect(bericht.teileGesamt).toBe(1);
+  expect(bericht.volumenGesamtCm3).toBeCloseTo((40 * 20 * 10) / 1000, 4);
+  expect(bericht.masseGesamtG).toBeNull();
+
+  // JSON ist nur im Speichern-Dialog der Stückliste erlaubt, nie über einen festen Pfad.
+  await expect(s.seite.evaluate((ziel) =>
+    window.formwerk!.speichern("stueckliste.json", new Uint8Array(), ziel), pfad)).rejects.toThrow();
+  expect(readFileSync(pfad, "utf8")).toBe(inhalt);
 });
 
 test("Strg+E → Dialog; f → STL, e → cm, ⏎ → STL in cm (4 × 2 × 1, 8 cm³, Normalen außen)", async () => {

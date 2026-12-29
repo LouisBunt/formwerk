@@ -153,6 +153,10 @@ export function stuecklisteMarkdown(b: StuecklistenBericht): string {
   return [...kopf, ...zeilen].join("\n") + fuss;
 }
 
+export function stuecklisteJson(b: StuecklistenBericht): string {
+  return JSON.stringify(b, null, 2) + "\n";
+}
+
 export function stuecklisteCsv(b: StuecklistenBericht): string {
   const esc = (s: string) => (/[;"\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s);
   const zeilen = [
@@ -243,9 +247,15 @@ async function werkstoffBefehl(k: Kontext) {
 }
 
 // ── Befehl: Stückliste / BOM (messen.stueckliste) ────────────────────────────────────────────────────────
+const formate = {
+  csv: { endung: "csv", schreiben: stuecklisteCsv },
+  markdown: { endung: "md", schreiben: stuecklisteMarkdown },
+  json: { endung: "json", schreiben: stuecklisteJson },
+};
+
 async function stuecklisteBefehl(k: Kontext) {
-  const par = k.parameter as { format?: "csv" | "markdown"; umfang?: "sichtbar" | "auswahl" | "alle" } | undefined;
-  let format: "csv" | "markdown" = par?.format ?? "csv";
+  const par = k.parameter as { format?: keyof typeof formate; umfang?: "sichtbar" | "auswahl" | "alle" } | undefined;
+  let format: keyof typeof formate = par?.format ?? "csv";
   const z0 = k.zustand();
   const hatAuswahl = z0.auswahl.objekte.length > 0;
   let umfang: "sichtbar" | "auswahl" | "alle" = par?.umfang ?? (hatAuswahl ? "auswahl" : "sichtbar");
@@ -260,9 +270,9 @@ async function stuecklisteBefehl(k: Kontext) {
   const ausfuehrenExport = async () => {
     const bericht = await stuecklisteBerechnen(k.kern, k.zustand().szene, idsFuer(umfang), k.signal);
     if (!bericht.positionen.length) throw fehler(tr("Keine Teile für die Stückliste vorhanden"));
-    const inhalt = format === "csv" ? stuecklisteCsv(bericht) : stuecklisteMarkdown(bericht);
     if (k.quelle === "nutzer") {
-      const endung = format === "csv" ? "csv" : "md";
+      const { endung, schreiben } = formate[format];
+      const inhalt = schreiben(bericht);
       const ziel = await plattform.speichern(`stueckliste.${endung}`, new TextEncoder().encode(inhalt), null);
       if (ziel) {
         meldung.value = {
@@ -301,6 +311,7 @@ async function stuecklisteBefehl(k: Kontext) {
           optionen: [
             { wert: "csv", name: "CSV", an: format === "csv" },
             { wert: "markdown", name: "Markdown", an: format === "markdown" }, // sprache: fest
+            { wert: "json", name: "JSON", an: format === "json" }, // sprache: fest
           ],
         },
         {
@@ -316,7 +327,7 @@ async function stuecklisteBefehl(k: Kontext) {
       ],
     });
     if (r.art === "wahl") {
-      if (r.gruppe === "format") format = r.wert === "markdown" ? "markdown" : "csv";
+      if (r.gruppe === "format") format = r.wert === "markdown" || r.wert === "json" ? r.wert : "csv";
       if (r.gruppe === "umfang" && (r.wert === "sichtbar" || r.wert === "auswahl" || r.wert === "alle")) umfang = r.wert;
       continue;
     }

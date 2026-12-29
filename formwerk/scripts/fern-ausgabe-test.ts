@@ -1192,6 +1192,11 @@ await test("Voll-CAD MCP: formwerk_parameter, Werkstoff/Masse, formwerk_baugrupp
     assert.match(csvText, /Arm/);
     assert.doesNotMatch(csvText, /Basis/);
 
+    const jsonBefehl = await m.rufen("formwerk_befehl", {
+      id: "messen.stueckliste", parameter: { format: "json", umfang: "sichtbar" },
+    });
+    ok(jsonBefehl, "Stückliste mit JSON-Parameter");
+
     const mdPfad = pathMod.join(tmpDir, "bom.md");
     const exMd = await m.rufen("formwerk_export", { pfad: mdPfad, umfang: "sichtbar" });
     ok(exMd, "export md (alle sichtbaren)");

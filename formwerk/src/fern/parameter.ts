@@ -136,7 +136,7 @@ export const PARAMETER: Record<string, z.ZodType> = {
     modus: z.enum(["neu", "vereinen", "abziehen"]).optional(),
   }),
   "objekt.werkstoff": z.strictObject({ werkstoff: z.string().nullable(), dichte: positiv.optional(), name: z.string().max(120).optional() }),
-  "messen.stueckliste": z.strictObject({ format: z.enum(["csv", "markdown"]).optional(), umfang: z.enum(["sichtbar", "auswahl", "alle"]).optional() }),
+  "messen.stueckliste": z.strictObject({ format: z.enum(["csv", "markdown", "json"]).optional(), umfang: z.enum(["sichtbar", "auswahl", "alle"]).optional() }),
   "baugruppe.komponente": z.strictObject({ name: z.string().max(200).optional(), objekte: z.array(z.string().min(1)).optional() }),
   "baugruppe.instanz": z.strictObject({ komponente: z.string().min(1).optional(), versatz: Vec3.optional(), name: z.string().max(200).optional() }),
   "baugruppe.aufloesen": z.strictObject({}),
