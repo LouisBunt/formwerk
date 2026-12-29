@@ -14,6 +14,8 @@ from the terminal and by AI agents over MCP.
 Code identifiers are German. The handbooks are in English; the German originals are kept next to them
 ([Bedienung](formwerk/LIESMICH.md), [Fernsteuerung](docs/fernsteuerung.md), [Plugins](docs/plugins.md)).
 
+**Project page & credits:** [louisbunt.github.io/formwerk](https://louisbunt.github.io/formwerk/) (live contributor leaderboard: [`#credits`](https://louisbunt.github.io/formwerk/#credits)).
+
 ![Formwerk 1.4.0 – Interactive CoreXY assembly and exploded view](docs/bilder/demo-corexy.gif)
 
 ## Screenshots
@@ -173,6 +175,26 @@ hourly.
 **Your part:** read the diff – on GitHub the "Files changed" tab of the PR – before the PR goes to review, and write in
 the PR what you checked yourself. You stay responsible. Please no mass PRs: at most three open PRs per person. What
 fork, branch, PR, CI and diff mean and what to look for when reading is in [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Credits
+
+<!-- CREDITS:START -->
+Every contribution counts – see the live **[Project Page & Contributor Leaderboard](https://louisbunt.github.io/formwerk/#credits)** for full stats and currently active work.
+
+**Creator & Maintainer:** [@LouisBunt](https://github.com/LouisBunt) — 24 commits · 2 merged PRs · 29 issues
+
+### Community Contributors
+
+| Contributor | Merged PRs | Commits | Issues | Highlights |
+|---|---:|---:|---:|---|
+| <img src="https://avatars.githubusercontent.com/u/227355373?v=4" width="24" height="24" alt="" /> [@rishabhdubey-jpg](https://github.com/rishabhdubey-jpg) | [1](https://github.com/LouisBunt/formwerk/pulls?q=is%3Apr+is%3Amerged+author%3Arishabhdubey-jpg) | [1](https://github.com/LouisBunt/formwerk/commits?author=rishabhdubey-jpg) | 0 | [#34](https://github.com/LouisBunt/formwerk/pull/34) Plugin: Add cable clip (kabelclip) as a new bundled cell plugin (#15) |
+
+### In Progress (Open Community PRs)
+
+- [@magixx259](https://github.com/magixx259): [#35](https://github.com/LouisBunt/formwerk/pull/35) BOM: Export bills of materials as JSON while keeping CSV as the default (#29) _(draft)_
+
+_Updated automatically from GitHub history (2026-12-29) by `scripts/credits/credits.js`._
+<!-- CREDITS:END -->
 
 ## License
 

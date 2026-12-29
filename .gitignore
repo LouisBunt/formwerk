@@ -3,6 +3,7 @@ dist/
 /release/
 .ui-test/
 .e2e-ergebnisse/
+_site/
 native/build/
 native/build-*/
 native/.cache/

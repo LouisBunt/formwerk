@@ -1,0 +1,94 @@
+# Fast PR checks (CONTRIBUTING.md, "Sending a change"): duplicate issue claim check,
+# `Changes a default:` line, screenshot/video for visible UI changes, and
+# `Already red without this change:` line. Logic lives in scripts/pr-checks/pr-checks.js
+# (tested in ci.yml, job "Bot tests"). Uses `pull_request` (never `pull_request_target`)
+# with read-only permissions; PR code is never checked out or executed.
+name: PR checks
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, ready_for_review, labeled, unlabeled]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: pr-checks-${{ github.event.pull_request.number }}${{ github.run_attempt > 1 && format('-rerun-{0}', github.run_id) || '' }}
+  cancel-in-progress: true
+
+jobs:
+  pruefen:
+    name: PR checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: scripts/pr-checks
+          persist-credentials: false
+      - name: Duplicate PR check
+        id: duplikat
+        continue-on-error: true
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const prChecks = require('./scripts/pr-checks/pr-checks.js');
+            const r = await prChecks.mitRateLimit(prChecks.pruefeDuplikat, { github, context, core });
+            core.info(JSON.stringify(r));
+      - name: Defaults line check
+        id: standard
+        continue-on-error: true
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const prChecks = require('./scripts/pr-checks/pr-checks.js');
+            const r = await prChecks.mitRateLimit(prChecks.pruefeStandard, { github, context, core });
+            core.info(JSON.stringify(r));
+      - name: Screenshot or video check
+        id: bild
+        continue-on-error: true
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const prChecks = require('./scripts/pr-checks/pr-checks.js');
+            const r = await prChecks.mitRateLimit(prChecks.pruefeBild, { github, context, core });
+            core.info(JSON.stringify(r));
+      - name: Already-red line check
+        id: vorher_rot
+        continue-on-error: true
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const prChecks = require('./scripts/pr-checks/pr-checks.js');
+            const r = await prChecks.mitRateLimit(prChecks.pruefeVorherRot, { github, context, core });
+            core.info(JSON.stringify(r));
+      - name: Summary
+        if: always()
+        env:
+          DUPLIKAT: ${{ steps.duplikat.outcome }}
+          STANDARD: ${{ steps.standard.outcome }}
+          BILD: ${{ steps.bild.outcome }}
+          VORHER_ROT: ${{ steps.vorher_rot.outcome }}
+          LIMITED: ${{ steps.duplikat.outputs.rate_limited }}${{ steps.standard.outputs.rate_limited }}${{ steps.bild.outputs.rate_limited }}${{ steps.vorher_rot.outputs.rate_limited }}
+        run: |
+          failed=()
+          {
+            echo '| Check | Result |'
+            echo '| --- | --- |'
+            for pair in "Duplicate PR check=$DUPLIKAT" "Defaults line check=$STANDARD" "Screenshot or video check=$BILD" "Already-red line check=$VORHER_ROT"; do
+              name=${pair%%=*}; outcome=${pair#*=}
+              echo "| $name | ${outcome:-not run} |"
+              [ "$outcome" = success ] || failed+=("$name")
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ ${#failed[@]} -gt 0 ]; then
+            list=$(printf '%s, ' "${failed[@]}"); list=${list%, }
+            if [ -n "$LIMITED" ]; then
+              echo "::error title=PR checks::GitHub API rate limit reached; some checks could not run. Not passed: $list."
+              exit 1
+            fi
+            echo "::error title=PR checks::Failed: $list. See the step above for details."
+            exit 1
+          fi
+          echo "All four PR checks passed."
