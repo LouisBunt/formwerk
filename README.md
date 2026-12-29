@@ -182,7 +182,7 @@ fork, branch, PR, CI and diff mean and what to look for when reading is in [CONT
 <!-- CREDITS:START -->
 Every contribution counts – see the live **[Project Page & Contributor Leaderboard](https://louisbunt.github.io/formwerk/#credits)** for full stats and currently active work.
 
-**Creator & Maintainer:** [@LouisBunt](https://github.com/LouisBunt) — 24 commits · 2 merged PRs · 29 issues
+**Creator & Maintainer:** [@LouisBunt](https://github.com/LouisBunt) — 28 commits · 4 merged PRs · 29 issues
 
 ### Community Contributors
 
