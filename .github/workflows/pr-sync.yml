@@ -1,0 +1,36 @@
+# Automatic PR branch sync (CONTRIBUTING.md): when `main` advances, keeps ready-for-review PRs
+# up to date via GitHub's update-branch API (skipping drafts, bots and `kein-autosync` PRs).
+# PRs with merge conflicts get the `konflikt` label and a single notice comment showing how
+# to merge `main`. Never checks out or runs PR code.
+name: PR sync
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: pr-sync
+  cancel-in-progress: true
+
+jobs:
+  sync:
+    name: Sync open PRs with main
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: scripts/pr-sync
+          persist-credentials: false
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const prSync = require('./scripts/pr-sync/pr-sync.js');
+            const bericht = await prSync.synchronisierePrs({ github, context, core });
+            core.info(JSON.stringify(bericht, null, 2));

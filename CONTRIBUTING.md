@@ -97,6 +97,11 @@ the release. Time limits are more generous in CI (`FORMWERK_ZEITFAKTOR=3`), and 
 5. CI green, reply to the comments from CodeRabbit (automatic AI review, in English). A maintainer decides and merges.
 6. After the review, push new commits instead of force-pushing; resolve conflicts by merging `main` into your branch.
 
+**Automatic PR helpers & credits:**
+- **PR checks** ([`.github/workflows/pr-checks.yml`](.github/workflows/pr-checks.yml)): checks for duplicate open PRs on the same issue, the `Changes a default:` line, a screenshot/video for visible UI/plugin changes, and the `Already red without this change:` line. For drafts, missing screenshots or already-red lines only show a notice.
+- **Auto-sync** ([`.github/workflows/pr-sync.yml`](.github/workflows/pr-sync.yml)): whenever `main` advances, ready-for-review PRs are updated automatically if branch edits are allowed (add `kein-autosync` to opt out). If merge conflicts appear, the bot adds the `konflikt` label and posts one comment with the exact merge steps.
+- **Credits & leaderboard:** merged PRs, commits (including cherry-picked commits), and issues appear automatically on the [Project Page & Contributor Leaderboard](https://louisbunt.github.io/formwerk/#credits) and in the `README.md` Credits section.
+
 ## Contributing with your AI agent
 AI agents are explicitly welcome – even if you hardly program yourself ("vibe coding"). Give your agent (Claude Code,
 Codex, Cursor, Copilot, Gemini …) the prompt from the [README](README.md#contributing-with-your-ai-agent). It works according to

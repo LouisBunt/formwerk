@@ -47,8 +47,8 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
-      - name: Claim, triage and protection bots (node --test, offline)
-        run: node --test scripts/claim/*.test.js scripts/triage/*.test.js scripts/geschuetzt/*.test.js
+      - name: Claim, triage, protection, PR checks, sync and credits bots (node --test, offline)
+        run: node --test scripts/claim/*.test.js scripts/triage/*.test.js scripts/geschuetzt/*.test.js scripts/pr-checks/*.test.js scripts/pr-sync/*.test.js scripts/credits/*.test.js
 
   pruefen:
     name: Typecheck and unit tests (WASM)
