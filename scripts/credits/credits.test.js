@@ -161,4 +161,5 @@ test('baueProjektSeite escapet Nutzereingaben gegen XSS und enthält Lavender-To
   assert.match(html, /bilder\/icon\.png/);
   assert.match(html, /Download v1\.6\.0/);
   assert.match(html, /id="leaderboard"/);
+  assert.match(html, /https:\/\/louisbuntprojektsite\.com\//);
 });
