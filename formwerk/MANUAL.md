@@ -41,6 +41,9 @@ Further manuals: [Plugins](../docs/plugin-guide.md) and [Remote control: termina
 
 ### New in 1.6 – Freeform & organic 3D modeling
 
+- **JSON bill of materials.** In `messen.stueckliste`, choose JSON to save `stueckliste.json`. CSV is still the default.
+  Dimensions (mm), volumes (cm³) and masses (g) are numbers. An unknown mass is `null`. The total adds the known
+  masses and is `null` when none are known.
 - **SubD Control Cages & Box Modeling:** Quad primitives (`freiform.grundform`: quad sphere, box, cylinder, torus, armor shell, skull blank) with exact Catmull-Clark subdivision (levels 0–4) and continuous **edge crease sharpness (0–100 %)** (`freiform.schaerfe`) for smooth transitions and crisp ridges. Includes extrude (`freiform.extrudieren`), inset (`freiform.innenversatz`), loop cut (`freiform.schleife`), edge bevel (`freiform.fase`), bridge/tunnel (`freiform.bruecke`), proportional editing plus bend/taper/twist (`freiform.verformen`).
 - **3D Sculpting Brushes & Remeshing:** Six BVH-accelerated sculpting brushes (`freiform.pinsel`: Grab, Snake Hook, Clay Strips, Crease, Flatten, Inflate) plus Smooth (hold `Shift`, invert with `Ctrl`), live X/Y/Z symmetry, 3D brush cursor ring, compact delta undo steps, watertight isotropic **Remesh** (`freiform.neuVernetzen`) and shape-preserving **QEM Simplify** (`freiform.vereinfachen`).
 - **CAD ↔ Freeform Bridge & Remote Scripting:** Convert any CAD solid into an editable freeform mesh (`freiform.ausKoerper`), thicken shells (`freiform.verdicken`) and run watertight booleans (`freiform.boolesch`: union, subtract, intersect, including clearance cutouts `spielraumMm`) between freeform and CAD bodies. All 17 `freiform.*` commands work headlessly via `befehl.ausfuehren`, `stapel.ausfuehren` and MCP help topic `freiform`.
@@ -98,7 +101,7 @@ Further manuals: [Plugins](../docs/plugin-guide.md) and [Remote control: termina
 - **Technical 2D drawings, materials & bill of materials:** File → “2D Drawing” (`datei.zeichnung`) exports A4/A3
   drawings with 4 standard views, optional section `A–A` with 45° hatching, hidden edges, dashed explosion lines, outer
   dimensions and title block as vector **PDF**, **SVG** or **DXF**. Assign materials in the properties panel to compute
-  live mass and 3D center of gravity, and export a **Bill of materials** (`messen.stueckliste`) as CSV or Markdown.
+  live mass and 3D center of gravity, and export a **Bill of materials** (`messen.stueckliste`) as CSV, Markdown or JSON.
 - **Cosplay & print-ready meshes:** bundled Cosplay mannequin and armor plugin from body measurements (including FBX
   skeleton pose import) and print-ready thickening of open shells and zero-volume double-sided mesh cards.
 - **Remote control & MCP:** 27 MCP tools including `formwerk_parameter` and `formwerk_baugruppe`, help topic `vollcad`,

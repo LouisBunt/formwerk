@@ -16,7 +16,7 @@ import { formenAnmelden } from "../src/werkzeuge/formen.ts";
 import { weltHuelle } from "../src/werkzeuge/masse.ts";
 import { grundwerkzeugeAnmelden } from "../src/werkzeuge/grundwerkzeuge.ts";
 import { blechAbwicklungDateien } from "../src/werkzeuge/blech.ts";
-import { massenEigenschaftenBerechnen, stuecklisteBerechnen, stuecklisteCsv, stuecklisteMarkdown } from "../src/werkzeuge/stueckliste.ts";
+import { massenEigenschaftenBerechnen, stuecklisteBerechnen, stuecklisteCsv, stuecklisteJson, stuecklisteMarkdown } from "../src/werkzeuge/stueckliste.ts";
 
 const kernArt = process.argv.find((a) => a.startsWith("--kern="))?.split("=")[1] ?? "wasm";
 async function kernLaden(): Promise<KernV2> {
@@ -95,6 +95,10 @@ await test("Werkstoff, Masse & 3D-Schwerpunkt: Quader [10..30, 0..10, 0..15] in 
 await test("Baugruppe: Komponente + 2 Instanzen → Quellenänderung wirkt live, Stückliste zählt 3×, Export & Auflösen + 1-Undo", async () => {
   await bedienen("koerper.quader", {}, klick([0, 0, 0]), tippen(20, 10), tippen(15));
   const q = koerper()[0];
+  const ohneWerkstoff = JSON.parse(stuecklisteJson(await stuecklisteBerechnen(kern, zustand.value.szene)));
+  assert.equal(ohneWerkstoff.positionen[0].einzelMasseG, null);
+  assert.equal(ohneWerkstoff.positionen[0].gesamtMasseG, null);
+  assert.equal(ohneWerkstoff.masseGesamtG, null);
   uebernehmen("Auswahl", { szene: zustand.value.szene, auswahl: { objekte: [q.id], teile: [] } }, true);
   await bedienen("objekt.werkstoff", { parameter: { werkstoff: "alu" }, quelle: "fern" });
   await bedienen("baugruppe.komponente", { parameter: { name: "Halter" }, quelle: "fern" });
@@ -112,6 +116,24 @@ await test("Baugruppe: Komponente + 2 Instanzen → Quellenänderung wirkt live,
   const md = stuecklisteMarkdown(bom);
   const csv = stuecklisteCsv(bom);
   assert.ok(md.includes("Quader 1") && md.includes("3") && csv.includes(";3;"), "BOM-Formate plausibel");
+
+  const text = stuecklisteJson(bom);
+  const json = JSON.parse(text);
+  assert.equal(text, JSON.stringify(json, null, 2) + "\n");
+  assert.equal(stuecklisteJson(bom), text);
+  assert.deepEqual(json, bom, "Zahlen und Objekt-IDs bleiben unverändert");
+  assert.deepEqual(Object.keys(json), ["positionen", "teileGesamt", "volumenGesamtCm3", "masseGesamtG"]);
+  const teil = json.positionen[0];
+  assert.deepEqual(Object.keys(teil), ["pos", "name", "anzahl", "masseMm", "volumenCm3", "werkstoffName", "einzelMasseG", "gesamtMasseG", "objektIds"]);
+  const volumen = (20 * 10 * 15) / 1000; // mm³ → cm³
+  const masse = volumen * 2.7; // Aluminium, g/cm³
+  assert.equal(json.teileGesamt, 3);
+  assert.deepEqual(teil.objektIds, [q.id]);
+  for (const [i, mass] of [20, 10, 15].entries()) assert.ok(nahe(teil.masseMm[i], mass, 1e-3));
+  assert.ok(nahe(teil.volumenCm3, volumen, 1e-3) && nahe(json.volumenGesamtCm3, 3 * volumen, 1e-3));
+  assert.ok(teil.einzelMasseG !== null && teil.gesamtMasseG !== null && json.masseGesamtG !== null);
+  assert.ok(nahe(teil.einzelMasseG, masse, 1e-3) && nahe(teil.gesamtMasseG, 3 * masse, 1e-3));
+  assert.ok(nahe(json.masseGesamtG, 3 * masse, 1e-3));
 
   // Quellkörper per Entformungsschräge ändern → Instanzen spiegeln das neue Handle live wider!
   const qVor = koerper()[0];

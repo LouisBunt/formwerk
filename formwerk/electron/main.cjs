@@ -500,7 +500,8 @@ function hochfahren() {
 
   // „speichern“ schreibt Projekte und Exporte, sonst nichts – auch wenn die Oberfläche einmal fallen sollte, legt sie
   // hierüber kein Skript, keinen Autostart-Eintrag und kein Shell-Profil an. Ein fester Pfad (das geöffnete Projekt, ein
-  // Relief neben ihm) braucht eine Projekt- oder Exportendung, über den Dialog geht dazu der Kollisionsbericht (.txt).
+  // Relief neben ihm) braucht eine Projekt- oder Exportendung. Nur über den Dialog gehen auch der Kollisionsbericht
+  // (.txt) und die JSON-Stückliste.
   // Nie in Formwerks eigene Ordner (jeder Platz des Kern-Journals, Absturz-Berichte, Autosave – dort entscheidet nur der
   // Nutzer im Startfenster) und nie unter /proc, /sys, /dev. Verweise auf die Datei selbst ersetzt das Schreiben, statt
   // ihnen zu folgen (atomar.cjs); ein Verweis auf einen Ordner zählt mit seinem Ziel, und geschrieben wird in genau den
@@ -554,11 +555,12 @@ function hochfahren() {
     let ziel = typeof pfad === "string" && pfad ? speicherZiel(pfad, SPEICHER_ENDUNGEN) : null;
     let neu = false; // Name im Dialog ergänzt: nur als neue Datei
     const name = path.basename(String(vorschlag));
+    const dialogEndungen = name === "stueckliste.json" ? new Set([".json"]) : DIALOG_ENDUNGEN;
     // Testmodus: nie ein Dialog (E2E läuft ohne Bildschirm) – stattdessen in den Test-Nutzerordner
-    if (!ziel && TEST) ziel = speicherZiel(nutzerDatei(name), DIALOG_ENDUNGEN);
+    if (!ziel && TEST) ziel = speicherZiel(nutzerDatei(name), dialogEndungen);
     if (!ziel) {
       // Der Dialog schlägt nur einen Namen vor, unter dem auch gespeichert würde
-      speicherZiel(path.join(app.getPath("documents"), name), DIALOG_ENDUNGEN);
+      speicherZiel(path.join(app.getPath("documents"), name), dialogEndungen);
       dialogErlauben(); // mit festem Pfad (projekt.speichern/export.datei per Fern) gibt es keinen Dialog
       const endung = path.extname(name).toLowerCase();
       const r = await dialog.showSaveDialog(fenster, {
@@ -570,8 +572,8 @@ function hochfahren() {
       // kommt dazu (ein Punkt am Ende fällt weg). Nach diesem Namen hat der Dialog nicht gefragt, also nie über eine
       // vorhandene Datei: nachsehen – und weil sie bis zum Einsetzen noch entstehen kann (zweites Speichern,
       // Sync-Dienst), exklusiv einsetzen
-      neu = !DIALOG_ENDUNGEN.has(path.extname(r.filePath).toLowerCase());
-      ziel = speicherZiel(neu ? r.filePath.replace(/\.+$/, "") + endung : r.filePath, DIALOG_ENDUNGEN);
+      neu = !dialogEndungen.has(path.extname(r.filePath).toLowerCase());
+      ziel = speicherZiel(neu ? r.filePath.replace(/\.+$/, "") + endung : r.filePath, dialogEndungen);
       if (neu && fsSync.lstatSync(ziel, { throwIfNoEntry: false })) throw gibtEsSchon(ziel);
     }
     // Atomar und durchgeschrieben (atomar.cjs): ein Absturz oder Stromausfall lässt die Datei ganz alt oder ganz neu

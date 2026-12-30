@@ -356,13 +356,20 @@ const BESTAND: Record<string, SkriptHilfe> = {
     ],
   },
   "messen.stueckliste": {
-    ablauf: ["Optional parameter {format: \"csv\"|\"markdown\", umfang: \"sichtbar\"|\"auswahl\"|\"alle\"}"],
+    ablauf: ["Optional parameter {format: \"csv\"|\"markdown\"|\"json\", umfang: \"sichtbar\"|\"auswahl\"|\"alle\"}"],
     beispiele: [
       {
         aufbau: [quader("@0,0,0", "20 10", "15")],
         antworten: [],
         parameter: { format: "markdown" },
         ergebnis: "Stückliste mit 1 Position und 1 Teil berechnet",
+        erwartet: { neu: 0, meldung: "Stückliste: 1 Positionen, 1 Teile" },
+      },
+      {
+        aufbau: [quader("@0,0,0", "20 10", "15")],
+        antworten: [],
+        parameter: { format: "json", umfang: "sichtbar" },
+        ergebnis: "Stückliste der sichtbaren Teile berechnet",
         erwartet: { neu: 0, meldung: "Stückliste: 1 Positionen, 1 Teile" },
       },
     ],
